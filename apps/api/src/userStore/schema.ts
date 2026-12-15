@@ -101,17 +101,97 @@ export const MigrateInput = Schema.Struct({
   targetVersion: Schema.optional(Schema.Int),
 });
 
+export interface BestPowerInput {
+  readonly durationSec: number;
+  readonly watts: number;
+}
+
+export interface RecordRunInput {
+  readonly id: string;
+  readonly sourceId: string;
+  readonly filename: string;
+  readonly startedAt: number;
+  readonly durationSec: number;
+  readonly distanceM: number;
+  readonly averagePowerW: number | null;
+  readonly maxPowerW: number | null;
+  readonly averageHeartRateBpm: number | null;
+  readonly maxHeartRateBpm: number | null;
+  readonly averageSpeedMps: number | null;
+  readonly averageCadenceSpm: number | null;
+  readonly elevationGainM: number | null;
+  readonly strydCpWatts: number | null;
+  readonly signature64: ReadonlyArray<number>;
+  readonly bestPowers: ReadonlyArray<BestPowerInput>;
+  readonly sampleObjectKey: string;
+  readonly sampleSha256: string;
+  readonly originalObjectKey: string;
+  readonly originalSha256: string;
+}
+
+export interface RecordRunResult {
+  readonly runId: string;
+  readonly deduplicated: boolean;
+  readonly changeSeq: number;
+}
+
+export interface StoredRun {
+  readonly id: string;
+  readonly sourceId: string;
+  readonly filename: string;
+  readonly startedAt: number;
+  readonly durationSec: number;
+  readonly distanceM: number;
+  readonly averagePowerW: number | null;
+  readonly maxPowerW: number | null;
+  readonly averageHeartRateBpm: number | null;
+  readonly maxHeartRateBpm: number | null;
+  readonly averageSpeedMps: number | null;
+  readonly averageCadenceSpm: number | null;
+  readonly elevationGainM: number | null;
+  readonly strydCpWatts: number | null;
+  readonly signature64: ReadonlyArray<number>;
+  readonly bestPowers: ReadonlyArray<BestPowerInput>;
+  readonly sampleObjectKey: string;
+  readonly sampleSha256: string;
+  readonly originalObjectKey: string;
+  readonly originalSha256: string;
+  readonly changeSeq: number;
+}
+
+export interface StoredFitnessDaily {
+  readonly date: string;
+  readonly load: number;
+  readonly fitness: number;
+  readonly fatigue: number;
+  readonly form: number;
+}
+
+export interface StoredCpHistory {
+  readonly date: string;
+  readonly runId: string;
+  readonly leveretCpWatts: number | null;
+  readonly strydCpWatts: number | null;
+}
+
+export interface StoredFitnessReport {
+  readonly latestCpWatts: number | null;
+  readonly series: ReadonlyArray<StoredFitnessDaily>;
+  readonly cpHistory: ReadonlyArray<StoredCpHistory>;
+}
+
 interface UserStoreMigration {
   readonly version: number;
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 2;
+export const LATEST_SCHEMA_VERSION = 3;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
  * Version 1 creates `store_meta`, `workouts`, and `planned_runs`.
  * Version 2 adds the `family` column to `workouts` with a safe default for existing rows.
+ * Version 3 adds `runs`, `run_best_powers`, `fitness_daily`, and `cp_history`.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -139,5 +219,56 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
     version: 2,
     statements: [`ALTER TABLE workouts ADD COLUMN family TEXT NOT NULL DEFAULT 'easy'`],
+  },
+  {
+    version: 3,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS runs (
+        id TEXT PRIMARY KEY NOT NULL,
+        source_id TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        duration_sec INTEGER NOT NULL,
+        distance_m REAL NOT NULL,
+        average_power_w REAL,
+        max_power_w REAL,
+        average_heart_rate_bpm REAL,
+        max_heart_rate_bpm REAL,
+        average_speed_mps REAL,
+        average_cadence_spm REAL,
+        elevation_gain_m REAL,
+        stryd_cp_watts REAL,
+        signature_64 TEXT NOT NULL,
+        sample_object_key TEXT NOT NULL,
+        sample_sha256 TEXT NOT NULL,
+        original_object_key TEXT NOT NULL,
+        original_sha256 TEXT NOT NULL,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE INDEX IF NOT EXISTS idx_runs_started_at ON runs (started_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS run_best_powers (
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        duration_sec INTEGER NOT NULL,
+        watts REAL NOT NULL,
+        PRIMARY KEY (run_id, duration_sec)
+      ) STRICT`,
+      `CREATE TABLE IF NOT EXISTS fitness_daily (
+        date TEXT PRIMARY KEY NOT NULL,
+        load REAL NOT NULL,
+        fitness REAL NOT NULL,
+        fatigue REAL NOT NULL,
+        form REAL NOT NULL,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE TABLE IF NOT EXISTS cp_history (
+        id TEXT PRIMARY KEY NOT NULL,
+        date TEXT NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        leveret_cp_watts REAL,
+        stryd_cp_watts REAL,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE INDEX IF NOT EXISTS idx_cp_history_date ON cp_history (date ASC)`,
+    ],
   },
 ];

@@ -6,14 +6,27 @@ import {
   type MigrateResult,
   type PutPlannedRunInput,
   type PutWorkoutInput,
+  type RecordRunInput,
+  type RecordRunResult,
   type SqlParam,
+  type StoredFitnessReport,
+  type StoredRun,
   UserStoreError,
   UserStoreMigrationError,
   type UserStoreSnapshot,
   type UserStoreSql,
   type WriteResult,
 } from "./userStore/schema.ts";
-import { migrateStore, putPlannedRun, putWorkout, readSnapshot } from "./userStore/store.ts";
+import {
+  getFitnessReport,
+  getRun,
+  listRuns,
+  migrateStore,
+  putPlannedRun,
+  putWorkout,
+  readSnapshot,
+  recordRun,
+} from "./userStore/store.ts";
 
 /** RPC interface exposed by one per-user SQLite Durable Object. */
 interface UserStoreShape {
@@ -29,6 +42,22 @@ interface UserStoreShape {
   readonly snapshot: (
     targetVersion?: number,
   ) => Effect.Effect<UserStoreSnapshot, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly recordRun: (
+    input: RecordRunInput,
+  ) => Effect.Effect<RecordRunResult, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly listRuns: () => Effect.Effect<
+    ReadonlyArray<StoredRun>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly getRun: (
+    runId: string,
+  ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getFitnessReport: () => Effect.Effect<
+    StoredFitnessReport,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
 }
 
 /**
@@ -78,6 +107,10 @@ export const UserStoreLive = UserStore.make(
         putWorkout: (input) => putWorkout(sql, input),
         putPlannedRun: (input) => putPlannedRun(sql, input),
         snapshot: (targetVersion) => readSnapshot(sql, targetVersion),
+        recordRun: (input) => recordRun(sql, input),
+        listRuns: () => listRuns(sql),
+        getRun: (runId) => getRun(sql, runId),
+        getFitnessReport: () => getFitnessReport(sql),
       };
     }),
   ),

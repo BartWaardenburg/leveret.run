@@ -8,6 +8,9 @@
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
     "@leveret/contract": "workspace:*",
+    "@leveret/ingest": "workspace:*",
+    "@leveret/models": "workspace:*",
+    "@simplewebauthn/server": "14.2.1",
     "effect": "catalog:"
   }
 }

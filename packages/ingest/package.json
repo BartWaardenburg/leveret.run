@@ -1,0 +1,12 @@
+{
+  "name": "@leveret/ingest",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "effect": "catalog:",
+    "fit-file-parser": "6.2.12"
+  }
+}

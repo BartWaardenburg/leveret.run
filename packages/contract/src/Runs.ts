@@ -1,0 +1,128 @@
+/**
+ * Run summaries, 1 Hz sample columns, FIT import payloads, and fitness report
+ * documents shared across the API Worker, web app, and Swift clients
+ * (ADR 0002, ADR 0003, ADR 0008, ADR 0010).
+ */
+import * as Schema from "effect/Schema";
+
+/** Version of the runs, import, and fitness documents. */
+export const RUN_DOCUMENT_VERSION = 1;
+
+const Version = Schema.Literal(RUN_DOCUMENT_VERSION).check(Schema.isInt());
+
+const NullableNumber = Schema.NullOr(Schema.Finite);
+
+/** 1 Hz sample columns decoded from an R2 column sample object. */
+export const RunSampleColumnsSchema = Schema.Struct({
+  elapsedSec: Schema.Array(Schema.Int),
+  powerW: Schema.Array(NullableNumber),
+  heartRateBpm: Schema.Array(NullableNumber),
+  speedMps: Schema.Array(NullableNumber),
+  cadenceSpm: Schema.Array(NullableNumber),
+  altitudeM: Schema.Array(NullableNumber),
+  distanceM: Schema.Array(NullableNumber),
+  lat: Schema.Array(NullableNumber),
+  lon: Schema.Array(NullableNumber),
+  formPowerW: Schema.optional(Schema.Array(NullableNumber)),
+  legSpringStiffness: Schema.optional(Schema.Array(NullableNumber)),
+  airPowerW: Schema.optional(Schema.Array(NullableNumber)),
+  temperatureC: Schema.optional(Schema.Array(NullableNumber)),
+}).annotate({ identifier: "RunSampleColumns" });
+
+export type RunSampleColumnsDocument = typeof RunSampleColumnsSchema.Type;
+
+/** Best mean-maximal power at one standard duration. */
+export const BestPowerEntry = Schema.Struct({
+  durationSec: Schema.Int,
+  watts: Schema.Finite,
+}).annotate({ identifier: "BestPowerEntry" });
+
+/** Summary metrics and 64-point signature for one canonical run. */
+export const RunSummary = Schema.Struct({
+  id: Schema.NonEmptyString,
+  sourceId: Schema.NonEmptyString,
+  filename: Schema.NonEmptyString,
+  startedAt: Schema.Int,
+  durationSec: Schema.Int,
+  distanceM: Schema.Finite,
+  averagePowerW: NullableNumber,
+  maxPowerW: NullableNumber,
+  averageHeartRateBpm: NullableNumber,
+  maxHeartRateBpm: NullableNumber,
+  averageSpeedMps: NullableNumber,
+  averageCadenceSpm: NullableNumber,
+  elevationGainM: NullableNumber,
+  strydCpWatts: NullableNumber,
+  signature64: Schema.Array(Schema.Finite),
+  bestPowers: Schema.Array(BestPowerEntry),
+  changeSeq: Schema.Int,
+}).annotate({ identifier: "RunSummary" });
+
+export type RunSummary = typeof RunSummary.Type;
+
+/** List of the authenticated user's runs, newest first. */
+export const RunListDocument = Schema.Struct({
+  version: Version,
+  runs: Schema.Array(RunSummary),
+}).annotate({ identifier: "RunListDocument" });
+
+export type RunListDocument = typeof RunListDocument.Type;
+
+/** Full run summary paired with decoded 1 Hz sample columns from R2. */
+export const RunDetailDocument = Schema.Struct({
+  version: Version,
+  run: RunSummary,
+  columns: RunSampleColumnsSchema,
+}).annotate({ identifier: "RunDetailDocument" });
+
+export type RunDetailDocument = typeof RunDetailDocument.Type;
+
+/** Request payload to import one FIT file. */
+export const ImportFitRequest = Schema.Struct({
+  filename: Schema.NonEmptyString,
+  fitBase64: Schema.NonEmptyString,
+  strydCpWatts: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+}).annotate({ identifier: "ImportFitRequest" });
+
+export type ImportFitRequest = typeof ImportFitRequest.Type;
+
+/** Result of importing a FIT file. */
+export const ImportFitResponse = Schema.Struct({
+  version: Version,
+  runId: Schema.NonEmptyString,
+  deduplicated: Schema.Boolean,
+  changeSeq: Schema.Int,
+}).annotate({ identifier: "ImportFitResponse" });
+
+export type ImportFitResponse = typeof ImportFitResponse.Type;
+
+/** One day in the fitness, fatigue, and form time series. */
+export const FitnessDailyPoint = Schema.Struct({
+  date: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
+  load: Schema.Finite,
+  fitness: Schema.Finite,
+  fatigue: Schema.Finite,
+  form: Schema.Finite,
+}).annotate({ identifier: "FitnessDailyPoint" });
+
+export type FitnessDailyPoint = typeof FitnessDailyPoint.Type;
+
+/** One entry comparing Leveret critical power against optional Stryd critical power. */
+export const CpHistoryEntry = Schema.Struct({
+  date: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
+  leveretCpWatts: NullableNumber,
+  strydCpWatts: NullableNumber,
+  runId: Schema.NonEmptyString,
+}).annotate({ identifier: "CpHistoryEntry" });
+
+export type CpHistoryEntry = typeof CpHistoryEntry.Type;
+
+/** Latest critical power, fitness/fatigue/form series, and CP history report. */
+export const FitnessReportDocument = Schema.Struct({
+  version: Version,
+  latestCpWatts: NullableNumber,
+  series: Schema.Array(FitnessDailyPoint),
+  cpHistory: Schema.Array(CpHistoryEntry),
+}).annotate({ identifier: "FitnessReportDocument" });
+
+export type FitnessReportDocument = typeof FitnessReportDocument.Type;
