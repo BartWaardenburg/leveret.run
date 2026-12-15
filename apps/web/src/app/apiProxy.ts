@@ -4,7 +4,6 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Layer from "effect/Layer";
-import * as Str from "effect/String";
 
 /** The path prefix under which the browser reaches the API. */
 export const API_PREFIX = "/api";
@@ -19,10 +18,10 @@ export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpCli
   HttpRouter.use(
     Effect.fnUntraced(function* (router) {
       const client = yield* HttpClient.HttpClient;
-      yield* router.add("GET", `${API_PREFIX}/*`, (request) =>
+      yield* router.prefixed(API_PREFIX).add("GET", "/*", (request) =>
         client
           .execute(
-            HttpClientRequest.get(Str.slice(API_PREFIX.length)(request.url), {
+            HttpClientRequest.get(request.url, {
               headers: { accept: request.headers["accept"] ?? "application/json" },
             }),
           )

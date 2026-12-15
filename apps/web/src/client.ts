@@ -8,6 +8,7 @@ import { Router } from "effect/ui";
 import { BrowserRouter, HtmlHydrate } from "effect/ui/html";
 import { API_PREFIX } from "./app/apiProxy.ts";
 import { App } from "./app/App.ts";
+import { decodeHydrationState } from "./app/hydrationState.ts";
 import { AppRoute } from "./app/routes.ts";
 
 /** The page has no element with the id that the server document gives it. */
@@ -15,23 +16,6 @@ class PageElementMissing extends Schema.TaggedError<PageElementMissing>()(
   "@leveret/web/PageElementMissing",
   { id: Schema.String },
 ) {}
-
-/**
- * The state that `HtmlServer.serializeState` embeds in the page. The keys
- * with a `~` prefix belong to Effect UI; every other key is the path of a
- * component instance.
- */
-const HydrationState = Schema.fromJsonString(
-  Schema.StructWithRest(
-    Schema.Struct({
-      "~deferred": Schema.optionalKey(Schema.Array(Schema.String)),
-      "~reported": Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-      "~static": Schema.optionalKey(Schema.Boolean),
-      "~key": Schema.optionalKey(Schema.String),
-    }),
-    [Schema.Record(Schema.String, Schema.Unknown)],
-  ),
-);
 
 const pageElement = (id: string): Effect.Effect<HTMLElement, PageElementMissing> =>
   Effect.fromNullishOr(document.getElementById(id)).pipe(
@@ -55,8 +39,7 @@ const apiClient = Layer.effect(
 const hydration = Layer.unwrap(
   Effect.gen(function* () {
     const container = yield* pageElement("app");
-    const stateElement = yield* pageElement("state");
-    const state = yield* Schema.decodeEffect(HydrationState)(stateElement.textContent);
+    const state = yield* decodeHydrationState(document.getElementById("state")?.textContent);
     return HtmlHydrate.hydrate(App, Router.props(AppRoute), container, state);
   }),
 ).pipe(Layer.provide([BrowserRouter.layer({ routes: AppRoute }), apiClient]));

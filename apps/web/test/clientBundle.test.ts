@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -12,7 +13,7 @@ import { CLIENT_SCRIPT } from "../src/app/pages.ts";
  */
 const clientBundleFiles = Effect.promise(() =>
   build({
-    root: new URL("..", import.meta.url).pathname,
+    root: fileURLToPath(new URL("..", import.meta.url)),
     logLevel: "silent",
     build: { write: false },
   }),

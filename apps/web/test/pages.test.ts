@@ -84,6 +84,15 @@ describe("the API proxy", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("forwards a read with duplicate leading slashes without slicing the path", () =>
+    Effect.gen(function* () {
+      const api = apiAnswers({ status: 200, body: { status: "ok" } });
+      const response = yield* get("//api/health?probe=1", api.layer);
+      expect(response.status).toBe(200);
+      expect(api.requests).toStrictEqual(["http://api.test/health?probe=1"]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("passes the status of the API through", () =>
     Effect.gen(function* () {
       const response = yield* get("/api/health", apiAnswers({ status: 503, body: {} }).layer);
