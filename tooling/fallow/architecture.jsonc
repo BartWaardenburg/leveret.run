@@ -1,0 +1,48 @@
+{
+  "$schema": "../../node_modules/fallow/rule-pack-schema.json",
+  "version": 1,
+  "name": "architecture",
+  "description": "Import rules of the TypeScript workspace. See CLAUDE.md.",
+  "rules": [
+    {
+      "id": "alchemy-only-in-entry-modules",
+      "kind": "banned-import",
+      "specifiers": ["alchemy", "@alchemy.run/*"],
+      "zones": ["models", "contract", "packages", "app-code", "tooling"],
+      "message": "Import Alchemy only in alchemy.run.ts and in the top-level modules of apps/*/src.",
+      "severity": "error",
+    },
+    {
+      "id": "no-runtime-api-in-packages",
+      "kind": "banned-import",
+      "specifiers": ["cloudflare:workers", "cloudflare:sockets", "@cloudflare/workers-types"],
+      "zones": ["models", "contract", "packages"],
+      "message": "Packages do not use the Workers runtime API. Take the capability as a service.",
+      "severity": "error",
+    },
+    {
+      "id": "models-import-nothing",
+      "kind": "banned-import",
+      "specifiers": ["effect", "effect/*", "@effect/*", "@leveret/*", "vite-plus", "fallow"],
+      "zones": ["models"],
+      "message": "The models are pure functions. They import no package.",
+      "severity": "error",
+    },
+    {
+      "id": "models-have-no-io",
+      "kind": "banned-effect",
+      "effects": ["read", "write", "network", "storage", "process", "shell", "database"],
+      "zones": ["models"],
+      "message": "A model computes from its input. The caller does the I/O.",
+      "severity": "error",
+    },
+    {
+      "id": "contract-has-no-io",
+      "kind": "banned-effect",
+      "effects": ["read", "write", "network", "storage", "process", "shell", "database"],
+      "zones": ["contract"],
+      "message": "The contract holds schemas and the API definition. The scripts and the apps do the I/O.",
+      "severity": "error",
+    },
+  ],
+}

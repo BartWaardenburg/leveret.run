@@ -1,0 +1,15 @@
+{
+  "name": "@leveret/web",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/server.ts"
+  },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "catalog:",
+    "@leveret/api": "workspace:*",
+    "@leveret/contract": "workspace:*",
+    "alchemy": "catalog:",
+    "effect": "catalog:"
+  }
+}

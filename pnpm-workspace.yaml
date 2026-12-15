@@ -1,0 +1,51 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "tooling/env"
+
+allowBuilds:
+  sharp: false
+  esbuild: true
+  workerd: true
+
+# The versions of isagentready. Upgrade both projects together (docs/architecture/decisions/0001-backend-and-web-stack.md).
+catalog:
+  effect: 4.2.0
+  "@effect/platform-node": 4.2.0
+  "@effect/vitest": 4.2.0
+  alchemy: 2.0.0-beta.87
+  "@alchemy.run/cloudflare": 2.0.0-beta.87
+  vite-plus: 1.8.0
+
+# pnpm prints the command of a script with all its arguments at the level info.
+# The level warn stops that line. Errors and warnings still show.
+loglevel: warn
+
+# These versions are younger than the minimum release age of pnpm.
+# - effect 4.2.0 and its packages: Effect UI ships in effect 4.2.0, and the Effect packages release together.
+# - fallow 3.56.0: the version of isagentready.
+minimumReleaseAgeExclude:
+  - "@effect/platform-node-shared@4.2.0"
+  - "@effect/platform-node@4.2.0"
+  - "@effect/sql-d1@4.2.0"
+  - "@effect/vitest@4.2.0"
+  - effect@4.2.0
+  - "@fallow-cli/darwin-arm64@3.56.0"
+  - "@fallow-cli/darwin-x64@3.56.0"
+  - "@fallow-cli/linux-arm64-gnu@3.56.0"
+  - "@fallow-cli/linux-arm64-musl@3.56.0"
+  - "@fallow-cli/linux-x64-gnu@3.56.0"
+  - "@fallow-cli/linux-x64-musl@3.56.0"
+  - "@fallow-cli/win32-arm64-msvc@3.56.0"
+  - "@fallow-cli/win32-x64-msvc@3.56.0"
+  - fallow@3.56.0
+
+# Alchemy depends on @effect/sql-d1 ^4.1.4. The override keeps it in step with effect.
+overrides:
+  "@effect/sql-d1": 4.2.0
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vitest: 5.1.1
+  "ws@>=8.0.0 <8.23.0": ^8.23.1
+  # miniflare 4 for local development brings these packages. The overrides lift them above the high advisories.
+  "sharp@<0.35.5": ^0.35.5
+  "undici@>=7.0.0 <7.30.1": ^7.30.1

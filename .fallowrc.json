@@ -1,0 +1,77 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "minimumVersion": "3.56.0",
+  "ignorePatterns": ["**/.alchemy/**", "apps/ios/**", "design/**"],
+  "entry": ["alchemy.run.ts", "tooling/oxlint/*.ts", "packages/contract/scripts/main.ts"],
+  "rulePacks": ["tooling/fallow/architecture.jsonc"],
+  "boundaries": {
+    "zones": [
+      {
+        "name": "config",
+        "patterns": ["**/vite.config.ts"]
+      },
+      {
+        "name": "stack",
+        "patterns": ["alchemy.run.ts"]
+      },
+      {
+        "name": "models",
+        "patterns": ["packages/models/src/**"]
+      },
+      {
+        "name": "contract",
+        "patterns": ["packages/contract/src/**"]
+      },
+      {
+        "name": "packages",
+        "patterns": ["packages/*/**"]
+      },
+      {
+        "name": "tooling",
+        "patterns": ["tooling/**"]
+      },
+      {
+        "name": "app-entry",
+        "patterns": ["apps/*/src/*.ts"]
+      },
+      {
+        "name": "app-code",
+        "patterns": ["apps/*/**"]
+      }
+    ],
+    "rules": [
+      {
+        "from": "models",
+        "allow": []
+      },
+      {
+        "from": "contract",
+        "allow": []
+      },
+      {
+        "from": "packages",
+        "allow": ["models", "contract"]
+      },
+      {
+        "from": "tooling",
+        "allow": []
+      },
+      {
+        "from": "app-code",
+        "allow": ["models", "contract", "packages"],
+        "allowTypeOnly": ["app-entry"]
+      },
+      {
+        "from": "app-entry",
+        "allow": ["app-code", "models", "contract", "packages"]
+      },
+      {
+        "from": "stack",
+        "allow": ["app-entry"]
+      }
+    ]
+  },
+  "audit": {
+    "gate": "all"
+  }
+}

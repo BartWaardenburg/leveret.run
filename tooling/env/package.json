@@ -1,0 +1,8 @@
+{
+  "name": "@leveret/env",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "effect": "catalog:"
+  }
+}

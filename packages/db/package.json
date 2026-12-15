@@ -1,0 +1,5 @@
+{
+  "name": "@leveret/db",
+  "private": true,
+  "type": "module"
+}
