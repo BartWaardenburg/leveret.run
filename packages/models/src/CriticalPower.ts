@@ -4,6 +4,7 @@
  * (docs/architecture/decisions/0010-models.md).
  */
 
+import { parseIsoDateToEpochDay } from "./IsoDate.ts";
 import type { PowerCurvePoint } from "./PowerCurve.ts";
 
 /** Model version tag stored alongside critical power fits. */
@@ -23,6 +24,9 @@ export const CRITICAL_POWER_MIN_EFFORTS = 3;
 
 /** Maximum allowed standard error of critical power, as a percentage of CP. */
 export const CRITICAL_POWER_MAX_STANDARD_ERROR_PCT = 5;
+
+/** Minimum plausible anaerobic work capacity in joules; rejects flat submaximal curves. */
+const CRITICAL_POWER_MIN_W_PRIME_JOULES = 1000;
 
 /** Reason a critical power fit is refused. */
 export type CriticalPowerRefusalReason =
@@ -59,74 +63,6 @@ export interface DatedPowerCurve {
   readonly date: string;
   readonly points: ReadonlyArray<PowerCurvePoint>;
 }
-
-const ASCII_DIGITS: Readonly<Record<string, number>> = {
-  "0": 0,
-  "1": 1,
-  "2": 2,
-  "3": 3,
-  "4": 4,
-  "5": 5,
-  "6": 6,
-  "7": 7,
-  "8": 8,
-  "9": 9,
-};
-
-const DAYS_PER_MONTH: ReadonlyArray<number> = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-
-const isLeapYear = (year: number): boolean =>
-  (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-
-const daysInMonth = (year: number, month: number): number => {
-  if (month === 2 && isLeapYear(year)) {
-    return 29;
-  }
-  return DAYS_PER_MONTH[month] ?? 0;
-};
-
-const parseDigits = (input: string, start: number, length: number): number | null => {
-  let value = 0;
-  for (let i = 0; i < length; i += 1) {
-    const ch = input[start + i];
-    const digit = ch !== undefined ? ASCII_DIGITS[ch] : undefined;
-    if (digit === undefined) {
-      return null;
-    }
-    value = value * 10 + digit;
-  }
-  return value;
-};
-
-const civilToEpochDay = (year: number, month: number, day: number): number => {
-  const adjustedYear = month <= 2 ? year - 1 : year;
-  const era = Math.floor(adjustedYear / 400);
-  const yearOfEra = adjustedYear - era * 400;
-  const dayOfYear = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
-  const dayOfEra =
-    yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear;
-  return era * 146097 + dayOfEra - 719468;
-};
-
-const isValidCalendarDate = (year: number, month: number, day: number): boolean =>
-  month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth(year, month);
-
-/**
- * Parse a YYYY-MM-DD calendar date into an integer day count since 1970-01-01.
- * Returns null for malformed or non-existent calendar dates.
- */
-const parseIsoDateToEpochDay = (date: string): number | null => {
-  if (date.length !== 10 || date[4] !== "-" || date[7] !== "-") {
-    return null;
-  }
-  const year = parseDigits(date, 0, 4);
-  const month = parseDigits(date, 5, 2);
-  const day = parseDigits(date, 8, 2);
-  if (year === null || month === null || day === null || !isValidCalendarDate(year, month, day)) {
-    return null;
-  }
-  return civilToEpochDay(year, month, day);
-};
 
 const refuseFit = (
   reason: CriticalPowerRefusalReason,
@@ -238,7 +174,10 @@ export const fitCriticalPower = (efforts: ReadonlyArray<PowerCurvePoint>): Criti
   const wPrimeJoules = moments.sxy / moments.sxx;
   const cpWatts = moments.meanY - wPrimeJoules * moments.meanX;
   const isPhysical =
-    Number.isFinite(cpWatts) && Number.isFinite(wPrimeJoules) && cpWatts > 0 && wPrimeJoules >= 0;
+    Number.isFinite(cpWatts) &&
+    Number.isFinite(wPrimeJoules) &&
+    cpWatts > 0 &&
+    wPrimeJoules >= CRITICAL_POWER_MIN_W_PRIME_JOULES;
   if (!isPhysical) {
     return refuseFit("non-physical-fit", n);
   }

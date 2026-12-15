@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { formatEpochDayToIsoDate } from "../src/IsoDate.ts";
 import {
   computeFitnessSeries,
   decayFactor,
@@ -25,7 +26,7 @@ describe("the fitness update", () => {
   it("converges fitness and fatigue to steady-state daily load with form near zero", () => {
     const dailyLoad = 60;
     const days = Array.from({ length: 365 }, (_, index) => ({
-      date: `day-${String(index + 1)}`,
+      date: formatEpochDayToIsoDate(20454 + index),
       load: dailyLoad,
     }));
 
@@ -60,6 +61,21 @@ describe("the fitness update", () => {
     expect(last.fitness).toBeGreaterThan(last.fatigue);
     expect(last.form).toBeGreaterThan(0);
     expect(last.form).toBeCloseTo(last.fitness - last.fatigue, 12);
+  });
+
+  it("fills missing rest days, sums duplicate dates, and sorts unsorted inputs", () => {
+    const withGap = computeFitnessSeries([
+      { date: "2026-05-30", load: 100 },
+      { date: "2026-05-01", load: 60 },
+      { date: "2026-05-01", load: 40 },
+    ]);
+    expect(withGap.length).toBe(30);
+    expect(withGap[0]?.date).toBe("2026-05-01");
+    expect(withGap[0]?.load).toBe(100);
+    expect(withGap[1]?.date).toBe("2026-05-02");
+    expect(withGap[1]?.load).toBe(0);
+    expect(withGap[29]?.date).toBe("2026-05-30");
+    expect(withGap[29]?.fatigue).toBeCloseTo(13.5, 1);
   });
 
   it("handles empty input and non-finite or non-positive parameters safely", () => {

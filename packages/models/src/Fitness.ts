@@ -3,6 +3,8 @@
  * (docs/architecture/decisions/0010-models.md).
  */
 
+import { formatEpochDayToIsoDate, parseIsoDateToEpochDay } from "./IsoDate.ts";
+
 /** Model version tag stored alongside computed fitness series. */
 export const FITNESS_MODEL_VERSION = "fitness-v1";
 
@@ -49,36 +51,63 @@ export const nextAverage = (previous: number, load: number, days: number): numbe
   return safePrevious * factor + safeLoad * (1 - factor);
 };
 
+interface AggregatedLoads {
+  readonly byDay: ReadonlyMap<number, number>;
+  readonly minDay: number;
+  readonly maxDay: number;
+}
+
+const sanitizeLoad = (load: number): number => (Number.isFinite(load) && load >= 0 ? load : 0);
+
+const sanitizeInitial = (value: number | undefined): number =>
+  value !== undefined && Number.isFinite(value) ? value : 0;
+
+const aggregateDailyLoads = (dailyLoads: ReadonlyArray<DailyLoadInput>): AggregatedLoads | null => {
+  const byDay = new Map<number, number>();
+  let minDay = Number.POSITIVE_INFINITY;
+  let maxDay = Number.NEGATIVE_INFINITY;
+
+  for (const entry of dailyLoads) {
+    const day = parseIsoDateToEpochDay(entry.date);
+    if (day === null) {
+      continue;
+    }
+    byDay.set(day, (byDay.get(day) ?? 0) + sanitizeLoad(entry.load));
+    minDay = Math.min(minDay, day);
+    maxDay = Math.max(maxDay, day);
+  }
+
+  return byDay.size === 0 ? null : { byDay, minDay, maxDay };
+};
+
 /**
  * Compute daily fitness (42-day), fatigue (7-day), and form (fitness minus fatigue)
- * across an ordered sequence of daily loads.
+ * across calendar dates. Unsorted inputs are ordered by date, duplicate dates are
+ * summed, and missing rest days between the first and last date receive load 0.
  */
 export const computeFitnessSeries = (
   dailyLoads: ReadonlyArray<DailyLoadInput>,
   initial?: InitialFitnessState,
 ): ReadonlyArray<DailyFitnessPoint> => {
-  let fitness =
-    initial?.fitness !== undefined && Number.isFinite(initial.fitness) ? initial.fitness : 0;
-  let fatigue =
-    initial?.fatigue !== undefined && Number.isFinite(initial.fatigue) ? initial.fatigue : 0;
+  const aggregated = aggregateDailyLoads(dailyLoads);
+  if (aggregated === null) {
+    return [];
+  }
 
+  let fitness = sanitizeInitial(initial?.fitness);
+  let fatigue = sanitizeInitial(initial?.fatigue);
   const series: Array<DailyFitnessPoint> = [];
 
-  for (let i = 0; i < dailyLoads.length; i += 1) {
-    const entry = dailyLoads[i];
-    if (entry === undefined) {
-      continue;
-    }
-    const safeLoad = Number.isFinite(entry.load) && entry.load >= 0 ? entry.load : 0;
-    fitness = nextAverage(fitness, safeLoad, FITNESS_DAYS);
-    fatigue = nextAverage(fatigue, safeLoad, FATIGUE_DAYS);
-    const form = fitness - fatigue;
+  for (let day = aggregated.minDay; day <= aggregated.maxDay; day += 1) {
+    const dayLoad = aggregated.byDay.get(day) ?? 0;
+    fitness = nextAverage(fitness, dayLoad, FITNESS_DAYS);
+    fatigue = nextAverage(fatigue, dayLoad, FATIGUE_DAYS);
     series.push({
-      date: entry.date,
-      load: safeLoad,
+      date: formatEpochDayToIsoDate(day),
+      load: dayLoad,
       fitness,
       fatigue,
-      form,
+      form: fitness - fatigue,
     });
   }
 

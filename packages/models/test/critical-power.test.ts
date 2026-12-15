@@ -6,7 +6,7 @@ import {
   fitCriticalPowerFromWindow,
   type DatedPowerCurve,
 } from "../src/CriticalPower.ts";
-import type { PowerCurvePoint } from "../src/PowerCurve.ts";
+import { computePowerCurve, type PowerCurvePoint } from "../src/PowerCurve.ts";
 
 const makeSyntheticEfforts = (
   cpWatts: number,
@@ -128,6 +128,45 @@ describe("critical power model", () => {
     }
     expect(result.cpWatts).toBeCloseTo(280, 6);
     expect(result.wPrimeJoules).toBeCloseTo(15000, 4);
+  });
+
+  it("refuses a steady submaximal easy run as non-physical", () => {
+    const steadyEasy = Array.from({ length: 1800 }, () => 220);
+    const curve = computePowerCurve(steadyEasy);
+    const result = fitCriticalPowerFromWindow(
+      [{ date: "2026-05-01", points: curve.points }],
+      "2026-05-05",
+    );
+    expect(result.status).toBe("insufficient");
+    if (result.status !== "insufficient") {
+      return;
+    }
+    expect(result.reason).toBe("non-physical-fit");
+  });
+
+  it("merges runs of different lengths on the shared canonical grid without easy runs degrading the fit", () => {
+    const hardCurve = computePowerCurve(
+      Array.from({ length: 1800 }, (_, i) => (i < 120 ? 450 : i < 360 ? 360 : 320)),
+    );
+    const easyCurve = computePowerCurve(Array.from({ length: 5400 }, () => 220));
+    const hardOnly = fitCriticalPowerFromWindow(
+      [{ date: "2026-05-01", points: hardCurve.points }],
+      "2026-05-10",
+    );
+    const withEasy = fitCriticalPowerFromWindow(
+      [
+        { date: "2026-05-01", points: hardCurve.points },
+        { date: "2026-05-05", points: easyCurve.points },
+      ],
+      "2026-05-10",
+    );
+    expect(hardOnly.status).toBe("fitted");
+    expect(withEasy.status).toBe("fitted");
+    if (hardOnly.status !== "fitted" || withEasy.status !== "fitted") {
+      return;
+    }
+    expect(withEasy.cpWatts).toBeCloseTo(hardOnly.cpWatts, 6);
+    expect(withEasy.wPrimeJoules).toBeCloseTo(hardOnly.wPrimeJoules, 4);
   });
 
   it("refuses an invalid asOfDate cleanly", () => {

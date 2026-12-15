@@ -27,8 +27,14 @@ interface PrefixTables {
   readonly longestRun: number;
 }
 
+/** Upper bound in watts for plausible running power samples; excludes sensor spikes. */
+const MAX_PLAUSIBLE_POWER_WATTS = 3000;
+
+/** Upper duration bound (24 hours) for the shared canonical log-spaced duration grid. */
+const CANONICAL_MAX_DURATION_SECONDS = 86_400;
+
 const isValidPowerSample = (sample: number | null): sample is number =>
-  sample !== null && Number.isFinite(sample) && sample >= 0;
+  sample !== null && Number.isFinite(sample) && sample >= 0 && sample <= MAX_PLAUSIBLE_POWER_WATTS;
 
 /**
  * Build ascending unique integer durations on a logarithmic scale
@@ -64,6 +70,12 @@ export const buildLogSpacedDurations = (
 
   return durations;
 };
+
+/** Shared canonical duration grid so runs of different lengths align for window aggregation. */
+const CANONICAL_POWER_CURVE_DURATIONS: ReadonlyArray<number> = buildLogSpacedDurations(
+  CANONICAL_MAX_DURATION_SECONDS,
+  DEFAULT_POWER_CURVE_DURATION_COUNT,
+);
 
 const normalizeDurations = (
   durationsSeconds: ReadonlyArray<number>,
@@ -162,7 +174,7 @@ export const computePowerCurve = (
   const targetDurations =
     durationsSeconds !== undefined
       ? normalizeDurations(durationsSeconds, tables.longestRun)
-      : buildLogSpacedDurations(tables.longestRun);
+      : normalizeDurations(CANONICAL_POWER_CURVE_DURATIONS, tables.longestRun);
 
   const points: Array<PowerCurvePoint> = [];
   for (let i = 0; i < targetDurations.length; i += 1) {
