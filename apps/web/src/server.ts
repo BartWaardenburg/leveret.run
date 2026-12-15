@@ -18,12 +18,18 @@ import { webRoutes } from "./app/webRoutes.ts";
 const API_ORIGIN = "http://api.internal";
 
 /**
+ * Resolved relative to this module so local dev and isolated stack-lane
+ * working directories always build the web package from `apps/web`.
+ */
+const WEB_ROOT = decodeURIComponent(new URL("..", import.meta.url).pathname);
+
+/**
  * The client bundle. Alchemy runs the build when a hashed input changes:
  * the web sources, the Vite config, the contract, or the lockfile.
  */
 const clientBundle = Command.Build("WebClient", {
   command: "pnpm run build",
-  cwd: "apps/web",
+  cwd: WEB_ROOT,
   outdir: "dist/client",
   memo: {
     include: ["src/**", "vite.config.ts", "package.json", "../../packages/contract/src/**"],
@@ -45,7 +51,9 @@ export default class Web extends Cloudflare.Worker<Web>()(
   })),
   Effect.gen(function* () {
     const fetchFrom = yield* Cloudflare.Workers.Fetch;
-    const send = yield* fetchFrom(yield* Api);
+    // At runtime, `Worker.ref(Api)` resolves the service binding without executing `Api`'s init.
+    const api = yield* globalThis.__ALCHEMY_RUNTIME__ ? Cloudflare.Worker.ref(Api) : Api;
+    const send = yield* fetchFrom(api);
     /** The API client of one request. The binding reads the environment of that request. */
     const apiClient = (context: Context.Context<RuntimeContext>): HttpClient.HttpClient =>
       HttpClient.make((request) =>

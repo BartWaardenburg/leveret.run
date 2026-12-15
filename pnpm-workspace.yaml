@@ -15,6 +15,7 @@ catalog:
   "@effect/vitest": 4.2.0
   alchemy: 2.0.0-beta.87
   "@alchemy.run/cloudflare": 2.0.0-beta.87
+  "@alchemy.run/test": 2.0.0-beta.87
   vite-plus: 1.8.0
 
 # pnpm prints the command of a script with all its arguments at the level info.
@@ -25,6 +26,7 @@ loglevel: warn
 # - effect 4.2.0 and its packages: Effect UI ships in effect 4.2.0, and the Effect packages release together.
 # - fallow 3.56.0: the version of isagentready.
 minimumReleaseAgeExclude:
+  - "@effect/platform-bun@4.2.0"
   - "@effect/platform-node-shared@4.2.0"
   - "@effect/platform-node@4.2.0"
   - "@effect/sql-d1@4.2.0"
