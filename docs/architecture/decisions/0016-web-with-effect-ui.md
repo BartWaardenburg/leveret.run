@@ -52,7 +52,7 @@ The owner decided that Leveret has no Storybook. Storybook is a React tool, and 
 - The library is experimental. Its API can change with each Effect release.
 - No component library exists for it. Leveret writes each component.
 - The map and the charts are the hard parts, and no proof exists for them in Effect UI.
-- The bundle holds the Effect runtime. The size is not measured.
+- The bundle holds the Effect runtime. The client bundle of the first page is 440 KB, 149 KB with gzip and 130 KB with Brotli (measured, 2026-12-15). Before minification, Effect UI is about one half of the code, the Effect core and Schema about one third, and the HTTP API client about one sixth (measured).
 - No component workshop exists: the owner decided that Leveret has no Storybook (see below).
 
 ## Rejected

@@ -5,11 +5,17 @@
   "exports": {
     ".": "./src/server.ts"
   },
+  "scripts": {
+    "build": "vp build"
+  },
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
     "@leveret/api": "workspace:*",
     "@leveret/contract": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "happy-dom": "21.0.4"
   }
 }
