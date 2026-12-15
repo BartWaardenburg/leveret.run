@@ -7,9 +7,7 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as HttpRouter from "effect/http/HttpRouter";
-import * as Layer from "effect/Layer";
-import { webRoutes } from "./app/webRoutes.ts";
+import { handleWebRequest } from "./app/webRoutes.ts";
 
 /**
  * The origin of the requests to the API Worker. A service binding ignores
@@ -32,7 +30,14 @@ const clientBundle = Command.Build("WebClient", {
   cwd: WEB_ROOT,
   outdir: "dist/client",
   memo: {
-    include: ["src/**", "vite.config.ts", "package.json", "../../packages/contract/src/**"],
+    include: [
+      "src/**",
+      "vite.config.ts",
+      "package.json",
+      "../../packages/contract/src/**",
+      "../../packages/tokens/src/**",
+      "../../packages/ui/src/**",
+    ],
     lockfile: true,
   },
 });
@@ -64,11 +69,7 @@ export default class Web extends Cloudflare.Worker<Web>()(
       ).pipe(HttpClient.mapRequestInput(HttpClientRequest.prependUrl(API_ORIGIN)));
     return {
       fetch: Effect.flatMap(Effect.context<RuntimeContext>(), (context) =>
-        webRoutes.pipe(
-          Layer.provide(Layer.succeed(HttpClient.HttpClient, apiClient(context))),
-          HttpRouter.toHttpEffect,
-          Effect.flatten,
-        ),
+        handleWebRequest(apiClient(context)),
       ),
     };
   }).pipe(Effect.provide(Cloudflare.Workers.FetchBinding)),

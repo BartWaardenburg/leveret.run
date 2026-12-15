@@ -1,4 +1,5 @@
-import { assert, layer } from "@effect/vitest";
+import { assert, describe, expect, layer } from "@effect/vitest";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
@@ -6,52 +7,214 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
+import { bytesToBase64 } from "../src/app/base64.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { apiAnswers, apiFake } from "./apiFake.ts";
+import {
+  apiRoutes,
+  bodiesOf,
+  posted,
+  sampleRun,
+  session,
+  signedInRoutes,
+  signedOutRoutes,
+  unauthorized,
+  urlsOf,
+} from "./apiFake.ts";
 
-/** What the entry module provides: the Router at `/` and the API client. */
-const appTest = (api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url: "/" }), api).pipe(
+/** What the entry module provides: the Router at `url` and the API client. */
+const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api).pipe(
     Layer.provideMerge(TestHost.layer()),
   );
 
-layer(appTest(apiFake(200, { status: "ok" })), { buildPerTest: true })("the home page", (it) => {
-  it.effect("shows the name and the health of the API", () =>
-    Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-      assert.strictEqual(play.root.head().title, "Leveret");
-      yield* play.expect(HtmlLocator.role("heading", { name: "Leveret" })).toExist();
-      yield* play.expect(HtmlLocator.role("status")).toHaveText("API: ok");
-    }),
-  );
-});
+const signedIn = apiRoutes(signedInRoutes);
 
-layer(appTest(apiFake(503, {})), { buildPerTest: true })("the home page without the API", (it) => {
-  it.effect("says that the API does not answer", () =>
-    Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-      yield* play.expect(Locator.text("The API does not answer.")).toExist();
-    }),
-  );
-});
-
-const recovering = apiAnswers({ status: 503, body: {} }, { status: 200, body: { status: "ok" } });
-
-layer(appTest(recovering.layer), { buildPerTest: true })(
-  "the home page when the API comes back",
-  (it) => {
-    it.effect("checks the API again when the user asks", () =>
+describe("the app on the test host", () => {
+  layer(appTest("/", signedIn.layer), { buildPerTest: true })("the runs page", (it) => {
+    it.effect("lists the runs of the user with a link to each review", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        yield* play.expect(HtmlLocator.role("alert")).toHaveText("The API does not answer.");
-        yield* play.click(HtmlLocator.role("button", { name: "Check again" }));
-        yield* play.expect(HtmlLocator.role("status")).toHaveText("API: ok");
-        yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
-        assert.deepStrictEqual(recovering.requests, [
-          "http://api.test/health",
-          "http://api.test/health",
+        assert.strictEqual(play.root.head().title, "Runs · Leveret");
+        yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
+        yield* play.expect(HtmlLocator.role("link", { name: "tempo.fit" })).toExist();
+        const link = play.root.get(HtmlLocator.role("link", { name: "tempo.fit" }));
+        expect(link.attrs?.["href"]).toBe(`/runs/${sampleRun.id}`);
+        yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toExist();
+      }),
+    );
+  });
+
+  layer(appTest("/", apiRoutes(signedOutRoutes).layer), { buildPerTest: true })(
+    "the runs page without a session",
+    (it) => {
+      it.effect("shows the sign-in link in the page and in the sidebar", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.expect(Locator.text("Signed out.", { exact: false })).toExist();
+          const links = play.root.all(HtmlLocator.role("link", { name: "Sign in" }));
+          expect(links.length).toBe(2);
+          yield* play.expect(HtmlLocator.role("table", { name: "Runs" })).toBeAbsent();
+        }),
+      );
+    },
+  );
+
+  layer(appTest(`/runs/${sampleRun.id}`, signedIn.layer), { buildPerTest: true })(
+    "the run review",
+    (it) => {
+      it.effect("shows the readouts and the power, heart rate and pace lanes", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          assert.strictEqual(play.root.head().title, "tempo.fit · Leveret");
+          yield* play
+            .expect(HtmlLocator.role("group", { name: "Average power" }))
+            .toHaveText("Average power281 W");
+          yield* play
+            .expect(HtmlLocator.role("group", { name: "Distance" }))
+            .toHaveText("Distance12.35 km");
+          yield* play
+            .expect(HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }))
+            .toExist();
+        }),
+      );
+    },
+  );
+
+  const missing = apiRoutes({
+    ...signedInRoutes,
+    "/runs/run_gone": {
+      status: 404,
+      body: { _tag: "@leveret/contract/NotFoundError", message: "Run run_gone not found." },
+    },
+  });
+
+  layer(appTest("/runs/run_gone", missing.layer), { buildPerTest: true })(
+    "the review of a missing run",
+    (it) => {
+      it.effect("says that the run is not found", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.expect(HtmlLocator.role("alert")).toHaveText("Run not found.");
+        }),
+      );
+    },
+  );
+
+  layer(appTest("/fitness", signedIn.layer), { buildPerTest: true })("the fitness page", (it) => {
+    it.effect("shows critical power, the CP history and the daily load", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play
+          .expect(HtmlLocator.role("group", { name: "Critical power" }))
+          .toHaveText("Critical power288 W");
+        yield* play.expect(HtmlLocator.role("group", { name: "Form" })).toHaveText("Form-17.2");
+        const history = play.root.get(HtmlLocator.role("table", { name: "Critical power" }));
+        const rows = Locator.all(history, Locator.tag("tr"));
+        expect(Arr.map(rows, (row) => Locator.textOf(row))).toStrictEqual([
+          "DateLeveret CP (W)Stryd CP (W)Delta (W)",
+          "2026-10-15288285+3",
+          "2026-10-01281--",
+        ]);
+        const daily = play.root.get(
+          HtmlLocator.role("table", { name: "Fitness, fatigue and form" }),
+        );
+        expect(
+          Arr.map(Locator.all(daily, Locator.tag("tr")), (row) => Locator.textOf(row)),
+        ).toStrictEqual([
+          "DateLoadFitnessFatigueForm",
+          "2026-10-1595.341.558.7-17.2",
+          "2026-10-140.040.250.1-9.9",
         ]);
       }),
     );
-  },
-);
+  });
+
+  const importApi = apiRoutes({
+    ...signedInRoutes,
+    "/imports/fit": [
+      { status: 200, body: { version: 1, runId: sampleRun.id, deduplicated: false, changeSeq: 1 } },
+      { status: 200, body: { version: 1, runId: sampleRun.id, deduplicated: true, changeSeq: 1 } },
+    ],
+  });
+
+  layer(appTest("/import", importApi.layer), { buildPerTest: true })("the import page", (it) => {
+    it.effect("reads each chosen file, posts it as base64 and links the run", () =>
+      Effect.gen(function* () {
+        const bytes = new Uint8Array([14, 16, 0x6c, 0x08, 0xff, 0x00, 0x7f]);
+        const first = new File([bytes], "tempo.fit");
+        const again = new File([bytes], "tempo-copy.fit");
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(HtmlLocator.label("Stryd CP (W)"), "285");
+        yield* play.change(HtmlLocator.label("FIT files"), { files: [first, again] });
+        yield* play.expect(Locator.text("Imported")).toExist();
+        yield* play.expect(Locator.text("Duplicate")).toExist();
+        expect(yield* bodiesOf(posted(importApi))).toStrictEqual([
+          { filename: "tempo.fit", fitBase64: bytesToBase64(bytes), strydCpWatts: 285 },
+          { filename: "tempo-copy.fit", fitBase64: bytesToBase64(bytes), strydCpWatts: 285 },
+        ]);
+        const links = play.root.all(HtmlLocator.role("link", { name: "Open run" }));
+        expect(Arr.map(links, (link) => link.attrs?.["href"])).toStrictEqual([
+          `/runs/${sampleRun.id}`,
+          `/runs/${sampleRun.id}`,
+        ]);
+      }),
+    );
+
+    it.effect("refuses a Stryd CP that is not a positive number", () =>
+      Effect.gen(function* () {
+        const before = posted(importApi).length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(HtmlLocator.label("Stryd CP (W)"), "-5");
+        yield* play.change(HtmlLocator.label("FIT files"), {
+          files: [new File([new Uint8Array([1])], "bad.fit")],
+        });
+        yield* play
+          .expect(Locator.text("Failed: Stryd CP must be a positive number of watts."))
+          .toExist();
+        const posts = Arr.drop(posted(importApi), before);
+        expect(posts).toStrictEqual([]);
+      }),
+    );
+  });
+
+  const signInApi = apiRoutes({
+    ...signedOutRoutes,
+    "/auth/passkey/login/options": {
+      status: 200,
+      body: { challengeId: "c1", options: { challenge: "AAEC", rpId: "localhost" } },
+    },
+  });
+
+  layer(appTest("/signin", signInApi.layer), { buildPerTest: true })("the sign-in page", (it) => {
+    it.effect("asks the API for options and reports a browser without passkeys", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Sign in with passkey" }));
+        yield* play
+          .expect(HtmlLocator.role("alert"))
+          .toHaveText("This browser has no passkey support.");
+        expect(urlsOf(posted(signInApi))).toStrictEqual([
+          "http://api.test/auth/passkey/login/options",
+        ]);
+      }),
+    );
+  });
+
+  const signOutApi = apiRoutes({
+    ...signedInRoutes,
+    "/auth/session": [session, unauthorized],
+    "/auth/logout": { status: 200, body: { ok: true } },
+  });
+
+  layer(appTest("/", signOutApi.layer), { buildPerTest: true })("signing out", (it) => {
+    it.effect("ends the session and goes to the sign-in page", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
+        yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();
+        yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toBeAbsent();
+        expect(urlsOf(posted(signOutApi))).toStrictEqual(["http://api.test/auth/logout"]);
+      }),
+    );
+  });
+});

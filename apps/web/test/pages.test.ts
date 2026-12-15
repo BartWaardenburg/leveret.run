@@ -1,33 +1,53 @@
 import { describe, expect, it } from "@effect/vitest";
+import { palette } from "@leveret/tokens/tokens";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
-import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpEffect from "effect/http/HttpEffect";
 import * as Layer from "effect/Layer";
+import * as Order from "effect/Order";
 import * as Str from "effect/String";
 import { CLIENT_SCRIPT } from "../src/app/pages.ts";
-import { webRoutes } from "../src/app/webRoutes.ts";
-import { apiAnswers } from "./apiFake.ts";
+import { handleWebRequest } from "../src/app/webRoutes.ts";
+import {
+  type ApiFake,
+  apiRoutes,
+  sampleRun,
+  signedInRoutes,
+  signedOutRoutes,
+  urlsOf,
+} from "./apiFake.ts";
 
-const get = (
-  path: string,
-  api: Layer.Layer<HttpClient.HttpClient> = apiAnswers({ status: 200, body: { status: "ok" } })
-    .layer,
-) =>
+/** The session cookie of the browser in these tests. */
+const COOKIE = "leveret_session=token-1";
+
+/** Sends one request through the handler of the web Worker. */
+const send = (path: string, api: Layer.Layer<HttpClient.HttpClient>, init: RequestInit = {}) =>
   Effect.gen(function* () {
-    const app = HttpRouter.toWebHandler(webRoutes.pipe(Layer.provide(api)), {
-      disableLogger: true,
-    });
-    yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+    const client = yield* Effect.provide(Effect.service(HttpClient.HttpClient), api);
+    const handler = HttpEffect.toWebHandler(handleWebRequest(client));
     const response = yield* Effect.promise(() =>
-      app.handler(new Request(`http://localhost${path}`)),
+      handler(new Request(`http://localhost${path}`, init)),
     );
     return {
       status: response.status,
       contentType: response.headers.get("content-type"),
+      setCookie: response.headers.getSetCookie(),
       body: yield* Effect.promise(() => response.text()),
     };
   });
+
+const signedIn = (): ApiFake => apiRoutes(signedInRoutes);
+
+/** Every page path of the application, with a word that its server render shows. */
+const PAGES: ReadonlyArray<readonly [string, string]> = [
+  ["/", "tempo.fit"],
+  ["/signin", "Sign in with passkey"],
+  ["/import", "FIT files"],
+  ["/fitness", "Critical power"],
+  [`/runs/${sampleRun.id}`, "Average power"],
+];
 
 /** An API that cannot be reached: every request fails in transport. */
 const unreachableApi = Layer.succeed(
@@ -42,68 +62,203 @@ const unreachableApi = Layer.succeed(
 );
 
 describe("the server render", () => {
-  it.effect("renders the home page with the health of the API", () =>
+  it.effect.each(PAGES)("renders %s in Reed Rhythm with no NaN", ([path, text]) =>
     Effect.gen(function* () {
-      const page = yield* get("/");
+      const page = yield* send(path, signedIn().layer, { headers: { cookie: COOKIE } });
       expect(page.status).toBe(200);
-      expect(page.body).toMatch(/<title[^>]*>Leveret<\/title>/u);
-      expect(page.body).toContain("<h1>Leveret</h1>");
-      expect(page.body).toContain('<p role="status">API: ok</p>');
-    }).pipe(Effect.scoped),
+      expect(page.contentType).toContain("text/html");
+      expect(page.body).toContain(text);
+      expect(page.body).toContain(`--color-sand: ${palette.sand};`);
+      expect(page.body).toContain(`--color-paper: ${palette.paper};`);
+      expect(page.body).toContain(`--color-ink: ${palette.ink};`);
+      expect(page.body).toContain("Source Serif 4");
+      expect(page.body).toContain("Figtree");
+      expect(page.body).toContain("font-variant-numeric: var(--font-numeric)");
+      expect(page.body).not.toContain("NaN");
+      expect(page.body).not.toContain("Infinity");
+      expect(page.body).toContain('<nav aria-label="Main">');
+    }),
+  );
+
+  it.effect("forwards the cookie of the browser to every API call of the render", () =>
+    Effect.gen(function* () {
+      const api = signedIn();
+      yield* send("/", api.layer, { headers: { cookie: COOKIE, "x-other": "kept back" } });
+      expect(Arr.sort(urlsOf(api.requests), Order.String)).toStrictEqual([
+        "http://api.test/auth/session",
+        "http://api.test/runs",
+      ]);
+      for (const request of api.requests) {
+        expect(request.headers["cookie"]).toBe(COOKIE);
+        expect(request.headers["x-other"]).toBeUndefined();
+      }
+    }),
+  );
+
+  it.effect("renders the runs of the signed-in user with links and signatures", () =>
+    Effect.gen(function* () {
+      const page = yield* send("/", signedIn().layer, { headers: { cookie: COOKIE } });
+      expect(page.body).toMatch(/<title[^>]*>Runs · Leveret<\/title>/u);
+      expect(page.body).toContain(`href="/runs/${sampleRun.id}"`);
+      expect(page.body).toContain("2026-10-15 07:30");
+      expect(page.body).toContain("12.35");
+      expect(page.body).toContain("1:02:05");
+      expect(page.body).toContain(
+        'aria-label="Run signature: pace above the line, heart rate below"',
+      );
+      expect(page.body).toContain("Sign out");
+    }),
+  );
+
+  it.effect("renders the sign-in link when the browser has no session", () =>
+    Effect.gen(function* () {
+      const page = yield* send("/", apiRoutes(signedOutRoutes).layer);
+      expect(page.status).toBe(200);
+      expect(page.body).toContain('data-state="signed-out"');
+      expect(page.body).toContain('href="/signin"');
+      expect(page.body).not.toContain("tempo.fit");
+    }),
+  );
+
+  it.effect("renders the chart lanes of a run review", () =>
+    Effect.gen(function* () {
+      const page = yield* send(`/runs/${sampleRun.id}`, signedIn().layer, {
+        headers: { cookie: COOKIE },
+      });
+      expect(page.body).toContain('data-lane="power"');
+      expect(page.body).toContain('data-lane="heartRate"');
+      expect(page.body).toContain('data-lane="pace"');
+      expect(page.body).toContain("Pace (min/km)");
+    }),
   );
 
   it.effect("links the client bundle and embeds the hydration state", () =>
     Effect.gen(function* () {
-      const page = yield* get("/");
+      const page = yield* send("/", signedIn().layer, { headers: { cookie: COOKIE } });
       expect(page.body).toContain(`<script type="module" src="${CLIENT_SCRIPT}"></script>`);
       const state = Str.split('<script type="application/json" id="state">')(page.body)[1] ?? "";
-      // The settled health query travels with the page, so the client does not fetch it again.
-      expect(state).toMatch(/^\{.*"~query".*"status":"ok".*\}<\/script>/su);
+      expect(state).toMatch(/^\{.*"~query".*"tempo\.fit".*\}<\/script>/su);
       expect(state).toContain('"/App"');
-    }).pipe(Effect.scoped),
+    }),
   );
 
-  it.effect("answers an unknown path with 404", () =>
+  it.effect("answers an unknown path with 404 inside the shell", () =>
     Effect.gen(function* () {
-      const page = yield* get("/nowhere");
+      const page = yield* send("/nowhere", signedIn().layer);
       expect(page.status).toBe(404);
       expect(page.body).toContain("Page not found.");
-    }).pipe(Effect.scoped),
+      expect(page.body).toContain('<nav aria-label="Main">');
+      expect(page.body).toMatch(/<title[^>]*>Not found<\/title>/u);
+      expect(page.body).not.toContain("NaN");
+    }),
+  );
+
+  it.effect("renders the API alert when the API cannot be reached", () =>
+    Effect.gen(function* () {
+      const page = yield* send("/fitness", unreachableApi);
+      expect(page.status).toBe(200);
+      expect(page.body).toContain("The API does not answer.");
+    }),
   );
 });
 
 describe("the API proxy", () => {
-  it.effect("forwards a read under /api to the API without the prefix", () =>
+  it.effect("forwards a GET under /api with its query and the forwarded headers only", () =>
     Effect.gen(function* () {
-      const api = apiAnswers({ status: 200, body: { status: "ok" } });
-      const response = yield* get("/api/health?probe=1", api.layer);
+      const api = signedIn();
+      const response = yield* send("/api/runs?probe=1", api.layer, {
+        headers: {
+          cookie: COOKIE,
+          authorization: "Bearer token-2",
+          accept: "application/json",
+          "x-forwarded-for": "203.0.113.9",
+        },
+      });
       expect(response.status).toBe(200);
       expect(response.contentType).toContain("application/json");
-      expect(response.body).toBe('{"status":"ok"}');
-      expect(api.requests).toStrictEqual(["http://api.test/health?probe=1"]);
-    }).pipe(Effect.scoped),
+      expect(response.body).toContain('"filename":"tempo.fit"');
+      expect(api.requests).toHaveLength(1);
+      const [request] = api.requests;
+      expect(request?.method).toBe("GET");
+      expect(request?.url).toBe("http://api.test/runs?probe=1");
+      expect(request?.headers["cookie"]).toBe(COOKIE);
+      expect(request?.headers["authorization"]).toBe("Bearer token-2");
+      expect(request?.headers["accept"]).toBe("application/json");
+      expect(request?.headers["x-forwarded-for"]).toBeUndefined();
+    }),
+  );
+
+  it.effect("forwards a POST with its body and content type, and passes set-cookie back", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({
+        "/auth/passkey/register/verify": {
+          status: 200,
+          body: { userId: "user-1", deviceId: "device-1", sessionToken: "s", expiresAt: 1 },
+          headers: { "set-cookie": "leveret_session=new-token; Path=/; HttpOnly; SameSite=Lax" },
+        },
+      });
+      const payload = '{"challengeId":"c1","response":{"id":"x"}}';
+      const response = yield* send("/api/auth/passkey/register/verify", api.layer, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: COOKIE },
+        body: payload,
+      });
+      expect(response.status).toBe(200);
+      expect(response.setCookie).toStrictEqual([
+        "leveret_session=new-token; Path=/; HttpOnly; SameSite=Lax",
+      ]);
+      const [request] = api.requests;
+      expect(request?.method).toBe("POST");
+      expect(request?.url).toBe("http://api.test/auth/passkey/register/verify");
+      expect(request?.headers["content-type"]).toBe("application/json");
+      expect(request?.headers["cookie"]).toBe(COOKIE);
+      expect(request?.body).toBe(payload);
+    }),
+  );
+
+  it.effect("forwards a POST without a body", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({
+        "/auth/passkey/login/options": {
+          status: 200,
+          body: { challengeId: "c2", options: { challenge: "abc" } },
+        },
+      });
+      const response = yield* send("/api/auth/passkey/login/options", api.layer, {
+        method: "POST",
+      });
+      expect(response.status).toBe(200);
+      expect(api.requests[0]?.method).toBe("POST");
+      expect(api.requests[0]?.body).toBe("");
+    }),
   );
 
   it.effect("forwards a read with duplicate leading slashes without slicing the path", () =>
     Effect.gen(function* () {
-      const api = apiAnswers({ status: 200, body: { status: "ok" } });
-      const response = yield* get("//api/health?probe=1", api.layer);
+      const api = signedIn();
+      const response = yield* send("//api/health?probe=1", api.layer);
       expect(response.status).toBe(200);
-      expect(api.requests).toStrictEqual(["http://api.test/health?probe=1"]);
-    }).pipe(Effect.scoped),
+      expect(urlsOf(api.requests)).toStrictEqual(["http://api.test/health?probe=1"]);
+    }),
   );
 
   it.effect("passes the status of the API through", () =>
     Effect.gen(function* () {
-      const response = yield* get("/api/health", apiAnswers({ status: 503, body: {} }).layer);
-      expect(response.status).toBe(503);
-    }).pipe(Effect.scoped),
+      const response = yield* send("/api/runs", apiRoutes(signedOutRoutes).layer);
+      expect(response.status).toBe(401);
+    }),
   );
 
   it.effect("answers 502 when the API cannot be reached", () =>
     Effect.gen(function* () {
-      const response = yield* get("/api/health", unreachableApi);
-      expect(response.status).toBe(502);
-    }).pipe(Effect.scoped),
+      const read = yield* send("/api/health", unreachableApi);
+      expect(read.status).toBe(502);
+      const write = yield* send("/api/imports/fit", unreachableApi, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      expect(write.status).toBe(502);
+    }),
   );
 });

@@ -1,0 +1,161 @@
+import { colorValue, spacing } from "@leveret/tokens/tokens";
+import { BadRequestError, Unauthorized } from "@leveret/contract/Errors";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Head, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { GetSession, LeveretClient, RunsTag, SessionTag } from "../leveret.ts";
+import { PasskeyFailed, Passkeys } from "../passkeys.ts";
+import { AppRoute } from "../routes.ts";
+import { apiAlert, buttonStyle, loading, pageHeading } from "../view.ts";
+
+const AppNavigation = Router.navigable(AppRoute);
+
+/** What the sign-in page shows below the buttons. */
+const SignInModel = UiSchema.TaggedEnum({
+  Idle: {},
+  Working: { action: Schema.Literals(["register", "signIn"]) },
+  Failed: { message: Schema.String },
+});
+
+const SignInMessage = UiSchema.TaggedEnum({
+  ClickedRegister: {},
+  ClickedSignIn: {},
+  SucceededPasskey: {},
+  FailedPasskey: { message: Schema.String },
+});
+
+/** The text of a failed ceremony. */
+const failureMessage = (error: unknown): string => {
+  if (Schema.is(PasskeyFailed)(error) || Schema.is(BadRequestError)(error)) {
+    return error.message;
+  }
+  if (Schema.is(Unauthorized)(error)) {
+    return "The passkey was not accepted.";
+  }
+  return "The API does not answer.";
+};
+
+/** The two passkey ceremonies of the page. */
+const PasskeyAction = Schema.Literals(["register", "signIn"]);
+
+/**
+ * Runs one passkey ceremony: options from the API, the ceremony of the
+ * browser, then the check by the API, which sets the session cookie.
+ */
+class RunPasskeyCeremony extends Command.Service<RunPasskeyCeremony>()(
+  "leveret/RunPasskeyCeremony",
+  {
+    args: { action: PasskeyAction },
+    success: SignInMessage,
+    invalidates: () => [SessionTag, RunsTag],
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      const passkeys = yield* Passkeys;
+      const register = Effect.gen(function* () {
+        const options = yield* client.auth.registerOptions({ payload: {} });
+        const response = yield* passkeys.register(options.options);
+        yield* client.auth.registerVerify({
+          payload: { challengeId: options.challengeId, response },
+        });
+      });
+      const signIn = Effect.gen(function* () {
+        const options = yield* client.auth.loginOptions();
+        const response = yield* passkeys.authenticate(options.options);
+        yield* client.auth.loginVerify({ payload: { challengeId: options.challengeId, response } });
+      });
+      return ({ action }) =>
+        (action === "register" ? register : signIn).pipe(
+          Effect.match({
+            onSuccess: () => SignInMessage.SucceededPasskey(),
+            onFailure: (error) => SignInMessage.FailedPasskey({ message: failureMessage(error) }),
+          }),
+        );
+    }),
+  );
+}
+
+const statusLine = <M>(h: Html.H<M>, model: typeof SignInModel.Type) =>
+  SignInModel.match(model, {
+    Idle: () => null,
+    Working: ({ action }) =>
+      h.p
+        .attr("role", "status")
+        .children(action === "register" ? "Registering passkey" : "Signing in"),
+    Failed: ({ message }) =>
+      h.p
+        .attr("role", "alert")
+        .style({ color: colorValue("deepHeather") })
+        .children(message),
+  });
+
+/** Passkey registration and sign-in. A success goes to the runs. */
+export const SignInPage = Html.component({
+  name: "SignInPage",
+  model: SignInModel,
+  message: SignInMessage,
+  queries: { session: { query: GetSession, args: () => ({}) } },
+})
+  .make({
+    init: () => SignInModel.Idle(),
+    update: {
+      ClickedRegister: ($) =>
+        $.set(SignInModel.Working({ action: "register" })).run(
+          RunPasskeyCeremony.make({ action: "register" }),
+        ),
+      ClickedSignIn: ($) =>
+        $.set(SignInModel.Working({ action: "signIn" })).run(
+          RunPasskeyCeremony.make({ action: "signIn" }),
+        ),
+      SucceededPasskey: ($) =>
+        $.set(SignInModel.Idle()).run(AppNavigation.Home.push().pipe(Command.asNoop)),
+      FailedPasskey: ($, { message }) => $.set(SignInModel.Failed({ message })),
+    },
+    head: () => [Head.title("Sign in")],
+    view: (h, model) => {
+      const working = model._tag === "Working";
+      return h.section(
+        pageHeading(h, "Sign in"),
+        AsyncResult.match(h.queries.session, {
+          onInitial: () => loading(h),
+          onFailure: () => apiAlert(h),
+          onSuccess: ({ value }) =>
+            value === null ? null : h.p.attr("data-state", "signed-in").children("Signed in."),
+        }),
+        h.div
+          .style({
+            display: "flex",
+            flexWrap: "wrap",
+            gap: `${spacing.sm}px`,
+            margin: `${spacing.md}px 0`,
+          })
+          .children(
+            h.button
+              .attr("type", "button")
+              .style(buttonStyle)
+              .disabled(working)
+              .on("click", SignInMessage.ClickedSignIn())
+              .children("Sign in with passkey"),
+            h.button
+              .attr("type", "button")
+              .style({ ...buttonStyle, background: colorValue("deepHeather") })
+              .disabled(working)
+              .on("click", SignInMessage.ClickedRegister())
+              .children("Register passkey"),
+          ),
+        statusLine(h, model),
+      );
+    },
+  })
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(GetSession.layer, RunPasskeyCeremony.layer).pipe(
+        Layer.provide([LeveretClient.layer, Passkeys.layerBrowser]),
+      ),
+    ),
+  );

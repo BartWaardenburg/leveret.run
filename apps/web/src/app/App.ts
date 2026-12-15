@@ -1,53 +1,135 @@
+import { colorValue, fontStack, spacing, typeScale } from "@leveret/tokens/tokens";
+import { AppShell } from "@leveret/ui/components/AppShell";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Head, UiSchema } from "effect/ui";
+import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
-import { GetHealth } from "./GetHealth.ts";
+import { GetSession, LeveretClient, RunsTag, SessionTag } from "./leveret.ts";
+import { FitnessPage } from "./pages/FitnessPage.ts";
+import { ImportPage } from "./pages/ImportPage.ts";
+import { RunReviewPage } from "./pages/RunReviewPage.ts";
+import { RunsPage } from "./pages/RunsPage.ts";
+import { SignInPage } from "./pages/SignInPage.ts";
 import { AppRoute } from "./routes.ts";
+import { pageHeading } from "./view.ts";
 
-/** What the user does on the page. */
+const AppNavigation = Router.navigable(AppRoute);
+
+/** The links of the sidebar. */
+const NAV_LINKS = [
+  { href: AppRoute.Home.href(), label: "Runs" },
+  { href: AppRoute.Import.href(), label: "Import" },
+  { href: AppRoute.Fitness.href(), label: "Fitness" },
+];
+
+/** The sidebar link that a route highlights. A run review belongs to the runs. */
+const currentLink = (route: AppRoute): string =>
+  AppRoute.match(route, {
+    Home: () => AppRoute.Home.href(),
+    RunReview: () => AppRoute.Home.href(),
+    Import: () => AppRoute.Import.href(),
+    Fitness: () => AppRoute.Fitness.href(),
+    SignIn: () => AppRoute.SignIn.href(),
+    NotFound: () => "",
+  });
+
 const AppMessage = UiSchema.TaggedEnum({
-  ClickedCheckAgain: {},
+  ChangedRoute: { route: AppRoute },
+  ClickedSignOut: {},
+  SignedOut: {},
 });
 
-/** Marks the health of the API stale, so the page fetches it again. */
-const CheckHealthAgain = Command.make("CheckHealthAgain", {}, () => GetHealth.invalidate());
+/** Ends the session of the browser. A failure still goes to the sign-in page. */
+class SignOut extends Command.Service<SignOut>()("leveret/SignOut", {
+  success: AppMessage,
+  invalidates: () => [SessionTag, RunsTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.auth.logout().pipe(Effect.ignore, Effect.as(AppMessage.SignedOut()));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+const actionStyle = {
+  display: "block",
+  width: "100%",
+  textAlign: "left",
+  padding: `${spacing.xs}px ${spacing.sm}px`,
+  fontFamily: fontStack("sans"),
+  fontSize: `${typeScale.md}px`,
+  color: colorValue("deepOlive"),
+  background: "transparent",
+  border: `1px solid ${colorValue("line")}`,
+  borderRadius: "4px",
+  textDecoration: "none",
+  cursor: "pointer",
+};
 
 /**
- * The root of the web application. It shows the name and the health of the
- * API. The entry module provides only the platform services: the Router and
- * the `HttpClient`.
+ * The root of the web application: the sidebar shell around the page of
+ * the current route. The entry module provides only the platform services:
+ * the Router and the `HttpClient`.
  */
 export const App = Html.component({
   name: "App",
   props: Schema.Struct({ route: AppRoute }),
   model: Schema.Struct({ route: AppRoute }),
   message: AppMessage,
-  queries: { health: { query: GetHealth, args: () => ({}) } },
+  queries: { session: { query: GetSession, args: () => ({}) } },
 })
   .make({
     init: ($) => ({ route: $.props.route }),
     update: {
-      ClickedCheckAgain: ($) => $.run(CheckHealthAgain.make().pipe(Command.asNoop)),
+      ChangedRoute: (_, { route }) => ({ route }),
+      ClickedSignOut: ($) => $.run(SignOut.make()),
+      SignedOut: ($) => $.run(AppNavigation.SignIn.push().pipe(Command.asNoop)),
     },
-    head: () => [Head.title("Leveret"), HtmlHead.lang("en")],
+    subscriptions: ({ model }) => [
+      Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
+    ],
+    head: ({ model }) => [
+      Head.titleTemplate((title) => `${title} · Leveret`),
+      HtmlHead.lang("en"),
+      ...(model.route._tag === "NotFound" ? [Head.title("Not found")] : []),
+    ],
     view: (h, { route }) =>
-      h.main(
-        h.h1("Leveret"),
-        AppRoute.match(route, {
-          Home: () => [
-            AsyncResult.match(h.queries.health, {
-              onInitial: () => h.p("Checking the API."),
-              onFailure: () => h.p.attr("role", "alert").children("The API does not answer."),
-              onSuccess: ({ value }) => h.p.attr("role", "status").children(`API: ${value.status}`),
+      AppShell(h, {
+        props: { links: NAV_LINKS, current: currentLink(route) },
+        slots: {
+          actions:
+            AsyncResult.isSuccess(h.queries.session) && h.queries.session.value !== null
+              ? h.button
+                  .attr("type", "button")
+                  .style(actionStyle)
+                  .on("click", AppMessage.ClickedSignOut())
+                  .children("Sign out")
+              : h.a
+                  .attrs({
+                    href: AppRoute.SignIn.href(),
+                    "aria-current":
+                      currentLink(route) === AppRoute.SignIn.href() ? "page" : undefined,
+                  })
+                  .style(actionStyle)
+                  .children("Sign in"),
+          content: h.div(
+            AppRoute.match(route, {
+              Home: (page) => RunsPage(h, { key: AppRoute.printPath(page) }),
+              RunReview: (page) =>
+                RunReviewPage(h, {
+                  key: AppRoute.printPath(page),
+                  props: { runId: page.params.runId },
+                }),
+              Import: (page) => ImportPage(h, { key: AppRoute.printPath(page) }),
+              Fitness: (page) => FitnessPage(h, { key: AppRoute.printPath(page) }),
+              SignIn: (page) => SignInPage(h, { key: AppRoute.printPath(page) }),
+              NotFound: () => [pageHeading(h, "Not found"), h.p("Page not found.")],
             }),
-            h.button
-              .attr("type", "button")
-              .on("click", AppMessage.ClickedCheckAgain())
-              .children("Check again"),
-          ],
-          NotFound: () => h.p("Page not found."),
-        }),
-      ),
+          ),
+        },
+      }),
   })
-  .pipe(Component.provide(GetHealth.layer));
+  .pipe(Component.provide(Layer.mergeAll(GetSession.layer, SignOut.layer)));

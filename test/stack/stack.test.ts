@@ -36,6 +36,7 @@ import { makeSoftwareAuthenticator } from "./support/softwareAuthenticator.ts";
 /**
  * Local workerd stack tests (`dev: true`, no Cloudflare credentials):
  * - `/health` on API and SSR page on Web through the service binding;
+ * - Web pages and the `/api` proxy with a passkey session cookie and a FIT import;
  * - D1 accounts database binding and migrations (`0001_initial.sql`, `0002_auth.sql`);
  * - Per-user Durable Object with SQLite v1 -> v2 -> v3 migration;
  * - Passkey registration, login, cookie/bearer session auth, and logout;
@@ -170,8 +171,101 @@ test(
 
     const page = yield* sendText(HttpClientRequest.get(`${webUrl}/`));
     expect(page.status).toBe(200);
-    expect(page.text).toContain("<h1>Leveret</h1>");
-    expect(page.text).toContain("API: ok");
+    expect(page.text).toContain('<nav aria-label="Main">');
+    expect(page.text).toContain('data-state="signed-out"');
+    expect(page.text).toContain("--color-sand: #F7EFE2;");
+  }),
+);
+
+test(
+  "renders the web pages and proxies a passkey session and a FIT import through the web Worker",
+  Effect.gen(function* () {
+    const { webUrl } = yield* context;
+    const authenticator = yield* makeSoftwareAuthenticator;
+
+    const signIn = yield* sendText(HttpClientRequest.get(`${webUrl}/signin`));
+    expect(signIn.status).toBe(200);
+    expect(signIn.text).toContain("Sign in with passkey");
+    expect(signIn.text).toContain("Register passkey");
+
+    const missing = yield* sendText(HttpClientRequest.get(`${webUrl}/nowhere`));
+    expect(missing.status).toBe(404);
+    expect(missing.text).toContain("Page not found.");
+
+    // Registration through the `/api` proxy of the web Worker.
+    const regOpts = yield* postJson(
+      `${webUrl}/api/auth/passkey/register/options`,
+      { deviceLabel: "Web Proxy Authenticator" },
+      PasskeyRegisterOptionsResponse,
+    );
+    expect(regOpts.status).toBe(200);
+    const attestation = yield* authenticator.register(
+      String(regOpts.data.options["challenge"]),
+      "localhost",
+      "http://localhost",
+    );
+    const regVerify = yield* postJson(
+      `${webUrl}/api/auth/passkey/register/verify`,
+      { challengeId: regOpts.data.challengeId, response: attestation },
+      AuthSessionResponse,
+    );
+    expect(regVerify.status).toBe(200);
+    const setCookie = regVerify.headers["set-cookie"] ?? "";
+    expect(Str.startsWith(`${SESSION_COOKIE_NAME}=`)(setCookie)).toBe(true);
+    expect(Str.includes("HttpOnly")(setCookie)).toBe(true);
+    const cookie = { cookie: Str.split(";")(setCookie)[0] ?? "" };
+
+    // The server render of a signed-in user reads the API with the cookie of the browser.
+    const emptyHome = yield* sendText(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${webUrl}/`), cookie),
+    );
+    expect(emptyHome.status).toBe(200);
+    expect(emptyHome.text).toContain("No runs.");
+    expect(emptyHome.text).toContain("Sign out");
+
+    const imported = yield* postJson(
+      `${webUrl}/api/imports/fit`,
+      {
+        filename: "proxy.fit",
+        fitBase64: buildSyntheticFitBase64("2026-10-16T07:30:00.000Z", 90),
+        strydCpWatts: 280,
+      },
+      ImportFitResponse,
+      cookie,
+    );
+    expect(imported.status).toBe(200);
+    expect(imported.data.deduplicated).toBe(false);
+
+    const home = yield* sendText(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${webUrl}/`), cookie),
+    );
+    expect(home.text).toContain("proxy.fit");
+    expect(home.text).toContain(`href="/runs/${imported.data.runId}"`);
+    expect(home.text).not.toContain("NaN");
+
+    const review = yield* sendText(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.get(`${webUrl}/runs/${imported.data.runId}`),
+        cookie,
+      ),
+    );
+    expect(review.status).toBe(200);
+    expect(review.text).toContain('data-lane="power"');
+    expect(review.text).toContain('data-lane="pace"');
+    expect(review.text).not.toContain("NaN");
+
+    const fitness = yield* sendText(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${webUrl}/fitness`), cookie),
+    );
+    expect(fitness.status).toBe(200);
+    expect(fitness.text).toContain("Critical power");
+    expect(fitness.text).not.toContain("NaN");
+
+    const runs = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${webUrl}/api/runs`), cookie),
+      RunListDocument,
+    );
+    expect(runs.data.runs).toHaveLength(1);
   }),
 );
 
