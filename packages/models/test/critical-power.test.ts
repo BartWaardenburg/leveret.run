@@ -1,0 +1,141 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  CRITICAL_POWER_MAX_STANDARD_ERROR_PCT,
+  CRITICAL_POWER_MODEL_VERSION,
+  fitCriticalPower,
+  fitCriticalPowerFromWindow,
+  type DatedPowerCurve,
+} from "../src/CriticalPower.ts";
+import type { PowerCurvePoint } from "../src/PowerCurve.ts";
+
+const makeSyntheticEfforts = (
+  cpWatts: number,
+  wPrimeJoules: number,
+  durationsSeconds: ReadonlyArray<number>,
+): ReadonlyArray<PowerCurvePoint> => {
+  const points: Array<PowerCurvePoint> = [];
+  for (let i = 0; i < durationsSeconds.length; i += 1) {
+    const durationSeconds = durationsSeconds[i];
+    if (durationSeconds !== undefined) {
+      points.push({
+        durationSeconds,
+        watts: cpWatts + wPrimeJoules / durationSeconds,
+      });
+    }
+  }
+  return points;
+};
+
+describe("critical power model", () => {
+  it("recovers known CP and W' within 0.1% on synthetic curves", () => {
+    const trueCp = 300;
+    const trueWPrime = 18000;
+    const efforts = makeSyntheticEfforts(trueCp, trueWPrime, [120, 180, 300, 480, 600, 900]);
+
+    const result = fitCriticalPower(efforts);
+    expect(result.status).toBe("fitted");
+    if (result.status !== "fitted") {
+      return;
+    }
+
+    expect(result.modelVersion).toBe(CRITICAL_POWER_MODEL_VERSION);
+    expect(Math.abs(result.cpWatts - trueCp) / trueCp).toBeLessThan(0.001);
+    expect(Math.abs(result.wPrimeJoules - trueWPrime) / trueWPrime).toBeLessThan(0.001);
+    expect(result.standardErrorPct).toBeLessThan(0.001);
+    expect(result.effortCount).toBe(6);
+  });
+
+  it("refuses a fit when fewer than 3 efforts exist in [120, 900] seconds", () => {
+    const sparse: ReadonlyArray<PowerCurvePoint> = [
+      { durationSeconds: 60, watts: 520 },
+      { durationSeconds: 180, watts: 400 },
+      { durationSeconds: 600, watts: 330 },
+      { durationSeconds: 1200, watts: 305 },
+    ];
+    const result = fitCriticalPower(sparse);
+    expect(result.status).toBe("insufficient");
+    if (result.status !== "insufficient") {
+      return;
+    }
+    expect(result.reason).toBe("too-few-efforts");
+    expect(result.effortCount).toBe(2);
+  });
+
+  it("refuses a fit when standard error exceeds 5%", () => {
+    const noisy: ReadonlyArray<PowerCurvePoint> = [
+      { durationSeconds: 120, watts: 450 },
+      { durationSeconds: 240, watts: 310 },
+      { durationSeconds: 420, watts: 410 },
+      { durationSeconds: 600, watts: 270 },
+      { durationSeconds: 900, watts: 350 },
+    ];
+    const result = fitCriticalPower(noisy);
+    expect(result.status).toBe("insufficient");
+    if (result.status !== "insufficient") {
+      return;
+    }
+    expect(result.reason).toBe("standard-error-too-high");
+    expect(result.standardErrorPct).not.toBeNull();
+    expect(result.standardErrorPct ?? 0).toBeGreaterThan(CRITICAL_POWER_MAX_STANDARD_ERROR_PCT);
+  });
+
+  it("refuses non-physical negative W' fits cleanly", () => {
+    const inverted: ReadonlyArray<PowerCurvePoint> = [
+      { durationSeconds: 120, watts: 280 },
+      { durationSeconds: 300, watts: 300 },
+      { durationSeconds: 900, watts: 340 },
+    ];
+    const result = fitCriticalPower(inverted);
+    expect(result.status).toBe("insufficient");
+    if (result.status !== "insufficient") {
+      return;
+    }
+    expect(result.reason).toBe("non-physical-fit");
+  });
+
+  it("aggregates best efforts across a 90-day rolling window and excludes stale or future runs", () => {
+    const staleRun: DatedPowerCurve = {
+      date: "2026-01-01",
+      points: makeSyntheticEfforts(400, 25000, [120, 300, 900]),
+    };
+    const futureRun: DatedPowerCurve = {
+      date: "2026-06-02",
+      points: makeSyntheticEfforts(420, 25000, [120, 300, 900]),
+    };
+    const inWindowRun1: DatedPowerCurve = {
+      date: "2026-03-10",
+      points: [
+        { durationSeconds: 120, watts: 280 + 15000 / 120 },
+        { durationSeconds: 300, watts: 260 },
+      ],
+    };
+    const inWindowRun2: DatedPowerCurve = {
+      date: "2026-05-01",
+      points: [
+        { durationSeconds: 300, watts: 280 + 15000 / 300 },
+        { durationSeconds: 600, watts: 280 + 15000 / 600 },
+        { durationSeconds: 900, watts: 280 + 15000 / 900 },
+      ],
+    };
+
+    const result = fitCriticalPowerFromWindow(
+      [staleRun, futureRun, inWindowRun1, inWindowRun2],
+      "2026-06-01",
+    );
+    expect(result.status).toBe("fitted");
+    if (result.status !== "fitted") {
+      return;
+    }
+    expect(result.cpWatts).toBeCloseTo(280, 6);
+    expect(result.wPrimeJoules).toBeCloseTo(15000, 4);
+  });
+
+  it("refuses an invalid asOfDate cleanly", () => {
+    const result = fitCriticalPowerFromWindow([], "2026-02-30");
+    expect(result.status).toBe("insufficient");
+    if (result.status !== "insufficient") {
+      return;
+    }
+    expect(result.reason).toBe("invalid-date");
+  });
+});
