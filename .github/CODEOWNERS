@@ -1,0 +1,13 @@
+# These paths control agent instructions, CI gates, the Cloudflare stack,
+# database migrations, and configuration schemas. The maintainer reviews each
+# change to them.
+
+/CLAUDE.md               @BartWaardenburg
+/AGENTS.md               @BartWaardenburg
+/.agents/                @BartWaardenburg
+/.claude/                @BartWaardenburg
+/.codex/                 @BartWaardenburg
+/.github/                @BartWaardenburg
+/alchemy.run.ts          @BartWaardenburg
+/.env.schema             @BartWaardenburg
+/packages/db/migrations/ @BartWaardenburg

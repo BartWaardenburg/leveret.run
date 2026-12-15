@@ -21,6 +21,9 @@ xcuserdata/
 # Machine files
 .DS_Store
 
+# Temporary workflow plans and scratch logs
+.plans/
+
 # Private run data and local design studies. They stay out of git.
 design/data/
 design/study/

@@ -2,7 +2,14 @@
   "$schema": "./node_modules/fallow/schema.json",
   "minimumVersion": "3.56.0",
   "ignorePatterns": ["**/.alchemy/**", "apps/ios/**", "design/**"],
-  "entry": ["alchemy.run.ts", "tooling/oxlint/*.ts", "packages/contract/scripts/main.ts"],
+  "entry": [
+    "alchemy.run.ts",
+    "commitlint.config.mjs",
+    "scripts/*.mjs",
+    "tooling/content-check/src/main.ts",
+    "tooling/oxlint/*.ts",
+    "packages/contract/scripts/main.ts"
+  ],
   "rulePacks": ["tooling/fallow/architecture.jsonc"],
   "boundaries": {
     "zones": [

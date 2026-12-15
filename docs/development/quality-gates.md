@@ -1,0 +1,72 @@
+# Quality gates
+
+Use this guide before reviews, commits, and pushes.
+
+## Prerequisites
+
+- Node.js 24.11.1 or later
+- pnpm 11 (`pnpm@11.28.5`)
+- Python 3 (for hidden-unicode scanning and Claude bash guard)
+
+Run `pnpm install` in each fresh clone or worktree. `prepare` patches `oxlint` and `tsrs` with the Effect rules.
+
+## Canonical commands
+
+Run the smallest useful scope first:
+
+```bash
+pnpm verify:fast
+pnpm verify:full
+```
+
+`pnpm verify:fast` runs:
+
+1. `pnpm check` (`vp check --deny-warnings`: format, oxlint with Effect and Leveret rules, and `tsrs` type check)
+2. `pnpm api:contract` (verifies `packages/contract/openapi.json` matches `LeveretApi`)
+3. `pnpm check:agent-adapters` (verifies `.claude/` and `.codex/` match `.agents/`)
+4. `pnpm check:knowledge-architecture` (verifies root routers, `docs/README.md`, `.agents/`, and fresh-clone rules)
+5. `pnpm check:comment-quality` (scans tracked source files for narration, edit history, and em-dashes)
+6. `pnpm check:hidden-unicode` (scans tracked text files for zero-width and bidi-override code points)
+7. `pnpm content:check` (scans tracked files for 1Password references, personal e-mails, numbered `workers.dev` hosts, private data paths, and em-dashes)
+
+`pnpm verify:full` runs `pnpm verify:fast` plus:
+
+1. `pnpm test` (`vp test`: unit tests across all workspace packages and `tooling/*`)
+2. `pnpm test:scripts` (`node --test scripts/*.test.mjs`: unit tests for repository scripts)
+3. `pnpm fallow` (dead code, duplication, complexity, and architecture boundaries)
+
+## Focused commands
+
+- `pnpm api:contract:write`: regenerate `packages/contract/openapi.json` after changing `LeveretApi`.
+- `pnpm generate:agent-adapters`: regenerate `.claude/` and `.codex/` after changing `.agents/`.
+- `pnpm env:scan`: run `varlock scan` against `.env.schema`.
+- `pnpm stack:dev`: start `alchemy dev` through Varlock with local state.
+- `tooling/dev-without-credentials.sh --stage <name>`: run `alchemy dev` without Cloudflare credentials.
+- `swift test --package-path swift/LeveretCore`: run `LeveretCore` tests (Linux and macOS).
+- `swift test --package-path swift/LeveretDevice`: run `LeveretDevice` fake-source tests (macOS).
+
+## TypeScript and Effect conventions
+
+- `tsrs` through `pnpm check` is the type gate. `tsc` is not a gate.
+- Errors are `Schema.TaggedError` values in the Effect error channel. `tooling/oxlint/leveret.ts` rejects `throw` and `try`.
+- `vite.config.ts` rejects `any`, `as` type assertions, missing exported return types, non-arrow functions, and default exports outside allowed entry points.
+- Never loosen a check (no `.skip`, no `.only`, no suppression comment without a justified reason, no lowered threshold).
+
+## Hook parity
+
+Claude Code executes `.claude/settings.json` hooks automatically. Codex and terminal sessions do not execute Claude hooks, so mirror them manually before committing:
+
+```bash
+node scripts/check-comment-quality.mjs --working-tree
+python3 scripts/scan-hidden-unicode.py --mode agent
+pnpm verify:fast
+```
+
+## Test evidence
+
+Every bug fix requires:
+
+1. A minimal reproduction that fails without the fix.
+2. A passing verification run after the fix.
+
+Commit a new test when it guards a real regression or invariant. State explicitly when a check (such as macOS simulator tests on Linux) could not run.
