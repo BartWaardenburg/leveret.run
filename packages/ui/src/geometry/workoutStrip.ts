@@ -78,20 +78,28 @@ export const workoutStrip = (
   const gaps = Math.max(0, blocks.length - 1);
   const wanted = size(frame.gap);
   const gap = wanted * gaps < width ? wanted : 0;
-  const scale = totalSeconds === 0 ? 0 : (width - gap * gaps) / totalSeconds;
-  const placed = Arr.map(blocks, (block, order) => ({
-    step: block.step,
-    kind: block.kind,
-    startSeconds: coordinate(block.startSeconds),
-    endSeconds: coordinate(block.startSeconds + block.seconds),
-    x: coordinate(block.startSeconds * scale + order * gap),
-    width: coordinate(block.seconds * scale),
-  }));
+  const scale = totalSeconds === 0 ? 0 : width / totalSeconds;
+  const placed = Arr.map(blocks, (block, order) => {
+    const rawStart = block.startSeconds * scale;
+    const rawEnd = (block.startSeconds + block.seconds) * scale;
+    const leftInset = order === 0 ? 0 : gap / 2;
+    const rightInset = order === blocks.length - 1 ? 0 : gap / 2;
+    const x = rawStart + leftInset;
+    const blockWidth = Math.max(0, rawEnd - rawStart - leftInset - rightInset);
+    return {
+      step: block.step,
+      kind: block.kind,
+      startSeconds: coordinate(block.startSeconds),
+      endSeconds: coordinate(block.startSeconds + block.seconds),
+      x: coordinate(x),
+      width: coordinate(blockWidth),
+    };
+  });
   return {
     width: coordinate(width),
     height: coordinate(height),
     totalSeconds: coordinate(totalSeconds),
     blocks: placed,
-    boundaries: Arr.map(Arr.drop(placed, 1), (block) => coordinate(block.x - gap / 2)),
+    boundaries: Arr.map(Arr.drop(blocks, 1), (block) => coordinate(block.startSeconds * scale)),
   };
 };

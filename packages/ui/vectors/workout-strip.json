@@ -65,100 +65,100 @@
             "startSeconds": 0,
             "endSeconds": 1200,
             "x": 0,
-            "width": 121.57
+            "width": 124.49
           },
           {
             "step": 1,
             "kind": "work",
             "startSeconds": 1200,
             "endSeconds": 1800,
-            "x": 123.57,
-            "width": 60.78
+            "x": 126.49,
+            "width": 60.75
           },
           {
             "step": 2,
             "kind": "recovery",
             "startSeconds": 1800,
             "endSeconds": 1980,
-            "x": 186.35,
-            "width": 18.24
+            "x": 189.24,
+            "width": 16.82
           },
           {
             "step": 3,
             "kind": "work",
             "startSeconds": 1980,
             "endSeconds": 2580,
-            "x": 206.59,
-            "width": 60.78
+            "x": 208.06,
+            "width": 60.75
           },
           {
             "step": 4,
             "kind": "recovery",
             "startSeconds": 2580,
             "endSeconds": 2760,
-            "x": 269.37,
-            "width": 18.24
+            "x": 270.8,
+            "width": 16.82
           },
           {
             "step": 5,
             "kind": "work",
             "startSeconds": 2760,
             "endSeconds": 3360,
-            "x": 289.61,
-            "width": 60.78
+            "x": 289.63,
+            "width": 60.75
           },
           {
             "step": 6,
             "kind": "recovery",
             "startSeconds": 3360,
             "endSeconds": 3540,
-            "x": 352.39,
-            "width": 18.24
+            "x": 352.37,
+            "width": 16.82
           },
           {
             "step": 7,
             "kind": "work",
             "startSeconds": 3540,
             "endSeconds": 4140,
-            "x": 372.63,
-            "width": 60.78
+            "x": 371.2,
+            "width": 60.75
           },
           {
             "step": 8,
             "kind": "recovery",
             "startSeconds": 4140,
             "endSeconds": 4320,
-            "x": 435.41,
-            "width": 18.24
+            "x": 433.94,
+            "width": 16.82
           },
           {
             "step": 9,
             "kind": "work",
             "startSeconds": 4320,
             "endSeconds": 4920,
-            "x": 455.65,
-            "width": 60.78
+            "x": 452.76,
+            "width": 60.75
           },
           {
             "step": 10,
             "kind": "coolDown",
             "startSeconds": 4920,
             "endSeconds": 6120,
-            "x": 518.43,
-            "width": 121.57
+            "x": 515.51,
+            "width": 124.49
           }
         ],
         "boundaries": [
-          122.57,
-          185.35,
-          205.59,
-          268.37,
-          288.61,
-          351.39,
-          371.63,
-          434.41,
-          454.65,
-          517.43
+          125.49,
+          188.24,
+          207.06,
+          269.8,
+          288.63,
+          351.37,
+          370.2,
+          432.94,
+          451.76,
+          514.51
         ]
       }
     },
@@ -244,19 +244,19 @@
             "startSeconds": 0,
             "endSeconds": 600,
             "x": 0,
-            "width": 425.33
+            "width": 425.67
           },
           {
             "step": 3,
             "kind": "coolDown",
             "startSeconds": 600,
             "endSeconds": 900,
-            "x": 427.33,
-            "width": 212.67
+            "x": 427.67,
+            "width": 212.33
           }
         ],
         "boundaries": [
-          426.33
+          426.67
         ]
       }
     },
@@ -381,100 +381,100 @@
             "startSeconds": 0,
             "endSeconds": 1200,
             "x": 0,
-            "width": 33.33
+            "width": 34.79
           },
           {
             "step": 1,
             "kind": "work",
             "startSeconds": 1200,
             "endSeconds": 1800,
-            "x": 34.33,
-            "width": 16.67
+            "x": 35.79,
+            "width": 16.65
           },
           {
             "step": 2,
             "kind": "recovery",
             "startSeconds": 1800,
             "endSeconds": 1980,
-            "x": 52,
-            "width": 5
+            "x": 53.44,
+            "width": 4.29
           },
           {
             "step": 3,
             "kind": "work",
             "startSeconds": 1980,
             "endSeconds": 2580,
-            "x": 58,
-            "width": 16.67
+            "x": 58.74,
+            "width": 16.65
           },
           {
             "step": 4,
             "kind": "recovery",
             "startSeconds": 2580,
             "endSeconds": 2760,
-            "x": 75.67,
-            "width": 5
+            "x": 76.38,
+            "width": 4.29
           },
           {
             "step": 5,
             "kind": "work",
             "startSeconds": 2760,
             "endSeconds": 3360,
-            "x": 81.67,
-            "width": 16.67
+            "x": 81.68,
+            "width": 16.65
           },
           {
             "step": 6,
             "kind": "recovery",
             "startSeconds": 3360,
             "endSeconds": 3540,
-            "x": 99.33,
-            "width": 5
+            "x": 99.32,
+            "width": 4.29
           },
           {
             "step": 7,
             "kind": "work",
             "startSeconds": 3540,
             "endSeconds": 4140,
-            "x": 105.33,
-            "width": 16.67
+            "x": 104.62,
+            "width": 16.65
           },
           {
             "step": 8,
             "kind": "recovery",
             "startSeconds": 4140,
             "endSeconds": 4320,
-            "x": 123,
-            "width": 5
+            "x": 122.26,
+            "width": 4.29
           },
           {
             "step": 9,
             "kind": "work",
             "startSeconds": 4320,
             "endSeconds": 4920,
-            "x": 129,
-            "width": 16.67
+            "x": 127.56,
+            "width": 16.65
           },
           {
             "step": 10,
             "kind": "coolDown",
             "startSeconds": 4920,
             "endSeconds": 6120,
-            "x": 146.67,
-            "width": 33.33
+            "x": 145.21,
+            "width": 34.79
           }
         ],
         "boundaries": [
-          33.83,
-          51.5,
-          57.5,
-          75.17,
-          81.17,
-          98.83,
-          104.83,
-          122.5,
-          128.5,
-          146.17
+          35.29,
+          52.94,
+          58.24,
+          75.88,
+          81.18,
+          98.82,
+          104.12,
+          121.76,
+          127.06,
+          144.71
         ]
       }
     }

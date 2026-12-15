@@ -27,6 +27,7 @@ export interface LaneInput {
   readonly kind: LaneKind;
   readonly values: ReadonlyArray<number | null>;
   readonly sampleSeconds?: number | undefined;
+  readonly durationSeconds?: number | undefined;
 }
 
 /** The box of the lane and the number of ticks that the axes aim for. */
@@ -145,16 +146,24 @@ const extent = (values: ReadonlyArray<number | null>): Domain | null =>
 /** The span around a flat series: a tenth of its value, at least 1. */
 const flatSpan = (value: number): number => Math.max(1, Math.abs(value) / 10);
 
+const MAX_TICKS = 24;
+
+const normalizeTickCount = (count: number, fallback: number): number =>
+  Number.isFinite(count) && count >= 2 ? Math.min(MAX_TICKS, Math.floor(count)) : fallback;
+
 const niceDomain = (
   kind: LaneKind,
   data: Domain,
-  count: number,
+  rawCount: number,
 ): { readonly domain: Domain; readonly step: number } => {
+  const count = normalizeTickCount(rawCount, defaultLaneFrame.yTickCount);
   const spread = data.max - data.min;
   const span = spread === 0 ? flatSpan(data.min) : spread;
   const pad = spread === 0 ? span / 2 : 0;
   const raw = span / Math.max(1, count - 1);
-  const step = kind === "pace" ? timeStep(raw) : niceStep(raw);
+  const candidate = kind === "pace" ? timeStep(raw) : niceStep(raw);
+  const step =
+    Number.isFinite(span / candidate) && span / candidate <= MAX_TICKS ? candidate : niceStep(raw);
   return {
     domain: {
       min: tickValue(Math.floor((data.min - pad) / step) * step),
@@ -174,8 +183,10 @@ const yTicks = (
   domain: Domain,
   step: number,
   height: number,
-): ReadonlyArray<Tick> =>
-  Arr.makeBy(Math.round((domain.max - domain.min) / step) + 1, (index) => {
+): ReadonlyArray<Tick> => {
+  const rawTicks = Math.round((domain.max - domain.min) / step) + 1;
+  const tickCount = Number.isFinite(rawTicks) && rawTicks > 0 ? Math.min(MAX_TICKS, rawTicks) : 2;
+  return Arr.makeBy(tickCount, (index) => {
     const value = tickValue(domain.min + index * step);
     return {
       value,
@@ -183,19 +194,27 @@ const yTicks = (
       label: valueLabel(kind, value, step),
     };
   });
+};
 
 /** The time ticks of a lane of `durationSeconds`, from 0 to the end. */
 export const timeTicks = (
   durationSeconds: number,
   width: number,
-  count: number = defaultLaneFrame.xTickCount,
+  rawCount: number = defaultLaneFrame.xTickCount,
 ): ReadonlyArray<Tick> => {
   const duration = size(durationSeconds);
   if (duration === 0) {
     return [{ value: 0, position: 0, label: clockLabel(0) }];
   }
-  const step = timeStep(duration / Math.max(1, count - 1));
-  return Arr.makeBy(Math.floor(duration / step) + 1, (index) => ({
+  const count = normalizeTickCount(rawCount, defaultLaneFrame.xTickCount);
+  const rawStep = duration / Math.max(1, count - 1);
+  const candidate = timeStep(rawStep);
+  const step =
+    Number.isFinite(duration / candidate) && duration / candidate <= MAX_TICKS
+      ? candidate
+      : niceStep(rawStep);
+  const tickCount = Math.min(MAX_TICKS, Math.floor(duration / step) + 1);
+  return Arr.makeBy(tickCount, (index) => ({
     value: index * step,
     position: coordinate(((index * step) / duration) * size(width)),
     label: clockLabel(index * step),
@@ -243,8 +262,12 @@ export const timeSeriesLane = (
   const height = size(frame.height);
   const values = Arr.map(input.values, (value) => finiteOrNull(value));
   const sampleSeconds = size(input.sampleSeconds ?? 1) || 1;
-  const durationSeconds = Math.max(0, values.length - 1) * sampleSeconds;
-  const xTicks = values.length === 0 ? [] : timeTicks(durationSeconds, width, frame.xTickCount);
+  const ownDuration = Math.max(0, values.length - 1) * sampleSeconds;
+  const durationSeconds = Math.max(ownDuration, size(input.durationSeconds ?? 0));
+  const xTicks =
+    values.length === 0 && durationSeconds === 0
+      ? []
+      : timeTicks(durationSeconds, width, frame.xTickCount);
   const data = extent(values);
   if (data === null) {
     return {
@@ -260,9 +283,8 @@ export const timeSeriesLane = (
     };
   }
   const { domain, step } = niceDomain(input.kind, data, frame.yTickCount);
-  const last = Math.max(1, values.length - 1);
   const segments = segmentsOf(values, (index, value) => ({
-    x: coordinate(values.length === 1 ? 0 : (index / last) * width),
+    x: coordinate(durationSeconds === 0 ? 0 : ((index * sampleSeconds) / durationSeconds) * width),
     y: coordinate(yPosition(input.kind, domain, height, value)),
   }));
   return {

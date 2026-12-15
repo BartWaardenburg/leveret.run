@@ -17,7 +17,11 @@ export const coordinate = (value: number): number => {
   if (!Number.isFinite(value)) {
     return 0;
   }
-  const rounded = Math.round(value * 100) / 100;
+  const scaled = value * 100;
+  if (!Number.isFinite(scaled)) {
+    return value === 0 ? 0 : value;
+  }
+  const rounded = Math.round(scaled) / 100;
   return rounded === 0 ? 0 : rounded;
 };
 

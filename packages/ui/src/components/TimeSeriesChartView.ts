@@ -122,16 +122,33 @@ export const TimeSeriesChartView = Html.component({
   update: ($) => $.model,
   view: (h) => {
     const margins = chartLayout.left + chartLayout.right;
-    const width = Math.max(margins, h.props.width ?? defaultLaneFrame.width + margins);
+    const rawWidth = h.props.width;
+    const width = Math.max(
+      margins,
+      rawWidth !== undefined && Number.isFinite(rawWidth)
+        ? rawWidth
+        : defaultLaneFrame.width + margins,
+    );
     const plotWidth = width - margins;
+    const sampleSeconds =
+      h.props.sampleSeconds !== undefined &&
+      Number.isFinite(h.props.sampleSeconds) &&
+      h.props.sampleSeconds > 0
+        ? h.props.sampleSeconds
+        : 1;
+    const duration = Arr.reduce(h.props.lanes, 0, (longest, lane) =>
+      Math.max(longest, Math.max(0, lane.values.length - 1) * sampleSeconds),
+    );
     const lanes = Arr.map(h.props.lanes, (lane) =>
       timeSeriesLane(
-        { kind: lane.kind, values: lane.values, sampleSeconds: h.props.sampleSeconds },
+        {
+          kind: lane.kind,
+          values: lane.values,
+          sampleSeconds,
+          durationSeconds: duration,
+        },
         { ...defaultLaneFrame, width: plotWidth, height: chartLayout.laneHeight },
       ),
-    );
-    const duration = Arr.reduce(lanes, 0, (longest, lane) =>
-      Math.max(longest, lane.durationSeconds),
     );
     const plotBottom = Math.max(
       0,
