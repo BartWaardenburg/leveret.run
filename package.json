@@ -7,6 +7,7 @@
     "check": "vp check --deny-warnings",
     "test": "vp test",
     "test:scripts": "node --test scripts/*.test.mjs",
+    "test:stack": "vp test --config test/stack/vite.config.ts",
     "fallow": "fallow",
     "stack:dev": "varlock run -- alchemy dev",
     "api:contract": "node packages/contract/scripts/main.ts",
@@ -27,6 +28,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@alchemy.run/test": "catalog:",
     "@cloudflare/workers-types": "5.20261201.1",
     "@effect/platform-node": "catalog:",
     "@effect/tsgo": "0.74.1",

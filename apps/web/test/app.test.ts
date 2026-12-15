@@ -7,7 +7,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { apiFake } from "./apiFake.ts";
+import { apiAnswers, apiFake } from "./apiFake.ts";
 
 /** What the entry module provides: the Router at `/` and the API client. */
 const appTest = (api: Layer.Layer<HttpClient.HttpClient>) =>
@@ -34,3 +34,24 @@ layer(appTest(apiFake(503, {})), { buildPerTest: true })("the home page without 
     }),
   );
 });
+
+const recovering = apiAnswers({ status: 503, body: {} }, { status: 200, body: { status: "ok" } });
+
+layer(appTest(recovering.layer), { buildPerTest: true })(
+  "the home page when the API comes back",
+  (it) => {
+    it.effect("checks the API again when the user asks", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(HtmlLocator.role("alert")).toHaveText("The API does not answer.");
+        yield* play.click(HtmlLocator.role("button", { name: "Check again" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("API: ok");
+        yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
+        assert.deepStrictEqual(recovering.requests, [
+          "http://api.test/health",
+          "http://api.test/health",
+        ]);
+      }),
+    );
+  },
+);

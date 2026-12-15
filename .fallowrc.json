@@ -4,6 +4,7 @@
   "ignorePatterns": ["**/.alchemy/**", "apps/ios/**", "design/**"],
   "entry": [
     "alchemy.run.ts",
+    "test/stack/**/*.test.ts",
     "commitlint.config.mjs",
     "scripts/*.mjs",
     "tooling/content-check/src/main.ts",
@@ -20,6 +21,10 @@
       {
         "name": "stack",
         "patterns": ["alchemy.run.ts"]
+      },
+      {
+        "name": "stack-tests",
+        "patterns": ["test/stack/**"]
       },
       {
         "name": "models",
@@ -75,6 +80,10 @@
       {
         "from": "stack",
         "allow": ["app-entry"]
+      },
+      {
+        "from": "stack-tests",
+        "allow": ["stack", "app-code", "models", "contract", "packages"]
       }
     ]
   },
