@@ -1,0 +1,107 @@
+# 0006: Sync and offline
+
+Status: proposed, 2026-12-15.
+
+Labels: "verified" is a fact from a source that this work read. "Inferred" follows from verified facts. "Guess" has no source.
+
+## Context
+
+Two things move between the server and the watch:
+
+1. The prepared run goes to the watch before the run. It must be there when the watch has no connection.
+2. The recording comes back after the run. It must arrive one time, also after a retry, a crash or a second path.
+
+## Facts
+
+| Fact                                                                                                                                                   | Source                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| A background `URLSession` on the watch gets a response in the end, but the system can delay it. Small transfers are better.                            | Verified, <https://developer.apple.com/documentation/watchos-apps/keeping-your-watchos-app-s-content-up-to-date> |
+| `transferFile` and `transferUserInfo` of WatchConnectivity deliver in order and continue while the application is suspended. The system can slow them. | Verified                                                                                                         |
+| `updateApplicationContext` keeps only the newest value.                                                                                                | Verified                                                                                                         |
+| An independent watch application must not use WatchConnectivity as its main source of data.                                                            | Verified, <https://developer.apple.com/documentation/watchos-apps/creating-independent-watchos-apps>             |
+| A watch application with a complication on the active face gets about 4 background tasks per hour.                                                     | Verified                                                                                                         |
+| A Queue delivers at least one time, not exactly one time.                                                                                              | Verified, <https://developers.cloudflare.com/queues/reference/delivery-guarantees/>                              |
+| R2 has a conditional write (`onlyIf`).                                                                                                                 | Verified                                                                                                         |
+
+No transport gives "exactly one time". The design gets the same result with delivery of at least one time and an ingest that is safe to repeat.
+
+## Choice
+
+### The recording
+
+- The watch makes the run identifier (a UUID version 7) when the run starts. The identifier never changes.
+- At the end, the watch closes the recording file and computes its SHA-256.
+- The watch keeps the file until the server confirms that hash.
+
+### Upload: one endpoint, two paths
+
+`PUT /runs/{runId}/recording` with the hash in a header.
+
+1. The watch sends the file with a background `URLSession` over Wi-Fi, cellular or the phone link.
+2. The watch also gives the file to the phone with `transferFile`. The phone sends it to the same endpoint.
+
+The first path that arrives wins. The second gets the same answer.
+
+### Ingest that is safe to repeat
+
+| Step                                                                                                       | Why a second run of the step changes nothing                                                           |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| The Worker checks the hash of the body.                                                                    | A damaged body gets a refusal, and the watch sends again.                                              |
+| The Worker writes the file to R2 at a key with the run identifier and the hash, with `onlyIf` "no object". | The second write does nothing.                                                                         |
+| The Worker inserts the run row in D1 with the run identifier as the key, `ON CONFLICT DO NOTHING`.         | One row per run.                                                                                       |
+| The Worker starts the ingest workflow with the run identifier as the idempotency key.                      | A second start returns the same workflow run. This is the method of the scan workflow in isagentready. |
+| The Worker answers with a receipt: the run identifier and the stored hash.                                 | The same receipt each time.                                                                            |
+| The watch deletes the file when the receipt has its hash.                                                  | A lost receipt gives one more upload, not a second run.                                                |
+
+The same run identifier with another hash gets a refusal (409). The watch keeps the file, and the phone shows the conflict.
+
+The ingest workflow has these steps:
+
+1. Decode the recording.
+2. Write the sample object.
+3. Compute the step results.
+4. Compute the stored values of the run.
+5. Find the canonical run (see 0008).
+6. Update fitness and prediction.
+
+Each step writes with a condition, so a replay is safe.
+
+### The recording format
+
+- One file: a header as JSON, then the columns, compressed with zlib. `packages/contract` defines the header.
+- The header has the format version, the run identifier, the prepared run identifier, the power source, the device, the start time and the column list.
+- The step events of the watch are in the file. The server computes the steps again from the samples and stores both.
+- Not FIT. The Garmin SDK for Swift has a license that Garmin can end (inferred from the license of the JavaScript SDK). FIT is an export format of the server.
+
+### The prepared run on the watch
+
+"Already there" and "send" both work:
+
+- Already there: the server keeps the list "next runs" of the user. The watch gets the list at each start of the application, in each background task, and from the phone through `updateApplicationContext`. The watch stores the next runs with their routes.
+- Send: the runner presses "to watch" on the web or the phone. The server marks the run as "next" and sends a push (see 0012). The phone passes the list to the watch. Without a push, the watch gets it at its next start.
+- The watch shows the time of the last sync, so the runner can see at home that the run is there.
+- A prepared run never changes after the start. An edit on the server makes a new revision.
+
+### Edits and conflicts
+
+The server owns each document. The web and the phone edit online. The watch does not edit: it reads prepared runs and writes recordings. So no merge of offline edits is necessary.
+
+## Why
+
+- A fixed identifier, a content hash and conditional writes make each retry harmless.
+- Two paths give a short time to the review screen when the phone is near, and still work when the phone is gone.
+- A watch that never edits removes the hard part of offline sync.
+
+## Reversal
+
+Easy for the transport paths. Hard for the recording format and the run identifier rule: each watch build in use writes them. Keep a decoder for each format version.
+
+## Tests
+
+- A fake watch client in the stack lane sends one recording 3 times, in parallel and in order. Pass: one run row, one object, one workflow run.
+- The same client sends a file with a wrong hash. Pass: a refusal and no row.
+- A test stops the workflow after each step and starts it again. Pass: the same final rows.
+
+## Spike
+
+Record a 60-minute run with the phone at home. Measure the time from "run ended" to "receipt" over Wi-Fi at home and over the phone link.

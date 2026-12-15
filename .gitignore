@@ -1,0 +1,31 @@
+# Dependencies and build output
+node_modules/
+dist/
+.output/
+.alchemy/
+.tanstack/
+*.tsbuildinfo
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.schema
+!.env.stage.example
+
+# Xcode
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.build/
+
+# Machine files
+.DS_Store
+
+# Private run data and local design studies. They stay out of git.
+design/data/
+design/study/
+design/heath-astra-*/
+design/logo-2/
+design/**/archive.js
+design/**/stryd-*.json
+design/**/real-runs.json

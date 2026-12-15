@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <title>Leveret</title>
+  <style>svg{--a:#37422A;--b:#6E7A4C}@media(prefers-color-scheme:dark){svg{--a:#F7EFE2;--b:#B9B8A0}}</style>
+  <path d="M23.55 25.4A7.55 7.55 0 0 0 8.45 25.4" stroke="var(--a)" stroke-width="5.24"/>
+  <path d="M29.08 25.4A13.08 13.08 0 0 0 24.41 15.38" stroke="var(--b)" stroke-width="4.61"/><path d="M24.41 15.38L16.7 8.91" stroke="var(--b)" stroke-width="4.61" stroke-linecap="round"/>
+</svg>

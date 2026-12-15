@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <title>Leveret</title>
+  <rect width="1024" height="1024" fill="#37422A"/>
+  <path d="M723.53 801.57A211.53 211.53 0 0 0 300.47 801.57" stroke="#F7EFE2" stroke-width="95.75"/>
+  <path d="M812.6 801.57A300.6 300.6 0 0 0 634.26 526.97" stroke="#C2C6A6" stroke-width="53.44"/><path d="M634.26 526.97L298.63 377.53" stroke="#C2C6A6" stroke-width="53.44" stroke-linecap="round"/>
+  <path d="M880.51 801.57A368.51 368.51 0 0 0 794.29 564.7" stroke="#8E976F" stroke-width="53.44"/><path d="M794.29 564.7L529.51 249.15" stroke="#8E976F" stroke-width="53.44" stroke-linecap="round"/>
+</svg>

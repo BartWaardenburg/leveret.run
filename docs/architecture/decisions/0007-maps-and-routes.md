@@ -1,0 +1,100 @@
+# 0007: Maps, the route builder and elevation
+
+Status: proposed, 2026-12-15.
+
+Labels: "verified" is a fact from a source that this work read. "Measured" is a number from a command. "Inferred" follows from verified facts or comes from a secondary source. "Guess" has no source.
+
+## Context
+
+Leveret needs four things:
+
+1. A map on the web, on the phone and on the watch.
+2. A route builder: the runner clicks points, and the line follows the paths.
+3. GPX import and export, with distance and an elevation profile.
+4. The route line and the position on the watch, without a connection.
+
+isagentready has no map code. The old Leveret app has a Planetiler pipeline that writes PMTiles to R2, and it uses MapLibre.
+
+Facts that limit the design:
+
+- MapLibre Native has no watchOS build (inferred, <https://github.com/maplibre/maplibre-native/issues/12>).
+- SwiftUI `Map` and `MapPolyline` work on watchOS 10 and later. `MKTileOverlay` does not exist on watchOS, so an application cannot give its own tiles to MapKit there (measured from the Apple documentation data).
+- An application cannot use the offline maps of Apple Maps (verified, <https://developer.apple.com/forums/thread/765857>).
+- The terms of the hosted routing services do not allow permanent storage of a route. GraphHopper allows a temporary cache on the client only (verified, <https://www.graphhopper.com/terms/>). Stadia forbids a cache on a server (verified, <https://stadiamaps.com/terms-of-service/>).
+- A route builder sends one routing request per leg (inferred from gpx.studio and BRouter-web).
+- A Cloudflare Container has 12 GiB of memory and 20 GB of disk at most, and its disk is empty after each stop (verified, <https://developers.cloudflare.com/containers/platform-details/limits/>).
+
+## Choices
+
+### Map tiles: Protomaps PMTiles on R2
+
+- One PMTiles file on R2, served by a Worker on a custom domain with range requests (verified method, <https://docs.protomaps.com/deploy/cloudflare>).
+- The planet file is 140 GB (measured from the build list of 2026-12-15). On R2 that is about $2 per month at $0.015 per GB (inferred). A Netherlands extract is about 1 to 2 GB (inferred from one outside report) and stays in the free tier.
+- Start with the Netherlands extract. The planet file is a later change of one file.
+- Leveret owns the map style, so the map has the heath colours of the design system.
+- Attribution: "OpenStreetMap" with a link, in a map corner on the web and the phone, and on the About screen of the watch (verified rule, <https://osmfoundation.org/wiki/Licence/Attribution_Guidelines>).
+
+Rejected: MapTiler, Stadia and Thunderforest. Their free tiers forbid commercial use or offline download, and their styles are not ours. Rejected: PDOK. It covers the Netherlands only and has no service level.
+
+### Map rendering
+
+| Client | Renderer                                      | Reason                                                    |
+| ------ | --------------------------------------------- | --------------------------------------------------------- |
+| Web    | MapLibre GL JS (BSD-3-Clause)                 | Reads PMTiles and our style. The old app used it.         |
+| Phone  | MapLibre Native for iOS, in a SwiftUI wrapper | The same style file as the web. One look on both clients. |
+| Watch  | Our own drawing in SwiftUI `Canvas`           | No map library exists for watchOS that takes our data.    |
+
+The watch map has two steps:
+
+1. First: the route line, the position, the direction and a scale, on a plain ground. The route is a polyline of a few KB (measured: 3 to 16 KB for 21 km).
+2. Later: a "route pack" with the paths, water and woods of OpenStreetMap in a band around the route. The backend builds the pack from the same PMTiles data. The size is about 100 KB (guess from an estimate of 210 km of ways).
+
+This is the method of WorkOutDoors, which sends its own vector maps from the phone to the watch (inferred from <http://www.workoutdoors.net/Maps.html>). Komoot sends a band of 3 km around the route (verified, <https://the5krunner.com/2026/01/26/komoot-apple-watch-app-review/>).
+
+Rejected for the watch: MapKit `Map`. It needs a connection or a cache that the application does not control. Rejected: raster tiles in a band. They need 4 to 17 MB per route (inferred from measured tile counts), and they do not take our style.
+
+### Routing: Valhalla, run by us
+
+- Valhalla has the MIT license, a pedestrian profile with options for tracks and hills, map matching, and elevation per leg (verified, <https://valhalla.github.io/valhalla/api/route/api-reference/>).
+- Leveret runs it, so Leveret can store each route. This removes the question of the hosted terms.
+- First host: a Cloudflare Container with the graph of the Netherlands in the image. This is the pattern of the scan runner in isagentready. The container stops when no builder session is open.
+- A Durable Object keeps the container awake during a builder session, so only the first click waits for a start.
+- If the spike fails, the host is one small virtual server (about €8 per month, guess). The API of the backend does not change.
+
+Rejected: GraphHopper and Stadia as a service (storage terms). Rejected: OSRM (no elevation, weak for trails). BRouter stays the second choice: it needs little memory (128 MB heap, verified), but it has no map matching.
+
+### Elevation
+
+- A built route gets its profile from Valhalla, which reads elevation tiles at graph build.
+- An imported GPX file keeps its own elevation values. When it has none, the backend asks Valhalla for the heights of the line.
+- A recorded run uses the barometer of the watch, not the terrain model.
+- The total climb of a route uses a threshold of 3 m before a climb counts. A terrain model adds false climb on flat ground with dykes and bridges (inferred).
+
+### GPX
+
+- Import reads `trk` and `rte`. Export writes both, because many devices read only `trk` (inferred).
+- The backend stores a route as its own document: the points, the distance per point, the height per point, and the control points of the builder. GPX is an import and export format, not the stored format.
+- The backend simplifies the line for the watch with Ramer-Douglas-Peucker at 2 to 3 m.
+
+### OpenStreetMap license
+
+Routes of a user stay private to that user, so the share-alike rule does not apply (inferred from the Collective Database Guideline). Leveret does not store OpenStreetMap way identifiers with its own data.
+
+## Cost
+
+|                            | One user                                                     | 2 000 users                                                                           |
+| -------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| Tiles on R2 and the Worker | In the $5 base fee                                           | In the $5 base fee (2.4 million requests, guess of use)                               |
+| Valhalla in a container    | A few cents per session (inferred from the container prices) | Depends on open sessions; an always-on `standard-3` is about $52 per month (inferred) |
+
+## Reversal
+
+- Tiles and style: easy. One file and one style.
+- Routing engine: easy for new routes, because the backend hides the engine. Old routes keep their stored line.
+- Watch drawing: the route line is small. The route pack is a format between backend and watch, so it is hard to change after the watch application ships. Give the pack a version number.
+
+## Spikes
+
+1. Build the Valhalla graph of the Netherlands with elevation. Measure the image size, the memory, the start time of the container and the time of one leg. Pass: the image is below 8 GB, a cold start is below 20 seconds, a warm leg is below 300 ms.
+2. Draw one real route of the owner on a watch with `Canvas`, with rotation at one update per second. Measure the frame time and the battery use in one hour.
+3. Build one route pack by hand from the PMTiles file. Check the size and whether the heath paths of the owner are in the data.
