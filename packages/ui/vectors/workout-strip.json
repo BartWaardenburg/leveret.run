@@ -1,0 +1,482 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "a workout with reps",
+      "input": [
+        {
+          "kind": "warmUp",
+          "seconds": 1200
+        },
+        {
+          "kind": "work",
+          "seconds": 600
+        },
+        {
+          "kind": "recovery",
+          "seconds": 180
+        },
+        {
+          "kind": "work",
+          "seconds": 600
+        },
+        {
+          "kind": "recovery",
+          "seconds": 180
+        },
+        {
+          "kind": "work",
+          "seconds": 600
+        },
+        {
+          "kind": "recovery",
+          "seconds": 180
+        },
+        {
+          "kind": "work",
+          "seconds": 600
+        },
+        {
+          "kind": "recovery",
+          "seconds": 180
+        },
+        {
+          "kind": "work",
+          "seconds": 600
+        },
+        {
+          "kind": "coolDown",
+          "seconds": 1200
+        }
+      ],
+      "frame": {
+        "width": 640,
+        "height": 24,
+        "gap": 2
+      },
+      "output": {
+        "width": 640,
+        "height": 24,
+        "totalSeconds": 6120,
+        "blocks": [
+          {
+            "step": 0,
+            "kind": "warmUp",
+            "startSeconds": 0,
+            "endSeconds": 1200,
+            "x": 0,
+            "width": 121.57
+          },
+          {
+            "step": 1,
+            "kind": "work",
+            "startSeconds": 1200,
+            "endSeconds": 1800,
+            "x": 123.57,
+            "width": 60.78
+          },
+          {
+            "step": 2,
+            "kind": "recovery",
+            "startSeconds": 1800,
+            "endSeconds": 1980,
+            "x": 186.35,
+            "width": 18.24
+          },
+          {
+            "step": 3,
+            "kind": "work",
+            "startSeconds": 1980,
+            "endSeconds": 2580,
+            "x": 206.59,
+            "width": 60.78
+          },
+          {
+            "step": 4,
+            "kind": "recovery",
+            "startSeconds": 2580,
+            "endSeconds": 2760,
+            "x": 269.37,
+            "width": 18.24
+          },
+          {
+            "step": 5,
+            "kind": "work",
+            "startSeconds": 2760,
+            "endSeconds": 3360,
+            "x": 289.61,
+            "width": 60.78
+          },
+          {
+            "step": 6,
+            "kind": "recovery",
+            "startSeconds": 3360,
+            "endSeconds": 3540,
+            "x": 352.39,
+            "width": 18.24
+          },
+          {
+            "step": 7,
+            "kind": "work",
+            "startSeconds": 3540,
+            "endSeconds": 4140,
+            "x": 372.63,
+            "width": 60.78
+          },
+          {
+            "step": 8,
+            "kind": "recovery",
+            "startSeconds": 4140,
+            "endSeconds": 4320,
+            "x": 435.41,
+            "width": 18.24
+          },
+          {
+            "step": 9,
+            "kind": "work",
+            "startSeconds": 4320,
+            "endSeconds": 4920,
+            "x": 455.65,
+            "width": 60.78
+          },
+          {
+            "step": 10,
+            "kind": "coolDown",
+            "startSeconds": 4920,
+            "endSeconds": 6120,
+            "x": 518.43,
+            "width": 121.57
+          }
+        ],
+        "boundaries": [
+          122.57,
+          185.35,
+          205.59,
+          268.37,
+          288.61,
+          351.39,
+          371.63,
+          434.41,
+          454.65,
+          517.43
+        ]
+      }
+    },
+    {
+      "name": "one step",
+      "input": [
+        {
+          "kind": "work",
+          "seconds": 1800
+        }
+      ],
+      "frame": {
+        "width": 640,
+        "height": 24,
+        "gap": 2
+      },
+      "output": {
+        "width": 640,
+        "height": 24,
+        "totalSeconds": 1800,
+        "blocks": [
+          {
+            "step": 0,
+            "kind": "work",
+            "startSeconds": 0,
+            "endSeconds": 1800,
+            "x": 0,
+            "width": 640
+          }
+        ],
+        "boundaries": []
+      }
+    },
+    {
+      "name": "no steps",
+      "input": [],
+      "frame": {
+        "width": 640,
+        "height": 24,
+        "gap": 2
+      },
+      "output": {
+        "width": 640,
+        "height": 24,
+        "totalSeconds": 0,
+        "blocks": [],
+        "boundaries": []
+      }
+    },
+    {
+      "name": "steps without a duration draw no block",
+      "input": [
+        {
+          "kind": "warmUp",
+          "seconds": 600
+        },
+        {
+          "kind": "work",
+          "seconds": 0
+        },
+        {
+          "kind": "recovery",
+          "seconds": -60
+        },
+        {
+          "kind": "coolDown",
+          "seconds": 300
+        }
+      ],
+      "frame": {
+        "width": 640,
+        "height": 24,
+        "gap": 2
+      },
+      "output": {
+        "width": 640,
+        "height": 24,
+        "totalSeconds": 900,
+        "blocks": [
+          {
+            "step": 0,
+            "kind": "warmUp",
+            "startSeconds": 0,
+            "endSeconds": 600,
+            "x": 0,
+            "width": 425.33
+          },
+          {
+            "step": 3,
+            "kind": "coolDown",
+            "startSeconds": 600,
+            "endSeconds": 900,
+            "x": 427.33,
+            "width": 212.67
+          }
+        ],
+        "boundaries": [
+          426.33
+        ]
+      }
+    },
+    {
+      "name": "gaps wider than the strip are dropped",
+      "input": [
+        {
+          "kind": "work",
+          "seconds": 60
+        },
+        {
+          "kind": "recovery",
+          "seconds": 60
+        },
+        {
+          "kind": "work",
+          "seconds": 60
+        }
+      ],
+      "frame": {
+        "width": 3,
+        "height": 8,
+        "gap": 2
+      },
+      "output": {
+        "width": 3,
+        "height": 8,
+        "totalSeconds": 180,
+        "blocks": [
+          {
+            "step": 0,
+            "kind": "work",
+            "startSeconds": 0,
+            "endSeconds": 60,
+            "x": 0,
+            "width": 1
+          },
+          {
+            "step": 1,
+            "kind": "recovery",
+            "startSeconds": 60,
+            "endSeconds": 120,
+            "x": 1,
+            "width": 1
+          },
+          {
+            "step": 2,
+            "kind": "work",
+            "startSeconds": 120,
+            "endSeconds": 180,
+            "x": 2,
+            "width": 1
+          }
+        ],
+        "boundaries": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "name": "the strip on the watch",
+      "input": [
+        {
+          "kind": "warmUp",
+          "seconds": 1200
+        },
+        {
+          "kind": "work",
+          "seconds": 600
+        },
+        {
+          "kind": "recovery",
+          "seconds": 180
+        },
+        {
+          "kind": "work",
+          "seconds": 600
+        },
+        {
+          "kind": "recovery",
+          "seconds": 180
+        },
+        {
+          "kind": "work",
+          "seconds": 600
+        },
+        {
+          "kind": "recovery",
+          "seconds": 180
+        },
+        {
+          "kind": "work",
+          "seconds": 600
+        },
+        {
+          "kind": "recovery",
+          "seconds": 180
+        },
+        {
+          "kind": "work",
+          "seconds": 600
+        },
+        {
+          "kind": "coolDown",
+          "seconds": 1200
+        }
+      ],
+      "frame": {
+        "width": 180,
+        "height": 10,
+        "gap": 1
+      },
+      "output": {
+        "width": 180,
+        "height": 10,
+        "totalSeconds": 6120,
+        "blocks": [
+          {
+            "step": 0,
+            "kind": "warmUp",
+            "startSeconds": 0,
+            "endSeconds": 1200,
+            "x": 0,
+            "width": 33.33
+          },
+          {
+            "step": 1,
+            "kind": "work",
+            "startSeconds": 1200,
+            "endSeconds": 1800,
+            "x": 34.33,
+            "width": 16.67
+          },
+          {
+            "step": 2,
+            "kind": "recovery",
+            "startSeconds": 1800,
+            "endSeconds": 1980,
+            "x": 52,
+            "width": 5
+          },
+          {
+            "step": 3,
+            "kind": "work",
+            "startSeconds": 1980,
+            "endSeconds": 2580,
+            "x": 58,
+            "width": 16.67
+          },
+          {
+            "step": 4,
+            "kind": "recovery",
+            "startSeconds": 2580,
+            "endSeconds": 2760,
+            "x": 75.67,
+            "width": 5
+          },
+          {
+            "step": 5,
+            "kind": "work",
+            "startSeconds": 2760,
+            "endSeconds": 3360,
+            "x": 81.67,
+            "width": 16.67
+          },
+          {
+            "step": 6,
+            "kind": "recovery",
+            "startSeconds": 3360,
+            "endSeconds": 3540,
+            "x": 99.33,
+            "width": 5
+          },
+          {
+            "step": 7,
+            "kind": "work",
+            "startSeconds": 3540,
+            "endSeconds": 4140,
+            "x": 105.33,
+            "width": 16.67
+          },
+          {
+            "step": 8,
+            "kind": "recovery",
+            "startSeconds": 4140,
+            "endSeconds": 4320,
+            "x": 123,
+            "width": 5
+          },
+          {
+            "step": 9,
+            "kind": "work",
+            "startSeconds": 4320,
+            "endSeconds": 4920,
+            "x": 129,
+            "width": 16.67
+          },
+          {
+            "step": 10,
+            "kind": "coolDown",
+            "startSeconds": 4920,
+            "endSeconds": 6120,
+            "x": 146.67,
+            "width": 33.33
+          }
+        ],
+        "boundaries": [
+          33.83,
+          51.5,
+          57.5,
+          75.17,
+          81.17,
+          98.83,
+          104.83,
+          122.5,
+          128.5,
+          146.17
+        ]
+      }
+    }
+  ]
+}
