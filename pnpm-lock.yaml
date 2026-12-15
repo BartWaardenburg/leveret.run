@@ -146,6 +146,29 @@ importers:
 
   packages/models: {}
 
+  packages/tokens:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
+
+  packages/ui:
+    dependencies:
+      '@leveret/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
+
   tooling/env:
     dependencies:
       effect:

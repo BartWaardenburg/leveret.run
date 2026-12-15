@@ -1,0 +1,89 @@
+// Written by `pnpm tokens:write` from packages/tokens/src/tokens.ts. Do not edit.
+
+/// The Reed Rhythm design tokens. Colours are `0xRRGGBB` values, sizes are points.
+public enum DesignTokens {
+    /// The palette colours.
+    public enum Palette {
+        public static let sand: UInt32 = 0xF7EFE2
+        public static let paper: UInt32 = 0xFCF7EE
+        public static let ink: UInt32 = 0x2E2A24
+        public static let muted: UInt32 = 0x6A6155
+        public static let line: UInt32 = 0xE3D6C1
+        public static let olive: UInt32 = 0x56633F
+        public static let deepOlive: UInt32 = 0x37422A
+        public static let heather: UInt32 = 0xC9A9C0
+        public static let deepHeather: UInt32 = 0x7D4470
+        public static let ochre: UInt32 = 0xB08A3E
+    }
+
+    /// The header field colour of each run family.
+    public enum FamilyField {
+        public static let easy: UInt32 = 0x56633F
+        public static let reps: UInt32 = 0x7D4470
+        public static let long: UInt32 = 0x37422A
+        public static let steadyHard: UInt32 = 0x6A6155
+        public static let test: UInt32 = 0x2E2A24
+    }
+
+    /// The text colour on the header field of each run family.
+    public enum FamilyText {
+        public static let easy: UInt32 = 0xFCF7EE
+        public static let reps: UInt32 = 0xFCF7EE
+        public static let long: UInt32 = 0xFCF7EE
+        public static let steadyHard: UInt32 = 0xFCF7EE
+        public static let test: UInt32 = 0xFCF7EE
+    }
+
+    /// The block colour of each step kind in the workout strip.
+    public enum StepKind {
+        public static let warmUp: UInt32 = 0xC9A9C0
+        public static let work: UInt32 = 0x56633F
+        public static let recovery: UInt32 = 0xE3D6C1
+        public static let coolDown: UInt32 = 0xC9A9C0
+    }
+
+    /// The line colour of each measured series in the charts.
+    public enum Series {
+        public static let pace: UInt32 = 0x56633F
+        public static let heartRate: UInt32 = 0x7D4470
+        public static let power: UInt32 = 0x2E2A24
+    }
+
+    /// The font families: serif for names and large numbers, sans for the interface.
+    public enum Font {
+        public static let serif: String = "Source Serif 4"
+        public static let sans: String = "Figtree"
+    }
+
+    /// The type scale, in points.
+    public enum TypeScale {
+        public static let xs: Double = 12.0
+        public static let sm: Double = 14.0
+        public static let md: Double = 16.0
+        public static let lg: Double = 20.0
+        public static let xl: Double = 28.0
+        public static let xxl: Double = 40.0
+        public static let display: Double = 56.0
+    }
+
+    /// The spacing scale, in points.
+    public enum Spacing {
+        public static let none: Double = 0.0
+        public static let xxs: Double = 2.0
+        public static let xs: Double = 4.0
+        public static let sm: Double = 8.0
+        public static let md: Double = 16.0
+        public static let lg: Double = 24.0
+        public static let xl: Double = 32.0
+        public static let xxl: Double = 48.0
+    }
+
+    /// The corner radii, in points.
+    public enum Radius {
+        public static let none: Double = 0.0
+        public static let sm: Double = 4.0
+        public static let md: Double = 8.0
+        public static let lg: Double = 12.0
+        public static let full: Double = 9999.0
+    }
+}

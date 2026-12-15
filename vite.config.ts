@@ -10,11 +10,20 @@ const prosePaths = ["**/*.md"];
  */
 const otherPaths = ["apps/ios/**", "swift/**", "design/**"];
 
-/** A script writes this file. A new run of the script replaces it. */
-const writtenPaths = ["packages/contract/openapi.json"];
+/** Scripts write these files. A new run of the script replaces them. */
+const writtenPaths = [
+  "packages/contract/openapi.json",
+  "packages/tokens/generated/**",
+  "packages/ui/vectors/**",
+];
 
 /** The packages that run in Workers and in the browser: no Node built-in module or global. */
-const runtimeNeutralPaths = ["packages/models/src/**", "packages/contract/src/**"];
+const runtimeNeutralPaths = [
+  "packages/models/src/**",
+  "packages/contract/src/**",
+  "packages/tokens/src/**",
+  "packages/ui/src/**",
+];
 
 export default defineConfig({
   fmt: {
