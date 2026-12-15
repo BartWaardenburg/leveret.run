@@ -25,6 +25,8 @@ packages:
     path: ../../swift/LeveretCore
   LeveretDevice:
     path: ../../swift/LeveretDevice
+  LeveretAPI:
+    path: ../../swift/LeveretAPI
 
 targets:
   Leveret:
@@ -36,6 +38,7 @@ targets:
     dependencies:
       - package: LeveretCore
       - package: LeveretDevice
+      - package: LeveretAPI
       - target: LeveretWatch
     settings:
       base:
@@ -56,6 +59,23 @@ targets:
     dependencies:
       - package: LeveretCore
       - package: LeveretDevice
+      - package: LeveretAPI
+    # The workout session keeps the application running with the display off (ADR 0005).
+    # The application reads the power pod over Bluetooth during that session.
+    info:
+      path: LeveretWatch/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKBackgroundModes:
+          - workout-processing
+        UIBackgroundModes:
+          - bluetooth-central
+    entitlements:
+      path: LeveretWatch/LeveretWatch.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: run.leveret.app.watch
@@ -65,6 +85,9 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Leveret
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: run.leveret.app
         INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: YES
+        INFOPLIST_KEY_NSHealthShareUsageDescription: Leveret reads your heart rate and running power during a run.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: Leveret starts a running workout to record the run.
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: Leveret reads power, speed and cadence from your running pod.
 
 schemes:
   Leveret:
