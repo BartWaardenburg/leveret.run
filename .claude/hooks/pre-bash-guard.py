@@ -48,14 +48,14 @@ def main() -> int:
     if uses_global_wrangler(commands):
         deny(
             "Do not invoke global `wrangler` in Leveret. Use Alchemy (`pnpm stack:dev` or "
-            "`tooling/dev-without-credentials.sh`) or the pinned `cf` tool instead. "
+            "`tooling/dev-without-credentials.sh`) instead. "
             "Set `SKIP_LEVERET_AGENT_GUARD=1` only when you intentionally need wrangler."
         )
         return 0
 
     if uses_unbounded_noisy_command(command, commands):
         deny(
-            "Redirect noisy build or stack output (`xcodebuild`, `pnpm test:stack`) to a log "
+            "Redirect noisy build output (`xcodebuild`) to a log "
             "file and read only the tail or matching lines, for example "
             "`xcodebuild ... > /tmp/leveret-xcode.log 2>&1; tail -80 /tmp/leveret-xcode.log`."
         )
@@ -81,22 +81,25 @@ def find_repo_root(cwd: Path) -> Path | None:
 
 
 def command_positions(command: str) -> list[list[str]] | None:
-    try:
-        tokens = shlex.split(command, posix=True)
-    except ValueError:
-        return None
-
     segments: list[list[str]] = []
-    current: list[str] = []
-    for token in tokens:
-        if token in SEPARATORS:
-            if current:
-                segments.append(current)
-                current = []
-        else:
-            current.append(token)
-    if current:
-        segments.append(current)
+    for line in command.splitlines():
+        try:
+            lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+            lexer.whitespace_split = False
+            tokens = list(lexer)
+        except ValueError:
+            return None
+
+        current: list[str] = []
+        for token in tokens:
+            if token in SEPARATORS:
+                if current:
+                    segments.append(current)
+                    current = []
+            else:
+                current.append(token)
+        if current:
+            segments.append(current)
 
     return [argv for argv in (strip_env(seg) for seg in segments) if argv]
 
@@ -113,32 +116,28 @@ def uses_global_wrangler(commands: list[list[str]]) -> bool:
         name = Path(argv[0]).name
         if name == "wrangler":
             return True
-        if name in WRAPPERS and len(argv) >= 2 and argv[1] == "wrangler":
-            return True
-        if name == "pnpm" and len(argv) >= 3 and argv[1] in {"exec", "dlx"} and argv[2] == "wrangler":
-            return True
+        if name in WRAPPERS:
+            rest = [arg for arg in argv[1:] if not arg.startswith("-")]
+            if rest and rest[0] == "wrangler":
+                return True
+        if name == "pnpm" and len(argv) >= 2:
+            if argv[1] == "wrangler":
+                return True
+            if argv[1] in {"exec", "dlx"} and len(argv) >= 3 and argv[2] == "wrangler":
+                return True
     return False
 
 
 def uses_unbounded_noisy_command(command: str, commands: list[list[str]]) -> bool:
-    noisy = False
-    for argv in commands:
-        name = Path(argv[0]).name
-        if name == "xcodebuild":
-            noisy = True
-            break
-        if name == "pnpm" and len(argv) >= 2 and (
-            argv[1] == "test:stack" or (argv[1] == "run" and len(argv) >= 3 and argv[2] == "test:stack")
-        ):
-            noisy = True
-            break
+    noisy = any(Path(argv[0]).name == "xcodebuild" for argv in commands)
     if not noisy:
         return False
     return not output_is_bounded(command, commands)
 
 
 def output_is_bounded(command: str, commands: list[list[str]]) -> bool:
-    if ">" in command:
+    # Check for file output redirection (> /path or >> /path), not fd dup like 2>&1.
+    if re.search(r"(?:^|[\s\d])>{1,2}\s*(?!&)\S+", command):
         return True
     last = commands[-1]
     return Path(last[0]).name in BOUNDING_PAGERS

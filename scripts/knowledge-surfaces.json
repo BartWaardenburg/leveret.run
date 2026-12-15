@@ -132,6 +132,14 @@
       {
         "pattern": "~/Sites/",
         "reason": "Durable knowledge cannot depend on a maintainer checkout layout."
+      },
+      {
+        "pattern": "/home/",
+        "reason": "Machine-local absolute paths are not portable."
+      },
+      {
+        "pattern": "/private/var/",
+        "reason": "Machine-local temporary paths are not portable."
       }
     ]
   }

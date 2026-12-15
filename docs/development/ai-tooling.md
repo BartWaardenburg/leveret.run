@@ -34,7 +34,7 @@ For stale generated files under `.claude/` or `.codex/` whose canonical source w
 
 `.claude/settings.json` configures three hook lifecycles:
 
-- `PreToolUse` on `Bash`: runs `.claude/hooks/pre-bash-guard.py` to block global `wrangler` (prefer pinned `cf` or Alchemy commands) and require output redirection on noisy commands such as `xcodebuild` or `pnpm test:stack`.
+- `PreToolUse` on `Bash`: runs `.claude/hooks/pre-bash-guard.py` to block global `wrangler` (prefer Alchemy commands) and require output redirection on noisy commands such as `xcodebuild`.
 - `PreToolUse` on `Edit|Write|MultiEdit`: runs `scripts/check-comment-quality.mjs --claude-pre-tool` to block narration comments, edit-history comments, and em-dashes.
 - `SessionStart`: runs `scripts/scan-hidden-unicode.py --mode agent` to warn on suspicious shell-exec shapes in untracked agent files and flag hidden unicode code points.
 - `Stop`: runs `scripts/check-comment-quality.mjs --working-tree --claude-hook` to catch narration, edit-history, or em-dash regressions in the working tree.

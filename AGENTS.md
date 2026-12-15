@@ -66,6 +66,7 @@ Core invariants:
 - Errors are `Schema.TaggedError` values in the Effect error channel. Do not use `throw`, `try`, or plain `Error`.
 - No `any`, no `as` casts, explicit return types on exported functions, arrow functions, named exports only (default exports only where Alchemy, Vite+, oxlint, or commitlint requires one).
 - `tsrs` through `vp check` is the type gate. `tsc` is not a gate.
+- Pin exact dependency versions. Keep `effect`, `alchemy`, and `@alchemy.run/*` aligned in the `pnpm-workspace.yaml` catalog.
 - Alchemy imports are allowed only in `alchemy.run.ts` and top-level modules of `apps/*/src`.
 - `packages/contract` and `packages/models` perform zero I/O. `packages/models` imports no packages.
 - Any change to `LeveretApi` updates `packages/contract/openapi.json` (`pnpm api:contract:write`) in the same commit.
@@ -88,7 +89,7 @@ Any bug fix needs a minimal reproduction that fails without the fix and a passin
 
 ## Write for the reader
 
-Write code comments, docs, commit messages, and PR text for a reader who did not see the session. Do not put the conversation, prompt, discarded attempts, or edit history into them. Describe the code as it is now. For a regression, state what breaks without the code. Never use em-dashes. `scripts/check-comment-quality.mjs` blocks narration, edit history, and em-dashes in commits, CI, and Claude edits.
+Write code comments, docs, commit messages, and PR text for a reader who did not see the session. Do not put the conversation, prompt, discarded attempts, or edit history into them. Describe the code as it is now. For a regression, state what breaks without the code. Never use em-dashes. `scripts/check-comment-quality.mjs` blocks narration, edit history, and em-dashes in CI and Claude edits.
 
 ## Git and public repository rules
 

@@ -25,8 +25,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 BLOCK_CODEPOINTS = {
+    0x00AD,  # soft hyphen
+    0x061C,  # arabic letter mark
     0x200B,  # zero-width space
     0x200C,  # zero-width non-joiner
+    0x200E,  # left-to-right mark
+    0x200F,  # right-to-left mark
     0x2060,  # word joiner
     0x202A,  # left-to-right embedding
     0x202B,  # right-to-left embedding
@@ -40,10 +44,15 @@ BLOCK_CODEPOINTS = {
 }
 ZWJ = 0x200D
 BOM = 0xFEFF
+TAG_START = 0xE0000
+TAG_END = 0xE007F
+VS_START = 0xFE00
+VS_END = 0xFE0F
 
 COMMITTED_EXTS = {
     ".md", ".mdx", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
     ".json", ".jsonc", ".yml", ".yaml", ".toml", ".swift", ".sql", ".py", ".sh",
+    ".html", ".css", ".plist", ".xcstrings", ".pbxproj", ".schema",
 }
 
 AGENT_GLOBS = [
@@ -93,8 +102,18 @@ def codepoint_hits(text: str) -> list[tuple[int, int, str]]:
             col = 1
             continue
         if cp in BLOCK_CODEPOINTS:
-            is_bidi = 0x202A <= cp <= 0x202E or 0x2066 <= cp <= 0x2069
-            hits.append((line, col, f"U+{cp:04X} {'bidi-override' if is_bidi else 'zero-width'}"))
+            is_bidi = (
+                0x202A <= cp <= 0x202E
+                or 0x2066 <= cp <= 0x2069
+                or cp in (0x061C, 0x200E, 0x200F)
+            )
+            hits.append((line, col, f"U+{cp:04X} {'bidi-control' if is_bidi else 'hidden-format'}"))
+        elif TAG_START <= cp <= TAG_END:
+            hits.append((line, col, f"U+{cp:04X} unicode-tag"))
+        elif VS_START <= cp <= VS_END:
+            prev_cp = ord(text[i - 1]) if i > 0 else 0
+            if not is_emoji_ish(prev_cp):
+                hits.append((line, col, f"U+{cp:04X} variation-selector outside emoji"))
         elif cp == BOM and i != 0:
             hits.append((line, col, "U+FEFF byte-order-mark mid-file"))
         elif cp == ZWJ:
@@ -121,17 +140,17 @@ def read_text(path: Path) -> str | None:
 
 def git_tracked_files() -> list[Path]:
     out = subprocess.run(
-        ["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+        ["git", "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
     ).stdout
-    return [REPO_ROOT / line for line in out.splitlines() if line]
+    return [REPO_ROOT / line for line in out.split("\0") if line]
 
 
 def staged_files() -> list[Path]:
     out = subprocess.run(
-        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR"],
+        ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
         cwd=REPO_ROOT, capture_output=True, text=True, check=True,
     ).stdout
-    return [REPO_ROOT / line for line in out.splitlines() if line]
+    return [REPO_ROOT / line for line in out.split("\0") if line]
 
 
 def committed_surface(staged_only: bool) -> list[Path]:

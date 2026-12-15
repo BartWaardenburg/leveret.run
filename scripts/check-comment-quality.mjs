@@ -355,31 +355,47 @@ export const scanUnifiedDiff = (diff) => {
   return findings;
 };
 
-const gitResult = (args) =>
+const repoRoot = () => {
+  const result = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    encoding: "utf8",
+  });
+  return result.status === 0 ? result.stdout.trim() : process.cwd();
+};
+
+const gitResult = (args, cwd = repoRoot()) =>
   spawnSync("git", args, {
+    cwd,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
 
-const git = (args) => {
-  const result = gitResult(args);
+const git = (args, cwd = repoRoot()) => {
+  const result = gitResult(args, cwd);
   return result.status === 0 ? result.stdout : "";
 };
 
 const scanTrackedFiles = () => {
-  const paths = git(["ls-files", "-z"]).split("\0").filter(Boolean);
-  return paths.flatMap((path) =>
-    isSourcePath(path) && existsSync(path) ? scanSourceText(path, readFileSync(path, "utf8")) : [],
-  );
+  const root = repoRoot();
+  const paths = git(["ls-files", "-z"], root).split("\0").filter(Boolean);
+  return paths.flatMap((relPath) => {
+    const absPath = resolve(root, relPath);
+    return isSourcePath(relPath) && existsSync(absPath)
+      ? scanSourceText(relPath, readFileSync(absPath, "utf8"))
+      : [];
+  });
 };
 
 const scanUntrackedFiles = () => {
-  const paths = git(["ls-files", "--others", "--exclude-standard", "-z"])
+  const root = repoRoot();
+  const paths = git(["ls-files", "--others", "--exclude-standard", "-z"], root)
     .split("\0")
     .filter(Boolean);
-  return paths.flatMap((path) =>
-    isSourcePath(path) && existsSync(path) ? scanSourceText(path, readFileSync(path, "utf8")) : [],
-  );
+  return paths.flatMap((relPath) => {
+    const absPath = resolve(root, relPath);
+    return isSourcePath(relPath) && existsSync(absPath)
+      ? scanSourceText(relPath, readFileSync(absPath, "utf8"))
+      : [];
+  });
 };
 
 const scanDiff = (args, readSource) => {
@@ -547,14 +563,19 @@ const repeatedClaudeStop = () => {
 };
 
 const collectFindings = (mode) => {
+  const root = repoRoot();
   if (mode === "--all") {
     return scanTrackedFiles();
   }
   if (mode === "--staged") {
-    return scanDiff(["--cached", "--diff-filter=ACMR"], (path) => git(["show", `:${path}`]));
+    return scanDiff(["--cached", "--diff-filter=ACMR"], (relPath) =>
+      git(["show", `:${relPath}`], root),
+    );
   }
   return [
-    ...scanDiff(["HEAD", "--diff-filter=ACMR"], (path) => readFileSync(path, "utf8")),
+    ...scanDiff(["HEAD", "--diff-filter=ACMR"], (relPath) =>
+      readFileSync(resolve(root, relPath), "utf8"),
+    ),
     ...scanUntrackedFiles(),
   ];
 };
