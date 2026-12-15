@@ -18,6 +18,7 @@ public struct PowerGap: Hashable, Sendable {
 ///
 /// The tracker works on seconds from the start of a session, so it reads no clock.
 /// A gap is the time between two readings. Before the first reading, the gap starts at the start of the session.
+/// At the end of the session, ``finish(at:)`` closes the gap after the last reading.
 public struct PowerGapTracker: Hashable, Sendable {
     /// A gap longer than this number of seconds goes into ``gaps``.
     public let limit: Double
@@ -27,6 +28,8 @@ public struct PowerGapTracker: Hashable, Sendable {
     public private(set) var maximumGap: Double = 0
     /// The closed gaps longer than ``limit``, in order.
     public private(set) var gaps: [PowerGap] = []
+    /// `true` after ``finish(at:)``. A finished tracker ignores readings.
+    public private(set) var isFinished = false
 
     /// Creates a tracker. The ADR 0005 spike uses a limit of 3 seconds.
     public init(limit: Double = 3) {
@@ -39,15 +42,23 @@ public struct PowerGapTracker: Hashable, Sendable {
     /// The tracker ignores a reading that is not finite or earlier than the last reading.
     @discardableResult
     public mutating func record(at time: Double) -> PowerGap? {
-        guard time.isFinite, time >= lastReading else { return nil }
-        let length = time - lastReading
-        let start = lastReading
+        guard !isFinished, time.isFinite, time >= lastReading else { return nil }
+        let gap = closeGap(at: time)
         lastReading = time
-        maximumGap = max(maximumGap, length)
-        guard length > limit else { return nil }
-        let gap = PowerGap(start: start, length: length)
-        gaps.append(gap)
         return gap
+    }
+
+    /// Ends the session at `time` seconds from the start.
+    ///
+    /// Returns the gap from the last reading to `time` when that gap is longer than ``limit``, otherwise `nil`.
+    /// Without readings, the gap starts at the start of the session.
+    /// After this call, the tracker ignores readings and other calls of this method.
+    @discardableResult
+    public mutating func finish(at time: Double) -> PowerGap? {
+        guard !isFinished else { return nil }
+        isFinished = true
+        guard time.isFinite, time >= lastReading else { return nil }
+        return closeGap(at: time)
     }
 
     /// Returns the open gap at `time` seconds from the start, and keeps it in ``maximumGap``.
@@ -55,9 +66,18 @@ public struct PowerGapTracker: Hashable, Sendable {
     /// Use this to show a gap that has not ended yet, for example while the pod is out of range.
     @discardableResult
     public mutating func currentGap(at time: Double) -> Double {
-        guard time.isFinite, time >= lastReading else { return 0 }
+        guard !isFinished, time.isFinite, time >= lastReading else { return 0 }
         let length = time - lastReading
         maximumGap = max(maximumGap, length)
         return length
+    }
+
+    private mutating func closeGap(at time: Double) -> PowerGap? {
+        let length = time - lastReading
+        maximumGap = max(maximumGap, length)
+        guard length > limit else { return nil }
+        let gap = PowerGap(start: lastReading, length: length)
+        gaps.append(gap)
+        return gap
     }
 }

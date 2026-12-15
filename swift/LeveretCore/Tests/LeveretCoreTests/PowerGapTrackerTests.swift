@@ -64,3 +64,36 @@ import Testing
 @Test func gapLineHasTheStartAndTheLength() {
     #expect(SpikeLogRow.gapLine(PowerGap(start: 61.25, length: 4.5)) == "gap,61.2,4.5")
 }
+
+@Test func finishClosesTheGapAfterTheLastReading() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 1)
+    #expect(tracker.finish(at: 10) == PowerGap(start: 1, length: 9))
+    #expect(tracker.gaps == [PowerGap(start: 1, length: 9)])
+    #expect(tracker.maximumGap == 9)
+}
+
+@Test func finishWithoutReadingsReportsTheWholeSession() {
+    var tracker = PowerGapTracker(limit: 3)
+    #expect(tracker.finish(at: 10) == PowerGap(start: 0, length: 10))
+    #expect(tracker.gaps == [PowerGap(start: 0, length: 10)])
+}
+
+@Test func finishWithinTheLimitReportsNoGap() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 1)
+    tracker.record(at: 2)
+    #expect(tracker.finish(at: 5) == nil)
+    #expect(tracker.gaps.isEmpty)
+    #expect(tracker.maximumGap == 3)
+}
+
+@Test func aFinishedTrackerIgnoresLaterCalls() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 1)
+    tracker.finish(at: 10)
+    #expect(tracker.finish(at: 20) == nil)
+    #expect(tracker.record(at: 30) == nil)
+    #expect(tracker.gaps == [PowerGap(start: 1, length: 9)])
+    #expect(tracker.maximumGap == 9)
+}

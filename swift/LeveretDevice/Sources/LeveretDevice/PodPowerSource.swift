@@ -10,9 +10,9 @@ public enum PodState: Hashable, Sendable {
     case unauthorized
     /// The source looks for a pod that sends the Cycling Power Service.
     case searching
-    /// The source found a pod and connects to it.
+    /// The source found a pod, connects to it, and asks for power notifications.
     case connecting(name: String)
-    /// The pod is connected and sends notifications.
+    /// The pod confirmed that it sends power notifications.
     case connected(name: String)
     /// The pod was connected and the link dropped. The source connects again when the pod is in range.
     case reconnecting(name: String)
@@ -36,6 +36,9 @@ public enum PodState: Hashable, Sendable {
 /// and speed and cadence from the Running Speed and Cadence Service (`0x1814`, measurement `0x2A53`).
 /// It connects to the first pod that advertises the Cycling Power Service, and remembers it for the next start.
 /// When the link drops, it asks CoreBluetooth to connect again. That request has no time limit.
+/// The state is ``PodState/connected(name:)`` only after the pod confirms the power notifications.
+/// When the discovery or the subscription of the power measurement fails, the source ends the link and connects again.
+/// Speed and cadence are optional: an error on that service does not end the link.
 ///
 /// Each stream has one consumer. CoreBluetooth calls the source on the main queue,
 /// so the delegate conformances are isolated to the main actor.
@@ -58,6 +61,7 @@ public final class PodPowerSource: NSObject, PowerSource {
     private var central: CBCentralManager?
     private var pod: CBPeripheral?
     private var wantsConnection = false
+    private var sendsPower = false
 
     /// The current state of the connection.
     public private(set) var state: PodState = .searching {
@@ -126,8 +130,11 @@ public final class PodPowerSource: NSObject, PowerSource {
         }
         guard wantsConnection else { return }
         if let pod {
-            if pod.state == .connected {
+            if pod.state == .connected, sendsPower {
                 state = .connected(name: Self.name(of: pod))
+            } else if pod.state == .connected {
+                state = .connecting(name: Self.name(of: pod))
+                discoverServices(of: pod)
             } else {
                 state = .connecting(name: Self.name(of: pod))
                 central.connect(pod)
@@ -151,6 +158,18 @@ public final class PodPowerSource: NSObject, PowerSource {
         defaults.set(peripheral.identifier.uuidString, forKey: Self.rememberedPodKey)
         state = .connecting(name: Self.name(of: peripheral))
         central.connect(peripheral)
+    }
+
+    private func discoverServices(of peripheral: CBPeripheral) {
+        peripheral.discoverServices([Self.cyclingPowerService, Self.runningSpeedCadenceService])
+    }
+
+    /// Ends the link after a failed setup step. The disconnect callback connects again.
+    private func restartLink(to peripheral: CBPeripheral) {
+        sendsPower = false
+        guard wantsConnection, let central else { return }
+        state = .reconnecting(name: Self.name(of: peripheral))
+        central.cancelPeripheralConnection(peripheral)
     }
 
     private func handleValue(of characteristic: CBUUID, data: Data) {
@@ -186,8 +205,9 @@ extension PodPowerSource: @MainActor CBCentralManagerDelegate {
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        state = .connected(name: Self.name(of: peripheral))
-        peripheral.discoverServices([Self.cyclingPowerService, Self.runningSpeedCadenceService])
+        sendsPower = false
+        state = .connecting(name: Self.name(of: peripheral))
+        discoverServices(of: peripheral)
     }
 
     public func centralManager(
@@ -195,6 +215,7 @@ extension PodPowerSource: @MainActor CBCentralManagerDelegate {
         didFailToConnect peripheral: CBPeripheral,
         error: (any Error)?
     ) {
+        sendsPower = false
         guard wantsConnection else { return }
         state = .reconnecting(name: Self.name(of: peripheral))
         central.connect(peripheral)
@@ -205,6 +226,7 @@ extension PodPowerSource: @MainActor CBCentralManagerDelegate {
         didDisconnectPeripheral peripheral: CBPeripheral,
         error: (any Error)?
     ) {
+        sendsPower = false
         guard wantsConnection else {
             state = .searching
             return
@@ -216,7 +238,12 @@ extension PodPowerSource: @MainActor CBCentralManagerDelegate {
 
 extension PodPowerSource: @MainActor CBPeripheralDelegate {
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
-        for service in peripheral.services ?? [] {
+        let services = peripheral.services ?? []
+        guard error == nil, services.contains(where: { $0.uuid == Self.cyclingPowerService }) else {
+            restartLink(to: peripheral)
+            return
+        }
+        for service in services {
             switch service.uuid {
             case Self.cyclingPowerService:
                 peripheral.discoverCharacteristics([Self.cyclingPowerMeasurement], for: service)
@@ -233,12 +260,33 @@ extension PodPowerSource: @MainActor CBPeripheralDelegate {
         didDiscoverCharacteristicsFor service: CBService,
         error: (any Error)?
     ) {
-        for characteristic in service.characteristics ?? [] {
-            if characteristic.uuid == Self.cyclingPowerMeasurement
-                || characteristic.uuid == Self.runningSpeedCadenceMeasurement {
-                peripheral.setNotifyValue(true, for: characteristic)
+        let measurement = service.uuid == Self.cyclingPowerService
+            ? Self.cyclingPowerMeasurement
+            : Self.runningSpeedCadenceMeasurement
+        let characteristic = error == nil
+            ? service.characteristics?.first(where: { $0.uuid == measurement })
+            : nil
+        guard let characteristic else {
+            if service.uuid == Self.cyclingPowerService {
+                restartLink(to: peripheral)
             }
+            return
         }
+        peripheral.setNotifyValue(true, for: characteristic)
+    }
+
+    public func peripheral(
+        _ peripheral: CBPeripheral,
+        didUpdateNotificationStateFor characteristic: CBCharacteristic,
+        error: (any Error)?
+    ) {
+        guard characteristic.uuid == Self.cyclingPowerMeasurement else { return }
+        guard error == nil, characteristic.isNotifying else {
+            restartLink(to: peripheral)
+            return
+        }
+        sendsPower = true
+        state = .connected(name: Self.name(of: peripheral))
     }
 
     public func peripheral(

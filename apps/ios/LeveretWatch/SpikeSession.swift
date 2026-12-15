@@ -29,6 +29,8 @@ final class SpikeSession {
     private(set) var maximumGap: Double = 0
     private(set) var currentGap: Double = 0
     private(set) var gapCount = 0
+    /// The first error of the log file in this session. The file has no rows after this error.
+    private(set) var recordingError: SpikeLogError?
 
     private let pod = PodPowerSource()
     private let healthStore = HKHealthStore()
@@ -80,41 +82,61 @@ final class SpikeSession {
                 toShare: [HKObjectType.workoutType()],
                 read: [HKQuantityType(.heartRate), HKQuantityType(.runningPower)]
             )
-            let configuration = HKWorkoutConfiguration()
-            configuration.activityType = .running
-            configuration.locationType = .outdoor
-            let session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
-            let builder = session.associatedWorkoutBuilder()
-            builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: configuration)
-            let bridge = WorkoutSessionBridge { [weak self] update in
-                Task { @MainActor in self?.receive(update) }
-            }
-            session.delegate = bridge
-            builder.delegate = bridge
-
-            let start = Date()
-            guard let file = SpikeLogFile(start: start) else {
-                phase = .failed("The log file could not be created.")
-                return
-            }
-            session.startActivity(with: start)
-            try await builder.beginCollection(at: start)
-
-            self.session = session
-            self.builder = builder
-            self.bridge = bridge
-            self.file = file
-            startDate = start
-            tracker = PowerGapTracker(limit: 3)
-            podPower = nil
-            maximumGap = 0
-            currentGap = 0
-            gapCount = 0
-            phase = .running
-            startClock()
         } catch {
             phase = .failed(error.localizedDescription)
+            return
         }
+        guard phase == .starting else { return }
+
+        let configuration = HKWorkoutConfiguration()
+        configuration.activityType = .running
+        configuration.locationType = .outdoor
+        let session: HKWorkoutSession
+        do {
+            session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
+        } catch {
+            phase = .failed(error.localizedDescription)
+            return
+        }
+        let start = Date()
+        let file: SpikeLogFile
+        do {
+            file = try SpikeLogFile(start: start)
+        } catch {
+            phase = .failed("Log file not created: \(error.message)")
+            return
+        }
+
+        let builder = session.associatedWorkoutBuilder()
+        builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: configuration)
+        let bridge = WorkoutSessionBridge { [weak self] update in
+            Task { @MainActor in self?.receive(update) }
+        }
+        session.delegate = bridge
+        builder.delegate = bridge
+        self.session = session
+        self.builder = builder
+        self.bridge = bridge
+        self.file = file
+        startDate = start
+        tracker = PowerGapTracker(limit: 3)
+        recordingError = nil
+        podPower = nil
+        elapsed = 0
+        maximumGap = 0
+        currentGap = 0
+        gapCount = 0
+
+        session.startActivity(with: start)
+        do {
+            try await builder.beginCollection(at: start)
+        } catch {
+            fail("Workout not started: \(error.localizedDescription)")
+            return
+        }
+        guard phase == .starting else { return }
+        phase = .running
+        startClock()
     }
 
     /// Ends the session, closes the log file and discards the workout.
@@ -128,22 +150,75 @@ final class SpikeSession {
         do {
             try await builder.endCollection(at: Date())
         } catch {
-            file?.append("error,\(elapsed),\(error.localizedDescription.filter { $0 != "," })")
+            write("error,\(Self.cell(elapsed)),\(Self.cell(error.localizedDescription))", at: elapsed)
         }
-        builder.discardWorkout()
         let name = file?.name ?? ""
-        file?.close()
-        file = nil
-        self.session = nil
-        self.builder = nil
-        bridge = nil
-        phase = .ended(file: name)
+        tearDown(at: elapsed)
+        if let recordingError {
+            phase = .failed("Log incomplete: \(recordingError.message)")
+        } else {
+            phase = .ended(file: name)
+        }
     }
 
     private var isEnded: Bool {
         if case .ended = phase { return true }
         if case .failed = phase { return true }
         return false
+    }
+
+    /// Stops the recording after a failure of the workout session, and shows `message`.
+    private func fail(_ message: String) {
+        guard phase == .starting || phase == .running else { return }
+        let time = secondsSinceStart(Date())
+        write("error,\(Self.cell(time)),\(Self.cell(message))", at: time)
+        session?.end()
+        tearDown(at: time)
+        if let recordingError {
+            phase = .failed("\(message) Log incomplete: \(recordingError.message)")
+        } else {
+            phase = .failed(message)
+        }
+    }
+
+    /// Stops the clock, closes the open power gap and the log file, and discards the workout.
+    private func tearDown(at time: Double) {
+        clockTask?.cancel()
+        clockTask = nil
+        if let gap = tracker.finish(at: time) {
+            gapCount += 1
+            write(SpikeLogRow.gapLine(gap), at: time)
+        }
+        maximumGap = tracker.maximumGap
+        currentGap = 0
+        do {
+            try file?.close()
+        } catch {
+            recordingError = recordingError ?? error
+        }
+        builder?.discardWorkout()
+        file = nil
+        session = nil
+        builder = nil
+        bridge = nil
+    }
+
+    /// Appends one line to the log file, and keeps the first file error in ``recordingError``.
+    private func write(_ line: String, at time: Double) {
+        guard let file else { return }
+        do {
+            try file.append(line, at: time)
+        } catch {
+            recordingError = recordingError ?? error
+        }
+    }
+
+    private static func cell(_ value: Double) -> String {
+        String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), value)
+    }
+
+    private static func cell(_ text: String) -> String {
+        text.filter { $0 != "," && !$0.isNewline }
     }
 
     private func startClock() {
@@ -167,9 +242,10 @@ final class SpikeSession {
     private func receivePower(_ sample: PowerSample) {
         podPower = sample.watts
         guard phase == .running else { return }
-        if let gap = tracker.record(at: secondsSinceStart(sample.timestamp)) {
+        let time = secondsSinceStart(sample.timestamp)
+        if let gap = tracker.record(at: time) {
             gapCount += 1
-            file?.append(SpikeLogRow.gapLine(gap))
+            write(SpikeLogRow.gapLine(gap), at: time)
         }
         maximumGap = tracker.maximumGap
     }
@@ -180,10 +256,15 @@ final class SpikeSession {
             heartRate = value
         case let .watchPower(value):
             watchPower = value
-        case .sessionState:
-            break
+        case let .sessionState(state):
+            switch state {
+            case .ended, .stopped:
+                fail("The workout session stopped.")
+            default:
+                break
+            }
         case let .failure(message):
-            file?.append("error,\(elapsed),\(message.filter { $0 != "," })")
+            fail("Workout failed: \(message)")
         }
     }
 
@@ -204,6 +285,6 @@ final class SpikeSession {
             podState: podState.logName,
             battery: battery >= 0 ? Double(battery) * 100 : nil
         )
-        file?.append(row.csvLine)
+        write(row.csvLine, at: elapsed)
     }
 }

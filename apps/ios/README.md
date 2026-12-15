@@ -56,10 +56,14 @@ The screen shows the pod state, the pod power, the elapsed time and the longest 
 
 1. Close the Stryd application on the watch. The watch allows a small number of Bluetooth connections, and the Stryd application can hold the pod.
 2. Put the pod on the shoe and wake it.
-3. Open Leveret on the watch. Wait until the top line shows the pod name.
+3. Open Leveret on the watch. Wait until the top line shows the pod name. The name shows only after the pod confirms that it sends power.
 4. Leave the phone at home.
 5. Tap Start and run for 60 minutes. Let the display go dark as usual.
 6. Tap End. The top line shows the name of the CSV file.
+
+When a write to the log file fails, the top line shows "Log failed" with the cause. After End, it shows "Log incomplete" instead of the file name. Do not use that file for the spike.
+
+When the workout session fails or stops, the application stops the recording, closes the log file and shows the cause on the top line.
 
 The application discards the workout at the end, so Apple Health gets no copy of the test run. Record the run with a second device as well.
 
@@ -88,6 +92,6 @@ Each row has these columns:
 | `pod_state` | `connected`, `reconnecting`, `searching`, `connecting`, `bluetoothOff` or `unauthorized` |
 | `battery_pct` | Battery level of the watch |
 
-A line that starts with `gap` has the start and the length in seconds of a power gap over 3 seconds. A line that starts with `error` has a message of the workout session.
+A line that starts with `gap` has the start and the length in seconds of a power gap over 3 seconds. A line that starts with `error` has the time and a message of the workout session. At End, the application closes the gap after the last power reading. A run without power readings has one `gap` line for the full run.
 
 The spike passes when the file has no `gap` line. The first and last `battery_pct` values give the battery use. Compare `pod_power_w` and `watch_power_w` for spike 3 of ADR 0005.

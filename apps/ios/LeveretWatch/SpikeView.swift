@@ -10,7 +10,8 @@ struct SpikeView: View {
             Text(statusText)
                 .font(Tokens.Font.interface(size: 14))
                 .foregroundStyle(statusColour)
-                .lineLimit(1)
+                .lineLimit(statusLineLimit)
+                .multilineTextAlignment(.center)
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(spike.podPower.map { String(Int($0.rounded())) } ?? "--")
                     .font(Tokens.Font.watchNumber(size: 64))
@@ -58,6 +59,9 @@ struct SpikeView: View {
         default:
             break
         }
+        if let error = spike.recordingError {
+            return "Log failed: \(error.message)"
+        }
         switch spike.podState {
         case .bluetoothOff: return "Bluetooth off"
         case .unauthorized: return "Bluetooth not allowed"
@@ -68,7 +72,16 @@ struct SpikeView: View {
         }
     }
 
+    /// A failure message gets more lines, so the runner can read the cause.
+    private var statusLineLimit: Int {
+        if case .failed = spike.phase { return 3 }
+        return spike.recordingError == nil ? 1 : 3
+    }
+
     private var statusColour: Color {
+        if case .failed = spike.phase { return Tokens.Colour.heather }
+        if case .ended = spike.phase { return .gray }
+        if spike.recordingError != nil { return Tokens.Colour.heather }
         if case .connected = spike.podState { return .gray }
         return Tokens.Colour.heather
     }
