@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 2,
+  "entryPoints": [
+    {
+      "path": "AGENTS.md",
+      "client": "codex",
+      "routes": ["docs/README.md", "docs/development/task-context-map.md", ".agents/skills"]
+    },
+    {
+      "path": "CLAUDE.md",
+      "client": "claude",
+      "routes": ["docs/README.md", "docs/development/task-context-map.md", ".claude/skills"]
+    }
+  ],
+  "maintainerDocs": {
+    "index": "docs/README.md",
+    "rootDocuments": [
+      { "path": "README.md", "section": "public-entry" },
+      { "path": "PRODUCT.md", "section": "product" },
+      { "path": "DESIGN.md", "section": "design" },
+      { "path": "LICENSE.md", "section": "legal" }
+    ],
+    "documents": [
+      { "path": "docs/README.md", "section": "entry-point" },
+      { "path": "docs/development/task-context-map.md", "section": "development" },
+      { "path": "docs/development/repo-map.md", "section": "development" },
+      { "path": "docs/development/quality-gates.md", "section": "development" },
+      { "path": "docs/development/review-routing.md", "section": "development" },
+      { "path": "docs/development/ai-tooling.md", "section": "development" },
+      { "path": "docs/development/knowledge-architecture.md", "section": "development" },
+      { "path": "docs/architecture/overview.md", "section": "architecture" },
+      { "path": "docs/architecture/plan.md", "section": "architecture" },
+      { "path": "docs/architecture/gaps.md", "section": "architecture" },
+      { "path": "docs/architecture/open-questions.md", "section": "architecture" },
+      { "path": "docs/architecture/grill-2026-12-15.md", "section": "architecture" },
+      { "path": "docs/architecture/decisions/0001-backend-and-web-stack.md", "section": "adr" },
+      { "path": "docs/architecture/decisions/0002-shared-contract-and-logic.md", "section": "adr" },
+      { "path": "docs/architecture/decisions/0003-run-sample-storage.md", "section": "adr" },
+      { "path": "docs/architecture/decisions/0004-native-clients.md", "section": "adr" },
+      {
+        "path": "docs/architecture/decisions/0005-watch-recorder-and-sensors.md",
+        "section": "adr"
+      },
+      { "path": "docs/architecture/decisions/0006-sync-and-offline.md", "section": "adr" },
+      { "path": "docs/architecture/decisions/0007-maps-and-routes.md", "section": "adr" },
+      { "path": "docs/architecture/decisions/0008-integrations.md", "section": "adr" },
+      { "path": "docs/architecture/decisions/0009-auth.md", "section": "adr" },
+      { "path": "docs/architecture/decisions/0010-models.md", "section": "adr" },
+      {
+        "path": "docs/architecture/decisions/0011-workouts-catalogue-and-generation.md",
+        "section": "adr"
+      },
+      {
+        "path": "docs/architecture/decisions/0012-notifications-and-background.md",
+        "section": "adr"
+      },
+      { "path": "docs/architecture/decisions/0013-design-system.md", "section": "adr" },
+      { "path": "docs/architecture/decisions/0014-testing-and-ci.md", "section": "adr" },
+      { "path": "docs/architecture/decisions/0015-phone-first.md", "section": "adr" },
+      { "path": "docs/architecture/decisions/0016-web-with-effect-ui.md", "section": "adr" }
+    ],
+    "ignoredWorktreePrefixes": [
+      {
+        "path": ".plans/",
+        "reason": "Temporary task plans are local scratch state and must stay ignored."
+      },
+      {
+        "path": "design/data/",
+        "reason": "Private run data stays out of git."
+      },
+      {
+        "path": "design/study/",
+        "reason": "Local design studies stay out of git."
+      }
+    ]
+  },
+  "skills": {
+    "canonicalRoot": ".agents/skills",
+    "adapterRoots": [
+      {
+        "client": "claude",
+        "path": ".claude/skills",
+        "mode": "generated"
+      }
+    ],
+    "generator": "scripts/generate-agent-adapters.mjs",
+    "checkCommand": "pnpm check:agent-adapters"
+  },
+  "agents": {
+    "canonicalRoot": ".agents/agents",
+    "template": "_template.md",
+    "adapterRoots": [
+      {
+        "client": "claude",
+        "path": ".claude/agents",
+        "extension": ".md",
+        "marker": "<!-- Generated from .agents/agents. Do not edit. -->"
+      },
+      {
+        "client": "codex",
+        "path": ".codex/agents",
+        "extension": ".toml",
+        "marker": "# Generated from .agents/agents. Do not edit."
+      }
+    ]
+  },
+  "hostRules": [
+    {
+      "client": "shared",
+      "root": ".agents/rules",
+      "mode": "scoped-router"
+    },
+    {
+      "client": "claude",
+      "root": ".claude/rules",
+      "mode": "generated",
+      "marker": "<!-- Generated from .agents/rules. Do not edit. -->"
+    }
+  ],
+  "trustBoundary": {
+    "automatedPrivateToPublic": false,
+    "forbiddenRoutePrefixes": [".internal/", "internal/", "design/data/", "design/study/"],
+    "forbiddenReferencePatterns": [
+      {
+        "pattern": "/Users/",
+        "reason": "Machine-local absolute paths are not portable."
+      },
+      {
+        "pattern": "~/.claude/",
+        "reason": "Durable knowledge cannot depend on host-local Claude state."
+      },
+      {
+        "pattern": "~/Sites/",
+        "reason": "Durable knowledge cannot depend on a maintainer checkout layout."
+      },
+      {
+        "pattern": "/home/",
+        "reason": "Machine-local absolute paths are not portable."
+      },
+      {
+        "pattern": "/private/var/",
+        "reason": "Machine-local temporary paths are not portable."
+      }
+    ]
+  }
+}

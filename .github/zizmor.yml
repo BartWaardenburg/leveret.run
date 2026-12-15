@@ -1,0 +1,3 @@
+# zizmor configuration for .github/workflows/.
+# Each ignored rule needs a reason in a comment.
+rules: {}

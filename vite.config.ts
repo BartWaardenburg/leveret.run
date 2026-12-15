@@ -50,6 +50,7 @@ export default defineConfig({
         // Vite+ loads its config, and oxlint loads a plugin, the same way.
         files: [
           "alchemy.run.ts",
+          "commitlint.config.mjs",
           "**/vite.config.ts",
           "apps/api/src/worker.ts",
           "apps/web/src/server.ts",
@@ -61,6 +62,19 @@ export default defineConfig({
         // The stack file reads the process environment before the Effect runtime starts.
         files: ["alchemy.run.ts"],
         rules: { "effecttsgo/process-env": "off" },
+      },
+      {
+        // Standalone Node scripts run in hooks and CI using only Node built-ins without Effect.
+        files: ["scripts/**/*.mjs"],
+        rules: {
+          "effecttsgo/global-console": "off",
+          "effecttsgo/global-json": "off",
+          "effecttsgo/node-builtin-import": "off",
+          "effecttsgo/prefer-effect-array": "off",
+          "effecttsgo/prefer-effect-record": "off",
+          "effecttsgo/prefer-effect-string": "off",
+          "effecttsgo/process-env": "off",
+        },
       },
       {
         files: runtimeNeutralPaths,

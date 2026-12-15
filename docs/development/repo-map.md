@@ -1,0 +1,39 @@
+# Repository map
+
+Leveret is a pnpm monorepo for TypeScript (Cloudflare Workers and Effect UI) plus Swift packages and an Xcode project for iPhone and Apple Watch.
+
+## Workspace layout
+
+| Path | Ownership | Key constraints |
+|---|---|---|
+| `alchemy.run.ts` | Single Cloudflare stack entry point | Imports top-level app entry modules only |
+| `apps/api/` | API Worker serving `LeveretApi` | Alchemy imports allowed only in top-level `apps/api/src/*.ts` |
+| `apps/web/` | Web Worker rendering Effect UI pages | Entry module provides Router and `HttpClient` only; components provide domain layers |
+| `apps/ios/` | Xcode project (`Leveret` phone and `LeveretWatch` targets) | Generated from `apps/ios/project.yml`; not checked by TypeScript tools |
+| `packages/contract/` | Effect schemas, `LeveretApi` `HttpApi`, and `openapi.json` | Zero I/O, no Node built-ins, no Workers runtime APIs |
+| `packages/models/` | Pure training model functions | Zero imports (not even `effect`), zero I/O, deterministic |
+| `packages/db/` | SQL migrations for the D1 accounts database | Pure SQL migration files |
+| `swift/LeveretCore/` | Step state machine, recording writer, upload queue | Foundation only; runs `swift test` on Linux |
+| `swift/LeveretDevice/` | Hardware protocols (workout session, power, location, haptics) with fakes | Tested on macOS with fake sources |
+| `tooling/oxlint/` | Custom oxlint plugin (`leveret/no-throw`, `leveret/no-try-catch`) | Loaded by root `vite.config.ts` |
+| `tooling/fallow/` | Custom fallow architecture rule pack (`architecture.jsonc`) | Enforces zone and import boundaries |
+| `tooling/env/` | `.env.schema` configuration contract and tests | Fails if any config variable is undeclared |
+| `tooling/content-check/` | Public-repository content scanner (Effect 4) | Blocks secrets, personal e-mails, numbered `workers.dev`, private data paths, and em-dashes |
+| `scripts/` | Repository quality scripts and adapter generator | Node built-ins and Python stdlib only |
+| `.agents/` | Canonical skills, reviewer agents, and path-scoped rules | Source of truth for `.claude/` and `.codex/` adapters |
+| `docs/` | Durable architecture, decisions, and development guides | Indexed in `docs/README.md` |
+| `design/logo-final/` | Approved Leveret logo assets | Private run data (`design/data/`, `design/study/`) is gitignored |
+
+## Boundary rules
+
+`.fallowrc.json` and `tooling/fallow/architecture.jsonc` enforce the import graph:
+
+```text
+alchemy.run.ts -> app-entry -> app-code -> packages -> (models | contract)
+```
+
+- `models` imports nothing.
+- `contract` imports no internal workspace package and does no I/O.
+- `packages` may import `models` and `contract`, never `apps/*`, Alchemy, or Workers runtime APIs.
+- `app-code` (subfolders of `apps/*/src`) never imports Alchemy.
+- `tooling` stays isolated from application code.

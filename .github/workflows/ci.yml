@@ -72,6 +72,9 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Script tests
+        run: pnpm test:scripts
+
   fallow:
     name: Fallow
     runs-on: ubuntu-latest
@@ -118,12 +121,46 @@ jobs:
       - name: API contract
         run: pnpm api:contract
 
+  hygiene:
+    name: Repo hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Agent adapters
+        run: pnpm check:agent-adapters
+
+      - name: Knowledge architecture
+        run: pnpm check:knowledge-architecture
+
+      - name: Comment quality
+        run: pnpm check:comment-quality
+
+      - name: Hidden unicode
+        run: pnpm check:hidden-unicode
+
+      - name: Content check
+        run: pnpm content:check
+
   # The required check of this workflow. It passes only when each required
   # job of this workflow passes. A skipped or cancelled job fails the gate.
   gate:
     name: CI gate
     if: always()
-    needs: [check, test, fallow, contract]
+    needs: [check, test, fallow, contract, hygiene]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

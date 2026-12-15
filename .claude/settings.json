@@ -1,0 +1,48 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0; [ -f \"$root/.claude/hooks/pre-bash-guard.py\" ] || exit 0; python3 \"$root/.claude/hooks/pre-bash-guard.py\"",
+            "statusMessage": "Checking Leveret agent command guard..."
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0; [ -f \"$root/scripts/check-comment-quality.mjs\" ] || exit 0; node \"$root/scripts/check-comment-quality.mjs\" --claude-pre-tool",
+            "statusMessage": "Checking new comments for narration, edit history, and em-dashes..."
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0; [ -f \"$root/scripts/scan-hidden-unicode.py\" ] || exit 0; cd \"$root\" && python3 scripts/scan-hidden-unicode.py --mode agent 2>&1 || true",
+            "statusMessage": "Scanning agent-instruction files for hidden unicode..."
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0; [ -f \"$root/scripts/check-comment-quality.mjs\" ] || exit 0; cd \"$root\" && node \"$root/scripts/check-comment-quality.mjs\" --working-tree --claude-hook",
+            "statusMessage": "Checking added comments for narration, edit history, and em-dashes..."
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+# actionlint configuration for .github/workflows/.
+# Add a runner label here when a workflow uses a custom runner label.
+self-hosted-runner:
+  labels: []

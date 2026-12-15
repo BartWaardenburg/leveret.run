@@ -6,11 +6,20 @@
     "prepare": "effect-tsgo unpatch --no-typescript --oxlint --tsrs && effect-tsgo patch --no-typescript --oxlint --tsrs",
     "check": "vp check --deny-warnings",
     "test": "vp test",
+    "test:scripts": "node --test scripts/*.test.mjs",
     "fallow": "fallow",
     "stack:dev": "varlock run -- alchemy dev",
     "api:contract": "node packages/contract/scripts/main.ts",
     "api:contract:write": "node packages/contract/scripts/main.ts --write",
-    "env:scan": "varlock scan"
+    "env:scan": "varlock scan",
+    "generate:agent-adapters": "node scripts/generate-agent-adapters.mjs",
+    "check:agent-adapters": "node scripts/generate-agent-adapters.mjs --check",
+    "check:knowledge-architecture": "node scripts/check-knowledge-architecture.mjs",
+    "check:comment-quality": "node scripts/check-comment-quality.mjs --all",
+    "check:hidden-unicode": "python3 scripts/scan-hidden-unicode.py --mode committed",
+    "content:check": "node tooling/content-check/src/main.ts",
+    "verify:fast": "pnpm check && pnpm api:contract && pnpm check:agent-adapters && pnpm check:knowledge-architecture && pnpm check:comment-quality && pnpm check:hidden-unicode && pnpm content:check",
+    "verify:full": "pnpm verify:fast && pnpm test && pnpm test:scripts && pnpm fallow"
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "catalog:",
