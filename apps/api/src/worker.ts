@@ -1,30 +1,177 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import { InternalError } from "@leveret/contract/Errors";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
+import * as Arr from "effect/Array";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import { bindAccountsDatabase } from "./AccountsDatabase.ts";
+import { webAuthnConfig } from "./auth/config.ts";
+import { makePasskeyAuthService } from "./auth/service.ts";
+import {
+  type AccountsParam,
+  type AccountsSql,
+  type AccountsStatement,
+  AccountsStoreError,
+} from "./auth/store.ts";
 import { userStoreTestHooksConfig } from "./config/testLane.ts";
-import { apiRoutes } from "./http/routes.ts";
+import { type ApiBackend, makeApiRoutes } from "./http/routes.ts";
 import { type UserStoreTestBackend, userStoreTestRoutes } from "./http/testRoutes.ts";
+import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
 import { UserStoreError } from "./userStore/schema.ts";
 import { UserStore, UserStoreLive } from "./UserStore.ts";
 
 /**
  * The API Worker. It serves the `LeveretApi` of `@leveret/contract` and owns
- * the accounts D1 binding and per-user `UserStore` Durable Object namespace.
- * Alchemy loads the Worker from the default export of this module.
+ * the accounts D1 binding, `RunSamples` R2 bucket, and per-user `UserStore`
+ * Durable Object namespace. Alchemy loads the Worker from the default export.
  */
 export default class Api extends Cloudflare.Worker<Api>()(
   "Api",
   { main: import.meta.url },
   Effect.gen(function* () {
     const accountsDb = yield* bindAccountsDatabase;
+    const runSamples = yield* bindRunSamplesBucket;
     const userStores = yield* UserStore;
     const enableTestHooks = yield* userStoreTestHooksConfig;
+    const authConfig = yield* webAuthnConfig;
+
+    const accountsSqlFor = (context: Context.Context<RuntimeContext>): AccountsSql => ({
+      query: (sql: string, params: ReadonlyArray<AccountsParam> = []) =>
+        accountsDb
+          .prepare(sql)
+          .bind(...params)
+          .all<Readonly<Record<string, unknown>>>()
+          .pipe(
+            Effect.map((result) => result.results),
+            Effect.catchDefect((defect) =>
+              Effect.fail(
+                new AccountsStoreError({
+                  operation: "d1.query",
+                  message: String(defect),
+                }),
+              ),
+            ),
+            Effect.mapError((error) =>
+              Schema.is(AccountsStoreError)(error)
+                ? error
+                : new AccountsStoreError({
+                    operation: "d1.query",
+                    message: String(error),
+                  }),
+            ),
+            Effect.provideContext(context),
+          ),
+      execute: (sql: string, params: ReadonlyArray<AccountsParam> = []) =>
+        accountsDb
+          .prepare(sql)
+          .bind(...params)
+          .run()
+          .pipe(
+            Effect.asVoid,
+            Effect.catchDefect((defect) =>
+              Effect.fail(
+                new AccountsStoreError({
+                  operation: "d1.execute",
+                  message: String(defect),
+                }),
+              ),
+            ),
+            Effect.mapError((error) =>
+              Schema.is(AccountsStoreError)(error)
+                ? error
+                : new AccountsStoreError({
+                    operation: "d1.execute",
+                    message: String(error),
+                  }),
+            ),
+            Effect.provideContext(context),
+          ),
+      batch: (statements: ReadonlyArray<AccountsStatement>) =>
+        accountsDb
+          .batch(
+            Arr.map(statements, (statement) =>
+              accountsDb.prepare(statement.sql).bind(...(statement.params ?? [])),
+            ),
+          )
+          .pipe(
+            Effect.asVoid,
+            Effect.catchDefect((defect) =>
+              Effect.fail(
+                new AccountsStoreError({
+                  operation: "d1.batch",
+                  message: String(defect),
+                }),
+              ),
+            ),
+            Effect.mapError((error) =>
+              Schema.is(AccountsStoreError)(error)
+                ? error
+                : new AccountsStoreError({
+                    operation: "d1.batch",
+                    message: String(error),
+                  }),
+            ),
+            Effect.provideContext(context),
+          ),
+    });
+
+    const apiBackendFor = (context: Context.Context<RuntimeContext>): ApiBackend => ({
+      auth: makePasskeyAuthService(accountsSqlFor(context), authConfig),
+      putRunObjectCreateOnly: (key, bytes, contentType) =>
+        runSamples
+          .put(key, bytes, {
+            onlyIf: { etagDoesNotMatch: "*" },
+            httpMetadata: { contentType },
+          })
+          .pipe(
+            Effect.asVoid,
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getRunObject: (key) =>
+        runSamples.get(key).pipe(
+          Effect.flatMap((object) => (object === null ? Effect.succeed(null) : object.bytes())),
+          Effect.mapError((error) => new InternalError({ message: String(error) })),
+          Effect.provideContext(context),
+        ),
+      recordRun: (userId, input) =>
+        userStores
+          .getByName(userId)
+          .recordRun(input)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      listRuns: (userId) =>
+        userStores
+          .getByName(userId)
+          .listRuns()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getRun: (userId, runId) =>
+        userStores
+          .getByName(userId)
+          .getRun(runId)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getFitnessReport: (userId) =>
+        userStores
+          .getByName(userId)
+          .getFitnessReport()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+    });
 
     const testBackendFor = (context: Context.Context<RuntimeContext>): UserStoreTestBackend => ({
       pingAccountsDb: accountsDb
@@ -54,9 +201,10 @@ export default class Api extends Cloudflare.Worker<Api>()(
 
     return {
       fetch: Effect.flatMap(Effect.context<RuntimeContext>(), (context) => {
+        const liveApiRoutes = makeApiRoutes(apiBackendFor(context));
         const routes = enableTestHooks
-          ? Layer.merge(apiRoutes, userStoreTestRoutes(testBackendFor(context)))
-          : apiRoutes;
+          ? Layer.merge(liveApiRoutes, userStoreTestRoutes(testBackendFor(context)))
+          : liveApiRoutes;
         return routes.pipe(
           Layer.provide([HttpPlatform.layer, Etag.layer]),
           HttpRouter.toHttpEffect,
@@ -64,5 +212,13 @@ export default class Api extends Cloudflare.Worker<Api>()(
         );
       }),
     };
-  }).pipe(Effect.provide(Layer.mergeAll(UserStoreLive, Cloudflare.D1.QueryDatabaseBinding))),
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        UserStoreLive,
+        Cloudflare.D1.QueryDatabaseBinding,
+        Cloudflare.R2.ReadWriteBucketBinding,
+      ),
+    ),
+  ),
 ) {}

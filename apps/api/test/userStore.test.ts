@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -10,7 +11,16 @@ import {
   UserStoreError,
   type UserStoreSql,
 } from "../src/userStore/schema.ts";
-import { migrateStore, putPlannedRun, putWorkout, readSnapshot } from "../src/userStore/store.ts";
+import {
+  getFitnessReport,
+  getRun,
+  listRuns,
+  migrateStore,
+  putPlannedRun,
+  putWorkout,
+  readSnapshot,
+  recordRun,
+} from "../src/userStore/store.ts";
 
 const SqlCellSchema = Schema.Union([
   Schema.String,
@@ -139,7 +149,7 @@ describe("user store SQLite migrations and change counter", () => {
           ],
         });
 
-        const upgraded = yield* readSnapshot(sql, LATEST_SCHEMA_VERSION);
+        const upgraded = yield* readSnapshot(sql, 2);
         expect(upgraded).toEqual({
           schemaVersion: 2,
           changeSeq: 2,
@@ -162,13 +172,18 @@ describe("user store SQLite migrations and change counter", () => {
           ],
         });
 
+        const upgradedV3 = yield* readSnapshot(sql, LATEST_SCHEMA_VERSION);
+        expect(upgradedV3.schemaVersion).toBe(3);
+        expect(upgradedV3.changeSeq).toBe(2);
+        expect(upgradedV3.workouts).toEqual(upgraded.workouts);
+
         const thirdWrite = yield* putWorkout(sql, {
           id: "w-2",
           title: "6x1k intervals",
           createdAt: 1_700_172_800_000,
           family: "reps",
         });
-        expect(thirdWrite).toEqual({ schemaVersion: 2, changeSeq: 3 });
+        expect(thirdWrite).toEqual({ schemaVersion: 3, changeSeq: 3 });
 
         const finalSnapshot = yield* readSnapshot(sql);
         expect(finalSnapshot.changeSeq).toBe(3);
@@ -202,8 +217,8 @@ describe("user store SQLite migrations and change counter", () => {
           createdAt: 1_700_000_000_000,
         });
 
-        expect(first).toEqual({ schemaVersion: 2, changeSeq: 1 });
-        expect(second).toEqual({ schemaVersion: 2, changeSeq: 2 });
+        expect(first).toEqual({ schemaVersion: 3, changeSeq: 1 });
+        expect(second).toEqual({ schemaVersion: 3, changeSeq: 2 });
 
         const snapshot = yield* readSnapshot(sql);
         expect(snapshot.workouts).toHaveLength(1);
@@ -230,5 +245,135 @@ describe("user store SQLite migrations and change counter", () => {
       const result = yield* Effect.result(migrateStore(sql, 99));
       expect(result._tag).toBe("Failure");
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "records runs in v3, deduplicates within 60s, fits CP via @leveret/models, and preserves per-run load when importing older runs",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Effect.acquireRelease(
+          Effect.sync(() => new DatabaseSync(":memory:")),
+          (opened) =>
+            Effect.sync(() => {
+              opened.close();
+            }),
+        );
+        const sql = memorySql(db);
+
+        const emptySignature64 = {
+          paceSecPerKm: Array.from({ length: 64 }, () => 285),
+          heartRateBpm: Array.from({ length: 64 }, () => 152),
+        };
+
+        // Synthetic curve for CP = 270 W, W' = 15,000 J across [120, 900] s.
+        const cpBestPowers = [
+          { durationSec: 120, watts: 270 + 15_000 / 120 },
+          { durationSec: 300, watts: 270 + 15_000 / 300 },
+          { durationSec: 600, watts: 270 + 15_000 / 600 },
+          { durationSec: 900, watts: 270 + 15_000 / 900 },
+        ];
+
+        const startedAt = Date.parse("2026-10-15T07:30:00.000Z");
+        const first = yield* recordRun(sql, {
+          id: "run-1",
+          sourceId: "fit:100:42",
+          filename: "morning.fit",
+          startedAt,
+          durationSec: 1800,
+          distanceM: 6300,
+          averagePowerW: 270,
+          maxPowerW: 320,
+          averageHeartRateBpm: 152,
+          maxHeartRateBpm: 171,
+          averageSpeedMps: 3.5,
+          averageCadenceSpm: 176,
+          elevationGainM: 42,
+          strydCpWatts: 280,
+          signature64: emptySignature64,
+          bestPowers: cpBestPowers,
+          powerW: Array.from({ length: 1800 }, () => 270),
+          sampleObjectKey: "u1/runs/run-1/abc.bin",
+          sampleSha256: "abc",
+          originalObjectKey: "u1/runs/run-1/orig.fit",
+          originalSha256: "orig",
+        });
+        expect(first).toEqual({ runId: "run-1", deduplicated: false, changeSeq: 1 });
+
+        const dup = yield* recordRun(sql, {
+          id: "run-2",
+          sourceId: "hk:other",
+          filename: "morning-dup.fit",
+          startedAt: startedAt + 30_000,
+          durationSec: 1800,
+          distanceM: 6300,
+          averagePowerW: 270,
+          maxPowerW: 320,
+          averageHeartRateBpm: 152,
+          maxHeartRateBpm: 171,
+          averageSpeedMps: 3.5,
+          averageCadenceSpm: 176,
+          elevationGainM: 42,
+          strydCpWatts: null,
+          signature64: emptySignature64,
+          bestPowers: [],
+          powerW: Array.from({ length: 1800 }, () => 270),
+          sampleObjectKey: "u1/runs/run-2/def.bin",
+          sampleSha256: "def",
+          originalObjectKey: "u1/runs/run-2/orig2.fit",
+          originalSha256: "orig2",
+        });
+        expect(dup).toEqual({ runId: "run-1", deduplicated: true, changeSeq: 1 });
+
+        const runs = yield* listRuns(sql);
+        expect(runs).toHaveLength(1);
+        expect(runs[0]?.id).toBe("run-1");
+        expect(runs[0]?.bestPowers).toHaveLength(4);
+        // 30 min (1800 s) at CP (270 W) -> load = 50.
+        expect(runs[0]?.load).toBeCloseTo(50, 1);
+
+        const single = yield* getRun(sql, "run-1");
+        expect(single?.sampleObjectKey).toBe("u1/runs/run-1/abc.bin");
+
+        const reportBefore = yield* getFitnessReport(sql);
+        expect(reportBefore.latestCpWatts).toBeCloseTo(270, 0);
+        expect(reportBefore.series).toHaveLength(1);
+        expect(reportBefore.series[0]?.load).toBeCloseTo(50, 1);
+        expect(reportBefore.cpHistory).toHaveLength(1);
+        expect(reportBefore.cpHistory[0]?.strydCpWatts).toBe(280);
+
+        // Import an older easy run (2 days earlier, no valid CP fit of its own).
+        // Newer run's stored load must stay 50.
+        const olderStartedAt = Date.parse("2026-10-13T07:30:00.000Z");
+        yield* recordRun(sql, {
+          id: "run-older",
+          sourceId: "fit:50:42",
+          filename: "older-easy.fit",
+          startedAt: olderStartedAt,
+          durationSec: 600,
+          distanceM: 2000,
+          averagePowerW: 200,
+          maxPowerW: 210,
+          averageHeartRateBpm: 135,
+          maxHeartRateBpm: 142,
+          averageSpeedMps: 3.33,
+          averageCadenceSpm: 170,
+          elevationGainM: 10,
+          strydCpWatts: null,
+          signature64: emptySignature64,
+          bestPowers: [{ durationSec: 60, watts: 205 }],
+          powerW: Array.from({ length: 600 }, () => 200),
+          sampleObjectKey: "u1/runs/run-older/old.bin",
+          sampleSha256: "old",
+          originalObjectKey: "u1/runs/run-older/old.fit",
+          originalSha256: "old-orig",
+        });
+
+        const reportAfter = yield* getFitnessReport(sql);
+        expect(reportAfter.series).toHaveLength(3);
+        const oct15 = Option.getOrUndefined(
+          Arr.findFirst(reportAfter.series, (p) => p.date === "2026-10-15"),
+        );
+        expect(oct15?.load).toBeCloseTo(50, 1);
+      }).pipe(Effect.scoped),
   );
 });

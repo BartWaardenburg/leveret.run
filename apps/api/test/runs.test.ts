@@ -1,26 +1,146 @@
+import { LeveretApi } from "@leveret/contract/Api";
+import { InternalError, Unauthorized } from "@leveret/contract/Errors";
 import { PreparedRuns } from "@leveret/contract/PreparedRun";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
+import * as HttpApi from "effect/http-api/HttpApi";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { apiRoutes } from "../src/http/routes.ts";
+import * as Str from "effect/String";
+import { type ApiBackend, apiRoutes, makeApiRoutes } from "../src/http/routes.ts";
+
+const makeTestBackend = (
+  verifySessionToken: ApiBackend["auth"]["verifySessionToken"],
+): ApiBackend => ({
+  auth: {
+    secureCookie: false,
+    beginRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    completeRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    beginLogin: Effect.fail(new InternalError({ message: "not implemented" })),
+    completeLogin: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    verifySessionToken,
+    logoutSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  },
+  putRunObjectCreateOnly: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  getRunObject: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  recordRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  listRuns: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  getRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  getFitnessReport: () => Effect.fail(new InternalError({ message: "not implemented" })),
+});
+
+const PUBLIC_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
+  "GET /health",
+  "POST /auth/passkey/register/options",
+  "POST /auth/passkey/register/verify",
+  "POST /auth/passkey/login/options",
+  "POST /auth/passkey/login/verify",
+]);
+
+const materializePath = (path: string): string =>
+  Str.replace(/:([A-Za-z0-9_]+)/gu, "test_id")(path);
 
 describe("the next prepared runs", () => {
-  it.effect("answers GET /runs/next with a prepared runs document", () =>
+  it.effect("answers authenticated GET /runs/next with a prepared runs document", () =>
     Effect.gen(function* () {
-      const app = HttpRouter.toWebHandler(apiRoutes.pipe(Layer.provide(HttpServer.layerServices)), {
-        disableLogger: true,
-      });
+      const backend = makeTestBackend((token) =>
+        token === "valid-token"
+          ? Effect.succeed({
+              userId: "user-1",
+              deviceId: "device-1",
+              tokenHash: "hash-1",
+              expiresAt: 1_900_000_000_000,
+            })
+          : Effect.fail(new Unauthorized({ message: "Invalid session." })),
+      );
+      const app = HttpRouter.toWebHandler(
+        makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
+        { disableLogger: true },
+      );
       yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+
       const response = yield* Effect.promise(() =>
-        app.handler(new Request("http://localhost/runs/next")),
+        app.handler(
+          new Request("http://localhost/runs/next", {
+            headers: { authorization: "Bearer valid-token" },
+          }),
+        ),
       );
       expect(response.status).toBe(200);
       const body = yield* Effect.promise(() => response.json());
       const document = yield* Schema.decodeUnknownEffect(PreparedRuns)(body);
       expect(document).toEqual({ version: 1, runs: [] });
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("ADR 0009 endpoint authentication coverage", () => {
+  it.effect("returns 401 when unauthenticated for every protected endpoint in LeveretApi", () =>
+    Effect.gen(function* () {
+      const app = HttpRouter.toWebHandler(apiRoutes.pipe(Layer.provide(HttpServer.layerServices)), {
+        disableLogger: true,
+      });
+      yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+
+      const endpoints: Array<{ readonly method: string; readonly path: string }> = [];
+      HttpApi.reflect(LeveretApi, {
+        onGroup: () => {},
+        onEndpoint: ({ endpoint }) => {
+          endpoints.push({ method: endpoint.method, path: endpoint.path });
+        },
+      });
+
+      const checkedProtected: Array<string> = [];
+      for (const endpoint of endpoints) {
+        const key = `${endpoint.method} ${endpoint.path}`;
+        if (PUBLIC_ENDPOINT_KEYS.has(key)) {
+          continue;
+        }
+        checkedProtected.push(key);
+        const url = `http://localhost${materializePath(endpoint.path)}`;
+        const init: RequestInit =
+          endpoint.method === "GET" || endpoint.method === "HEAD"
+            ? { method: endpoint.method }
+            : {
+                method: endpoint.method,
+                headers: { "content-type": "application/json" },
+                body: "{}",
+              };
+        const response = yield* Effect.promise(() => app.handler(new Request(url, init)));
+        expect(response.status, `Expected 401 for unauthenticated ${key}`).toBe(401);
+      }
+
+      expect(checkedProtected).toContain("GET /runs/next");
+      expect(checkedProtected).toContain("GET /runs");
+      expect(checkedProtected).toContain("GET /runs/:runId");
+      expect(checkedProtected).toContain("POST /imports/fit");
+      expect(checkedProtected).toContain("GET /fitness");
+      expect(checkedProtected).toContain("GET /auth/session");
+      expect(checkedProtected).toContain("POST /auth/logout");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("returns 500 when session lookup fails due to a store outage", () =>
+    Effect.gen(function* () {
+      const backend = makeTestBackend(() =>
+        Effect.fail(new InternalError({ message: "D1 unavailable" })),
+      );
+      const app = HttpRouter.toWebHandler(
+        makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+
+      const response = yield* Effect.promise(() =>
+        app.handler(
+          new Request("http://localhost/runs/next", {
+            headers: { authorization: "Bearer some-token" },
+          }),
+        ),
+      );
+      expect(response.status).toBe(500);
     }).pipe(Effect.scoped),
   );
 });

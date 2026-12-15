@@ -12,9 +12,39 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /health`.
     /// - Remark: Generated from `#/paths//health/get(health.health)`.
     func health_health(_ input: Operations.Health_health.Input) async throws -> Operations.Health_health.Output
+    /// - Remark: HTTP `POST /auth/passkey/register/options`.
+    /// - Remark: Generated from `#/paths//auth/passkey/register/options/post(auth.registerOptions)`.
+    func auth_registerOptions(_ input: Operations.Auth_registerOptions.Input) async throws -> Operations.Auth_registerOptions.Output
+    /// - Remark: HTTP `POST /auth/passkey/register/verify`.
+    /// - Remark: Generated from `#/paths//auth/passkey/register/verify/post(auth.registerVerify)`.
+    func auth_registerVerify(_ input: Operations.Auth_registerVerify.Input) async throws -> Operations.Auth_registerVerify.Output
+    /// - Remark: HTTP `POST /auth/passkey/login/options`.
+    /// - Remark: Generated from `#/paths//auth/passkey/login/options/post(auth.loginOptions)`.
+    func auth_loginOptions(_ input: Operations.Auth_loginOptions.Input) async throws -> Operations.Auth_loginOptions.Output
+    /// - Remark: HTTP `POST /auth/passkey/login/verify`.
+    /// - Remark: Generated from `#/paths//auth/passkey/login/verify/post(auth.loginVerify)`.
+    func auth_loginVerify(_ input: Operations.Auth_loginVerify.Input) async throws -> Operations.Auth_loginVerify.Output
+    /// - Remark: HTTP `GET /auth/session`.
+    /// - Remark: Generated from `#/paths//auth/session/get(auth.session)`.
+    func auth_session(_ input: Operations.Auth_session.Input) async throws -> Operations.Auth_session.Output
+    /// - Remark: HTTP `POST /auth/logout`.
+    /// - Remark: Generated from `#/paths//auth/logout/post(auth.logout)`.
+    func auth_logout(_ input: Operations.Auth_logout.Input) async throws -> Operations.Auth_logout.Output
+    /// - Remark: HTTP `POST /imports/fit`.
+    /// - Remark: Generated from `#/paths//imports/fit/post(imports.importFit)`.
+    func imports_importFit(_ input: Operations.Imports_importFit.Input) async throws -> Operations.Imports_importFit.Output
     /// - Remark: HTTP `GET /runs/next`.
     /// - Remark: Generated from `#/paths//runs/next/get(runs.next)`.
     func runs_next(_ input: Operations.Runs_next.Input) async throws -> Operations.Runs_next.Output
+    /// - Remark: HTTP `GET /runs`.
+    /// - Remark: Generated from `#/paths//runs/get(runs.list)`.
+    func runs_list(_ input: Operations.Runs_list.Input) async throws -> Operations.Runs_list.Output
+    /// - Remark: HTTP `GET /runs/{runId}`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/get(runs.detail)`.
+    func runs_detail(_ input: Operations.Runs_detail.Input) async throws -> Operations.Runs_detail.Output
+    /// - Remark: HTTP `GET /fitness`.
+    /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.
+    func fitness_report(_ input: Operations.Fitness_report.Input) async throws -> Operations.Fitness_report.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -24,10 +54,90 @@ extension APIProtocol {
     public func health_health(headers: Operations.Health_health.Input.Headers = .init()) async throws -> Operations.Health_health.Output {
         try await health_health(Operations.Health_health.Input(headers: headers))
     }
+    /// - Remark: HTTP `POST /auth/passkey/register/options`.
+    /// - Remark: Generated from `#/paths//auth/passkey/register/options/post(auth.registerOptions)`.
+    public func auth_registerOptions(
+        headers: Operations.Auth_registerOptions.Input.Headers = .init(),
+        body: Operations.Auth_registerOptions.Input.Body
+    ) async throws -> Operations.Auth_registerOptions.Output {
+        try await auth_registerOptions(Operations.Auth_registerOptions.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /auth/passkey/register/verify`.
+    /// - Remark: Generated from `#/paths//auth/passkey/register/verify/post(auth.registerVerify)`.
+    public func auth_registerVerify(
+        headers: Operations.Auth_registerVerify.Input.Headers = .init(),
+        body: Operations.Auth_registerVerify.Input.Body
+    ) async throws -> Operations.Auth_registerVerify.Output {
+        try await auth_registerVerify(Operations.Auth_registerVerify.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /auth/passkey/login/options`.
+    /// - Remark: Generated from `#/paths//auth/passkey/login/options/post(auth.loginOptions)`.
+    public func auth_loginOptions(headers: Operations.Auth_loginOptions.Input.Headers = .init()) async throws -> Operations.Auth_loginOptions.Output {
+        try await auth_loginOptions(Operations.Auth_loginOptions.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /auth/passkey/login/verify`.
+    /// - Remark: Generated from `#/paths//auth/passkey/login/verify/post(auth.loginVerify)`.
+    public func auth_loginVerify(
+        headers: Operations.Auth_loginVerify.Input.Headers = .init(),
+        body: Operations.Auth_loginVerify.Input.Body
+    ) async throws -> Operations.Auth_loginVerify.Output {
+        try await auth_loginVerify(Operations.Auth_loginVerify.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `GET /auth/session`.
+    /// - Remark: Generated from `#/paths//auth/session/get(auth.session)`.
+    public func auth_session(headers: Operations.Auth_session.Input.Headers = .init()) async throws -> Operations.Auth_session.Output {
+        try await auth_session(Operations.Auth_session.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /auth/logout`.
+    /// - Remark: Generated from `#/paths//auth/logout/post(auth.logout)`.
+    public func auth_logout(headers: Operations.Auth_logout.Input.Headers = .init()) async throws -> Operations.Auth_logout.Output {
+        try await auth_logout(Operations.Auth_logout.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /imports/fit`.
+    /// - Remark: Generated from `#/paths//imports/fit/post(imports.importFit)`.
+    public func imports_importFit(
+        headers: Operations.Imports_importFit.Input.Headers = .init(),
+        body: Operations.Imports_importFit.Input.Body
+    ) async throws -> Operations.Imports_importFit.Output {
+        try await imports_importFit(Operations.Imports_importFit.Input(
+            headers: headers,
+            body: body
+        ))
+    }
     /// - Remark: HTTP `GET /runs/next`.
     /// - Remark: Generated from `#/paths//runs/next/get(runs.next)`.
     public func runs_next(headers: Operations.Runs_next.Input.Headers = .init()) async throws -> Operations.Runs_next.Output {
         try await runs_next(Operations.Runs_next.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /runs`.
+    /// - Remark: Generated from `#/paths//runs/get(runs.list)`.
+    public func runs_list(headers: Operations.Runs_list.Input.Headers = .init()) async throws -> Operations.Runs_list.Output {
+        try await runs_list(Operations.Runs_list.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /runs/{runId}`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/get(runs.detail)`.
+    public func runs_detail(
+        path: Operations.Runs_detail.Input.Path,
+        headers: Operations.Runs_detail.Input.Headers = .init()
+    ) async throws -> Operations.Runs_detail.Output {
+        try await runs_detail(Operations.Runs_detail.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /fitness`.
+    /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.
+    public func fitness_report(headers: Operations.Fitness_report.Input.Headers = .init()) async throws -> Operations.Fitness_report.Output {
+        try await fitness_report(Operations.Fitness_report.Input(headers: headers))
     }
 }
 
