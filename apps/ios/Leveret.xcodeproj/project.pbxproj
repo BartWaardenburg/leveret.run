@@ -1,0 +1,514 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1549670F9C8BF8F1A5A8AB40 /* Tokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFF9C466B281A7ACF5B0E192 /* Tokens.swift */; };
+		2A895F2DCAADF74B0866C667 /* Tokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFF9C466B281A7ACF5B0E192 /* Tokens.swift */; };
+		3F8CC20A10D019F4EAC3F6CF /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = C11B99926B357A55FCB8E504 /* LeveretCore */; };
+		66E7362B586820AE711347C6 /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA3399C1BF6362C1D8CD40CA /* LeveretCore */; };
+		6DED3AA1B1BC34BC6E83D079 /* LeveretDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 60791F6B162AC58B7C378201 /* LeveretDevice */; };
+		D15AD18B9F20D5B4D1B7E1E6 /* LeveretWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 380490EA5FB1DB1AF700F874 /* LeveretWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D54C6E1F1B21BF9DC361EAB8 /* LeveretWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */; };
+		D91663EFED430F00FAFDB40F /* LeveretDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 669BED0E20222897ADE4AF54 /* LeveretDevice */; };
+		E9F16A476FD987A574B98834 /* LeveretApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C75F1C39826FC25CDE376A2 /* LeveretApp.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D998B99725A53EF1FD238A53 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A5DBD2C6D86F7DD2AD658202 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C84C70B536259A2F5026DFA9;
+			remoteInfo = LeveretWatch;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		11C27E59B2EBF7806DF4F54F /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				D15AD18B9F20D5B4D1B7E1E6 /* LeveretWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		02671953C44C2EBA67255A31 /* LeveretDevice */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretDevice; path = ../../swift/LeveretDevice; sourceTree = SOURCE_ROOT; };
+		380490EA5FB1DB1AF700F874 /* LeveretWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LeveretWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		71B7F7582727451D7E91B67E /* Leveret.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Leveret.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9C75F1C39826FC25CDE376A2 /* LeveretApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretApp.swift; sourceTree = "<group>"; };
+		B5137F86F2C27CA5D754CEF4 /* LeveretCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretCore; path = ../../swift/LeveretCore; sourceTree = SOURCE_ROOT; };
+		C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretWatchApp.swift; sourceTree = "<group>"; };
+		DFF9C466B281A7ACF5B0E192 /* Tokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tokens.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		513C44F90BAD814AEDCAC35A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3F8CC20A10D019F4EAC3F6CF /* LeveretCore in Frameworks */,
+				6DED3AA1B1BC34BC6E83D079 /* LeveretDevice in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9DD99958446EF16DECEFC9C7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				66E7362B586820AE711347C6 /* LeveretCore in Frameworks */,
+				D91663EFED430F00FAFDB40F /* LeveretDevice in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0139D134474C541768455418 /* Leveret */ = {
+			isa = PBXGroup;
+			children = (
+				9C75F1C39826FC25CDE376A2 /* LeveretApp.swift */,
+			);
+			path = Leveret;
+			sourceTree = "<group>";
+		};
+		09446112250FE8F21AB5FA77 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				DFF9C466B281A7ACF5B0E192 /* Tokens.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		2494299678AD2D1C5D4BF7BF /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				B5137F86F2C27CA5D754CEF4 /* LeveretCore */,
+				02671953C44C2EBA67255A31 /* LeveretDevice */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		2692901207728A69D07B9D07 = {
+			isa = PBXGroup;
+			children = (
+				0139D134474C541768455418 /* Leveret */,
+				7221F61A80402EF8AC73EB48 /* LeveretWatch */,
+				2494299678AD2D1C5D4BF7BF /* Packages */,
+				09446112250FE8F21AB5FA77 /* Shared */,
+				B30E0B1AD395B8299173E306 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7221F61A80402EF8AC73EB48 /* LeveretWatch */ = {
+			isa = PBXGroup;
+			children = (
+				C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */,
+			);
+			path = LeveretWatch;
+			sourceTree = "<group>";
+		};
+		B30E0B1AD395B8299173E306 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				71B7F7582727451D7E91B67E /* Leveret.app */,
+				380490EA5FB1DB1AF700F874 /* LeveretWatch.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7E2538071726AA37C4E76266 /* Leveret */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E16C362591C8EBA1DB5F19D8 /* Build configuration list for PBXNativeTarget "Leveret" */;
+			buildPhases = (
+				2566B66969E5C642C20D86A4 /* Sources */,
+				513C44F90BAD814AEDCAC35A /* Frameworks */,
+				11C27E59B2EBF7806DF4F54F /* Embed Watch Content */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				158B669F4F88F47E320FF4B9 /* PBXTargetDependency */,
+			);
+			name = Leveret;
+			packageProductDependencies = (
+				C11B99926B357A55FCB8E504 /* LeveretCore */,
+				60791F6B162AC58B7C378201 /* LeveretDevice */,
+			);
+			productName = Leveret;
+			productReference = 71B7F7582727451D7E91B67E /* Leveret.app */;
+			productType = "com.apple.product-type.application";
+		};
+		C84C70B536259A2F5026DFA9 /* LeveretWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B6C23BCC7ADC5BBD63D0337D /* Build configuration list for PBXNativeTarget "LeveretWatch" */;
+			buildPhases = (
+				0451F684E51B38D3AF59947C /* Sources */,
+				9DD99958446EF16DECEFC9C7 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LeveretWatch;
+			packageProductDependencies = (
+				AA3399C1BF6362C1D8CD40CA /* LeveretCore */,
+				669BED0E20222897ADE4AF54 /* LeveretDevice */,
+			);
+			productName = LeveretWatch;
+			productReference = 380490EA5FB1DB1AF700F874 /* LeveretWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A5DBD2C6D86F7DD2AD658202 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					7E2538071726AA37C4E76266 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					C84C70B536259A2F5026DFA9 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 0A695EA1D7E9039FBA78E65F /* Build configuration list for PBXProject "Leveret" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 2692901207728A69D07B9D07;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				5C20967A473C81BE64C91153 /* XCLocalSwiftPackageReference "../../swift/LeveretCore" */,
+				DD6644BD9F2980C8ED47E67E /* XCLocalSwiftPackageReference "../../swift/LeveretDevice" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = B30E0B1AD395B8299173E306 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7E2538071726AA37C4E76266 /* Leveret */,
+				C84C70B536259A2F5026DFA9 /* LeveretWatch */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0451F684E51B38D3AF59947C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D54C6E1F1B21BF9DC361EAB8 /* LeveretWatchApp.swift in Sources */,
+				2A895F2DCAADF74B0866C667 /* Tokens.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		2566B66969E5C642C20D86A4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E9F16A476FD987A574B98834 /* LeveretApp.swift in Sources */,
+				1549670F9C8BF8F1A5A8AB40 /* Tokens.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		158B669F4F88F47E320FF4B9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C84C70B536259A2F5026DFA9 /* LeveretWatch */;
+			targetProxy = D998B99725A53EF1FD238A53 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		82D8DB861403446C43D550D9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		A2E15D6BF9C6891516DBD48A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
+		BB9E55D3A04A4C3F42B81318 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_KEY_CFBundleDisplayName = Leveret;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = run.leveret.app;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = run.leveret.app.watch;
+				PRODUCT_NAME = LeveretWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Release;
+		};
+		C5E70BD132FAC0E874D556D8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				INFOPLIST_KEY_CFBundleDisplayName = Leveret;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = run.leveret.app;
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = run.leveret.app.watch;
+				PRODUCT_NAME = LeveretWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Debug;
+		};
+		CB1EC1BB95E4E00392A433C5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_KEY_CFBundleDisplayName = Leveret;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = run.leveret.app;
+				PRODUCT_NAME = Leveret;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		F668195CD19960936339F624 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_KEY_CFBundleDisplayName = Leveret;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = run.leveret.app;
+				PRODUCT_NAME = Leveret;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0A695EA1D7E9039FBA78E65F /* Build configuration list for PBXProject "Leveret" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				82D8DB861403446C43D550D9 /* Debug */,
+				A2E15D6BF9C6891516DBD48A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B6C23BCC7ADC5BBD63D0337D /* Build configuration list for PBXNativeTarget "LeveretWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C5E70BD132FAC0E874D556D8 /* Debug */,
+				BB9E55D3A04A4C3F42B81318 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E16C362591C8EBA1DB5F19D8 /* Build configuration list for PBXNativeTarget "Leveret" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CB1EC1BB95E4E00392A433C5 /* Debug */,
+				F668195CD19960936339F624 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5C20967A473C81BE64C91153 /* XCLocalSwiftPackageReference "../../swift/LeveretCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../swift/LeveretCore;
+		};
+		DD6644BD9F2980C8ED47E67E /* XCLocalSwiftPackageReference "../../swift/LeveretDevice" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../swift/LeveretDevice;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		60791F6B162AC58B7C378201 /* LeveretDevice */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LeveretDevice;
+		};
+		669BED0E20222897ADE4AF54 /* LeveretDevice */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LeveretDevice;
+		};
+		AA3399C1BF6362C1D8CD40CA /* LeveretCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LeveretCore;
+		};
+		C11B99926B357A55FCB8E504 /* LeveretCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LeveretCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A5DBD2C6D86F7DD2AD658202 /* Project object */;
+}

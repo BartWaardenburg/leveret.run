@@ -1,0 +1,5 @@
+DerivedData/
+build/
+.build/
+xcuserdata/
+*.xcuserstate

@@ -1,0 +1,85 @@
+# The XcodeGen spec for Leveret.xcodeproj.
+# Edit this file, then run scripts/generate-project.sh. Do not edit the project file by hand.
+name: Leveret
+options:
+  bundleIdPrefix: run.leveret
+  deploymentTarget:
+    iOS: "26.0"
+    watchOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+    GENERATE_INFOPLIST_FILE: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_STRICT_CONCURRENCY: complete
+
+packages:
+  LeveretCore:
+    path: ../../swift/LeveretCore
+  LeveretDevice:
+    path: ../../swift/LeveretDevice
+
+targets:
+  Leveret:
+    type: application
+    platform: iOS
+    sources:
+      - Leveret
+      - Shared
+    dependencies:
+      - package: LeveretCore
+      - package: LeveretDevice
+      - target: LeveretWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: run.leveret.app
+        PRODUCT_NAME: Leveret
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_KEY_CFBundleDisplayName: Leveret
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+
+  LeveretWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - LeveretWatch
+      - Shared
+    dependencies:
+      - package: LeveretCore
+      - package: LeveretDevice
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: run.leveret.app.watch
+        PRODUCT_NAME: LeveretWatch
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Leveret
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: run.leveret.app
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: YES
+
+schemes:
+  Leveret:
+    build:
+      targets:
+        Leveret: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  LeveretWatch:
+    build:
+      targets:
+        LeveretWatch: all
+    run:
+      config: Debug
+    archive:
+      config: Release
