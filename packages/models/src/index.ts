@@ -1,0 +1,70 @@
+/**
+ * Pure training models for Leveret.
+ * Zero external imports and zero I/O (docs/architecture/decisions/0010-models.md).
+ */
+
+export {
+  BACKTEST_MODEL_VERSION,
+  compareCriticalPowerSeries,
+  type CriticalPowerBacktestResult,
+  type CriticalPowerDelta,
+  type DatedCriticalPower,
+} from "./Backtest.ts";
+
+export {
+  CRITICAL_POWER_MAX_DURATION_SECONDS,
+  CRITICAL_POWER_MAX_STANDARD_ERROR_PCT,
+  CRITICAL_POWER_MIN_DURATION_SECONDS,
+  CRITICAL_POWER_MIN_EFFORTS,
+  CRITICAL_POWER_MODEL_VERSION,
+  CRITICAL_POWER_WINDOW_DAYS,
+  fitCriticalPower,
+  fitCriticalPowerFromWindow,
+  type CriticalPowerFitted,
+  type CriticalPowerInsufficient,
+  type CriticalPowerRefusalReason,
+  type CriticalPowerResult,
+  type DatedPowerCurve,
+} from "./CriticalPower.ts";
+
+export {
+  computeFitnessSeries,
+  decayFactor,
+  FATIGUE_DAYS,
+  FITNESS_DAYS,
+  FITNESS_MODEL_VERSION,
+  nextAverage,
+  type DailyFitnessPoint,
+  type DailyLoadInput,
+  type InitialFitnessState,
+} from "./Fitness.ts";
+
+export {
+  computeAerobicDecoupling,
+  computeDecouplingFromHalves,
+  computeEfficiency,
+  computeRunLoad,
+  DEFAULT_LOAD_CURVE_EXPONENT,
+  LOAD_MODEL_VERSION,
+  type AerobicDecouplingResult,
+  type HalfAerobicMetrics,
+  type RunLoadResult,
+} from "./Load.ts";
+
+export {
+  buildLogSpacedDurations,
+  computePowerCurve,
+  DEFAULT_POWER_CURVE_DURATION_COUNT,
+  POWER_CURVE_MODEL_VERSION,
+  type PowerCurvePoint,
+  type PowerCurveResult,
+} from "./PowerCurve.ts";
+
+export {
+  computeRunSignature,
+  SIGNATURE_MODEL_VERSION,
+  SIGNATURE_POINT_COUNT,
+  type RunSignature,
+  type RunSignatureInput,
+  type RunSignaturePoint,
+} from "./Signature.ts";
