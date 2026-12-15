@@ -177,6 +177,46 @@ describe("user store SQLite migrations and change counter", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "keeps one row, preserves family on omitted update, and advances change_seq on repeated writes",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Effect.acquireRelease(
+          Effect.sync(() => new DatabaseSync(":memory:")),
+          (opened) =>
+            Effect.sync(() => {
+              opened.close();
+            }),
+        );
+        const sql = memorySql(db);
+
+        const first = yield* putWorkout(sql, {
+          id: "w-repeat",
+          title: "5x1k",
+          createdAt: 1_700_000_000_000,
+          family: "reps",
+        });
+        const second = yield* putWorkout(sql, {
+          id: "w-repeat",
+          title: "5x1k",
+          createdAt: 1_700_000_000_000,
+        });
+
+        expect(first).toEqual({ schemaVersion: 2, changeSeq: 1 });
+        expect(second).toEqual({ schemaVersion: 2, changeSeq: 2 });
+
+        const snapshot = yield* readSnapshot(sql);
+        expect(snapshot.workouts).toHaveLength(1);
+        expect(snapshot.workouts[0]).toEqual({
+          id: "w-repeat",
+          title: "5x1k",
+          createdAt: 1_700_000_000_000,
+          family: "reps",
+          changeSeq: 2,
+        });
+      }).pipe(Effect.scoped),
+  );
+
   it.effect("rejects invalid target schema versions", () =>
     Effect.gen(function* () {
       const db = yield* Effect.acquireRelease(

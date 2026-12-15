@@ -178,8 +178,21 @@ export const putWorkout = <R>(
           );
         } else {
           yield* sql.exec(
-            "INSERT OR REPLACE INTO workouts (id, title, created_at, family, change_seq) VALUES (?, ?, ?, ?, ?)",
-            [input.id, input.title, input.createdAt, input.family ?? "easy", changeSeq],
+            `INSERT INTO workouts (id, title, created_at, family, change_seq)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               title = excluded.title,
+               created_at = excluded.created_at,
+               family = COALESCE(?, workouts.family),
+               change_seq = excluded.change_seq`,
+            [
+              input.id,
+              input.title,
+              input.createdAt,
+              input.family ?? "easy",
+              changeSeq,
+              input.family ?? null,
+            ],
           );
         }
         return { schemaVersion: currentVersion, changeSeq };

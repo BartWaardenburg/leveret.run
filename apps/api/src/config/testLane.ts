@@ -6,13 +6,22 @@
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Str from "effect/String";
 
-/** Stops startup when `name` is enabled outside a test lane. */
+/** Stops startup when `name` is enabled outside a verified `test_` stack lane. */
 const requireTestLane = (name: string): Effect.Effect<void> =>
   Effect.gen(function* () {
-    const stage = yield* Config.option(Config.String("ALCHEMY_TEST_STAGE"));
-    if (Option.isNone(stage)) {
-      return yield* Effect.die(`${name} is allowed only in a test lane (ALCHEMY_TEST_STAGE).`);
+    const testStage = yield* Config.option(Config.String("ALCHEMY_TEST_STAGE"));
+    const activeStage = yield* Config.option(Config.String("ALCHEMY_STAGE"));
+    if (Option.isNone(testStage) || Option.isNone(activeStage)) {
+      return yield* Effect.die(
+        `${name} is allowed only in a test lane (ALCHEMY_TEST_STAGE and ALCHEMY_STAGE).`,
+      );
+    }
+    if (testStage.value !== activeStage.value || !Str.startsWith("test_")(testStage.value)) {
+      return yield* Effect.die(
+        `${name} requires ALCHEMY_STAGE to match a test_-prefixed ALCHEMY_TEST_STAGE.`,
+      );
     }
   }).pipe(Effect.orDie);
 

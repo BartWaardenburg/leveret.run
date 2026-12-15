@@ -46,59 +46,59 @@ export const RunFamily = Schema.Literals(["easy", "reps", "long", "steady_hard",
 const WorkoutRow = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
-  createdAt: Schema.Finite,
+  createdAt: Schema.Int,
   family: Schema.optional(RunFamily),
-  changeSeq: Schema.Finite,
+  changeSeq: Schema.Int,
 });
 export type WorkoutRow = typeof WorkoutRow.Type;
 
 const PlannedRunRow = Schema.Struct({
   id: Schema.String,
   workoutId: Schema.String,
-  scheduledAt: Schema.Finite,
-  changeSeq: Schema.Finite,
+  scheduledAt: Schema.Int,
+  changeSeq: Schema.Int,
 });
 export type PlannedRunRow = typeof PlannedRunRow.Type;
 
 export const UserStoreSnapshot = Schema.Struct({
-  schemaVersion: Schema.Finite,
-  changeSeq: Schema.Finite,
+  schemaVersion: Schema.Int,
+  changeSeq: Schema.Int,
   workouts: Schema.Array(WorkoutRow),
   plannedRuns: Schema.Array(PlannedRunRow),
 });
 export type UserStoreSnapshot = typeof UserStoreSnapshot.Type;
 
 export const MigrateResult = Schema.Struct({
-  previousVersion: Schema.Finite,
-  currentVersion: Schema.Finite,
+  previousVersion: Schema.Int,
+  currentVersion: Schema.Int,
 });
 export type MigrateResult = typeof MigrateResult.Type;
 
 export const WriteResult = Schema.Struct({
-  schemaVersion: Schema.Finite,
-  changeSeq: Schema.Finite,
+  schemaVersion: Schema.Int,
+  changeSeq: Schema.Int,
 });
 export type WriteResult = typeof WriteResult.Type;
 
 export const PutWorkoutInput = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
-  createdAt: Schema.Finite,
+  createdAt: Schema.Int,
   family: Schema.optional(RunFamily),
-  targetVersion: Schema.optional(Schema.Finite),
+  targetVersion: Schema.optional(Schema.Int),
 });
 export type PutWorkoutInput = typeof PutWorkoutInput.Type;
 
 export const PutPlannedRunInput = Schema.Struct({
   id: Schema.String,
   workoutId: Schema.String,
-  scheduledAt: Schema.Finite,
-  targetVersion: Schema.optional(Schema.Finite),
+  scheduledAt: Schema.Int,
+  targetVersion: Schema.optional(Schema.Int),
 });
 export type PutPlannedRunInput = typeof PutPlannedRunInput.Type;
 
 export const MigrateInput = Schema.Struct({
-  targetVersion: Schema.optional(Schema.Finite),
+  targetVersion: Schema.optional(Schema.Int),
 });
 
 interface UserStoreMigration {

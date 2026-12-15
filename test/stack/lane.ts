@@ -26,7 +26,7 @@ const normalizeStageOverride = (raw: Option.Option<string>): Option.Option<strin
     return cleaned === "" ? Option.none() : Option.some(cleaned);
   });
 
-/** Stage name for one parallel test file (at most 20 chars). */
+/** Stage name for one parallel test file (at most 20 chars, always `test_`-prefixed). */
 const stageForFile = (root: string, file: string, override: Option.Option<string>): string => {
   if (Option.isNone(override)) {
     return laneStage(`${root}:${file}`);
@@ -35,7 +35,9 @@ const stageForFile = (root: string, file: string, override: Option.Option<string
     0,
     6,
   )(Str.padStart(8, "0")((Hash.string(`${override.value}:${file}`) >>> 0).toString(16)));
-  return `${Str.slice(0, 13)(override.value)}_${hash}`;
+  const stripped = Str.replace(/^test[_-]?/, "")(override.value);
+  const label = Str.slice(0, 8)(stripped);
+  return label === "" ? `test_${hash}` : `test_${label}_${hash}`;
 };
 
 /** Unique project name derived from a relative test file path. */
@@ -59,6 +61,7 @@ const laneEnv = (
     const stage = stageForFile(root, options.file, stageOverride);
     const laneCwd = `${options.laneCwdBase}/${stage}`;
     return {
+      ALCHEMY_STAGE: stage,
       ALCHEMY_STATE: "local",
       ALCHEMY_TEST_STAGE: stage,
       STACK_LANE_CWD: laneCwd,
