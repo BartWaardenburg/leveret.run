@@ -1,0 +1,252 @@
+import { assert, describe, expect, it, layer } from "@effect/vitest";
+import { palette, stepKindColors } from "@leveret/tokens/tokens";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import { Html, HtmlServer } from "effect/ui/html";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { AppShell } from "../src/components/AppShell.ts";
+import { MetricStatView, MISSING_VALUE } from "../src/components/MetricStatView.ts";
+import { RunSignatureView } from "../src/components/RunSignatureView.ts";
+import { TimeSeriesChartView } from "../src/components/TimeSeriesChartView.ts";
+import { WorkoutStripView } from "../src/components/WorkoutStripView.ts";
+
+/** The attribute values of every element under a node, flattened. */
+const attributeValues = (node: Locator.Node): ReadonlyArray<string> => [
+  ...Arr.filter(Rec.values(node.attrs ?? {}), (value) => value !== undefined),
+  ...Arr.flatMap(node.children ?? [], attributeValues),
+];
+
+const attr = (node: Locator.Node | undefined, name: string): string | undefined =>
+  node?.attrs?.[name];
+
+/** A page that fills the content slot of the shell, as an application page does. */
+const ShellPage = Html.component({
+  name: "ShellPage",
+  props: Schema.Struct({ current: Schema.String }),
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  view: (h) =>
+    AppShell(h, {
+      props: {
+        current: h.props.current,
+        links: [
+          { href: "/runs", label: "Runs" },
+          { href: "/workouts", label: "Workouts" },
+          { href: "/routes", label: "Routes" },
+        ],
+      },
+      slots: { content: h.h1("Runs") },
+    }),
+});
+
+layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test host", (it) => {
+  it.effect("AppShell shows the mark, the sidebar links and the page content", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(ShellPage, { current: "/workouts" });
+      yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
+      yield* play.expect(HtmlLocator.role("link", { name: "Leveret" })).toExist();
+      const nav = play.root.get(HtmlLocator.role("navigation", { name: "Main" }));
+      const links = Locator.all(nav, Locator.tag("a"));
+      expect(Arr.map(links, (link) => Locator.textOf(link))).toStrictEqual([
+        "Runs",
+        "Workouts",
+        "Routes",
+      ]);
+      expect(Arr.map(links, (link) => attr(link, "aria-current"))).toStrictEqual([
+        undefined,
+        "page",
+        undefined,
+      ]);
+      expect(play.root.all(Locator.tag("main"))).toHaveLength(1);
+    }),
+  );
+
+  it.effect("RunSignatureView draws olive pace bars and heather heart-rate bars", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(RunSignatureView, {
+        pace: Arr.replicate(0.5, 64),
+        heartRate: [0.2, null, 0.8],
+      });
+      const svg = play.root.get(HtmlLocator.role("img"));
+      const pace = Locator.all(
+        svg,
+        Locator.inside(Locator.attr("data-series", "pace"), Locator.tag("rect")),
+      );
+      const heart = Locator.all(
+        svg,
+        Locator.inside(Locator.attr("data-series", "heartRate"), Locator.tag("rect")),
+      );
+      expect(pace).toHaveLength(64);
+      expect(heart).toHaveLength(2);
+      expect(new Set(Arr.map(pace, (rect) => attr(rect, "fill")))).toStrictEqual(
+        new Set([palette.olive]),
+      );
+      expect(attr(heart[0], "fill")).toBe(palette.heather);
+      expect(Arr.filter(attributeValues(svg), Str.includes("NaN"))).toStrictEqual([]);
+    }),
+  );
+
+  it.effect("RunSignatureView draws only the line for an empty signature", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(RunSignatureView, { pace: [], heartRate: [] });
+      expect(play.root.all(Locator.tag("rect"))).toHaveLength(0);
+      expect(play.root.all(Locator.tag("line"))).toHaveLength(1);
+    }),
+  );
+
+  it.effect("WorkoutStripView draws one block per step in the colour of its kind", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(WorkoutStripView, {
+        steps: [
+          { kind: "warmUp", seconds: 1200 },
+          { kind: "work", seconds: 600 },
+          { kind: "recovery", seconds: 180 },
+          { kind: "coolDown", seconds: 1200 },
+        ],
+      });
+      const svg = play.root.get(HtmlLocator.role("img"));
+      expect(attr(svg, "aria-label")).toBe("Workout strip: 4 steps, 53:00");
+      const blocks = Locator.all(svg, Locator.tag("rect"));
+      expect(Arr.map(blocks, (block) => attr(block, "fill"))).toStrictEqual([
+        palette[stepKindColors.warmUp],
+        palette[stepKindColors.work],
+        palette[stepKindColors.recovery],
+        palette[stepKindColors.coolDown],
+      ]);
+    }),
+  );
+
+  it.effect("WorkoutStripView draws an empty outline for a workout without steps", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(WorkoutStripView, { steps: [] });
+      const rects = play.root.all(Locator.tag("rect"));
+      expect(rects).toHaveLength(1);
+      expect(attr(rects[0], "fill")).toBe("none");
+    }),
+  );
+
+  it.effect(
+    "TimeSeriesChartView shows the title, a lane per series with its unit, and the boundaries",
+    () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+          title: "Intervals",
+          lanes: [
+            { kind: "power", values: Arr.makeBy(121, (second) => 200 + (second % 40)) },
+            {
+              kind: "heartRate",
+              values: Arr.makeBy(121, (second) => 120 + Math.floor(second / 3)),
+            },
+            {
+              kind: "pace",
+              values: Arr.makeBy(121, (second) => (second > 60 && second < 70 ? null : 270)),
+            },
+          ],
+          boundaries: [30, 90, 500],
+        });
+        yield* play.expect(Locator.text("Intervals")).toExist();
+        yield* play.expect(Locator.text("Power (W)")).toExist();
+        yield* play.expect(Locator.text("Heart rate (bpm)")).toExist();
+        yield* play.expect(Locator.text("Pace (min/km)")).toExist();
+        const svg = play.root.get(HtmlLocator.role("img"));
+        expect(attr(svg, "aria-label")).toBe("Intervals: Power, Heart rate, Pace");
+        expect(Locator.all(svg, Locator.tag("path"))).toHaveLength(3);
+        expect(
+          Arr.map(Locator.all(svg, Locator.attr("data-boundary")), (line) =>
+            attr(line, "data-boundary"),
+          ),
+        ).toStrictEqual(["30", "90"]);
+        yield* play.expect(Locator.text("2:00")).toExist();
+        expect(Arr.filter(attributeValues(svg), Str.includes("NaN"))).toStrictEqual([]);
+      }),
+  );
+
+  it.effect("TimeSeriesChartView shows No data for a lane without samples", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Power",
+        lanes: [{ kind: "power", values: [null, null] }],
+      });
+      yield* play.expect(Locator.text("No data")).toExist();
+      expect(play.root.all(Locator.tag("path"))).toHaveLength(0);
+    }),
+  );
+
+  it.effect("MetricStatView shows the name, the number with tabular figures and the unit", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MetricStatView, {
+        label: "Average power",
+        value: 251.46,
+        unit: "W",
+        decimals: 1,
+      });
+      const group = play.root.get(HtmlLocator.role("group", { name: "Average power" }));
+      expect(Locator.textOf(group)).toBe("Average power251.5 W");
+      const value = Locator.get(group, Locator.attr("data-metric-value"));
+      expect(attr(value, "style")).toMatch(/font-variant-numeric:\s*tabular-nums/u);
+    }),
+  );
+
+  it.effect("MetricStatView shows a pace as minutes and seconds", () =>
+    Effect.gen(function* () {
+      const pace = yield* HtmlPlay.make(MetricStatView, {
+        label: "Pace",
+        value: 272,
+        unit: "/km",
+        format: "clock",
+      });
+      assert.strictEqual(Locator.textOf(pace.root.get(Locator.attr("data-metric-value"))), "4:32");
+    }),
+  );
+
+  it.effect("MetricStatView shows a missing value as a dash", () =>
+    Effect.gen(function* () {
+      const missing = yield* HtmlPlay.make(MetricStatView, {
+        label: "Heart rate",
+        value: null,
+        unit: "bpm",
+      });
+      assert.strictEqual(
+        Locator.textOf(missing.root.get(Locator.attr("data-metric-value"))),
+        MISSING_VALUE,
+      );
+    }),
+  );
+});
+
+describe("the server render of the views", () => {
+  it.live("writes no NaN into the HTML of a chart with broken input", () =>
+    Effect.gen(function* () {
+      const chart = yield* HtmlServer.renderToHtml(TimeSeriesChartView, {
+        title: "Power",
+        lanes: [
+          { kind: "power", values: [] },
+          { kind: "heartRate", values: [140] },
+          { kind: "pace", values: [null, 280, null] },
+        ],
+        width: 1,
+      });
+      const signature = yield* HtmlServer.renderToHtml(RunSignatureView, {
+        pace: [null],
+        heartRate: [],
+        width: 0,
+        height: 0,
+      });
+      const strip = yield* HtmlServer.renderToHtml(WorkoutStripView, {
+        steps: [{ kind: "work", seconds: 0 }],
+      });
+      for (const page of [chart, signature, strip]) {
+        expect(page.html).toContain("<svg");
+        expect(page.html).not.toContain("NaN");
+        expect(page.html).not.toContain("Infinity");
+      }
+    }),
+  );
+});

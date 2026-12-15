@@ -9,7 +9,9 @@
     "scripts/*.mjs",
     "tooling/content-check/src/main.ts",
     "tooling/oxlint/*.ts",
-    "packages/contract/scripts/main.ts"
+    "packages/contract/scripts/main.ts",
+    "packages/tokens/scripts/generate.ts",
+    "packages/ui/scripts/vectors.ts"
   ],
   "rulePacks": ["tooling/fallow/architecture.jsonc"],
   "boundaries": {

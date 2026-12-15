@@ -77,7 +77,7 @@ packages/models       Pure functions: power curve, critical power, load, predict
 packages/workouts     The workout compiler, the catalogue, the generation rules
 packages/routes       GPX, polyline, simplification, route packs
 packages/ingest       Adapters: watch recording, FIT, HealthKit workout
-packages/ui           React components and charts
+packages/ui           Effect UI components and pure chart geometry
 packages/tokens       Design tokens, with CSS and Swift outputs
 swift/LeveretCore     Step state machine, recording writer, upload queue (no Apple framework)
 swift/LeveretAPI      Generated client and types

@@ -1,0 +1,301 @@
+/**
+ * The geometry of one chart lane of a run: power, heart rate or pace over
+ * time, sampled at a fixed rate (1 Hz by default).
+ *
+ * A missing sample splits the line, so the chart never draws across a gap.
+ * The y axis spans nice tick values around the data. A flat series gets a
+ * small span around its value. Pace is seconds per kilometre, and the axis
+ * puts the fastest pace at the top.
+ */
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Str from "effect/String";
+import { coordinate, finiteOrNull, size } from "./number.ts";
+
+/** The measured series that a lane can show. */
+export type LaneKind = "power" | "heartRate" | "pace";
+
+/** The unit of each lane, for the axis title. */
+export const laneUnits: Readonly<Record<LaneKind, string>> = {
+  power: "W",
+  heartRate: "bpm",
+  pace: "min/km",
+};
+
+/** The samples of one lane. `sampleSeconds` is the time between two samples. */
+export interface LaneInput {
+  readonly kind: LaneKind;
+  readonly values: ReadonlyArray<number | null>;
+  readonly sampleSeconds?: number | undefined;
+  readonly durationSeconds?: number | undefined;
+}
+
+/** The box of the lane and the number of ticks that the axes aim for. */
+export interface LaneFrame {
+  readonly width: number;
+  readonly height: number;
+  readonly yTickCount: number;
+  readonly xTickCount: number;
+}
+
+/** A point of the line. */
+export interface LanePoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** An axis tick: the value, its position on the axis and its label. */
+export interface Tick {
+  readonly value: number;
+  readonly position: number;
+  readonly label: string;
+}
+
+/** The y range of the lane. */
+export interface Domain {
+  readonly min: number;
+  readonly max: number;
+}
+
+/** The line, the ticks and the range of one lane. */
+export interface LaneGeometry {
+  readonly kind: LaneKind;
+  readonly width: number;
+  readonly height: number;
+  readonly durationSeconds: number;
+  /** The y range, or `null` when the lane has no sample. */
+  readonly domain: Domain | null;
+  /** The runs of samples without a gap. */
+  readonly segments: ReadonlyArray<ReadonlyArray<LanePoint>>;
+  /** The SVG path of the segments. A segment of one point is a dot: `M x y h0`. */
+  readonly path: string;
+  readonly yTicks: ReadonlyArray<Tick>;
+  readonly xTicks: ReadonlyArray<Tick>;
+}
+
+/** The default frame: one lane of the review. */
+export const defaultLaneFrame: LaneFrame = {
+  width: 640,
+  height: 120,
+  yTickCount: 4,
+  xTickCount: 6,
+};
+
+/** The nice fractions of a tick step: 1, 2, 2.5 and 5 times a power of ten. */
+const NICE_FRACTIONS = [1, 2, 2.5, 5, 10];
+
+/** The smallest nice tick step that is not below `raw`. */
+const niceStep = (raw: number): number => {
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const fraction = raw / power;
+  const nice = Option.getOrElse(
+    Arr.findFirst(NICE_FRACTIONS, (candidate) => candidate >= fraction),
+    () => 10,
+  );
+  return nice * power;
+};
+
+/** Tick steps for time, in seconds. */
+const TIME_STEPS = [
+  1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 7200, 10_800, 21_600,
+];
+
+/** The smallest time step that is not below `raw`, in seconds. */
+const timeStep = (raw: number): number =>
+  Option.getOrElse(
+    Arr.findFirst(TIME_STEPS, (step) => step >= raw),
+    () => 21_600,
+  );
+
+/** Rounds away the binary error of a multiple of a tick step. */
+const tickValue = (value: number): number => {
+  const rounded = Math.round(value * 1_000_000) / 1_000_000;
+  return rounded === 0 ? 0 : rounded;
+};
+
+const twoDigits = (value: number): string => Str.padStart(2, "0")(String(value));
+
+/** `75` seconds becomes `1:15`, `3725` becomes `1:02:05`. */
+export const clockLabel = (seconds: number): string => {
+  const whole = Math.round(Number.isFinite(seconds) ? Math.max(0, seconds) : 0);
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const rest = twoDigits(whole % 60);
+  return hours > 0 ? `${hours}:${twoDigits(minutes)}:${rest}` : `${minutes}:${rest}`;
+};
+
+/** The number of decimals of a tick step, such as 1 for 2.5. */
+const decimals = (step: number): number => {
+  const [, fraction = ""] = Str.split(".")(String(step));
+  return fraction.length;
+};
+
+const valueLabel = (kind: LaneKind, value: number, step: number): string =>
+  kind === "pace" ? clockLabel(value) : value.toFixed(decimals(step));
+
+const extent = (values: ReadonlyArray<number | null>): Domain | null =>
+  Arr.reduce(values, null, (range: Domain | null, value) => {
+    if (value === null) {
+      return range;
+    }
+    return range === null
+      ? { min: value, max: value }
+      : { min: Math.min(range.min, value), max: Math.max(range.max, value) };
+  });
+
+/** The span around a flat series: a tenth of its value, at least 1. */
+const flatSpan = (value: number): number => Math.max(1, Math.abs(value) / 10);
+
+const MAX_TICKS = 24;
+
+const normalizeTickCount = (count: number, fallback: number): number =>
+  Number.isFinite(count) && count >= 2 ? Math.min(MAX_TICKS, Math.floor(count)) : fallback;
+
+const niceDomain = (
+  kind: LaneKind,
+  data: Domain,
+  rawCount: number,
+): { readonly domain: Domain; readonly step: number } => {
+  const count = normalizeTickCount(rawCount, defaultLaneFrame.yTickCount);
+  const spread = data.max - data.min;
+  const span = spread === 0 ? flatSpan(data.min) : spread;
+  const pad = spread === 0 ? span / 2 : 0;
+  const raw = span / Math.max(1, count - 1);
+  const candidate = kind === "pace" ? timeStep(raw) : niceStep(raw);
+  const step =
+    Number.isFinite(span / candidate) && span / candidate <= MAX_TICKS ? candidate : niceStep(raw);
+  return {
+    domain: {
+      min: tickValue(Math.floor((data.min - pad) / step) * step),
+      max: tickValue(Math.ceil((data.max + pad) / step) * step),
+    },
+    step,
+  };
+};
+
+const yPosition = (kind: LaneKind, domain: Domain, height: number, value: number): number => {
+  const share = (value - domain.min) / (domain.max - domain.min);
+  return kind === "pace" ? share * height : height - share * height;
+};
+
+const yTicks = (
+  kind: LaneKind,
+  domain: Domain,
+  step: number,
+  height: number,
+): ReadonlyArray<Tick> => {
+  const rawTicks = Math.round((domain.max - domain.min) / step) + 1;
+  const tickCount = Number.isFinite(rawTicks) && rawTicks > 0 ? Math.min(MAX_TICKS, rawTicks) : 2;
+  return Arr.makeBy(tickCount, (index) => {
+    const value = tickValue(domain.min + index * step);
+    return {
+      value,
+      position: coordinate(yPosition(kind, domain, height, value)),
+      label: valueLabel(kind, value, step),
+    };
+  });
+};
+
+/** The time ticks of a lane of `durationSeconds`, from 0 to the end. */
+export const timeTicks = (
+  durationSeconds: number,
+  width: number,
+  rawCount: number = defaultLaneFrame.xTickCount,
+): ReadonlyArray<Tick> => {
+  const duration = size(durationSeconds);
+  if (duration === 0) {
+    return [{ value: 0, position: 0, label: clockLabel(0) }];
+  }
+  const count = normalizeTickCount(rawCount, defaultLaneFrame.xTickCount);
+  const rawStep = duration / Math.max(1, count - 1);
+  const candidate = timeStep(rawStep);
+  const step =
+    Number.isFinite(duration / candidate) && duration / candidate <= MAX_TICKS
+      ? candidate
+      : niceStep(rawStep);
+  const tickCount = Math.min(MAX_TICKS, Math.floor(duration / step) + 1);
+  return Arr.makeBy(tickCount, (index) => ({
+    value: index * step,
+    position: coordinate(((index * step) / duration) * size(width)),
+    label: clockLabel(index * step),
+  }));
+};
+
+/** The runs of samples without a gap, as points. */
+const segmentsOf = (
+  values: ReadonlyArray<number | null>,
+  place: (index: number, value: number) => LanePoint,
+): ReadonlyArray<ReadonlyArray<LanePoint>> => {
+  const runs: Array<Array<LanePoint>> = [];
+  let open: Array<LanePoint> | null = null;
+  for (const [index, value] of values.entries()) {
+    if (value === null) {
+      open = null;
+    } else if (open === null) {
+      open = [place(index, value)];
+      runs.push(open);
+    } else {
+      open.push(place(index, value));
+    }
+  }
+  return runs;
+};
+
+const segmentPath = (segment: ReadonlyArray<LanePoint>): string =>
+  segment.length === 1
+    ? `M${segment[0]?.x ?? 0} ${segment[0]?.y ?? 0}h0`
+    : Arr.join(
+        Arr.map(segment, (point, index) => `${index === 0 ? "M" : "L"}${point.x} ${point.y}`),
+        "",
+      );
+
+/** The SVG path of the segments of a lane. */
+export const linePath = (segments: ReadonlyArray<ReadonlyArray<LanePoint>>): string =>
+  Arr.join(Arr.map(segments, segmentPath), "");
+
+/** The line and the axes of one chart lane in a frame. */
+export const timeSeriesLane = (
+  input: LaneInput,
+  frame: LaneFrame = defaultLaneFrame,
+): LaneGeometry => {
+  const width = size(frame.width);
+  const height = size(frame.height);
+  const values = Arr.map(input.values, (value) => finiteOrNull(value));
+  const sampleSeconds = size(input.sampleSeconds ?? 1) || 1;
+  const ownDuration = Math.max(0, values.length - 1) * sampleSeconds;
+  const durationSeconds = Math.max(ownDuration, size(input.durationSeconds ?? 0));
+  const xTicks =
+    values.length === 0 && durationSeconds === 0
+      ? []
+      : timeTicks(durationSeconds, width, frame.xTickCount);
+  const data = extent(values);
+  if (data === null) {
+    return {
+      kind: input.kind,
+      width: coordinate(width),
+      height: coordinate(height),
+      durationSeconds: coordinate(durationSeconds),
+      domain: null,
+      segments: [],
+      path: "",
+      yTicks: [],
+      xTicks,
+    };
+  }
+  const { domain, step } = niceDomain(input.kind, data, frame.yTickCount);
+  const segments = segmentsOf(values, (index, value) => ({
+    x: coordinate(durationSeconds === 0 ? 0 : ((index * sampleSeconds) / durationSeconds) * width),
+    y: coordinate(yPosition(input.kind, domain, height, value)),
+  }));
+  return {
+    kind: input.kind,
+    width: coordinate(width),
+    height: coordinate(height),
+    durationSeconds: coordinate(durationSeconds),
+    domain,
+    segments,
+    path: linePath(segments),
+    yTicks: yTicks(input.kind, domain, step, height),
+    xTicks,
+  };
+};

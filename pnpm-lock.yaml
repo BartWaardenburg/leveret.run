@@ -52,7 +52,7 @@ importers:
     devDependencies:
       '@alchemy.run/test':
         specifier: 'catalog:'
-        version: 2.0.0-beta.87(@effect/vitest@4.2.0(effect@4.2.0)(vitest@5.1.1))(alchemy@2.0.0-beta.87(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/node@26.6.11)(effect@4.2.0)(ws@8.23.2))(effect@4.2.0)(vitest@5.1.1(@types/node@26.6.11)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1(vitest@5.1.1))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(yaml@2.9.1))(happy-dom@21.0.4)(yaml@2.9.1))
+        version: 2.0.0-beta.87(@effect/vitest@4.2.0(effect@4.2.0)(vitest@5.1.1))(alchemy@2.0.0-beta.87(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/node@26.6.11)(effect@4.2.0)(ws@8.23.2))(effect@4.2.0)(vitest@5.1.1)
       '@cloudflare/workers-types':
         specifier: 5.20261201.1
         version: 5.20261201.1
@@ -121,6 +121,29 @@ importers:
   packages/db: {}
 
   packages/models: {}
+
+  packages/tokens:
+    dependencies:
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
+
+  packages/ui:
+    dependencies:
+      '@leveret/tokens':
+        specifier: workspace:*
+        version: link:../tokens
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.0
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.0(effect@4.2.0)(redis@6.4.0)
 
   tooling/env:
     dependencies:
@@ -1999,7 +2022,7 @@ snapshots:
       alchemy: 2.0.0-beta.87(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/node@26.6.11)(effect@4.2.0)(ws@8.23.2)
       effect: 4.2.0
 
-  '@alchemy.run/test@2.0.0-beta.87(@effect/vitest@4.2.0(effect@4.2.0)(vitest@5.1.1))(alchemy@2.0.0-beta.87(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/node@26.6.11)(effect@4.2.0)(ws@8.23.2))(effect@4.2.0)(vitest@5.1.1(@types/node@26.6.11)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1(vitest@5.1.1))(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@26.6.11)(yaml@2.9.1))(happy-dom@21.0.4)(yaml@2.9.1))':
+  '@alchemy.run/test@2.0.0-beta.87(@effect/vitest@4.2.0(effect@4.2.0)(vitest@5.1.1))(alchemy@2.0.0-beta.87(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/node@26.6.11)(effect@4.2.0)(ws@8.23.2))(effect@4.2.0)(vitest@5.1.1)':
     dependencies:
       '@effect/platform-bun': 4.2.1(effect@4.2.0)
       effect: 4.2.0
