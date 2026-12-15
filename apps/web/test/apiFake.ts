@@ -7,11 +7,12 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-/** One answer of the fake API. */
+/** One answer of the fake API. A `pending` answer never arrives. */
 interface Answer {
   readonly status: number;
   readonly body: unknown;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly pending?: true;
 }
 
 /** A request that the fake API received. */
@@ -44,7 +45,7 @@ export const apiRoutes = (
   const layer = Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         const url = new URL(request.url);
         requests.push({
           method: request.method,
@@ -61,10 +62,17 @@ export const apiRoutes = (
           status: 404,
           body: { _tag: "@leveret/contract/NotFoundError", message: "Not found." },
         };
-        return HttpClientResponse.fromWeb(
-          request,
-          Response.json(answer.body, { status: answer.status, headers: answer.headers ?? {} }),
-        );
+        return answer.pending === true
+          ? Effect.never
+          : Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json(answer.body, {
+                  status: answer.status,
+                  headers: answer.headers ?? {},
+                }),
+              ),
+            );
       }),
     ).pipe(HttpClient.mapRequestInput(HttpClientRequest.prependUrl("http://api.test"))),
   );
@@ -92,6 +100,9 @@ export const unauthorized: Answer = {
   status: 401,
   body: { _tag: "@leveret/contract/Unauthorized", message: "Missing or invalid session." },
 };
+
+/** An answer that never arrives: the request stays in flight. */
+export const pending: Answer = { status: 0, body: null, pending: true };
 
 /** The session of a signed-in user. */
 export const session: Answer = {
@@ -126,7 +137,7 @@ export const sampleRun: RunSummary = {
 };
 
 /** The run list with one run. */
-const runList: Answer = { status: 200, body: { version: 1, runs: [sampleRun] } };
+export const runList: Answer = { status: 200, body: { version: 1, runs: [sampleRun] } };
 
 /** The detail of the sample run: 120 seconds of 1 Hz samples with a gap and a stop. */
 const runDetail: RunDetailDocument = {

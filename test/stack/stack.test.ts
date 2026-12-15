@@ -80,6 +80,16 @@ const context = beforeAll(
 );
 afterAll(destroy(Stack), { timeout: 120_000 });
 
+/** A JSON object body, to check which fields the browser receives. */
+const BrowserJsonObject = Schema.Record(Schema.String, Schema.Unknown);
+
+/** The fields of a session check that reach the browser: no `sessionToken`. */
+const browserSession = {
+  userId: expect.any(String),
+  deviceId: expect.any(String),
+  expiresAt: expect.any(Number),
+};
+
 const HealthResponse = Schema.Struct({ status: Schema.Literal("ok") });
 const AccountsPingResponse = Schema.Struct({ userCount: Schema.Finite });
 
@@ -186,17 +196,21 @@ test(
     const signIn = yield* sendText(HttpClientRequest.get(`${webUrl}/signin`));
     expect(signIn.status).toBe(200);
     expect(signIn.text).toContain("Sign in with passkey");
-    expect(signIn.text).toContain("Register passkey");
+    expect(signIn.text).toContain("Create account with passkey");
 
     const missing = yield* sendText(HttpClientRequest.get(`${webUrl}/nowhere`));
     expect(missing.status).toBe(404);
     expect(missing.text).toContain("Page not found.");
+
+    // A browser page on this origin sends its own origin with every `POST`.
+    const sameOrigin = { origin: new URL(webUrl).origin };
 
     // Registration through the `/api` proxy of the web Worker.
     const regOpts = yield* postJson(
       `${webUrl}/api/auth/passkey/register/options`,
       { deviceLabel: "Web Proxy Authenticator" },
       PasskeyRegisterOptionsResponse,
+      sameOrigin,
     );
     expect(regOpts.status).toBe(200);
     const attestation = yield* authenticator.register(
@@ -207,13 +221,62 @@ test(
     const regVerify = yield* postJson(
       `${webUrl}/api/auth/passkey/register/verify`,
       { challengeId: regOpts.data.challengeId, response: attestation },
-      AuthSessionResponse,
+      BrowserJsonObject,
+      sameOrigin,
     );
     expect(regVerify.status).toBe(200);
+    // The browser gets the `HttpOnly` cookie and no session token in the body.
+    expect(regVerify.data).toStrictEqual(browserSession);
     const setCookie = regVerify.headers["set-cookie"] ?? "";
     expect(Str.startsWith(`${SESSION_COOKIE_NAME}=`)(setCookie)).toBe(true);
     expect(Str.includes("HttpOnly")(setCookie)).toBe(true);
     const cookie = { cookie: Str.split(";")(setCookie)[0] ?? "" };
+
+    // Sign-in through the proxy also keeps the session token from the browser.
+    const loginOpts = yield* postJson(
+      `${webUrl}/api/auth/passkey/login/options`,
+      {},
+      PasskeyLoginOptionsResponse,
+      sameOrigin,
+    );
+    expect(loginOpts.status).toBe(200);
+    const assertion = yield* authenticator.authenticate(
+      String(loginOpts.data.options["challenge"]),
+      "localhost",
+      "http://localhost",
+    );
+    const loginVerify = yield* postJson(
+      `${webUrl}/api/auth/passkey/login/verify`,
+      { challengeId: loginOpts.data.challengeId, response: assertion },
+      BrowserJsonObject,
+      sameOrigin,
+    );
+    expect(loginVerify.status).toBe(200);
+    expect(loginVerify.data).toStrictEqual(browserSession);
+    expect(Str.startsWith(`${SESSION_COOKIE_NAME}=`)(loginVerify.headers["set-cookie"] ?? "")).toBe(
+      true,
+    );
+
+    // A page on another origin cannot write through the proxy, not even a logout.
+    const crossOrigin = yield* sendText(
+      HttpClientRequest.setHeaders(HttpClientRequest.post(`${webUrl}/api/auth/logout`), {
+        ...cookie,
+        origin: "https://attacker.example",
+      }),
+    );
+    expect(crossOrigin.status).toBe(403);
+    const crossSite = yield* sendText(
+      HttpClientRequest.setHeaders(HttpClientRequest.post(`${webUrl}/api/auth/logout`), {
+        ...cookie,
+        "sec-fetch-site": "cross-site",
+      }),
+    );
+    expect(crossSite.status).toBe(403);
+    const stillSignedIn = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${webUrl}/api/auth/session`), cookie),
+      SessionInfoResponse,
+    );
+    expect(stillSignedIn.status).toBe(200);
 
     // The server render of a signed-in user reads the API with the cookie of the browser.
     const emptyHome = yield* sendText(
@@ -231,7 +294,7 @@ test(
         strydCpWatts: 280,
       },
       ImportFitResponse,
-      cookie,
+      { ...cookie, ...sameOrigin },
     );
     expect(imported.status).toBe(200);
     expect(imported.data.deduplicated).toBe(false);

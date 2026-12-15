@@ -25,17 +25,20 @@ import {
 const platform = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api);
 
-/** Each page, the instance path of its page component, and a text that it renders. */
+/**
+ * Each page, the instance path of its page component, and a text that it
+ * renders. A page with user data has the user id in its key.
+ */
 const PAGES: ReadonlyArray<readonly [string, string, string]> = [
-  ["/", "/App/AppShell[]/[content]/RunsPage[/]", "tempo.fit"],
+  ["/", "/App/AppShell[]/[content]/RunsPage[user-1/]", "tempo.fit"],
   [
     `/runs/${sampleRun.id}`,
-    `/App/AppShell[]/[content]/RunReviewPage[/runs/${sampleRun.id}]`,
+    `/App/AppShell[]/[content]/RunReviewPage[user-1/runs/${sampleRun.id}]`,
     "Average power",
   ],
-  ["/import", "/App/AppShell[]/[content]/ImportPage[/import]", "FIT files"],
-  ["/fitness", "/App/AppShell[]/[content]/FitnessPage[/fitness]", "Critical power"],
-  ["/signin", "/App/AppShell[]/[content]/SignInPage[/signin]", "Register passkey"],
+  ["/import", "/App/AppShell[]/[content]/ImportPage[user-1/import]", "FIT files"],
+  ["/fitness", "/App/AppShell[]/[content]/FitnessPage[user-1/fitness]", "Critical power"],
+  ["/signin", "/App/AppShell[]/[content]/SignInPage[/signin]", "Go to runs"],
   ["/nowhere", "/App", "Page not found."],
 ];
 
@@ -82,7 +85,7 @@ describe("hydration state recovery", () => {
 
       const button = Arr.findFirst(
         Arr.fromIterable(container.querySelectorAll("button")),
-        (candidate) => candidate.textContent === "Register passkey",
+        (candidate) => candidate.textContent === "Create account with passkey",
       );
       assert.isTrue(Option.isSome(button));
       Option.map(button, (element) => element.click());

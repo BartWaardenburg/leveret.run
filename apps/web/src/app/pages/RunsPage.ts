@@ -56,9 +56,10 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary) => {
 /** The runs of the user, newest first, each linked to its review. */
 export const RunsPage = Html.component({
   name: "RunsPage",
+  props: Schema.Struct({ userId: Schema.String }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { runs: { query: ListRuns, args: () => ({}) } },
+  queries: { runs: { query: ListRuns, args: ({ props }) => ({ userId: props.userId }) } },
 })
   .make({
     init: () => null,

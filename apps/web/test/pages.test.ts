@@ -16,6 +16,7 @@ import {
   sampleRun,
   signedInRoutes,
   signedOutRoutes,
+  unauthorized,
   urlsOf,
 } from "./apiFake.ts";
 
@@ -43,7 +44,7 @@ const signedIn = (): ApiFake => apiRoutes(signedInRoutes);
 /** Every page path of the application, with a word that its server render shows. */
 const PAGES: ReadonlyArray<readonly [string, string]> = [
   ["/", "tempo.fit"],
-  ["/signin", "Sign in with passkey"],
+  ["/signin", "Go to runs"],
   ["/import", "FIT files"],
   ["/fitness", "Critical power"],
   [`/runs/${sampleRun.id}`, "Average power"],
@@ -191,28 +192,95 @@ describe("the API proxy", () => {
   it.effect("forwards a POST with its body and content type, and passes set-cookie back", () =>
     Effect.gen(function* () {
       const api = apiRoutes({
-        "/auth/passkey/register/verify": {
+        "/imports/fit": {
           status: 200,
-          body: { userId: "user-1", deviceId: "device-1", sessionToken: "s", expiresAt: 1 },
-          headers: { "set-cookie": "leveret_session=new-token; Path=/; HttpOnly; SameSite=Lax" },
+          body: { version: 1, runId: "run_1", deduplicated: false, changeSeq: 1 },
+          headers: { "set-cookie": "probe=1; Path=/; HttpOnly" },
         },
       });
-      const payload = '{"challengeId":"c1","response":{"id":"x"}}';
-      const response = yield* send("/api/auth/passkey/register/verify", api.layer, {
+      const payload = '{"filename":"a.fit","fitBase64":"AAEC"}';
+      const response = yield* send("/api/imports/fit", api.layer, {
         method: "POST",
         headers: { "content-type": "application/json", cookie: COOKIE },
         body: payload,
       });
       expect(response.status).toBe(200);
-      expect(response.setCookie).toStrictEqual([
-        "leveret_session=new-token; Path=/; HttpOnly; SameSite=Lax",
-      ]);
+      expect(response.setCookie).toStrictEqual(["probe=1; Path=/; HttpOnly"]);
       const [request] = api.requests;
       expect(request?.method).toBe("POST");
-      expect(request?.url).toBe("http://api.test/auth/passkey/register/verify");
+      expect(request?.url).toBe("http://api.test/imports/fit");
       expect(request?.headers["content-type"]).toBe("application/json");
       expect(request?.headers["cookie"]).toBe(COOKIE);
       expect(request?.body).toBe(payload);
+    }),
+  );
+
+  it.effect.each(["/auth/passkey/register/verify", "/auth/passkey/login/verify"])(
+    "keeps the session token of %s from the browser and passes the cookie",
+    (path) =>
+      Effect.gen(function* () {
+        const api = apiRoutes({
+          [path]: {
+            status: 200,
+            body: { userId: "user-1", deviceId: "device-1", sessionToken: "secret", expiresAt: 1 },
+            headers: { "set-cookie": "leveret_session=secret; Path=/; HttpOnly; SameSite=Lax" },
+          },
+        });
+        const response = yield* send(`/api${path}`, api.layer, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: "http://localhost" },
+          body: '{"challengeId":"c1","response":{"id":"x"}}',
+        });
+        expect(response.status).toBe(200);
+        expect(response.contentType).toContain("application/json");
+        expect(response.setCookie).toStrictEqual([
+          "leveret_session=secret; Path=/; HttpOnly; SameSite=Lax",
+        ]);
+        expect(response.body).not.toContain("sessionToken");
+        expect(response.body).not.toContain("secret");
+        expect(response.body).toBe('{"userId":"user-1","deviceId":"device-1","expiresAt":1}');
+      }),
+  );
+
+  it.effect("passes a failed session check through unchanged", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/auth/passkey/login/verify": unauthorized });
+      const response = yield* send("/api/auth/passkey/login/verify", api.layer, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      expect(response.status).toBe(401);
+      expect(response.body).toContain("@leveret/contract/Unauthorized");
+    }),
+  );
+
+  it.effect("forwards a POST from a page on the same origin", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/auth/logout": { status: 200, body: { ok: true } } });
+      const response = yield* send("/api/auth/logout", api.layer, {
+        method: "POST",
+        headers: { origin: "http://localhost", "sec-fetch-site": "same-origin", cookie: COOKIE },
+      });
+      expect(response.status).toBe(200);
+      expect(urlsOf(api.requests)).toStrictEqual(["http://api.test/auth/logout"]);
+    }),
+  );
+
+  it.effect.each<readonly [string, Readonly<Record<string, string>>]>([
+    ["another origin", { origin: "https://attacker.example" }],
+    ["another port", { origin: "http://localhost:8080" }],
+    ["an opaque origin", { origin: "null" }],
+    ["a cross-site fetch", { "sec-fetch-site": "cross-site" }],
+  ])("refuses a POST from %s with 403 and does not call the API", ([, headers]) =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/auth/logout": { status: 200, body: { ok: true } } });
+      const response = yield* send("/api/auth/logout", api.layer, {
+        method: "POST",
+        headers: { ...headers, cookie: COOKIE },
+      });
+      expect(response.status).toBe(403);
+      expect(api.requests).toStrictEqual([]);
     }),
   );
 

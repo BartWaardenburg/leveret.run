@@ -18,6 +18,8 @@ import {
   signedInRoutes,
   signedOutRoutes,
   unauthorized,
+  pending,
+  runList,
   urlsOf,
 } from "./apiFake.ts";
 
@@ -95,6 +97,7 @@ describe("the app on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play.expect(HtmlLocator.role("alert")).toHaveText("Run not found.");
+          yield* play.expect(HtmlLocator.role("heading", { name: "Run", level: 1 })).toExist();
         }),
       );
     },
@@ -175,6 +178,22 @@ describe("the app on the test host", () => {
         expect(posts).toStrictEqual([]);
       }),
     );
+
+    it.effect("refuses an empty file and a file over 12 MB before it reads them", () =>
+      Effect.gen(function* () {
+        const before = posted(importApi).length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.change(HtmlLocator.label("FIT files"), {
+          files: [
+            new File([], "empty.fit"),
+            new File([new Uint8Array(12 * 1024 * 1024 + 1)], "huge.fit"),
+          ],
+        });
+        yield* play.expect(Locator.text("Failed: The file is empty.")).toExist();
+        yield* play.expect(Locator.text("Failed: The file is larger than 12 MB.")).toExist();
+        expect(Arr.drop(posted(importApi), before)).toStrictEqual([]);
+      }),
+    );
   });
 
   const signInApi = apiRoutes({
@@ -189,6 +208,9 @@ describe("the app on the test host", () => {
     it.effect("asks the API for options and reports a browser without passkeys", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Create account with passkey" }))
+          .toExist();
         yield* play.click(HtmlLocator.role("button", { name: "Sign in with passkey" }));
         yield* play
           .expect(HtmlLocator.role("alert"))
@@ -217,4 +239,80 @@ describe("the app on the test host", () => {
       }),
     );
   });
+
+  /** After the logout, every refetch stays in flight: only the cache can answer. */
+  const slowRefetchApi = apiRoutes({
+    ...signedInRoutes,
+    "/auth/session": [session, pending],
+    "/runs": [runList, pending],
+    "/auth/logout": { status: 200, body: { ok: true } },
+  });
+
+  layer(appTest("/", slowRefetchApi.layer), { buildPerTest: true })(
+    "the runs after a sign-out",
+    (it) => {
+      it.effect("are gone at once, before the session refetch answers", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.expect(HtmlLocator.role("link", { name: "tempo.fit" })).toExist();
+          yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
+          yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();
+          const router = yield* Router.Router;
+          yield* router.navigate(AppRoute.Home.href());
+          yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
+          yield* play.expect(Locator.text("Signed out.", { exact: false })).toExist();
+          yield* play.expect(HtmlLocator.role("link", { name: "tempo.fit" })).toBeAbsent();
+          yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toBeAbsent();
+        }),
+      );
+    },
+  );
+
+  const failedSignOutApi = apiRoutes({
+    ...signedInRoutes,
+    "/auth/logout": [
+      { status: 502, body: { message: "Bad gateway" } },
+      { status: 200, body: { ok: true } },
+    ],
+  });
+
+  layer(appTest("/", failedSignOutApi.layer), { buildPerTest: true })("a failed sign-out", (it) => {
+    it.effect("keeps the session and the page, and offers a retry", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
+        yield* play
+          .expect(HtmlLocator.role("alert"))
+          .toHaveText("Sign out failed. You are still signed in. Try again.");
+        yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
+        yield* play.expect(HtmlLocator.role("link", { name: "tempo.fit" })).toExist();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toBeAbsent();
+        yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
+        yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();
+        expect(urlsOf(posted(failedSignOutApi))).toStrictEqual([
+          "http://api.test/auth/logout",
+          "http://api.test/auth/logout",
+        ]);
+      }),
+    );
+  });
+
+  layer(appTest("/signin", signedIn.layer), { buildPerTest: true })(
+    "the sign-in page with an active session",
+    (it) => {
+      it.effect("offers no passkey ceremony and links the runs", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.expect(HtmlLocator.role("link", { name: "Go to runs" })).toExist();
+          yield* play
+            .expect(HtmlLocator.role("button", { name: "Create account with passkey" }))
+            .toBeAbsent();
+          yield* play
+            .expect(HtmlLocator.role("button", { name: "Sign in with passkey" }))
+            .toBeAbsent();
+          yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toExist();
+        }),
+      );
+    },
+  );
 });

@@ -11,7 +11,7 @@ import { Component, Head } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { finite, kilometres, paceSecPerKm, signatureBars, startText } from "../format.ts";
 import { GetRun } from "../leveret.ts";
-import { loading, metricRowStyle, readFailure } from "../view.ts";
+import { loading, metricRowStyle, pageHeading, readFailure } from "../view.ts";
 
 /** The width of the review chart, in pixels. */
 const CHART_WIDTH = 880;
@@ -104,10 +104,15 @@ const review = <M>(h: Html.H<M>, detail: RunDetailDocument) => {
 /** The review of one run: the header, the readouts and the 1 Hz chart lanes. */
 export const RunReviewPage = Html.component({
   name: "RunReviewPage",
-  props: Schema.Struct({ runId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, runId: Schema.String }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { run: { query: GetRun, args: ({ props }) => ({ runId: props.runId }) } },
+  queries: {
+    run: {
+      query: GetRun,
+      args: ({ props }) => ({ userId: props.userId, runId: props.runId }),
+    },
+  },
 })
   .make({
     init: () => null,
@@ -117,12 +122,15 @@ export const RunReviewPage = Html.component({
     ],
     view: (h) =>
       AsyncResult.match(h.queries.run, {
-        onInitial: () => loading(h),
+        onInitial: () => h.section(pageHeading(h, "Run"), loading(h)),
         onFailure: (failure) => {
           const error = AsyncResult.error(failure);
-          return Option.exists(error, (value) => value._tag === "@leveret/web/RunMissing")
-            ? h.p.attr("role", "alert").children("Run not found.")
-            : readFailure(h, error);
+          return h.section(
+            pageHeading(h, "Run"),
+            Option.exists(error, (value) => value._tag === "@leveret/web/RunMissing")
+              ? h.p.attr("role", "alert").children("Run not found.")
+              : readFailure(h, error),
+          );
         },
         onSuccess: ({ value }) => review(h, value),
       }),

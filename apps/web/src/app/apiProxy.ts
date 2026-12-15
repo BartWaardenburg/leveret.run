@@ -1,10 +1,13 @@
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpRouter from "effect/http/HttpRouter";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Layer from "effect/Layer";
+import * as Record from "effect/Record";
+import * as Schema from "effect/Schema";
 
 /** The path prefix under which the browser reaches the API. */
 export const API_PREFIX = "/api";
@@ -20,6 +23,25 @@ const FORWARDED_HEADERS: ReadonlyArray<string> = [
 /** The methods that the proxy forwards. */
 const PROXIED_METHODS: ReadonlyArray<"GET" | "POST"> = ["GET", "POST"];
 
+/**
+ * The API paths whose answer holds the bearer token of a new session. The
+ * browser uses the `HttpOnly` cookie of the answer, so the proxy removes the
+ * token from the body: no script on the page can read it.
+ */
+const SESSION_TOKEN_PATHS: ReadonlyArray<string> = [
+  "/auth/passkey/register/verify",
+  "/auth/passkey/login/verify",
+];
+
+/** The answer of a session check did not decode as a JSON object. */
+class SessionAnswerMalformed extends Schema.TaggedError<SessionAnswerMalformed>()(
+  "@leveret/web/SessionAnswerMalformed",
+  {},
+) {}
+
+/** A JSON object body. */
+const JsonObject = Schema.Record(Schema.String, Schema.Unknown);
+
 /** The forwarded headers of a browser request. `accept` defaults to JSON. */
 const forwardedHeaders = (
   headers: Readonly<Record<string, string | undefined>>,
@@ -32,6 +54,19 @@ const forwardedHeaders = (
     }
   }
   return forwarded;
+};
+
+/**
+ * Tells if a `POST` comes from a page on another origin. A browser sends
+ * `origin` on every `POST`, and `sec-fetch-site` when it supports fetch
+ * metadata. A request without both headers is not from a browser page.
+ */
+const isCrossOrigin = (request: HttpServerRequest.HttpServerRequest): boolean => {
+  if (request.headers["sec-fetch-site"] === "cross-site") {
+    return true;
+  }
+  const origin = request.headers["origin"];
+  return origin !== undefined && origin !== new URL(request.originalUrl).origin;
 };
 
 /** The request to the API for one browser request: the same method, path, query and body. */
@@ -53,12 +88,40 @@ const apiRequest = (
   );
 };
 
+/** The answer of a session check without the `sessionToken` field. The cookies stay. */
+const withoutSessionToken = (
+  response: HttpClientResponse.HttpClientResponse,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, SessionAnswerMalformed> =>
+  HttpClientResponse.schemaBodyJson(JsonObject)(response).pipe(
+    Effect.flatMap((body) =>
+      HttpServerResponse.json(Record.remove(body, "sessionToken"), {
+        status: response.status,
+        cookies: response.cookies,
+      }),
+    ),
+    Effect.mapError(() => new SessionAnswerMalformed()),
+  );
+
+/** The browser answer for one API answer. */
+const browserResponse = (
+  path: string,
+  response: HttpClientResponse.HttpClientResponse,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, SessionAnswerMalformed> =>
+  SESSION_TOKEN_PATHS.includes(path) && response.status >= 200 && response.status < 300
+    ? withoutSessionToken(response)
+    : Effect.succeed(HttpServerResponse.fromClientResponse(response));
+
+/** The path of a request URL without its query. */
+const pathOf = (url: string): string => new URL(url, "http://proxy.invalid").pathname;
+
 /**
  * Forwards the browser requests under `/api` to the API. The browser has no
  * service binding, so it calls the API through the web Worker. The route
  * keeps the path after the prefix, the query, the body of a `POST`, and the
  * `accept`, `content-type`, `cookie` and `authorization` headers. The answer
- * keeps its status, its body and its `set-cookie` headers. A transport
+ * keeps its status, its body and its `set-cookie` headers, except that a
+ * session check loses its `sessionToken` field. A `POST` from a page on
+ * another origin answers 403 and does not reach the API. A transport
  * failure answers 502.
  */
 export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpClient.HttpClient> =
@@ -70,13 +133,17 @@ export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpCli
         PROXIED_METHODS,
         (method) =>
           api.add(method, "/*", (request) =>
-            apiRequest(request, method).pipe(
-              Effect.flatMap(client.execute),
-              Effect.map(HttpServerResponse.fromClientResponse),
-              Effect.orElseSucceed(() =>
-                HttpServerResponse.text("The API does not answer.", { status: 502 }),
-              ),
-            ),
+            method === "POST" && isCrossOrigin(request)
+              ? Effect.succeed(
+                  HttpServerResponse.text("Cross-origin requests are refused.", { status: 403 }),
+                )
+              : apiRequest(request, method).pipe(
+                  Effect.flatMap(client.execute),
+                  Effect.flatMap((response) => browserResponse(pathOf(request.url), response)),
+                  Effect.orElseSucceed(() =>
+                    HttpServerResponse.text("The API does not answer.", { status: 502 }),
+                  ),
+                ),
           ),
         { discard: true },
       );

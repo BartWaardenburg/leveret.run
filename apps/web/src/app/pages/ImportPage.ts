@@ -4,24 +4,15 @@ import { MAX_FIT_BASE64_LENGTH } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlFiles } from "effect/ui/html";
 import { bytesToBase64 } from "../base64.ts";
-import { GetSession, LeveretClient, RunsTag } from "../leveret.ts";
+import { LeveretClient, RunsTag } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
-import {
-  apiAlert,
-  cellStyle,
-  headCellStyle,
-  linkStyle,
-  loading,
-  pageHeading,
-  signInPrompt,
-  tableStyle,
-} from "../view.ts";
+import { cellStyle, headCellStyle, linkStyle, pageHeading, tableStyle } from "../view.ts";
 
 /** The import state of one chosen file. */
 const FileStatus = Schema.Literals(["importing", "imported", "duplicate", "failed"]);
@@ -58,6 +49,17 @@ const parseCp = (
   return Number.isFinite(watts) && watts > 0 ? { ok: true, watts } : { ok: false };
 };
 
+/** The largest FIT file that fits in `MAX_FIT_BASE64_LENGTH` once encoded: 12 MB. */
+const MAX_FIT_BYTES = (MAX_FIT_BASE64_LENGTH / 4) * 3;
+
+/** Why a chosen file cannot be imported, or `null` when its size is in range. */
+const sizeProblem = (file: File): string | null => {
+  if (file.size === 0) {
+    return "The file is empty.";
+  }
+  return file.size > MAX_FIT_BYTES ? "The file is larger than 12 MB." : null;
+};
+
 /** The text of a failed import. */
 const failureReason = (error: unknown): string => {
   if (Schema.is(BadRequestError)(error)) {
@@ -90,15 +92,13 @@ class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitF
         HtmlFiles.readAsBytes(file).pipe(
           Effect.map(bytesToBase64),
           Effect.flatMap((fitBase64) =>
-            fitBase64.length > MAX_FIT_BASE64_LENGTH
-              ? Effect.fail(new BadRequestError({ message: "The file is larger than 12 MB." }))
-              : client.imports.importFit({
-                  payload: {
-                    filename: file.name === "" ? "run.fit" : file.name,
-                    fitBase64,
-                    ...(strydCpWatts === null ? {} : { strydCpWatts }),
-                  },
-                }),
+            client.imports.importFit({
+              payload: {
+                filename: file.name === "" ? "run.fit" : file.name,
+                fitBase64,
+                ...(strydCpWatts === null ? {} : { strydCpWatts }),
+              },
+            }),
           ),
           Effect.match({
             onSuccess: (result) =>
@@ -167,7 +167,6 @@ export const ImportPage = Html.component({
     rows: Schema.Array(ImportRow),
   }),
   message: ImportMessage,
-  queries: { session: { query: GetSession, args: () => ({}) } },
 })
   .make({
     init: () => ({ cp: "", nextKey: 0, rows: [] }),
@@ -178,25 +177,27 @@ export const ImportPage = Html.component({
         const chosen = Arr.map(files, (file, index) => ({
           file,
           key: String($.model.nextKey + index),
+          reason: cp.ok ? sizeProblem(file) : "Stryd CP must be a positive number of watts.",
         }));
-        const rows = Arr.map(chosen, ({ file, key }): ImportRow => ({
+        const rows = Arr.map(chosen, ({ file, key, reason }): ImportRow => ({
           key,
           name: file.name,
-          status: cp.ok ? "importing" : "failed",
+          status: reason === null ? "importing" : "failed",
           runId: null,
-          reason: cp.ok ? null : "Stryd CP must be a positive number of watts.",
+          reason,
         }));
         const next = $.evolve({
           nextKey: $.model.nextKey + files.length,
           rows: (current) => [...rows, ...current],
         });
-        return cp.ok
-          ? next.run(
-              ...Arr.map(chosen, ({ file, key }) =>
-                ImportFitFile.make({ key, file, strydCpWatts: cp.watts }),
-              ),
-            )
-          : next;
+        const watts = cp.ok ? cp.watts : null;
+        return next.run(
+          ...Arr.filterMap(chosen, ({ file, key, reason }) =>
+            reason === null
+              ? Result.succeed(ImportFitFile.make({ key, file, strydCpWatts: watts }))
+              : Result.failVoid,
+          ),
+        );
       },
       SucceededImportFit: ($, { key, runId, deduplicated }) =>
         $.evolve({
@@ -210,64 +211,55 @@ export const ImportPage = Html.component({
     view: (h, model) =>
       h.section(
         pageHeading(h, "Import"),
-        AsyncResult.match(h.queries.session, {
-          onInitial: () => loading(h),
-          onFailure: () => apiAlert(h),
-          onSuccess: ({ value }) =>
-            value === null
-              ? signInPrompt(h)
-              : h.div(
-                  h.label.style(fieldStyle).children(
-                    "Stryd CP (W)",
-                    h.input
-                      .attrs({ type: "number", min: "1", step: "1", inputmode: "numeric" })
-                      .style(inputStyle)
-                      .value(model.cp)
-                      .on("input", ({ value }) => ImportMessage.UpdatedCp({ text: value })),
+        h.label.style(fieldStyle).children(
+          "Stryd CP (W)",
+          h.input
+            .attrs({ type: "number", min: "1", step: "1", inputmode: "numeric" })
+            .style(inputStyle)
+            .value(model.cp)
+            .on("input", ({ value }) => ImportMessage.UpdatedCp({ text: value })),
+        ),
+        h.label.style(fieldStyle).children(
+          "FIT files",
+          h.input
+            .attrs({ type: "file", accept: ".fit", multiple: "" })
+            .style(inputStyle)
+            .value("")
+            .on("change", ({ files }) => ImportMessage.ChoseFiles({ files })),
+        ),
+        model.rows.length === 0
+          ? null
+          : h.table
+              .attr("aria-label", "Imports")
+              .style(tableStyle)
+              .children(
+                h.thead(
+                  h.tr(
+                    h.th.attr("scope", "col").style(headCellStyle).children("File"),
+                    h.th.attr("scope", "col").style(headCellStyle).children("Status"),
+                    h.th.attr("scope", "col").style(headCellStyle).children("Run"),
                   ),
-                  h.label.style(fieldStyle).children(
-                    "FIT files",
-                    h.input
-                      .attrs({ type: "file", accept: ".fit", multiple: "" })
-                      .style(inputStyle)
-                      .value("")
-                      .on("change", ({ files }) => ImportMessage.ChoseFiles({ files })),
-                  ),
-                  model.rows.length === 0
-                    ? null
-                    : h.table
-                        .attr("aria-label", "Imports")
-                        .style(tableStyle)
-                        .children(
-                          h.thead(
-                            h.tr(
-                              h.th.attr("scope", "col").style(headCellStyle).children("File"),
-                              h.th.attr("scope", "col").style(headCellStyle).children("Status"),
-                              h.th.attr("scope", "col").style(headCellStyle).children("Run"),
-                            ),
-                          ),
-                          h.tbody(
-                            Arr.map(model.rows, (row) =>
-                              h.tr.key(row.key).children(
-                                h.td.style(cellStyle).children(row.name),
-                                statusCell(h, row),
-                                h.td.style(cellStyle).children(
-                                  row.runId === null
-                                    ? null
-                                    : h.a
-                                        .attr(
-                                          "href",
-                                          AppRoute.RunReview.href({ params: { runId: row.runId } }),
-                                        )
-                                        .style(linkStyle)
-                                        .children("Open run"),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
                 ),
-        }),
+                h.tbody(
+                  Arr.map(model.rows, (row) =>
+                    h.tr.key(row.key).children(
+                      h.td.style(cellStyle).children(row.name),
+                      statusCell(h, row),
+                      h.td.style(cellStyle).children(
+                        row.runId === null
+                          ? null
+                          : h.a
+                              .attr(
+                                "href",
+                                AppRoute.RunReview.href({ params: { runId: row.runId } }),
+                              )
+                              .style(linkStyle)
+                              .children("Open run"),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
       ),
   })
-  .pipe(Component.provide(Layer.mergeAll(GetSession.layer, ImportFitFile.layer)));
+  .pipe(Component.provide(ImportFitFile.layer));

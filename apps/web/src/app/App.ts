@@ -1,3 +1,4 @@
+import { Unauthorized } from "@leveret/contract/Errors";
 import { colorValue, fontStack, spacing, typeScale } from "@leveret/tokens/tokens";
 import { AppShell } from "@leveret/ui/components/AppShell";
 import * as Effect from "effect/Effect";
@@ -13,7 +14,7 @@ import { RunReviewPage } from "./pages/RunReviewPage.ts";
 import { RunsPage } from "./pages/RunsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
 import { AppRoute } from "./routes.ts";
-import { pageHeading } from "./view.ts";
+import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -35,24 +36,84 @@ const currentLink = (route: AppRoute): string =>
     NotFound: () => "",
   });
 
+/** The state of the sign-out button. A failure keeps the session and offers a retry. */
+const SignOutState = UiSchema.TaggedEnum({
+  Idle: {},
+  Working: {},
+  Failed: {},
+});
+
 const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
   ClickedSignOut: {},
   SignedOut: {},
+  FailedSignOut: {},
 });
 
-/** Ends the session of the browser. A failure still goes to the sign-in page. */
+/**
+ * Ends the session of the browser. A 401 means that the session already
+ * ended. A success writes the signed-out session into the cache at once, so
+ * no protected page shows the data of the user while the session refetches.
+ * Any other failure keeps the session.
+ */
 class SignOut extends Command.Service<SignOut>()("leveret/SignOut", {
   success: AppMessage,
   invalidates: () => [SessionTag, RunsTag],
+  writes: (message) => (message._tag === "SignedOut" ? [GetSession.set({}, null)] : []),
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.auth.logout().pipe(Effect.ignore, Effect.as(AppMessage.SignedOut()));
+      return () =>
+        client.auth.logout().pipe(
+          Effect.match({
+            onSuccess: () => AppMessage.SignedOut(),
+            onFailure: (error) =>
+              Schema.is(Unauthorized)(error) ? AppMessage.SignedOut() : AppMessage.FailedSignOut(),
+          }),
+        );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
+
+/** The title of a page that shows the data of one user, or `null` for a public page. */
+const protectedTitle = (route: AppRoute): string | null =>
+  AppRoute.match(route, {
+    Home: () => "Runs",
+    RunReview: () => "Run",
+    Import: () => "Import",
+    Fitness: () => "Fitness",
+    SignIn: () => null,
+    NotFound: () => null,
+  });
+
+/** The session of the browser as the `session` query holds it. */
+type SessionResult = AsyncResult.AsyncResult<
+  typeof GetSession.success.Type,
+  typeof GetSession.error.Type
+>;
+
+/** The user of the active session, or `null` while there is none. */
+const activeUserId = (session: SessionResult): string | null =>
+  AsyncResult.isSuccess(session) && session.value !== null ? session.value.userId : null;
+
+/**
+ * A page that shows the data of one user. It renders only for the user of
+ * the active session. Each user gets a separate instance and separate
+ * cache entries, so no page shows the data of a previous user.
+ */
+const signedInPage = <M, A>(
+  h: Html.H<M>,
+  session: SessionResult,
+  title: string,
+  page: (userId: string) => A,
+) =>
+  AsyncResult.match(session, {
+    onInitial: () => [pageHeading(h, title), loading(h)],
+    onFailure: () => [pageHeading(h, title), apiAlert(h)],
+    onSuccess: ({ value }) =>
+      value === null ? [pageHeading(h, title), signInPrompt(h)] : page(value.userId),
+  });
 
 const actionStyle = {
   display: "block",
@@ -77,59 +138,94 @@ const actionStyle = {
 export const App = Html.component({
   name: "App",
   props: Schema.Struct({ route: AppRoute }),
-  model: Schema.Struct({ route: AppRoute }),
+  model: Schema.Struct({ route: AppRoute, signOut: SignOutState }),
   message: AppMessage,
   queries: { session: { query: GetSession, args: () => ({}) } },
 })
   .make({
-    init: ($) => ({ route: $.props.route }),
+    init: ($) => ({ route: $.props.route, signOut: SignOutState.Idle() }),
     update: {
-      ChangedRoute: (_, { route }) => ({ route }),
-      ClickedSignOut: ($) => $.run(SignOut.make()),
-      SignedOut: ($) => $.run(AppNavigation.SignIn.push().pipe(Command.asNoop)),
+      ChangedRoute: ($, { route }) => $.evolve({ route }),
+      ClickedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
+      SignedOut: ($) =>
+        $.evolve({ signOut: SignOutState.Idle() }).run(
+          AppNavigation.SignIn.push().pipe(Command.asNoop),
+        ),
+      FailedSignOut: ($) => $.evolve({ signOut: SignOutState.Failed() }),
     },
     subscriptions: ({ model }) => [
       Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
     ],
-    head: ({ model }) => [
-      Head.titleTemplate((title) => `${title} · Leveret`),
-      HtmlHead.lang("en"),
-      ...(model.route._tag === "NotFound" ? [Head.title("Not found")] : []),
-    ],
-    view: (h, { route }) =>
-      AppShell(h, {
+    head: ({ model, queries }) => {
+      const title = protectedTitle(model.route);
+      return [
+        Head.titleTemplate((text) => `${text} · Leveret`),
+        HtmlHead.lang("en"),
+        ...(model.route._tag === "NotFound" ? [Head.title("Not found")] : []),
+        ...(title !== null && activeUserId(queries.session) === null ? [Head.title(title)] : []),
+      ];
+    },
+    view: (h, { route, signOut }) => {
+      const session = h.queries.session;
+      const key = (userId: string, page: AppRoute) => `${userId}${AppRoute.printPath(page)}`;
+      return AppShell(h, {
         props: { links: NAV_LINKS, current: currentLink(route) },
         slots: {
           actions:
-            AsyncResult.isSuccess(h.queries.session) && h.queries.session.value !== null
-              ? h.button
-                  .attr("type", "button")
-                  .style(actionStyle)
-                  .on("click", AppMessage.ClickedSignOut())
-                  .children("Sign out")
-              : h.a
+            activeUserId(session) === null
+              ? h.a
                   .attrs({
                     href: AppRoute.SignIn.href(),
                     "aria-current":
                       currentLink(route) === AppRoute.SignIn.href() ? "page" : undefined,
                   })
                   .style(actionStyle)
-                  .children("Sign in"),
+                  .children("Sign in")
+              : h.div(
+                  h.button
+                    .attr("type", "button")
+                    .style(actionStyle)
+                    .disabled(signOut._tag === "Working")
+                    .on("click", AppMessage.ClickedSignOut())
+                    .children("Sign out"),
+                  signOut._tag === "Failed"
+                    ? h.p
+                        .attr("role", "alert")
+                        .style({
+                          margin: `${spacing.xs}px 0 0`,
+                          fontSize: `${typeScale.sm}px`,
+                          color: colorValue("deepHeather"),
+                        })
+                        .children("Sign out failed. You are still signed in. Try again.")
+                    : null,
+                ),
           content: h.div(
             AppRoute.match(route, {
-              Home: (page) => RunsPage(h, { key: AppRoute.printPath(page) }),
+              Home: (page) =>
+                signedInPage(h, session, "Runs", (userId) =>
+                  RunsPage(h, { key: key(userId, page), props: { userId } }),
+                ),
               RunReview: (page) =>
-                RunReviewPage(h, {
-                  key: AppRoute.printPath(page),
-                  props: { runId: page.params.runId },
-                }),
-              Import: (page) => ImportPage(h, { key: AppRoute.printPath(page) }),
-              Fitness: (page) => FitnessPage(h, { key: AppRoute.printPath(page) }),
+                signedInPage(h, session, "Run", (userId) =>
+                  RunReviewPage(h, {
+                    key: key(userId, page),
+                    props: { userId, runId: page.params.runId },
+                  }),
+                ),
+              Import: (page) =>
+                signedInPage(h, session, "Import", (userId) =>
+                  ImportPage(h, { key: key(userId, page) }),
+                ),
+              Fitness: (page) =>
+                signedInPage(h, session, "Fitness", (userId) =>
+                  FitnessPage(h, { key: key(userId, page), props: { userId } }),
+                ),
               SignIn: (page) => SignInPage(h, { key: AppRoute.printPath(page) }),
               NotFound: () => [pageHeading(h, "Not found"), h.p("Page not found.")],
             }),
           ),
         },
-      }),
+      });
+    },
   })
   .pipe(Component.provide(Layer.mergeAll(GetSession.layer, SignOut.layer)));

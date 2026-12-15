@@ -137,9 +137,10 @@ const report = <M>(h: Html.H<M>, value: FitnessReportDocument) => {
 /** The critical power history and the fitness, fatigue and form of the user. */
 export const FitnessPage = Html.component({
   name: "FitnessPage",
+  props: Schema.Struct({ userId: Schema.String }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { fitness: { query: GetFitness, args: () => ({}) } },
+  queries: { fitness: { query: GetFitness, args: ({ props }) => ({ userId: props.userId }) } },
 })
   .make({
     init: () => null,

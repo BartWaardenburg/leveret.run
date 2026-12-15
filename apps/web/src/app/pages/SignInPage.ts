@@ -1,15 +1,16 @@
 import { colorValue, spacing } from "@leveret/tokens/tokens";
 import { BadRequestError, Unauthorized } from "@leveret/contract/Errors";
 import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { GetSession, LeveretClient, RunsTag, SessionTag } from "../leveret.ts";
+import { GetSession, LeveretClient, RunsTag, SessionTag, verifyPasskey } from "../leveret.ts";
 import { PasskeyFailed, Passkeys } from "../passkeys.ts";
 import { AppRoute } from "../routes.ts";
-import { apiAlert, buttonStyle, loading, pageHeading } from "../view.ts";
+import { apiAlert, buttonStyle, linkStyle, loading, pageHeading } from "../view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -43,7 +44,8 @@ const PasskeyAction = Schema.Literals(["register", "signIn"]);
 
 /**
  * Runs one passkey ceremony: options from the API, the ceremony of the
- * browser, then the check by the API, which sets the session cookie.
+ * browser, then the check by the API, which sets the session cookie. The
+ * page reads no session token: the `/api` proxy keeps it from the browser.
  */
 class RunPasskeyCeremony extends Command.Service<RunPasskeyCeremony>()(
   "leveret/RunPasskeyCeremony",
@@ -57,17 +59,24 @@ class RunPasskeyCeremony extends Command.Service<RunPasskeyCeremony>()(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       const passkeys = yield* Passkeys;
+      const http = yield* HttpClient.HttpClient;
+      const verify = (
+        action: "register" | "signIn",
+        challengeId: string,
+        response: Record<string, unknown>,
+      ) =>
+        verifyPasskey(action, { challengeId, response }).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+        );
       const register = Effect.gen(function* () {
         const options = yield* client.auth.registerOptions({ payload: {} });
         const response = yield* passkeys.register(options.options);
-        yield* client.auth.registerVerify({
-          payload: { challengeId: options.challengeId, response },
-        });
+        yield* verify("register", options.challengeId, response);
       });
       const signIn = Effect.gen(function* () {
         const options = yield* client.auth.loginOptions();
         const response = yield* passkeys.authenticate(options.options);
-        yield* client.auth.loginVerify({ payload: { challengeId: options.challengeId, response } });
+        yield* verify("signIn", options.challengeId, response);
       });
       return ({ action }) =>
         (action === "register" ? register : signIn).pipe(
@@ -86,7 +95,7 @@ const statusLine = <M>(h: Html.H<M>, model: typeof SignInModel.Type) =>
     Working: ({ action }) =>
       h.p
         .attr("role", "status")
-        .children(action === "register" ? "Registering passkey" : "Signing in"),
+        .children(action === "register" ? "Creating account" : "Signing in"),
     Failed: ({ message }) =>
       h.p
         .attr("role", "alert")
@@ -94,7 +103,11 @@ const statusLine = <M>(h: Html.H<M>, model: typeof SignInModel.Type) =>
         .children(message),
   });
 
-/** Passkey registration and sign-in. A success goes to the runs. */
+/**
+ * Passkey sign-in and account creation. A success goes to the runs. A
+ * signed-in user sees no ceremony buttons, so a second account is never
+ * created by mistake.
+ */
 export const SignInPage = Html.component({
   name: "SignInPage",
   model: SignInModel,
@@ -125,30 +138,39 @@ export const SignInPage = Html.component({
           onInitial: () => loading(h),
           onFailure: () => apiAlert(h),
           onSuccess: ({ value }) =>
-            value === null ? null : h.p.attr("data-state", "signed-in").children("Signed in."),
+            value === null
+              ? h.div(
+                  h.div
+                    .style({
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: `${spacing.sm}px`,
+                      margin: `${spacing.md}px 0`,
+                    })
+                    .children(
+                      h.button
+                        .attr("type", "button")
+                        .style(buttonStyle)
+                        .disabled(working)
+                        .on("click", SignInMessage.ClickedSignIn())
+                        .children("Sign in with passkey"),
+                      h.button
+                        .attr("type", "button")
+                        .style({ ...buttonStyle, background: colorValue("deepHeather") })
+                        .disabled(working)
+                        .on("click", SignInMessage.ClickedRegister())
+                        .children("Create account with passkey"),
+                    ),
+                  statusLine(h, model),
+                )
+              : h.p
+                  .attr("data-state", "signed-in")
+                  .children(
+                    "Signed in. ",
+                    h.a.attr("href", AppRoute.Home.href()).style(linkStyle).children("Go to runs"),
+                    ". Use Sign out to change account.",
+                  ),
         }),
-        h.div
-          .style({
-            display: "flex",
-            flexWrap: "wrap",
-            gap: `${spacing.sm}px`,
-            margin: `${spacing.md}px 0`,
-          })
-          .children(
-            h.button
-              .attr("type", "button")
-              .style(buttonStyle)
-              .disabled(working)
-              .on("click", SignInMessage.ClickedSignIn())
-              .children("Sign in with passkey"),
-            h.button
-              .attr("type", "button")
-              .style({ ...buttonStyle, background: colorValue("deepHeather") })
-              .disabled(working)
-              .on("click", SignInMessage.ClickedRegister())
-              .children("Register passkey"),
-          ),
-        statusLine(h, model),
       );
     },
   })

@@ -154,6 +154,19 @@ const attachment = (credential: PublicKeyCredential): Record<string, string> =>
     ? { authenticatorAttachment: credential.authenticatorAttachment }
     : {};
 
+/**
+ * The transports of a new credential that the API accepts. Some browsers
+ * have no `getTransports` method: the JSON then has no `transports` field.
+ */
+const transports = (response: AuthenticatorAttestationResponse): Record<string, unknown> =>
+  typeof response.getTransports === "function"
+    ? {
+        transports: Arr.filter(response.getTransports(), (transport) =>
+          TRANSPORTS.includes(transport),
+        ),
+      }
+    : {};
+
 /** A new credential as the registration JSON that the API verifies. */
 const registrationJson = (
   credential: PublicKeyCredential,
@@ -165,7 +178,7 @@ const registrationJson = (
   response: {
     clientDataJSON: base64Url(response.clientDataJSON),
     attestationObject: base64Url(response.attestationObject),
-    transports: Arr.filter(response.getTransports(), (transport) => TRANSPORTS.includes(transport)),
+    ...transports(response),
   },
   clientExtensionResults: {},
   ...attachment(credential),
