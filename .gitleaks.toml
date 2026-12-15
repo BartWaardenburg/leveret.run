@@ -3,3 +3,8 @@
 
 [extend]
 useDefault = true
+
+[[allowlists]]
+description = "Swift OpenAPI generated CodingKeys decode call for signature64"
+paths = ['''swift/LeveretAPI/Sources/LeveretAPI/Generated/.*\.swift$''']
+regexes = ['''forKey:\s*\.signature64''']
