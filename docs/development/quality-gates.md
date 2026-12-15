@@ -44,6 +44,11 @@ pnpm verify:full
 - `tooling/dev-without-credentials.sh --stage <name>`: run `alchemy dev` without Cloudflare credentials.
 - `swift test --package-path swift/LeveretCore`: run `LeveretCore` tests (Linux and macOS).
 - `swift test --package-path swift/LeveretDevice`: run `LeveretDevice` fake-source tests (macOS).
+- `swift test --package-path swift/LeveretAPI`: decode the shared vectors in `packages/contract/vectors` with the generated Swift types (Linux and macOS).
+- `swift/LeveretAPI/scripts/generate.sh`: regenerate the Swift types and client after `pnpm api:contract:write`. Commit the result with `openapi.json`.
+- `swift/LeveretAPI/scripts/generate.sh --check`: fail when the generated Swift code is older than `openapi.json`.
+
+The `Swift` CI job runs the `LeveretCore` and `LeveretAPI` tests and the generator check in a pinned Linux Swift image.
 
 ## TypeScript and Effect conventions
 

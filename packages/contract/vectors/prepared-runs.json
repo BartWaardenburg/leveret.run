@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "runs": [
+    {
+      "version": 1,
+      "id": "run-2026-12-16-intervals",
+      "name": "3 x 800 m",
+      "date": "2026-12-16",
+      "steps": [
+        {
+          "name": "Warm-up",
+          "kind": "warmUp",
+          "end": { "type": "time", "seconds": 600 },
+          "target": { "type": "power", "minWatts": 190, "maxWatts": 220 }
+        },
+        {
+          "name": "800 m 1 of 3",
+          "kind": "work",
+          "end": { "type": "distance", "meters": 800 },
+          "target": { "type": "pace", "minSecondsPerKilometer": 225, "maxSecondsPerKilometer": 235 }
+        },
+        {
+          "name": "Rest 1 of 3",
+          "kind": "recovery",
+          "end": { "type": "time", "seconds": 90 },
+          "target": { "type": "heartRate", "minBeatsPerMinute": 110, "maxBeatsPerMinute": 140 }
+        },
+        {
+          "name": "800 m 2 of 3",
+          "kind": "work",
+          "end": { "type": "distance", "meters": 800 },
+          "target": { "type": "power", "minWatts": 300, "maxWatts": 320 }
+        },
+        {
+          "name": "Rest 2 of 3",
+          "kind": "recovery",
+          "end": { "type": "time", "seconds": 90 },
+          "target": { "type": "none" }
+        },
+        {
+          "name": "800 m 3 of 3",
+          "kind": "work",
+          "end": { "type": "distance", "meters": 800 },
+          "target": { "type": "power", "minWatts": 300, "maxWatts": 320 }
+        },
+        {
+          "name": "Cool-down",
+          "kind": "coolDown",
+          "end": { "type": "button" },
+          "target": { "type": "none" }
+        }
+      ]
+    }
+  ]
+}
