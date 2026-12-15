@@ -45,15 +45,16 @@ const LeveretMark = <M>(h: Html.H<M>) =>
     );
 
 /**
- * The frame of each web page: the sidebar with the mark and the navigation
- * on sand, and the page content on paper (DESIGN.md: the web navigation is a sidebar).
+ * The frame of each web page: the sidebar with the mark, the navigation and
+ * the account actions on sand, and the page content on paper (DESIGN.md: the
+ * web navigation is a sidebar).
  */
 export const AppShell = Html.component({
   name: "AppShell",
   props: AppShellProps,
   model: Schema.Null,
   message: Schema.Never,
-  slots: ["content"],
+  slots: ["content", "actions"],
 }).make({
   init: () => null,
   update: ($) => $.model,
@@ -112,6 +113,7 @@ export const AppShell = Html.component({
                 }),
               ),
             ),
+            h.div.style({ marginTop: `${spacing.lg}px` }).children(h.slots.actions),
           ),
         h.main.style({ padding: `${spacing.lg}px ${spacing.xl}px` }).children(h.slots.content),
       ),
