@@ -26,7 +26,9 @@ export default class Web extends Cloudflare.Worker<Web>()(
   { main: import.meta.url },
   Effect.gen(function* () {
     const fetchFrom = yield* Cloudflare.Workers.Fetch;
-    const send = yield* fetchFrom(yield* Api);
+    // At runtime, `Worker.ref(Api)` resolves the service binding without executing `Api`'s init.
+    const api = yield* globalThis.__ALCHEMY_RUNTIME__ ? Cloudflare.Worker.ref(Api) : Api;
+    const send = yield* fetchFrom(api);
     /** The API client of one request. The binding reads the environment of that request. */
     const apiClient = (context: Context.Context<RuntimeContext>): HttpClient.HttpClient =>
       HttpClient.make((request) =>

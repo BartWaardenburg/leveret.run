@@ -1,0 +1,194 @@
+import { describe, expect, it } from "@effect/vitest";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { DatabaseSync } from "node:sqlite";
+import {
+  LATEST_SCHEMA_VERSION,
+  type SqlParam,
+  type SqlRow,
+  UserStoreError,
+  type UserStoreSql,
+} from "../src/userStore/schema.ts";
+import { migrateStore, putPlannedRun, putWorkout, readSnapshot } from "../src/userStore/store.ts";
+
+const SqlCellSchema = Schema.Union([
+  Schema.String,
+  Schema.Finite,
+  Schema.Null,
+  Schema.instanceOf(ArrayBuffer),
+]);
+const SqlRowSchema = Schema.Record(Schema.String, SqlCellSchema);
+
+const toSqliteValue = (param: SqlParam): string | number | null | Uint8Array =>
+  param instanceof ArrayBuffer ? new Uint8Array(param) : param;
+
+const memorySql = (db: DatabaseSync): UserStoreSql => {
+  let depth = 0;
+  return {
+    exec: (query, params = []) =>
+      Effect.gen(function* () {
+        const rawRows = yield* Effect.try({
+          try: () => {
+            const stmt = db.prepare(query);
+            const bound = Arr.map(params, toSqliteValue);
+            return stmt.columns().length > 0 ? stmt.all(...bound) : (stmt.run(...bound), []);
+          },
+          catch: (error) =>
+            new UserStoreError({
+              operation: "sqlite.exec",
+              message: String(error),
+            }),
+        });
+        const decoded: Array<SqlRow> = [];
+        for (const raw of rawRows) {
+          const row = yield* Schema.decodeUnknownEffect(SqlRowSchema)(raw).pipe(
+            Effect.mapError(
+              (error) =>
+                new UserStoreError({
+                  operation: "sqlite.decode",
+                  message: String(error),
+                }),
+            ),
+          );
+          decoded.push(row);
+        }
+        return decoded;
+      }),
+    transaction: (effect) =>
+      Effect.acquireUseRelease(
+        Effect.try({
+          try: () => {
+            const name = `sp_${depth}`;
+            depth += 1;
+            db.exec(depth === 1 ? "BEGIN" : `SAVEPOINT ${name}`);
+            return { depthAtEntry: depth, name };
+          },
+          catch: (error) =>
+            new UserStoreError({
+              operation: "sqlite.begin",
+              message: String(error),
+            }),
+        }),
+        () => effect,
+        ({ depthAtEntry, name }, exit) =>
+          Effect.sync(() => {
+            depth = depthAtEntry - 1;
+            if (exit._tag === "Success") {
+              db.exec(depthAtEntry === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${name}`);
+            } else {
+              db.exec(depthAtEntry === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${name}`);
+            }
+          }),
+      ),
+  };
+};
+
+describe("user store SQLite migrations and change counter", () => {
+  it.effect(
+    "upgrades a v1 store to v2 on access, preserves rows, and keeps change_seq monotonic",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Effect.acquireRelease(
+          Effect.sync(() => new DatabaseSync(":memory:")),
+          (opened) =>
+            Effect.sync(() => {
+              opened.close();
+            }),
+        );
+        const sql = memorySql(db);
+
+        const init = yield* migrateStore(sql, 1);
+        expect(init).toEqual({ previousVersion: 0, currentVersion: 1 });
+
+        const firstWrite = yield* putWorkout(sql, {
+          id: "w-1",
+          title: "Easy 8k",
+          createdAt: 1_700_000_000_000,
+          targetVersion: 1,
+        });
+        expect(firstWrite).toEqual({ schemaVersion: 1, changeSeq: 1 });
+
+        const secondWrite = yield* putPlannedRun(sql, {
+          id: "pr-1",
+          workoutId: "w-1",
+          scheduledAt: 1_700_086_400_000,
+          targetVersion: 1,
+        });
+        expect(secondWrite).toEqual({ schemaVersion: 1, changeSeq: 2 });
+
+        const v1Snapshot = yield* readSnapshot(sql, 1);
+        expect(v1Snapshot).toEqual({
+          schemaVersion: 1,
+          changeSeq: 2,
+          workouts: [
+            {
+              id: "w-1",
+              title: "Easy 8k",
+              createdAt: 1_700_000_000_000,
+              changeSeq: 1,
+            },
+          ],
+          plannedRuns: [
+            {
+              id: "pr-1",
+              workoutId: "w-1",
+              scheduledAt: 1_700_086_400_000,
+              changeSeq: 2,
+            },
+          ],
+        });
+
+        const upgraded = yield* readSnapshot(sql, LATEST_SCHEMA_VERSION);
+        expect(upgraded).toEqual({
+          schemaVersion: 2,
+          changeSeq: 2,
+          workouts: [
+            {
+              id: "w-1",
+              title: "Easy 8k",
+              createdAt: 1_700_000_000_000,
+              family: "easy",
+              changeSeq: 1,
+            },
+          ],
+          plannedRuns: [
+            {
+              id: "pr-1",
+              workoutId: "w-1",
+              scheduledAt: 1_700_086_400_000,
+              changeSeq: 2,
+            },
+          ],
+        });
+
+        const thirdWrite = yield* putWorkout(sql, {
+          id: "w-2",
+          title: "6x1k intervals",
+          createdAt: 1_700_172_800_000,
+          family: "reps",
+        });
+        expect(thirdWrite).toEqual({ schemaVersion: 2, changeSeq: 3 });
+
+        const finalSnapshot = yield* readSnapshot(sql);
+        expect(finalSnapshot.changeSeq).toBe(3);
+        expect(finalSnapshot.workouts).toHaveLength(2);
+        expect(finalSnapshot.workouts[1]?.family).toBe("reps");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("rejects invalid target schema versions", () =>
+    Effect.gen(function* () {
+      const db = yield* Effect.acquireRelease(
+        Effect.sync(() => new DatabaseSync(":memory:")),
+        (opened) =>
+          Effect.sync(() => {
+            opened.close();
+          }),
+      );
+      const sql = memorySql(db);
+      const result = yield* Effect.result(migrateStore(sql, 99));
+      expect(result._tag).toBe("Failure");
+    }).pipe(Effect.scoped),
+  );
+});

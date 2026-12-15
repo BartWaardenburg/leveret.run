@@ -28,6 +28,6 @@
       }
     ]
   },
-  "include": ["alchemy.run.ts", "vite.config.ts", "apps", "packages", "tooling"],
+  "include": ["alchemy.run.ts", "vite.config.ts", "apps", "packages", "test", "tooling"],
   "exclude": ["**/node_modules", "**/dist", "**/.alchemy", "apps/ios"]
 }
