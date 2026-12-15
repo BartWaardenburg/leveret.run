@@ -96,8 +96,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/models
       '@simplewebauthn/server':
-        specifier: 14.2.1
-        version: 14.2.1
+        specifier: 14.1.0
+        version: 14.1.0
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -134,6 +134,9 @@ importers:
 
   packages/ingest:
     dependencies:
+      '@leveret/models':
+        specifier: workspace:*
+        version: link:../models
       effect:
         specifier: 'catalog:'
         version: 4.2.0
@@ -1115,8 +1118,8 @@ packages:
   '@rolldown/pluginutils@1.1.2':
     resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
 
-  '@simplewebauthn/server@14.2.1':
-    resolution: {integrity: sha512-SXV9oOVsVoS22waxI5QvOVjUSZ+n7BTIbbMkl2MoAJ2D+EoCLaTUOVm454wVScLDmu//H3SpNfvDWrwZfsM2eA==}
+  '@simplewebauthn/server@14.1.0':
+    resolution: {integrity: sha512-HPRRBR4Vzr45+RVvbmf6JuCfGdYYcSs4Pnnnp9YSY2IABa4JKnG+wxybczoB7rmdLCOMS/mbBa2ZL/Bcz58UlA==}
     engines: {node: '>=22.0.0'}
 
   '@testing-library/dom@10.4.2':
@@ -2743,7 +2746,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.2': {}
 
-  '@simplewebauthn/server@14.2.1':
+  '@simplewebauthn/server@14.1.0':
     dependencies:
       '@hexagon/base64': 1.1.28
       '@levischuck/tiny-cbor': 0.2.13

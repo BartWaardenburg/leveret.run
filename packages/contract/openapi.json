@@ -431,7 +431,14 @@
         ],
         "operationId": "runs.next",
         "parameters": [],
-        "security": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "PreparedRuns",
@@ -439,6 +446,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PreparedRuns"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
                 }
               }
             }
@@ -1127,10 +1154,7 @@
             ]
           },
           "signature64": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            }
+            "$ref": "#/components/schemas/RunSignature64"
           },
           "bestPowers": {
             "type": "array",
@@ -1180,6 +1204,42 @@
         "required": [
           "durationSec",
           "watts"
+        ],
+        "additionalProperties": false
+      },
+      "RunSignature64": {
+        "type": "object",
+        "properties": {
+          "paceSecPerKm": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "heartRateBpm": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "paceSecPerKm",
+          "heartRateBpm"
         ],
         "additionalProperties": false
       },
@@ -1538,7 +1598,8 @@
           },
           "fitBase64": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 16777216
           },
           "strydCpWatts": {
             "anyOf": [

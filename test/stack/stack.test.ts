@@ -301,11 +301,13 @@ test(
 );
 
 test(
-  "rejects unauthenticated GET /runs with 401",
+  "rejects unauthenticated GET /runs and GET /runs/next with 401",
   Effect.gen(function* () {
     const { apiUrl } = yield* context;
-    const unauth = yield* sendText(HttpClientRequest.get(`${apiUrl}/runs`));
-    expect(unauth.status).toBe(401);
+    const unauthRuns = yield* sendText(HttpClientRequest.get(`${apiUrl}/runs`));
+    expect(unauthRuns.status).toBe(401);
+    const unauthNext = yield* sendText(HttpClientRequest.get(`${apiUrl}/runs/next`));
+    expect(unauthNext.status).toBe(401);
   }),
 );
 
@@ -420,7 +422,8 @@ test(
     expect(listRes.status).toBe(200);
     expect(listRes.data.runs).toHaveLength(1);
     expect(listRes.data.runs[0]?.id).toBe(firstImport.data.runId);
-    expect(listRes.data.runs[0]?.signature64).toHaveLength(64);
+    expect(listRes.data.runs[0]?.signature64.paceSecPerKm).toHaveLength(64);
+    expect(listRes.data.runs[0]?.signature64.heartRateBpm).toHaveLength(64);
 
     const detailRes = yield* sendJson(
       HttpClientRequest.setHeaders(
@@ -436,13 +439,13 @@ test(
     expect(detailRes.data.columns.heartRateBpm[0]).toBe(150);
     expect(detailRes.data.columns.cadenceSpm[0]).toBe(178);
 
-    // 6. Read GET /fitness report
+    // 6. Read GET /fitness report (60s run is below 120s CP fit minimum, so CP is null)
     const fitnessRes = yield* sendJson(
       HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/fitness`), bearerHeaders),
       FitnessReportDocument,
     );
     expect(fitnessRes.status).toBe(200);
-    expect(fitnessRes.data.latestCpWatts).not.toBeNull();
+    expect(fitnessRes.data.latestCpWatts).toBeNull();
     expect(fitnessRes.data.series).toHaveLength(1);
     expect(fitnessRes.data.cpHistory).toHaveLength(1);
     expect(fitnessRes.data.cpHistory[0]?.strydCpWatts).toBe(285);

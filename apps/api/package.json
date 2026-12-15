@@ -10,7 +10,7 @@
     "@leveret/contract": "workspace:*",
     "@leveret/ingest": "workspace:*",
     "@leveret/models": "workspace:*",
-    "@simplewebauthn/server": "14.2.1",
+    "@simplewebauthn/server": "14.1.0",
     "effect": "catalog:"
   }
 }

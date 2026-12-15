@@ -3,8 +3,11 @@
  * single user store. All SQL runs through `UserStoreSql`, so the same logic
  * executes in the Durable Object and in unit tests.
  */
+import { RunSignature64 } from "@leveret/contract/Runs";
 import { isDuplicateRun } from "@leveret/ingest/Duplicate";
-import { FATIGUE_DAYS, FITNESS_DAYS, nextAverage } from "@leveret/models/Fitness";
+import { type DatedPowerCurve, fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
+import { computeFitnessSeries, type DailyLoadInput } from "@leveret/models/Fitness";
+import { computeRunLoad } from "@leveret/models/Load";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -74,6 +77,7 @@ const RawRunRow = Schema.Struct({
   average_cadence_spm: NullableFinite,
   elevation_gain_m: NullableFinite,
   stryd_cp_watts: NullableFinite,
+  load: Schema.Finite,
   signature_64: Schema.String,
   sample_object_key: Schema.String,
   sample_sha256: Schema.String,
@@ -111,7 +115,7 @@ const RawCpHistoryRow = Schema.Struct({
   stryd_cp_watts: NullableFinite,
 });
 
-const SignatureJsonSchema = Schema.fromJsonString(Schema.Array(Schema.Finite));
+const SignatureJsonSchema = Schema.fromJsonString(RunSignature64);
 
 const decodeRow = <S extends Schema.Top>(
   schema: S,
@@ -289,145 +293,104 @@ export const putPlannedRun = <R>(
 const isoDateOf = (epochMs: number): string =>
   DateTime.formatIsoDateUtc(DateTime.makeUnsafe(epochMs));
 
-const addOneDay = (isoDate: string): string =>
-  DateTime.formatIsoDateUtc(
-    DateTime.add(DateTime.makeUnsafe(`${isoDate}T00:00:00.000Z`), { days: 1 }),
-  );
-
-const regressWorkTimeSlope = (points: ReadonlyArray<BestPowerInput>): number | null => {
-  let sumT = 0;
-  let sumW = 0;
-  let sumTT = 0;
-  let sumTW = 0;
-  for (const point of points) {
-    const t = point.durationSec;
-    const w = point.watts * t;
-    sumT += t;
-    sumW += w;
-    sumTT += t * t;
-    sumTW += t * w;
-  }
-  const n = points.length;
-  const denom = n * sumTT - sumT * sumT;
-  if (denom <= 0) {
-    return null;
-  }
-  const slope = (n * sumTW - sumT * sumW) / denom;
-  return Number.isFinite(slope) && slope > 50 && slope < 700 ? Math.round(slope * 10) / 10 : null;
-};
-
-/**
- * Estimates critical power (watts) from mean-maximal power points using the
- * two-parameter work-time linear regression (`W(t) = CP * t + W'`) over
- * durations >= 180 s, falling back to 95% of longest available best power.
- */
-const estimateCriticalPower = (
-  bestPowers: ReadonlyArray<BestPowerInput>,
-  fallbackAvgPowerW: number | null,
-): number | null => {
-  const cpPoints = Arr.filter(bestPowers, (p) => p.durationSec >= 180 && p.watts > 0);
-  if (cpPoints.length >= 2) {
-    const regressed = regressWorkTimeSlope(cpPoints);
-    if (regressed !== null) {
-      return regressed;
-    }
-  }
-  const longest = Arr.last(bestPowers);
-  if (Option.isSome(longest) && longest.value.watts > 0) {
-    return Math.round(longest.value.watts * 0.95 * 10) / 10;
-  }
-  return fallbackAvgPowerW !== null && fallbackAvgPowerW > 0
-    ? Math.round(fallbackAvgPowerW * 10) / 10
-    : null;
-};
-
-const computeRunLoad = (
-  durationSec: number,
-  avgPowerW: number | null,
-  cpWatts: number | null,
-): number => {
-  if (avgPowerW !== null && avgPowerW > 0 && cpWatts !== null && cpWatts > 0) {
-    const intensity = avgPowerW / cpWatts;
-    return Math.round((durationSec / 3600) * intensity * intensity * 100 * 10) / 10;
-  }
-  return Math.round((durationSec / 60) * 10) / 10;
-};
-
-const RunLoadRow = Schema.Struct({
+const RunDateRow = Schema.Struct({
+  id: Schema.String,
   started_at: Schema.Finite,
-  duration_sec: Schema.Finite,
-  average_power_w: NullableFinite,
 });
 
-const minDate = (current: string | null, next: string): string =>
-  current === null || next < current ? next : current;
+const RunStoredLoadRow = Schema.Struct({
+  started_at: Schema.Finite,
+  load: Schema.Finite,
+});
 
-const maxDate = (current: string | null, next: string): string =>
-  current === null || next > current ? next : current;
-
-const aggregateDailyLoads = <R>(
+const loadDatedPowerCurves = <R>(
   sql: UserStoreSql<R>,
-  cpWatts: number | null,
-): Effect.Effect<
-  {
-    readonly firstDate: string | null;
-    readonly lastDate: string | null;
-    readonly loads: ReadonlyMap<string, number>;
-  },
-  UserStoreError,
-  R
-> =>
+): Effect.Effect<ReadonlyArray<DatedPowerCurve>, UserStoreError, R> =>
   Effect.gen(function* () {
-    const runRows = yield* sql.exec(
-      "SELECT started_at, duration_sec, average_power_w FROM runs ORDER BY started_at ASC",
+    const runRows = yield* sql.exec("SELECT id, started_at FROM runs");
+    const bpRows = yield* sql.exec(
+      "SELECT run_id, duration_sec, watts FROM run_best_powers ORDER BY duration_sec ASC",
     );
-    const loads = new Map<string, number>();
-    let firstDate: string | null = null;
-    let lastDate: string | null = null;
 
-    for (const raw of runRows) {
-      const row = yield* decodeRow(RunLoadRow, "recomputeFitnessDaily", raw);
-      const date = isoDateOf(row.started_at);
-      firstDate = minDate(firstDate, date);
-      lastDate = maxDate(lastDate, date);
-      const load = computeRunLoad(row.duration_sec, row.average_power_w, cpWatts);
-      loads.set(date, (loads.get(date) ?? 0) + load);
+    const pointsByRun = new Map<
+      string,
+      Array<{ readonly durationSeconds: number; readonly watts: number }>
+    >();
+    for (const raw of bpRows) {
+      const bp = yield* decodeRow(RawBestPowerRow, "loadDatedPowerCurves.bestPowers", raw);
+      const list = pointsByRun.get(bp.run_id) ?? [];
+      list.push({ durationSeconds: bp.duration_sec, watts: bp.watts });
+      pointsByRun.set(bp.run_id, list);
     }
-    return { firstDate, lastDate, loads };
+
+    const curves: Array<DatedPowerCurve> = [];
+    for (const raw of runRows) {
+      const row = yield* decodeRow(RunDateRow, "loadDatedPowerCurves.runs", raw);
+      const points = pointsByRun.get(row.id) ?? [];
+      if (points.length > 0) {
+        curves.push({ date: isoDateOf(row.started_at), points });
+      }
+    }
+    return curves;
   });
+
+const resolveEffectiveCpForLoad = (
+  leveretCpWatts: number | null,
+  input: RecordRunInput,
+): number | null => {
+  if (leveretCpWatts !== null && leveretCpWatts > 0) {
+    return leveretCpWatts;
+  }
+  if (input.strydCpWatts !== null && input.strydCpWatts > 0) {
+    return input.strydCpWatts;
+  }
+  if (input.averagePowerW !== null && input.averagePowerW > 0) {
+    return input.averagePowerW;
+  }
+  return null;
+};
+
+const computeStoredRunLoad = (input: RecordRunInput, leveretCpWatts: number | null): number => {
+  const effectiveCp = resolveEffectiveCpForLoad(leveretCpWatts, input);
+  if (effectiveCp !== null && input.powerW.length > 0) {
+    const result = computeRunLoad(input.powerW, effectiveCp);
+    if (result.validSeconds > 0) {
+      return Math.round(result.load * 10) / 10;
+    }
+  }
+  return input.durationSec > 0 ? Math.round((input.durationSec / 60) * 10) / 10 : 0;
+};
 
 const recomputeFitnessDaily = <R>(
   sql: UserStoreSql<R>,
-  cpWatts: number | null,
   changeSeq: number,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
-    const { firstDate, lastDate, loads } = yield* aggregateDailyLoads(sql, cpWatts);
-    yield* sql.exec("DELETE FROM fitness_daily");
-    if (firstDate === null || lastDate === null) {
-      return;
+    const runRows = yield* sql.exec("SELECT started_at, load FROM runs ORDER BY started_at ASC");
+    const dailyLoads: Array<DailyLoadInput> = [];
+    for (const raw of runRows) {
+      const row = yield* decodeRow(RunStoredLoadRow, "recomputeFitnessDaily", raw);
+      dailyLoads.push({
+        date: isoDateOf(row.started_at),
+        load: row.load,
+      });
     }
 
-    let fitness = 0;
-    let fatigue = 0;
-    let cursor = firstDate;
-    for (let guard = 0; cursor <= lastDate && guard < 3650; guard += 1) {
-      const load = loads.get(cursor) ?? 0;
-      fitness = nextAverage(fitness, load, FITNESS_DAYS);
-      fatigue = nextAverage(fatigue, load, FATIGUE_DAYS);
+    yield* sql.exec("DELETE FROM fitness_daily");
+    const series = computeFitnessSeries(dailyLoads);
+    for (const point of series) {
       yield* sql.exec(
         `INSERT INTO fitness_daily (date, load, fitness, fatigue, form, change_seq)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [
-          cursor,
-          Math.round(load * 10) / 10,
-          Math.round(fitness * 10) / 10,
-          Math.round(fatigue * 10) / 10,
-          Math.round((fitness - fatigue) * 10) / 10,
+          point.date,
+          Math.round(point.load * 10) / 10,
+          Math.round(point.fitness * 10) / 10,
+          Math.round(point.fatigue * 10) / 10,
+          Math.round(point.form * 10) / 10,
           changeSeq,
         ],
       );
-      cursor = addOneDay(cursor);
     }
   });
 
@@ -484,14 +447,30 @@ export const recordRun = <R>(
         ),
       );
 
+      const runDate = isoDateOf(input.startedAt);
+      const existingCurves = yield* loadDatedPowerCurves(sql);
+      const allCurves: ReadonlyArray<DatedPowerCurve> = [
+        ...existingCurves,
+        {
+          date: runDate,
+          points: Arr.map(input.bestPowers, (bp) => ({
+            durationSeconds: bp.durationSec,
+            watts: bp.watts,
+          })),
+        },
+      ];
+      const cpFit = fitCriticalPowerFromWindow(allCurves, runDate);
+      const leveretCpWatts = cpFit.status === "fitted" ? Math.round(cpFit.cpWatts * 10) / 10 : null;
+      const runLoad = computeStoredRunLoad(input, leveretCpWatts);
+
       yield* sql.exec(
         `INSERT INTO runs (
           id, source_id, filename, started_at, duration_sec, distance_m,
           average_power_w, max_power_w, average_heart_rate_bpm, max_heart_rate_bpm,
           average_speed_mps, average_cadence_spm, elevation_gain_m, stryd_cp_watts,
-          signature_64, sample_object_key, sample_sha256, original_object_key,
+          load, signature_64, sample_object_key, sample_sha256, original_object_key,
           original_sha256, change_seq
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           input.id,
           input.sourceId,
@@ -507,6 +486,7 @@ export const recordRun = <R>(
           input.averageCadenceSpm,
           input.elevationGainM,
           input.strydCpWatts,
+          runLoad,
           signatureJson,
           input.sampleObjectKey,
           input.sampleSha256,
@@ -523,21 +503,13 @@ export const recordRun = <R>(
         );
       }
 
-      const cpWatts = estimateCriticalPower(input.bestPowers, input.averagePowerW);
       yield* sql.exec(
         `INSERT INTO cp_history (id, date, run_id, leveret_cp_watts, stryd_cp_watts, change_seq)
          VALUES (?, ?, ?, ?, ?, ?)`,
-        [
-          `cp:${input.id}`,
-          isoDateOf(input.startedAt),
-          input.id,
-          cpWatts,
-          input.strydCpWatts,
-          changeSeq,
-        ],
+        [`cp:${input.id}`, runDate, input.id, leveretCpWatts, input.strydCpWatts, changeSeq],
       );
 
-      yield* recomputeFitnessDaily(sql, cpWatts, changeSeq);
+      yield* recomputeFitnessDaily(sql, changeSeq);
 
       return {
         runId: input.id,
@@ -568,6 +540,7 @@ const hydrateRun = (
       averageCadenceSpm: raw.average_cadence_spm,
       elevationGainM: raw.elevation_gain_m,
       strydCpWatts: raw.stryd_cp_watts,
+      load: raw.load,
       signature64,
       bestPowers,
       sampleObjectKey: raw.sample_object_key,

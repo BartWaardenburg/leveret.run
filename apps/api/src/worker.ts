@@ -1,6 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { InternalError } from "@leveret/contract/Errors";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
+import * as Arr from "effect/Array";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Etag from "effect/http/Etag";
@@ -11,7 +12,12 @@ import * as Schema from "effect/Schema";
 import { bindAccountsDatabase } from "./AccountsDatabase.ts";
 import { webAuthnConfig } from "./auth/config.ts";
 import { makePasskeyAuthService } from "./auth/service.ts";
-import { type AccountsParam, type AccountsSql, AccountsStoreError } from "./auth/store.ts";
+import {
+  type AccountsParam,
+  type AccountsSql,
+  type AccountsStatement,
+  AccountsStoreError,
+} from "./auth/store.ts";
 import { userStoreTestHooksConfig } from "./config/testLane.ts";
 import { type ApiBackend, makeApiRoutes } from "./http/routes.ts";
 import { type UserStoreTestBackend, userStoreTestRoutes } from "./http/testRoutes.ts";
@@ -80,6 +86,33 @@ export default class Api extends Cloudflare.Worker<Api>()(
                 ? error
                 : new AccountsStoreError({
                     operation: "d1.execute",
+                    message: String(error),
+                  }),
+            ),
+            Effect.provideContext(context),
+          ),
+      batch: (statements: ReadonlyArray<AccountsStatement>) =>
+        accountsDb
+          .batch(
+            Arr.map(statements, (statement) =>
+              accountsDb.prepare(statement.sql).bind(...(statement.params ?? [])),
+            ),
+          )
+          .pipe(
+            Effect.asVoid,
+            Effect.catchDefect((defect) =>
+              Effect.fail(
+                new AccountsStoreError({
+                  operation: "d1.batch",
+                  message: String(defect),
+                }),
+              ),
+            ),
+            Effect.mapError((error) =>
+              Schema.is(AccountsStoreError)(error)
+                ? error
+                : new AccountsStoreError({
+                    operation: "d1.batch",
                     message: String(error),
                   }),
             ),

@@ -10,6 +10,11 @@ import * as Schema from "effect/Schema";
 export type AccountsParam = string | number | null;
 type AccountsRow = Readonly<Record<string, unknown>>;
 
+export interface AccountsStatement {
+  readonly sql: string;
+  readonly params?: ReadonlyArray<AccountsParam>;
+}
+
 export class AccountsStoreError extends Schema.TaggedError<AccountsStoreError>()(
   "@leveret/api/AccountsStoreError",
   {
@@ -28,17 +33,17 @@ export interface AccountsSql {
     sql: string,
     params?: ReadonlyArray<AccountsParam>,
   ) => Effect.Effect<void, AccountsStoreError>;
+  readonly batch: (
+    statements: ReadonlyArray<AccountsStatement>,
+  ) => Effect.Effect<void, AccountsStoreError>;
 }
 
-const ChallengeRow = Schema.Struct({
-  id: Schema.String,
+const ConsumedChallengeRow = Schema.Struct({
   challenge: Schema.String,
-  kind: Schema.String,
   user_id: Schema.NullOr(Schema.String),
-  expires_at: Schema.Finite,
 });
 
-type StoredChallenge = typeof ChallengeRow.Type;
+type ConsumedChallenge = typeof ConsumedChallengeRow.Type;
 
 const PasskeyRow = Schema.Struct({
   id: Schema.String,
@@ -109,31 +114,35 @@ export const insertChallenge = (
     [input.id, input.challenge, input.kind, input.userId, input.expiresAt],
   );
 
-/** Reads and deletes a challenge once; returns `null` if missing, wrong kind, or expired. */
+/**
+ * Atomically deletes and returns a valid challenge once using `DELETE ... RETURNING`.
+ * Returns `null` if the challenge is missing, has the wrong kind, or is expired.
+ */
 export const consumeChallenge = (
   sql: AccountsSql,
   id: string,
   kind: "register" | "login",
   nowMs: number,
-): Effect.Effect<StoredChallenge | null, AccountsStoreError> =>
+): Effect.Effect<ConsumedChallenge | null, AccountsStoreError> =>
   Effect.gen(function* () {
     const rows = yield* sql.query(
-      "SELECT id, challenge, kind, user_id, expires_at FROM webauthn_challenges WHERE id = ?",
-      [id],
+      `DELETE FROM webauthn_challenges
+       WHERE id = ? AND kind = ? AND expires_at > ?
+       RETURNING challenge, user_id`,
+      [id, kind, nowMs],
     );
     const first = Arr.head(rows);
     if (Option.isNone(first)) {
       return null;
     }
-    yield* sql.execute("DELETE FROM webauthn_challenges WHERE id = ?", [id]);
-    const decoded = yield* decodeOne(ChallengeRow, "consumeChallenge", first.value);
-    if (decoded.kind !== kind || decoded.expires_at <= nowMs) {
-      return null;
-    }
-    return decoded;
+    return yield* decodeOne(ConsumedChallengeRow, "consumeChallenge", first.value);
   });
 
-export const createUserWithPasskey = (
+/**
+ * Atomically creates the user, device, passkey, initial session, and registration
+ * security event in one D1 `batch()`, preventing orphan rows on duplicate credential IDs.
+ */
+export const completeRegistrationBatch = (
   sql: AccountsSql,
   input: {
     readonly userId: string;
@@ -143,6 +152,9 @@ export const createUserWithPasskey = (
     readonly publicKey: string;
     readonly counter: number;
     readonly transports: ReadonlyArray<string>;
+    readonly tokenHash: string;
+    readonly expiresAt: number;
+    readonly securityEventId: string;
     readonly nowMs: number;
   },
 ): Effect.Effect<void, AccountsStoreError> =>
@@ -153,33 +165,96 @@ export const createUserWithPasskey = (
       Effect.mapError(
         (error) =>
           new AccountsStoreError({
-            operation: "createUserWithPasskey.transports",
+            operation: "completeRegistrationBatch.transports",
             message: String(error),
           }),
       ),
     );
-    yield* sql.execute("INSERT INTO users (id, created_at) VALUES (?, ?)", [
-      input.userId,
-      input.nowMs,
+    yield* sql.batch([
+      {
+        sql: "INSERT INTO users (id, created_at) VALUES (?, ?)",
+        params: [input.userId, input.nowMs],
+      },
+      {
+        sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, ?, ?)",
+        params: [input.deviceId, input.userId, input.deviceLabel, "web", input.nowMs],
+      },
+      {
+        sql: `INSERT INTO passkeys (id, user_id, public_key, counter, transports, device_label, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        params: [
+          input.passkeyId,
+          input.userId,
+          input.publicKey,
+          input.counter,
+          transportsJson,
+          input.deviceLabel,
+          input.nowMs,
+        ],
+      },
+      {
+        sql: `INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at, revoked_at)
+              VALUES (?, ?, ?, ?, ?, NULL)`,
+        params: [input.tokenHash, input.userId, input.deviceId, input.nowMs, input.expiresAt],
+      },
+      {
+        sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+              VALUES (?, ?, ?, ?, ?)`,
+        params: [
+          input.securityEventId,
+          input.userId,
+          "passkey_registered",
+          input.nowMs,
+          input.deviceLabel,
+        ],
+      },
     ]);
-    yield* sql.execute(
-      "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, ?, ?)",
-      [input.deviceId, input.userId, input.deviceLabel, "web", input.nowMs],
-    );
-    yield* sql.execute(
-      `INSERT INTO passkeys (id, user_id, public_key, counter, transports, device_label, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        input.passkeyId,
-        input.userId,
-        input.publicKey,
-        input.counter,
-        transportsJson,
-        input.deviceLabel,
-        input.nowMs,
-      ],
-    );
   });
+
+/**
+ * Atomically advances the passkey counter (monotonically), records the device,
+ * creates the session, and logs the login security event in one D1 `batch()`.
+ */
+export const completeLoginBatch = (
+  sql: AccountsSql,
+  input: {
+    readonly passkeyId: string;
+    readonly newCounter: number;
+    readonly userId: string;
+    readonly deviceId: string;
+    readonly deviceLabel: string;
+    readonly tokenHash: string;
+    readonly expiresAt: number;
+    readonly securityEventId: string;
+    readonly nowMs: number;
+  },
+): Effect.Effect<void, AccountsStoreError> =>
+  sql.batch([
+    {
+      sql: "UPDATE passkeys SET counter = ? WHERE id = ? AND counter < ?",
+      params: [input.newCounter, input.passkeyId, input.newCounter],
+    },
+    {
+      sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, ?, ?)",
+      params: [input.deviceId, input.userId, input.deviceLabel, "web", input.nowMs],
+    },
+    {
+      sql: `INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at, revoked_at)
+            VALUES (?, ?, ?, ?, ?, NULL)`,
+      params: [input.tokenHash, input.userId, input.deviceId, input.nowMs, input.expiresAt],
+    },
+    {
+      sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+            VALUES (?, ?, ?, ?, ?)`,
+      params: [
+        input.securityEventId,
+        input.userId,
+        "passkey_login",
+        input.nowMs,
+        input.deviceLabel,
+      ],
+    },
+  ]);
 
 export const findPasskeyById = (
   sql: AccountsSql,
@@ -211,46 +286,6 @@ export const findPasskeyById = (
     };
   });
 
-export const updatePasskeyCounter = (
-  sql: AccountsSql,
-  passkeyId: string,
-  counter: number,
-): Effect.Effect<void, AccountsStoreError> =>
-  sql.execute("UPDATE passkeys SET counter = ? WHERE id = ?", [counter, passkeyId]);
-
-export const createDevice = (
-  sql: AccountsSql,
-  input: {
-    readonly id: string;
-    readonly userId: string;
-    readonly label: string;
-    readonly kind: string;
-    readonly createdAt: number;
-  },
-): Effect.Effect<void, AccountsStoreError> =>
-  sql.execute("INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, ?, ?)", [
-    input.id,
-    input.userId,
-    input.label,
-    input.kind,
-    input.createdAt,
-  ]);
-
-export const createSession = (
-  sql: AccountsSql,
-  input: {
-    readonly tokenHash: string;
-    readonly userId: string;
-    readonly deviceId: string;
-    readonly createdAt: number;
-    readonly expiresAt: number;
-  },
-): Effect.Effect<void, AccountsStoreError> =>
-  sql.execute(
-    "INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, NULL)",
-    [input.tokenHash, input.userId, input.deviceId, input.createdAt, input.expiresAt],
-  );
-
 export const findActiveSession = (
   sql: AccountsSql,
   tokenHash: string,
@@ -277,24 +312,22 @@ export const findActiveSession = (
     };
   });
 
-export const revokeSession = (
-  sql: AccountsSql,
-  tokenHash: string,
-  nowMs: number,
-): Effect.Effect<void, AccountsStoreError> =>
-  sql.execute("UPDATE sessions SET revoked_at = ? WHERE token_hash = ?", [nowMs, tokenHash]);
-
-export const appendSecurityEvent = (
+export const revokeSessionBatch = (
   sql: AccountsSql,
   input: {
-    readonly id: string;
+    readonly tokenHash: string;
     readonly userId: string;
-    readonly kind: string;
-    readonly createdAt: number;
-    readonly detail: string;
+    readonly securityEventId: string;
+    readonly nowMs: number;
   },
 ): Effect.Effect<void, AccountsStoreError> =>
-  sql.execute(
-    "INSERT INTO security_events (id, user_id, kind, created_at, detail) VALUES (?, ?, ?, ?, ?)",
-    [input.id, input.userId, input.kind, input.createdAt, input.detail],
-  );
+  sql.batch([
+    {
+      sql: "UPDATE sessions SET revoked_at = ? WHERE token_hash = ?",
+      params: [input.nowMs, input.tokenHash],
+    },
+    {
+      sql: "INSERT INTO security_events (id, user_id, kind, created_at, detail) VALUES (?, ?, ?, ?, ?)",
+      params: [input.securityEventId, input.userId, "session_logout", input.nowMs, "logout"],
+    },
+  ]);

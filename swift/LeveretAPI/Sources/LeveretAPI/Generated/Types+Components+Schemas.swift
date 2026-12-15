@@ -391,7 +391,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/RunSummary/distanceM`.
             public var distanceM: Swift.Double
             /// - Remark: Generated from `#/components/schemas/RunSummary/signature64`.
-            public var signature64: [Swift.Double]
+            public var signature64: Components.Schemas.RunSignature64
             /// - Remark: Generated from `#/components/schemas/RunSummary/bestPowers`.
             public var bestPowers: [Components.Schemas.BestPowerEntry]
             /// - Remark: Generated from `#/components/schemas/RunSummary/changeSeq`.
@@ -415,7 +415,7 @@ extension Components {
                 startedAt: Swift.Int,
                 durationSec: Swift.Int,
                 distanceM: Swift.Double,
-                signature64: [Swift.Double],
+                signature64: Components.Schemas.RunSignature64,
                 bestPowers: [Components.Schemas.BestPowerEntry],
                 changeSeq: Swift.Int
             ) {
@@ -467,7 +467,7 @@ extension Components {
                     forKey: .distanceM
                 )
                 self.signature64 = try container.decode(
-                    [Swift.Double].self,
+                    Components.Schemas.RunSignature64.self,
                     forKey: .signature64
                 )
                 self.bestPowers = try container.decode(
@@ -527,6 +527,14 @@ extension Components {
                     "durationSec",
                     "watts"
                 ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RunSignature64`.
+        public struct RunSignature64: Codable, Hashable, Sendable {
+            /// Creates a new `RunSignature64`.
+            public init() {}
+            public init(from decoder: any Swift.Decoder) throws {
+                try decoder.ensureNoAdditionalProperties(knownKeys: [])
             }
         }
         /// - Remark: Generated from `#/components/schemas/RunListDocument`.

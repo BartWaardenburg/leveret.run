@@ -1,20 +1,21 @@
 /**
  * FIT binary parser producing Leveret's internal run summary, 1 Hz sample
- * columns, 64-point list signature, and mean-maximal best powers
- * (ADR 0003 and ADR 0008).
+ * columns, 64-point pace/HR signature, and mean-maximal power curve
+ * (ADR 0003, ADR 0008, ADR 0010).
  */
+import { computePowerCurve } from "@leveret/models/PowerCurve";
+import { computeRunSignature, SIGNATURE_POINT_COUNT } from "@leveret/models/Signature";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import FitParser, { type ParsedFit } from "fit-file-parser";
 import type { RunSampleColumns } from "./ColumnCodec.ts";
 
-/** Standard durations (seconds) stored in `run_best_powers` for CP modeling. */
-export const BEST_POWER_DURATIONS_SEC: ReadonlyArray<number> = [
-  5, 10, 15, 30, 60, 120, 180, 300, 600, 900, 1200, 1800, 2700, 3600,
-];
+/** Fixed number of bars in a run signature (64). */
+export const SIGNATURE_POINTS: number = SIGNATURE_POINT_COUNT;
 
-export const SIGNATURE_POINTS = 64;
+/** Maximum accepted duration / 1 Hz grid length for a single FIT import (~13.9 hours). */
+export const MAX_FIT_DURATION_SEC = 50_000;
 
 export class FitParseError extends Schema.TaggedError<FitParseError>()(
   "@leveret/ingest/FitParseError",
@@ -26,6 +27,11 @@ export class FitParseError extends Schema.TaggedError<FitParseError>()(
 export interface BestPowerPoint {
   readonly durationSec: number;
   readonly watts: number;
+}
+
+export interface RunSignature64 {
+  readonly paceSecPerKm: ReadonlyArray<number | null>;
+  readonly heartRateBpm: ReadonlyArray<number | null>;
 }
 
 export interface ParsedRun {
@@ -41,7 +47,7 @@ export interface ParsedRun {
   readonly averageCadenceSpm: number | null;
   readonly elevationGainM: number | null;
   readonly columns: RunSampleColumns;
-  readonly signature64: ReadonlyArray<number>;
+  readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerPoint>;
 }
 
@@ -125,105 +131,6 @@ const computeElevationGain = (altitudes: ReadonlyArray<number | null>): number |
   return seen > 1 ? Math.round(gain * 10) / 10 : null;
 };
 
-const pickSignatureSource = (columns: RunSampleColumns): ReadonlyArray<number | null> => {
-  if (Arr.some(columns.powerW, (v) => v !== null)) {
-    return columns.powerW;
-  }
-  if (Arr.some(columns.speedMps, (v) => v !== null)) {
-    return columns.speedMps;
-  }
-  return columns.heartRateBpm;
-};
-
-const bucketMean = (source: ReadonlyArray<number | null>, start: number, end: number): number => {
-  let sum = 0;
-  let count = 0;
-  const limit = Math.min(end, source.length);
-  for (let j = start; j < limit; j += 1) {
-    const value = source[j] ?? null;
-    if (value !== null) {
-      sum += value;
-      count += 1;
-    }
-  }
-  return count > 0 ? Math.round((sum / count) * 10) / 10 : 0;
-};
-
-/**
- * Downsamples a series into `SIGNATURE_POINTS` (64) values for list cards
- * (ADR 0003). Prefers power, falling back to speed or heart rate.
- */
-export const computeSignature64 = (columns: RunSampleColumns): ReadonlyArray<number> => {
-  const source = pickSignatureSource(columns);
-  const total = source.length;
-  if (total === 0) {
-    return Array.from({ length: SIGNATURE_POINTS }, () => 0);
-  }
-  return Array.from({ length: SIGNATURE_POINTS }, (_, i) => {
-    const start = Math.floor((i * total) / SIGNATURE_POINTS);
-    const end = Math.max(start + 1, Math.floor(((i + 1) * total) / SIGNATURE_POINTS));
-    return bucketMean(source, start, end);
-  });
-};
-
-const bestWindowPower = (
-  prefix: Float64Array,
-  validPrefix: Int32Array,
-  n: number,
-  durationSec: number,
-): number => {
-  let best = 0;
-  for (let end = durationSec; end <= n; end += 1) {
-    const start = end - durationSec;
-    if ((validPrefix[end] ?? 0) - (validPrefix[start] ?? 0) === 0) {
-      continue;
-    }
-    const mean = ((prefix[end] ?? 0) - (prefix[start] ?? 0)) / durationSec;
-    if (mean > best) {
-      best = mean;
-    }
-  }
-  return Math.round(best * 10) / 10;
-};
-
-const buildPowerPrefixes = (
-  powerW: ReadonlyArray<number | null>,
-): { readonly prefix: Float64Array; readonly validPrefix: Int32Array } => {
-  const n = powerW.length;
-  const prefix = new Float64Array(n + 1);
-  const validPrefix = new Int32Array(n + 1);
-  for (let i = 0; i < n; i += 1) {
-    const value = powerW[i] ?? null;
-    prefix[i + 1] = (prefix[i] ?? 0) + (value ?? 0);
-    validPrefix[i + 1] = (validPrefix[i] ?? 0) + (value !== null ? 1 : 0);
-  }
-  return { prefix, validPrefix };
-};
-
-/**
- * Computes mean-maximal power for each standard duration over 1 Hz power
- * samples using prefix sums.
- */
-export const computeBestPowers = (
-  powerW: ReadonlyArray<number | null>,
-): ReadonlyArray<BestPowerPoint> => {
-  const n = powerW.length;
-  if (n === 0) {
-    return [];
-  }
-  const { prefix, validPrefix } = buildPowerPrefixes(powerW);
-  const results: Array<BestPowerPoint> = [];
-  for (const durationSec of BEST_POWER_DURATIONS_SEC) {
-    if (durationSec <= n) {
-      const watts = bestWindowPower(prefix, validPrefix, n, durationSec);
-      if (watts > 0) {
-        results.push({ durationSec, watts });
-      }
-    }
-  }
-  return results;
-};
-
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
@@ -244,7 +151,7 @@ const extractSourceId = (parsed: ParsedFit, startedAtMs: number, durationSec: nu
 const elapsedForRecord = (record: FitRecord, startedAtMs: number, index: number): number => {
   const explicit = readDeveloperNumber(record, ["elapsed_time"]);
   if (explicit !== null) {
-    return Math.round(explicit);
+    return Math.max(0, Math.round(explicit));
   }
   const recTs = toEpochMs(record.timestamp);
   return recTs !== null ? Math.max(0, Math.round((recTs - startedAtMs) / 1000)) : index;
@@ -265,68 +172,127 @@ const firstFinite = (...values: ReadonlyArray<unknown>): number | null => {
   return null;
 };
 
-const extractColumns = (
+const nullFilled = (length: number): Array<number | null> =>
+  Array.from({ length }, (): number | null => null);
+
+const assignIfNonNull = (
+  target: Array<number | null>,
+  index: number,
+  value: number | null,
+): void => {
+  if (value !== null) {
+    target[index] = value;
+  }
+};
+
+/**
+ * Resamples FIT records onto an integer 1 Hz `elapsedSec` grid (`0..maxSec`)
+ * with `null` values for missing seconds and pauses.
+ */
+const extractColumns1Hz = (
   records: ReadonlyArray<FitRecord>,
   startedAtMs: number,
-): RunSampleColumns => {
-  const elapsedSec: Array<number> = [];
-  const powerW: Array<number | null> = [];
-  const heartRateBpm: Array<number | null> = [];
-  const speedMps: Array<number | null> = [];
-  const cadenceSpm: Array<number | null> = [];
-  const altitudeM: Array<number | null> = [];
-  const distanceM: Array<number | null> = [];
-  const lat: Array<number | null> = [];
-  const lon: Array<number | null> = [];
-  const formPowerW: Array<number | null> = [];
-  const legSpringStiffness: Array<number | null> = [];
-  const airPowerW: Array<number | null> = [];
-  const temperatureC: Array<number | null> = [];
-
-  for (let i = 0; i < records.length; i += 1) {
-    const record = records[i];
-    if (record === undefined) {
-      continue;
+): Effect.Effect<RunSampleColumns, FitParseError> =>
+  Effect.gen(function* () {
+    if (records.length > MAX_FIT_DURATION_SEC) {
+      return yield* new FitParseError({
+        message: `FIT file exceeds maximum record count of ${MAX_FIT_DURATION_SEC}.`,
+      });
     }
-    elapsedSec.push(elapsedForRecord(record, startedAtMs, i));
-    powerW.push(firstFinite(record.power, readDeveloperNumber(record, ["Power", "power"])));
-    heartRateBpm.push(toFiniteNumber(record.heart_rate));
-    speedMps.push(firstFinite(record.enhanced_speed, record.speed));
-    cadenceSpm.push(normalizeCadence(toFiniteNumber(record.cadence)));
-    altitudeM.push(firstFinite(record.enhanced_altitude, record.altitude));
-    distanceM.push(toFiniteNumber(record.distance));
-    lat.push(toFiniteNumber(record.position_lat));
-    lon.push(toFiniteNumber(record.position_long));
-    formPowerW.push(readDeveloperNumber(record, ["Form Power", "form_power", "formPower"]));
-    legSpringStiffness.push(
-      readDeveloperNumber(record, [
-        "Leg Spring Stiffness",
-        "leg_spring_stiffness",
-        "legSpringStiffness",
-      ]),
-    );
-    airPowerW.push(readDeveloperNumber(record, ["Air Power", "air_power", "airPower"]));
-    temperatureC.push(
-      firstFinite(record.temperature, readDeveloperNumber(record, ["Temperature", "temperature"])),
-    );
-  }
 
-  return {
-    elapsedSec,
-    powerW,
-    heartRateBpm,
-    speedMps,
-    cadenceSpm,
-    altitudeM,
-    distanceM,
-    lat,
-    lon,
-    formPowerW: optionalIfPresent(formPowerW),
-    legSpringStiffness: optionalIfPresent(legSpringStiffness),
-    airPowerW: optionalIfPresent(airPowerW),
-    temperatureC: optionalIfPresent(temperatureC),
-  };
-};
+    const indexed: Array<{ readonly sec: number; readonly record: FitRecord }> = [];
+    let maxSec = 0;
+    for (let i = 0; i < records.length; i += 1) {
+      const record = records[i];
+      if (record === undefined) {
+        continue;
+      }
+      const sec = elapsedForRecord(record, startedAtMs, i);
+      if (sec > maxSec) {
+        maxSec = sec;
+      }
+      indexed.push({ sec, record });
+    }
+
+    const gridLen = maxSec + 1;
+    if (gridLen > MAX_FIT_DURATION_SEC) {
+      return yield* new FitParseError({
+        message: `FIT file exceeds maximum supported duration of ${MAX_FIT_DURATION_SEC} seconds.`,
+      });
+    }
+
+    const elapsedSec = Array.from({ length: gridLen }, (_, s) => s);
+    const powerW = nullFilled(gridLen);
+    const heartRateBpm = nullFilled(gridLen);
+    const speedMps = nullFilled(gridLen);
+    const cadenceSpm = nullFilled(gridLen);
+    const altitudeM = nullFilled(gridLen);
+    const distanceM = nullFilled(gridLen);
+    const lat = nullFilled(gridLen);
+    const lon = nullFilled(gridLen);
+    const formPowerW = nullFilled(gridLen);
+    const legSpringStiffness = nullFilled(gridLen);
+    const airPowerW = nullFilled(gridLen);
+    const temperatureC = nullFilled(gridLen);
+
+    for (const { sec, record } of indexed) {
+      assignIfNonNull(
+        powerW,
+        sec,
+        firstFinite(record.power, readDeveloperNumber(record, ["Power", "power"])),
+      );
+      assignIfNonNull(heartRateBpm, sec, toFiniteNumber(record.heart_rate));
+      assignIfNonNull(speedMps, sec, firstFinite(record.enhanced_speed, record.speed));
+      assignIfNonNull(cadenceSpm, sec, normalizeCadence(toFiniteNumber(record.cadence)));
+      assignIfNonNull(altitudeM, sec, firstFinite(record.enhanced_altitude, record.altitude));
+      assignIfNonNull(distanceM, sec, toFiniteNumber(record.distance));
+      assignIfNonNull(lat, sec, toFiniteNumber(record.position_lat));
+      assignIfNonNull(lon, sec, toFiniteNumber(record.position_long));
+      assignIfNonNull(
+        formPowerW,
+        sec,
+        readDeveloperNumber(record, ["Form Power", "form_power", "formPower"]),
+      );
+      assignIfNonNull(
+        legSpringStiffness,
+        sec,
+        readDeveloperNumber(record, [
+          "Leg Spring Stiffness",
+          "leg_spring_stiffness",
+          "legSpringStiffness",
+        ]),
+      );
+      assignIfNonNull(
+        airPowerW,
+        sec,
+        readDeveloperNumber(record, ["Air Power", "air_power", "airPower"]),
+      );
+      assignIfNonNull(
+        temperatureC,
+        sec,
+        firstFinite(
+          record.temperature,
+          readDeveloperNumber(record, ["Temperature", "temperature"]),
+        ),
+      );
+    }
+
+    return {
+      elapsedSec,
+      powerW,
+      heartRateBpm,
+      speedMps,
+      cadenceSpm,
+      altitudeM,
+      distanceM,
+      lat,
+      lon,
+      formPowerW: optionalIfPresent(formPowerW),
+      legSpringStiffness: optionalIfPresent(legSpringStiffness),
+      airPowerW: optionalIfPresent(airPowerW),
+      temperatureC: optionalIfPresent(temperatureC),
+    };
+  });
 
 type FitSession = NonNullable<ParsedFit["sessions"]>[number];
 
@@ -334,6 +300,21 @@ const fromSession = <T>(
   session: FitSession | undefined,
   read: (s: FitSession) => T,
 ): T | undefined => (session === undefined ? undefined : read(session));
+
+const speedToPaceSecPerKm = (speedMps: number | null): number | null =>
+  speedMps !== null && Number.isFinite(speedMps) && speedMps > 0 ? 1000 / speedMps : null;
+
+const buildSignature64 = (columns: RunSampleColumns): RunSignature64 => {
+  const paceSecondsPerKm = Arr.map(columns.speedMps, speedToPaceSecPerKm);
+  const signature = computeRunSignature({
+    paceSecondsPerKm,
+    heartRateBpm: columns.heartRateBpm,
+  });
+  return {
+    paceSecPerKm: Arr.map(signature.points, (point) => point.paceSecondsPerKm),
+    heartRateBpm: Arr.map(signature.points, (point) => point.heartRateBpm),
+  };
+};
 
 const summarizeParsedFit = (
   parsed: ParsedFit,
@@ -356,6 +337,7 @@ const summarizeParsedFit = (
     normalizeCadence(toFiniteNumber(fromSession(session, (s) => s.avg_cadence))),
     meanOf(columns.cadenceSpm),
   );
+  const powerCurve = computePowerCurve(columns.powerW);
 
   return {
     sourceId: extractSourceId(parsed, startedAtMs, durationSec),
@@ -401,8 +383,11 @@ const summarizeParsedFit = (
       ),
     ),
     columns,
-    signature64: computeSignature64(columns),
-    bestPowers: computeBestPowers(columns.powerW),
+    signature64: buildSignature64(columns),
+    bestPowers: Arr.map(powerCurve.points, (point) => ({
+      durationSec: point.durationSeconds,
+      watts: point.watts,
+    })),
   };
 };
 
@@ -441,6 +426,6 @@ export const parseFitBuffer = (bytes: Uint8Array): Effect.Effect<ParsedRun, FitP
       return yield* new FitParseError({ message: "FIT file has no valid start timestamp." });
     }
 
-    const columns = extractColumns(records, startedAtMs);
+    const columns = yield* extractColumns1Hz(records, startedAtMs);
     return summarizeParsedFit(parsed, columns, startedAtMs);
   });

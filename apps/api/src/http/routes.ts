@@ -70,7 +70,10 @@ const toRunSummary = (run: StoredRun): RunSummary => ({
   averageCadenceSpm: run.averageCadenceSpm,
   elevationGainM: run.elevationGainM,
   strydCpWatts: run.strydCpWatts,
-  signature64: Arr.fromIterable(run.signature64),
+  signature64: {
+    paceSecPerKm: Arr.fromIterable(run.signature64.paceSecPerKm),
+    heartRateBpm: Arr.fromIterable(run.signature64.heartRateBpm),
+  },
   bestPowers: Arr.map(run.bestPowers, (bp) => ({
     durationSec: bp.durationSec,
     watts: bp.watts,
@@ -229,6 +232,7 @@ export const makeApiRoutes = (
           strydCpWatts: payload.strydCpWatts ?? null,
           signature64: parsed.signature64,
           bestPowers: parsed.bestPowers,
+          powerW: parsed.columns.powerW,
           sampleObjectKey,
           sampleSha256: encoded.sha256,
           originalObjectKey,
@@ -247,7 +251,7 @@ export const makeApiRoutes = (
 
   const runsHandlers = HttpApiBuilder.group(LeveretApi, "runs", (group) =>
     group
-      .handle("next", () => Effect.succeed({ version: PREPARED_RUN_VERSION, runs: [] }))
+      .handle("next", () => Effect.as(CurrentSession, { version: PREPARED_RUN_VERSION, runs: [] }))
       .handle("list", () =>
         Effect.gen(function* () {
           const session = yield* CurrentSession;

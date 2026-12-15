@@ -92,20 +92,26 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
 
 /** Prepared runs and recorded run history endpoints. */
 export class RunsGroup extends HttpApiGroup.make("runs")
-  .add(HttpApiEndpoint.get("next", "/runs/next", { success: PreparedRuns }))
+  .add(
+    HttpApiEndpoint.get("next", "/runs/next", {
+      success: PreparedRuns,
+      error: [InternalError],
+    }),
+  )
   .add(
     HttpApiEndpoint.get("list", "/runs", {
       success: RunListDocument,
       error: [InternalError],
-    }).middleware(SessionAuth),
+    }),
   )
   .add(
     HttpApiEndpoint.get("detail", "/runs/:runId", {
       params: { runId: Schema.NonEmptyString },
       success: RunDetailDocument,
       error: [NotFoundError, InternalError],
-    }).middleware(SessionAuth),
-  ) {}
+    }),
+  )
+  .middleware(SessionAuth) {}
 
 /** Critical power and fitness/fatigue/form report endpoints. */
 export class FitnessGroup extends HttpApiGroup.make("fitness")

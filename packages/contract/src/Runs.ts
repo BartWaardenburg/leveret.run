@@ -37,6 +37,14 @@ export const BestPowerEntry = Schema.Struct({
   watts: Schema.Finite,
 }).annotate({ identifier: "BestPowerEntry" });
 
+/** 64-point pace (sec/km) and heart rate (bpm) signature for run list cards (DESIGN.md). */
+export const RunSignature64 = Schema.Struct({
+  paceSecPerKm: Schema.Array(NullableNumber),
+  heartRateBpm: Schema.Array(NullableNumber),
+}).annotate({ identifier: "RunSignature64" });
+
+export type RunSignature64 = typeof RunSignature64.Type;
+
 /** Summary metrics and 64-point signature for one canonical run. */
 export const RunSummary = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -53,7 +61,7 @@ export const RunSummary = Schema.Struct({
   averageCadenceSpm: NullableNumber,
   elevationGainM: NullableNumber,
   strydCpWatts: NullableNumber,
-  signature64: Schema.Array(Schema.Finite),
+  signature64: RunSignature64,
   bestPowers: Schema.Array(BestPowerEntry),
   changeSeq: Schema.Int,
 }).annotate({ identifier: "RunSummary" });
@@ -77,10 +85,13 @@ export const RunDetailDocument = Schema.Struct({
 
 export type RunDetailDocument = typeof RunDetailDocument.Type;
 
+/** Maximum accepted base64-encoded FIT payload length (16 MB). */
+export const MAX_FIT_BASE64_LENGTH = 16 * 1024 * 1024;
+
 /** Request payload to import one FIT file. */
 export const ImportFitRequest = Schema.Struct({
   filename: Schema.NonEmptyString,
-  fitBase64: Schema.NonEmptyString,
+  fitBase64: Schema.NonEmptyString.check(Schema.isMaxLength(MAX_FIT_BASE64_LENGTH)),
   strydCpWatts: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
 }).annotate({ identifier: "ImportFitRequest" });
 

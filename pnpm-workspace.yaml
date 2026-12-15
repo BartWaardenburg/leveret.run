@@ -41,7 +41,6 @@ minimumReleaseAgeExclude:
   - "@fallow-cli/win32-arm64-msvc@3.56.0"
   - "@fallow-cli/win32-x64-msvc@3.56.0"
   - fallow@3.56.0
-  - "@simplewebauthn/server@14.2.1"
 
 # Alchemy depends on @effect/sql-d1 ^4.1.4. The override keeps it in step with effect.
 overrides:

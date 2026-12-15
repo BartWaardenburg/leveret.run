@@ -6,7 +6,7 @@ import * as Context from "effect/Context";
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSecurity from "effect/http-api/HttpApiSecurity";
 import * as Schema from "effect/Schema";
-import { Unauthorized } from "./Errors.ts";
+import { InternalError, Unauthorized } from "./Errors.ts";
 
 /** Name of the `HttpOnly` session cookie set for web clients. */
 export const SESSION_COOKIE_NAME = "leveret_session";
@@ -41,7 +41,7 @@ export class SessionAuth extends HttpApiMiddleware.Service<
   SessionAuth,
   { readonly provides: CurrentSession }
 >()("@leveret/contract/SessionAuth", {
-  error: Unauthorized,
+  error: [Unauthorized, InternalError],
   security: {
     cookie: SessionCookieSecurity,
     bearer: SessionBearerSecurity,

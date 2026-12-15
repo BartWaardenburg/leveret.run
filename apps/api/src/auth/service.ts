@@ -25,16 +25,13 @@ import {
 } from "./crypto.ts";
 import {
   type AccountsSql,
-  appendSecurityEvent,
+  completeLoginBatch,
+  completeRegistrationBatch,
   consumeChallenge,
-  createDevice,
-  createSession,
-  createUserWithPasskey,
   findActiveSession,
   findPasskeyById,
   insertChallenge,
-  revokeSession,
-  updatePasskeyCounter,
+  revokeSessionBatch,
 } from "./store.ts";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -167,7 +164,7 @@ export interface PasskeyAuthService {
       readonly tokenHash: string;
       readonly expiresAt: number;
     },
-    Unauthorized
+    Unauthorized | InternalError
   >;
   readonly logoutSession: (tokenHash: string, userId: string) => Effect.Effect<void, InternalError>;
 }
@@ -290,12 +287,11 @@ export const makePasskeyAuthService = (
               expectedRPID: config.rpId,
               requireUserVerification: false,
             }),
-          catch: (error) =>
-            new Unauthorized({ message: `Passkey verification failed: ${String(error)}` }),
+          catch: () => new Unauthorized({ message: "Passkey registration verification failed." }),
         });
 
         if (!verification.verified) {
-          return yield* new Unauthorized({ message: "Passkey registration was not verified." });
+          return yield* new Unauthorized({ message: "Passkey registration verification failed." });
         }
 
         const { credential } = verification.registrationInfo;
@@ -304,8 +300,11 @@ export const makePasskeyAuthService = (
         const deviceLabel = input.deviceLabel ?? "Web Passkey";
         const publicKeyB64u = bytesToBase64Url(credential.publicKey);
         const transports = credential.transports ?? [];
+        const sessionToken = randomToken(32);
+        const tokenHash = yield* sha256HexString(sessionToken).pipe(Effect.mapError(mapStoreError));
+        const expiresAt = nowMs + SESSION_TTL_MS;
 
-        yield* createUserWithPasskey(sql, {
+        yield* completeRegistrationBatch(sql, {
           userId,
           deviceId,
           deviceLabel,
@@ -313,27 +312,10 @@ export const makePasskeyAuthService = (
           publicKey: publicKeyB64u,
           counter: credential.counter,
           transports,
-          nowMs,
-        }).pipe(Effect.mapError(mapStoreError));
-
-        const sessionToken = randomToken(32);
-        const tokenHash = yield* sha256HexString(sessionToken).pipe(Effect.mapError(mapStoreError));
-        const expiresAt = nowMs + SESSION_TTL_MS;
-
-        yield* createSession(sql, {
           tokenHash,
-          userId,
-          deviceId,
-          createdAt: nowMs,
           expiresAt,
-        }).pipe(Effect.mapError(mapStoreError));
-
-        yield* appendSecurityEvent(sql, {
-          id: randomId(),
-          userId,
-          kind: "passkey_registered",
-          createdAt: nowMs,
-          detail: deviceLabel,
+          securityEventId: randomId(),
+          nowMs,
         }).pipe(Effect.mapError(mapStoreError));
 
         return { userId, deviceId, sessionToken, expiresAt };
@@ -388,7 +370,7 @@ export const makePasskeyAuthService = (
           Effect.mapError(mapStoreError),
         );
         if (passkey === null) {
-          return yield* new Unauthorized({ message: "Unknown passkey credential." });
+          return yield* new Unauthorized({ message: "Passkey authentication failed." });
         }
 
         const publicKeyBytes = yield* decodeBase64Bytes(passkey.publicKey).pipe(
@@ -426,48 +408,29 @@ export const makePasskeyAuthService = (
                 transports: filterValidTransports(passkey.transports),
               },
             }),
-          catch: (error) =>
-            new Unauthorized({ message: `Passkey assertion failed: ${String(error)}` }),
+          catch: () => new Unauthorized({ message: "Passkey authentication failed." }),
         });
 
         if (!verification.verified) {
-          return yield* new Unauthorized({ message: "Passkey login was not verified." });
+          return yield* new Unauthorized({ message: "Passkey authentication failed." });
         }
-
-        yield* updatePasskeyCounter(
-          sql,
-          passkey.id,
-          verification.authenticationInfo.newCounter,
-        ).pipe(Effect.mapError(mapStoreError));
 
         const deviceId = randomId();
         const deviceLabel = input.deviceLabel ?? passkey.deviceLabel;
-        yield* createDevice(sql, {
-          id: deviceId,
-          userId: passkey.userId,
-          label: deviceLabel,
-          kind: "web",
-          createdAt: nowMs,
-        }).pipe(Effect.mapError(mapStoreError));
-
         const sessionToken = randomToken(32);
         const tokenHash = yield* sha256HexString(sessionToken).pipe(Effect.mapError(mapStoreError));
         const expiresAt = nowMs + SESSION_TTL_MS;
 
-        yield* createSession(sql, {
-          tokenHash,
+        yield* completeLoginBatch(sql, {
+          passkeyId: passkey.id,
+          newCounter: verification.authenticationInfo.newCounter,
           userId: passkey.userId,
           deviceId,
-          createdAt: nowMs,
+          deviceLabel,
+          tokenHash,
           expiresAt,
-        }).pipe(Effect.mapError(mapStoreError));
-
-        yield* appendSecurityEvent(sql, {
-          id: randomId(),
-          userId: passkey.userId,
-          kind: "passkey_login",
-          createdAt: nowMs,
-          detail: deviceLabel,
+          securityEventId: randomId(),
+          nowMs,
         }).pipe(Effect.mapError(mapStoreError));
 
         return { userId: passkey.userId, deviceId, sessionToken, expiresAt };
@@ -479,11 +442,11 @@ export const makePasskeyAuthService = (
           return yield* new Unauthorized({ message: "Missing session credentials." });
         }
         const tokenHash = yield* sha256HexString(token).pipe(
-          Effect.mapError(() => new Unauthorized({ message: "Failed to hash session token." })),
+          Effect.mapError(() => new InternalError({ message: "Failed to hash session token." })),
         );
         const nowMs = yield* Clock.currentTimeMillis;
         const session = yield* findActiveSession(sql, tokenHash, nowMs).pipe(
-          Effect.mapError(() => new Unauthorized({ message: "Session lookup failed." })),
+          Effect.mapError(mapStoreError),
         );
         if (session === null) {
           return yield* new Unauthorized({ message: "Session is invalid, expired, or revoked." });
@@ -499,13 +462,11 @@ export const makePasskeyAuthService = (
     logoutSession: (tokenHash, userId) =>
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
-        yield* revokeSession(sql, tokenHash, nowMs);
-        yield* appendSecurityEvent(sql, {
-          id: randomId(),
+        yield* revokeSessionBatch(sql, {
+          tokenHash,
           userId,
-          kind: "session_logout",
-          createdAt: nowMs,
-          detail: "logout",
+          securityEventId: randomId(),
+          nowMs,
         });
       }).pipe(Effect.mapError(mapStoreError)),
   };

@@ -14,9 +14,11 @@ const buildSyntheticFit = (
   startDate: Date,
   sampleCount: number,
   serialNumber = 4242,
+  stepSec = 1,
 ): Uint8Array => {
   const encoder = new FitEncoder();
   const startFitTs = FitEncoder.toFitTimestamp(startDate);
+  const totalSec = sampleCount * stepSec;
 
   // file_id (global message 0): type=4 (activity), serial_number=3, time_created=4
   encoder.writeMessage(0, [
@@ -28,14 +30,15 @@ const buildSyntheticFit = (
   // record (global message 20): timestamp=253, distance=5 (scale 100), speed=6 (scale 1000),
   // heart_rate=3, cadence=4, power=7, altitude=2 (scale 5, offset 500)
   for (let i = 0; i < sampleCount; i += 1) {
+    const elapsedSec = i * stepSec;
     const speedRaw = Math.round(3.5 * 1000);
-    const distanceRaw = Math.round(i * 3.5 * 100);
+    const distanceRaw = Math.round(elapsedSec * 3.5 * 100);
     const power = 260 + (i % 15);
     const hr = 148 + Math.floor(i / 30);
-    const altitudeRaw = Math.round((12 + i * 0.05 + 500) * 5);
+    const altitudeRaw = Math.round((12 + elapsedSec * 0.05 + 500) * 5);
 
     encoder.writeMessage(20, [
-      { number: 253, size: 4, baseType: FitBaseType.Uint32, value: startFitTs + i },
+      { number: 253, size: 4, baseType: FitBaseType.Uint32, value: startFitTs + elapsedSec },
       { number: 3, size: 1, baseType: FitBaseType.Uint8, value: hr },
       { number: 4, size: 1, baseType: FitBaseType.Uint8, value: 88 },
       { number: 5, size: 4, baseType: FitBaseType.Uint32, value: distanceRaw },
@@ -49,13 +52,13 @@ const buildSyntheticFit = (
   // total_timer_time=8 (scale 1000), total_distance=9 (scale 100)
   encoder.writeMessage(18, [
     { number: 2, size: 4, baseType: FitBaseType.Uint32, value: startFitTs },
-    { number: 7, size: 4, baseType: FitBaseType.Uint32, value: sampleCount * 1000 },
-    { number: 8, size: 4, baseType: FitBaseType.Uint32, value: sampleCount * 1000 },
+    { number: 7, size: 4, baseType: FitBaseType.Uint32, value: totalSec * 1000 },
+    { number: 8, size: 4, baseType: FitBaseType.Uint32, value: totalSec * 1000 },
     {
       number: 9,
       size: 4,
       baseType: FitBaseType.Uint32,
-      value: Math.round(sampleCount * 3.5 * 100),
+      value: Math.round(totalSec * 3.5 * 100),
     },
   ]);
 
@@ -126,7 +129,7 @@ describe("FIT parser", () => {
   const sampleStart = DateTime.toDateUtc(DateTime.makeUnsafe("2026-10-15T07:30:00.000Z"));
 
   it.effect(
-    "parses a synthetic FIT file into summary, 1 Hz columns, signature, and best powers",
+    "parses a synthetic FIT file into summary, 1 Hz columns, pace/HR signature, and power curve",
     () =>
       Effect.gen(function* () {
         const fitBytes = buildSyntheticFit(sampleStart, 90);
@@ -139,10 +142,53 @@ describe("FIT parser", () => {
         expect(run.columns.powerW[0]).toBe(260);
         expect(run.columns.heartRateBpm[0]).toBe(148);
         expect(run.columns.cadenceSpm[0]).toBe(176);
-        expect(run.signature64).toHaveLength(SIGNATURE_POINTS);
+        expect(run.signature64.paceSecPerKm).toHaveLength(SIGNATURE_POINTS);
+        expect(run.signature64.heartRateBpm).toHaveLength(SIGNATURE_POINTS);
+        expect(run.signature64.paceSecPerKm[0]).toBeCloseTo(1000 / 3.5, 1);
+        expect(run.signature64.heartRateBpm[0]).toBeCloseTo(148, 0);
         expect(run.bestPowers.length).toBeGreaterThanOrEqual(5);
         expect(run.sourceId).toBe(`fit:${sampleStart.getTime()}:4242`);
       }),
+  );
+
+  it.effect("resamples 2-second-interval FIT records onto a 1 Hz grid with null gaps", () =>
+    Effect.gen(function* () {
+      const fitBytes = buildSyntheticFit(sampleStart, 10, 4243, 2);
+      const run = yield* parseFitBuffer(fitBytes);
+
+      // 10 samples at 0, 2, 4, ..., 18 s -> 19-point 1 Hz grid (0..18).
+      expect(run.columns.elapsedSec).toEqual(Array.from({ length: 19 }, (_, s) => s));
+      expect(run.columns.powerW[0]).toBe(260);
+      expect(run.columns.powerW[1]).toBeNull();
+      expect(run.columns.powerW[2]).toBe(261);
+      expect(run.columns.powerW[3]).toBeNull();
+      expect(run.columns.heartRateBpm[0]).toBe(148);
+      expect(run.columns.heartRateBpm[1]).toBeNull();
+      expect(run.columns.speedMps[0]).toBeCloseTo(3.5, 2);
+      expect(run.columns.speedMps[1]).toBeNull();
+      // Because odd seconds are null gaps, longest contiguous power run is 1 s.
+      expect(run.bestPowers).toHaveLength(1);
+      expect(run.bestPowers[0]?.durationSec).toBe(1);
+      expect(run.signature64.paceSecPerKm).toHaveLength(SIGNATURE_POINTS);
+      expect(run.signature64.heartRateBpm).toHaveLength(SIGNATURE_POINTS);
+    }),
+  );
+
+  it.effect("rejects FIT files exceeding the 50,000-second duration cap", () =>
+    Effect.gen(function* () {
+      const encoder = new FitEncoder();
+      const startFitTs = FitEncoder.toFitTimestamp(sampleStart);
+      encoder.writeMessage(20, [
+        { number: 253, size: 4, baseType: FitBaseType.Uint32, value: startFitTs },
+        { number: 7, size: 2, baseType: FitBaseType.Uint16, value: 250 },
+      ]);
+      encoder.writeMessage(20, [
+        { number: 253, size: 4, baseType: FitBaseType.Uint32, value: startFitTs + 50_000 },
+        { number: 7, size: 2, baseType: FitBaseType.Uint16, value: 250 },
+      ]);
+      const result = yield* Effect.result(parseFitBuffer(encoder.close()));
+      expect(result._tag).toBe("Failure");
+    }),
   );
 });
 

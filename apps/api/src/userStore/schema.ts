@@ -2,6 +2,7 @@
  * Domain schemas, errors, and versioned SQLite migrations for the per-user
  * Durable Object store (docs/architecture/decisions/0015-phone-first.md).
  */
+import type { RunSignature64 } from "@leveret/contract/Runs";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -121,8 +122,9 @@ export interface RecordRunInput {
   readonly averageCadenceSpm: number | null;
   readonly elevationGainM: number | null;
   readonly strydCpWatts: number | null;
-  readonly signature64: ReadonlyArray<number>;
+  readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
+  readonly powerW: ReadonlyArray<number | null>;
   readonly sampleObjectKey: string;
   readonly sampleSha256: string;
   readonly originalObjectKey: string;
@@ -150,7 +152,8 @@ export interface StoredRun {
   readonly averageCadenceSpm: number | null;
   readonly elevationGainM: number | null;
   readonly strydCpWatts: number | null;
-  readonly signature64: ReadonlyArray<number>;
+  readonly load: number;
+  readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
   readonly sampleObjectKey: string;
   readonly sampleSha256: string;
@@ -238,6 +241,7 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         average_cadence_spm REAL,
         elevation_gain_m REAL,
         stryd_cp_watts REAL,
+        load REAL NOT NULL DEFAULT 0,
         signature_64 TEXT NOT NULL,
         sample_object_key TEXT NOT NULL,
         sample_sha256 TEXT NOT NULL,
