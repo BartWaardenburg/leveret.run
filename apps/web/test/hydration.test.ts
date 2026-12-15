@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
-import { assert, describe, it as vitestIt, layer } from "@effect/vitest";
+import { assert, describe, expect, it as vitestIt, layer } from "@effect/vitest";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { Router } from "effect/ui";
 import { HtmlHydrate, HtmlServer } from "effect/ui/html";
 import { ssr } from "effect/ui/html/testing";
@@ -9,47 +12,64 @@ import { TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { decodeHydrationState } from "../src/app/hydrationState.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { apiAnswers } from "./apiFake.ts";
+import {
+  apiRoutes,
+  posted,
+  sampleRun,
+  signedInRoutes,
+  signedOutRoutes,
+  urlsOf,
+} from "./apiFake.ts";
 
-const api = apiAnswers({ status: 200, body: { status: "ok" } });
+/** What both entry modules provide: the Router at `url` and the API client. */
+const platform = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api);
 
-/** What both entry modules provide: the Router at `/` and the API client. */
-const hydrationTest = Layer.mergeAll(Router.memory({ routes: AppRoute, url: "/" }), api.layer).pipe(
-  Layer.provideMerge(TestHost.layer()),
-);
+/**
+ * Each page, the instance path of its page component, and a text that it
+ * renders. A page with user data has the user id in its key.
+ */
+const PAGES: ReadonlyArray<readonly [string, string, string]> = [
+  ["/", "/App/AppShell[]/[content]/RunsPage[user-1/]", "tempo.fit"],
+  [
+    `/runs/${sampleRun.id}`,
+    `/App/AppShell[]/[content]/RunReviewPage[user-1/runs/${sampleRun.id}]`,
+    "Average power",
+  ],
+  ["/import", "/App/AppShell[]/[content]/ImportPage[user-1/import]", "FIT files"],
+  ["/fitness", "/App/AppShell[]/[content]/FitnessPage[user-1/fitness]", "Critical power"],
+  ["/signin", "/App/AppShell[]/[content]/SignInPage[/signin]", "Go to runs"],
+  ["/nowhere", "/App", "Page not found."],
+];
 
-layer(hydrationTest, { buildPerTest: true })("the hydration of the home page", (it) => {
-  it.effect("adopts the server render and reacts to a click in the browser", () =>
-    Effect.gen(function* () {
-      // `ssr` fails when the client does not adopt the server's nodes, Models and query results.
-      const page = yield* ssr(App, Router.props(AppRoute));
-      assert.include(page.html, "API: ok");
-      assert.include(page.adopted, "/App");
-      // The server fetched the health once. The client adopted that result and did not fetch it.
-      assert.deepStrictEqual(api.requests, ["http://api.test/health"]);
-      assert.deepStrictEqual(page.root.fetches(), []);
-
-      const button = page.container.querySelector("button");
-      assert.isNotNull(button);
-      button?.click();
-      yield* TestHost.settle;
-
-      assert.deepStrictEqual(api.requests, ["http://api.test/health", "http://api.test/health"]);
-      assert.include(page.container.textContent, "API: ok");
-    }).pipe(Effect.scoped),
-  );
+describe("the hydration of each page", () => {
+  for (const [url, path, text] of PAGES) {
+    const api = apiRoutes(signedInRoutes);
+    layer(platform(url, api.layer).pipe(Layer.provideMerge(TestHost.layer())), {
+      buildPerTest: true,
+    })(url, (it) => {
+      it.effect("adopts the server render and its query results with no refetch", () =>
+        Effect.gen(function* () {
+          // `ssr` fails when the client does not adopt the server's nodes, Models and query results.
+          const page = yield* ssr(App, Router.props(AppRoute));
+          assert.include(page.html, text);
+          assert.notInclude(page.html, "NaN");
+          assert.include(page.adopted, "/App");
+          assert.include(page.adopted, path);
+          assert.deepStrictEqual(page.root.fetches(), []);
+        }).pipe(Effect.scoped),
+      );
+    });
+  }
 });
 
 describe("hydration state recovery", () => {
   const verifyRecovery = (rawState: string | null) =>
     Effect.gen(function* () {
-      const localApi = apiAnswers({ status: 200, body: { status: "ok" } });
-      const platform = Layer.mergeAll(
-        Router.memory({ routes: AppRoute, url: "/" }),
-        localApi.layer,
-      );
+      const api = apiRoutes(signedOutRoutes);
+      const services = platform("/signin", api.layer);
       const rendered = yield* HtmlServer.renderToHtml(App, Router.props(AppRoute)).pipe(
-        Effect.provide(platform),
+        Effect.provide(services),
       );
       const state = yield* decodeHydrationState(rawState);
       assert.deepStrictEqual(state, {});
@@ -58,26 +78,27 @@ describe("hydration state recovery", () => {
       container.innerHTML = rendered.html;
       yield* Layer.build(
         HtmlHydrate.hydrate(App, Router.props(AppRoute), container, state).pipe(
-          Layer.provide(platform),
+          Layer.provide(services),
         ),
       );
       yield* Effect.sleep("25 millis");
 
-      const beforeClick = localApi.requests.length;
-      const button = container.querySelector("button");
-      assert.isNotNull(button);
-      button?.click();
+      const button = Arr.findFirst(
+        Arr.fromIterable(container.querySelectorAll("button")),
+        (candidate) => candidate.textContent === "Create account with passkey",
+      );
+      assert.isTrue(Option.isSome(button));
+      Option.map(button, (element) => element.click());
       yield* Effect.sleep("25 millis");
 
-      assert.isAbove(localApi.requests.length, beforeClick);
-      assert.include(container.textContent, "API: ok");
+      expect(urlsOf(posted(api))).toStrictEqual(["http://api.test/auth/passkey/register/options"]);
     }).pipe(Effect.scoped);
 
-  vitestIt.live("recovers and keeps the button interactive when hydration state is missing", () =>
+  vitestIt.live("keeps the buttons interactive when the hydration state is missing", () =>
     verifyRecovery(null),
   );
 
-  vitestIt.live("recovers and keeps the button interactive when hydration state is malformed", () =>
+  vitestIt.live("keeps the buttons interactive when the hydration state is malformed", () =>
     verifyRecovery("{"),
   );
 });

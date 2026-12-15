@@ -12,6 +12,8 @@
     "@alchemy.run/cloudflare": "catalog:",
     "@leveret/api": "workspace:*",
     "@leveret/contract": "workspace:*",
+    "@leveret/tokens": "workspace:*",
+    "@leveret/ui": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:"
   },

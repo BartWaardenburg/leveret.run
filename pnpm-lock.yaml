@@ -113,6 +113,12 @@ importers:
       '@leveret/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@leveret/tokens':
+        specifier: workspace:*
+        version: link:../../packages/tokens
+      '@leveret/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
       alchemy:
         specifier: 'catalog:'
         version: 2.0.0-beta.87(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.4.0))(@types/node@26.6.11)(effect@4.2.0)(ws@8.23.2)
