@@ -31,6 +31,11 @@ enum Tokens {
         static func interface(size: CGFloat) -> SwiftUI.Font {
             .system(size: size, weight: .regular, design: .default).monospacedDigit()
         }
+
+        /// Large numbers on the watch. The target family is Figtree with tabular figures.
+        static func watchNumber(size: CGFloat) -> SwiftUI.Font {
+            .system(size: size, weight: .semibold, design: .default).monospacedDigit()
+        }
     }
 }
 

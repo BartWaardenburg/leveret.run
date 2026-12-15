@@ -38,16 +38,313 @@
           }
         }
       }
+    },
+    "/runs/next": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "runs.next",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "PreparedRuns",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparedRuns"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
-    "schemas": {},
+    "schemas": {
+      "PreparedRuns": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreparedRun"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "runs"
+        ],
+        "additionalProperties": false
+      },
+      "PreparedRun": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreparedStep"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "id",
+          "name",
+          "date",
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      "PreparedStep": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StepKind"
+          },
+          "end": {
+            "$ref": "#/components/schemas/StepEnd"
+          },
+          "target": {
+            "$ref": "#/components/schemas/StepTarget"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "end",
+          "target"
+        ],
+        "additionalProperties": false
+      },
+      "StepTarget": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PowerTarget"
+          },
+          {
+            "$ref": "#/components/schemas/PaceTarget"
+          },
+          {
+            "$ref": "#/components/schemas/HeartRateTarget"
+          },
+          {
+            "$ref": "#/components/schemas/NoTarget"
+          }
+        ]
+      },
+      "NoTarget": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "HeartRateTarget": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "heartRate"
+            ]
+          },
+          "minBeatsPerMinute": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "maxBeatsPerMinute": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "minBeatsPerMinute",
+          "maxBeatsPerMinute"
+        ],
+        "additionalProperties": false
+      },
+      "PaceTarget": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "pace"
+            ]
+          },
+          "minSecondsPerKilometer": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "maxSecondsPerKilometer": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "minSecondsPerKilometer",
+          "maxSecondsPerKilometer"
+        ],
+        "additionalProperties": false
+      },
+      "PowerTarget": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "power"
+            ]
+          },
+          "minWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "maxWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "minWatts",
+          "maxWatts"
+        ],
+        "additionalProperties": false
+      },
+      "StepEnd": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TimeEnd"
+          },
+          {
+            "$ref": "#/components/schemas/DistanceEnd"
+          },
+          {
+            "$ref": "#/components/schemas/ButtonEnd"
+          }
+        ]
+      },
+      "ButtonEnd": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "button"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "DistanceEnd": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "distance"
+            ]
+          },
+          "meters": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "meters"
+        ],
+        "additionalProperties": false
+      },
+      "TimeEnd": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "time"
+            ]
+          },
+          "seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "seconds"
+        ],
+        "additionalProperties": false
+      },
+      "StepKind": {
+        "type": "string",
+        "enum": [
+          "warmUp",
+          "work",
+          "recovery",
+          "coolDown"
+        ]
+      }
+    },
     "securitySchemes": {}
   },
   "security": [],
   "tags": [
     {
       "name": "health"
+    },
+    {
+      "name": "runs"
     }
   ]
 }

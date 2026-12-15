@@ -7,15 +7,21 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		026767755B70315AF31791FA /* SpikeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4558D59D719E60C550B78032 /* SpikeSession.swift */; };
 		1549670F9C8BF8F1A5A8AB40 /* Tokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFF9C466B281A7ACF5B0E192 /* Tokens.swift */; };
 		2A895F2DCAADF74B0866C667 /* Tokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFF9C466B281A7ACF5B0E192 /* Tokens.swift */; };
+		33BD517C138C1C3D486E3B31 /* LeveretAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 891D015862F8EAF57BAC6A72 /* LeveretAPI */; };
+		39043C53763D6E5ACF442DFB /* LeveretAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 58028044682DF1FF4393D90A /* LeveretAPI */; };
 		3F8CC20A10D019F4EAC3F6CF /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = C11B99926B357A55FCB8E504 /* LeveretCore */; };
 		66E7362B586820AE711347C6 /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA3399C1BF6362C1D8CD40CA /* LeveretCore */; };
 		6DED3AA1B1BC34BC6E83D079 /* LeveretDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 60791F6B162AC58B7C378201 /* LeveretDevice */; };
+		CE41D866DE7D2A9802022991 /* WorkoutSessionBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4ABB3CA9848A099588699BF /* WorkoutSessionBridge.swift */; };
 		D15AD18B9F20D5B4D1B7E1E6 /* LeveretWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 380490EA5FB1DB1AF700F874 /* LeveretWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D54C6E1F1B21BF9DC361EAB8 /* LeveretWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */; };
 		D91663EFED430F00FAFDB40F /* LeveretDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 669BED0E20222897ADE4AF54 /* LeveretDevice */; };
+		E2410960299495AF3CF28CB4 /* SpikeLogFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0257545DC5ECDB70861BF4BB /* SpikeLogFile.swift */; };
 		E9F16A476FD987A574B98834 /* LeveretApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C75F1C39826FC25CDE376A2 /* LeveretApp.swift */; };
+		F442DA39C2BCB2AF332870E1 /* SpikeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EBF33A1AC875270D6526003 /* SpikeView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -43,13 +49,20 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0257545DC5ECDB70861BF4BB /* SpikeLogFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpikeLogFile.swift; sourceTree = "<group>"; };
 		02671953C44C2EBA67255A31 /* LeveretDevice */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretDevice; path = ../../swift/LeveretDevice; sourceTree = SOURCE_ROOT; };
+		155A9DEE397CA1ADC1E754BE /* LeveretWatch.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LeveretWatch.entitlements; sourceTree = "<group>"; };
 		380490EA5FB1DB1AF700F874 /* LeveretWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LeveretWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4558D59D719E60C550B78032 /* SpikeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpikeSession.swift; sourceTree = "<group>"; };
 		71B7F7582727451D7E91B67E /* Leveret.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Leveret.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8EBF33A1AC875270D6526003 /* SpikeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpikeView.swift; sourceTree = "<group>"; };
 		9C75F1C39826FC25CDE376A2 /* LeveretApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretApp.swift; sourceTree = "<group>"; };
+		A24F494D9DBBDB4C484391C0 /* LeveretAPI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretAPI; path = ../../swift/LeveretAPI; sourceTree = SOURCE_ROOT; };
 		B5137F86F2C27CA5D754CEF4 /* LeveretCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretCore; path = ../../swift/LeveretCore; sourceTree = SOURCE_ROOT; };
 		C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretWatchApp.swift; sourceTree = "<group>"; };
+		CF351D0D819A751D3AA268FF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		DFF9C466B281A7ACF5B0E192 /* Tokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tokens.swift; sourceTree = "<group>"; };
+		E4ABB3CA9848A099588699BF /* WorkoutSessionBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSessionBridge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -59,6 +72,7 @@
 			files = (
 				3F8CC20A10D019F4EAC3F6CF /* LeveretCore in Frameworks */,
 				6DED3AA1B1BC34BC6E83D079 /* LeveretDevice in Frameworks */,
+				39043C53763D6E5ACF442DFB /* LeveretAPI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -68,6 +82,7 @@
 			files = (
 				66E7362B586820AE711347C6 /* LeveretCore in Frameworks */,
 				D91663EFED430F00FAFDB40F /* LeveretDevice in Frameworks */,
+				33BD517C138C1C3D486E3B31 /* LeveretAPI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -93,6 +108,7 @@
 		2494299678AD2D1C5D4BF7BF /* Packages */ = {
 			isa = PBXGroup;
 			children = (
+				A24F494D9DBBDB4C484391C0 /* LeveretAPI */,
 				B5137F86F2C27CA5D754CEF4 /* LeveretCore */,
 				02671953C44C2EBA67255A31 /* LeveretDevice */,
 			);
@@ -113,7 +129,13 @@
 		7221F61A80402EF8AC73EB48 /* LeveretWatch */ = {
 			isa = PBXGroup;
 			children = (
+				CF351D0D819A751D3AA268FF /* Info.plist */,
+				155A9DEE397CA1ADC1E754BE /* LeveretWatch.entitlements */,
 				C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */,
+				0257545DC5ECDB70861BF4BB /* SpikeLogFile.swift */,
+				4558D59D719E60C550B78032 /* SpikeSession.swift */,
+				8EBF33A1AC875270D6526003 /* SpikeView.swift */,
+				E4ABB3CA9848A099588699BF /* WorkoutSessionBridge.swift */,
 			);
 			path = LeveretWatch;
 			sourceTree = "<group>";
@@ -147,6 +169,7 @@
 			packageProductDependencies = (
 				C11B99926B357A55FCB8E504 /* LeveretCore */,
 				60791F6B162AC58B7C378201 /* LeveretDevice */,
+				58028044682DF1FF4393D90A /* LeveretAPI */,
 			);
 			productName = Leveret;
 			productReference = 71B7F7582727451D7E91B67E /* Leveret.app */;
@@ -167,6 +190,7 @@
 			packageProductDependencies = (
 				AA3399C1BF6362C1D8CD40CA /* LeveretCore */,
 				669BED0E20222897ADE4AF54 /* LeveretDevice */,
+				891D015862F8EAF57BAC6A72 /* LeveretAPI */,
 			);
 			productName = LeveretWatch;
 			productReference = 380490EA5FB1DB1AF700F874 /* LeveretWatch.app */;
@@ -201,6 +225,7 @@
 			mainGroup = 2692901207728A69D07B9D07;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				9CD1E003C8664B9B982E4C8D /* XCLocalSwiftPackageReference "../../swift/LeveretAPI" */,
 				5C20967A473C81BE64C91153 /* XCLocalSwiftPackageReference "../../swift/LeveretCore" */,
 				DD6644BD9F2980C8ED47E67E /* XCLocalSwiftPackageReference "../../swift/LeveretDevice" */,
 			);
@@ -221,7 +246,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				D54C6E1F1B21BF9DC361EAB8 /* LeveretWatchApp.swift in Sources */,
+				E2410960299495AF3CF28CB4 /* SpikeLogFile.swift in Sources */,
+				026767755B70315AF31791FA /* SpikeSession.swift in Sources */,
+				F442DA39C2BCB2AF332870E1 /* SpikeView.swift in Sources */,
 				2A895F2DCAADF74B0866C667 /* Tokens.swift in Sources */,
+				CE41D866DE7D2A9802022991 /* WorkoutSessionBridge.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -382,7 +411,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LeveretWatch/LeveretWatch.entitlements;
+				INFOPLIST_FILE = LeveretWatch/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Leveret;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Leveret reads power, speed and cadence from your running pod.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Leveret reads your heart rate and running power during a run.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Leveret starts a running workout to record the run.";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = run.leveret.app;
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = run.leveret.app.watch;
@@ -397,7 +431,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LeveretWatch/LeveretWatch.entitlements;
+				INFOPLIST_FILE = LeveretWatch/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Leveret;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Leveret reads power, speed and cadence from your running pod.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Leveret reads your heart rate and running power during a run.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Leveret starts a running workout to record the run.";
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = run.leveret.app;
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = run.leveret.app.watch;
@@ -485,6 +524,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../../swift/LeveretCore;
 		};
+		9CD1E003C8664B9B982E4C8D /* XCLocalSwiftPackageReference "../../swift/LeveretAPI" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../../swift/LeveretAPI;
+		};
 		DD6644BD9F2980C8ED47E67E /* XCLocalSwiftPackageReference "../../swift/LeveretDevice" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../../swift/LeveretDevice;
@@ -492,6 +535,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		58028044682DF1FF4393D90A /* LeveretAPI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LeveretAPI;
+		};
 		60791F6B162AC58B7C378201 /* LeveretDevice */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = LeveretDevice;
@@ -499,6 +546,10 @@
 		669BED0E20222897ADE4AF54 /* LeveretDevice */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = LeveretDevice;
+		};
+		891D015862F8EAF57BAC6A72 /* LeveretAPI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LeveretAPI;
 		};
 		AA3399C1BF6362C1D8CD40CA /* LeveretCore */ = {
 			isa = XCSwiftPackageProductDependency;

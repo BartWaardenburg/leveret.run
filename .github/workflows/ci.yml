@@ -121,6 +121,27 @@ jobs:
       - name: API contract
         run: pnpm api:contract
 
+  # The Swift packages that run on Linux, and the generated Swift client against
+  # packages/contract/openapi.json (docs/architecture/decisions/0014-testing-and-ci.md).
+  swift:
+    name: Swift
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.2@sha256:27e5cc21c07d96c69772d5ac5051c96fbb5c0ea4732ffcc598f173d8a29e4670
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: LeveretCore tests
+        run: swift test --package-path swift/LeveretCore
+
+      - name: LeveretAPI tests
+        run: swift test --package-path swift/LeveretAPI
+
+      - name: LeveretAPI generated code
+        run: swift/LeveretAPI/scripts/generate.sh --check
+
   hygiene:
     name: Repo hygiene
     runs-on: ubuntu-latest
@@ -184,7 +205,7 @@ jobs:
   gate:
     name: CI gate
     if: always()
-    needs: [check, test, fallow, contract, hygiene, stack]
+    needs: [check, test, fallow, contract, swift, hygiene, stack]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -1,0 +1,99 @@
+import LeveretCore
+import Testing
+
+@Test func readingsOneSecondApartGiveNoGap() {
+    var tracker = PowerGapTracker()
+    for second in 1...10 {
+        #expect(tracker.record(at: Double(second)) == nil)
+    }
+    #expect(tracker.gaps.isEmpty)
+    #expect(tracker.maximumGap == 1)
+}
+
+@Test func aGapOfExactlyTheLimitIsNotReported() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 1)
+    #expect(tracker.record(at: 4) == nil)
+    #expect(tracker.maximumGap == 3)
+}
+
+@Test func aGapLongerThanTheLimitIsReportedWithItsStart() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 1)
+    tracker.record(at: 2)
+    let gap = tracker.record(at: 7.5)
+    #expect(gap == PowerGap(start: 2, length: 5.5))
+    #expect(tracker.gaps == [PowerGap(start: 2, length: 5.5)])
+    #expect(tracker.maximumGap == 5.5)
+}
+
+@Test func theFirstReadingClosesTheGapFromTheStart() {
+    var tracker = PowerGapTracker(limit: 3)
+    #expect(tracker.record(at: 4) == PowerGap(start: 0, length: 4))
+}
+
+@Test func anOpenGapRaisesTheMaximumBeforeItEnds() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 1)
+    #expect(tracker.currentGap(at: 11) == 10)
+    #expect(tracker.maximumGap == 10)
+    #expect(tracker.gaps.isEmpty)
+}
+
+@Test func earlyOrInvalidReadingsAreIgnored() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 5)
+    #expect(tracker.record(at: 4) == nil)
+    #expect(tracker.record(at: .nan) == nil)
+    #expect(tracker.record(at: .infinity) == nil)
+    #expect(tracker.lastReading == 5)
+    #expect(tracker.currentGap(at: 2) == 0)
+}
+
+@Test func logRowWritesEmptyCellsForUnknownValues() {
+    let row = SpikeLogRow(elapsed: 12.04, podPower: 251.6, podSpeed: 3.456, powerAge: 0.42, podState: "connected", battery: 87)
+    #expect(row.csvLine == "12.0,252,,3.46,,,0.4,connected,87")
+    #expect(SpikeLogRow.header.split(separator: ",").count == row.csvLine.split(separator: ",", omittingEmptySubsequences: false).count)
+}
+
+@Test func logRowKeepsTheStateInOneCell() {
+    let row = SpikeLogRow(elapsed: 1, podState: "lost,\nagain")
+    #expect(row.csvLine == "1.0,,,,,,,lostagain,")
+}
+
+@Test func gapLineHasTheStartAndTheLength() {
+    #expect(SpikeLogRow.gapLine(PowerGap(start: 61.25, length: 4.5)) == "gap,61.2,4.5")
+}
+
+@Test func finishClosesTheGapAfterTheLastReading() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 1)
+    #expect(tracker.finish(at: 10) == PowerGap(start: 1, length: 9))
+    #expect(tracker.gaps == [PowerGap(start: 1, length: 9)])
+    #expect(tracker.maximumGap == 9)
+}
+
+@Test func finishWithoutReadingsReportsTheWholeSession() {
+    var tracker = PowerGapTracker(limit: 3)
+    #expect(tracker.finish(at: 10) == PowerGap(start: 0, length: 10))
+    #expect(tracker.gaps == [PowerGap(start: 0, length: 10)])
+}
+
+@Test func finishWithinTheLimitReportsNoGap() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 1)
+    tracker.record(at: 2)
+    #expect(tracker.finish(at: 5) == nil)
+    #expect(tracker.gaps.isEmpty)
+    #expect(tracker.maximumGap == 3)
+}
+
+@Test func aFinishedTrackerIgnoresLaterCalls() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 1)
+    tracker.finish(at: 10)
+    #expect(tracker.finish(at: 20) == nil)
+    #expect(tracker.record(at: 30) == nil)
+    #expect(tracker.gaps == [PowerGap(start: 1, length: 9)])
+    #expect(tracker.maximumGap == 9)
+}

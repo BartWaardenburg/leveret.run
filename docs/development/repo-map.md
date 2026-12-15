@@ -10,10 +10,11 @@ Leveret is a pnpm monorepo for TypeScript (Cloudflare Workers and Effect UI) plu
 | `apps/api/` | API Worker serving `LeveretApi` | Alchemy imports allowed only in top-level `apps/api/src/*.ts` |
 | `apps/web/` | Web Worker rendering Effect UI pages | Entry module provides Router and `HttpClient` only; components provide domain layers |
 | `apps/ios/` | Xcode project (`Leveret` phone and `LeveretWatch` targets) | Generated from `apps/ios/project.yml`; not checked by TypeScript tools |
-| `packages/contract/` | Effect schemas, `LeveretApi` `HttpApi`, and `openapi.json` | Zero I/O, no Node built-ins, no Workers runtime APIs |
+| `packages/contract/` | Effect schemas, `LeveretApi` `HttpApi`, `openapi.json`, and shared test vectors in `vectors/` | Zero I/O, no Node built-ins, no Workers runtime APIs |
 | `packages/models/` | Pure training model functions | Zero imports (not even `effect`), zero I/O, deterministic |
 | `packages/db/` | SQL migrations for the D1 accounts database | Pure SQL migration files |
 | `swift/LeveretCore/` | Step state machine, recording writer, upload queue | Foundation only; runs `swift test` on Linux |
+| `swift/LeveretAPI/` | Swift types and client generated from `packages/contract/openapi.json` | Generated code is committed; `scripts/generate.sh --check` fails when it is older than the contract |
 | `swift/LeveretDevice/` | Hardware protocols (workout session, power, location, haptics) with fakes | Tested on macOS with fake sources |
 | `tooling/oxlint/` | Custom oxlint plugin (`leveret/no-throw`, `leveret/no-try-catch`) | Loaded by root `vite.config.ts` |
 | `tooling/fallow/` | Custom fallow architecture rule pack (`architecture.jsonc`) | Enforces zone and import boundaries |
