@@ -1,62 +1,90 @@
 /**
- * The Leveret hare mark from `design/logo-final/`. The full mark draws the
- * hare with three arcs. Below 40 px the small cut drops the outer arc, as
- * DESIGN.md asks.
+ * The Leveret hare mark from `design/logo-final/`. Each cut draws three filled
+ * tracks: the inner arch and two outer tracks that leave the bend as the hare
+ * ears. Below 40 px the mark uses the small cut, and below 20 px the micro
+ * cut, as DESIGN.md asks. `design/logo-final/build.cjs` writes the paths.
  */
 import * as Arr from "effect/Array";
 import type { Html } from "effect/ui/html";
 import type { Svg } from "./icons.ts";
 
-interface MarkStroke {
+/** One filled track of the mark. */
+export interface MarkTrack {
   readonly d: string;
-  readonly stroke: string;
-  readonly width: string;
-  readonly round: boolean;
+  readonly fill: string;
 }
 
-/** The strokes of `leveret-mark.svg`, on a 64 by 64 grid. */
-const FULL_MARK: ReadonlyArray<MarkStroke> = [
-  {
-    d: "M47.02 52.57A15.02 15.02 0 0 0 16.98 52.57",
-    stroke: "#37422A",
-    width: "6.8",
-    round: false,
-  },
-  {
-    d: "M53.35 52.57A21.35 21.35 0 0 0 40.68 33.06",
-    stroke: "#6E7A4C",
-    width: "3.8",
-    round: false,
-  },
-  { d: "M40.68 33.06L16.85 22.45", stroke: "#6E7A4C", width: "3.8", round: true },
-  {
-    d: "M58.17 52.57A26.17 26.17 0 0 0 52.05 35.74",
-    stroke: "#A9B187",
-    width: "3.8",
-    round: false,
-  },
-  { d: "M52.05 35.74L33.24 13.33", stroke: "#A9B187", width: "3.8", round: true },
-];
+/** The name of a cut, from the largest grid to the smallest. */
+export type MarkCut = "full" | "small" | "micro";
 
-/** The strokes of `leveret-mark-small.svg`, on a 32 by 32 grid. */
-const SMALL_MARK: ReadonlyArray<MarkStroke> = [
-  { d: "M24.11 25.87A8.11 8.11 0 0 0 7.89 25.87", stroke: "#37422A", width: "4.48", round: false },
-  {
-    d: "M28.98 25.87A12.98 12.98 0 0 0 24.34 15.93",
-    stroke: "#6E7A4C",
-    width: "3.67",
-    round: false,
+/** The grid and the tracks of one cut, from the inner arch to the outer ear track. */
+export interface MarkCutShape {
+  readonly grid: number;
+  readonly tracks: ReadonlyArray<MarkTrack>;
+}
+
+/** The colours on a light ground: deep olive, olive and light olive. */
+const INNER = "#37422A";
+const MIDDLE = "#56633F";
+const OUTER = "#6E7A4C";
+
+/** The paths of `leveret-mark.svg`, `leveret-mark-small.svg` and `leveret-mark-16.svg`. */
+export const MARK_CUTS: Readonly<Record<MarkCut, MarkCutShape>> = {
+  full: {
+    grid: 64,
+    tracks: [
+      {
+        d: "M42.73 58.07A19.27 19.27 0 0 0 4.19 58.07L14.59 58.07A8.86 8.86 0 0 1 32.32 58.07Z",
+        fill: INNER,
+      },
+      {
+        d: "M52.36 58.07A28.91 28.91 0 0 0 35.22 31.67L6.61 18.93A3.28 3.28 0 0 0 3.94 24.92L32.55 37.65A22.35 22.35 0 0 1 45.81 58.07Z",
+        fill: MIDDLE,
+      },
+      {
+        d: "M62 58.07A38.54 38.54 0 0 0 52.98 33.3L31 7.1A3.28 3.28 0 0 0 25.98 11.31L47.96 37.51A31.99 31.99 0 0 1 55.45 58.07Z",
+        fill: OUTER,
+      },
+    ],
   },
-  { d: "M24.34 15.93L14.86 7.97", stroke: "#6E7A4C", width: "3.67", round: true },
-];
+  small: {
+    grid: 24,
+    tracks: [
+      { d: "M14 24A7 7 0 0 0 0 24L4 24A3 3 0 0 1 10 24Z", fill: INNER },
+      {
+        d: "M19 24A12 12 0 0 0 11.88 13.04L2.46 8.84A1.75 1.75 0 0 0 1.04 12.04L10.46 16.23A8.5 8.5 0 0 1 15.5 24Z",
+        fill: MIDDLE,
+      },
+      {
+        d: "M24 24A17 17 0 0 0 20.02 13.07L9.58 0.63A1.75 1.75 0 0 0 6.9 2.87L17.34 15.32A13.5 13.5 0 0 1 20.5 24Z",
+        fill: OUTER,
+      },
+    ],
+  },
+  micro: {
+    grid: 16,
+    tracks: [
+      { d: "M9 16A4 4 0 0 0 1 16L4 16A1 1 0 0 1 6 16Z", fill: INNER },
+      {
+        d: "M12.5 16A7.5 7.5 0 0 0 8.05 9.15L1.41 6.19A1 1 0 0 0 0.59 8.02L7.24 10.98A5.5 5.5 0 0 1 10.5 16Z",
+        fill: MIDDLE,
+      },
+      {
+        d: "M16 16A11 11 0 0 0 13.43 8.93L6.23 0.36A1 1 0 0 0 4.7 1.64L11.89 10.21A9 9 0 0 1 14 16Z",
+        fill: OUTER,
+      },
+    ],
+  },
+};
 
-/** The smallest size in pixels that shows the full mark. */
-const FULL_MARK_MIN_SIZE = 40;
+/** The cut for a mark of `size` pixels: full from 40 px, small from 20 px, micro below. */
+export const markCutFor = (size: number): MarkCut =>
+  size >= 40 ? "full" : size >= 20 ? "small" : "micro";
 
-/** The hare mark at `size` pixels: the full mark from 40 px, the small cut below. */
+/** The hare mark at `size` pixels, in the cut for that size. */
 export const leveretMark = <M>(h: Html.H<M>, size: number): Svg<M> => {
-  const full = size >= FULL_MARK_MIN_SIZE;
-  const grid = full ? "64" : "32";
+  const cut = markCutFor(size);
+  const { grid, tracks } = MARK_CUTS[cut];
   return h.svg
     .attrs({
       viewBox: `0 0 ${grid} ${grid}`,
@@ -64,17 +92,10 @@ export const leveretMark = <M>(h: Html.H<M>, size: number): Svg<M> => {
       height: String(size),
       fill: "none",
       "aria-hidden": "true",
-      "data-mark": full ? "full" : "small",
+      "data-mark": cut,
     })
     .style({ flex: "none" })
     .children(
-      Arr.map(full ? FULL_MARK : SMALL_MARK, (part) =>
-        h.path.key(part.d).attrs({
-          d: part.d,
-          stroke: part.stroke,
-          "stroke-width": part.width,
-          "stroke-linecap": part.round ? "round" : undefined,
-        }),
-      ),
+      Arr.map(tracks, (track) => h.path.key(track.d).attrs({ d: track.d, fill: track.fill })),
     );
 };

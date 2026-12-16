@@ -1,7 +1,10 @@
+import { fileURLToPath } from "node:url";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpEffect from "effect/http/HttpEffect";
@@ -84,6 +87,25 @@ describe("the server render", () => {
       expect(page.body).not.toContain("Infinity");
       expect(page.body).toMatch(/<nav [^>]*aria-label="Main"/u);
     }),
+  );
+
+  it.effect("links the favicon from design/logo-final/favicon.svg with all three tracks", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const file = yield* fs.readFileString(
+        fileURLToPath(new URL("../../../design/logo-final/favicon.svg", import.meta.url)),
+      );
+      const expected = Str.replace(/\n\s*/gu, "")(Str.replace(/<title>[^<]*<\/title>/u, "")(file));
+      const page = yield* send("/", signedIn().layer, { headers: { cookie: COOKIE } });
+      const href =
+        /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,([^"]+)">/u.exec(
+          page.body,
+        )?.[1];
+      const favicon = decodeURIComponent(href ?? "");
+      expect(favicon).toBe(expected);
+      expect(Str.split("<path ")(favicon)).toHaveLength(4);
+      expect(favicon).toContain("@media(prefers-color-scheme:dark)");
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("forwards the cookie of the browser to every API call of the render", () =>

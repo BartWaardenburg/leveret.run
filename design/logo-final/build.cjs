@@ -1,35 +1,110 @@
+// Writes every Leveret logo file from one set of numbers. Run `node build.cjs` in this folder.
+// The mark is three filled tracks: an inner arch, and two outer tracks that leave the bend as hare ears.
+// Each cut has its own grid: the master on 64, the small cut on 24 (for 20 to 39 px), the micro cut on 16.
 const fs = require('fs');
-const rad = a => a * Math.PI / 180, f = n => (Math.round(n * 100) / 100).toString();
-function geo(lanes, pad = .07) {
-  const C = [0, 0], P = (r, a) => [r * Math.cos(rad(a)), -r * Math.sin(rad(a))], pts = [], out = [];
-  for (const l of lanes) {
-    const a = P(l.r, 0), b = P(l.r, l.to); pts.push([a[0] + l.w / 2, 0], [-l.r - l.w / 2, 0], [0, -l.r - l.w / 2]);
-    const o = { ...l, a, b };
-    if (l.ear) { const d = l.to + 90; o.t = [b[0] + l.ear * Math.cos(rad(d)), b[1] - l.ear * Math.sin(rad(d))]; pts.push([o.t[0] - l.w / 2, o.t[1] - l.w / 2], [o.t[0] + l.w / 2, o.t[1] + l.w / 2]); }
-    out.push(o);
-  }
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), w = x1 - x0, h = y1 - y0, d = Math.max(w, h) * (1 + 2 * pad);
-  return { lanes: out, ox: x0 + w / 2 - d / 2, oy: y0 + h / 2 - d / 2, d };
-}
-function paths(g, S, cols, tx = 0, ty = 0, k = 1) {
-  const s = S / g.d * k, X = p => f((p[0] - g.ox) * s + tx), Y = p => f((p[1] - g.oy) * s + ty);
-  return g.lanes.map(l => { const r = f(l.r * s), w = f(l.w * s), c = cols[l.c];
-    let p = `<path d="M${X(l.a)} ${Y(l.a)}A${r} ${r} 0 0 0 ${X(l.b)} ${Y(l.b)}" stroke="${c}" stroke-width="${w}"/>`;
-    if (l.ear) p += `<path d="M${X(l.b)} ${Y(l.b)}L${X(l.t)} ${Y(l.t)}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
-    return p; }).join('\n  ');
-}
-const svg = (S, body, extra = '') => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${S} ${S}" fill="none">\n  <title>Leveret</title>${extra}\n  ${body}\n</svg>\n`;
-// Tuned master: heavy inner lane (back), two light lanes that leave the bend as ears. Equal 1.3 unit gaps.
-const MASTER = geo([{ r: 19, w: 8.6, c: 0, to: 180 }, { r: 27, w: 4.8, c: 1, to: 66, ear: 33 }, { r: 33.1, w: 4.8, c: 2, to: 40, ear: 37 }]);
-// Small cut for 32 px and below: two lanes, heavier, shorter ear.
-const SMALL = geo([{ r: 19, w: 10.5, c: 0, to: 180 }, { r: 30.4, w: 8.6, c: 1, to: 50, ear: 29 }], .04);
-const OLIVE = ['#37422A', '#6E7A4C', '#A9B187'], SAND = ['#F7EFE2', '#C2C6A6', '#8E976F'], ONE = ['currentColor', 'currentColor', 'currentColor'];
-fs.writeFileSync('leveret-mark.svg', svg(64, paths(MASTER, 64, OLIVE)));
-fs.writeFileSync('leveret-mark-on-dark.svg', svg(64, paths(MASTER, 64, SAND)));
-fs.writeFileSync('leveret-mark-mono.svg', svg(64, paths(MASTER, 64, ONE)).replace('fill="none"', 'fill="none" color="#37422A"'));
-fs.writeFileSync('leveret-mark-small.svg', svg(32, paths(SMALL, 32, OLIVE)));
-const TINY = geo([{ r: 18, w: 12.5, c: 0, to: 180 }, { r: 31.2, w: 11, c: 1, to: 50, ear: 24 }], .02);
-fs.writeFileSync('leveret-mark-16.svg', svg(16, paths(TINY, 16, OLIVE)));
-fs.writeFileSync('favicon.svg', svg(32, paths(TINY, 32, ['var(--a)', 'var(--b)', 'var(--b)']), `\n  <style>svg{--a:#37422A;--b:#6E7A4C}@media(prefers-color-scheme:dark){svg{--a:#F7EFE2;--b:#B9B8A0}}</style>`));
-fs.writeFileSync('app-icon.svg', svg(1024, `<rect width="1024" height="1024" fill="#37422A"/>\n  ` + paths(MASTER, 1024, SAND, 1024 * .06, 1024 * .06, .88)));
-console.log(fs.readdirSync('.').join(' ')); console.log(fs.readFileSync('leveret-mark.svg', 'utf8'));
+const path = require('path');
+
+const rad = (a) => (a * Math.PI) / 180;
+const f = (n) => (Math.round(n * 100) / 100).toString();
+const P = (cx, cy, r, a) => [cx + r * Math.cos(rad(a)), cy - r * Math.sin(rad(a))];
+const pt = (p) => `${f(p[0])} ${f(p[1])}`;
+
+// The inner arch: a half ring that stands on the baseline.
+const arch = ({ cx, base, ri, ro }) => ({
+  d: `M${f(cx + ro)} ${f(base)}A${f(ro)} ${f(ro)} 0 0 0 ${f(cx - ro)} ${f(base)}L${f(cx - ri)} ${f(base)}A${f(ri)} ${f(ri)} 0 0 1 ${f(cx + ri)} ${f(base)}Z`,
+  pts: [[cx + ro, base], [cx - ro, base], [cx, base - ro]],
+});
+
+// An ear track: a ring segment from the baseline to angle a1, then a straight tangent ear with a round tip.
+// clamp keeps the round tip inside the box (x >= clamp and y >= clamp).
+const lane = ({ cx, base, ri, ro, a1, ear: want, clamp }) => {
+  const w = ro - ri;
+  const r = (ro + ri) / 2;
+  const dir = [-Math.sin(rad(a1)), -Math.cos(rad(a1))];
+  const n = [Math.cos(rad(a1)), -Math.sin(rad(a1))];
+  const b = P(cx, base, r, a1);
+  const ear = clamp === undefined ? want : Math.min(want, (b[0] - w / 2 - clamp) / -dir[0], (b[1] - w / 2 - clamp) / -dir[1]);
+  const T = [b[0] + ear * dir[0], b[1] + ear * dir[1]];
+  const To = [T[0] + (n[0] * w) / 2, T[1] + (n[1] * w) / 2];
+  const Ti = [T[0] - (n[0] * w) / 2, T[1] - (n[1] * w) / 2];
+  const eo = P(cx, base, ro, a1);
+  const ei = P(cx, base, ri, a1);
+  const d = `M${f(cx + ro)} ${f(base)}A${f(ro)} ${f(ro)} 0 0 0 ${pt(eo)}L${pt(To)}A${f(w / 2)} ${f(w / 2)} 0 0 0 ${pt(Ti)}L${pt(ei)}A${f(ri)} ${f(ri)} 0 0 1 ${f(cx + ri)} ${f(base)}Z`;
+  return { d, pts: [[cx + ro, base], [cx + ri, base], [T[0] - w / 2, T[1] - w / 2], [T[0] + w / 2, T[1] + w / 2], eo, ei] };
+};
+
+// hole: inner radius of the arch. aw: arch width. g1, g2: gaps. w1, w2: track widths.
+// a1, a2: the angles where the ears leave the bend. e1, e2: ear lengths. at: arch centre and baseline.
+const three = (s) => (cx, base) => {
+  const r0o = s.hole + s.aw;
+  const r1i = r0o + s.g1;
+  const r1o = r1i + s.w1;
+  const r2i = r1o + s.g2;
+  const r2o = r2i + s.w2;
+  return [
+    { shape: arch({ cx, base, ri: s.hole, ro: r0o }), c: 0 },
+    { shape: lane({ cx, base, ri: r1i, ro: r1o, a1: s.a1, ear: s.e1, clamp: s.clamp }), c: 1 },
+    { shape: lane({ cx, base, ri: r2i, ro: r2o, a1: s.a2, ear: s.e2, clamp: s.clamp }), c: 2 },
+  ];
+};
+
+const bbox = (parts) => {
+  const xs = parts.flatMap((p) => p.shape.pts.map((q) => q[0]));
+  const ys = parts.flatMap((p) => p.shape.pts.map((q) => q[1]));
+  return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+};
+
+const mark = (size, s) => {
+  const make = three(s);
+  const b = bbox(make(0, 0));
+  const cx = s.at ? s.at[0] : (size - (b.x1 - b.x0)) / 2 - b.x0;
+  const base = s.at ? s.at[1] : (size - (b.y1 - b.y0)) / 2 - b.y0;
+  const parts = make(cx, base);
+  return { size, parts, bbox: bbox(parts) };
+};
+
+// The master is scaled so that its longest side fills the 64 box, less `pad` on each side.
+const fitMaster = (s, pad = 2) => {
+  const b = bbox(three(s)(0, 0));
+  const k = (64 - 2 * pad) / Math.max(b.x1 - b.x0, b.y1 - b.y0);
+  return Object.fromEntries(Object.entries(s).map(([key, v]) => [key, ['a1', 'a2'].includes(key) ? v : v * k]));
+};
+
+const MASTER = mark(64, fitMaster({ hole: 9.2, aw: 10.8, g1: 3.2, w1: 6.8, g2: 3.2, w2: 6.8, a1: 66, a2: 40, e1: 32.5, e2: 35.5 }));
+const SMALL = mark(24, { hole: 3, aw: 4, g1: 1.5, w1: 3.5, g2: 1.5, w2: 3.5, a1: 66, a2: 40, e1: 30, e2: 30, at: [7, 24], clamp: 0 });
+const MICRO = mark(16, { hole: 1, aw: 3, g1: 1.5, w1: 2, g2: 1.5, w2: 2, a1: 66, a2: 40, e1: 30, e2: 30, at: [5, 16], clamp: 0 });
+
+// Palettes from the inner arch to the outer track.
+const LIGHT = ['#37422A', '#56633F', '#6E7A4C'];
+const DARK = ['#FCF7EE', '#DCE8B8', '#B6D47A'];
+const ONE = ['currentColor', 'currentColor', 'currentColor'];
+const OLIVE = '#37422A';
+
+const paths = (m, pal) => m.parts.map((p) => `<path d="${p.shape.d}" fill="${pal[p.c]}"/>`).join('\n  ');
+const svg = (size, body, { attrs = '', extra = '' } = {}) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" fill="none"${attrs}>\n  <title>Leveret</title>${extra}\n  ${body}\n</svg>\n`;
+
+// The app icon: the master on a deep olive square, scaled so that its longest side is 72% of the tile.
+// iOS and watchOS apply their own mask, so the tile stays square.
+const appIcon = (m, fill = 0.72) => {
+  const S = 1024;
+  const b = m.bbox;
+  const bw = b.x1 - b.x0;
+  const bh = b.y1 - b.y0;
+  const k = (S * fill) / Math.max(bw, bh);
+  const tx = (S - bw * k) / 2 - b.x0 * k;
+  const ty = (S - bh * k) / 2 - b.y0 * k;
+  const body = paths(m, DARK).replaceAll('\n  ', '\n    ');
+  return svg(S, `<rect width="${S}" height="${S}" fill="${OLIVE}"/>\n  <g transform="translate(${f(tx)} ${f(ty)}) scale(${f(k * 1000) / 1000})">\n    ${body}\n  </g>`);
+};
+
+const FAVICON_STYLE = `\n  <style>svg{--a:${LIGHT[0]};--b:${LIGHT[1]};--c:${LIGHT[2]}}@media(prefers-color-scheme:dark){svg{--a:${DARK[0]};--b:${DARK[1]};--c:${DARK[2]}}}</style>`;
+
+const out = (name, text) => fs.writeFileSync(path.join(__dirname, name), text);
+out('leveret-mark.svg', svg(64, paths(MASTER, LIGHT)));
+out('leveret-mark-on-dark.svg', svg(64, paths(MASTER, DARK)));
+out('leveret-mark-mono.svg', svg(64, paths(MASTER, ONE), { attrs: ` color="${OLIVE}"` }));
+out('leveret-mark-small.svg', svg(24, paths(SMALL, LIGHT)));
+out('leveret-mark-16.svg', svg(16, paths(MICRO, LIGHT)));
+out('favicon.svg', svg(16, paths(MICRO, ['var(--a)', 'var(--b)', 'var(--c)']), { extra: FAVICON_STYLE }));
+out('app-icon.svg', appIcon(MASTER));

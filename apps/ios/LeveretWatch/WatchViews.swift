@@ -28,39 +28,67 @@ struct RootView: View {
 }
 
 /// The Leveret hare mark from `design/logo-final/leveret-mark-on-dark.svg`, drawn for the black ground.
+/// Three filled tracks share one centre on the baseline: the inner arch and two ear tracks.
+/// Each ear track leaves the bend along its tangent and ends in a round tip.
 struct LeveretMark: View {
     var body: some View {
         Canvas { context, size in
+            /// The centre of the tracks and the baseline, on the 64 by 64 grid of the master cut.
+            let centre = (x: 23.46, y: 58.07)
             let scale = min(size.width, size.height) / 64
             func point(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * scale, y: y * scale) }
-            func arc(radius: Double, from start: Double, to end: Double) -> Path {
-                var path = Path()
-                let steps = 24
+            /// A point at `radius` and `degrees` from the centre, with 0 degrees to the right and 90 degrees up.
+            func polar(_ radius: Double, _ degrees: Double) -> CGPoint {
+                let angle = degrees * .pi / 180
+                return point(centre.x + radius * cos(angle), centre.y - radius * sin(angle))
+            }
+            func arc(_ path: inout Path, radius: Double, from start: Double, to end: Double) {
+                let steps = 32
                 for step in 0...steps {
-                    let angle = (start + (end - start) * Double(step) / Double(steps)) * .pi / 180
-                    let next = point(32 + radius * cos(angle), 52.57 + radius * sin(angle))
-                    if step == 0 { path.move(to: next) } else { path.addLine(to: next) }
+                    path.addLine(to: polar(radius, start + (end - start) * Double(step) / Double(steps)))
                 }
+            }
+            func arch(inner: Double, outer: Double) -> Path {
+                var path = Path()
+                path.move(to: polar(outer, 0))
+                arc(&path, radius: outer, from: 0, to: 180)
+                arc(&path, radius: inner, from: 180, to: 0)
+                path.closeSubpath()
                 return path
             }
-            context.stroke(
-                arc(radius: 15.02, from: 0, to: -180),
-                with: .color(Color(hex: 0xF7EFE2)),
-                style: StrokeStyle(lineWidth: 6.8 * scale)
+            func earTrack(inner: Double, outer: Double, bend: Double, ear: Double) -> Path {
+                let angle = bend * .pi / 180
+                let width = outer - inner
+                let middle = (inner + outer) / 2
+                let direction = (x: -sin(angle), y: -cos(angle))
+                let normal = (x: cos(angle), y: -sin(angle))
+                let tip = (
+                    x: centre.x + middle * cos(angle) + ear * direction.x,
+                    y: centre.y - middle * sin(angle) + ear * direction.y
+                )
+                var path = Path()
+                path.move(to: polar(outer, 0))
+                arc(&path, radius: outer, from: 0, to: bend)
+                let steps = 16
+                for step in 0...steps {
+                    let turn = Double.pi * Double(step) / Double(steps)
+                    path.addLine(to: point(
+                        tip.x + width / 2 * (normal.x * cos(turn) + direction.x * sin(turn)),
+                        tip.y + width / 2 * (normal.y * cos(turn) + direction.y * sin(turn))
+                    ))
+                }
+                arc(&path, radius: inner, from: bend, to: 0)
+                path.closeSubpath()
+                return path
+            }
+            context.fill(arch(inner: 8.86, outer: 19.27), with: .color(Color(hex: 0xFCF7EE)))
+            context.fill(
+                earTrack(inner: 22.35, outer: 28.91, bend: 66, ear: 31.31),
+                with: .color(Color(hex: 0xDCE8B8))
             )
-            var middle = arc(radius: 21.35, from: 0, to: -66)
-            middle.addLine(to: point(16.85, 22.45))
-            context.stroke(
-                middle,
-                with: .color(Color(hex: 0xC2C6A6)),
-                style: StrokeStyle(lineWidth: 3.8 * scale, lineCap: .round, lineJoin: .round)
-            )
-            var outer = arc(radius: 26.17, from: 0, to: -40)
-            outer.addLine(to: point(33.24, 13.33))
-            context.stroke(
-                outer,
-                with: .color(Color(hex: 0x8E976F)),
-                style: StrokeStyle(lineWidth: 3.8 * scale, lineCap: .round, lineJoin: .round)
+            context.fill(
+                earTrack(inner: 31.99, outer: 38.54, bend: 40, ear: 34.21),
+                with: .color(Color(hex: 0xB6D47A))
             )
         }
         .accessibilityHidden(true)
