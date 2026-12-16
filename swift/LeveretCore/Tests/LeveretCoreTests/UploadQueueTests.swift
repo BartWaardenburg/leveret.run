@@ -39,7 +39,7 @@ private let recordingB = Data("recording B".utf8)
     #expect(try reopened.recording(runId: "run-a") == recordingA)
 }
 
-@Test func anEntryWithoutItsRecordingIsNotPending() throws {
+@Test func anEntryWithoutItsRecordingGoesToQuarantineAndAnOrphanRecordingIsRecovered() throws {
     let directory = makeDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let queue = try UploadQueue(directory: directory)
@@ -48,8 +48,73 @@ private let recordingB = Data("recording B".utf8)
     // A recording file without an entry file is the state after a crash between the two writes.
     try recordingB.write(to: directory.appendingPathComponent("run-b.lvrr"))
 
-    #expect(try queue.pending().isEmpty)
+    let pending = try queue.pending()
+    #expect(pending == [UploadQueueEntry(runId: "run-b", sha256: SHA256.hex(recordingB), sequence: 1, byteCount: recordingB.count)])
+    #expect(try queue.recording(runId: "run-b") == recordingB)
+    #expect(queue.quarantinedFileNames() == ["run-a.json"])
     #expect(throws: UploadQueueError.notFound("run-a")) { try queue.recording(runId: "run-a") }
+}
+
+@Test func aCorruptEntryGoesToQuarantineAndDoesNotHideOrBlockOtherRuns() throws {
+    let directory = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let queue = try UploadQueue(directory: directory)
+    try queue.enqueue(runId: "run-a", sha256: SHA256.hex(recordingA), recording: recordingA)
+    try recordingB.write(to: directory.appendingPathComponent("run-bad.lvrr"))
+    try Data("{not json".utf8).write(to: directory.appendingPathComponent("run-bad.json"))
+
+    #expect(try queue.pending().map(\.runId) == ["run-a"])
+    #expect(queue.quarantinedFileNames() == ["run-bad.json", "run-bad.lvrr"])
+
+    let next = try queue.enqueue(runId: "run-c", sha256: SHA256.hex(recordingB), recording: recordingB)
+    #expect(next.sequence == 2)
+    #expect(try queue.pending().map(\.runId) == ["run-a", "run-c"])
+}
+
+@Test func aCorruptEntryForTheSameRunIsReplacedOnEnqueue() throws {
+    let directory = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let queue = try UploadQueue(directory: directory)
+    try recordingA.write(to: directory.appendingPathComponent("run-a.lvrr"))
+    try Data("[]".utf8).write(to: directory.appendingPathComponent("run-a.json"))
+
+    let entry = try queue.enqueue(runId: "run-a", sha256: SHA256.hex(recordingA), recording: recordingA)
+    #expect(entry.sequence == 1)
+    #expect(try queue.recording(runId: "run-a") == recordingA)
+    #expect(queue.quarantinedFileNames() == ["run-a.json", "run-a.lvrr"])
+}
+
+@Test func eachOwnerHasAnIsolatedQueue() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let accountA = try UploadQueue.forOwner("user-a", root: root)
+    try accountA.enqueue(runId: "run-a", sha256: SHA256.hex(recordingA), recording: recordingA)
+
+    let accountB = try UploadQueue.forOwner("user-b", root: root)
+    #expect(accountB.directory != accountA.directory)
+    #expect(try accountB.pending().isEmpty)
+    #expect(throws: UploadQueueError.notFound("run-a")) { try accountB.recording(runId: "run-a") }
+
+    // A new pairing with account A finds its recordings again.
+    let accountAAgain = try UploadQueue.forOwner("user-a", root: root)
+    #expect(try accountAAgain.pending().map(\.runId) == ["run-a"])
+    #expect(throws: UploadQueueError.invalidOwner) { try UploadQueue.forOwner("", root: root) }
+}
+
+@Test func aReceiptForAnotherRunOrHashKeepsTheEntry() throws {
+    let directory = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let queue = try UploadQueue(directory: directory)
+    let sha = SHA256.hex(recordingA)
+    let entry = try queue.enqueue(runId: "run-a", sha256: sha, recording: recordingA)
+
+    #expect(try !queue.acknowledge(entry, receiptRunId: "run-other", receiptSha256: sha))
+    #expect(try !queue.acknowledge(entry, receiptRunId: "run-a", receiptSha256: SHA256.hex(recordingB)))
+    #expect(try queue.pending() == [entry])
+    #expect(try queue.recording(runId: "run-a") == recordingA)
+
+    #expect(try queue.acknowledge(entry, receiptRunId: "run-a", receiptSha256: sha))
+    #expect(try queue.pending().isEmpty)
 }
 
 @Test func enqueueOfTheSameRecordingTwiceIsIdempotent() throws {

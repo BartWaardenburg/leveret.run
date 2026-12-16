@@ -1597,6 +1597,7 @@
             "minLength": 1
           },
           "startedAt": {
+            "format": "int64",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -2253,11 +2254,16 @@
           "sessionToken": {
             "type": "string",
             "minLength": 1
+          },
+          "userId": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
           "status",
-          "sessionToken"
+          "sessionToken",
+          "userId"
         ],
         "additionalProperties": false
       },
@@ -2331,6 +2337,7 @@
             "minLength": 1
           },
           "expiresAt": {
+            "format": "int64",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -2380,6 +2387,7 @@
             "minLength": 1
           },
           "expiresAt": {
+            "format": "int64",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -2436,6 +2444,7 @@
             "minLength": 1
           },
           "expiresAt": {
+            "format": "int64",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
@@ -2464,6 +2473,7 @@
             "minLength": 1
           },
           "expiresAt": {
+            "format": "int64",
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991

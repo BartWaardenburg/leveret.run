@@ -79,7 +79,7 @@ packages/routes       GPX, polyline, simplification, route packs
 packages/ingest       Adapters: watch recording, FIT, HealthKit workout
 packages/ui           Effect UI components and pure chart geometry
 packages/tokens       Design tokens, with CSS and Swift outputs
-swift/LeveretCore     Step state machine, recording writer, upload queue (no Apple framework)
+swift/LeveretCore     Step state machine, recording writer, run journal, upload queue (no Apple framework)
 swift/LeveretAPI      Generated client and types
 swift/LeveretDevice   Workout session, power sources, location, haptics, with fakes
 test/stack            The stack lane, with a fake watch client

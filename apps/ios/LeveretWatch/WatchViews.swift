@@ -69,6 +69,7 @@ struct PairingView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
+        .onDisappear { model.cancelPairing() }
     }
 }
 

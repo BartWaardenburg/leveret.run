@@ -5,6 +5,7 @@
  */
 import * as Schema from "effect/Schema";
 import { StepKind } from "./PreparedRun.ts";
+import { EpochMillis } from "./Time.ts";
 import { WorkoutFamily } from "./Workout.ts";
 
 /** Version of the runs, import, and fitness documents. */
@@ -52,7 +53,7 @@ export const RunSummary = Schema.Struct({
   id: Schema.NonEmptyString,
   sourceId: Schema.NonEmptyString,
   filename: Schema.NonEmptyString,
-  startedAt: Schema.Int,
+  startedAt: EpochMillis,
   durationSec: Schema.Int,
   distanceM: Schema.Finite,
   averagePowerW: NullableNumber,

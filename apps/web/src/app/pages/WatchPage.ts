@@ -172,7 +172,6 @@ export const WatchPage = Html.component({
                   autocomplete: "off",
                   autocapitalize: "characters",
                   spellcheck: "false",
-                  maxlength: String(WATCH_CODE_LENGTH),
                   "aria-invalid": `${alert !== null && model.state._tag !== "SignedOut"}`,
                 })
                 .style(codeInputStyle)

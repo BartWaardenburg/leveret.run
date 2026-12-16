@@ -66,36 +66,76 @@ const FAMILY_NAMES: Readonly<Record<WorkoutFamily, string>> = {
   test: "Test",
 };
 
-/** The seconds that the time axis of the chart spans: one second per sample after the first. */
-const chartSeconds = (detail: RunDetailDocument): number =>
-  Math.max(0, detail.columns.elapsedSec.length - 1);
+/**
+ * The seconds that the time axis of the strip and the chart spans: up to the
+ * last sample or the end of the last step, whichever is later.
+ */
+const reviewSeconds = (detail: RunDetailDocument): number => {
+  const lastSample = Option.getOrElse(Arr.last(detail.columns.elapsedSec), () => 0);
+  const lastStepEnd = Option.match(Arr.last(detail.stepResults ?? []), {
+    onNone: () => 0,
+    onSome: (step) => step.endedAtSec,
+  });
+  return Math.max(0, lastSample, lastStepEnd);
+};
+
+/**
+ * The values of one column at their elapsed second, one entry per second
+ * from 0 to the last sample. A second without a sample is `null`, so a gap in
+ * the timestamps stays a gap on the time axis.
+ */
+const atElapsedSeconds = (
+  elapsedSec: ReadonlyArray<number>,
+  values: ReadonlyArray<number | null>,
+): ReadonlyArray<number | null> => {
+  const last = Option.getOrElse(Arr.last(elapsedSec), () => -1);
+  const length = Number.isInteger(last) && last >= 0 ? last + 1 : 0;
+  const out: Array<number | null> = Array.from({ length }, () => null);
+  for (const [index, second] of elapsedSec.entries()) {
+    if (Number.isInteger(second) && second >= 0 && second < length) {
+      out[second] = values[index] ?? null;
+    }
+  }
+  return out;
+};
 
 /** The start of each step after the first, where the review draws a line through the lanes. */
 const stepBoundaries = (steps: ReadonlyArray<RunStepResult>): ReadonlyArray<number> =>
   Arr.dedupe(Arr.map(Arr.drop(steps, 1), (step) => step.startedAtSec));
 
 /**
- * The workout strip, aligned with the plot area of the chart below it: the
- * left edge of the strip is the start of the first step on the time axis.
+ * The workout strip on the time axis of the chart below it. The strip and
+ * the chart use the same seconds and the same plot width, so the edge
+ * between two blocks is at the x of the step line in the chart. A block runs
+ * from the start of its step to the start of the next step, and the last
+ * block ends at the end of its step.
  */
 const alignedStrip = <M>(h: Html.H<M>, steps: ReadonlyArray<RunStepResult>, seconds: number) => {
-  const first = Arr.head(steps);
-  const startSec = Option.match(first, { onNone: () => 0, onSome: (step) => step.startedAtSec });
-  const stepSeconds = Arr.reduce(steps, 0, (total, step) => total + step.actualDurationSec);
   const scale = seconds > 0 ? PLOT_WIDTH / seconds : 0;
+  const startSec = Option.match(Arr.head(steps), {
+    onNone: () => 0,
+    onSome: (step) => step.startedAtSec,
+  });
+  const blocks = Arr.map(steps, (step, index) => ({
+    kind: step.kind,
+    seconds: Math.max(
+      0,
+      Option.match(Arr.get(steps, index + 1), {
+        onNone: () => step.endedAtSec,
+        onSome: (next) => next.startedAtSec,
+      }) - step.startedAtSec,
+    ),
+  }));
+  const stepSeconds = Arr.reduce(blocks, 0, (total, block) => total + block.seconds);
   const offset = Math.min(PLOT_WIDTH, Math.max(0, startSec * scale));
   const width = Math.max(1, Math.min(PLOT_WIDTH - offset, stepSeconds * scale));
   return h.div
-    .attr("data-strip-offset", String(Math.round(chartLayout.left + offset)))
+    .attr("data-strip-offset", String(chartLayout.left + offset))
     .style({ margin: `0 0 ${chartLayout.laneGap / 2}px ${chartLayout.left + offset}px` })
     .children(
       WorkoutStripView(h, {
         key: "strip",
-        props: {
-          steps: Arr.map(steps, (step) => ({ kind: step.kind, seconds: step.actualDurationSec })),
-          width,
-          height: STRIP_HEIGHT,
-        },
+        props: { steps: blocks, width, height: STRIP_HEIGHT },
       }),
     );
 };
@@ -245,23 +285,32 @@ const earlierRunsSection = <M>(h: Html.H<M>, run: RunSummary, earlier: ReadonlyA
           ),
       );
 
-/** The power, heart rate and pace lanes of a run, at 1 Hz. */
+/** The power, heart rate and pace lanes of a run, one value per elapsed second. */
 const reviewLanes = (
   detail: RunDetailDocument,
 ): ReadonlyArray<{
   readonly kind: "power" | "heartRate" | "pace";
   readonly values: ReadonlyArray<number | null>;
-}> => [
-  { kind: "power", values: Arr.map(detail.columns.powerW, finite) },
-  { kind: "heartRate", values: Arr.map(detail.columns.heartRateBpm, finite) },
-  { kind: "pace", values: Arr.map(detail.columns.speedMps, paceSecPerKm) },
-];
+}> => {
+  const elapsed = detail.columns.elapsedSec;
+  return [
+    { kind: "power", values: atElapsedSeconds(elapsed, Arr.map(detail.columns.powerW, finite)) },
+    {
+      kind: "heartRate",
+      values: atElapsedSeconds(elapsed, Arr.map(detail.columns.heartRateBpm, finite)),
+    },
+    {
+      kind: "pace",
+      values: atElapsedSeconds(elapsed, Arr.map(detail.columns.speedMps, paceSecPerKm)),
+    },
+  ];
+};
 
 const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArray<RunSummary>) => {
   const run = detail.run;
   const bars = signatureBars(run.signature64);
   const steps = detail.stepResults ?? [];
-  const seconds = chartSeconds(detail);
+  const seconds = reviewSeconds(detail);
   return h.article(
     h.header
       .style({
@@ -332,6 +381,7 @@ const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArr
         title: "Samples",
         lanes: reviewLanes(detail),
         sampleSeconds: 1,
+        durationSeconds: seconds,
         width: CHART_WIDTH,
         ...(steps.length === 0 ? {} : { boundaries: stepBoundaries(steps) }),
       },

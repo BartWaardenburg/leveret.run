@@ -4,7 +4,7 @@ import Foundation
 ///
 /// `elapsedSec` is the moving time from the start of the run. `buttonPressed` is true only on the
 /// tick when the runner pressed the lap button. A sensor without a reading gives `nil`.
-public struct WatchRunSample: Hashable, Sendable {
+public struct WatchRunSample: Hashable, Sendable, Codable {
     public let elapsedSec: Double
     public let distanceM: Double
     public let powerW: Double?
@@ -45,6 +45,9 @@ public struct WatchRunSample: Hashable, Sendable {
 ///
 /// The step holds the samples from `startedAtSec` up to, but not including, `endedAtSec`.
 /// The averages skip samples without a reading, and are `nil` when the step has no reading.
+/// The distance runs from the first sample of the step to the first sample of the next step.
+/// The last step ends at its own last sample. `summarizeWatchRecording` in `@leveret/ingest`
+/// uses the same rule, and `packages/contract/vectors/watch-recorder-steps.json` checks both.
 public struct WatchStepSummary: Hashable, Sendable {
     public let stepIndex: Int
     public let name: String
@@ -95,7 +98,7 @@ public struct FinishedWatchRun: Equatable, Sendable {
 }
 
 /// The identity of a run that the recorder writes into the recording header.
-public struct WatchRunIdentity: Hashable, Sendable {
+public struct WatchRunIdentity: Hashable, Sendable, Codable {
     public let runId: String
     public let preparedRunId: String?
     public let family: RecordingFamily?
@@ -175,7 +178,7 @@ public struct WatchRunRecorder: Sendable {
                 heartRateSum += heartRate
                 heartRateCount += 1
             }
-            lastDistanceM = max(lastDistanceM, sample.distanceM)
+            lastDistanceM = sample.distanceM
         }
     }
 

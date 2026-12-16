@@ -2,20 +2,49 @@ import Foundation
 import LeveretAPI
 import Security
 
-/// The watch-scoped bearer token in the Keychain of the watch.
+/// The watch-scoped bearer token and the account that owns it, in the Keychain of the watch.
 ///
-/// The token stays on this device only, and is readable after the first unlock, so a run
+/// The items stay on this device only, and are readable after the first unlock, so a run
 /// that starts with the display off can still upload.
 enum TokenStore {
     private static let service = "run.leveret.watch"
-    private static let account = "session"
+
+    /// The Keychain items of one pairing.
+    private enum Item: String {
+        /// The bearer token.
+        case session
+        /// The identifier of the account that claimed the pairing code.
+        case owner
+    }
 
     /// Returns the stored token, or `nil` before pairing.
-    static func read() -> String? {
+    static func read() -> String? { read(.session) }
+
+    /// Returns the account of the stored token, or `nil` before pairing.
+    static func readOwner() -> String? { read(.owner) }
+
+    /// Replaces the stored pairing. Returns `false` and stores nothing when the Keychain refused an item.
+    @discardableResult
+    static func save(token: String, owner: String) -> Bool {
+        delete()
+        guard add(.session, value: token), add(.owner, value: owner) else {
+            delete()
+            return false
+        }
+        return true
+    }
+
+    /// Removes the stored pairing.
+    static func delete() {
+        remove(.session)
+        remove(.owner)
+    }
+
+    private static func read(_ item: Item) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: item.rawValue,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
@@ -26,26 +55,22 @@ enum TokenStore {
         return String(data: data, encoding: .utf8)
     }
 
-    /// Replaces the stored token. Returns `false` when the Keychain refused it.
-    @discardableResult
-    static func save(_ token: String) -> Bool {
-        delete()
+    private static func add(_ item: Item, value: String) -> Bool {
         let attributes: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: item.rawValue,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData as String: Data(token.utf8),
+            kSecValueData as String: Data(value.utf8),
         ]
         return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
     }
 
-    /// Removes the stored token.
-    static func delete() {
+    private static func remove(_ item: Item) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: item.rawValue,
         ]
         SecItemDelete(query as CFDictionary)
     }
@@ -65,6 +90,11 @@ enum WatchFiles {
             return nil
         }
         return folder
+    }
+
+    /// The folder that holds one upload queue per account, created when it does not exist.
+    static func uploadRoot() -> URL? {
+        supportFolder()?.appendingPathComponent("upload-queues", isDirectory: true)
     }
 
     /// The API address from the `LeveretAPIBaseURL` key of the Info.plist, or `nil` when the build sets none.

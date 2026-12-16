@@ -16,6 +16,8 @@ import {
   bodiesOf,
   posted,
   sampleRun,
+  shortWorkoutRoutes,
+  shortWorkoutRun,
   signedInRoutes,
   unauthorized,
   urlsOf,
@@ -49,7 +51,11 @@ describe("the watch pairing page", () => {
         expect(nav.attrs?.["href"]).toBe("/watch");
         expect(nav.attrs?.["aria-current"]).toBe("page");
 
-        yield* play.type(HtmlLocator.label("Pairing code"), "ab c234");
+        // A pasted code with spaces is longer than six characters before normalization,
+        // so the field has no `maxlength` that cuts the paste short.
+        const field = play.root.get(HtmlLocator.label("Pairing code"));
+        expect(field.attrs?.["maxlength"]).toBeUndefined();
+        yield* play.type(HtmlLocator.label("Pairing code"), " ab c 234 ");
         yield* play.click(HtmlLocator.role("button", { name: "Pair watch" }));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Paired: Apple Watch");
         yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
@@ -175,6 +181,44 @@ describe("the review of a workout run", () => {
       );
     },
   );
+
+  layer(appTest(`/runs/${shortWorkoutRun.id}`, apiRoutes(shortWorkoutRoutes).layer), {
+    buildPerTest: true,
+  })("/runs/:runId with four samples and two steps of 2 s", (it) => {
+    it.effect("puts the edge between the strip blocks at the x of the chart step line", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const strip = play.root.get(
+          HtmlLocator.role("img", { name: "Workout strip: 2 steps, 0:04" }),
+        );
+        const offsets = Arr.flatMap(play.root.all(Locator.tag("div")), (div) => {
+          const value = div.attrs?.["data-strip-offset"];
+          return value === undefined ? [] : [Number(value)];
+        });
+        expect(offsets).toStrictEqual([48]);
+        const [first, second] = Arr.map(Locator.all(strip, Locator.tag("rect")), (rect) => ({
+          x: Number(rect.attrs?.["x"]),
+          width: Number(rect.attrs?.["width"]),
+        }));
+        assert.isDefined(first);
+        assert.isDefined(second);
+        // The edge between two blocks is the middle of the gap between them.
+        const stripEdge = (offsets[0] ?? 0) + (first.x + first.width + second.x) / 2;
+
+        const chart = play.root.get(
+          HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }),
+        );
+        const lines = Arr.filter(
+          Locator.all(chart, Locator.tag("line")),
+          (line) => line.attrs?.["data-boundary"] !== undefined,
+        );
+        expect(Arr.map(lines, (line) => line.attrs?.["data-boundary"])).toStrictEqual(["2"]);
+        const chartX = Number(lines[0]?.attrs?.["x1"]);
+        expect(chartX).toBe(458);
+        expect(stripEdge).toBeCloseTo(chartX, 6);
+      }),
+    );
+  });
 
   layer(appTest(`/runs/${sampleRun.id}`, apiRoutes(signedInRoutes).layer), {
     buildPerTest: true,

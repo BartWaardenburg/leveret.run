@@ -744,6 +744,7 @@ test(
     if (claimedPoll.data.status !== "claimed") {
       return;
     }
+    expect(claimedPoll.data.userId).toBe(regVerify.data.userId);
     const watchHeaders = { authorization: `Bearer ${claimedPoll.data.sessionToken}` };
 
     // Second poll is rejected (single-use handoff)

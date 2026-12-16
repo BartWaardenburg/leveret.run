@@ -6,9 +6,9 @@ public struct WatchPairingCode: Hashable, Sendable {
     public let code: String
     public let pollSecret: String
     /// The end of the validity of the code, in milliseconds since 1970.
-    public let expiresAt: Int
+    public let expiresAt: Int64
 
-    public init(code: String, pollSecret: String, expiresAt: Int) {
+    public init(code: String, pollSecret: String, expiresAt: Int64) {
         self.code = code
         self.pollSecret = pollSecret
         self.expiresAt = expiresAt
@@ -20,15 +20,18 @@ public enum WatchPairingStatus: Hashable, Sendable {
     /// Nobody claimed the code yet.
     case pending
     /// A runner claimed the code. The token is the watch-scoped bearer token. The server gives it one time.
-    case claimed(sessionToken: String)
+    /// `userId` is the account of the runner.
+    case claimed(sessionToken: String, userId: String)
     /// The code expired or the server does not know it. The watch must ask for a new code.
     case expired
 }
 
 /// The result of an upload of a recording.
 public enum WatchUploadResult: Hashable, Sendable {
-    /// The server stored the recording, now or before. The caller can remove it from the queue.
-    case stored(sha256: String, deduplicated: Bool)
+    /// The server stored the recording, now or before. The receipt gives the run and the SHA-256
+    /// that the server stored. The caller removes the recording from the queue only when both
+    /// match the queued recording.
+    case stored(runId: String, sha256: String, deduplicated: Bool)
     /// The server has a different recording for this run. A retry does not help.
     case conflict
     /// The server refused the recording as invalid. A retry does not help.
@@ -99,7 +102,7 @@ public struct WatchService: Sendable {
             case .WatchPollPending:
                 return .pending
             case let .WatchPollClaimed(claimed):
-                return .claimed(sessionToken: claimed.sessionToken)
+                return .claimed(sessionToken: claimed.sessionToken, userId: claimed.userId)
             }
         case .unauthorized, .badRequest:
             return .expired
@@ -143,7 +146,7 @@ public struct WatchService: Sendable {
         switch output {
         case let .ok(response):
             guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
-            return .stored(sha256: body.sha256, deduplicated: body.deduplicated)
+            return .stored(runId: body.runId, sha256: body.sha256, deduplicated: body.deduplicated)
         case .conflict:
             return .conflict
         case let .badRequest(response):

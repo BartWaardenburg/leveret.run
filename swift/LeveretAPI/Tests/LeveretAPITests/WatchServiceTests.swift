@@ -81,14 +81,29 @@ private func service(_ server: FakeServer, token: String?) throws -> WatchServic
     }
 }
 
+@Test func millisecondTimestampsDecodeAsInt64Beyond32Bits() async throws {
+    // On `arm64_32`, `Int` holds 32 bits, so a millisecond timestamp must decode into `Int64`.
+    let server = FakeServer(routes: [
+        "/auth/watch/code": (200, #"{"code":"K7Q2ZP","pollSecret":"secret","expiresAt":4102444800000}"#),
+    ])
+    let code = try await service(server, token: nil).requestPairingCode()
+    let expiresAt: Int64 = code.expiresAt
+    #expect(expiresAt == 4_102_444_800_000)
+    #expect(expiresAt > Int64(Int32.max))
+    let response = Components.Schemas.WatchCodeResponse(code: "K7Q2ZP", pollSecret: "secret", expiresAt: 4_102_444_800_000)
+    #expect(MemoryLayout.size(ofValue: response.expiresAt) == 8)
+}
+
 @Test func pollReturnsPendingClaimedAndExpired() async throws {
     let code = WatchPairingCode(code: "K7Q2ZP", pollSecret: "secret", expiresAt: 0)
     let pending = FakeServer(routes: ["/auth/watch/poll": (200, #"{"status":"pending"}"#)])
     #expect(try await service(pending, token: nil).pollPairing(code) == .pending)
     #expect(pending.requests.first?.body.contains(#""pollSecret""#) == true)
 
-    let claimed = FakeServer(routes: ["/auth/watch/poll": (200, #"{"status":"claimed","sessionToken":"tok"}"#)])
-    #expect(try await service(claimed, token: nil).pollPairing(code) == .claimed(sessionToken: "tok"))
+    let claimed = FakeServer(routes: [
+        "/auth/watch/poll": (200, #"{"status":"claimed","sessionToken":"tok","userId":"user-1"}"#),
+    ])
+    #expect(try await service(claimed, token: nil).pollPairing(code) == .claimed(sessionToken: "tok", userId: "user-1"))
 
     let expired = FakeServer(routes: [
         "/auth/watch/poll": (401, #"{"_tag":"@leveret/contract/Unauthorized","message":"Expired"}"#),
@@ -128,7 +143,7 @@ private func service(_ server: FakeServer, token: String?) throws -> WatchServic
         ),
     ])
     let result = try await service(stored, token: "tok").uploadRecording(runId: "run-1", sha256: sha, data: Data([1, 2, 3]))
-    #expect(result == .stored(sha256: sha, deduplicated: true))
+    #expect(result == .stored(runId: "run-1", sha256: sha, deduplicated: true))
     let request = try #require(stored.requests.first)
     #expect(request.method == .put)
     let sent = try JSONDecoder().decode(Components.Schemas.UploadRecordingRequest.self, from: Data(request.body.utf8))

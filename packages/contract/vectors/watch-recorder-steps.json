@@ -1,0 +1,123 @@
+{
+  "runId": "0195b6e0-7c00-7000-8000-0000000000aa",
+  "device": "Apple Watch",
+  "startedAt": 1797408000000,
+  "powerSource": "watch",
+  "cases": [
+    {
+      "name": "dense samples at 4 m/s with a step boundary at 2 s",
+      "preparedRunId": "prepared-dense",
+      "stepSeconds": [2, 2],
+      "samples": [
+        {
+          "elapsedSec": 0,
+          "distanceM": 0,
+          "powerW": 100,
+          "heartRateBpm": 120
+        },
+        {
+          "elapsedSec": 1,
+          "distanceM": 4,
+          "powerW": 200,
+          "heartRateBpm": 130
+        },
+        {
+          "elapsedSec": 2,
+          "distanceM": 8,
+          "powerW": 300,
+          "heartRateBpm": 140
+        },
+        {
+          "elapsedSec": 3,
+          "distanceM": 12,
+          "powerW": 400,
+          "heartRateBpm": 150
+        }
+      ],
+      "expected": [
+        {
+          "stepIndex": 0,
+          "startedAtSec": 0,
+          "endedAtSec": 2,
+          "actualAvgPowerW": 150,
+          "actualAvgHrBpm": 125,
+          "actualDistanceM": 8
+        },
+        {
+          "stepIndex": 1,
+          "startedAtSec": 2,
+          "endedAtSec": 4,
+          "actualAvgPowerW": 350,
+          "actualAvgHrBpm": 145,
+          "actualDistanceM": 4
+        }
+      ],
+      "encodedBase64": "TFZSUgEALQIAAHsiY29sdW1ucyI6WyJlbGFwc2VkU2VjIiwicG93ZXJXIiwiaGVhcnRSYXRlQnBtIiwic3BlZWRNcHMiLCJjYWRlbmNlU3BtIiwiYWx0aXR1ZGVNIiwiZGlzdGFuY2VNIiwibGF0IiwibG9uIl0sImRldmljZSI6IkFwcGxlIFdhdGNoIiwicG93ZXJTb3VyY2UiOiJ3YXRjaCIsInByZXBhcmVkUnVuSWQiOiJwcmVwYXJlZC1kZW5zZSIsInJ1bklkIjoiMDE5NWI2ZTAtN2MwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGFhIiwic2FtcGxlUmF0ZUh6IjoxLCJzdGFydGVkQXQiOjE3OTc0MDgwMDAwMDAsInN0ZXBFdmVudHMiOlt7ImVuZGVkQXRTZWMiOjIsImtpbmQiOiJ3b3JrIiwibmFtZSI6IlN0ZXAgMSIsInBsYW5uZWREdXJhdGlvblNlYyI6Miwic3RhcnRlZEF0U2VjIjowLCJzdGVwSW5kZXgiOjAsInRhcmdldCI6eyJ0eXBlIjoibm9uZSJ9fSx7ImVuZGVkQXRTZWMiOjQsImtpbmQiOiJ3b3JrIiwibmFtZSI6IlN0ZXAgMiIsInBsYW5uZWREdXJhdGlvblNlYyI6Miwic3RhcnRlZEF0U2VjIjoyLCJzdGVwSW5kZXgiOjEsInRhcmdldCI6eyJ0eXBlIjoibm9uZSJ9fV0sInZlcnNpb24iOjF9TFZSQwEABAAAAAkAAQAAAA8AAgICAQEAAAAPyAHIAcgByAECAQAAAA/wARQUFAPoAwAAAAQBAAAAAAUKAAAAAAYKAAAADwBQUFAHoIYBAAAIoIYBAAA="
+    },
+    {
+      "name": "sparse samples at 0, 2 and 3 s",
+      "preparedRunId": "prepared-sparse",
+      "stepSeconds": [2, 2],
+      "samples": [
+        {
+          "elapsedSec": 0,
+          "distanceM": 0,
+          "powerW": 100,
+          "heartRateBpm": 120
+        },
+        {
+          "elapsedSec": 2,
+          "distanceM": 8,
+          "powerW": 300,
+          "heartRateBpm": 140
+        },
+        {
+          "elapsedSec": 3,
+          "distanceM": 12,
+          "powerW": 500,
+          "heartRateBpm": 160
+        }
+      ],
+      "expected": [
+        {
+          "stepIndex": 0,
+          "startedAtSec": 0,
+          "endedAtSec": 2,
+          "actualAvgPowerW": 100,
+          "actualAvgHrBpm": 120,
+          "actualDistanceM": 8
+        },
+        {
+          "stepIndex": 1,
+          "startedAtSec": 2,
+          "endedAtSec": 4,
+          "actualAvgPowerW": 400,
+          "actualAvgHrBpm": 150,
+          "actualDistanceM": 4
+        }
+      ],
+      "encodedBase64": "TFZSUgEALgIAAHsiY29sdW1ucyI6WyJlbGFwc2VkU2VjIiwicG93ZXJXIiwiaGVhcnRSYXRlQnBtIiwic3BlZWRNcHMiLCJjYWRlbmNlU3BtIiwiYWx0aXR1ZGVNIiwiZGlzdGFuY2VNIiwibGF0IiwibG9uIl0sImRldmljZSI6IkFwcGxlIFdhdGNoIiwicG93ZXJTb3VyY2UiOiJ3YXRjaCIsInByZXBhcmVkUnVuSWQiOiJwcmVwYXJlZC1zcGFyc2UiLCJydW5JZCI6IjAxOTViNmUwLTdjMDAtNzAwMC04MDAwLTAwMDAwMDAwMDBhYSIsInNhbXBsZVJhdGVIeiI6MSwic3RhcnRlZEF0IjoxNzk3NDA4MDAwMDAwLCJzdGVwRXZlbnRzIjpbeyJlbmRlZEF0U2VjIjoyLCJraW5kIjoid29yayIsIm5hbWUiOiJTdGVwIDEiLCJwbGFubmVkRHVyYXRpb25TZWMiOjIsInN0YXJ0ZWRBdFNlYyI6MCwic3RlcEluZGV4IjowLCJ0YXJnZXQiOnsidHlwZSI6Im5vbmUifX0seyJlbmRlZEF0U2VjIjo0LCJraW5kIjoid29yayIsIm5hbWUiOiJTdGVwIDIiLCJwbGFubmVkRHVyYXRpb25TZWMiOjIsInN0YXJ0ZWRBdFNlYyI6Miwic3RlcEluZGV4IjoxLCJ0YXJnZXQiOnsidHlwZSI6Im5vbmUifX1dLCJ2ZXJzaW9uIjoxfUxWUkMBAAMAAAAJAAEAAAAHAAQCAQEAAAAHyAGQA5ADAgEAAAAH8AEoKAPoAwAAAAQBAAAAAAUKAAAAAAYKAAAABwCgAVAHoIYBAAAIoIYBAAA="
+    },
+    {
+      "name": "unstructured run without a prepared run",
+      "preparedRunId": null,
+      "stepSeconds": [],
+      "samples": [
+        {
+          "elapsedSec": 0,
+          "distanceM": 0,
+          "powerW": 200,
+          "heartRateBpm": 130
+        },
+        {
+          "elapsedSec": 1,
+          "distanceM": 4,
+          "powerW": 210,
+          "heartRateBpm": 132
+        }
+      ],
+      "expected": [],
+      "encodedBase64": "TFZSUgEAJgEAAHsiY29sdW1ucyI6WyJlbGFwc2VkU2VjIiwicG93ZXJXIiwiaGVhcnRSYXRlQnBtIiwic3BlZWRNcHMiLCJjYWRlbmNlU3BtIiwiYWx0aXR1ZGVNIiwiZGlzdGFuY2VNIiwibGF0IiwibG9uIl0sImRldmljZSI6IkFwcGxlIFdhdGNoIiwicG93ZXJTb3VyY2UiOiJ3YXRjaCIsInByZXBhcmVkUnVuSWQiOm51bGwsInJ1bklkIjoiMDE5NWI2ZTAtN2MwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGFhIiwic2FtcGxlUmF0ZUh6IjoxLCJzdGFydGVkQXQiOjE3OTc0MDgwMDAwMDAsInN0ZXBFdmVudHMiOltdLCJ2ZXJzaW9uIjoxfUxWUkMBAAIAAAAJAAEAAAADAAIBAQAAAAOQAxQCAQAAAAOEAgQD6AMAAAAEAQAAAAAFCgAAAAAGCgAAAAMAUAeghgEAAAighgEAAA=="
+    }
+  ]
+}

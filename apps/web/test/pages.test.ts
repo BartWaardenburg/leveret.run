@@ -334,6 +334,48 @@ describe("the API proxy", () => {
     }),
   );
 
+  it.effect.each<readonly [string, Readonly<Record<string, string>>]>([
+    ["a page on the same origin", { origin: "http://localhost", "sec-fetch-site": "same-origin" }],
+    ["a client that is not a browser", { authorization: "Bearer watch-token" }],
+  ])("forwards a recording PUT from %s with its body", ([, headers]) =>
+    Effect.gen(function* () {
+      const sha256 = Str.repeat(64)("a");
+      const receipt = { version: 1, runId: "run-1", sha256, deduplicated: false };
+      const api = apiRoutes({ "/runs/run-1/recording": { status: 200, body: receipt } });
+      const payload = `{"sha256":"${sha256}","recordingBase64":"TFZSUg=="}`;
+      const response = yield* send("/api/runs/run-1/recording", api.layer, {
+        method: "PUT",
+        headers: { ...headers, "content-type": "application/json", cookie: COOKIE },
+        body: payload,
+      });
+      expect(response.status).toBe(200);
+      expect(response.body).toBe(
+        `{"version":1,"runId":"run-1","sha256":"${sha256}","deduplicated":false}`,
+      );
+      const [request] = api.requests;
+      expect(request?.method).toBe("PUT");
+      expect(request?.url).toBe("http://api.test/runs/run-1/recording");
+      expect(request?.headers["content-type"]).toBe("application/json");
+      expect(request?.body).toBe(payload);
+    }),
+  );
+
+  it.effect.each<readonly [string, Readonly<Record<string, string>>]>([
+    ["another origin", { origin: "https://attacker.example" }],
+    ["a cross-site fetch", { "sec-fetch-site": "cross-site" }],
+  ])("refuses a recording PUT from %s with 403 and does not call the API", ([, headers]) =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/runs/run-1/recording": { status: 200, body: {} } });
+      const response = yield* send("/api/runs/run-1/recording", api.layer, {
+        method: "PUT",
+        headers: { ...headers, "content-type": "application/json", cookie: COOKIE },
+        body: "{}",
+      });
+      expect(response.status).toBe(403);
+      expect(api.requests).toStrictEqual([]);
+    }),
+  );
+
   it.effect("forwards a POST without a body", () =>
     Effect.gen(function* () {
       const api = apiRoutes({

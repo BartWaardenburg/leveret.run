@@ -9,14 +9,14 @@ public enum PreparedStepKind: String, Hashable, Sendable, Codable {
 }
 
 /// Condition that ends a compiled step.
-public enum PreparedStepEnd: Hashable, Sendable {
+public enum PreparedStepEnd: Hashable, Sendable, Codable {
     case time(seconds: Double)
     case distance(meters: Double)
     case button
 }
 
 /// Absolute intensity target of a compiled step.
-public enum PreparedStepTarget: Hashable, Sendable {
+public enum PreparedStepTarget: Hashable, Sendable, Codable {
     case power(minWatts: Double, maxWatts: Double)
     case pace(minSecondsPerKilometer: Double, maxSecondsPerKilometer: Double)
     case heartRate(minBeatsPerMinute: Double, maxBeatsPerMinute: Double)
@@ -24,7 +24,7 @@ public enum PreparedStepTarget: Hashable, Sendable {
 }
 
 /// One flat compiled step from a `PreparedRun`.
-public struct PreparedStep: Hashable, Sendable {
+public struct PreparedStep: Hashable, Sendable, Codable {
     public let name: String
     public let kind: PreparedStepKind
     public let end: PreparedStepEnd

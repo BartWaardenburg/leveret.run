@@ -20,9 +20,11 @@ struct WatchHapticPlayer: HapticPlayer {
 
 /// One run on the watch: the workout session, the pod, the clock of one sample per second and the recorder.
 ///
-/// The session saves the workout to Apple Health at the end. The recording goes to the upload queue,
-/// so the run needs no network. When the workout session fails, the session keeps the samples up to
-/// that moment and ends the run.
+/// The session writes each sample to a ``RunJournal``, so a crash loses no sample: the model turns
+/// the journal into a queued recording at the next launch. At the end, the session puts the
+/// recording in the upload queue on disk first, then saves the workout to Apple Health, and starts
+/// the upload without waiting for it. The run needs no network. When the workout session fails,
+/// the session keeps the samples up to that moment and ends the run.
 @MainActor
 @Observable
 final class RunSession {
@@ -46,6 +48,9 @@ final class RunSession {
     private(set) var stepSignal: RunCue?
 
     private let model: WatchModel
+    /// The queue of the account that was paired when the run started.
+    private let queue: UploadQueue?
+    private var journal: RunJournal?
     private let haptics: any HapticPlayer
     private let pod = PodPowerSource()
     private let healthStore = HKHealthStore()
@@ -68,6 +73,7 @@ final class RunSession {
     init(plan: RunPlan, model: WatchModel, haptics: any HapticPlayer = WatchHapticPlayer()) {
         self.plan = plan
         self.model = model
+        queue = model.queue
         self.haptics = haptics
         recorder = WatchRunRecorder(
             identity: WatchRunIdentity(
@@ -119,7 +125,7 @@ final class RunSession {
                 ]
             )
         } catch {
-            phase = .failed(error.localizedDescription)
+            abortStart(error.localizedDescription)
             return
         }
 
@@ -130,7 +136,7 @@ final class RunSession {
         do {
             session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
         } catch {
-            phase = .failed(error.localizedDescription)
+            abortStart(error.localizedDescription)
             return
         }
         let builder = session.associatedWorkoutBuilder()
@@ -169,9 +175,15 @@ final class RunSession {
         do {
             try await builder.beginCollection(at: start)
         } catch {
-            session.end()
-            phase = .failed(error.localizedDescription)
+            abortStart(error.localizedDescription)
             return
+        }
+        if let queue {
+            journal = try? RunJournal.start(
+                directory: queue.journalDirectory,
+                identity: recorder.identity,
+                steps: plan.steps
+            )
         }
         phase = .running
         tick()
@@ -184,13 +196,17 @@ final class RunSession {
         buttonPressed = true
     }
 
-    /// Ends the run, saves the workout to Apple Health and puts the recording in the upload queue.
+    /// Ends the run: puts the recording in the upload queue on disk, then saves the workout to
+    /// Apple Health. The upload runs in the background, so the end never waits for the network.
     func end() async {
         guard phase == .running, let session, let builder else { return }
         phase = .ending
         clockTask?.cancel()
         clockTask = nil
         tick()
+        let queued = queueRecording()
+        releaseSensors()
+        haptics.play(queued ? .workoutEnd : .failure)
         session.end()
         var healthSaved = false
         do {
@@ -199,26 +215,51 @@ final class RunSession {
         } catch {
             healthSaved = false
         }
-        await finishRecording(healthSaved: healthSaved)
+        phase = .ended(queued: queued, healthSaved: healthSaved)
+        self.session = nil
+        self.builder = nil
+        bridge = nil
     }
 
-    private func finishRecording(healthSaved: Bool) async {
+    /// Writes the recording to the upload queue and removes the journal. Returns `false` when the
+    /// queue refused the recording. The journal then stays, so the next launch can try again.
+    private func queueRecording() -> Bool {
+        guard let queue else { return false }
+        do {
+            let finished = try recorder.finish()
+            try queue.enqueue(runId: finished.recording.header.runId, sha256: finished.sha256, recording: finished.data)
+        } catch {
+            return false
+        }
+        journal?.discard()
+        journal = nil
+        model.recordingQueued()
+        return true
+    }
+
+    /// Stops the pod and every task of the session.
+    private func releaseSensors() {
+        clockTask?.cancel()
+        clockTask = nil
         pod.stop()
         tasks.forEach { $0.cancel() }
         tasks = []
         signalTask?.cancel()
+        signalTask = nil
         stepSignal = nil
-        let queued: Bool
-        do {
-            queued = await model.enqueue(try recorder.finish())
-        } catch {
-            queued = false
-        }
-        haptics.play(queued ? .workoutEnd : .failure)
-        phase = .ended(queued: queued, healthSaved: healthSaved)
+    }
+
+    /// Ends a start that failed: releases the pod and the tasks, and ends the workout session.
+    private func abortStart(_ message: String) {
+        releaseSensors()
+        journal?.discard()
+        journal = nil
+        session?.end()
+        builder?.discardWorkout()
         session = nil
         builder = nil
         bridge = nil
+        phase = .failed(message)
     }
 
     private func startClock() {
@@ -245,17 +286,17 @@ final class RunSession {
         case .pod: power = podIsFresh ? podPower?.watts : nil
         case .watch: power = watchPower
         }
-        let events = recorder.record(
-            WatchRunSample(
-                elapsedSec: elapsed,
-                distanceM: distance,
-                powerW: power,
-                heartRateBpm: heartRate,
-                speedMps: podIsFresh ? (podSpeed ?? watchSpeed) : watchSpeed,
-                cadenceSpm: podIsFresh ? podCadence : nil,
-                buttonPressed: buttonPressed
-            )
+        let sample = WatchRunSample(
+            elapsedSec: elapsed,
+            distanceM: distance,
+            powerW: power,
+            heartRateBpm: heartRate,
+            speedMps: podIsFresh ? (podSpeed ?? watchSpeed) : watchSpeed,
+            cadenceSpm: podIsFresh ? podCadence : nil,
+            buttonPressed: buttonPressed
         )
+        let events = recorder.record(sample)
+        try? journal?.append(sample)
         buttonPressed = false
         guard let cue = RunCue.cue(for: events) else { return }
         switch cue {
@@ -300,18 +341,21 @@ final class RunSession {
         }
     }
 
-    /// Keeps the samples up to now, ends the session and queues the recording.
+    /// Keeps the samples up to now, queues the recording and ends the session.
     private func fail(_ message: String) {
         guard phase == .running else { return }
         clockTask?.cancel()
         clockTask = nil
         tick()
         phase = .ending
+        _ = queueRecording()
+        releaseSensors()
+        haptics.play(.failure)
         session?.end()
         builder?.discardWorkout()
-        Task {
-            await finishRecording(healthSaved: false)
-            phase = .failed(message)
-        }
+        session = nil
+        builder = nil
+        bridge = nil
+        phase = .failed(message)
     }
 }

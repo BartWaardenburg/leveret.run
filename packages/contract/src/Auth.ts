@@ -7,6 +7,7 @@ import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSecurity from "effect/http-api/HttpApiSecurity";
 import * as Schema from "effect/Schema";
 import { InternalError, Unauthorized } from "./Errors.ts";
+import { EpochMillis } from "./Time.ts";
 
 /** Name of the `HttpOnly` session cookie set for web clients. */
 export const SESSION_COOKIE_NAME = "leveret_session";
@@ -91,13 +92,13 @@ export const AuthSessionResponse = Schema.Struct({
   userId: Schema.NonEmptyString,
   deviceId: Schema.NonEmptyString,
   sessionToken: Schema.NonEmptyString,
-  expiresAt: Schema.Int,
+  expiresAt: EpochMillis,
 }).annotate({ identifier: "AuthSessionResponse" });
 
 export const SessionInfoResponse = Schema.Struct({
   userId: Schema.NonEmptyString,
   deviceId: Schema.NonEmptyString,
-  expiresAt: Schema.Int,
+  expiresAt: EpochMillis,
 }).annotate({ identifier: "SessionInfoResponse" });
 
 export const LogoutResponse = Schema.Struct({
@@ -113,7 +114,7 @@ export const WatchCodeRequest = Schema.Struct({
 export const WatchCodeResponse = Schema.Struct({
   code: Schema.NonEmptyString,
   pollSecret: Schema.NonEmptyString,
-  expiresAt: Schema.Int,
+  expiresAt: EpochMillis,
 }).annotate({ identifier: "WatchCodeResponse" });
 
 /** Request from a signed-in web user to claim a watch pairing code. */
@@ -127,7 +128,7 @@ export const WatchClaimResponse = Schema.Struct({
   ok: Schema.Literal(true),
   deviceId: Schema.NonEmptyString,
   deviceLabel: Schema.NonEmptyString,
-  expiresAt: Schema.Int,
+  expiresAt: EpochMillis,
 }).annotate({ identifier: "WatchClaimResponse" });
 
 /** Poll request from a watch waiting for its pairing code to be claimed. */
@@ -141,10 +142,16 @@ export const WatchPollPending = Schema.Struct({
   status: Schema.Literal("pending"),
 }).annotate({ identifier: "WatchPollPending" });
 
-/** Watch poll response delivering the single-use watch-scoped bearer session token. */
+/**
+ * Watch poll response delivering the single-use watch-scoped bearer session
+ * token. `userId` is the account that claimed the code. The watch keeps its
+ * queued recordings per account, so a new pairing with another account cannot
+ * upload them.
+ */
 export const WatchPollClaimed = Schema.Struct({
   status: Schema.Literal("claimed"),
   sessionToken: Schema.NonEmptyString,
+  userId: Schema.NonEmptyString,
 }).annotate({ identifier: "WatchPollClaimed" });
 
 /** Result of polling a watch pairing code. */

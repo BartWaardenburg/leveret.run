@@ -18,6 +18,7 @@ import type { RunStepResult } from "@leveret/contract/Runs";
 import { computePowerCurve } from "@leveret/models/PowerCurve";
 import { computeRunSignature } from "@leveret/models/Signature";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -472,14 +473,32 @@ const computeInTargetPct = (
   return valid > 0 ? Math.round((inTarget / valid) * 1000) / 10 : null;
 };
 
+/** The index of the first row whose `elapsedSec` is at or after `second`, or the row count. */
+const firstRowAtOrAfter = (elapsedSec: ReadonlyArray<number>, second: number): number => {
+  return Option.getOrElse(
+    Arr.findFirstIndex(elapsedSec, (value) => value >= second),
+    () => elapsedSec.length,
+  );
+};
+
+/**
+ * Computes the planned-vs-actual result of each step. A step holds the rows
+ * whose `elapsedSec` is in `[startedAtSec, endedAtSec)`, so a gap in the
+ * timestamps does not move a row into the wrong step. The averages use those
+ * rows. The distance runs from the first row of the step to the first row at
+ * or after `endedAtSec`, which is the first row of the next step. The last
+ * step has no such row and ends at its own last row. `WatchRunRecorder` in
+ * `swift/LeveretCore` uses the same rule.
+ */
 const computeStepResults = (
   events: ReadonlyArray<RecordingStepEvent>,
   samples: RunSampleColumns,
 ): ReadonlyArray<RunStepResult> => {
   const sampleCount = samples.elapsedSec.length;
   return Arr.map(events, (event): RunStepResult => {
-    const from = Math.max(0, Math.min(event.startedAtSec, sampleCount));
-    const to = Math.max(from, Math.min(event.endedAtSec, sampleCount));
+    const from = firstRowAtOrAfter(samples.elapsedSec, event.startedAtSec);
+    const to = Math.max(from, firstRowAtOrAfter(samples.elapsedSec, event.endedAtSec));
+    const distanceEnd = to < sampleCount ? to + 1 : to;
     const actualDurationSec = Math.max(0, event.endedAtSec - event.startedAtSec);
     return {
       stepIndex: event.stepIndex,
@@ -488,7 +507,7 @@ const computeStepResults = (
       startedAtSec: event.startedAtSec,
       endedAtSec: event.endedAtSec,
       actualDurationSec,
-      actualDistanceM: distanceDelta(samples.distanceM, from, to),
+      actualDistanceM: distanceDelta(samples.distanceM, from, distanceEnd),
       averagePowerW: round1(meanSlice(samples.powerW, from, to)),
       averageHeartRateBpm: roundInt(meanSlice(samples.heartRateBpm, from, to)),
       averageSpeedMps: round3(meanSlice(samples.speedMps, from, to)),

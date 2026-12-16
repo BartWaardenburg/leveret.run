@@ -305,6 +305,52 @@ export const workoutRoutes: Readonly<Record<string, Answer>> = {
   [`/runs/${workoutRun.id}`]: { status: 200, body: workoutDetail },
 };
 
+/** A short workout run: four samples at 0 to 3 s and two steps of 2 s. */
+export const shortWorkoutRun: RunSummary = repsRun("run_reps_short", 0, "reps");
+
+const shortStep = (stepIndex: number, name: string, startedAtSec: number) => ({
+  stepIndex,
+  name,
+  kind: stepIndex === 0 ? ("warmUp" as const) : ("work" as const),
+  startedAtSec,
+  endedAtSec: startedAtSec + 2,
+  actualDurationSec: 2,
+  actualDistanceM: 8,
+  averagePowerW: 250,
+  averageHeartRateBpm: 140,
+  averageSpeedMps: 4,
+  plannedDurationSec: 2,
+  plannedDistanceM: null,
+  plannedMinPowerW: null,
+  plannedMaxPowerW: null,
+  inTargetPct: null,
+});
+
+/** The answers of the API for the short workout run. */
+export const shortWorkoutRoutes: Readonly<Record<string, Answer>> = {
+  ...signedInRoutes,
+  "/runs": { status: 200, body: { version: 1, runs: [shortWorkoutRun] } },
+  [`/runs/${shortWorkoutRun.id}`]: {
+    status: 200,
+    body: {
+      ...runDetail,
+      run: shortWorkoutRun,
+      columns: {
+        elapsedSec: [0, 1, 2, 3],
+        powerW: [240, 245, 255, 260],
+        heartRateBpm: [138, 139, 141, 142],
+        speedMps: [4, 4, 4, 4],
+        cadenceSpm: [178, 178, 178, 178],
+        altitudeM: [null, null, null, null],
+        distanceM: [0, 4, 8, 12],
+        lat: [null, null, null, null],
+        lon: [null, null, null, null],
+      },
+      stepResults: [shortStep(0, "Warm-up", 0), shortStep(1, "Rep 1", 2)],
+    },
+  },
+};
+
 /** The answer of a claimed watch pairing code. */
 export const watchClaimed: Answer = {
   status: 200,

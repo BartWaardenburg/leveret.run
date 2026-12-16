@@ -178,6 +178,26 @@ public struct RecordingHeader: Codable, Equatable, Sendable {
         self.columns = columns
         self.stepEvents = stepEvents
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, runId, preparedRunId, family, powerSource, device, startedAt, sampleRateHz, columns, stepEvents
+    }
+
+    /// Writes `preparedRunId` as an explicit `null` for an unstructured run. The TypeScript
+    /// `RecordingHeader` schema requires the key. The encoder omits `family` when it is `nil`.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(runId, forKey: .runId)
+        try container.encode(preparedRunId, forKey: .preparedRunId)
+        try container.encodeIfPresent(family, forKey: .family)
+        try container.encode(powerSource, forKey: .powerSource)
+        try container.encode(device, forKey: .device)
+        try container.encode(startedAt, forKey: .startedAt)
+        try container.encode(sampleRateHz, forKey: .sampleRateHz)
+        try container.encode(columns, forKey: .columns)
+        try container.encode(stepEvents, forKey: .stepEvents)
+    }
 }
 
 /// 1 Hz sample columns matching `RunSampleColumns` in `@leveret/ingest`.
