@@ -7,7 +7,12 @@
  */
 import type { PreparedStep, StepTarget } from "@leveret/contract/PreparedRun";
 
-/** One 1 Hz sensor and button sample fed into the step state machine. */
+/**
+ * One 1 Hz sensor and button sample fed into the step state machine.
+ *
+ * `elapsedSec` is monotonic moving seconds, and `buttonPressed` is edge-triggered
+ * (true only on the tick when the runner pressed the lap/advance button, not held).
+ */
 export interface StepSample {
   readonly elapsedSec: number;
   readonly distanceM: number;
@@ -108,16 +113,20 @@ const computeRemaining = (
   stepStartDistanceM: number,
 ): StepRemaining => {
   switch (step.end.type) {
-    case "time":
+    case "time": {
+      const raw = step.end.seconds - (sample.elapsedSec - stepStartElapsedSec);
       return {
         type: "seconds",
-        value: Math.max(0, step.end.seconds - (sample.elapsedSec - stepStartElapsedSec)),
+        value: Number.isFinite(raw) ? Math.max(0, raw) : 0,
       };
-    case "distance":
+    }
+    case "distance": {
+      const raw = step.end.meters - (sample.distanceM - stepStartDistanceM);
       return {
         type: "meters",
-        value: Math.max(0, step.end.meters - (sample.distanceM - stepStartDistanceM)),
+        value: Number.isFinite(raw) ? Math.max(0, raw) : 0,
       };
+    }
     case "button":
       return { type: "open" };
   }
@@ -126,14 +135,14 @@ const computeRemaining = (
 const tryCompleteStep = (step: PreparedStep, cursor: StepCursor, sample: StepSample): boolean => {
   switch (step.end.type) {
     case "time":
-      if (sample.elapsedSec - cursor.stepStartElapsedSec < step.end.seconds) {
+      if (!(sample.elapsedSec - cursor.stepStartElapsedSec >= step.end.seconds)) {
         return false;
       }
       cursor.stepStartElapsedSec += step.end.seconds;
       cursor.stepStartDistanceM = sample.distanceM;
       return true;
     case "distance":
-      if (sample.distanceM - cursor.stepStartDistanceM < step.end.meters) {
+      if (!(sample.distanceM - cursor.stepStartDistanceM >= step.end.meters)) {
         return false;
       }
       cursor.stepStartDistanceM += step.end.meters;
@@ -195,7 +204,11 @@ export const advanceStepMachine = (
   steps: ReadonlyArray<PreparedStep>,
   sample: StepSample,
 ): StepTransitionResult => {
-  if (state.status === "completed") {
+  if (
+    state.status === "completed" ||
+    !Number.isFinite(sample.elapsedSec) ||
+    !Number.isFinite(sample.distanceM)
+  ) {
     return { state, events: [] };
   }
 

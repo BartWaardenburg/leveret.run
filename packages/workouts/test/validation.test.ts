@@ -167,4 +167,72 @@ describe("workout validation (ADR 0011)", () => {
       yield* validateWorkout(feasibleRepeats, runner);
     }),
   );
+
+  it.effect("rejects distance-ended and button-ended steps above CP", () =>
+    Effect.gen(function* () {
+      const distanceAboveCp: Workout = {
+        version: WORKOUT_VERSION,
+        id: "distance-above-cp",
+        name: "10 km at 150% CP",
+        family: "test",
+        elements: [
+          {
+            type: "step",
+            kind: "work",
+            name: "10 km surge",
+            end: { type: "meters", meters: 10_000 },
+            target: { type: "percentCp", lowPct: 145, highPct: 155 },
+          },
+        ],
+      };
+      const distErr = yield* Effect.flip(validateWorkout(distanceAboveCp, runner));
+      expect(distErr.code).toBe("above-cp-requires-duration");
+
+      const buttonAboveCp: Workout = {
+        version: WORKOUT_VERSION,
+        id: "button-above-cp",
+        name: "Open sprint",
+        family: "test",
+        elements: [
+          {
+            type: "step",
+            kind: "work",
+            name: "Open sprint",
+            end: { type: "button" },
+            target: { type: "percentCp", lowPct: 195, highPct: 205 },
+          },
+        ],
+      };
+      const btnErr = yield* Effect.flip(validateWorkout(buttonAboveCp, runner));
+      expect(btnErr.code).toBe("above-cp-requires-duration");
+    }),
+  );
+
+  it.effect("rejects repeat counts above the maximum cap", () =>
+    Effect.gen(function* () {
+      const hugeRepeat: Workout = {
+        version: WORKOUT_VERSION,
+        id: "huge-repeat",
+        name: "Too many reps",
+        family: "reps",
+        elements: [
+          {
+            type: "repeat",
+            count: 101,
+            steps: [
+              {
+                type: "step",
+                kind: "work",
+                name: "Easy",
+                end: { type: "seconds", seconds: 60 },
+                target: { type: "percentCp", lowPct: 70, highPct: 80 },
+              },
+            ],
+          },
+        ],
+      };
+      const err = yield* Effect.flip(validateWorkout(hugeRepeat, runner));
+      expect(err.code).toBe("invalid-repeat-count");
+    }),
+  );
 });

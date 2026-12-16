@@ -135,4 +135,53 @@ describe("step state machine shared vectors", () => {
     expect(next.state.status).toBe("completed");
     expect(next.events).toEqual([]);
   });
+
+  it("ignores non-finite elapsedSec or distanceM samples without advancing or emitting NaN", () => {
+    const steps: ReadonlyArray<PreparedRun["steps"][number]> = [
+      {
+        name: "Warm-up",
+        kind: "warmUp",
+        end: { type: "time", seconds: 600 },
+        target: { type: "power", minWatts: 200, maxWatts: 240 },
+      },
+      {
+        name: "Rep",
+        kind: "work",
+        end: { type: "distance", meters: 800 },
+        target: { type: "power", minWatts: 300, maxWatts: 320 },
+      },
+      {
+        name: "Cool-down",
+        kind: "coolDown",
+        end: { type: "time", seconds: 600 },
+        target: { type: "none" },
+      },
+    ];
+    const started = advanceStepMachine(createStepMachineState(steps), steps, {
+      elapsedSec: 0,
+      distanceM: 0,
+      powerW: 220,
+      buttonPressed: false,
+    });
+    expect(started.state.status).toBe("active");
+    expect(started.state.activeStepIndex).toBe(0);
+
+    const nanTick = advanceStepMachine(started.state, steps, {
+      elapsedSec: Number.NaN,
+      distanceM: Number.NaN,
+      powerW: 220,
+      buttonPressed: false,
+    });
+    expect(nanTick.state).toEqual(started.state);
+    expect(nanTick.events).toEqual([]);
+
+    const infTick = advanceStepMachine(started.state, steps, {
+      elapsedSec: Number.POSITIVE_INFINITY,
+      distanceM: 100,
+      powerW: 220,
+      buttonPressed: false,
+    });
+    expect(infTick.state).toEqual(started.state);
+    expect(infTick.events).toEqual([]);
+  });
 });

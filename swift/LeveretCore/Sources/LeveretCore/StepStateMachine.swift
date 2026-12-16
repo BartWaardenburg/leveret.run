@@ -39,6 +39,9 @@ public struct PreparedStep: Hashable, Sendable {
 }
 
 /// One 1 Hz sensor and button sample fed into the step state machine.
+///
+/// `elapsedSec` is monotonic moving seconds, and `buttonPressed` is edge-triggered
+/// (true only on the tick when the runner pressed the lap/advance button, not held).
 public struct StepSample: Hashable, Sendable, Codable {
     public let elapsedSec: Double
     public let distanceM: Double
@@ -139,7 +142,7 @@ public enum StepStateMachine {
         steps: [PreparedStep],
         sample: StepSample
     ) -> StepTransitionResult {
-        if state.status == .completed {
+        if state.status == .completed || !sample.elapsedSec.isFinite || !sample.distanceM.isFinite {
             return StepTransitionResult(state: state, events: [])
         }
 

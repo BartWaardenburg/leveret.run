@@ -5,11 +5,12 @@
  * single-step W' feasibility above critical power, and cumulative W' balance
  * across repeats using Skiba exponential recovery.
  */
-import type {
-  Workout,
-  WorkoutElement,
-  WorkoutStep,
-  WorkoutStepTarget,
+import {
+  MAX_WORKOUT_REPEAT_COUNT,
+  type Workout,
+  type WorkoutElement,
+  type WorkoutStep,
+  type WorkoutStepTarget,
 } from "@leveret/contract/Workout";
 import * as Effect from "effect/Effect";
 import { WorkoutValidationError } from "./Errors.ts";
@@ -146,10 +147,14 @@ const flattenElements = (
         flattened.push(element);
         continue;
       }
-      if (!Number.isInteger(element.count) || element.count < 1) {
+      if (
+        !Number.isInteger(element.count) ||
+        element.count < 1 ||
+        element.count > MAX_WORKOUT_REPEAT_COUNT
+      ) {
         return yield* new WorkoutValidationError({
           code: "invalid-repeat-count",
-          message: "Repeat count must be an integer greater than or equal to 1.",
+          message: `Repeat count must be an integer between 1 and ${String(MAX_WORKOUT_REPEAT_COUNT)}.`,
         });
       }
       if (element.steps.length === 0) {
@@ -173,18 +178,30 @@ const advanceWPrimeBalance = (
   physiology: RunnerPhysiology,
   wPrimeBalance: number,
 ): Effect.Effect<number, WorkoutValidationError> => {
-  if (step.end.type !== "seconds") {
-    return Effect.succeed(wPrimeBalance);
-  }
   const targetWatts = representativePowerWatts(step.target, physiology.cpWatts);
   if (targetWatts === null) {
+    return Effect.succeed(wPrimeBalance);
+  }
+
+  if (step.end.type !== "seconds") {
+    if (targetWatts > physiology.cpWatts) {
+      return Effect.fail(
+        new WorkoutValidationError({
+          code: "above-cp-requires-duration",
+          message:
+            "Steps above critical power must have a fixed duration in seconds to verify W' feasibility.",
+          stepIndex,
+          stepName: step.name,
+        }),
+      );
+    }
     return Effect.succeed(wPrimeBalance);
   }
 
   const durationSec = step.end.seconds;
   if (targetWatts > physiology.cpWatts) {
     const excessWatts = targetWatts - physiology.cpWatts;
-    if (durationSec > physiology.wPrimeJoules / excessWatts) {
+    if (durationSec >= physiology.wPrimeJoules / excessWatts) {
       return Effect.fail(
         new WorkoutValidationError({
           code: "step-exceeds-w-prime",

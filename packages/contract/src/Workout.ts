@@ -14,7 +14,13 @@ const Version = Schema.Literal(WORKOUT_VERSION).check(Schema.isInt());
 
 const Positive = Schema.Finite.check(Schema.isGreaterThan(0));
 
-const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+/** Maximum number of repetitions allowed in a single repeat block. */
+export const MAX_WORKOUT_REPEAT_COUNT = 100;
+
+const RepeatCount = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1),
+  Schema.isLessThanOrEqualTo(MAX_WORKOUT_REPEAT_COUNT),
+);
 
 /** Training family of a workout. */
 export const WorkoutFamily = Schema.Literals([
@@ -117,7 +123,7 @@ export type WorkoutStep = typeof WorkoutStep.Type;
 /** Repeated block of steps in a workout definition. */
 export const WorkoutRepeat = Schema.Struct({
   type: Schema.Literal("repeat"),
-  count: PositiveInt,
+  count: RepeatCount,
   steps: Schema.Array(WorkoutStep),
 }).annotate({ identifier: "WorkoutRepeat" });
 

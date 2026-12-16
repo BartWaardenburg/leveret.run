@@ -12,6 +12,7 @@ export const WorkoutValidationErrorCode = Schema.Literals([
   "non-positive-distance",
   "reversed-target-bounds",
   "invalid-physiology",
+  "above-cp-requires-duration",
   "step-exceeds-w-prime",
   "w-prime-depleted",
 ]);
@@ -33,9 +34,14 @@ export class WorkoutValidationError extends Schema.TaggedError<WorkoutValidation
 export const WorkoutCompileErrorCode = Schema.Literals([
   "invalid-cp",
   "invalid-date",
+  "invalid-run-id",
   "empty-workout",
   "empty-repeat",
+  "invalid-repeat-count",
+  "invalid-step-end",
+  "reversed-target-bounds",
   "non-positive-target",
+  "invalid-prepared-run",
 ]);
 
 export type WorkoutCompileErrorCode = typeof WorkoutCompileErrorCode.Type;

@@ -326,6 +326,48 @@ describe("workout compiler", () => {
         }),
       );
       expect(badDate.code).toBe("invalid-date");
+
+      const impossibleDate = yield* Effect.flip(
+        compileWorkout(THRESHOLD_5X4M_WORKOUT, {
+          cpWatts: 300,
+          runId: "run-1",
+          scheduledAt: "2026-99-99",
+        }),
+      );
+      expect(impossibleDate.code).toBe("invalid-date");
+
+      const emptyRunId = yield* Effect.flip(
+        compileWorkout(THRESHOLD_5X4M_WORKOUT, {
+          cpWatts: 300,
+          runId: "",
+          scheduledAt: "2026-12-16",
+        }),
+      );
+      expect(emptyRunId.code).toBe("invalid-run-id");
+
+      const reversedTargets: Workout = {
+        version: WORKOUT_VERSION,
+        id: "reversed",
+        name: "Reversed targets",
+        family: "test",
+        elements: [
+          {
+            type: "step",
+            kind: "work",
+            name: "Bad range",
+            end: { type: "seconds", seconds: 60 },
+            target: { type: "percentCp", lowPct: 120, highPct: 80 },
+          },
+        ],
+      };
+      const reversedErr = yield* Effect.flip(
+        compileWorkout(reversedTargets, {
+          cpWatts: 300,
+          runId: "run-1",
+          scheduledAt: "2026-12-16",
+        }),
+      );
+      expect(reversedErr.code).toBe("reversed-target-bounds");
     }),
   );
 

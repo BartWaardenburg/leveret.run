@@ -245,3 +245,43 @@ private struct VectorTick: Decodable {
     #expect(next.state.status == .completed)
     #expect(next.events.isEmpty)
 }
+
+@Test func nonFiniteSamplesLeaveMachineUnchanged() {
+    let steps = [
+        PreparedStep(
+            name: "Warm-up",
+            kind: .warmUp,
+            end: .time(seconds: 600),
+            target: .power(minWatts: 200, maxWatts: 240)
+        ),
+        PreparedStep(
+            name: "Rep",
+            kind: .work,
+            end: .distance(meters: 800),
+            target: .power(minWatts: 300, maxWatts: 320)
+        ),
+    ]
+    let started = StepStateMachine.advance(
+        state: StepStateMachine.initialState(for: steps),
+        steps: steps,
+        sample: StepSample(elapsedSec: 0, distanceM: 0, powerW: 220, buttonPressed: false)
+    )
+    #expect(started.state.status == .active)
+    #expect(started.state.activeStepIndex == 0)
+
+    let nanTick = StepStateMachine.advance(
+        state: started.state,
+        steps: steps,
+        sample: StepSample(elapsedSec: .nan, distanceM: .nan, powerW: 220, buttonPressed: false)
+    )
+    #expect(nanTick.state == started.state)
+    #expect(nanTick.events.isEmpty)
+
+    let infTick = StepStateMachine.advance(
+        state: started.state,
+        steps: steps,
+        sample: StepSample(elapsedSec: .infinity, distanceM: 100, powerW: 220, buttonPressed: false)
+    )
+    #expect(infTick.state == started.state)
+    #expect(infTick.events.isEmpty)
+}
