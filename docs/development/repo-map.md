@@ -15,6 +15,7 @@ Leveret is a pnpm monorepo for TypeScript (Cloudflare Workers and Effect UI) plu
 | `packages/db/` | SQL migrations for the D1 accounts database | Pure SQL migration files |
 | `packages/tokens/` | Reed Rhythm design tokens as typed data, and the script that writes `generated/tokens.css` and `swift/LeveretCore/Sources/LeveretCore/DesignTokens.swift` | No Node built-ins in `src/`; `pnpm tokens:check` fails when a written file is older than the tokens |
 | `packages/ui/` | Pure chart geometry (`src/geometry/`), Effect UI views (`src/components/`), and shared geometry vectors in `vectors/` | No React, no Storybook, no Node built-ins in `src/`; the geometry emits no `NaN` |
+| `packages/workouts/` | Workout compiler, ADR 0011 validation, starter workout catalogue, and shared 1 Hz step state machine | Zero I/O, no Node built-ins; step machine matches `swift/LeveretCore/Sources/LeveretCore/StepStateMachine.swift` |
 | `swift/LeveretCore/` | Step state machine, recording writer, upload queue | Foundation only; runs `swift test` on Linux |
 | `swift/LeveretAPI/` | Swift types and client generated from `packages/contract/openapi.json` | Generated code is committed; `scripts/generate.sh --check` fails when it is older than the contract |
 | `swift/LeveretDevice/` | Hardware protocols (workout session, power, location, haptics) with fakes | Tested on macOS with fake sources |
