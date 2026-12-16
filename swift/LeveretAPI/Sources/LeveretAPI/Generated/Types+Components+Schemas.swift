@@ -527,11 +527,13 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/RunSummary/filename`.
             public var filename: Swift.String
             /// - Remark: Generated from `#/components/schemas/RunSummary/startedAt`.
-            public var startedAt: Swift.Int
+            public var startedAt: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/RunSummary/durationSec`.
             public var durationSec: Swift.Int
             /// - Remark: Generated from `#/components/schemas/RunSummary/distanceM`.
             public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RunSummary/family`.
+            public var family: Components.Schemas.WorkoutFamily?
             /// - Remark: Generated from `#/components/schemas/RunSummary/signature64`.
             public var signature64: Components.Schemas.RunSignature64
             /// - Remark: Generated from `#/components/schemas/RunSummary/bestPowers`.
@@ -547,6 +549,7 @@ extension Components {
             ///   - startedAt:
             ///   - durationSec:
             ///   - distanceM:
+            ///   - family:
             ///   - signature64:
             ///   - bestPowers:
             ///   - changeSeq:
@@ -554,9 +557,10 @@ extension Components {
                 id: Swift.String,
                 sourceId: Swift.String,
                 filename: Swift.String,
-                startedAt: Swift.Int,
+                startedAt: Swift.Int64,
                 durationSec: Swift.Int,
                 distanceM: Swift.Double,
+                family: Components.Schemas.WorkoutFamily? = nil,
                 signature64: Components.Schemas.RunSignature64,
                 bestPowers: [Components.Schemas.BestPowerEntry],
                 changeSeq: Swift.Int
@@ -567,6 +571,7 @@ extension Components {
                 self.startedAt = startedAt
                 self.durationSec = durationSec
                 self.distanceM = distanceM
+                self.family = family
                 self.signature64 = signature64
                 self.bestPowers = bestPowers
                 self.changeSeq = changeSeq
@@ -578,6 +583,7 @@ extension Components {
                 case startedAt
                 case durationSec
                 case distanceM
+                case family
                 case signature64
                 case bestPowers
                 case changeSeq
@@ -597,7 +603,7 @@ extension Components {
                     forKey: .filename
                 )
                 self.startedAt = try container.decode(
-                    Swift.Int.self,
+                    Swift.Int64.self,
                     forKey: .startedAt
                 )
                 self.durationSec = try container.decode(
@@ -607,6 +613,10 @@ extension Components {
                 self.distanceM = try container.decode(
                     Swift.Double.self,
                     forKey: .distanceM
+                )
+                self.family = try container.decodeIfPresent(
+                    Components.Schemas.WorkoutFamily.self,
+                    forKey: .family
                 )
                 self.signature64 = try container.decode(
                     Components.Schemas.RunSignature64.self,
@@ -627,6 +637,7 @@ extension Components {
                     "startedAt",
                     "durationSec",
                     "distanceM",
+                    "family",
                     "signature64",
                     "bestPowers",
                     "changeSeq"
@@ -678,6 +689,14 @@ extension Components {
             public init(from decoder: any Swift.Decoder) throws {
                 try decoder.ensureNoAdditionalProperties(knownKeys: [])
             }
+        }
+        /// - Remark: Generated from `#/components/schemas/WorkoutFamily`.
+        @frozen public enum WorkoutFamily: String, Codable, Hashable, Sendable, CaseIterable {
+            case easy = "easy"
+            case reps = "reps"
+            case long = "long"
+            case steadyHard = "steady_hard"
+            case test = "test"
         }
         /// - Remark: Generated from `#/components/schemas/RunListDocument`.
         public struct RunListDocument: Codable, Hashable, Sendable {
@@ -963,6 +982,8 @@ extension Components {
             public var name: Swift.String
             /// - Remark: Generated from `#/components/schemas/PreparedRun/date`.
             public var date: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PreparedRun/family`.
+            public var family: Components.Schemas.WorkoutFamily?
             /// - Remark: Generated from `#/components/schemas/PreparedRun/steps`.
             public var steps: [Components.Schemas.PreparedStep]
             /// Creates a new `PreparedRun`.
@@ -972,18 +993,21 @@ extension Components {
             ///   - id:
             ///   - name:
             ///   - date:
+            ///   - family:
             ///   - steps:
             public init(
                 version: Components.Schemas.PreparedRun.VersionPayload,
                 id: Swift.String,
                 name: Swift.String,
                 date: Swift.String,
+                family: Components.Schemas.WorkoutFamily? = nil,
                 steps: [Components.Schemas.PreparedStep]
             ) {
                 self.version = version
                 self.id = id
                 self.name = name
                 self.date = date
+                self.family = family
                 self.steps = steps
             }
             public enum CodingKeys: String, CodingKey {
@@ -991,6 +1015,7 @@ extension Components {
                 case id
                 case name
                 case date
+                case family
                 case steps
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -1011,6 +1036,10 @@ extension Components {
                     Swift.String.self,
                     forKey: .date
                 )
+                self.family = try container.decodeIfPresent(
+                    Components.Schemas.WorkoutFamily.self,
+                    forKey: .family
+                )
                 self.steps = try container.decode(
                     [Components.Schemas.PreparedStep].self,
                     forKey: .steps
@@ -1020,6 +1049,7 @@ extension Components {
                     "id",
                     "name",
                     "date",
+                    "family",
                     "steps"
                 ])
             }
@@ -1632,21 +1662,27 @@ extension Components {
             public var status: Components.Schemas.WatchPollClaimed.StatusPayload
             /// - Remark: Generated from `#/components/schemas/WatchPollClaimed/sessionToken`.
             public var sessionToken: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WatchPollClaimed/userId`.
+            public var userId: Swift.String
             /// Creates a new `WatchPollClaimed`.
             ///
             /// - Parameters:
             ///   - status:
             ///   - sessionToken:
+            ///   - userId:
             public init(
                 status: Components.Schemas.WatchPollClaimed.StatusPayload,
-                sessionToken: Swift.String
+                sessionToken: Swift.String,
+                userId: Swift.String
             ) {
                 self.status = status
                 self.sessionToken = sessionToken
+                self.userId = userId
             }
             public enum CodingKeys: String, CodingKey {
                 case status
                 case sessionToken
+                case userId
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -1658,9 +1694,14 @@ extension Components {
                     Swift.String.self,
                     forKey: .sessionToken
                 )
+                self.userId = try container.decode(
+                    Swift.String.self,
+                    forKey: .userId
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "status",
-                    "sessionToken"
+                    "sessionToken",
+                    "userId"
                 ])
             }
         }
@@ -1782,7 +1823,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/WatchClaimResponse/deviceLabel`.
             public var deviceLabel: Swift.String
             /// - Remark: Generated from `#/components/schemas/WatchClaimResponse/expiresAt`.
-            public var expiresAt: Swift.Int
+            public var expiresAt: Swift.Int64
             /// Creates a new `WatchClaimResponse`.
             ///
             /// - Parameters:
@@ -1794,7 +1835,7 @@ extension Components {
                 ok: Swift.Bool,
                 deviceId: Swift.String,
                 deviceLabel: Swift.String,
-                expiresAt: Swift.Int
+                expiresAt: Swift.Int64
             ) {
                 self.ok = ok
                 self.deviceId = deviceId
@@ -1822,7 +1863,7 @@ extension Components {
                     forKey: .deviceLabel
                 )
                 self.expiresAt = try container.decode(
-                    Swift.Int.self,
+                    Swift.Int64.self,
                     forKey: .expiresAt
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
@@ -1865,7 +1906,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/WatchCodeResponse/pollSecret`.
             public var pollSecret: Swift.String
             /// - Remark: Generated from `#/components/schemas/WatchCodeResponse/expiresAt`.
-            public var expiresAt: Swift.Int
+            public var expiresAt: Swift.Int64
             /// Creates a new `WatchCodeResponse`.
             ///
             /// - Parameters:
@@ -1875,7 +1916,7 @@ extension Components {
             public init(
                 code: Swift.String,
                 pollSecret: Swift.String,
-                expiresAt: Swift.Int
+                expiresAt: Swift.Int64
             ) {
                 self.code = code
                 self.pollSecret = pollSecret
@@ -1897,7 +1938,7 @@ extension Components {
                     forKey: .pollSecret
                 )
                 self.expiresAt = try container.decode(
-                    Swift.Int.self,
+                    Swift.Int64.self,
                     forKey: .expiresAt
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
@@ -1947,7 +1988,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/SessionInfoResponse/deviceId`.
             public var deviceId: Swift.String
             /// - Remark: Generated from `#/components/schemas/SessionInfoResponse/expiresAt`.
-            public var expiresAt: Swift.Int
+            public var expiresAt: Swift.Int64
             /// Creates a new `SessionInfoResponse`.
             ///
             /// - Parameters:
@@ -1957,7 +1998,7 @@ extension Components {
             public init(
                 userId: Swift.String,
                 deviceId: Swift.String,
-                expiresAt: Swift.Int
+                expiresAt: Swift.Int64
             ) {
                 self.userId = userId
                 self.deviceId = deviceId
@@ -1979,7 +2020,7 @@ extension Components {
                     forKey: .deviceId
                 )
                 self.expiresAt = try container.decode(
-                    Swift.Int.self,
+                    Swift.Int64.self,
                     forKey: .expiresAt
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
@@ -1998,7 +2039,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/AuthSessionResponse/sessionToken`.
             public var sessionToken: Swift.String
             /// - Remark: Generated from `#/components/schemas/AuthSessionResponse/expiresAt`.
-            public var expiresAt: Swift.Int
+            public var expiresAt: Swift.Int64
             /// Creates a new `AuthSessionResponse`.
             ///
             /// - Parameters:
@@ -2010,7 +2051,7 @@ extension Components {
                 userId: Swift.String,
                 deviceId: Swift.String,
                 sessionToken: Swift.String,
-                expiresAt: Swift.Int
+                expiresAt: Swift.Int64
             ) {
                 self.userId = userId
                 self.deviceId = deviceId
@@ -2038,7 +2079,7 @@ extension Components {
                     forKey: .sessionToken
                 )
                 self.expiresAt = try container.decode(
-                    Swift.Int.self,
+                    Swift.Int64.self,
                     forKey: .expiresAt
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [

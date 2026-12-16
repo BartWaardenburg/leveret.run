@@ -26,12 +26,15 @@ const Lane = Schema.Struct({
 
 /**
  * The props of the chart: a title, one lane per series, the time between two
- * samples, and the step boundaries in seconds from the start.
+ * samples, the step boundaries in seconds from the start, and the seconds that
+ * the time axis spans. The axis spans at least the samples, so a view that
+ * draws a workout strip above the chart can give both the same time axis.
  */
 const TimeSeriesChartProps = Schema.Struct({
   title: Schema.String,
   lanes: Schema.Array(Lane),
   sampleSeconds: Schema.optional(Schema.Finite),
+  durationSeconds: Schema.optional(Schema.Finite),
   boundaries: Schema.optional(Schema.Array(Schema.Finite)),
   width: Schema.optional(Schema.Finite),
 });
@@ -108,6 +111,20 @@ const LaneView = <M>(h: Html.H<M>, lane: LaneGeometry, index: number) =>
           }),
     );
 
+/** `value` when it is a finite number above zero, otherwise `fallback`. */
+const positiveOr = (value: number | undefined, fallback: number): number =>
+  value !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
+
+/** The seconds of the time axis: the longest lane, or `requested` when it is longer. */
+const axisSeconds = (
+  lanes: ReadonlyArray<{ readonly values: ReadonlyArray<unknown> }>,
+  sampleSeconds: number,
+  requested: number | undefined,
+): number =>
+  Arr.reduce(lanes, positiveOr(requested, 0), (longest, lane) =>
+    Math.max(longest, Math.max(0, lane.values.length - 1) * sampleSeconds),
+  );
+
 /**
  * Power, heart rate and pace over time, one lane per series, with a shared
  * time axis. The step boundaries go through all lanes (DESIGN.md).
@@ -130,15 +147,8 @@ export const TimeSeriesChartView = Html.component({
         : defaultLaneFrame.width + margins,
     );
     const plotWidth = width - margins;
-    const sampleSeconds =
-      h.props.sampleSeconds !== undefined &&
-      Number.isFinite(h.props.sampleSeconds) &&
-      h.props.sampleSeconds > 0
-        ? h.props.sampleSeconds
-        : 1;
-    const duration = Arr.reduce(h.props.lanes, 0, (longest, lane) =>
-      Math.max(longest, Math.max(0, lane.values.length - 1) * sampleSeconds),
-    );
+    const sampleSeconds = positiveOr(h.props.sampleSeconds, 1);
+    const duration = axisSeconds(h.props.lanes, sampleSeconds, h.props.durationSeconds);
     const lanes = Arr.map(h.props.lanes, (lane) =>
       timeSeriesLane(
         {

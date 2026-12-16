@@ -6,7 +6,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Head } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { finite, numberText } from "../format.ts";
+import { finite, numberText, signedText } from "../format.ts";
 import { GetFitness } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
 import {
@@ -28,12 +28,6 @@ const RECENT_DAYS = 14;
 /** The difference between the critical power of Leveret and of Stryd, or `null`. */
 const cpDelta = (leveret: number | null, stryd: number | null): number | null =>
   leveret === null || stryd === null ? null : leveret - stryd;
-
-/** A signed whole number, such as `+12` or `-3`, or `-` when missing. */
-const signedText = (value: number | null): string =>
-  value === null || !Number.isFinite(value)
-    ? numberText(null)
-    : `${value > 0 ? "+" : ""}${value.toFixed(0)}`;
 
 const headRow = <M>(h: Html.H<M>, labels: ReadonlyArray<string>) =>
   h.thead(

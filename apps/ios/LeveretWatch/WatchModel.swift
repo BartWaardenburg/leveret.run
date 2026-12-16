@@ -1,0 +1,280 @@
+import Foundation
+import LeveretAPI
+import LeveretCore
+import Observation
+
+/// The state of the watch application outside a run: the pairing, the prepared runs and the upload queue.
+///
+/// Each account has its own upload queue. The model uploads only the queue of the account that
+/// owns the stored token, with that token, so a pairing with another account never uploads the
+/// recordings of the first account. When the watch loses its pairing, the model forgets the
+/// prepared runs and closes the queue. The recordings stay on disk for a new pairing with the
+/// same account.
+@MainActor
+@Observable
+final class WatchModel {
+    /// The pairing of the watch with an account.
+    enum Pairing: Equatable {
+        /// The build sets no API address.
+        case noServer
+        /// The watch has no token.
+        case unpaired
+        /// The watch asks the server for a code.
+        case requesting
+        /// The watch shows `code` and polls the server.
+        case showing(WatchPairingCode)
+        /// The last pairing attempt failed with `message`.
+        case failed(String)
+        /// The watch has a token in the Keychain.
+        case paired
+    }
+
+    /// The state of the prepared runs fetch.
+    enum Fetch: Equatable {
+        case idle
+        case loading
+        case offline
+    }
+
+    /// The state of one queued recording.
+    enum UploadState: Equatable {
+        case waiting
+        case uploading
+        /// The server refused the recording. A retry does not help.
+        case refused(String)
+        /// The network or the server failed. A retry can help.
+        case failed
+    }
+
+    private(set) var pairing: Pairing
+    private(set) var runs: [RunPlan] = []
+    private(set) var fetch: Fetch = .idle
+    private(set) var uploads: [UploadQueueEntry] = []
+    private(set) var uploadStates: [String: UploadState] = [:]
+    /// The upload queue of the paired account, or `nil` without a pairing or an application folder.
+    private(set) var queue: UploadQueue?
+
+    private let serverURL: URL?
+    private let service: WatchService?
+    /// The account of the stored token, or `nil` without a pairing.
+    private var owner: String?
+    private var pairingTask: Task<Void, Never>?
+    /// The number of the active pairing attempt. A cancel or a new attempt increments it, so the
+    /// result of an older attempt is never applied.
+    private var pairingAttempt = 0
+    private var isUploading = false
+
+    init() {
+        serverURL = WatchFiles.apiBaseURL()
+        guard let serverURL else {
+            service = nil
+            pairing = .noServer
+            return
+        }
+        service = WatchService(serverURL: serverURL, token: { TokenStore.read() })
+        if TokenStore.read() != nil, let owner = TokenStore.readOwner() {
+            pairing = .paired
+            activate(owner: owner)
+            if let cached = PreparedRunCache.load() {
+                runs = cached.runs.map(RunPlan.init)
+            }
+        } else {
+            // A token without its account comes from an older build. The watch must pair again.
+            TokenStore.delete()
+            PreparedRunCache.clear()
+            pairing = .unpaired
+        }
+    }
+
+    /// Asks for a pairing code and polls every 3 seconds until a runner claims it or it expires.
+    func startPairing() {
+        guard let service else { return }
+        pairingTask?.cancel()
+        pairingAttempt += 1
+        let attempt = pairingAttempt
+        pairing = .requesting
+        pairingTask = Task { [weak self] in
+            let code: WatchPairingCode
+            do {
+                code = try await service.requestPairingCode()
+            } catch {
+                guard let self, self.isActive(attempt) else { return }
+                self.pairing = .failed(Self.message(error))
+                return
+            }
+            guard let self, self.isActive(attempt) else { return }
+            self.pairing = .showing(code)
+            await self.poll(code, service: service, attempt: attempt)
+        }
+    }
+
+    /// Stops the pairing poll. A claim that arrives later is not applied.
+    func cancelPairing() {
+        pairingAttempt += 1
+        pairingTask?.cancel()
+        pairingTask = nil
+        switch pairing {
+        case .showing, .requesting: pairing = .unpaired
+        case .noServer, .unpaired, .failed, .paired: break
+        }
+    }
+
+    /// Fetches the prepared runs and keeps them in the cache. Without a network the cache stays.
+    func refreshRuns() async {
+        guard let service, let owner, pairing == .paired else { return }
+        fetch = .loading
+        do {
+            let document = try await service.nextRuns()
+            guard self.owner == owner else { return }
+            PreparedRunCache.save(document)
+            runs = document.runs.map(RunPlan.init)
+            fetch = .idle
+        } catch .unauthorized {
+            if self.owner == owner { unpair() }
+        } catch {
+            if self.owner == owner { fetch = .offline }
+        }
+    }
+
+    /// Shows a recording that a run put in the queue, and starts the upload without waiting for it.
+    func recordingQueued() {
+        reloadUploads()
+        Task { await uploadPending() }
+    }
+
+    /// Uploads each queued recording of the paired account in order, with the token of that account.
+    /// The model removes a recording from the queue only after a receipt for the same run and SHA-256.
+    func uploadPending() async {
+        guard let serverURL, let queue, let owner, let token = TokenStore.read(), pairing == .paired, !isUploading else {
+            return
+        }
+        // The token is fixed for this pass, so a new pairing during an upload cannot send these recordings.
+        let uploader = WatchService(serverURL: serverURL, token: { token })
+        isUploading = true
+        defer { isUploading = false }
+        reloadUploads()
+        for entry in uploads {
+            guard self.owner == owner else { return }
+            if case .refused = uploadStates[entry.runId] { continue }
+            uploadStates[entry.runId] = .uploading
+            let data: Data
+            do {
+                data = try queue.recording(runId: entry.runId)
+            } catch {
+                uploadStates[entry.runId] = .refused("Recording damaged")
+                continue
+            }
+            let result: WatchUploadResult
+            do {
+                result = try await uploader.uploadRecording(runId: entry.runId, sha256: entry.sha256, data: data)
+            } catch .unauthorized {
+                if self.owner == owner { unpair() }
+                return
+            } catch {
+                if self.owner == owner { uploadStates[entry.runId] = .failed }
+                break
+            }
+            guard self.owner == owner else { return }
+            switch result {
+            case let .stored(runId, sha256, _):
+                if (try? queue.acknowledge(entry, receiptRunId: runId, receiptSha256: sha256)) == true {
+                    uploadStates[entry.runId] = nil
+                } else {
+                    uploadStates[entry.runId] = .refused("Receipt does not match")
+                }
+            case .conflict:
+                uploadStates[entry.runId] = .refused("Server has another recording")
+            case let .rejected(message):
+                uploadStates[entry.runId] = .refused(message)
+            }
+        }
+        reloadUploads()
+    }
+
+    /// Clears a refused state, so the next upload tries the entry again.
+    func retry(runId: String) {
+        uploadStates[runId] = nil
+    }
+
+    private func poll(_ code: WatchPairingCode, service: WatchService, attempt: Int) async {
+        while isActive(attempt) {
+            try? await Task.sleep(for: .seconds(3))
+            guard isActive(attempt) else { return }
+            if Date().timeIntervalSince1970 * 1000 > Double(code.expiresAt) {
+                pairing = .failed("Code expired")
+                return
+            }
+            let status: WatchPairingStatus
+            do {
+                status = try await service.pollPairing(code)
+            } catch {
+                continue
+            }
+            guard isActive(attempt) else { return }
+            switch status {
+            case .pending:
+                continue
+            case .expired:
+                pairing = .failed("Code expired")
+                return
+            case let .claimed(token, userId):
+                guard TokenStore.save(token: token, owner: userId) else {
+                    pairing = .failed("Keychain refused the token")
+                    return
+                }
+                pairingTask = nil
+                activate(owner: userId)
+                pairing = .paired
+                Task {
+                    await refreshRuns()
+                    await uploadPending()
+                }
+                return
+            }
+        }
+    }
+
+    /// `true` while `attempt` is the active pairing attempt and its task is not cancelled.
+    private func isActive(_ attempt: Int) -> Bool {
+        !Task.isCancelled && attempt == pairingAttempt
+    }
+
+    /// Opens the queue of `owner` and turns the journals of interrupted runs into queued recordings.
+    private func activate(owner: String) {
+        self.owner = owner
+        queue = WatchFiles.uploadRoot().flatMap { try? UploadQueue.forOwner(owner, root: $0) }
+        if let queue {
+            RunJournal.recover(in: queue.journalDirectory, into: queue)
+        }
+        uploadStates = [:]
+        reloadUploads()
+    }
+
+    /// Forgets the token, the account, the prepared runs and the queue. The recordings stay on disk.
+    private func unpair() {
+        pairingAttempt += 1
+        pairingTask?.cancel()
+        pairingTask = nil
+        TokenStore.delete()
+        PreparedRunCache.clear()
+        owner = nil
+        queue = nil
+        runs = []
+        uploads = []
+        uploadStates = [:]
+        pairing = .unpaired
+        fetch = .idle
+    }
+
+    private func reloadUploads() {
+        uploads = (try? queue?.pending()) ?? []
+    }
+
+    private static func message(_ error: any Error) -> String {
+        switch error as? WatchServiceError {
+        case .rateLimited: return "Too many codes. Wait a minute."
+        case .unauthorized: return "Not allowed"
+        case .unavailable, nil: return "No connection"
+        }
+    }
+}

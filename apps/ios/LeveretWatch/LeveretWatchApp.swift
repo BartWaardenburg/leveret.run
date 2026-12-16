@@ -2,12 +2,13 @@ import SwiftUI
 
 /// The entry point of the watch application.
 ///
-/// The application shows the pod spike of ADR 0005 until the run screen exists.
+/// The application pairs the watch, lists the prepared runs and records runs.
+/// The pod spike of ADR 0005 stays available from the run list.
 @main
 struct LeveretWatchApp: App {
     var body: some Scene {
         WindowGroup {
-            SpikeView()
+            RootView()
         }
     }
 }

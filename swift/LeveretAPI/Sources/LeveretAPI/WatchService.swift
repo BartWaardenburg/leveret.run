@@ -1,0 +1,178 @@
+import Foundation
+import OpenAPIRuntime
+
+/// A pairing code that the watch shows until a signed-in runner claims it on the web.
+public struct WatchPairingCode: Hashable, Sendable {
+    public let code: String
+    public let pollSecret: String
+    /// The end of the validity of the code, in milliseconds since 1970.
+    public let expiresAt: Int64
+
+    public init(code: String, pollSecret: String, expiresAt: Int64) {
+        self.code = code
+        self.pollSecret = pollSecret
+        self.expiresAt = expiresAt
+    }
+}
+
+/// The state of a pairing code on the server.
+public enum WatchPairingStatus: Hashable, Sendable {
+    /// Nobody claimed the code yet.
+    case pending
+    /// A runner claimed the code. The token is the watch-scoped bearer token. The server gives it one time.
+    /// `userId` is the account of the runner.
+    case claimed(sessionToken: String, userId: String)
+    /// The code expired or the server does not know it. The watch must ask for a new code.
+    case expired
+}
+
+/// The result of an upload of a recording.
+public enum WatchUploadResult: Hashable, Sendable {
+    /// The server stored the recording, now or before. The receipt gives the run and the SHA-256
+    /// that the server stored. The caller removes the recording from the queue only when both
+    /// match the queued recording.
+    case stored(runId: String, sha256: String, deduplicated: Bool)
+    /// The server has a different recording for this run. A retry does not help.
+    case conflict
+    /// The server refused the recording as invalid. A retry does not help.
+    case rejected(message: String)
+}
+
+/// A failure of a watch request that a retry can fix, or that needs a new pairing.
+public enum WatchServiceError: Error, Hashable, Sendable {
+    /// The watch token is missing, expired or revoked. The watch must pair again.
+    case unauthorized
+    /// The server allows no more requests for now.
+    case rateLimited
+    /// The server or the network failed.
+    case unavailable(String)
+}
+
+/// The requests of the watch application, on top of the generated client.
+public struct WatchService: Sendable {
+    private let client: Client
+
+    /// Creates a service for the API at `serverURL`. `token` gives the stored watch token, or `nil` before pairing.
+    public init(
+        serverURL: URL,
+        transport: any ClientTransport = URLSessionTransport(),
+        token: @escaping @Sendable () async -> String?
+    ) {
+        client = Client(
+            serverURL: serverURL,
+            transport: transport,
+            middlewares: [BearerTokenMiddleware(token: token)]
+        )
+    }
+
+    /// Asks the server for a new pairing code.
+    public func requestPairingCode() async throws(WatchServiceError) -> WatchPairingCode {
+        let output: Operations.Auth_watchCode.Output
+        do {
+            output = try await client.auth_watchCode(.init(body: .json(.init())))
+        } catch {
+            throw Self.classify(error)
+        }
+        switch output {
+        case let .ok(response):
+            guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
+            return WatchPairingCode(code: body.code, pollSecret: body.pollSecret, expiresAt: body.expiresAt)
+        case .tooManyRequests:
+            throw .rateLimited
+        default:
+            throw .unavailable("Pairing code refused")
+        }
+    }
+
+    /// Asks the server whether a runner claimed `code`.
+    public func pollPairing(_ code: WatchPairingCode) async throws(WatchServiceError) -> WatchPairingStatus {
+        let output: Operations.Auth_watchPoll.Output
+        do {
+            output = try await client.auth_watchPoll(
+                .init(body: .json(.init(code: code.code, pollSecret: code.pollSecret)))
+            )
+        } catch {
+            if Self.status(of: error) == 401 || Self.status(of: error) == 400 { return .expired }
+            throw Self.classify(error)
+        }
+        switch output {
+        case let .ok(response):
+            guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
+            switch body {
+            case .WatchPollPending:
+                return .pending
+            case let .WatchPollClaimed(claimed):
+                return .claimed(sessionToken: claimed.sessionToken, userId: claimed.userId)
+            }
+        case .unauthorized, .badRequest:
+            return .expired
+        default:
+            throw .unavailable("Pairing poll failed")
+        }
+    }
+
+    /// Returns the prepared runs of the next days.
+    public func nextRuns() async throws(WatchServiceError) -> Components.Schemas.PreparedRuns {
+        let output: Operations.Runs_next.Output
+        do {
+            output = try await client.runs_next(.init())
+        } catch {
+            throw Self.classify(error)
+        }
+        switch output {
+        case let .ok(response):
+            guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
+            return body
+        case .unauthorized:
+            throw .unauthorized
+        default:
+            throw .unavailable("Prepared runs not available")
+        }
+    }
+
+    /// Sends one recording with `PUT /runs/:runId/recording`. The server accepts a repeated upload of the same bytes.
+    public func uploadRecording(runId: String, sha256: String, data: Data) async throws(WatchServiceError) -> WatchUploadResult {
+        let output: Operations.Runs_uploadRecording.Output
+        do {
+            output = try await client.runs_uploadRecording(
+                .init(
+                    path: .init(runId: runId),
+                    body: .json(.init(sha256: sha256, recordingBase64: data.base64EncodedString()))
+                )
+            )
+        } catch {
+            throw Self.classify(error)
+        }
+        switch output {
+        case let .ok(response):
+            guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
+            return .stored(runId: body.runId, sha256: body.sha256, deduplicated: body.deduplicated)
+        case .conflict:
+            return .conflict
+        case let .badRequest(response):
+            guard case let .json(body) = response.body else { return .rejected(message: "Bad request") }
+            return .rejected(message: body.message)
+        case .unauthorized:
+            throw .unauthorized
+        default:
+            throw .unavailable("Upload failed")
+        }
+    }
+
+    /// Maps a thrown client error to a service error. A response with an unexpected body still gives its status.
+    private static func classify(_ error: any Error) -> WatchServiceError {
+        switch status(of: error) {
+        case 401:
+            return .unauthorized
+        case 429:
+            return .rateLimited
+        default:
+            return .unavailable(error.localizedDescription)
+        }
+    }
+
+    private static func status(of error: any Error) -> Int? {
+        guard let clientError = error as? ClientError else { return nil }
+        return clientError.response?.status.code
+    }
+}

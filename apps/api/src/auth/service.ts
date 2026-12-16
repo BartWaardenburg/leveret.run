@@ -210,7 +210,8 @@ export interface PasskeyAuthService {
     readonly code: string;
     readonly pollSecret: string;
   }) => Effect.Effect<
-    { readonly status: "pending" } | { readonly status: "claimed"; readonly sessionToken: string },
+    | { readonly status: "pending" }
+    | { readonly status: "claimed"; readonly sessionToken: string; readonly userId: string },
     BadRequestError | Unauthorized | InternalError
   >;
 }

@@ -190,3 +190,186 @@ export const signedOutRoutes: Readonly<Record<string, Answer>> = {
   [`/runs/${sampleRun.id}`]: unauthorized,
   "/fitness": unauthorized,
 };
+
+/** One run summary of the `reps` family, `days` days before the workout run. */
+const repsRun = (id: string, days: number, family: RunSummary["family"]): RunSummary => ({
+  ...sampleRun,
+  id,
+  sourceId: `watch:${id}`,
+  filename: `${id}.lvrr`,
+  startedAt: 1_792_049_400_000 - days * 86_400_000,
+  averagePowerW: 270 + days,
+  ...(family === undefined ? {} : { family }),
+});
+
+/** A watch run of the `reps` family with three workout steps. */
+export const workoutRun: RunSummary = repsRun("run_reps_now", 0, "reps");
+
+/**
+ * The runs of the user for the workout review: six earlier `reps` runs, one
+ * later `reps` run, one earlier `easy` run, and one earlier run without a family.
+ */
+const workoutRunList: Answer = {
+  status: 200,
+  body: {
+    version: 1,
+    runs: [
+      repsRun("run_reps_later", -1, "reps"),
+      workoutRun,
+      repsRun("run_easy_1", 1, "easy"),
+      repsRun("run_reps_1", 2, "reps"),
+      repsRun("run_none_1", 3, undefined),
+      repsRun("run_reps_2", 4, "reps"),
+      repsRun("run_reps_3", 6, "reps"),
+      repsRun("run_reps_4", 8, "reps"),
+      repsRun("run_reps_5", 10, "reps"),
+      repsRun("run_reps_6", 12, "reps"),
+    ],
+  },
+};
+
+/** The detail of the workout run: 600 seconds in a warm-up, one rep and a cool-down. */
+const workoutDetail: RunDetailDocument = {
+  ...runDetail,
+  run: workoutRun,
+  columns: {
+    elapsedSec: Arr.makeBy(600, (index) => index),
+    powerW: Arr.makeBy(600, (index) => (index >= 200 && index < 400 ? 300 : 220)),
+    heartRateBpm: Arr.makeBy(600, (index) => 130 + Math.floor(index / 20)),
+    speedMps: Arr.makeBy(600, () => 3.4),
+    cadenceSpm: Arr.makeBy(600, () => 178),
+    altitudeM: Arr.makeBy(600, () => null),
+    distanceM: Arr.makeBy(600, (index) => index * 3.4),
+    lat: Arr.makeBy(600, () => null),
+    lon: Arr.makeBy(600, () => null),
+  },
+  stepResults: [
+    {
+      stepIndex: 0,
+      name: "Warm-up",
+      kind: "warmUp",
+      startedAtSec: 0,
+      endedAtSec: 200,
+      actualDurationSec: 200,
+      actualDistanceM: 680,
+      averagePowerW: 220,
+      averageHeartRateBpm: 134,
+      averageSpeedMps: 3.4,
+      plannedDurationSec: 200,
+      plannedDistanceM: null,
+      plannedMinPowerW: null,
+      plannedMaxPowerW: null,
+      inTargetPct: null,
+    },
+    {
+      stepIndex: 1,
+      name: "Rep 1",
+      kind: "work",
+      startedAtSec: 200,
+      endedAtSec: 400,
+      actualDurationSec: 200,
+      actualDistanceM: 680,
+      averagePowerW: 300,
+      averageHeartRateBpm: 145,
+      averageSpeedMps: 3.4,
+      plannedDurationSec: null,
+      plannedDistanceM: 1000,
+      plannedMinPowerW: 290,
+      plannedMaxPowerW: 310,
+      inTargetPct: 100,
+    },
+    {
+      stepIndex: 2,
+      name: "Cool-down",
+      kind: "coolDown",
+      startedAtSec: 400,
+      endedAtSec: 600,
+      actualDurationSec: 200,
+      actualDistanceM: 676.6,
+      averagePowerW: 220,
+      averageHeartRateBpm: 154,
+      averageSpeedMps: 3.4,
+      plannedDurationSec: null,
+      plannedDistanceM: null,
+      plannedMinPowerW: null,
+      plannedMaxPowerW: null,
+      inTargetPct: null,
+    },
+  ],
+};
+
+/** The answers of the API for a signed-in user with the workout run. */
+export const workoutRoutes: Readonly<Record<string, Answer>> = {
+  ...signedInRoutes,
+  "/runs": workoutRunList,
+  [`/runs/${workoutRun.id}`]: { status: 200, body: workoutDetail },
+};
+
+/** A short workout run: four samples at 0 to 3 s and two steps of 2 s. */
+export const shortWorkoutRun: RunSummary = repsRun("run_reps_short", 0, "reps");
+
+const shortStep = (stepIndex: number, name: string, startedAtSec: number) => ({
+  stepIndex,
+  name,
+  kind: stepIndex === 0 ? ("warmUp" as const) : ("work" as const),
+  startedAtSec,
+  endedAtSec: startedAtSec + 2,
+  actualDurationSec: 2,
+  actualDistanceM: 8,
+  averagePowerW: 250,
+  averageHeartRateBpm: 140,
+  averageSpeedMps: 4,
+  plannedDurationSec: 2,
+  plannedDistanceM: null,
+  plannedMinPowerW: null,
+  plannedMaxPowerW: null,
+  inTargetPct: null,
+});
+
+/** The answers of the API for the short workout run. */
+export const shortWorkoutRoutes: Readonly<Record<string, Answer>> = {
+  ...signedInRoutes,
+  "/runs": { status: 200, body: { version: 1, runs: [shortWorkoutRun] } },
+  [`/runs/${shortWorkoutRun.id}`]: {
+    status: 200,
+    body: {
+      ...runDetail,
+      run: shortWorkoutRun,
+      columns: {
+        elapsedSec: [0, 1, 2, 3],
+        powerW: [240, 245, 255, 260],
+        heartRateBpm: [138, 139, 141, 142],
+        speedMps: [4, 4, 4, 4],
+        cadenceSpm: [178, 178, 178, 178],
+        altitudeM: [null, null, null, null],
+        distanceM: [0, 4, 8, 12],
+        lat: [null, null, null, null],
+        lon: [null, null, null, null],
+      },
+      stepResults: [shortStep(0, "Warm-up", 0), shortStep(1, "Rep 1", 2)],
+    },
+  },
+};
+
+/** The answer of a claimed watch pairing code. */
+export const watchClaimed: Answer = {
+  status: 200,
+  body: {
+    ok: true,
+    deviceId: "device-w1",
+    deviceLabel: "Apple Watch",
+    expiresAt: 1_900_000_000_000,
+  },
+};
+
+/** The 400 answer of a watch pairing code that is not valid or expired. */
+export const watchCodeInvalid: Answer = {
+  status: 400,
+  body: { _tag: "@leveret/contract/BadRequestError", message: "Invalid or expired watch code." },
+};
+
+/** The 429 answer of too many watch pairing attempts. */
+export const watchCodeRateLimited: Answer = {
+  status: 429,
+  body: { _tag: "@leveret/contract/TooManyRequestsError", message: "Too many attempts." },
+};

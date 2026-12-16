@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { RecordingHeader } from "@leveret/contract/Recording";
 import { RunSampleColumnsSchema } from "@leveret/contract/Runs";
 import { describe, expect, it } from "@effect/vitest";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -28,6 +29,37 @@ const readVector = Effect.gen(function* () {
     path.join(import.meta.dirname, "..", "..", "contract", "vectors", "watch-recording.json"),
   );
   return yield* Schema.decodeEffect(Schema.fromJsonString(WatchRecordingVector))(text);
+});
+
+const RecorderStep = Schema.Struct({
+  stepIndex: Schema.Int,
+  startedAtSec: Schema.Int,
+  endedAtSec: Schema.Int,
+  actualAvgPowerW: Schema.NullOr(Schema.Finite),
+  actualAvgHrBpm: Schema.NullOr(Schema.Finite),
+  actualDistanceM: Schema.Finite,
+});
+
+const RecorderVector = Schema.Struct({
+  runId: Schema.String,
+  cases: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      preparedRunId: Schema.NullOr(Schema.String),
+      expected: Schema.Array(RecorderStep),
+      encodedBase64: Schema.NonEmptyString,
+    }),
+  ),
+});
+
+/** The vector that `WatchRecorderVectorTests.swift` writes with the Swift recorder and encoder. */
+const readRecorderVector = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const text = yield* fs.readFileString(
+    path.join(import.meta.dirname, "..", "..", "contract", "vectors", "watch-recorder-steps.json"),
+  );
+  return yield* Schema.decodeEffect(Schema.fromJsonString(RecorderVector))(text);
 });
 
 const base64ToBytes = (encoded: string): Uint8Array => {
@@ -91,6 +123,27 @@ describe("versioned watch recording codec (ADR 0006)", () => {
           inTargetPct: null,
         },
       ]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("decodes Swift recorder bytes and gives the same step numbers as the watch", () =>
+    Effect.gen(function* () {
+      const vector = yield* readRecorderVector;
+      expect(vector.cases).toHaveLength(3);
+      for (const testCase of vector.cases) {
+        const decoded = yield* decodeRecording(base64ToBytes(testCase.encodedBase64));
+        expect(decoded.header.runId).toBe(vector.runId);
+        expect(decoded.header.preparedRunId).toBe(testCase.preparedRunId);
+        const steps = Arr.map(summarizeWatchRecording(decoded).stepResults, (step) => ({
+          stepIndex: step.stepIndex,
+          startedAtSec: step.startedAtSec,
+          endedAtSec: step.endedAtSec,
+          actualAvgPowerW: step.averagePowerW,
+          actualAvgHrBpm: step.averageHeartRateBpm,
+          actualDistanceM: step.actualDistanceM,
+        }));
+        expect(steps, testCase.name).toStrictEqual(testCase.expected);
+      }
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

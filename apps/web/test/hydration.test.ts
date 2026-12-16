@@ -19,6 +19,8 @@ import {
   signedInRoutes,
   signedOutRoutes,
   urlsOf,
+  workoutRoutes,
+  workoutRun,
 } from "./apiFake.ts";
 
 /** What both entry modules provide: the Router at `url` and the API client. */
@@ -26,10 +28,11 @@ const platform = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api);
 
 /**
- * Each page, the instance path of its page component, and a text that it
- * renders. A page with user data has the user id in its key.
+ * Each page, the instance path of its page component, a text that it
+ * renders, and the answers of the API. A page with user data has the user
+ * id in its key.
  */
-const PAGES: ReadonlyArray<readonly [string, string, string]> = [
+const PAGES: ReadonlyArray<readonly [string, string, string, Parameters<typeof apiRoutes>[0]?]> = [
   ["/", "/App/AppShell[]/[content]/RunsPage[user-1/]", "tempo.fit"],
   [
     `/runs/${sampleRun.id}`,
@@ -38,13 +41,20 @@ const PAGES: ReadonlyArray<readonly [string, string, string]> = [
   ],
   ["/import", "/App/AppShell[]/[content]/ImportPage[user-1/import]", "FIT files"],
   ["/fitness", "/App/AppShell[]/[content]/FitnessPage[user-1/fitness]", "Critical power"],
+  [
+    `/runs/${workoutRun.id}`,
+    `/App/AppShell[]/[content]/RunReviewPage[user-1/runs/${workoutRun.id}]`,
+    "Earlier runs of this kind",
+    workoutRoutes,
+  ],
+  ["/watch", "/App/AppShell[]/[content]/WatchPage[user-1/watch]", "Pairing code"],
   ["/signin", "/App/AppShell[]/[content]/SignInPage[/signin]", "Go to runs"],
   ["/nowhere", "/App", "Page not found."],
 ];
 
 describe("the hydration of each page", () => {
-  for (const [url, path, text] of PAGES) {
-    const api = apiRoutes(signedInRoutes);
+  for (const [url, path, text, routes] of PAGES) {
+    const api = apiRoutes(routes ?? signedInRoutes);
     layer(platform(url, api.layer).pipe(Layer.provideMerge(TestHost.layer())), {
       buildPerTest: true,
     })(url, (it) => {

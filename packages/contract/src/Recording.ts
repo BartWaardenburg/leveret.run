@@ -4,6 +4,8 @@
  */
 import * as Schema from "effect/Schema";
 import { StepKind, StepTarget } from "./PreparedRun.ts";
+import { EpochMillis } from "./Time.ts";
+import { WorkoutFamily } from "./Workout.ts";
 
 /** Current version of the Leveret watch recording container format. */
 export const RECORDING_FORMAT_VERSION = 1;
@@ -38,9 +40,11 @@ export const RecordingHeader = Schema.Struct({
   version: Version,
   runId: Schema.NonEmptyString,
   preparedRunId: Schema.NullOr(Schema.NonEmptyString),
+  /** The family of the prepared run. An unstructured run has no family. */
+  family: Schema.optionalKey(WorkoutFamily),
   powerSource: PowerSource,
   device: Schema.NonEmptyString,
-  startedAt: Schema.Int,
+  startedAt: EpochMillis,
   sampleRateHz: Schema.Int.check(Schema.isGreaterThan(0)),
   columns: Schema.Array(Schema.NonEmptyString),
   stepEvents: Schema.Array(RecordingStepEvent),

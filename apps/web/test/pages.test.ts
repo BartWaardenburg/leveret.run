@@ -18,6 +18,10 @@ import {
   signedOutRoutes,
   unauthorized,
   urlsOf,
+  watchClaimed,
+  watchCodeRateLimited,
+  workoutRoutes,
+  workoutRun,
 } from "./apiFake.ts";
 
 /** The session cookie of the browser in these tests. */
@@ -47,6 +51,7 @@ const PAGES: ReadonlyArray<readonly [string, string]> = [
   ["/signin", "Go to runs"],
   ["/import", "FIT files"],
   ["/fitness", "Critical power"],
+  ["/watch", "Pairing code"],
   [`/runs/${sampleRun.id}`, "Average power"],
 ];
 
@@ -130,6 +135,26 @@ describe("the server render", () => {
       expect(page.body).toContain('data-lane="heartRate"');
       expect(page.body).toContain('data-lane="pace"');
       expect(page.body).toContain("Pace (min/km)");
+    }),
+  );
+
+  it.effect("renders the workout strip, the step lines and the steps of a workout run", () =>
+    Effect.gen(function* () {
+      const page = yield* send(`/runs/${workoutRun.id}`, apiRoutes(workoutRoutes).layer, {
+        headers: { cookie: COOKIE },
+      });
+      expect(page.status).toBe(200);
+      expect(page.body).toContain('aria-label="Workout strip: 3 steps, 10:00"');
+      // The strip starts at the left edge of the plot area: the first step starts at 0 s.
+      expect(page.body).toContain('data-strip-offset="48"');
+      // The strip spans the plot area of the 880 px chart: 880 - 48 - 12 = 820 px.
+      expect(page.body).toContain('viewBox="0 0 820 20"');
+      expect(page.body).toContain('data-boundary="200"');
+      expect(page.body).toContain('data-boundary="400"');
+      expect(page.body).toContain('aria-label="Planned vs actual"');
+      expect(page.body).toContain('href="/runs/run_reps_1"');
+      expect(page.body).not.toContain('href="/runs/run_easy_1"');
+      expect(page.body).not.toContain("NaN");
     }),
   );
 
@@ -255,6 +280,31 @@ describe("the API proxy", () => {
     }),
   );
 
+  it.effect.each([
+    ["a claimed code", watchClaimed, '"deviceLabel":"Apple Watch"'],
+    ["a rate limit", watchCodeRateLimited, "@leveret/contract/TooManyRequestsError"],
+  ] as const)("forwards a watch code claim and passes back %s", ([, answer, text]) =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/auth/watch/claim": answer });
+      const payload = '{"code":"ABC234"}';
+      const response = yield* send("/api/auth/watch/claim", api.layer, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost",
+          cookie: COOKIE,
+        },
+        body: payload,
+      });
+      expect(response.status).toBe(answer.status);
+      expect(response.body).toContain(text);
+      const [request] = api.requests;
+      expect(request?.url).toBe("http://api.test/auth/watch/claim");
+      expect(request?.headers["cookie"]).toBe(COOKIE);
+      expect(request?.body).toBe(payload);
+    }),
+  );
+
   it.effect("forwards a POST from a page on the same origin", () =>
     Effect.gen(function* () {
       const api = apiRoutes({ "/auth/logout": { status: 200, body: { ok: true } } });
@@ -278,6 +328,48 @@ describe("the API proxy", () => {
       const response = yield* send("/api/auth/logout", api.layer, {
         method: "POST",
         headers: { ...headers, cookie: COOKIE },
+      });
+      expect(response.status).toBe(403);
+      expect(api.requests).toStrictEqual([]);
+    }),
+  );
+
+  it.effect.each<readonly [string, Readonly<Record<string, string>>]>([
+    ["a page on the same origin", { origin: "http://localhost", "sec-fetch-site": "same-origin" }],
+    ["a client that is not a browser", { authorization: "Bearer watch-token" }],
+  ])("forwards a recording PUT from %s with its body", ([, headers]) =>
+    Effect.gen(function* () {
+      const sha256 = Str.repeat(64)("a");
+      const receipt = { version: 1, runId: "run-1", sha256, deduplicated: false };
+      const api = apiRoutes({ "/runs/run-1/recording": { status: 200, body: receipt } });
+      const payload = `{"sha256":"${sha256}","recordingBase64":"TFZSUg=="}`;
+      const response = yield* send("/api/runs/run-1/recording", api.layer, {
+        method: "PUT",
+        headers: { ...headers, "content-type": "application/json", cookie: COOKIE },
+        body: payload,
+      });
+      expect(response.status).toBe(200);
+      expect(response.body).toBe(
+        `{"version":1,"runId":"run-1","sha256":"${sha256}","deduplicated":false}`,
+      );
+      const [request] = api.requests;
+      expect(request?.method).toBe("PUT");
+      expect(request?.url).toBe("http://api.test/runs/run-1/recording");
+      expect(request?.headers["content-type"]).toBe("application/json");
+      expect(request?.body).toBe(payload);
+    }),
+  );
+
+  it.effect.each<readonly [string, Readonly<Record<string, string>>]>([
+    ["another origin", { origin: "https://attacker.example" }],
+    ["a cross-site fetch", { "sec-fetch-site": "cross-site" }],
+  ])("refuses a recording PUT from %s with 403 and does not call the API", ([, headers]) =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/runs/run-1/recording": { status: 200, body: {} } });
+      const response = yield* send("/api/runs/run-1/recording", api.layer, {
+        method: "PUT",
+        headers: { ...headers, "content-type": "application/json", cookie: COOKIE },
+        body: "{}",
       });
       expect(response.status).toBe(403);
       expect(api.requests).toStrictEqual([]);

@@ -86,6 +86,7 @@ const RawRunRow = Schema.Struct({
   original_object_key: Schema.String,
   original_sha256: Schema.String,
   change_seq: Schema.Finite,
+  family: Schema.NullOr(RunFamily),
 });
 
 const RawRunCandidateRow = Schema.Struct({
@@ -461,8 +462,8 @@ const insertRunAndUpdateFitness = <R>(
         average_power_w, max_power_w, average_heart_rate_bpm, max_heart_rate_bpm,
         average_speed_mps, average_cadence_spm, elevation_gain_m, stryd_cp_watts,
         load, signature_64, sample_object_key, sample_sha256, original_object_key,
-        original_sha256, change_seq
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        original_sha256, change_seq, family
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.id,
         input.sourceId,
@@ -485,6 +486,7 @@ const insertRunAndUpdateFitness = <R>(
         input.originalObjectKey,
         input.originalSha256,
         changeSeq,
+        input.family ?? null,
       ],
     );
 
@@ -676,6 +678,7 @@ const hydrateRun = (
       signature64,
       bestPowers,
       stepResults,
+      family: raw.family,
       sampleObjectKey: raw.sample_object_key,
       sampleSha256: raw.sample_sha256,
       originalObjectKey: raw.original_object_key,

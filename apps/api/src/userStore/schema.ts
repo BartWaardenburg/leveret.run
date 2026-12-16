@@ -44,6 +44,9 @@ export class UserStoreMigrationError extends Schema.TaggedError<UserStoreMigrati
 /** Run families from ADR 0015. */
 export const RunFamily = Schema.Literals(["easy", "reps", "long", "steady_hard", "test"]);
 
+/** A run family from ADR 0015. */
+type RunFamily = typeof RunFamily.Type;
+
 const WorkoutRow = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
@@ -125,6 +128,7 @@ export interface RecordRunInput {
   readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
   readonly stepResults?: ReadonlyArray<RunStepResult>;
+  readonly family?: RunFamily;
   readonly powerW: ReadonlyArray<number | null>;
   readonly sampleObjectKey: string;
   readonly sampleSha256: string;
@@ -176,6 +180,7 @@ export interface StoredRun {
   readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
   readonly stepResults: ReadonlyArray<RunStepResult>;
+  readonly family: RunFamily | null;
   readonly sampleObjectKey: string;
   readonly sampleSha256: string;
   readonly originalObjectKey: string;
@@ -209,7 +214,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 4;
+export const LATEST_SCHEMA_VERSION = 5;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -217,6 +222,7 @@ export const LATEST_SCHEMA_VERSION = 4;
  * Version 2 adds the `family` column to `workouts` with a safe default for existing rows.
  * Version 3 adds `runs`, `run_best_powers`, `fitness_daily`, and `cp_history`.
  * Version 4 adds `run_step_results` for planned-versus-actual workout step execution.
+ * Version 5 adds the nullable `family` column to `runs` for comparisons within one run family.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -320,5 +326,9 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         PRIMARY KEY (run_id, step_index)
       ) STRICT`,
     ],
+  },
+  {
+    version: 5,
+    statements: [`ALTER TABLE runs ADD COLUMN family TEXT`],
   },
 ];

@@ -7,6 +7,10 @@ enum WorkoutUpdate: Sendable {
     case heartRate(Double)
     /// The most recent running power of the watch in watts.
     case watchPower(Double)
+    /// The distance of the workout up to now, in meters.
+    case distance(Double)
+    /// The most recent running speed of the watch, in meters per second.
+    case speed(Double)
     /// The session changed its state.
     case sessionState(HKWorkoutSessionState)
     /// The session failed.
@@ -43,13 +47,22 @@ final class WorkoutSessionBridge: NSObject, HKWorkoutSessionDelegate, HKLiveWork
     func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
         for type in collectedTypes {
             guard let quantityType = type as? HKQuantityType,
-                  let quantity = workoutBuilder.statistics(for: quantityType)?.mostRecentQuantity()
+                  let statistics = workoutBuilder.statistics(for: quantityType)
             else { continue }
+            if quantityType == HKQuantityType(.distanceWalkingRunning) {
+                if let sum = statistics.sumQuantity() {
+                    report(.distance(sum.doubleValue(for: .meter())))
+                }
+                continue
+            }
+            guard let quantity = statistics.mostRecentQuantity() else { continue }
             switch quantityType {
             case HKQuantityType(.heartRate):
                 report(.heartRate(quantity.doubleValue(for: Self.beatsPerMinute)))
             case HKQuantityType(.runningPower):
                 report(.watchPower(quantity.doubleValue(for: .watt())))
+            case HKQuantityType(.runningSpeed):
+                report(.speed(quantity.doubleValue(for: .meter().unitDivided(by: .second()))))
             default:
                 break
             }

@@ -256,6 +256,8 @@ final class SpikeSession {
             heartRate = value
         case let .watchPower(value):
             watchPower = value
+        case .distance, .speed:
+            break
         case let .sessionState(state):
             switch state {
             case .ended, .stopped:

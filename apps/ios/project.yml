@@ -67,6 +67,8 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # The API address, for example the web origin with the `/api` path. Set LEVERET_API_BASE_URL per build.
+        LeveretAPIBaseURL: $(LEVERET_API_BASE_URL)
         WKBackgroundModes:
           - workout-processing
         UIBackgroundModes:
@@ -79,6 +81,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: run.leveret.app.watch
+        LEVERET_API_BASE_URL: ""
         PRODUCT_NAME: LeveretWatch
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: YES

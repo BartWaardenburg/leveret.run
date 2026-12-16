@@ -92,6 +92,7 @@ const ClaimedWatchCodeRow = Schema.Struct({
 
 const DeliveredWatchTokenRow = Schema.Struct({
   handoff_token: Schema.String,
+  user_id: Schema.String,
 });
 
 const PendingWatchCodeRow = Schema.Struct({
@@ -488,7 +489,7 @@ export const claimWatchLinkCode = (
 
 type WatchPollLookupResult =
   | { readonly status: "pending" }
-  | { readonly status: "claimed"; readonly sessionToken: string }
+  | { readonly status: "claimed"; readonly sessionToken: string; readonly userId: string }
   | null;
 
 /**
@@ -511,7 +512,8 @@ export const pollWatchLinkCode = (
          AND status = 'claimed'
          AND handoff_token IS NOT NULL
          AND expires_at > ?
-       RETURNING handoff_token`,
+         AND user_id IS NOT NULL
+       RETURNING handoff_token, user_id`,
       [input.code, input.pollSecretHash, input.nowMs],
     );
     const delivered = Arr.head(deliveredRows);
@@ -521,7 +523,7 @@ export const pollWatchLinkCode = (
         "pollWatchLinkCode.delivered",
         delivered.value,
       );
-      return { status: "claimed", sessionToken: row.handoff_token };
+      return { status: "claimed", sessionToken: row.handoff_token, userId: row.user_id };
     }
 
     const pendingRows = yield* sql.query(

@@ -21,7 +21,9 @@ const FORWARDED_HEADERS: ReadonlyArray<string> = [
 ];
 
 /** The methods that the proxy forwards. */
-const PROXIED_METHODS: ReadonlyArray<"GET" | "POST"> = ["GET", "POST"];
+type ProxiedMethod = "GET" | "POST" | "PUT";
+
+const PROXIED_METHODS: ReadonlyArray<ProxiedMethod> = ["GET", "POST", "PUT"];
 
 /**
  * The API paths whose answer holds the bearer token of a new session. The
@@ -57,9 +59,10 @@ const forwardedHeaders = (
 };
 
 /**
- * Tells if a `POST` comes from a page on another origin. A browser sends
- * `origin` on every `POST`, and `sec-fetch-site` when it supports fetch
- * metadata. A request without both headers is not from a browser page.
+ * Tells if a `POST` or `PUT` comes from a page on another origin. A browser
+ * sends `origin` on every `POST` and `PUT`, and `sec-fetch-site` when it
+ * supports fetch metadata. A request without both headers is not from a
+ * browser page.
  */
 const isCrossOrigin = (request: HttpServerRequest.HttpServerRequest): boolean => {
   if (request.headers["sec-fetch-site"] === "cross-site") {
@@ -72,14 +75,14 @@ const isCrossOrigin = (request: HttpServerRequest.HttpServerRequest): boolean =>
 /** The request to the API for one browser request: the same method, path, query and body. */
 const apiRequest = (
   request: HttpServerRequest.HttpServerRequest,
-  method: "GET" | "POST",
+  method: ProxiedMethod,
 ): Effect.Effect<HttpClientRequest.HttpClientRequest, unknown> => {
   const headers = forwardedHeaders(request.headers);
   if (method === "GET") {
     return Effect.succeed(HttpClientRequest.get(request.url, { headers }));
   }
   return Effect.map(request.arrayBuffer, (body) =>
-    HttpClientRequest.post(request.url, { headers }).pipe(
+    HttpClientRequest.make(method)(request.url, { headers }).pipe(
       HttpClientRequest.bodyUint8Array(
         new Uint8Array(body),
         headers["content-type"] ?? "application/json",
@@ -117,10 +120,10 @@ const pathOf = (url: string): string => new URL(url, "http://proxy.invalid").pat
 /**
  * Forwards the browser requests under `/api` to the API. The browser has no
  * service binding, so it calls the API through the web Worker. The route
- * keeps the path after the prefix, the query, the body of a `POST`, and the
+ * keeps the path after the prefix, the query, the body of a `POST` or `PUT`, and the
  * `accept`, `content-type`, `cookie` and `authorization` headers. The answer
  * keeps its status, its body and its `set-cookie` headers, except that a
- * session check loses its `sessionToken` field. A `POST` from a page on
+ * session check loses its `sessionToken` field. A `POST` or `PUT` from a page on
  * another origin answers 403 and does not reach the API. A transport
  * failure answers 502.
  */
@@ -133,7 +136,7 @@ export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpCli
         PROXIED_METHODS,
         (method) =>
           api.add(method, "/*", (request) =>
-            method === "POST" && isCrossOrigin(request)
+            method !== "GET" && isCrossOrigin(request)
               ? Effect.succeed(
                   HttpServerResponse.text("Cross-origin requests are refused.", { status: 403 }),
                 )

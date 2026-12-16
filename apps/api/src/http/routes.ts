@@ -89,6 +89,7 @@ const toRunSummary = (run: StoredRun): RunSummary => ({
   averageCadenceSpm: run.averageCadenceSpm,
   elevationGainM: run.elevationGainM,
   strydCpWatts: run.strydCpWatts,
+  ...(run.family === null ? {} : { family: run.family }),
   signature64: {
     paceSecPerKm: Arr.fromIterable(run.signature64.paceSecPerKm),
     heartRateBpm: Arr.fromIterable(run.signature64.heartRateBpm),
@@ -393,6 +394,7 @@ export const makeApiRoutes = (
             signature64: summarized.signature64,
             bestPowers: summarized.bestPowers,
             stepResults: summarized.stepResults,
+            ...(decoded.header.family === undefined ? {} : { family: decoded.header.family }),
             powerW: summarized.columns.powerW,
             sampleObjectKey,
             sampleSha256: encodedSamples.sha256,
