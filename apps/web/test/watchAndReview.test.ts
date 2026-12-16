@@ -211,7 +211,7 @@ describe("the review of a workout run", () => {
           ]);
           const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row));
           expect(rows[0]).toBe("DateRunDistance · kmElapsedPower · WChange · W");
-          expect(rows[1]).toBe("13 Oct 2026run_reps_1.lvrr12.351:02:05272-2");
+          expect(rows[1]).toBe("13 Oct 2026Morning reps12.351:02:05272-2");
         }),
       );
     },

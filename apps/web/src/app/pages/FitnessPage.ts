@@ -1,5 +1,5 @@
 import type { FitnessDailyPoint, FitnessReportDocument } from "@leveret/contract/Runs";
-import { fontStack, palette, typeScale } from "@leveret/tokens/tokens";
+import { fontStack, palette } from "@leveret/tokens/tokens";
 import type { IconName } from "@leveret/ui/components/icons";
 import { MetricStatView } from "@leveret/ui/components/MetricStatView";
 import * as Arr from "effect/Array";
@@ -11,14 +11,7 @@ import { Html } from "effect/ui/html";
 import { finite, numberText, signedText } from "../format.ts";
 import { GetFitness } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
-import {
-  headCell,
-  loading,
-  numberCell,
-  pageHeading,
-  readFailure,
-  sectionHeading,
-} from "../view.ts";
+import { cardHeading, headCell, loading, numberCell, pageHeading, readFailure } from "../view.ts";
 
 /** The number of recent days in the fitness table. */
 const RECENT_DAYS = 14;
@@ -28,6 +21,12 @@ const CHART_DAYS = 42;
 
 /** The layout of the load chart, in pixels. */
 const CHART = { width: 880, height: 220, left: 40, right: 8, top: 12, bottom: 24 };
+
+/**
+ * The opacity of a load bar. Olive at this opacity on white keeps a 3:1
+ * contrast, which WCAG asks of a graphical object that carries data.
+ */
+const LOAD_BAR_OPACITY = "0.72";
 
 /** The widest bar of the load chart, in pixels. */
 const MAX_BAR_WIDTH = 16;
@@ -112,7 +111,7 @@ const loadChart = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =>
         y: String(ty),
         "text-anchor": anchor,
         fill: palette.muted,
-        "font-size": String(typeScale.xs),
+        "font-size": "11",
       })
       .children(content);
   return h.figure.style({ margin: "0" }).children(
@@ -120,7 +119,7 @@ const loadChart = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =>
       .class("rr-legend")
       .children(
         h.span(
-          h.span.class("rr-swatch").style({ background: palette.olive, opacity: "0.55" }),
+          h.span.class("rr-swatch").style({ background: palette.olive, opacity: LOAD_BAR_OPACITY }),
           "Load",
         ),
         h.span(h.span.class("rr-swatch").style({ background: palette.deepOlive }), "Fitness"),
@@ -135,7 +134,7 @@ const loadChart = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =>
         "aria-label": `Load, fitness and fatigue: last ${days.length} days`,
         "font-family": fontStack("sans"),
       })
-      .style({ display: "block", width: "100%", height: "auto", marginTop: "12px" })
+      .style({ display: "block", width: "100%", height: "auto", marginTop: "10px" })
       .children(
         Arr.map(ticks, (value) =>
           h.g.key(`tick-${value}`).children(
@@ -144,7 +143,8 @@ const loadChart = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =>
               y1: String(y(value)),
               x2: String(CHART.width - CHART.right),
               y2: String(y(value)),
-              stroke: palette.line,
+              stroke: palette.ink,
+              "stroke-opacity": value === 0 ? "0.12" : "0.06",
               "shape-rendering": "crispEdges",
             }),
             text(CHART.left - 8, y(value) + 4, "end", String(Math.round(value)), "label"),
@@ -157,8 +157,9 @@ const loadChart = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =>
               y: String(y(day.load)),
               width: String(barWidth),
               height: String(round(y(0) - y(day.load))),
+              rx: String(Math.min(2, barWidth / 2)),
               fill: palette.olive,
-              "fill-opacity": "0.55",
+              "fill-opacity": LOAD_BAR_OPACITY,
             }),
           ),
         ),
@@ -174,7 +175,8 @@ const loadChart = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =>
               d: seriesPath(days, (day) => day.fitness, x, y),
               fill: "none",
               stroke: palette.deepOlive,
-              "stroke-width": "2",
+              "stroke-width": "1.8",
+              "stroke-linecap": "round",
               "stroke-linejoin": "round",
               "data-series": "fitness",
             }),
@@ -190,7 +192,8 @@ const loadChart = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =>
               d: seriesPath(days, (day) => day.fatigue, x, y),
               fill: "none",
               stroke: palette.deepHeather,
-              "stroke-width": "2",
+              "stroke-width": "1.8",
+              "stroke-linecap": "round",
               "stroke-linejoin": "round",
               "data-series": "fatigue",
             }),
@@ -218,7 +221,7 @@ const report = <M>(h: Html.H<M>, value: FitnessReportDocument) => {
     Option.match(latest, { onNone: () => null, onSome: (point) => finite(pick(point)) });
   const recent = Arr.reverse(Arr.takeRight(value.series, RECENT_DAYS));
   const history = Arr.reverse(value.cpHistory);
-  return h.div(
+  return h.div.style({ display: "grid", gap: "16px" }).children(
     h.div.class("rr-hero-grid").children(
       hero(h, "cp", "Critical power", finite(value.latestCpWatts), "W", 0, "power"),
       hero(
@@ -252,13 +255,13 @@ const report = <M>(h: Html.H<M>, value: FitnessReportDocument) => {
     value.series.length === 0
       ? null
       : h.section
-          .class("rr-section")
+          .class("rr-card", "rr-card-pad")
           .children(
-            h.div.class("rr-section-head").children(sectionHeading(h, "Load")),
+            h.div.class("rr-card-head").children(cardHeading(h, "Load")),
             loadChart(h, value.series),
           ),
-    h.section.class("rr-section").children(
-      h.div.class("rr-section-head").children(sectionHeading(h, "Critical power")),
+    h.section.class("rr-card", "rr-card-pad").children(
+      h.div.class("rr-card-head").children(cardHeading(h, "Critical power")),
       history.length === 0
         ? h.p.class("rr-muted").children("No critical power.")
         : h.div.class("rr-table-wrap").children(
@@ -269,24 +272,31 @@ const report = <M>(h: Html.H<M>, value: FitnessReportDocument) => {
                 headRow(h, ["Date", "Leveret CP · W", "Stryd CP · W", "Delta · W"]),
                 h.tbody(
                   Arr.map(history, (entry) =>
-                    h.tr.key(`${entry.date}-${entry.runId}`).children(
-                      h.td.children(
-                        h.a
-                          .attr("href", AppRoute.RunReview.href({ params: { runId: entry.runId } }))
-                          .style({ fontWeight: "600" })
-                          .children(entry.date),
+                    h.tr
+                      .key(`${entry.date}-${entry.runId}`)
+                      .children(
+                        h.td.children(
+                          h.a
+                            .attr(
+                              "href",
+                              AppRoute.RunReview.href({ params: { runId: entry.runId } }),
+                            )
+                            .children(entry.date),
+                        ),
+                        numberCell(h, numberText(entry.leveretCpWatts), true),
+                        numberCell(h, numberText(entry.strydCpWatts)),
+                        numberCell(
+                          h,
+                          signedText(cpDelta(entry.leveretCpWatts, entry.strydCpWatts)),
+                        ),
                       ),
-                      numberCell(h, numberText(entry.leveretCpWatts), true),
-                      numberCell(h, numberText(entry.strydCpWatts)),
-                      numberCell(h, signedText(cpDelta(entry.leveretCpWatts, entry.strydCpWatts))),
-                    ),
                   ),
                 ),
               ),
           ),
     ),
-    h.section.class("rr-section").children(
-      h.div.class("rr-section-head").children(sectionHeading(h, "Fitness, fatigue and form")),
+    h.section.class("rr-card", "rr-card-pad").children(
+      h.div.class("rr-card-head").children(cardHeading(h, "Fitness, fatigue and form")),
       recent.length === 0
         ? h.p.class("rr-muted").children("No load.")
         : h.div.class("rr-table-wrap").children(

@@ -38,8 +38,8 @@ describe("the app on the test host", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         assert.strictEqual(play.root.head().title, "Runs · Leveret");
         yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
-        yield* play.expect(HtmlLocator.role("link", { name: "tempo.fit" })).toExist();
-        const link = play.root.get(HtmlLocator.role("link", { name: "tempo.fit" }));
+        yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toExist();
+        const link = play.root.get(HtmlLocator.role("link", { name: "Tempo" }));
         expect(link.attrs?.["href"]).toBe(`/runs/${sampleRun.id}`);
         yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toExist();
       }),
@@ -67,7 +67,7 @@ describe("the app on the test host", () => {
       it.effect("shows the readouts and the power, heart rate and pace lanes", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-          assert.strictEqual(play.root.head().title, "tempo.fit · Leveret");
+          assert.strictEqual(play.root.head().title, "Tempo · Leveret");
           yield* play
             .expect(HtmlLocator.role("group", { name: "Avg power" }))
             .toHaveText("Avg power281 W");
@@ -254,14 +254,14 @@ describe("the app on the test host", () => {
       it.effect("are gone at once, before the session refetch answers", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-          yield* play.expect(HtmlLocator.role("link", { name: "tempo.fit" })).toExist();
+          yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toExist();
           yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
           yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();
           const router = yield* Router.Router;
           yield* router.navigate(AppRoute.Home.href());
           yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
           yield* play.expect(Locator.text("Signed out.", { exact: false })).toExist();
-          yield* play.expect(HtmlLocator.role("link", { name: "tempo.fit" })).toBeAbsent();
+          yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toBeAbsent();
           yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toBeAbsent();
         }),
       );
@@ -285,7 +285,7 @@ describe("the app on the test host", () => {
           .expect(HtmlLocator.role("alert"))
           .toHaveText("Sign out failed. You are still signed in. Try again.");
         yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
-        yield* play.expect(HtmlLocator.role("link", { name: "tempo.fit" })).toExist();
+        yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toExist();
         yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toBeAbsent();
         yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
         yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();

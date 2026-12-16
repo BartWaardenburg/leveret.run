@@ -4,6 +4,8 @@
 public enum DesignTokens {
     /// The palette colours.
     public enum Palette {
+        public static let canvas: UInt32 = 0xF5F2EB
+        public static let surface: UInt32 = 0xFFFFFF
         public static let sand: UInt32 = 0xF7EFE2
         public static let paper: UInt32 = 0xFCF7EE
         public static let ink: UInt32 = 0x2E2A24
@@ -70,9 +72,9 @@ public enum DesignTokens {
 
     /// The line colour of each measured series in the charts.
     public enum Series {
-        public static let pace: UInt32 = 0x56633F
+        public static let pace: UInt32 = 0xB08A3E
         public static let heartRate: UInt32 = 0x7D4470
-        public static let power: UInt32 = 0x37422A
+        public static let power: UInt32 = 0x56633F
     }
 
     /// The font families: serif for names and large numbers, sans for the interface.
@@ -110,6 +112,7 @@ public enum DesignTokens {
         public static let sm: Double = 4.0
         public static let md: Double = 8.0
         public static let lg: Double = 12.0
+        public static let xl: Double = 14.0
         public static let full: Double = 9999.0
     }
 }

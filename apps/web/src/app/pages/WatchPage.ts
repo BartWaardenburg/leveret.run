@@ -130,7 +130,7 @@ export const WatchPage = Html.component({
       const claiming = model.state._tag === "Claiming";
       return h.section.class("rr-page", "rr-center").children(
         h.div.class("rr-card", "rr-auth-card").children(
-          h.span.style({ color: "var(--color-deep-olive)" }).children(icon(h, "watch", 40)),
+          h.span.style({ color: "var(--color-olive)" }).children(icon(h, "watch", 36)),
           h.h1("Watch"),
           h.form
             .class("rr-auth-actions")

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
-import { clockLabel, linePath, timeSeriesLane, timeTicks } from "../src/geometry/timeSeries.ts";
+import {
+  areaPath,
+  clockLabel,
+  linePath,
+  timeSeriesLane,
+  timeTicks,
+} from "../src/geometry/timeSeries.ts";
 import { badNumbers } from "./finite.ts";
 
 const frame = { width: 100, height: 50, yTickCount: 4, xTickCount: 6 };
@@ -143,5 +149,28 @@ describe("linePath", () => {
       ]),
     ).toBe("M0 1L2 3M4 5h0");
     expect(linePath([])).toBe("");
+  });
+});
+
+describe("areaPath", () => {
+  it("closes each segment of two or more points down to the baseline", () => {
+    expect(
+      areaPath(
+        [
+          [
+            { x: 0, y: 10 },
+            { x: 5, y: 4 },
+          ],
+          [{ x: 8, y: 2 }],
+          [
+            { x: 10, y: 6 },
+            { x: 12, y: 3 },
+            { x: 14, y: 5 },
+          ],
+        ],
+        20,
+      ),
+    ).toBe("M0 10L5 4L5 20L0 20ZM10 6L12 3L14 5L14 20L10 20Z");
+    expect(areaPath([], 20)).toBe("");
   });
 });

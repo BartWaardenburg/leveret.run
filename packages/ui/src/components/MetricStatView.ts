@@ -1,4 +1,4 @@
-import { colorValue, fontStack, numericFeature, typeScale } from "@leveret/tokens/tokens";
+import { colorValue, fontStack, numericFeature } from "@leveret/tokens/tokens";
 import * as Schema from "effect/Schema";
 import { Html } from "effect/ui/html";
 import { clockLabel } from "../geometry/timeSeries.ts";
@@ -16,10 +16,19 @@ const MetricStatProps = Schema.Struct({
   icon: Schema.optional(IconName),
   /** `lg` is the size of a header readout, `md` the size of a row of readouts. */
   size: Schema.optional(Schema.Literals(["md", "lg"])),
+  /**
+   * A short line below the number, such as the difference with an earlier
+   * run. `change` is the number in bold and `context` the plain text after
+   * it, such as `+6 W` and `vs 13 Oct`.
+   */
+  detail: Schema.optional(Schema.Struct({ change: Schema.String, context: Schema.String })),
 });
 
 /** The font size of the number of each readout size, in pixels. */
-const VALUE_SIZE: Readonly<Record<"md" | "lg", number>> = { md: typeScale.xl, lg: typeScale.xxl };
+const VALUE_SIZE: Readonly<Record<"md" | "lg", number>> = { md: 20, lg: 24 };
+
+/** The size of the icon before the name, in pixels. */
+const ICON_SIZE = 13;
 
 /** The text of a missing value. */
 export const MISSING_VALUE = "-";
@@ -39,8 +48,9 @@ export const metricText = (
 };
 
 /**
- * One metric readout: an icon and the name, the number in Source Serif 4
- * with tabular figures, and the unit next to the number (DESIGN.md).
+ * One metric readout: an icon and the name, the number in Figtree with
+ * tabular figures, the unit next to the number, and an optional detail line
+ * below it (DESIGN.md).
  */
 export const MetricStatView = Html.component({
   name: "MetricStatView",
@@ -54,18 +64,20 @@ export const MetricStatView = Html.component({
     h.div
       .attr("role", "group")
       .attr("aria-label", h.props.label)
-      .style({ display: "grid", gap: "6px", fontFamily: fontStack("sans") })
+      .style({ display: "grid", gap: "4px", alignContent: "start", fontFamily: fontStack("sans") })
       .children(
         h.span
           .class("rr-kpi-label")
-          .style({ color: colorValue("ink"), fontSize: `${typeScale.sm}px`, fontWeight: "600" })
-          .children(h.props.icon === undefined ? null : icon(h, h.props.icon, 15), h.props.label),
+          .children(
+            h.props.icon === undefined ? null : icon(h, h.props.icon, ICON_SIZE),
+            h.props.label,
+          ),
         h.span.style({ color: colorValue("ink"), whiteSpace: "nowrap" }).children(
           h.span
             .class("rr-kpi-value")
             .attr("data-metric-value", "")
             .style({
-              fontFamily: fontStack("serif"),
+              fontFamily: fontStack("sans"),
               fontSize: `${VALUE_SIZE[h.props.size ?? "md"]}px`,
               fontVariantNumeric: numericFeature,
             })
@@ -73,5 +85,11 @@ export const MetricStatView = Html.component({
           " ",
           h.span.class("rr-kpi-unit").children(h.props.unit),
         ),
+        h.props.detail === undefined
+          ? null
+          : h.span
+              .class("rr-kpi-detail")
+              .attr("data-metric-detail", "")
+              .children(h.b(h.props.detail.change), ` ${h.props.detail.context}`),
       ),
 });

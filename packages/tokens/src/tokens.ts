@@ -10,6 +10,8 @@ import * as Str from "effect/String";
 
 /** The names of the palette colours. */
 export type ColorName =
+  | "canvas"
+  | "surface"
   | "sand"
   | "paper"
   | "ink"
@@ -22,8 +24,14 @@ export type ColorName =
   | "ochre"
   | "wheat";
 
-/** The Reed Rhythm palette, as `#RRGGBB` hex values. */
+/**
+ * The Reed Rhythm palette, as `#RRGGBB` hex values. `canvas` is the warm
+ * alabaster ground of the web pages and `surface` is the white of the
+ * elevated cards on it.
+ */
 export const palette: Readonly<Record<ColorName, string>> = {
+  canvas: "#F5F2EB",
+  surface: "#FFFFFF",
   sand: "#F7EFE2",
   paper: "#FCF7EE",
   ink: "#2E2A24",
@@ -108,11 +116,15 @@ export const watchStepColors: Readonly<Record<StepKind, WatchColorName>> = {
 /** The measured series of a run. */
 export type SeriesName = "pace" | "heartRate" | "power";
 
-/** The line colour of each measured series in the charts. */
+/**
+ * The line colour of each measured series in the charts. Power is olive, so
+ * it matches the olive target band behind it. Over the target is deep
+ * heather and under it is a dashed ochre line, in the power lane only.
+ */
 export const seriesColors: Readonly<Record<SeriesName, ColorName>> = {
-  pace: "olive",
+  pace: "ochre",
   heartRate: "deepHeather",
-  power: "deepOlive",
+  power: "olive",
 };
 
 /** The roles of the two font families. */
@@ -124,7 +136,10 @@ export interface FontFamily {
   readonly fallback: ReadonlyArray<string>;
 }
 
-/** Source Serif 4 for names and large numbers. Figtree for the interface. */
+/**
+ * Source Serif 4 for the titles of pages and runs, and for the main number
+ * on the watch. Figtree for the interface, the readouts and the tables.
+ */
 export const fontFamilies: Readonly<Record<FontRole, FontFamily>> = {
   serif: { name: "Source Serif 4", fallback: ["Georgia", "serif"] },
   sans: { name: "Figtree", fallback: ["system-ui", "sans-serif"] },
@@ -163,15 +178,36 @@ export const spacing: Readonly<Record<SpaceStep, number>> = {
 };
 
 /** The steps of the corner radii. */
-export type RadiusStep = "none" | "sm" | "md" | "lg" | "full";
+export type RadiusStep = "none" | "sm" | "md" | "lg" | "xl" | "full";
 
-/** The corner radii, in pixels. `full` makes a pill of any box. */
+/** The corner radii, in pixels. `xl` rounds a card. `full` makes a pill of any box. */
 export const radii: Readonly<Record<RadiusStep, number>> = {
   none: 0,
   sm: 4,
   md: 8,
   lg: 12,
+  xl: 14,
   full: 9999,
+};
+
+/** The levels of elevation on the web. */
+export type ElevationStep = "card" | "raised" | "control" | "well";
+
+/**
+ * The layered shadows of the web, as CSS `box-shadow` values in a warm
+ * brown. A card lifts off the canvas with a 1 px edge, a short contact
+ * shadow and a long soft shadow, and a white highlight on its top edge.
+ * `raised` is a hovered card, `control` a button or an input, and `well`
+ * a recessed area such as a drop zone. The phone and the watch draw no
+ * shadows, so only the CSS file holds these values.
+ */
+export const elevations: Readonly<Record<ElevationStep, string>> = {
+  card: "0 0 0 1px rgba(60, 45, 20, 0.06), 0 1px 2px rgba(60, 45, 20, 0.05), 0 4px 10px -3px rgba(60, 45, 20, 0.06), 0 14px 30px -12px rgba(60, 45, 20, 0.12), inset 0 1px 0 #FFFFFF",
+  raised:
+    "0 0 0 1px rgba(60, 45, 20, 0.08), 0 1px 2px rgba(60, 45, 20, 0.06), 0 8px 18px -6px rgba(60, 45, 20, 0.12), 0 22px 40px -16px rgba(60, 45, 20, 0.2), inset 0 1px 0 #FFFFFF",
+  control:
+    "0 0 0 1px rgba(60, 45, 20, 0.1), 0 1px 2px rgba(60, 45, 20, 0.07), inset 0 -1px 0 rgba(60, 45, 20, 0.04)",
+  well: "inset 0 1px 2px rgba(60, 45, 20, 0.08), inset 0 0 0 1px rgba(60, 45, 20, 0.06)",
 };
 
 /** The CSS custom property of a palette colour, such as `--color-deep-olive`. */

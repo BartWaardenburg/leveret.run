@@ -202,8 +202,8 @@ export const ImportPage = Html.component({
       h.section.class("rr-page").children(
         pageHeading(h, "Import"),
         h.div
-          .class("rr-card")
-          .style({ display: "grid", gap: "20px", padding: "24px", maxWidth: "760px" })
+          .class("rr-card", "rr-card-pad")
+          .style({ display: "grid", gap: "18px", maxWidth: "760px" })
           .children(
             h.label
               .class("rr-field")
@@ -217,7 +217,7 @@ export const ImportPage = Html.component({
                   .on("input", ({ value }) => ImportMessage.UpdatedCp({ text: value })),
               ),
             h.div.class("rr-dropzone").children(
-              icon(h, "import", 28),
+              icon(h, "import", 24),
               h.span.class("rr-dropzone-title").attr("aria-hidden", "true").children("FIT files"),
               h.span.class("rr-muted").attr("aria-hidden", "true").children(".fit · 12 MB each"),
               h.input
@@ -229,8 +229,8 @@ export const ImportPage = Html.component({
         model.rows.length === 0
           ? null
           : h.div
-              .class("rr-table-wrap")
-              .style({ maxWidth: "760px", marginTop: "24px" })
+              .class("rr-card", "rr-card-pad", "rr-table-wrap")
+              .style({ maxWidth: "760px" })
               .children(
                 h.table
                   .class("rr-table")
@@ -245,21 +245,22 @@ export const ImportPage = Html.component({
                     ),
                     h.tbody(
                       Arr.map(model.rows, (row) =>
-                        h.tr.key(row.key).children(
-                          h.td.style({ fontWeight: "600" }).children(row.name),
-                          statusCell(h, row),
-                          h.td.children(
-                            row.runId === null
-                              ? null
-                              : h.a
-                                  .attr(
-                                    "href",
-                                    AppRoute.RunReview.href({ params: { runId: row.runId } }),
-                                  )
-                                  .style({ fontWeight: "600" })
-                                  .children("Open run"),
+                        h.tr
+                          .key(row.key)
+                          .children(
+                            h.td.style({ fontWeight: "500" }).children(row.name),
+                            statusCell(h, row),
+                            h.td.children(
+                              row.runId === null
+                                ? null
+                                : h.a
+                                    .attr(
+                                      "href",
+                                      AppRoute.RunReview.href({ params: { runId: row.runId } }),
+                                    )
+                                    .children("Open run"),
+                            ),
                           ),
-                        ),
                       ),
                     ),
                   ),
