@@ -1,0 +1,73 @@
+import Foundation
+import LeveretCore
+import Testing
+
+private struct WatchRecordingVector: Codable {
+    let header: RecordingHeader
+    let samples: RecordingSampleColumns
+    let encodedBase64: String
+    let sha256: String
+}
+
+private let vectorURL = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .appendingPathComponent("packages/contract/vectors/watch-recording.json")
+
+@Test func decodesSharedWatchRecordingVectorIdentically() throws {
+    let data = try Data(contentsOf: vectorURL)
+    let vector = try JSONDecoder().decode(WatchRecordingVector.self, from: data)
+    let binary = try #require(Data(base64Encoded: vector.encodedBase64))
+
+    let decoded = try RecordingCodec.decode(binary)
+    #expect(decoded.header == vector.header)
+    #expect(decoded.samples == vector.samples)
+
+    let reencoded = try RecordingCodec.encode(decoded)
+    let roundTripped = try RecordingCodec.decode(reencoded)
+    #expect(roundTripped == decoded)
+}
+
+@Test func rejectsInvalidMagicVersionAndCompression() {
+    #expect(throws: RecordingCodecError.truncatedHeader) {
+        try RecordingCodec.decode(Data([0x4C, 0x56]))
+    }
+    #expect(throws: RecordingCodecError.invalidMagic) {
+        try RecordingCodec.decode(Data([0, 0, 0, 0, 1, 0, 0, 0, 0, 0]))
+    }
+    #expect(throws: RecordingCodecError.unsupportedVersion(2)) {
+        try RecordingCodec.decode(Data([0x4C, 0x56, 0x52, 0x52, 2, 0, 0, 0, 0, 0]))
+    }
+    #expect(throws: RecordingCodecError.unsupportedCompression(9)) {
+        try RecordingCodec.decode(Data([0x4C, 0x56, 0x52, 0x52, 1, 9, 0, 0, 0, 0]))
+    }
+}
+
+@Test func rejectsMismatchedColumnLengthsOnEncode() {
+    let header = RecordingHeader(
+        runId: "run-bad",
+        preparedRunId: nil,
+        powerSource: .watch,
+        device: "Apple Watch",
+        startedAt: 1_797_408_000_000,
+        columns: ["elapsedSec", "powerW"],
+        stepEvents: []
+    )
+    let samples = RecordingSampleColumns(
+        elapsedSec: [0, 1],
+        powerW: [200],
+        heartRateBpm: [140, 141],
+        speedMps: [3.2, 3.2],
+        cadenceSpm: [176, 176],
+        altitudeM: [10, 10],
+        distanceM: [0, 3.2],
+        lat: [nil, nil],
+        lon: [nil, nil]
+    )
+    #expect(throws: RecordingCodecError.mismatchedColumnLength(expected: 2, actual: 1)) {
+        try RecordingCodec.encode(WatchRecording(header: header, samples: samples))
+    }
+}

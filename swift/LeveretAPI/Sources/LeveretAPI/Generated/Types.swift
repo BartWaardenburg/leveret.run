@@ -30,12 +30,24 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /auth/logout`.
     /// - Remark: Generated from `#/paths//auth/logout/post(auth.logout)`.
     func auth_logout(_ input: Operations.Auth_logout.Input) async throws -> Operations.Auth_logout.Output
+    /// - Remark: HTTP `POST /auth/watch/code`.
+    /// - Remark: Generated from `#/paths//auth/watch/code/post(auth.watchCode)`.
+    func auth_watchCode(_ input: Operations.Auth_watchCode.Input) async throws -> Operations.Auth_watchCode.Output
+    /// - Remark: HTTP `POST /auth/watch/claim`.
+    /// - Remark: Generated from `#/paths//auth/watch/claim/post(auth.watchClaim)`.
+    func auth_watchClaim(_ input: Operations.Auth_watchClaim.Input) async throws -> Operations.Auth_watchClaim.Output
+    /// - Remark: HTTP `POST /auth/watch/poll`.
+    /// - Remark: Generated from `#/paths//auth/watch/poll/post(auth.watchPoll)`.
+    func auth_watchPoll(_ input: Operations.Auth_watchPoll.Input) async throws -> Operations.Auth_watchPoll.Output
     /// - Remark: HTTP `POST /imports/fit`.
     /// - Remark: Generated from `#/paths//imports/fit/post(imports.importFit)`.
     func imports_importFit(_ input: Operations.Imports_importFit.Input) async throws -> Operations.Imports_importFit.Output
     /// - Remark: HTTP `GET /runs/next`.
     /// - Remark: Generated from `#/paths//runs/next/get(runs.next)`.
     func runs_next(_ input: Operations.Runs_next.Input) async throws -> Operations.Runs_next.Output
+    /// - Remark: HTTP `PUT /runs/{runId}/recording`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/recording/put(runs.uploadRecording)`.
+    func runs_uploadRecording(_ input: Operations.Runs_uploadRecording.Input) async throws -> Operations.Runs_uploadRecording.Output
     /// - Remark: HTTP `GET /runs`.
     /// - Remark: Generated from `#/paths//runs/get(runs.list)`.
     func runs_list(_ input: Operations.Runs_list.Input) async throws -> Operations.Runs_list.Output
@@ -102,6 +114,39 @@ extension APIProtocol {
     public func auth_logout(headers: Operations.Auth_logout.Input.Headers = .init()) async throws -> Operations.Auth_logout.Output {
         try await auth_logout(Operations.Auth_logout.Input(headers: headers))
     }
+    /// - Remark: HTTP `POST /auth/watch/code`.
+    /// - Remark: Generated from `#/paths//auth/watch/code/post(auth.watchCode)`.
+    public func auth_watchCode(
+        headers: Operations.Auth_watchCode.Input.Headers = .init(),
+        body: Operations.Auth_watchCode.Input.Body
+    ) async throws -> Operations.Auth_watchCode.Output {
+        try await auth_watchCode(Operations.Auth_watchCode.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /auth/watch/claim`.
+    /// - Remark: Generated from `#/paths//auth/watch/claim/post(auth.watchClaim)`.
+    public func auth_watchClaim(
+        headers: Operations.Auth_watchClaim.Input.Headers = .init(),
+        body: Operations.Auth_watchClaim.Input.Body
+    ) async throws -> Operations.Auth_watchClaim.Output {
+        try await auth_watchClaim(Operations.Auth_watchClaim.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /auth/watch/poll`.
+    /// - Remark: Generated from `#/paths//auth/watch/poll/post(auth.watchPoll)`.
+    public func auth_watchPoll(
+        headers: Operations.Auth_watchPoll.Input.Headers = .init(),
+        body: Operations.Auth_watchPoll.Input.Body
+    ) async throws -> Operations.Auth_watchPoll.Output {
+        try await auth_watchPoll(Operations.Auth_watchPoll.Input(
+            headers: headers,
+            body: body
+        ))
+    }
     /// - Remark: HTTP `POST /imports/fit`.
     /// - Remark: Generated from `#/paths//imports/fit/post(imports.importFit)`.
     public func imports_importFit(
@@ -117,6 +162,19 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//runs/next/get(runs.next)`.
     public func runs_next(headers: Operations.Runs_next.Input.Headers = .init()) async throws -> Operations.Runs_next.Output {
         try await runs_next(Operations.Runs_next.Input(headers: headers))
+    }
+    /// - Remark: HTTP `PUT /runs/{runId}/recording`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/recording/put(runs.uploadRecording)`.
+    public func runs_uploadRecording(
+        path: Operations.Runs_uploadRecording.Input.Path,
+        headers: Operations.Runs_uploadRecording.Input.Headers = .init(),
+        body: Operations.Runs_uploadRecording.Input.Body
+    ) async throws -> Operations.Runs_uploadRecording.Output {
+        try await runs_uploadRecording(Operations.Runs_uploadRecording.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
     }
     /// - Remark: HTTP `GET /runs`.
     /// - Remark: Generated from `#/paths//runs/get(runs.list)`.

@@ -6,14 +6,18 @@ import { LeveretApi } from "@leveret/contract/Api";
 import { CurrentSession, SessionAuth, SessionCookieSecurity } from "@leveret/contract/Auth";
 import {
   BadRequestError,
+  ConflictError,
+  ForbiddenError,
   InternalError,
   NotFoundError,
   Unauthorized,
 } from "@leveret/contract/Errors";
 import { PREPARED_RUN_VERSION } from "@leveret/contract/PreparedRun";
+import { RECORDING_FORMAT_VERSION } from "@leveret/contract/Recording";
 import { RUN_DOCUMENT_VERSION, type RunSummary } from "@leveret/contract/Runs";
 import { decodeSampleColumns, encodeSampleColumns, sha256Hex } from "@leveret/ingest/ColumnCodec";
 import { parseFitBuffer } from "@leveret/ingest/FitParser";
+import { decodeRecording, summarizeWatchRecording } from "@leveret/ingest/RecordingCodec";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -30,6 +34,7 @@ import type { PasskeyAuthService } from "../auth/service.ts";
 import type {
   RecordRunInput,
   RecordRunResult,
+  RecordWatchRecordingResult,
   StoredFitnessReport,
   StoredRun,
 } from "../userStore/schema.ts";
@@ -47,6 +52,10 @@ export interface ApiBackend {
     userId: string,
     input: RecordRunInput,
   ) => Effect.Effect<RecordRunResult, InternalError>;
+  readonly recordWatchRecording: (
+    userId: string,
+    input: RecordRunInput,
+  ) => Effect.Effect<RecordWatchRecordingResult, InternalError>;
   readonly listRuns: (userId: string) => Effect.Effect<ReadonlyArray<StoredRun>, InternalError>;
   readonly getRun: (
     userId: string,
@@ -54,6 +63,15 @@ export interface ApiBackend {
   ) => Effect.Effect<StoredRun | null, InternalError>;
   readonly getFitnessReport: (userId: string) => Effect.Effect<StoredFitnessReport, InternalError>;
 }
+
+const requireFullSession = Effect.filterOrFail(
+  CurrentSession,
+  (session) => session.scope === "full",
+  () =>
+    new ForbiddenError({
+      message: "Watch-scoped credentials cannot access this endpoint.",
+    }),
+);
 
 const toRunSummary = (run: StoredRun): RunSummary => ({
   id: run.id,
@@ -154,7 +172,7 @@ export const makeApiRoutes = (
         }),
       )
       .handle("session", () =>
-        Effect.map(CurrentSession, (session) => ({
+        Effect.map(requireFullSession, (session) => ({
           userId: session.userId,
           deviceId: session.deviceId,
           expiresAt: session.expiresAt,
@@ -162,7 +180,7 @@ export const makeApiRoutes = (
       )
       .handle("logout", () =>
         Effect.gen(function* () {
-          const session = yield* CurrentSession;
+          const session = yield* requireFullSession;
           yield* backend.auth.logoutSession(session.tokenHash, session.userId);
           yield* HttpApiBuilder.securitySetCookie(SessionCookieSecurity, "", {
             httpOnly: true,
@@ -173,13 +191,30 @@ export const makeApiRoutes = (
           });
           return { ok: true as const };
         }),
+      )
+      .handle("watchCode", ({ payload }) => backend.auth.createWatchCode(payload.deviceLabel))
+      .handle("watchClaim", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          return yield* backend.auth.claimWatchCode({
+            userId: session.userId,
+            code: payload.code,
+            deviceLabel: payload.deviceLabel,
+          });
+        }),
+      )
+      .handle("watchPoll", ({ payload }) =>
+        backend.auth.pollWatchCode({
+          code: payload.code,
+          pollSecret: payload.pollSecret,
+        }),
       ),
   );
 
   const importsHandlers = HttpApiBuilder.group(LeveretApi, "imports", (group) =>
     group.handle("importFit", ({ payload }) =>
       Effect.gen(function* () {
-        const session = yield* CurrentSession;
+        const session = yield* requireFullSession;
         const fitBytes = yield* decodeBase64Bytes(payload.fitBase64).pipe(
           Effect.mapError(
             (error) => new BadRequestError({ message: `Invalid fitBase64: ${error.message}` }),
@@ -252,9 +287,111 @@ export const makeApiRoutes = (
   const runsHandlers = HttpApiBuilder.group(LeveretApi, "runs", (group) =>
     group
       .handle("next", () => Effect.as(CurrentSession, { version: PREPARED_RUN_VERSION, runs: [] }))
-      .handle("list", () =>
+      .handle("uploadRecording", ({ params, payload }) =>
         Effect.gen(function* () {
           const session = yield* CurrentSession;
+          const recordingBytes = yield* decodeBase64Bytes(payload.recordingBase64).pipe(
+            Effect.mapError(
+              (error) =>
+                new BadRequestError({ message: `Invalid recordingBase64: ${error.message}` }),
+            ),
+          );
+          const computedSha256 = yield* sha256Hex(recordingBytes).pipe(
+            Effect.mapError((error) => new InternalError({ message: error.message })),
+          );
+          if (computedSha256 !== payload.sha256) {
+            return yield* new BadRequestError({
+              message: "Recording SHA-256 does not match the declared sha256.",
+            });
+          }
+
+          const decoded = yield* decodeRecording(recordingBytes).pipe(
+            Effect.mapError(
+              (error) => new BadRequestError({ message: `Invalid recording: ${error.message}` }),
+            ),
+          );
+          if (decoded.header.runId !== params.runId) {
+            return yield* new BadRequestError({
+              message: "Recording header runId does not match the URL runId.",
+            });
+          }
+
+          const existing = yield* backend.getRun(session.userId, params.runId);
+          if (existing !== null) {
+            if (existing.originalSha256 === computedSha256) {
+              return {
+                version: RECORDING_FORMAT_VERSION,
+                runId: params.runId,
+                sha256: computedSha256,
+                deduplicated: true,
+              };
+            }
+            return yield* new ConflictError({
+              message: `Run ${params.runId} already exists with a different recording hash.`,
+            });
+          }
+
+          const summarized = summarizeWatchRecording(decoded);
+          const encodedSamples = yield* encodeSampleColumns(summarized.columns).pipe(
+            Effect.mapError((error) => new InternalError({ message: error.message })),
+          );
+
+          const originalObjectKey = `${session.userId}/runs/${params.runId}/${computedSha256}.lvrr`;
+          const sampleObjectKey = `${session.userId}/runs/${params.runId}/${encodedSamples.sha256}.bin`;
+
+          yield* backend.putRunObjectCreateOnly(
+            originalObjectKey,
+            recordingBytes,
+            "application/octet-stream",
+          );
+          yield* backend.putRunObjectCreateOnly(
+            sampleObjectKey,
+            encodedSamples.bytes,
+            "application/octet-stream",
+          );
+
+          const recorded = yield* backend.recordWatchRecording(session.userId, {
+            id: params.runId,
+            sourceId: summarized.sourceId,
+            filename: summarized.filename,
+            startedAt: summarized.startedAtMs,
+            durationSec: summarized.durationSec,
+            distanceM: summarized.distanceM,
+            averagePowerW: summarized.averagePowerW,
+            maxPowerW: summarized.maxPowerW,
+            averageHeartRateBpm: summarized.averageHeartRateBpm,
+            maxHeartRateBpm: summarized.maxHeartRateBpm,
+            averageSpeedMps: summarized.averageSpeedMps,
+            averageCadenceSpm: summarized.averageCadenceSpm,
+            elevationGainM: summarized.elevationGainM,
+            strydCpWatts: null,
+            signature64: summarized.signature64,
+            bestPowers: summarized.bestPowers,
+            stepResults: summarized.stepResults,
+            powerW: summarized.columns.powerW,
+            sampleObjectKey,
+            sampleSha256: encodedSamples.sha256,
+            originalObjectKey,
+            originalSha256: computedSha256,
+          });
+
+          if (recorded.status === "conflict") {
+            return yield* new ConflictError({
+              message: `Run ${params.runId} already exists with a different recording hash.`,
+            });
+          }
+
+          return {
+            version: RECORDING_FORMAT_VERSION,
+            runId: recorded.runId,
+            sha256: recorded.sha256,
+            deduplicated: recorded.status === "deduplicated",
+          };
+        }),
+      )
+      .handle("list", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
           const runs = yield* backend.listRuns(session.userId);
           return {
             version: RUN_DOCUMENT_VERSION,
@@ -264,7 +401,7 @@ export const makeApiRoutes = (
       )
       .handle("detail", ({ params }) =>
         Effect.gen(function* () {
-          const session = yield* CurrentSession;
+          const session = yield* requireFullSession;
           const run = yield* backend.getRun(session.userId, params.runId);
           if (run === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
@@ -282,6 +419,7 @@ export const makeApiRoutes = (
             version: RUN_DOCUMENT_VERSION,
             run: toRunSummary(run),
             columns,
+            stepResults: Arr.fromIterable(run.stepResults),
           };
         }),
       ),
@@ -290,7 +428,7 @@ export const makeApiRoutes = (
   const fitnessHandlers = HttpApiBuilder.group(LeveretApi, "fitness", (group) =>
     group.handle("report", () =>
       Effect.gen(function* () {
-        const session = yield* CurrentSession;
+        const session = yield* requireFullSession;
         const report = yield* backend.getFitnessReport(session.userId);
         return {
           version: RUN_DOCUMENT_VERSION,
@@ -322,12 +460,20 @@ const unauthenticatedBackend: ApiBackend = {
       Effect.fail(new Unauthorized({ message: "Missing or invalid session." })),
     logoutSession: () =>
       Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    createWatchCode: () =>
+      Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    claimWatchCode: () =>
+      Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    pollWatchCode: () =>
+      Effect.fail(new InternalError({ message: "Auth backend not configured." })),
   },
   putRunObjectCreateOnly: () =>
     Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
   getRunObject: () =>
     Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
   recordRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  recordWatchRecording: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   listRuns: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getFitnessReport: () =>

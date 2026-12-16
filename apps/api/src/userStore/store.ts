@@ -3,7 +3,8 @@
  * single user store. All SQL runs through `UserStoreSql`, so the same logic
  * executes in the Durable Object and in unit tests.
  */
-import { RunSignature64 } from "@leveret/contract/Runs";
+import { StepKind } from "@leveret/contract/PreparedRun";
+import { RunSignature64, type RunStepResult } from "@leveret/contract/Runs";
 import { isDuplicateRun } from "@leveret/ingest/Duplicate";
 import { type DatedPowerCurve, fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
 import { computeFitnessSeries, type DailyLoadInput } from "@leveret/models/Fitness";
@@ -22,6 +23,7 @@ import {
   type PutWorkoutInput,
   type RecordRunInput,
   type RecordRunResult,
+  type RecordWatchRecordingResult,
   RunFamily,
   type StoredCpHistory,
   type StoredFitnessDaily,
@@ -98,6 +100,31 @@ const RawBestPowerRow = Schema.Struct({
   run_id: Schema.String,
   duration_sec: Schema.Finite,
   watts: Schema.Finite,
+});
+
+const RawStepResultRow = Schema.Struct({
+  run_id: Schema.String,
+  step_index: Schema.Finite,
+  name: Schema.String,
+  kind: StepKind,
+  started_at_sec: Schema.Finite,
+  ended_at_sec: Schema.Finite,
+  actual_duration_sec: Schema.Finite,
+  actual_distance_m: Schema.Finite,
+  average_power_w: NullableFinite,
+  average_heart_rate_bpm: NullableFinite,
+  average_speed_mps: NullableFinite,
+  planned_duration_sec: NullableFinite,
+  planned_distance_m: NullableFinite,
+  planned_min_power_w: NullableFinite,
+  planned_max_power_w: NullableFinite,
+  in_target_pct: NullableFinite,
+});
+
+const RawExistingRunHashRow = Schema.Struct({
+  id: Schema.String,
+  original_sha256: Schema.String,
+  change_seq: Schema.Finite,
 });
 
 const RawFitnessDailyRow = Schema.Struct({
@@ -394,6 +421,119 @@ const recomputeFitnessDaily = <R>(
     }
   });
 
+const insertRunAndUpdateFitness = <R>(
+  sql: UserStoreSql<R>,
+  input: RecordRunInput,
+): Effect.Effect<number, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const changeSeq = yield* incrementChangeSeq(sql);
+    const signatureJson = yield* Schema.encodeUnknownEffect(SignatureJsonSchema)(
+      input.signature64,
+    ).pipe(
+      Effect.mapError(
+        (error) =>
+          new UserStoreError({
+            operation: "recordRun.encodeSignature",
+            message: String(error),
+          }),
+      ),
+    );
+
+    const runDate = isoDateOf(input.startedAt);
+    const existingCurves = yield* loadDatedPowerCurves(sql);
+    const allCurves: ReadonlyArray<DatedPowerCurve> = [
+      ...existingCurves,
+      {
+        date: runDate,
+        points: Arr.map(input.bestPowers, (bp) => ({
+          durationSeconds: bp.durationSec,
+          watts: bp.watts,
+        })),
+      },
+    ];
+    const cpFit = fitCriticalPowerFromWindow(allCurves, runDate);
+    const leveretCpWatts = cpFit.status === "fitted" ? Math.round(cpFit.cpWatts * 10) / 10 : null;
+    const runLoad = computeStoredRunLoad(input, leveretCpWatts);
+
+    yield* sql.exec(
+      `INSERT INTO runs (
+        id, source_id, filename, started_at, duration_sec, distance_m,
+        average_power_w, max_power_w, average_heart_rate_bpm, max_heart_rate_bpm,
+        average_speed_mps, average_cadence_spm, elevation_gain_m, stryd_cp_watts,
+        load, signature_64, sample_object_key, sample_sha256, original_object_key,
+        original_sha256, change_seq
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.id,
+        input.sourceId,
+        input.filename,
+        input.startedAt,
+        input.durationSec,
+        input.distanceM,
+        input.averagePowerW,
+        input.maxPowerW,
+        input.averageHeartRateBpm,
+        input.maxHeartRateBpm,
+        input.averageSpeedMps,
+        input.averageCadenceSpm,
+        input.elevationGainM,
+        input.strydCpWatts,
+        runLoad,
+        signatureJson,
+        input.sampleObjectKey,
+        input.sampleSha256,
+        input.originalObjectKey,
+        input.originalSha256,
+        changeSeq,
+      ],
+    );
+
+    for (const bp of input.bestPowers) {
+      yield* sql.exec(
+        "INSERT OR REPLACE INTO run_best_powers (run_id, duration_sec, watts) VALUES (?, ?, ?)",
+        [input.id, bp.durationSec, bp.watts],
+      );
+    }
+
+    for (const step of input.stepResults ?? []) {
+      yield* sql.exec(
+        `INSERT OR REPLACE INTO run_step_results (
+          run_id, step_index, name, kind, started_at_sec, ended_at_sec,
+          actual_duration_sec, actual_distance_m, average_power_w,
+          average_heart_rate_bpm, average_speed_mps, planned_duration_sec,
+          planned_distance_m, planned_min_power_w, planned_max_power_w, in_target_pct
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          input.id,
+          step.stepIndex,
+          step.name,
+          step.kind,
+          step.startedAtSec,
+          step.endedAtSec,
+          step.actualDurationSec,
+          step.actualDistanceM,
+          step.averagePowerW,
+          step.averageHeartRateBpm,
+          step.averageSpeedMps,
+          step.plannedDurationSec,
+          step.plannedDistanceM,
+          step.plannedMinPowerW,
+          step.plannedMaxPowerW,
+          step.inTargetPct,
+        ],
+      );
+    }
+
+    yield* sql.exec(
+      `INSERT INTO cp_history (id, date, run_id, leveret_cp_watts, stryd_cp_watts, change_seq)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [`cp:${input.id}`, runDate, input.id, leveretCpWatts, input.strydCpWatts, changeSeq],
+    );
+
+    yield* recomputeFitnessDaily(sql, changeSeq);
+    return changeSeq;
+  });
+
 /**
  * Records a parsed run inside the user store, applying the ADR 0008 duplicate
  * matching rule (identical `source_id`, or within 60 seconds with overlap).
@@ -434,83 +574,7 @@ export const recordRun = <R>(
         }
       }
 
-      const changeSeq = yield* incrementChangeSeq(sql);
-      const signatureJson = yield* Schema.encodeUnknownEffect(SignatureJsonSchema)(
-        input.signature64,
-      ).pipe(
-        Effect.mapError(
-          (error) =>
-            new UserStoreError({
-              operation: "recordRun.encodeSignature",
-              message: String(error),
-            }),
-        ),
-      );
-
-      const runDate = isoDateOf(input.startedAt);
-      const existingCurves = yield* loadDatedPowerCurves(sql);
-      const allCurves: ReadonlyArray<DatedPowerCurve> = [
-        ...existingCurves,
-        {
-          date: runDate,
-          points: Arr.map(input.bestPowers, (bp) => ({
-            durationSeconds: bp.durationSec,
-            watts: bp.watts,
-          })),
-        },
-      ];
-      const cpFit = fitCriticalPowerFromWindow(allCurves, runDate);
-      const leveretCpWatts = cpFit.status === "fitted" ? Math.round(cpFit.cpWatts * 10) / 10 : null;
-      const runLoad = computeStoredRunLoad(input, leveretCpWatts);
-
-      yield* sql.exec(
-        `INSERT INTO runs (
-          id, source_id, filename, started_at, duration_sec, distance_m,
-          average_power_w, max_power_w, average_heart_rate_bpm, max_heart_rate_bpm,
-          average_speed_mps, average_cadence_spm, elevation_gain_m, stryd_cp_watts,
-          load, signature_64, sample_object_key, sample_sha256, original_object_key,
-          original_sha256, change_seq
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          input.id,
-          input.sourceId,
-          input.filename,
-          input.startedAt,
-          input.durationSec,
-          input.distanceM,
-          input.averagePowerW,
-          input.maxPowerW,
-          input.averageHeartRateBpm,
-          input.maxHeartRateBpm,
-          input.averageSpeedMps,
-          input.averageCadenceSpm,
-          input.elevationGainM,
-          input.strydCpWatts,
-          runLoad,
-          signatureJson,
-          input.sampleObjectKey,
-          input.sampleSha256,
-          input.originalObjectKey,
-          input.originalSha256,
-          changeSeq,
-        ],
-      );
-
-      for (const bp of input.bestPowers) {
-        yield* sql.exec(
-          "INSERT OR REPLACE INTO run_best_powers (run_id, duration_sec, watts) VALUES (?, ?, ?)",
-          [input.id, bp.durationSec, bp.watts],
-        );
-      }
-
-      yield* sql.exec(
-        `INSERT INTO cp_history (id, date, run_id, leveret_cp_watts, stryd_cp_watts, change_seq)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [`cp:${input.id}`, runDate, input.id, leveretCpWatts, input.strydCpWatts, changeSeq],
-      );
-
-      yield* recomputeFitnessDaily(sql, changeSeq);
-
+      const changeSeq = yield* insertRunAndUpdateFitness(sql, input);
       return {
         runId: input.id,
         deduplicated: false,
@@ -519,9 +583,77 @@ export const recordRun = <R>(
     }),
   );
 
+/**
+ * Idempotently records a watch recording upload keyed by `input.id` (ADR 0006):
+ * - same `id` and same `originalSha256` -> `deduplicated` (no state mutation);
+ * - same `id` and different `originalSha256` -> `conflict` (HTTP 409);
+ * - new `id` -> inserts run, power curve, step results, CP history, and fitness.
+ */
+export const recordWatchRecording = <R>(
+  sql: UserStoreSql<R>,
+  input: RecordRunInput,
+): Effect.Effect<RecordWatchRecordingResult, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const existingRows = yield* sql.exec(
+        "SELECT id, original_sha256, change_seq FROM runs WHERE id = ?",
+        [input.id],
+      );
+      const existing = Arr.head(existingRows);
+      if (Option.isSome(existing)) {
+        const row = yield* decodeRow(
+          RawExistingRunHashRow,
+          "recordWatchRecording.existing",
+          existing.value,
+        );
+        if (row.original_sha256 === input.originalSha256) {
+          return {
+            status: "deduplicated" as const,
+            runId: row.id,
+            sha256: row.original_sha256,
+            changeSeq: row.change_seq,
+          };
+        }
+        return {
+          status: "conflict" as const,
+          runId: row.id,
+          existingSha256: row.original_sha256,
+        };
+      }
+
+      const changeSeq = yield* insertRunAndUpdateFitness(sql, input);
+      return {
+        status: "created" as const,
+        runId: input.id,
+        sha256: input.originalSha256,
+        changeSeq,
+      };
+    }),
+  );
+
+const toStepResult = (row: typeof RawStepResultRow.Type): RunStepResult => ({
+  stepIndex: row.step_index,
+  name: row.name,
+  kind: row.kind,
+  startedAtSec: row.started_at_sec,
+  endedAtSec: row.ended_at_sec,
+  actualDurationSec: row.actual_duration_sec,
+  actualDistanceM: row.actual_distance_m,
+  averagePowerW: row.average_power_w,
+  averageHeartRateBpm: row.average_heart_rate_bpm,
+  averageSpeedMps: row.average_speed_mps,
+  plannedDurationSec: row.planned_duration_sec,
+  plannedDistanceM: row.planned_distance_m,
+  plannedMinPowerW: row.planned_min_power_w,
+  plannedMaxPowerW: row.planned_max_power_w,
+  inTargetPct: row.in_target_pct,
+});
+
 const hydrateRun = (
   raw: typeof RawRunRow.Type,
   bestPowers: ReadonlyArray<BestPowerInput>,
+  stepResults: ReadonlyArray<RunStepResult>,
 ): Effect.Effect<StoredRun, UserStoreError> =>
   Effect.map(
     decodeRow(SignatureJsonSchema, "hydrateRun.signature64", raw.signature_64),
@@ -543,6 +675,7 @@ const hydrateRun = (
       load: raw.load,
       signature64,
       bestPowers,
+      stepResults,
       sampleObjectKey: raw.sample_object_key,
       sampleSha256: raw.sample_sha256,
       originalObjectKey: raw.original_object_key,
@@ -561,6 +694,7 @@ export const listRuns = <R>(
     const bpRows = yield* sql.exec(
       "SELECT run_id, duration_sec, watts FROM run_best_powers ORDER BY duration_sec ASC",
     );
+    const stepRows = yield* sql.exec("SELECT * FROM run_step_results ORDER BY step_index ASC");
 
     const bpByRun = new Map<string, Array<BestPowerInput>>();
     for (const raw of bpRows) {
@@ -570,9 +704,17 @@ export const listRuns = <R>(
       bpByRun.set(bp.run_id, list);
     }
 
+    const stepsByRun = new Map<string, Array<RunStepResult>>();
+    for (const raw of stepRows) {
+      const step = yield* decodeRow(RawStepResultRow, "listRuns.stepResults", raw);
+      const list = stepsByRun.get(step.run_id) ?? [];
+      list.push(toStepResult(step));
+      stepsByRun.set(step.run_id, list);
+    }
+
     return yield* Effect.forEach(runRows, (raw) =>
       Effect.flatMap(decodeRow(RawRunRow, "listRuns.runs", raw), (decoded) =>
-        hydrateRun(decoded, bpByRun.get(decoded.id) ?? []),
+        hydrateRun(decoded, bpByRun.get(decoded.id) ?? [], stepsByRun.get(decoded.id) ?? []),
       ),
     );
   });
@@ -600,7 +742,14 @@ export const getRun = <R>(
         watts: bp.watts,
       })),
     );
-    return yield* hydrateRun(decoded, bestPowers);
+    const stepRows = yield* sql.exec(
+      "SELECT * FROM run_step_results WHERE run_id = ? ORDER BY step_index ASC",
+      [runId],
+    );
+    const stepResults = yield* Effect.forEach(stepRows, (raw) =>
+      Effect.map(decodeRow(RawStepResultRow, "getRun.stepResults", raw), toStepResult),
+    );
+    return yield* hydrateRun(decoded, bestPowers, stepResults);
   });
 
 /** Reads the latest CP, fitness/fatigue/form series, and CP history report. */

@@ -2,6 +2,7 @@
  * Cloud-agnostic D1 accounts database queries for passkeys, sessions,
  * devices, WebAuthn challenges, and append-only security events (ADR 0009).
  */
+import { SessionScope } from "@leveret/contract/Auth";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -69,6 +70,7 @@ const SessionRow = Schema.Struct({
   token_hash: Schema.String,
   user_id: Schema.String,
   device_id: Schema.String,
+  scope: SessionScope,
   created_at: Schema.Finite,
   expires_at: Schema.Finite,
   revoked_at: Schema.NullOr(Schema.Finite),
@@ -78,9 +80,24 @@ interface StoredSession {
   readonly tokenHash: string;
   readonly userId: string;
   readonly deviceId: string;
+  readonly scope: SessionScope;
   readonly createdAt: number;
   readonly expiresAt: number;
 }
+
+const ClaimedWatchCodeRow = Schema.Struct({
+  code: Schema.String,
+  device_label: Schema.String,
+});
+
+const DeliveredWatchTokenRow = Schema.Struct({
+  handoff_token: Schema.String,
+});
+
+const PendingWatchCodeRow = Schema.Struct({
+  status: Schema.String,
+  expires_at: Schema.Finite,
+});
 
 const StringArrayJson = Schema.fromJsonString(Schema.Array(Schema.String));
 
@@ -193,8 +210,8 @@ export const completeRegistrationBatch = (
         ],
       },
       {
-        sql: `INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at, revoked_at)
-              VALUES (?, ?, ?, ?, ?, NULL)`,
+        sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at)
+              VALUES (?, ?, ?, 'full', ?, ?, NULL)`,
         params: [input.tokenHash, input.userId, input.deviceId, input.nowMs, input.expiresAt],
       },
       {
@@ -239,8 +256,8 @@ export const completeLoginBatch = (
       params: [input.deviceId, input.userId, input.deviceLabel, "web", input.nowMs],
     },
     {
-      sql: `INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at, revoked_at)
-            VALUES (?, ?, ?, ?, ?, NULL)`,
+      sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at)
+            VALUES (?, ?, ?, 'full', ?, ?, NULL)`,
       params: [input.tokenHash, input.userId, input.deviceId, input.nowMs, input.expiresAt],
     },
     {
@@ -293,7 +310,7 @@ export const findActiveSession = (
 ): Effect.Effect<StoredSession | null, AccountsStoreError> =>
   Effect.gen(function* () {
     const rows = yield* sql.query(
-      `SELECT token_hash, user_id, device_id, created_at, expires_at, revoked_at
+      `SELECT token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at
        FROM sessions
        WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?`,
       [tokenHash, nowMs],
@@ -307,6 +324,7 @@ export const findActiveSession = (
       tokenHash: decoded.token_hash,
       userId: decoded.user_id,
       deviceId: decoded.device_id,
+      scope: decoded.scope,
       createdAt: decoded.created_at,
       expiresAt: decoded.expires_at,
     };
@@ -331,3 +349,145 @@ export const revokeSessionBatch = (
       params: [input.securityEventId, input.userId, "session_logout", input.nowMs, "logout"],
     },
   ]);
+
+export const insertWatchLinkCode = (
+  sql: AccountsSql,
+  input: {
+    readonly code: string;
+    readonly pollSecretHash: string;
+    readonly deviceLabel: string;
+    readonly createdAt: number;
+    readonly expiresAt: number;
+  },
+): Effect.Effect<void, AccountsStoreError> =>
+  sql.execute(
+    `INSERT INTO watch_link_codes (
+      code, poll_secret_hash, device_label, status, user_id,
+      session_token_hash, handoff_token, created_at, expires_at
+    ) VALUES (?, ?, ?, 'pending', NULL, NULL, NULL, ?, ?)`,
+    [input.code, input.pollSecretHash, input.deviceLabel, input.createdAt, input.expiresAt],
+  );
+
+/**
+ * Atomically transitions a pending watch link code to `claimed` and mints the
+ * watch device, `'watch'`-scoped session, and security event.
+ */
+export const claimWatchLinkCode = (
+  sql: AccountsSql,
+  input: {
+    readonly code: string;
+    readonly userId: string;
+    readonly deviceId: string;
+    readonly deviceLabel: string | undefined;
+    readonly sessionToken: string;
+    readonly sessionTokenHash: string;
+    readonly sessionExpiresAt: number;
+    readonly securityEventId: string;
+    readonly nowMs: number;
+  },
+): Effect.Effect<
+  { readonly deviceId: string; readonly deviceLabel: string; readonly expiresAt: number } | null,
+  AccountsStoreError
+> =>
+  Effect.gen(function* () {
+    const claimedRows = yield* sql.query(
+      `UPDATE watch_link_codes
+       SET status = 'claimed',
+           user_id = ?,
+           session_token_hash = ?,
+           handoff_token = ?
+       WHERE code = ? AND status = 'pending' AND expires_at > ?
+       RETURNING code, device_label`,
+      [input.userId, input.sessionTokenHash, input.sessionToken, input.code, input.nowMs],
+    );
+    const first = Arr.head(claimedRows);
+    if (Option.isNone(first)) {
+      return null;
+    }
+    const decoded = yield* decodeOne(ClaimedWatchCodeRow, "claimWatchLinkCode", first.value);
+    const finalLabel = input.deviceLabel ?? decoded.device_label;
+
+    yield* sql.batch([
+      {
+        sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, 'watch', ?)",
+        params: [input.deviceId, input.userId, finalLabel, input.nowMs],
+      },
+      {
+        sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at)
+              VALUES (?, ?, ?, 'watch', ?, ?, NULL)`,
+        params: [
+          input.sessionTokenHash,
+          input.userId,
+          input.deviceId,
+          input.nowMs,
+          input.sessionExpiresAt,
+        ],
+      },
+      {
+        sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+              VALUES (?, ?, 'watch_code_claimed', ?, ?)`,
+        params: [input.securityEventId, input.userId, input.nowMs, finalLabel],
+      },
+    ]);
+
+    return {
+      deviceId: input.deviceId,
+      deviceLabel: finalLabel,
+      expiresAt: input.sessionExpiresAt,
+    };
+  });
+
+type WatchPollLookupResult =
+  | { readonly status: "pending" }
+  | { readonly status: "claimed"; readonly sessionToken: string }
+  | null;
+
+/**
+ * Atomically delivers a claimed watch session token exactly once using
+ * `DELETE ... RETURNING`, or reports `pending` while waiting for claim.
+ */
+export const pollWatchLinkCode = (
+  sql: AccountsSql,
+  input: {
+    readonly code: string;
+    readonly pollSecretHash: string;
+    readonly nowMs: number;
+  },
+): Effect.Effect<WatchPollLookupResult, AccountsStoreError> =>
+  Effect.gen(function* () {
+    const deliveredRows = yield* sql.query(
+      `DELETE FROM watch_link_codes
+       WHERE code = ?
+         AND poll_secret_hash = ?
+         AND status = 'claimed'
+         AND handoff_token IS NOT NULL
+         AND expires_at > ?
+       RETURNING handoff_token`,
+      [input.code, input.pollSecretHash, input.nowMs],
+    );
+    const delivered = Arr.head(deliveredRows);
+    if (Option.isSome(delivered)) {
+      const row = yield* decodeOne(
+        DeliveredWatchTokenRow,
+        "pollWatchLinkCode.delivered",
+        delivered.value,
+      );
+      return { status: "claimed", sessionToken: row.handoff_token };
+    }
+
+    const pendingRows = yield* sql.query(
+      `SELECT status, expires_at
+       FROM watch_link_codes
+       WHERE code = ? AND poll_secret_hash = ?`,
+      [input.code, input.pollSecretHash],
+    );
+    const pending = Arr.head(pendingRows);
+    if (Option.isNone(pending)) {
+      return null;
+    }
+    const row = yield* decodeOne(PendingWatchCodeRow, "pollWatchLinkCode.pending", pending.value);
+    if (row.status === "pending" && row.expires_at > input.nowMs) {
+      return { status: "pending" };
+    }
+    return null;
+  });

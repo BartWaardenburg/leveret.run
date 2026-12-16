@@ -22,10 +22,14 @@ const makeTestBackend = (
     completeLogin: () => Effect.fail(new InternalError({ message: "not implemented" })),
     verifySessionToken,
     logoutSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    createWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    claimWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    pollWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
   },
   putRunObjectCreateOnly: () => Effect.fail(new InternalError({ message: "not implemented" })),
   getRunObject: () => Effect.fail(new InternalError({ message: "not implemented" })),
   recordRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  recordWatchRecording: () => Effect.fail(new InternalError({ message: "not implemented" })),
   listRuns: () => Effect.fail(new InternalError({ message: "not implemented" })),
   getRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
   getFitnessReport: () => Effect.fail(new InternalError({ message: "not implemented" })),
@@ -37,6 +41,13 @@ const PUBLIC_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
   "POST /auth/passkey/register/verify",
   "POST /auth/passkey/login/options",
   "POST /auth/passkey/login/verify",
+  "POST /auth/watch/code",
+  "POST /auth/watch/poll",
+]);
+
+const WATCH_ALLOWED_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
+  "GET /runs/next",
+  "PUT /runs/:runId/recording",
 ]);
 
 const materializePath = (path: string): string =>
@@ -51,6 +62,7 @@ describe("the next prepared runs", () => {
               userId: "user-1",
               deviceId: "device-1",
               tokenHash: "hash-1",
+              scope: "full",
               expiresAt: 1_900_000_000_000,
             })
           : Effect.fail(new Unauthorized({ message: "Invalid session." })),
@@ -113,12 +125,91 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       }
 
       expect(checkedProtected).toContain("GET /runs/next");
+      expect(checkedProtected).toContain("PUT /runs/:runId/recording");
       expect(checkedProtected).toContain("GET /runs");
       expect(checkedProtected).toContain("GET /runs/:runId");
       expect(checkedProtected).toContain("POST /imports/fit");
       expect(checkedProtected).toContain("GET /fitness");
       expect(checkedProtected).toContain("GET /auth/session");
       expect(checkedProtected).toContain("POST /auth/logout");
+      expect(checkedProtected).toContain("POST /auth/watch/claim");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("returns 403 for watch-scoped tokens on every non-watch protected endpoint", () =>
+    Effect.gen(function* () {
+      const backend = makeTestBackend((token) =>
+        token === "watch-token"
+          ? Effect.succeed({
+              userId: "user-1",
+              deviceId: "watch-1",
+              tokenHash: "hash-watch",
+              scope: "watch",
+              expiresAt: 1_900_000_000_000,
+            })
+          : Effect.fail(new Unauthorized({ message: "Invalid session." })),
+      );
+      const app = HttpRouter.toWebHandler(
+        makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+
+      const endpoints: Array<{ readonly method: string; readonly path: string }> = [];
+      HttpApi.reflect(LeveretApi, {
+        onGroup: () => {},
+        onEndpoint: ({ endpoint }) => {
+          endpoints.push({ method: endpoint.method, path: endpoint.path });
+        },
+      });
+
+      const sampleBodies: Readonly<Record<string, string>> = {
+        "POST /auth/watch/claim": '{"code":"ABCDEF"}',
+        "POST /imports/fit": '{"filename":"run.fit","fitBase64":"AA=="}',
+      };
+
+      const forbiddenChecked: Array<string> = [];
+      for (const endpoint of endpoints) {
+        const key = `${endpoint.method} ${endpoint.path}`;
+        if (PUBLIC_ENDPOINT_KEYS.has(key) || WATCH_ALLOWED_ENDPOINT_KEYS.has(key)) {
+          continue;
+        }
+        forbiddenChecked.push(key);
+        const url = `http://localhost${materializePath(endpoint.path)}`;
+        const init: RequestInit =
+          endpoint.method === "GET" || endpoint.method === "HEAD"
+            ? {
+                method: endpoint.method,
+                headers: { authorization: "Bearer watch-token" },
+              }
+            : {
+                method: endpoint.method,
+                headers: {
+                  authorization: "Bearer watch-token",
+                  "content-type": "application/json",
+                },
+                body: sampleBodies[key] ?? "{}",
+              };
+        const response = yield* Effect.promise(() => app.handler(new Request(url, init)));
+        expect(response.status, `Expected 403 for watch-scoped token on ${key}`).toBe(403);
+      }
+
+      expect(forbiddenChecked).toContain("POST /auth/watch/claim");
+      expect(forbiddenChecked).toContain("POST /imports/fit");
+      expect(forbiddenChecked).toContain("GET /runs");
+      expect(forbiddenChecked).toContain("GET /runs/:runId");
+      expect(forbiddenChecked).toContain("GET /fitness");
+      expect(forbiddenChecked).toContain("GET /auth/session");
+      expect(forbiddenChecked).toContain("POST /auth/logout");
+
+      const nextRes = yield* Effect.promise(() =>
+        app.handler(
+          new Request("http://localhost/runs/next", {
+            headers: { authorization: "Bearer watch-token" },
+          }),
+        ),
+      );
+      expect(nextRes.status).toBe(200);
     }).pipe(Effect.scoped),
   );
 

@@ -4,6 +4,7 @@
  * (ADR 0002, ADR 0003, ADR 0008, ADR 0010).
  */
 import * as Schema from "effect/Schema";
+import { StepKind } from "./PreparedRun.ts";
 
 /** Version of the runs, import, and fitness documents. */
 export const RUN_DOCUMENT_VERSION = 1;
@@ -76,11 +77,33 @@ export const RunListDocument = Schema.Struct({
 
 export type RunListDocument = typeof RunListDocument.Type;
 
+/** Planned versus actual summary metrics computed for one workout step. */
+export const RunStepResult = Schema.Struct({
+  stepIndex: Schema.Int,
+  name: Schema.NonEmptyString,
+  kind: StepKind,
+  startedAtSec: Schema.Int,
+  endedAtSec: Schema.Int,
+  actualDurationSec: Schema.Int,
+  actualDistanceM: Schema.Finite,
+  averagePowerW: NullableNumber,
+  averageHeartRateBpm: NullableNumber,
+  averageSpeedMps: NullableNumber,
+  plannedDurationSec: NullableNumber,
+  plannedDistanceM: NullableNumber,
+  plannedMinPowerW: NullableNumber,
+  plannedMaxPowerW: NullableNumber,
+  inTargetPct: NullableNumber,
+}).annotate({ identifier: "RunStepResult" });
+
+export type RunStepResult = typeof RunStepResult.Type;
+
 /** Full run summary paired with decoded 1 Hz sample columns from R2. */
 export const RunDetailDocument = Schema.Struct({
   version: Version,
   run: RunSummary,
   columns: RunSampleColumnsSchema,
+  stepResults: Schema.optional(Schema.Array(RunStepResult)),
 }).annotate({ identifier: "RunDetailDocument" });
 
 export type RunDetailDocument = typeof RunDetailDocument.Type;

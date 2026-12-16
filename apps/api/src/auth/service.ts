@@ -2,7 +2,7 @@
  * Passkey registration, passkey sign-in, and opaque session verification
  * backed by `@simplewebauthn/server` and the D1 accounts store (ADR 0009).
  */
-import { WebAuthnJsonObject } from "@leveret/contract/Auth";
+import { type SessionScope, WebAuthnJsonObject } from "@leveret/contract/Auth";
 import { BadRequestError, InternalError, Unauthorized } from "@leveret/contract/Errors";
 import {
   generateAuthenticationOptions,
@@ -15,26 +15,32 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import type { WebAuthnConfig } from "./config.ts";
 import {
   bytesToBase64Url,
   decodeBase64Bytes,
   randomId,
   randomToken,
+  randomWatchCode,
   sha256HexString,
 } from "./crypto.ts";
 import {
   type AccountsSql,
+  claimWatchLinkCode,
   completeLoginBatch,
   completeRegistrationBatch,
   consumeChallenge,
   findActiveSession,
   findPasskeyById,
   insertChallenge,
+  insertWatchLinkCode,
+  pollWatchLinkCode,
   revokeSessionBatch,
 } from "./store.ts";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const WATCH_CODE_TTL_MS = 10 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const TransportLiteral = Schema.Literals([
@@ -162,11 +168,38 @@ export interface PasskeyAuthService {
       readonly userId: string;
       readonly deviceId: string;
       readonly tokenHash: string;
+      readonly scope: SessionScope;
       readonly expiresAt: number;
     },
     Unauthorized | InternalError
   >;
   readonly logoutSession: (tokenHash: string, userId: string) => Effect.Effect<void, InternalError>;
+  readonly createWatchCode: (
+    deviceLabel: string | undefined,
+  ) => Effect.Effect<
+    { readonly code: string; readonly pollSecret: string; readonly expiresAt: number },
+    BadRequestError | InternalError
+  >;
+  readonly claimWatchCode: (input: {
+    readonly userId: string;
+    readonly code: string;
+    readonly deviceLabel: string | undefined;
+  }) => Effect.Effect<
+    {
+      readonly ok: true;
+      readonly deviceId: string;
+      readonly deviceLabel: string;
+      readonly expiresAt: number;
+    },
+    BadRequestError | InternalError
+  >;
+  readonly pollWatchCode: (input: {
+    readonly code: string;
+    readonly pollSecret: string;
+  }) => Effect.Effect<
+    { readonly status: "pending" } | { readonly status: "claimed"; readonly sessionToken: string },
+    BadRequestError | Unauthorized | InternalError
+  >;
 }
 
 const mapStoreError = (error: unknown): InternalError =>
@@ -455,6 +488,7 @@ export const makePasskeyAuthService = (
           userId: session.userId,
           deviceId: session.deviceId,
           tokenHash: session.tokenHash,
+          scope: session.scope,
           expiresAt: session.expiresAt,
         };
       }),
@@ -469,5 +503,92 @@ export const makePasskeyAuthService = (
           nowMs,
         });
       }).pipe(Effect.mapError(mapStoreError)),
+
+    createWatchCode: (deviceLabel) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const code = randomWatchCode();
+        const pollSecret = randomToken(32);
+        const pollSecretHash = yield* sha256HexString(pollSecret).pipe(
+          Effect.mapError(mapStoreError),
+        );
+        const expiresAt = nowMs + WATCH_CODE_TTL_MS;
+        yield* insertWatchLinkCode(sql, {
+          code,
+          pollSecretHash,
+          deviceLabel: deviceLabel ?? "Apple Watch",
+          createdAt: nowMs,
+          expiresAt,
+        }).pipe(Effect.mapError(mapStoreError));
+        return { code, pollSecret, expiresAt };
+      }),
+
+    claimWatchCode: (input) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const normalizedCode = Str.toUpperCase(Str.trim(input.code));
+        if (normalizedCode.length !== 6) {
+          return yield* new BadRequestError({
+            message: "Watch pairing code must be 6 characters.",
+          });
+        }
+        const deviceId = randomId();
+        const sessionToken = randomToken(32);
+        const sessionTokenHash = yield* sha256HexString(sessionToken).pipe(
+          Effect.mapError(mapStoreError),
+        );
+        const sessionExpiresAt = nowMs + SESSION_TTL_MS;
+
+        const claimed = yield* claimWatchLinkCode(sql, {
+          code: normalizedCode,
+          userId: input.userId,
+          deviceId,
+          deviceLabel: input.deviceLabel,
+          sessionToken,
+          sessionTokenHash,
+          sessionExpiresAt,
+          securityEventId: randomId(),
+          nowMs,
+        }).pipe(Effect.mapError(mapStoreError));
+
+        if (claimed === null) {
+          return yield* new BadRequestError({
+            message: "Watch pairing code is invalid, expired, or already claimed.",
+          });
+        }
+
+        return {
+          ok: true as const,
+          deviceId: claimed.deviceId,
+          deviceLabel: claimed.deviceLabel,
+          expiresAt: claimed.expiresAt,
+        };
+      }),
+
+    pollWatchCode: (input) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const normalizedCode = Str.toUpperCase(Str.trim(input.code));
+        if (normalizedCode.length !== 6) {
+          return yield* new BadRequestError({
+            message: "Watch pairing code must be 6 characters.",
+          });
+        }
+        const pollSecretHash = yield* sha256HexString(input.pollSecret).pipe(
+          Effect.mapError(mapStoreError),
+        );
+        const result = yield* pollWatchLinkCode(sql, {
+          code: normalizedCode,
+          pollSecretHash,
+          nowMs,
+        }).pipe(Effect.mapError(mapStoreError));
+
+        if (result === null) {
+          return yield* new Unauthorized({
+            message: "Watch pairing code is invalid, expired, or already consumed.",
+          });
+        }
+        return result;
+      }),
   };
 };

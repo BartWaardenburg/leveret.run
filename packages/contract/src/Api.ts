@@ -18,9 +18,23 @@ import {
   PasskeyRegisterVerifyRequest,
   SessionAuth,
   SessionInfoResponse,
+  WatchClaimRequest,
+  WatchClaimResponse,
+  WatchCodeRequest,
+  WatchCodeResponse,
+  WatchPollRequest,
+  WatchPollResponse,
 } from "./Auth.ts";
-import { BadRequestError, InternalError, NotFoundError, Unauthorized } from "./Errors.ts";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  InternalError,
+  NotFoundError,
+  Unauthorized,
+} from "./Errors.ts";
 import { PreparedRuns } from "./PreparedRun.ts";
+import { UploadRecordingReceipt, UploadRecordingRequest } from "./Recording.ts";
 import {
   FitnessReportDocument,
   ImportFitRequest,
@@ -69,14 +83,35 @@ export class AuthGroup extends HttpApiGroup.make("auth")
   .add(
     HttpApiEndpoint.get("session", "/auth/session", {
       success: SessionInfoResponse,
-      error: [Unauthorized, InternalError],
+      error: [Unauthorized, ForbiddenError, InternalError],
     }).middleware(SessionAuth),
   )
   .add(
     HttpApiEndpoint.post("logout", "/auth/logout", {
       success: LogoutResponse,
-      error: [Unauthorized, InternalError],
+      error: [Unauthorized, ForbiddenError, InternalError],
     }).middleware(SessionAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("watchCode", "/auth/watch/code", {
+      payload: WatchCodeRequest,
+      success: WatchCodeResponse,
+      error: [BadRequestError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("watchClaim", "/auth/watch/claim", {
+      payload: WatchClaimRequest,
+      success: WatchClaimResponse,
+      error: [BadRequestError, Unauthorized, ForbiddenError, InternalError],
+    }).middleware(SessionAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("watchPoll", "/auth/watch/poll", {
+      payload: WatchPollRequest,
+      success: WatchPollResponse,
+      error: [BadRequestError, Unauthorized, InternalError],
+    }),
   ) {}
 
 /** FIT file import endpoints. */
@@ -85,7 +120,7 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
     HttpApiEndpoint.post("importFit", "/imports/fit", {
       payload: ImportFitRequest,
       success: ImportFitResponse,
-      error: [BadRequestError, InternalError],
+      error: [BadRequestError, ForbiddenError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}
@@ -99,16 +134,24 @@ export class RunsGroup extends HttpApiGroup.make("runs")
     }),
   )
   .add(
+    HttpApiEndpoint.put("uploadRecording", "/runs/:runId/recording", {
+      params: { runId: Schema.NonEmptyString },
+      payload: UploadRecordingRequest,
+      success: UploadRecordingReceipt,
+      error: [BadRequestError, ConflictError, InternalError],
+    }),
+  )
+  .add(
     HttpApiEndpoint.get("list", "/runs", {
       success: RunListDocument,
-      error: [InternalError],
+      error: [ForbiddenError, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.get("detail", "/runs/:runId", {
       params: { runId: Schema.NonEmptyString },
       success: RunDetailDocument,
-      error: [NotFoundError, InternalError],
+      error: [ForbiddenError, NotFoundError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}
@@ -118,7 +161,7 @@ export class FitnessGroup extends HttpApiGroup.make("fitness")
   .add(
     HttpApiEndpoint.get("report", "/fitness", {
       success: FitnessReportDocument,
-      error: [InternalError],
+      error: [ForbiddenError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}

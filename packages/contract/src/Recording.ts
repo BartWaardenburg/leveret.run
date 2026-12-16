@@ -1,0 +1,70 @@
+/**
+ * Versioned watch recording header and upload receipt schemas
+ * (docs/architecture/decisions/0006-sync-and-offline.md).
+ */
+import * as Schema from "effect/Schema";
+import { StepKind, StepTarget } from "./PreparedRun.ts";
+
+/** Current version of the Leveret watch recording container format. */
+export const RECORDING_FORMAT_VERSION = 1;
+
+const Version = Schema.Literal(RECORDING_FORMAT_VERSION).check(Schema.isInt());
+
+const Sha256Hex = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
+
+/** Source of running power samples in a watch recording. */
+export const PowerSource = Schema.Literals(["pod", "watch"]).annotate({
+  identifier: "PowerSource",
+});
+
+export type PowerSource = typeof PowerSource.Type;
+
+/** One step transition recorded by the watch during a workout run. */
+export const RecordingStepEvent = Schema.Struct({
+  stepIndex: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  name: Schema.NonEmptyString,
+  kind: StepKind,
+  startedAtSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  endedAtSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  target: StepTarget,
+  plannedDurationSec: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+  plannedDistanceM: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+}).annotate({ identifier: "RecordingStepEvent" });
+
+export type RecordingStepEvent = typeof RecordingStepEvent.Type;
+
+/** JSON header embedded at the front of a version 1 watch recording file. */
+export const RecordingHeader = Schema.Struct({
+  version: Version,
+  runId: Schema.NonEmptyString,
+  preparedRunId: Schema.NullOr(Schema.NonEmptyString),
+  powerSource: PowerSource,
+  device: Schema.NonEmptyString,
+  startedAt: Schema.Int,
+  sampleRateHz: Schema.Int.check(Schema.isGreaterThan(0)),
+  columns: Schema.Array(Schema.NonEmptyString),
+  stepEvents: Schema.Array(RecordingStepEvent),
+}).annotate({ identifier: "RecordingHeader" });
+
+export type RecordingHeader = typeof RecordingHeader.Type;
+
+/** Maximum accepted base64-encoded watch recording payload length (16 MB). */
+export const MAX_RECORDING_BASE64_LENGTH = 16 * 1024 * 1024;
+
+/** Request payload for `PUT /runs/:runId/recording`. */
+export const UploadRecordingRequest = Schema.Struct({
+  sha256: Sha256Hex,
+  recordingBase64: Schema.NonEmptyString.check(Schema.isMaxLength(MAX_RECORDING_BASE64_LENGTH)),
+}).annotate({ identifier: "UploadRecordingRequest" });
+
+export type UploadRecordingRequest = typeof UploadRecordingRequest.Type;
+
+/** Idempotent receipt returned by `PUT /runs/:runId/recording`. */
+export const UploadRecordingReceipt = Schema.Struct({
+  version: Version,
+  runId: Schema.NonEmptyString,
+  sha256: Sha256Hex,
+  deduplicated: Schema.Boolean,
+}).annotate({ identifier: "UploadRecordingReceipt" });
+
+export type UploadRecordingReceipt = typeof UploadRecordingReceipt.Type;

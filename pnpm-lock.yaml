@@ -140,6 +140,9 @@ importers:
 
   packages/ingest:
     dependencies:
+      '@leveret/contract':
+        specifier: workspace:*
+        version: link:../contract
       '@leveret/models':
         specifier: workspace:*
         version: link:../models

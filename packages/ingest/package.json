@@ -6,6 +6,7 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
+    "@leveret/contract": "workspace:*",
     "@leveret/models": "workspace:*",
     "effect": "catalog:",
     "fit-file-parser": "6.2.12"
