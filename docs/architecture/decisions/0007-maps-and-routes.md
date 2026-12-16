@@ -1,6 +1,6 @@
 # 0007: Maps, the route builder and elevation
 
-Status: proposed, 2026-12-15.
+Status: proposed, 2026-12-15. [0015](0015-phone-first.md) adds MapLibre Native on the phone.
 
 Labels: "verified" is a fact from a source that this work read. "Measured" is a number from a command. "Inferred" follows from verified facts or comes from a secondary source. "Guess" has no source.
 

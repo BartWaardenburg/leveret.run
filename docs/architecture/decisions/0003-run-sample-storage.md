@@ -1,6 +1,6 @@
 # 0003: Storage of run samples
 
-Status: proposed, 2026-12-15.
+Status: proposed, 2026-12-15. [0015](0015-phone-first.md) moves the stored values from D1 to one store per user.
 
 Labels: "verified" is a fact from an official source that this work read. "Measured" is a number from a script run. "Inferred" follows from verified or measured facts. "Guess" has no source.
 

@@ -1,6 +1,6 @@
 # 0008: Integrations with Stryd, Strava and Apple Health
 
-Status: proposed, 2026-12-15.
+Status: proposed, 2026-12-15. The owner confirmed on 2026-12-15: no Strava API, and Leveret is the recorder.
 
 Labels: "verified" is a fact from a source that this work read. "Inferred" follows from verified facts or comes from a secondary source. "Guess" has no source.
 
@@ -12,7 +12,7 @@ What each party allows:
 
 | Party        | Official                                                                                                                                                                                                                                         | Not official                                                                                 | Source                                                                                                                                                                                                                                                                   |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Stryd        | FIT download per run. Bulk export of a date range as FIT or CSV, by e-mail link. Push of runs to Strava and TrainingPeaks. The watch app writes power, ground time, vertical oscillation and stride length to Apple Health since version 8.1.90. | The endpoints of PowerCenter (`/b/email/signin`, `/b/api/v1/...`) with the account password. | Verified: <https://help.stryd.com/en/articles/6879381-how-to-export-your-activity-data-from-stryd-powercenter>, <https://blog.stryd.com/2025/08/29/new-stryd-apple-watch-update-stryd-metrics-are-now-available-in-healthkit/>. Inferred: no developer portal was found. |
+| Stryd        | FIT download per run. Bulk export of a date range as FIT or CSV, by e-mail link. Push of runs to Strava and TrainingPeaks. The watch app writes power, ground time, vertical oscillation and stride length to Apple Health since version 8.1.90. | Private endpoints of the Stryd web application. Stryd does not document them. | Verified: <https://help.stryd.com/en/articles/6879381-how-to-export-your-activity-data-from-stryd-powercenter>, <https://blog.stryd.com/2025/08/29/new-stryd-apple-watch-update-stryd-metrics-are-now-available-in-healthkit/>. Inferred: no developer portal was found. |
 | Strava       | OAuth API with streams and webhooks. A new application serves one athlete.                                                                                                                                                                       | none                                                                                         | Verified: <https://developers.strava.com/docs/rate-limits/>                                                                                                                                                                                                              |
 | Apple Health | HealthKit on the device. No server API.                                                                                                                                                                                                          | none                                                                                         | Verified: <https://developer.apple.com/documentation/healthkit>                                                                                                                                                                                                          |
 
@@ -28,7 +28,7 @@ Facts that limit the design:
 
 ## Options
 
-1. Build on the PowerCenter endpoints of Stryd as the main source.
+1. Build on the private endpoints of Stryd as the main source.
 2. Build on Strava as the history store.
 3. Make Leveret the recorder. Read the Stryd pod over Bluetooth in the watch app of Leveret. Import history from files. Use Apple Health on the phone as the bridge until the watch app records.
 
@@ -52,7 +52,7 @@ Rules:
 
 - One adapter per source writes the same internal run document. No other code knows the source format.
 - Leveret has no Strava API connection in the first version. This avoids the 7-day cache rule and the AI rule.
-- The PowerCenter endpoints are not a part of the product. The owner decides whether a personal script may use them (see open-questions.md).
+- Leveret does not use the private endpoints of Stryd. No code in the repository or in the deployed system calls them.
 - A FIT parser with the MIT license (`fit-file-parser`) reads the files in the Worker. The Garmin SDK has a license that Garmin can end (verified, <https://raw.githubusercontent.com/garmin/fit-javascript-sdk/main/LICENSE.txt>).
 
 ## Duplicate runs

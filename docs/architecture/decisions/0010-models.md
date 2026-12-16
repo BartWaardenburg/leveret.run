@@ -1,6 +1,6 @@
 # 0010: The models, where they run and how they are tested
 
-Status: proposed, 2026-12-15.
+Status: proposed, 2026-12-15. The owner confirmed on 2026-12-15 that the critical power of Leveret sets the targets from the first run.
 
 Labels: "verified" is a fact that the research read in the source. "Excerpt" is a fact seen only in a search excerpt of the source. "Inferred" follows from verified facts. "Guess" has no source.
 
