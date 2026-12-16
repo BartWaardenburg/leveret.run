@@ -184,6 +184,7 @@ const LaneView = <M>(
             "stroke-width": "1.75",
             "stroke-dasharray": "3 2",
             "stroke-linejoin": "round",
+            "stroke-linecap": "round",
             "data-side": "under",
           }),
     );

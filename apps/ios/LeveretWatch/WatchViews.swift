@@ -265,11 +265,13 @@ struct WorkoutStrip: View {
         GeometryReader { geometry in
             let seconds = plan.stripSeconds
             let total = max(seconds.reduce(0, +), 1)
-            let gap: CGFloat = seconds.count > 1 ? 2 : 0
-            let width = max(geometry.size.width - gap * CGFloat(max(seconds.count - 1, 0)), 0)
+            let gapCount = max(seconds.count - 1, 0)
+            let gap: CGFloat = gapCount > 0 ? min(2, (geometry.size.width * 0.25) / CGFloat(gapCount)) : 0
+            let width = max(geometry.size.width - gap * CGFloat(gapCount), 0)
             HStack(spacing: gap) {
                 ForEach(Array(plan.steps.enumerated()), id: \.offset) { index, step in
                     let blockWidth = width * CGFloat(seconds[index] / total)
+                    let tickWidth = min(2, max(1, blockWidth))
                     let active = activeIndex == index
                     Rectangle()
                         .fill(Self.colour(step.kind))
@@ -279,8 +281,8 @@ struct WorkoutStrip: View {
                             if active, let progress {
                                 Rectangle()
                                     .fill(Color.white)
-                                    .frame(width: 2, height: geometry.size.height + 4)
-                                    .offset(x: max(0, min(blockWidth - 2, blockWidth * CGFloat(progress))))
+                                    .frame(width: tickWidth, height: geometry.size.height + 4)
+                                    .offset(x: max(0, min(max(0, blockWidth - tickWidth), blockWidth * CGFloat(progress))))
                             }
                         }
                 }
@@ -394,6 +396,7 @@ struct ActiveRunView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("Heart rate")
+                .accessibilityValue(session.heartRate.map { "\(Int($0.rounded())) bpm" } ?? "No reading")
                 Spacer()
                 Text(distanceText)
                     .font(Tokens.Font.watchNumber(size: 17).weight(.bold))
@@ -443,7 +446,7 @@ struct ActiveRunView: View {
         let work = session.plan.steps.indices.filter { session.plan.steps[$0].kind == .work }
         guard work.count > 1, let place = work.firstIndex(of: index) else { return step.name }
         return step.name.contains(where: \.isNumber)
-            ? "\(step.name) / \(work.count)"
+            ? step.name
             : "\(step.name) \(place + 1) of \(work.count)"
     }
 

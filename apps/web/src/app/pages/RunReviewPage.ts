@@ -194,6 +194,15 @@ const alignedStrip = <M>(h: Html.H<M>, steps: ReadonlyArray<RunStepResult>, seco
     );
 };
 
+/** Validated planned power target range for a step, or `null` when absent or inverted. */
+const validTargetRange = (
+  step: RunStepResult,
+): { readonly min: number; readonly max: number } | null => {
+  const min = finite(step.plannedMinPowerW);
+  const max = finite(step.plannedMaxPowerW);
+  return min !== null && max !== null && min <= max ? { min, max } : null;
+};
+
 /** The planned power target of each step that has one, on the time axis of the chart. */
 const stepTargets = (
   steps: ReadonlyArray<RunStepResult>,
@@ -204,11 +213,10 @@ const stepTargets = (
   readonly max: number;
 }> =>
   Arr.flatMap(steps, (step) => {
-    const min = finite(step.plannedMinPowerW);
-    const max = finite(step.plannedMaxPowerW);
-    return min === null || max === null
+    const range = validTargetRange(step);
+    return range === null
       ? []
-      : [{ startSeconds: step.startedAtSec, endSeconds: step.endedAtSec, min, max }];
+      : [{ startSeconds: step.startedAtSec, endSeconds: step.endedAtSec, ...range }];
   });
 
 /** One entry of the chart legend: a small mark and its name. */
@@ -257,11 +265,11 @@ const targetLegend = <M>(h: Html.H<M>) =>
       legendItem(h, "Under", "under"),
     );
 
-/** The planned target of a step, as `250-280`, or `-` for a step without a power target. */
-const targetText = (step: RunStepResult): string =>
-  step.plannedMinPowerW === null || step.plannedMaxPowerW === null
-    ? numberText(null)
-    : `${numberText(step.plannedMinPowerW)}-${numberText(step.plannedMaxPowerW)}`;
+/** The planned target of a step, as `250-280`, or `-` for a step without a valid power target. */
+const targetText = (step: RunStepResult): string => {
+  const range = validTargetRange(step);
+  return range === null ? numberText(null) : `${numberText(range.min)}-${numberText(range.max)}`;
+};
 
 /** The planned extent of a step: a duration, a distance in km, or `Open`. */
 const plannedText = (step: RunStepResult): string => {
@@ -279,40 +287,37 @@ type TargetSide = "in" | "over" | "under" | "none";
 
 const targetSide = (step: RunStepResult): TargetSide => {
   const done = finite(step.averagePowerW);
-  const min = finite(step.plannedMinPowerW);
-  const max = finite(step.plannedMaxPowerW);
-  if (done === null || min === null || max === null) {
+  const range = validTargetRange(step);
+  if (done === null || range === null) {
     return "none";
   }
-  if (done > max) {
+  if (done > range.max) {
     return "over";
   }
-  return done < min ? "under" : "in";
+  return done < range.min ? "under" : "in";
 };
 
 /**
  * The average power of a step minus the middle of its target, or `null` for
- * a step without a target or without power.
+ * a step without a valid target or without power.
  */
 const powerGap = (step: RunStepResult): number | null => {
   const done = finite(step.averagePowerW);
-  const min = finite(step.plannedMinPowerW);
-  const max = finite(step.plannedMaxPowerW);
-  return done === null || min === null || max === null
-    ? null
-    : Math.round(done) - Math.round((min + max) / 2);
+  const range = validTargetRange(step);
+  return done === null || range === null ? null : Math.round(done - (range.min + range.max) / 2);
 };
 
 /** The power range that the range bars of the steps table share, or `null` without power. */
 const rangeDomain = (
   steps: ReadonlyArray<RunStepResult>,
 ): { readonly min: number; readonly max: number } | null => {
-  const values = Arr.flatMap(steps, (step) =>
-    Arr.filter(
-      [step.plannedMinPowerW, step.plannedMaxPowerW, step.averagePowerW],
+  const values = Arr.flatMap(steps, (step) => {
+    const range = validTargetRange(step);
+    return Arr.filter(
+      [range?.min ?? null, range?.max ?? null, step.averagePowerW],
       (value): value is number => finite(value) !== null,
-    ),
-  );
+    );
+  });
   if (values.length === 0) {
     return null;
   }
@@ -342,8 +347,7 @@ const rangeBar = <M>(
     String(
       Math.round((inset + ((watts - domain.min) / (domain.max - domain.min)) * span) * 100) / 100,
     );
-  const min = finite(step.plannedMinPowerW);
-  const max = finite(step.plannedMaxPowerW);
+  const range = validTargetRange(step);
   const done = finite(step.averagePowerW);
   const middle = String(RANGE_BAR.height / 2);
   return h.svg
@@ -363,12 +367,12 @@ const rangeBar = <M>(
         stroke: palette.line,
         "stroke-width": "1",
       }),
-      min === null || max === null
+      range === null
         ? null
         : h.rect.attrs({
-            x: x(min),
+            x: x(range.min),
             y: "3",
-            width: String(Math.max(2, Number(x(max)) - Number(x(min)))),
+            width: String(Math.max(2, Number(x(range.max)) - Number(x(range.min)))),
             height: String(RANGE_BAR.height - 6),
             rx: "2",
             fill: palette.olive,

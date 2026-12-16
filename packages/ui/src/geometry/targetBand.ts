@@ -107,15 +107,17 @@ export const targetOverlay = (
     }
     const y0 = clamp(Math.min(top, bottom), 0, lane.height);
     const y1 = clamp(Math.max(top, bottom), 0, lane.height);
+    const bandHeight = Math.min(lane.height, Math.max(1, y1 - y0));
+    const bandTop = Math.min(y0, Math.max(0, lane.height - bandHeight));
     const x0 = xOf(span.startSeconds);
     const x1 = xOf(span.endSeconds);
     return x1 > x0
       ? [
           {
             x: x0,
-            y: coordinate(y0),
+            y: coordinate(bandTop),
             width: coordinate(x1 - x0),
-            height: coordinate(Math.max(1, y1 - y0)),
+            height: coordinate(bandHeight),
             startSeconds: coordinate(span.startSeconds),
           },
         ]

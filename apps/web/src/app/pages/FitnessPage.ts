@@ -162,22 +162,38 @@ const loadChart = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =>
             }),
           ),
         ),
-        h.path.attrs({
-          d: seriesPath(days, (day) => day.fitness, x, y),
-          fill: "none",
-          stroke: palette.deepOlive,
-          "stroke-width": "2",
-          "stroke-linejoin": "round",
-          "data-series": "fitness",
-        }),
-        h.path.attrs({
-          d: seriesPath(days, (day) => day.fatigue, x, y),
-          fill: "none",
-          stroke: palette.deepHeather,
-          "stroke-width": "2",
-          "stroke-linejoin": "round",
-          "data-series": "fatigue",
-        }),
+        days.length === 1 && days[0] !== undefined
+          ? h.circle.attrs({
+              cx: String(x(0)),
+              cy: String(y(days[0].fitness)),
+              r: "3",
+              fill: palette.deepOlive,
+              "data-series": "fitness",
+            })
+          : h.path.attrs({
+              d: seriesPath(days, (day) => day.fitness, x, y),
+              fill: "none",
+              stroke: palette.deepOlive,
+              "stroke-width": "2",
+              "stroke-linejoin": "round",
+              "data-series": "fitness",
+            }),
+        days.length === 1 && days[0] !== undefined
+          ? h.circle.attrs({
+              cx: String(x(0)),
+              cy: String(y(days[0].fatigue)),
+              r: "3",
+              fill: palette.deepHeather,
+              "data-series": "fatigue",
+            })
+          : h.path.attrs({
+              d: seriesPath(days, (day) => day.fatigue, x, y),
+              fill: "none",
+              stroke: palette.deepHeather,
+              "stroke-width": "2",
+              "stroke-linejoin": "round",
+              "data-series": "fatigue",
+            }),
         Arr.flatMap(labelDays, (index) =>
           Option.match(Arr.get(days, index), {
             onNone: () => [],
