@@ -133,7 +133,7 @@ export const SignInPage = Html.component({
       const working = model._tag === "Working";
       return h.section.class("rr-page", "rr-center").children(
         h.div.class("rr-card", "rr-auth-card").children(
-          leveretMark(h, 64),
+          leveretMark(h, 48),
           h.h1("Sign in"),
           AsyncResult.match(h.queries.session, {
             onInitial: () => loading(h),
@@ -164,7 +164,7 @@ export const SignInPage = Html.component({
                       "Signed in. ",
                       h.a
                         .attr("href", AppRoute.Home.href())
-                        .style({ fontWeight: "600" })
+                        .style({ fontWeight: "500" })
                         .children("Go to runs"),
                       ". Use Sign out to change account.",
                     ),

@@ -1,9 +1,13 @@
 import type { RunDetailDocument, RunStepResult, RunSummary } from "@leveret/contract/Runs";
-import { colorValue, palette, stepKindColors } from "@leveret/tokens/tokens";
+import { colorValue, palette, seriesColors, stepKindColors } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
 import { MetricStatView } from "@leveret/ui/components/MetricStatView";
 import { RunSignatureView } from "@leveret/ui/components/RunSignatureView";
-import { chartLayout, TimeSeriesChartView } from "@leveret/ui/components/TimeSeriesChartView";
+import {
+  chartLayout,
+  seriesOpacities,
+  TimeSeriesChartView,
+} from "@leveret/ui/components/TimeSeriesChartView";
 import { WorkoutStripView } from "@leveret/ui/components/WorkoutStripView";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
@@ -20,14 +24,17 @@ import {
   kilometres,
   numberText,
   paceSecPerKm,
+  runTitle,
   shortDayText,
   signatureBars,
   signedText,
+  structureText,
   timeText,
 } from "../format.ts";
 import { GetRun, ListRuns } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
 import {
+  cardHeading,
   familyBadge,
   familyFieldBackground,
   headCell,
@@ -35,7 +42,6 @@ import {
   numberCell,
   pageHeading,
   readFailure,
-  sectionHeading,
 } from "../view.ts";
 
 /** The width of the review chart, in pixels. CSS scales it to the column. */
@@ -45,13 +51,13 @@ const CHART_WIDTH = 880;
 const PLOT_WIDTH = CHART_WIDTH - chartLayout.left - chartLayout.right;
 
 /** The height of the workout strip above the chart, in pixels. */
-const STRIP_HEIGHT = 44;
+const STRIP_HEIGHT = 36;
 
 /** The most earlier runs of the same family that the review lists. */
 const EARLIER_RUNS = 5;
 
 /** The size of the range bar in the steps table, in pixels. */
-const RANGE_BAR = { width: 150, height: 16, dot: 5 };
+const RANGE_BAR = { width: 150, height: 14, dot: 3.5 };
 
 /** The plain name of each step kind. */
 const KIND_NAMES: Readonly<Record<RunStepResult["kind"], string>> = {
@@ -184,7 +190,7 @@ const alignedStrip = <M>(h: Html.H<M>, steps: ReadonlyArray<RunStepResult>, seco
     .style({
       marginLeft: percent(chartLayout.left + offset),
       width: percent(width),
-      marginBottom: "10px",
+      marginBottom: "8px",
     })
     .children(
       WorkoutStripView(h, {
@@ -219,51 +225,35 @@ const stepTargets = (
       : [{ startSeconds: step.startedAtSec, endSeconds: step.endedAtSec, ...range }];
   });
 
-/** One entry of the chart legend: a small mark and its name. */
-const legendItem = <M>(h: Html.H<M>, name: string, mark: "band" | "line" | "over" | "under") =>
-  h.span.key(name).children(
-    h.svg
-      .attrs({ viewBox: "0 0 18 10", width: "18", height: "10", "aria-hidden": "true" })
-      .children(
-        mark === "band"
-          ? h.rect.attrs({
-              x: "0",
-              y: "0",
-              width: "18",
-              height: "10",
-              fill: palette.olive,
-              "fill-opacity": "0.24",
-            })
-          : h.line.attrs({
-              x1: "0",
-              y1: "5",
-              x2: "18",
-              y2: "5",
-              stroke:
-                mark === "line"
-                  ? palette.deepOlive
-                  : mark === "over"
-                    ? palette.deepHeather
-                    : palette.ochre,
-              "stroke-width": "2",
-              "stroke-dasharray": mark === "under" ? "3 2" : undefined,
-            }),
-      ),
-    name,
-  );
-
-/** The legend of the target overlay: the band, the measured line, and over and under. */
-const targetLegend = <M>(h: Html.H<M>) =>
-  h.div
-    .class("rr-legend")
-    .attr("aria-label", "Legend")
-    .attr("role", "group")
-    .children(
-      legendItem(h, "Target", "band"),
-      legendItem(h, "In range", "line"),
-      legendItem(h, "Over", "over"),
-      legendItem(h, "Under", "under"),
-    );
+/**
+ * The legend of the workout chart: the target band, the power with its over
+ * and under lines, and the heart rate and pace lines.
+ */
+const workoutLegend = (
+  target: { readonly min: number; readonly max: number } | null,
+): ReadonlyArray<{
+  readonly name: string;
+  readonly color: string;
+  readonly mark: "band" | "line" | "dashed";
+  readonly opacity?: string;
+}> => [
+  {
+    name:
+      target === null ? "Target" : `Target ${numberText(target.min)}-${numberText(target.max)} W`,
+    color: palette.olive,
+    mark: "band",
+  },
+  { name: "Power", color: palette[seriesColors.power], mark: "line" },
+  { name: "Over", color: palette.deepHeather, mark: "line" },
+  { name: "Under", color: palette.ochre, mark: "dashed" },
+  {
+    name: "Heart rate",
+    color: palette[seriesColors.heartRate],
+    mark: "line",
+    opacity: seriesOpacities.heartRate,
+  },
+  { name: "Pace", color: palette[seriesColors.pace], mark: "line" },
+];
 
 /** The planned target of a step, as `250-280`, or `-` for a step without a valid power target. */
 const targetText = (step: RunStepResult): string => {
@@ -327,6 +317,19 @@ const rangeDomain = (
   return { min: low - pad, max: high + pad };
 };
 
+/**
+ * The text colour of the power gap of a step off its target: deep heather
+ * over it, and ochre darkened with ink under it, so the text reads at WCAG
+ * AA contrast on white.
+ */
+const GAP_COLORS: Readonly<Record<"over" | "under", string>> = {
+  over: colorValue("deepHeather"),
+  under: `color-mix(in srgb, ${colorValue("ochre")} 72%, ${colorValue("ink")})`,
+};
+
+/** The track of a range bar: a warm light grey. */
+const RANGE_TRACK = "#EFEAE0";
+
 /** The colour of the average power dot of each side of the target. */
 const SIDE_COLORS: Readonly<Record<TargetSide, string>> = {
   in: palette.deepOlive,
@@ -364,19 +367,20 @@ const rangeBar = <M>(
         y1: middle,
         x2: String(RANGE_BAR.width - inset),
         y2: middle,
-        stroke: palette.line,
-        "stroke-width": "1",
+        stroke: RANGE_TRACK,
+        "stroke-width": "3",
+        "stroke-linecap": "round",
       }),
       range === null
         ? null
         : h.rect.attrs({
             x: x(range.min),
-            y: "3",
+            y: "2",
             width: String(Math.max(2, Number(x(range.max)) - Number(x(range.min)))),
-            height: String(RANGE_BAR.height - 6),
+            height: String(RANGE_BAR.height - 4),
             rx: "2",
             fill: palette.olive,
-            "fill-opacity": "0.3",
+            "fill-opacity": "0.18",
           }),
       done === null
         ? null
@@ -384,7 +388,9 @@ const rangeBar = <M>(
             cx: x(done),
             cy: middle,
             r: String(RANGE_BAR.dot),
-            fill: SIDE_COLORS[targetSide(step)],
+            fill: palette.surface,
+            stroke: SIDE_COLORS[targetSide(step)],
+            "stroke-width": "2",
           }),
     );
 };
@@ -405,8 +411,8 @@ const STEP_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
 /** The planned versus actual numbers of each step, with a range bar of the power. */
 const stepsTable = <M>(h: Html.H<M>, steps: ReadonlyArray<RunStepResult>) => {
   const domain = rangeDomain(steps);
-  return h.section.class("rr-section").children(
-    h.div.class("rr-section-head").children(sectionHeading(h, "Steps")),
+  return h.section.class("rr-card", "rr-card-pad").children(
+    h.div.class("rr-card-head").children(cardHeading(h, "Steps")),
     h.div.class("rr-table-wrap").children(
       h.table
         .class("rr-table")
@@ -438,7 +444,7 @@ const stepsTable = <M>(h: Html.H<M>, steps: ReadonlyArray<RunStepResult>) => {
                     .class("rr-num")
                     .style(
                       side === "over" || side === "under"
-                        ? { color: colorValue("deepHeather"), fontWeight: "600" }
+                        ? { color: GAP_COLORS[side], fontWeight: "500" }
                         : {},
                     )
                     .children(signedText(powerGap(step))),
@@ -466,10 +472,10 @@ const EARLIER_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
 const earlierRunsSection = <M>(h: Html.H<M>, run: RunSummary, earlier: ReadonlyArray<RunSummary>) =>
   earlier.length === 0 || run.family === undefined
     ? null
-    : h.section.class("rr-section").children(
+    : h.section.class("rr-card", "rr-card-pad").children(
         h.div
-          .class("rr-section-head")
-          .children(sectionHeading(h, "Earlier runs of this kind"), familyBadge(h, run.family)),
+          .class("rr-card-head")
+          .children(cardHeading(h, "Earlier runs of this kind"), familyBadge(h, run.family)),
         h.div.class("rr-table-wrap").children(
           h.table
             .class("rr-table")
@@ -480,27 +486,28 @@ const earlierRunsSection = <M>(h: Html.H<M>, run: RunSummary, earlier: ReadonlyA
               ),
               h.tbody(
                 Arr.map(earlier, (other) =>
-                  h.tr.key(other.id).children(
-                    h.td.class("rr-muted").children(shortDayText(other.startedAt)),
-                    h.td.children(
-                      h.a
-                        .attr("href", AppRoute.RunReview.href({ params: { runId: other.id } }))
-                        .style({ fontWeight: "600" })
-                        .children(other.filename),
-                    ),
-                    numberCell(h, numberText(kilometres(other.distanceM), 2)),
-                    numberCell(h, clockText(other.durationSec)),
-                    numberCell(h, numberText(other.averagePowerW)),
-                    numberCell(
-                      h,
-                      signedText(
-                        run.averagePowerW === null || other.averagePowerW === null
-                          ? null
-                          : run.averagePowerW - other.averagePowerW,
+                  h.tr
+                    .key(other.id)
+                    .children(
+                      h.td.class("rr-muted").children(shortDayText(other.startedAt)),
+                      h.td.children(
+                        h.a
+                          .attr("href", AppRoute.RunReview.href({ params: { runId: other.id } }))
+                          .children(runTitle(other)),
                       ),
-                      true,
+                      numberCell(h, numberText(kilometres(other.distanceM), 2)),
+                      numberCell(h, clockText(other.durationSec)),
+                      numberCell(h, numberText(other.averagePowerW)),
+                      numberCell(
+                        h,
+                        signedText(
+                          run.averagePowerW === null || other.averagePowerW === null
+                            ? null
+                            : run.averagePowerW - other.averagePowerW,
+                        ),
+                        true,
+                      ),
                     ),
-                  ),
                 ),
               ),
             ),
@@ -526,8 +533,85 @@ const inTargetShare = (steps: ReadonlyArray<RunStepResult>): number | null => {
       ) / seconds;
 };
 
-/** The five readouts of the header field: the fifth is the time in target or the pace. */
-const headerReadouts = <M>(h: Html.H<M>, run: RunSummary, steps: ReadonlyArray<RunStepResult>) => {
+/** The detail line of a readout: the number in bold and the text after it. */
+type ReadoutDetail = { readonly detail?: { readonly change: string; readonly context: string } };
+
+/** The average pace of the run as the detail of the elapsed time, such as `4:37 /km avg`. */
+const paceDetail = (run: RunSummary): ReadoutDetail => {
+  const pace = paceSecPerKm(run.averageSpeedMps);
+  return pace === null ? {} : { detail: { change: clockText(pace), context: "/km avg" } };
+};
+
+/**
+ * The time-weighted mean of one value over the work steps, or `null` for a
+ * run without a work step that has the value.
+ */
+const repAverage = (
+  steps: ReadonlyArray<RunStepResult>,
+  pick: (step: RunStepResult) => number | null,
+): number | null => {
+  const reps = Arr.flatMap(steps, (step) => {
+    const value = finite(pick(step));
+    return step.kind === "work" && value !== null && step.actualDurationSec > 0
+      ? [{ value, seconds: step.actualDurationSec }]
+      : [];
+  });
+  const seconds = Arr.reduce(reps, 0, (total, item) => total + item.seconds);
+  return seconds === 0
+    ? null
+    : Arr.reduce(reps, 0, (total, item) => total + item.value * item.seconds) / seconds;
+};
+
+/**
+ * A readout of power or heart rate. A workout run shows the mean over its
+ * reps. The earlier run summaries hold no rep values, so it has no change.
+ * Any other run shows the whole-run average and its change against the
+ * newest earlier run of the same family, such as `+6 W` and `vs 13 Oct 2026`.
+ */
+const repOrRunReadout = (
+  names: { readonly rep: string; readonly run: string; readonly unit: string },
+  repValue: number | null,
+  runValue: number | null,
+  earlierValue: number | null,
+  earlier: RunSummary | undefined,
+): {
+  readonly label: string;
+  readonly value: number | null;
+  readonly unit: string;
+} & ReadoutDetail => {
+  if (repValue !== null) {
+    return { label: names.rep, value: repValue, unit: names.unit };
+  }
+  const now = finite(runValue);
+  const before = finite(earlierValue);
+  return {
+    label: names.run,
+    value: now,
+    unit: names.unit,
+    ...(earlier === undefined || before === null || now === null
+      ? {}
+      : {
+          detail: {
+            change: `${signedText(now - before)} ${names.unit}`,
+            context: `vs ${shortDayText(earlier.startedAt)}`,
+          },
+        }),
+  };
+};
+
+/**
+ * The five readouts of the header card: the fifth is the time in target or
+ * the pace. A workout run shows the power and the heart rate of its reps.
+ * Any other run shows their averages and the change against the newest
+ * earlier run of the same family (DESIGN.md: show the difference as a
+ * number).
+ */
+const headerReadouts = <M>(
+  h: Html.H<M>,
+  run: RunSummary,
+  steps: ReadonlyArray<RunStepResult>,
+  previous: RunSummary | undefined,
+) => {
   const share = inTargetShare(steps);
   return h.div.class("rr-kpis").children(
     MetricStatView(h, {
@@ -550,26 +634,35 @@ const headerReadouts = <M>(h: Html.H<M>, run: RunSummary, steps: ReadonlyArray<R
         format: "clock",
         icon: "time",
         size: "lg",
+        ...paceDetail(run),
       },
     }),
     MetricStatView(h, {
       key: "power",
       props: {
-        label: "Avg power",
-        value: finite(run.averagePowerW),
-        unit: "W",
         icon: "power",
         size: "lg",
+        ...repOrRunReadout(
+          { rep: "Rep power", run: "Avg power", unit: "W" },
+          repAverage(steps, (step) => step.averagePowerW),
+          run.averagePowerW,
+          previous === undefined ? null : previous.averagePowerW,
+          previous,
+        ),
       },
     }),
     MetricStatView(h, {
       key: "heartRate",
       props: {
-        label: "Heart rate",
-        value: finite(run.averageHeartRateBpm),
-        unit: "bpm",
         icon: "heartRate",
         size: "lg",
+        ...repOrRunReadout(
+          { rep: "Rep HR", run: "Heart rate", unit: "bpm" },
+          repAverage(steps, (step) => step.averageHeartRateBpm),
+          run.averageHeartRateBpm,
+          previous === undefined ? null : previous.averageHeartRateBpm,
+          previous,
+        ),
       },
     }),
     share === null
@@ -591,9 +684,27 @@ const headerReadouts = <M>(h: Html.H<M>, run: RunSummary, steps: ReadonlyArray<R
   );
 };
 
+/** The target range that every step with a target shares, or `null` when they differ. */
+const sharedTarget = (
+  steps: ReadonlyArray<RunStepResult>,
+): { readonly min: number; readonly max: number } | null => {
+  const ranges = Arr.flatMap(steps, (step) => {
+    const range = validTargetRange(step);
+    return range === null ? [] : [range];
+  });
+  return Option.match(Arr.head(ranges), {
+    onNone: () => null,
+    onSome: (first) =>
+      Arr.every(ranges, (range) => range.min === first.min && range.max === first.max)
+        ? first
+        : null,
+  });
+};
+
 /**
- * The workout section: the strip above the chart lanes with the target
- * bands, or the chart alone for a run without steps.
+ * The workout card: the strip above the chart lanes with the target bands,
+ * the legend and the hover readout below them, or the chart alone for a run
+ * without steps.
  */
 const chartSection = <M>(
   h: Html.H<M>,
@@ -602,14 +713,12 @@ const chartSection = <M>(
 ) => {
   const seconds = reviewSeconds(detail);
   const targets = stepTargets(steps);
+  const target = sharedTarget(steps);
   const boundaries = steps.length === 0 ? {} : { boundaries: stepBoundaries(steps) };
-  return h.section.class("rr-section").children(
+  return h.section.class("rr-card", "rr-card-pad").children(
     h.div
-      .class("rr-section-head")
-      .children(
-        sectionHeading(h, steps.length === 0 ? "Samples" : "Workout"),
-        targets.length === 0 ? null : targetLegend(h),
-      ),
+      .class("rr-card-head")
+      .children(cardHeading(h, steps.length === 0 ? "Samples" : "Workout")),
     h.div.class("rr-chart-scroll").children(
       h.div.style({ minWidth: "640px" }).children(
         steps.length === 0 ? null : alignedStrip(h, steps, seconds),
@@ -622,7 +731,16 @@ const chartSection = <M>(
             durationSeconds: seconds,
             width: CHART_WIDTH,
             ...boundaries,
-            ...(targets.length === 0 ? {} : { targets }),
+            ...(targets.length === 0 ? {} : { targets, legend: workoutLegend(target) }),
+            ...(steps.length === 0
+              ? {}
+              : {
+                  steps: Arr.map(steps, (step) => ({
+                    name: step.name,
+                    startSeconds: step.startedAtSec,
+                    endSeconds: step.endedAtSec,
+                  })),
+                }),
           },
         }),
       ),
@@ -635,43 +753,58 @@ const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArr
   const bars = signatureBars(run.signature64);
   const steps = detail.stepResults ?? [];
   const iso = isoText(run.startedAt);
-  return h.article(
+  const title = runTitle(run);
+  const structure = structureText(steps);
+  return h.article.class("rr-page", "rr-review").children(
+    h.nav
+      .class("rr-crumbs")
+      .attr("aria-label", "Breadcrumb")
+      .children(
+        h.a.attr("href", AppRoute.Home.href()).children("Runs"),
+        h.span.attr("aria-hidden", "true").children("/"),
+        h.span.attr("aria-current", "page").children(title),
+      ),
     h.header
-      .class("rr-review-field")
+      .class("rr-card", "rr-review-hero")
       .attr("data-family", run.family ?? "none")
       .style({ background: familyFieldBackground(run.family) })
       .children(
         h.div.class("rr-review-top").children(
-          h.time
-            .class("rr-review-date")
-            .attr("datetime", iso ?? undefined)
+          h.div
+            .style({ minWidth: "0" })
             .children(
-              icon(h, "calendar", 16),
-              `${dayText(run.startedAt)} · ${timeText(run.startedAt)} UTC`,
+              h.div
+                .class("rr-review-meta")
+                .children(
+                  run.family === undefined ? null : familyBadge(h, run.family),
+                  h.time
+                    .attr("datetime", iso ?? undefined)
+                    .children(
+                      icon(h, "calendar", 14),
+                      `${dayText(run.startedAt)} · ${timeText(run.startedAt)} UTC`,
+                    ),
+                ),
+              h.h1(title),
+              structure === null ? null : h.p.class("rr-review-structure").children(structure),
             ),
-          run.family === undefined ? null : familyBadge(h, run.family),
+          h.div.class("rr-review-signature").children(
+            RunSignatureView(h, {
+              key: "signature",
+              props: { pace: bars.pace, heartRate: bars.heartRate, width: 200, height: 48 },
+            }),
+            h.small.attr("aria-hidden", "true").children("Pace / heart rate"),
+          ),
         ),
-        h.div.class("rr-review-title").children(
-          h.h1(run.filename),
-          RunSignatureView(h, {
-            key: "signature",
-            props: { pace: bars.pace, heartRate: bars.heartRate, width: 256, height: 64 },
-          }),
-        ),
-        headerReadouts(h, run, steps),
+        headerReadouts(h, run, steps, earlier[0]),
       ),
-    h.div
-      .class("rr-review-body")
-      .children(
-        chartSection(h, detail, steps),
-        steps.length === 0 ? null : stepsTable(h, steps),
-        earlierRunsSection(h, run, earlier),
-      ),
+    chartSection(h, detail, steps),
+    steps.length === 0 ? null : stepsTable(h, steps),
+    earlierRunsSection(h, run, earlier),
   );
 };
 
 /**
- * The review of one run: the tinted header field with the readouts, the
+ * The review of one run: the tinted header card with the readouts, the
  * workout strip above the 1 Hz chart lanes with the target bands, the steps
  * with their range bars, and the earlier runs of the same family.
  */
@@ -692,7 +825,7 @@ export const RunReviewPage = Html.component({
     init: () => null,
     update: ($) => $.model,
     head: ({ queries }) => [
-      Head.title(AsyncResult.isSuccess(queries.run) ? queries.run.value.run.filename : "Run"),
+      Head.title(AsyncResult.isSuccess(queries.run) ? runTitle(queries.run.value.run) : "Run"),
     ],
     view: (h) =>
       AsyncResult.match(h.queries.run, {

@@ -32,10 +32,13 @@ const WorkoutStripProps = Schema.Struct({
 });
 
 /** The font size of a block label, in pixels. */
-const LABEL_SIZE = 12;
+const LABEL_SIZE = 11;
 
 /** The width that one character of a block label needs, in pixels. */
-const CHARACTER_WIDTH = 7;
+const CHARACTER_WIDTH = 6.5;
+
+/** The corner radius of a block, in pixels. */
+const BLOCK_RADIUS = 4;
 
 /** The space on each side of a block label, in pixels. */
 const LABEL_PADDING = 6;
@@ -70,7 +73,7 @@ const blockText = <M>(
   height: number,
 ) => {
   const centre = coordinate(block.x + block.width / 2);
-  const first = lines.length === 2 ? height / 2 - 3 : height / 2 + LABEL_SIZE / 3;
+  const first = lines.length === 2 ? height / 2 - 2 : height / 2 + LABEL_SIZE / 3;
   return h.svgText
     .key(`label-${block.step}`)
     .attrs({
@@ -89,8 +92,9 @@ const blockText = <M>(
           .key(String(index))
           .attrs({
             x: String(centre),
-            dy: index === 0 ? "0" : String(LABEL_SIZE + 3),
-            "font-weight": index === 0 ? "600" : "500",
+            dy: index === 0 ? "0" : String(LABEL_SIZE + 2),
+            "font-weight": index === 0 ? "600" : "400",
+            "fill-opacity": index === 0 ? undefined : "0.82",
           })
           .children(line),
       ),
@@ -138,6 +142,7 @@ export const WorkoutStripView = Html.component({
               y: "0",
               width: String(geometry.width),
               height: String(geometry.height),
+              rx: String(BLOCK_RADIUS),
               fill: "none",
               stroke: palette.line,
               "stroke-width": "1",
@@ -148,8 +153,8 @@ export const WorkoutStripView = Html.component({
                 y: "0",
                 width: String(block.width),
                 height: String(geometry.height),
+                rx: String(Math.min(BLOCK_RADIUS, block.width / 2)),
                 fill: palette[stepKindColors[block.kind]],
-                "shape-rendering": "crispEdges",
                 "data-kind": block.kind,
               }),
             ),

@@ -13,10 +13,20 @@ The reference study is `design/study/`. Open `prepare.html`, `workouts.html`, `r
 ## Visual style
 
 - Name of the style: Reed Rhythm.
-- Colours: sand `#F7EFE2`, paper `#FCF7EE`, ink `#2E2A24`, muted `#6A6155`, line `#E3D6C1`, olive `#56633F`, deep olive `#37422A`, heather `#C9A9C0`, deep heather `#7D4470`, ochre `#B08A3E`, wheat `#D4A857`.
-- Type: Source Serif 4 for names and large numbers. Figtree for the interface. Tabular figures.
-- The header field of a run takes a tint of the colour of the run family. The family badge uses the full colour.
+- Colours: canvas `#F5F2EB`, surface `#FFFFFF`, sand `#F7EFE2`, paper `#FCF7EE`, ink `#2E2A24`, muted `#6A6155`, line `#E3D6C1`, olive `#56633F`, deep olive `#37422A`, heather `#C9A9C0`, deep heather `#7D4470`, ochre `#B08A3E`, wheat `#D4A857`.
+- Type: Source Serif 4 (600) for the titles of pages and runs only. Figtree (400, 500, 600) for the interface, the readouts and the tables. Tabular figures.
+- The header card of a run takes a wash of the colour of the run family that fades out from the top. The family badge uses the full colour.
 - Navigation on the web is a sidebar.
+
+### Elevated Warm (web)
+
+The owner approved this direction for the web on 2026-12-16.
+
+- The page ground is the warm alabaster canvas. Content sits on white cards. A card has a layered soft shadow and a 1 px edge, not a flat border. The shadows are the `elevations` tokens.
+- The sidebar is light. A link has regular weight (400). The current link has medium weight (500), a soft olive tint and a thin olive bar on its left.
+- A run without a name from a person gets a title from the part of the day and the family, such as "Morning reps". A file name that a person chose stays, without its extension.
+- The power line is olive with a soft olive gradient under it. Heart rate is deep heather and pace is ochre.
+- A pointer over the review chart shows a crosshair with a dot on each line, and a readout of the step, the time, the power, the heart rate and the pace.
 - The logo is in `design/logo-final/`. Use the small cuts below 40 px.
 
 ## The run signature
@@ -27,7 +37,7 @@ The signature is the identity of a run. Olive bars show pace above a line. Heath
 
 The strip shows a workout as blocks on a time axis: warm-up (wheat), work (deep olive), recovery (line) and cool-down (heather). The width of a block is its duration. The strip is the thread through the product: catalogue, plan, route, watch and review. A structure line gives the same workout in words, for example "20 min warm-up, 5 x 10 min, 3 min easy, 20 min cool-down".
 
-In the review, the strip sits above the charts. The step boundaries go through all chart lanes. The planned target is an olive band behind the measured power. Power over the target is deep heather. Power under the target is a dashed ochre line.
+In the review, the strip sits above the charts. The step boundaries go through all chart lanes. The planned target is an olive band behind the measured power, and the time span of a step with a target has a faint olive tint through all lanes. Power over the target is deep heather. Power under the target is a dashed ochre line.
 
 ## Charts
 
@@ -53,7 +63,7 @@ In the review, the strip sits above the charts. The step boundaries go through a
 
 ## Watch
 
-- Black ground. Apple Watch shape. Large tabular numerals: the main number in the serif, the other numbers in Figtree.
+- Black ground. Apple Watch shape. Large tabular numerals: the main number in the serif, the other numbers in Figtree. The watch keeps the serif main number; the web readouts use Figtree.
 - Luminous colours on the black ground: sage `#B6D47A` in the target and for the main action, pink heather `#E3A6CF` over the target, amber `#E9B45C` under the target, and warm off-white `#E3D6C1` for labels.
 - One main number per step. The workout strip shows the position in the workout.
 - A step change is a full-screen signal with a haptic pattern.

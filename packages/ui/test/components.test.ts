@@ -11,7 +11,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { AppShell } from "../src/components/AppShell.ts";
 import { MetricStatView, MISSING_VALUE } from "../src/components/MetricStatView.ts";
 import { RunSignatureView } from "../src/components/RunSignatureView.ts";
-import { TimeSeriesChartView } from "../src/components/TimeSeriesChartView.ts";
+import { slotAfterKey, TimeSeriesChartView } from "../src/components/TimeSeriesChartView.ts";
 import { blockLines, WorkoutStripView } from "../src/components/WorkoutStripView.ts";
 
 /** The attribute values of every element under a node, flattened. */
@@ -69,7 +69,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         Arr.map(play.root.all(Locator.attr("data-icon")), (node) => attr(node, "data-icon")),
       ).toStrictEqual(["runs"]);
       const brand = play.root.get(HtmlLocator.role("link", { name: "Leveret" }));
-      expect(attr(Locator.get(brand, Locator.tag("svg")), "data-mark")).toBe("full");
+      expect(attr(Locator.get(brand, Locator.tag("svg")), "data-mark")).toBe("small");
     }),
   );
 
@@ -199,7 +199,11 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         yield* play.expect(Locator.text("Pace (min/km)")).toExist();
         const svg = play.root.get(HtmlLocator.role("img"));
         expect(attr(svg, "aria-label")).toBe("Intervals: Power, Heart rate, Pace");
-        expect(Locator.all(svg, Locator.tag("path"))).toHaveLength(3);
+        // One line per lane, and the soft area under the power line.
+        expect(Locator.all(svg, Locator.tag("path"))).toHaveLength(4);
+        expect(
+          Arr.map(Locator.all(svg, Locator.attr("data-area")), (area) => attr(area, "data-area")),
+        ).toStrictEqual(["power"]);
         expect(
           Arr.map(Locator.all(svg, Locator.attr("data-boundary")), (line) =>
             attr(line, "data-boundary"),
@@ -208,6 +212,113 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         yield* play.expect(Locator.text("2:00")).toExist();
         expect(Arr.filter(attributeValues(svg), Str.includes("NaN"))).toStrictEqual([]);
       }),
+  );
+
+  it.effect("TimeSeriesChartView shows a crosshair and a readout for the hovered time", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Workout",
+        lanes: [
+          { kind: "power", values: [200, 210, 300, 310, 220] },
+          { kind: "heartRate", values: [140, 145, 160, 166, 150] },
+          { kind: "pace", values: [300, 290, 250, 245, null] },
+        ],
+        steps: [
+          { name: "Warm-up", startSeconds: 0, endSeconds: 2 },
+          { name: "Rep 1", startSeconds: 2, endSeconds: 4 },
+        ],
+        legend: [{ name: "Power", color: palette.olive, mark: "line" }],
+      });
+      const readout = Locator.attr("data-readout");
+      yield* play.expect(readout).toHaveText("");
+      expect(play.root.all(Locator.attr("data-crosshair"))).toHaveLength(0);
+      const svg = play.root.get(HtmlLocator.role("img"));
+      const slots = Locator.all(
+        svg,
+        Locator.inside(Locator.attr("data-hover-slots"), Locator.tag("rect")),
+      );
+      // Five samples give five time slots, one for each sample.
+      expect(slots).toHaveLength(5);
+      yield* play.fire(Locator.attr("data-slot", "3"), "pointerenter", {
+        button: 0,
+        x: 0,
+        y: 0,
+        pointerId: 1,
+        pointerType: "mouse",
+      });
+      yield* play.expect(readout).toHaveText("Rep 1·0:03·310 W/166 bpm/4:05 /km");
+      const cross = play.root.get(Locator.attr("data-crosshair"));
+      expect(attr(cross, "data-crosshair")).toBe("3");
+      expect(Locator.all(cross, Locator.tag("circle"))).toHaveLength(3);
+      yield* play.fire(HtmlLocator.role("img"), "pointerleave", {
+        button: 0,
+        x: 0,
+        y: 0,
+        pointerId: 1,
+        pointerType: "mouse",
+      });
+      yield* play.expect(readout).toHaveText("");
+      yield* play.expect(HtmlLocator.role("group", { name: "Legend" })).toHaveText("Power");
+    }),
+  );
+
+  it.effect("TimeSeriesChartView reaches the first and last sample of a long run", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Long",
+        lanes: [{ kind: "power", values: Arr.makeBy(3601, (second) => 200 + (second % 30)) }],
+      });
+      const pointer = { button: 0, x: 0, y: 0, pointerId: 1, pointerType: "mouse" };
+      expect(play.root.all(Locator.attr("data-slot"))).toHaveLength(160);
+      yield* play.fire(Locator.attr("data-slot", "0"), "pointerenter", pointer);
+      expect(attr(play.root.get(Locator.attr("data-crosshair")), "data-crosshair")).toBe("0");
+      yield* play.fire(Locator.attr("data-slot", "159"), "pointerenter", pointer);
+      expect(attr(play.root.get(Locator.attr("data-crosshair")), "data-crosshair")).toBe("3600");
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("1:00:00·200 W");
+    }),
+  );
+
+  it.effect("TimeSeriesChartView keeps a tapped sample when the finger lifts", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Tap",
+        lanes: [{ kind: "power", values: [200, 210, 220] }],
+      });
+      const touch = { button: 0, x: 0, y: 0, pointerId: 2, pointerType: "touch" };
+      yield* play.fire(Locator.attr("data-slot", "1"), "pointerdown", touch);
+      yield* play.fire(HtmlLocator.role("img"), "pointerleave", touch);
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:01·210 W");
+      yield* play.fire(HtmlLocator.role("img"), "pointerleave", { ...touch, pointerType: "mouse" });
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("");
+    }),
+  );
+
+  it.effect("TimeSeriesChartView moves the crosshair with the keyboard", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Keys",
+        lanes: [{ kind: "power", values: [200, 210, 220, 230] }],
+      });
+      const svg = play.root.get(HtmlLocator.role("img"));
+      expect(attr(svg, "tabindex")).toBe("0");
+      const key = (name: string) => ({
+        key: name,
+        code: name,
+        shift: false,
+        ctrl: false,
+        alt: false,
+        meta: false,
+        composing: false,
+        repeat: false,
+        editable: false,
+      });
+      yield* play.fire(HtmlLocator.role("img"), "keydown", key("End"));
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:03·230 W");
+      yield* play.fire(HtmlLocator.role("img"), "keydown", key("ArrowLeft"));
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:02·220 W");
+      yield* play.fire(HtmlLocator.role("img"), "keydown", key("Escape"));
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("");
+    }),
   );
 
   it.effect("TimeSeriesChartView shows No data for a lane without samples", () =>
@@ -304,4 +415,18 @@ describe("the server render of the views", () => {
       }
     }),
   );
+});
+
+describe("the slot after a key on the chart", () => {
+  it("moves one slot with the arrows, jumps with Home and End, and clears with Escape", () => {
+    expect(slotAfterKey(null, "ArrowRight", 5)).toBe(0);
+    expect(slotAfterKey(null, "ArrowLeft", 5)).toBe(4);
+    expect(slotAfterKey(4, "ArrowRight", 5)).toBe(4);
+    expect(slotAfterKey(0, "ArrowLeft", 5)).toBe(0);
+    expect(slotAfterKey(2, "Home", 5)).toBe(0);
+    expect(slotAfterKey(2, "End", 5)).toBe(4);
+    expect(slotAfterKey(2, "Escape", 5)).toBeNull();
+    expect(slotAfterKey(2, "a", 5)).toBe(2);
+    expect(slotAfterKey(2, "End", 0)).toBeNull();
+  });
 });

@@ -259,6 +259,25 @@ const segmentPath = (segment: ReadonlyArray<LanePoint>): string =>
 export const linePath = (segments: ReadonlyArray<ReadonlyArray<LanePoint>>): string =>
   Arr.join(Arr.map(segments, segmentPath), "");
 
+/**
+ * The SVG path of the area under the segments of a lane, down to `baseline`.
+ * A segment of one point has no area, so it draws nothing.
+ */
+export const areaPath = (
+  segments: ReadonlyArray<ReadonlyArray<LanePoint>>,
+  baseline: number,
+): string =>
+  Arr.join(
+    Arr.flatMap(segments, (segment) => {
+      const first = Arr.head(segment);
+      const last = Arr.last(segment);
+      return segment.length < 2 || Option.isNone(first) || Option.isNone(last)
+        ? []
+        : [`${segmentPath(segment)}L${last.value.x} ${baseline}L${first.value.x} ${baseline}Z`];
+    }),
+    "",
+  );
+
 /** The line and the axes of one chart lane in a frame. */
 export const timeSeriesLane = (
   input: LaneInput,

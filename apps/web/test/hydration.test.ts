@@ -33,7 +33,7 @@ const platform = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
  * id in its key.
  */
 const PAGES: ReadonlyArray<readonly [string, string, string, Parameters<typeof apiRoutes>[0]?]> = [
-  ["/", "/App/AppShell[]/[content]/RunsPage[user-1/]", "tempo.fit"],
+  ["/", "/App/AppShell[]/[content]/RunsPage[user-1/]", "Tempo"],
   [
     `/runs/${sampleRun.id}`,
     `/App/AppShell[]/[content]/RunReviewPage[user-1/runs/${sampleRun.id}]`,

@@ -38,6 +38,8 @@ const contrast = (a: ColorName, b: ColorName): number => hexContrast(palette[a],
 describe("the Reed Rhythm tokens", () => {
   it("hold the palette of DESIGN.md", () => {
     expect(palette).toStrictEqual({
+      canvas: "#F5F2EB",
+      surface: "#FFFFFF",
       sand: "#F7EFE2",
       paper: "#FCF7EE",
       ink: "#2E2A24",
@@ -112,6 +114,8 @@ describe("the written token files", () => {
     expect(css).toContain("  --family-steady-hard-field: var(--color-muted);");
     expect(css).toContain("  --step-warm-up: var(--color-wheat);");
     expect(css).toContain("  --watch-in-target: #B6D47A;");
+    expect(css).toContain("  --series-power: var(--color-olive);");
+    expect(css).toMatch(/^ {2}--shadow-card: 0 0 0 1px rgba\(60, 45, 20, 0\.06\), .+;$/mu);
   });
 
   it("write Swift constants that import nothing, so LeveretCore builds on Linux", () => {

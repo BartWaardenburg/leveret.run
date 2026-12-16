@@ -9,6 +9,7 @@ import * as Str from "effect/String";
 import {
   type ColorName,
   colorVariable,
+  elevations,
   fontFamilies,
   fontStack,
   kebab,
@@ -66,6 +67,7 @@ export const cssText = (): string =>
     ...cssEntries("text", typeScale, pixels),
     ...cssEntries("spacing", spacing, pixels),
     ...cssEntries("radius", radii, pixels),
+    ...cssEntries("shadow", elevations, (shadow) => shadow),
     "}",
     "",
   ]);

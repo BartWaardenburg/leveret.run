@@ -3,7 +3,8 @@
  * that the views show. Every function gives `null` for a value that the
  * view must show as missing, so no view prints `NaN`.
  */
-import type { RunSignature64 } from "@leveret/contract/Runs";
+import type { RunSignature64, RunStepResult, RunSummary } from "@leveret/contract/Runs";
+import type { WorkoutFamily } from "@leveret/contract/Workout";
 import { clockLabel } from "@leveret/ui/geometry/timeSeries";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
@@ -34,9 +35,17 @@ export const kilometres = (metres: number | null | undefined): number | null =>
 export const numberText = (value: number | null | undefined, decimals = 0): string =>
   isUsable(value) ? value.toFixed(decimals) : MISSING;
 
-/** A signed whole number, such as `+12` or `-3`, or `-` when missing. */
-export const signedText = (value: number | null | undefined): string =>
-  isUsable(value) ? `${value > 0 ? "+" : ""}${value.toFixed(0)}` : MISSING;
+/**
+ * A signed whole number, such as `+12` or `-3`, or `-` when missing. The
+ * value is rounded first, so a change between -0.5 and 0.5 reads `0`.
+ */
+export const signedText = (value: number | null | undefined): string => {
+  if (!isUsable(value)) {
+    return MISSING;
+  }
+  const whole = Math.round(value);
+  return whole === 0 ? "0" : `${whole > 0 ? "+" : ""}${whole}`;
+};
 
 /** Seconds as `m:ss` or `h:mm:ss`, or `-`. */
 export const clockText = (seconds: number | null | undefined): string =>
@@ -158,3 +167,121 @@ export const signatureBars = (
   pace: normalise(signature.paceSecPerKm, "low"),
   heartRate: normalise(signature.heartRateBpm, "high"),
 });
+
+/** The family of a run as a title names it, in lower case. */
+const FAMILY_TITLES: Readonly<Record<WorkoutFamily, string>> = {
+  easy: "easy run",
+  reps: "reps",
+  long: "long run",
+  steady_hard: "steady hard run",
+  test: "test run",
+};
+
+/** The extension of a run file, which a title never shows. */
+const RUN_FILE_EXTENSION = /\.(?:lvrr|fit|tcx|gpx)$/iu;
+
+/**
+ * A stem that a device or the API made, not a person: a run id such as
+ * `run_0195b6e0`, a hex or UUID id, or only digits and separators such as a
+ * Stryd activity number, a date or an ISO timestamp with its zone.
+ */
+const MACHINE_STEM =
+  /^(?:run_[0-9a-f]{6,}|[0-9a-f]{8,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[\d\s_.:T+-]+Z?)$/iu;
+
+/** The part of the day of a start in UTC, as the start times on the pages are. */
+const dayPart = (hour: number): string => {
+  if (hour >= 5 && hour < 12) {
+    return "Morning";
+  }
+  if (hour >= 12 && hour < 17) {
+    return "Afternoon";
+  }
+  return hour >= 17 && hour < 22 ? "Evening" : "Night";
+};
+
+/** `text` with a capital first letter. */
+const capitalised = (text: string): string =>
+  `${Str.toUpperCase(Str.slice(0, 1)(text))}${Str.slice(1)(text)}`;
+
+/**
+ * The stem of a file name that a person chose, as words: underscores and
+ * hyphens become spaces, and a stem in lower case gets a capital. `null`
+ * for a stem that a device or the API made.
+ */
+const personStem = (filename: string): string | null => {
+  const stem = Str.trim(Str.replace(RUN_FILE_EXTENSION, "")(filename));
+  if (/\.lvrr$/iu.test(filename) || stem === "" || MACHINE_STEM.test(stem)) {
+    return null;
+  }
+  const words = Str.trim(Str.replace(/\s+/gu, " ")(Str.replace(/[_-]+/gu, " ")(stem)));
+  if (words === "") {
+    return null;
+  }
+  return words === Str.toLowerCase(words) ? capitalised(words) : words;
+};
+
+/**
+ * The title of a run for a person. A file name that a person chose stays,
+ * without its extension: `tempo.fit` becomes `Tempo`. A file name that the
+ * watch or the API made, such as `run_0195b6e0.lvrr`, becomes the part of
+ * the day and the family, such as `Morning reps`, or `Morning run` for a run
+ * without a family.
+ */
+export const runTitle = (run: Pick<RunSummary, "filename" | "family" | "startedAt">): string => {
+  const chosen = personStem(run.filename);
+  if (chosen !== null) {
+    return chosen;
+  }
+  const family = run.family === undefined ? "run" : FAMILY_TITLES[run.family];
+  const parts = utcParts(run.startedAt);
+  return parts === null ? capitalised(family) : `${dayPart(parts.hour)} ${family}`;
+};
+
+/** The planned extent of a step as words: `4 min`, `4:30`, `1 km` or `400 m`. */
+const extentText = (
+  step: Pick<RunStepResult, "plannedDurationSec" | "plannedDistanceM" | "actualDurationSec">,
+): string => {
+  const distance = finite(step.plannedDistanceM);
+  if (step.plannedDurationSec === null && distance !== null && distance > 0) {
+    return distance >= 1000
+      ? `${Number((distance / 1000).toFixed(2))} km`
+      : `${Math.round(distance)} m`;
+  }
+  const seconds = Math.round(finite(step.plannedDurationSec) ?? step.actualDurationSec);
+  return seconds % 60 === 0 ? `${seconds / 60} min` : clockText(seconds);
+};
+
+/** The extents of `steps` as one text, or `null` when they differ or there is no step. */
+const sharedExtent = (steps: ReadonlyArray<RunStepResult>): string | null => {
+  const extents = Arr.dedupe(Arr.map(steps, extentText));
+  return extents.length === 1 ? (extents[0] ?? null) : null;
+};
+
+/**
+ * The structure line of a workout (DESIGN.md), such as `12 min warm-up,
+ * 5 x 4 min, 2 min easy, 10 min cool-down`, from its steps. Reps of
+ * different extents read as `5 reps`. `null` for a run without steps.
+ */
+export const structureText = (steps: ReadonlyArray<RunStepResult>): string | null => {
+  const ofKind = (kind: RunStepResult["kind"]): ReadonlyArray<RunStepResult> =>
+    Arr.filter(steps, (step) => step.kind === kind);
+  const work = ofKind("work");
+  const recovery = ofKind("recovery");
+  const workExtent = sharedExtent(work);
+  const recoveryExtent = sharedExtent(recovery);
+  const parts = [
+    ...Arr.map(ofKind("warmUp"), (step) => `${extentText(step)} warm-up`),
+    ...(work.length === 0
+      ? []
+      : [
+          workExtent === null
+            ? `${work.length} reps`
+            : work.length === 1
+              ? workExtent
+              : `${work.length} x ${workExtent}`,
+        ]),
+    ...(recovery.length === 0 || recoveryExtent === null ? [] : [`${recoveryExtent} easy`]),
+    ...Arr.map(ofKind("coolDown"), (step) => `${extentText(step)} cool-down`),
+  ];
+  return parts.length === 0 ? null : Arr.join(parts, ", ");
+};

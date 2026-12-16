@@ -1,5 +1,7 @@
 /* Written by `pnpm tokens:write` from packages/tokens/src/tokens.ts. Do not edit. */
 :root {
+  --color-canvas: #F5F2EB;
+  --color-surface: #FFFFFF;
   --color-sand: #F7EFE2;
   --color-paper: #FCF7EE;
   --color-ink: #2E2A24;
@@ -34,9 +36,9 @@
   --watch-over: #E3A6CF;
   --watch-under: #E9B45C;
   --watch-label: #E3D6C1;
-  --series-pace: var(--color-olive);
+  --series-pace: var(--color-ochre);
   --series-heart-rate: var(--color-deep-heather);
-  --series-power: var(--color-deep-olive);
+  --series-power: var(--color-olive);
   --font-serif: "Source Serif 4", Georgia, serif;
   --font-sans: "Figtree", system-ui, sans-serif;
   --font-numeric: tabular-nums;
@@ -59,5 +61,10 @@
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;
+  --radius-xl: 14px;
   --radius-full: 9999px;
+  --shadow-card: 0 0 0 1px rgba(60, 45, 20, 0.06), 0 1px 2px rgba(60, 45, 20, 0.05), 0 4px 10px -3px rgba(60, 45, 20, 0.06), 0 14px 30px -12px rgba(60, 45, 20, 0.12), inset 0 1px 0 #FFFFFF;
+  --shadow-raised: 0 0 0 1px rgba(60, 45, 20, 0.08), 0 1px 2px rgba(60, 45, 20, 0.06), 0 8px 18px -6px rgba(60, 45, 20, 0.12), 0 22px 40px -16px rgba(60, 45, 20, 0.2), inset 0 1px 0 #FFFFFF;
+  --shadow-control: 0 0 0 1px rgba(60, 45, 20, 0.1), 0 1px 2px rgba(60, 45, 20, 0.07), inset 0 -1px 0 rgba(60, 45, 20, 0.04);
+  --shadow-well: inset 0 1px 2px rgba(60, 45, 20, 0.08), inset 0 0 0 1px rgba(60, 45, 20, 0.06);
 }

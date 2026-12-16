@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import type { RunStepResult } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
 import {
   clockText,
@@ -8,7 +9,10 @@ import {
   kilometres,
   numberText,
   paceSecPerKm,
+  runTitle,
   signatureBars,
+  signedText,
+  structureText,
   startText,
 } from "../src/app/format.ts";
 
@@ -54,5 +58,141 @@ describe("the view formats", () => {
     });
     expect(Arr.every(bars.pace, (value) => value === 1)).toBe(true);
     expect(Arr.every(bars.heartRate, (value) => value === null)).toBe(true);
+  });
+});
+
+describe("the title of a run", () => {
+  /** 07:30 UTC on Thursday 15 October 2026. */
+  const morning = 1_792_049_400_000;
+  const hour = 3_600_000;
+
+  it("names a run file of the watch or the API by the part of the day and the family", () => {
+    expect(runTitle({ filename: "run_0195b6e0.lvrr", family: "reps", startedAt: morning })).toBe(
+      "Morning reps",
+    );
+    expect(
+      runTitle({ filename: "run_demo_threshold_today.lvrr", family: "long", startedAt: morning }),
+    ).toBe("Morning long run");
+    expect(runTitle({ filename: "run_0195b6e0.lvrr", startedAt: morning + 6 * hour })).toBe(
+      "Afternoon run",
+    );
+    expect(
+      runTitle({ filename: "run_abc.lvrr", family: "steady_hard", startedAt: morning + 11 * hour }),
+    ).toBe("Evening steady hard run");
+    expect(
+      runTitle({ filename: "run_abc.lvrr", family: "easy", startedAt: morning - 6 * hour }),
+    ).toBe("Night easy run");
+    expect(runTitle({ filename: "run_abc.lvrr", family: "test", startedAt: Number.NaN })).toBe(
+      "Test run",
+    );
+  });
+
+  it("names a FIT file with an id or a date as a machine name", () => {
+    expect(runTitle({ filename: "8412339012.fit", startedAt: morning })).toBe("Morning run");
+    expect(runTitle({ filename: "2026-10-15_07-30-00.fit", startedAt: morning })).toBe(
+      "Morning run",
+    );
+    expect(
+      runTitle({ filename: "0195b6e0-7c1a-7d2e-9f00-1a2b3c4d5e6f.fit", startedAt: morning }),
+    ).toBe("Morning run");
+    expect(runTitle({ filename: ".fit", startedAt: morning })).toBe("Morning run");
+  });
+
+  it("keeps a name that a person chose, without its extension", () => {
+    expect(runTitle({ filename: "tempo.fit", startedAt: morning })).toBe("Tempo");
+    expect(runTitle({ filename: "sunday_long-run.FIT", family: "long", startedAt: morning })).toBe(
+      "Sunday long run",
+    );
+    expect(runTitle({ filename: "Track 5x1000.fit", startedAt: morning })).toBe("Track 5x1000");
+    expect(runTitle({ filename: "Hill reps", startedAt: morning })).toBe("Hill reps");
+  });
+});
+
+describe("the structure line of a workout", () => {
+  /** A step of `kind` with a planned duration or distance. */
+  const step = (
+    kind: RunStepResult["kind"],
+    planned: { readonly seconds?: number; readonly metres?: number },
+    actualDurationSec = 60,
+  ): RunStepResult => ({
+    stepIndex: 0,
+    name: kind,
+    kind,
+    startedAtSec: 0,
+    endedAtSec: actualDurationSec,
+    actualDurationSec,
+    actualDistanceM: 0,
+    averagePowerW: null,
+    averageHeartRateBpm: null,
+    averageSpeedMps: null,
+    plannedDurationSec: planned.seconds ?? null,
+    plannedDistanceM: planned.metres ?? null,
+    plannedMinPowerW: null,
+    plannedMaxPowerW: null,
+    inTargetPct: null,
+  });
+
+  it("names the warm-up, the reps, the recovery and the cool-down", () => {
+    const reps = Arr.makeBy(5, () => step("work", { seconds: 240 }));
+    const easy = Arr.makeBy(4, () => step("recovery", { seconds: 120 }));
+    expect(
+      structureText([
+        step("warmUp", { seconds: 720 }),
+        ...Arr.flatMap(Arr.range(0, 4), (index) =>
+          Arr.filter([reps[index], easy[index]], (item) => item !== undefined),
+        ),
+        step("coolDown", { seconds: 600 }),
+      ]),
+    ).toBe("12 min warm-up, 5 x 4 min, 2 min easy, 10 min cool-down");
+  });
+
+  it("reads distances, odd durations, mixed reps and open steps", () => {
+    expect(
+      structureText([
+        step("warmUp", {}, 200),
+        step("work", { metres: 1000 }),
+        step("coolDown", {}, 600),
+      ]),
+    ).toBe("3:20 warm-up, 1 km, 10 min cool-down");
+    expect(structureText([step("work", { metres: 400 }), step("work", { metres: 400 })])).toBe(
+      "2 x 400 m",
+    );
+    expect(
+      structureText([
+        step("work", { seconds: 240 }),
+        step("recovery", { seconds: 60 }),
+        step("work", { seconds: 180 }),
+        step("recovery", { seconds: 90 }),
+      ]),
+    ).toBe("2 reps");
+    expect(structureText([])).toBeNull();
+  });
+});
+
+describe("a signed whole number", () => {
+  it("rounds before it signs, so a small negative change is 0 and never -0", () => {
+    expect(signedText(-0.4)).toBe("0");
+    expect(signedText(270 - 270.5)).toBe("0");
+    expect(signedText(-0.6)).toBe("-1");
+    expect(signedText(12.4)).toBe("+12");
+    expect(signedText(0.6)).toBe("+1");
+    expect(signedText(null)).toBe("-");
+  });
+});
+
+describe("the title of a run with a word after run_", () => {
+  /** 07:30 UTC on Thursday 15 October 2026. */
+  const morning = 1_792_049_400_000;
+
+  it("keeps a chosen name that starts with run_, and reads an ISO timestamp as a machine name", () => {
+    expect(runTitle({ filename: "run_club.fit", startedAt: morning })).toBe("Run club");
+    expect(runTitle({ filename: "run_easy.fit", startedAt: morning })).toBe("Run easy");
+    expect(runTitle({ filename: "run_0195b6e0.fit", startedAt: morning })).toBe("Morning run");
+    expect(runTitle({ filename: "2026-10-15T07:30:00Z.fit", startedAt: morning })).toBe(
+      "Morning run",
+    );
+    expect(runTitle({ filename: "2026-10-15T07:30:00+02:00.fit", startedAt: morning })).toBe(
+      "Morning run",
+    );
   });
 });

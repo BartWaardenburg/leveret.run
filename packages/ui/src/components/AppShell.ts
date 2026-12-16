@@ -17,15 +17,22 @@ const AppShellProps = Schema.Struct({
   current: Schema.String,
 });
 
-/** The size of the mark in the sidebar, in pixels. The full mark needs 40 px. */
-const MARK_SIZE = 40;
+/**
+ * The size of the mark in the sidebar, in pixels. Below 40 px the mark is
+ * the small cut, which sits quietly next to the wordmark.
+ */
+const MARK_SIZE = 28;
+
+/** The size of a navigation icon, in pixels. */
+const NAV_ICON_SIZE = 17;
 
 /**
- * The frame of each web page: a sand sidebar with the hare mark, the
- * wordmark, the navigation and the account actions, and the page content on
- * paper (DESIGN.md: the web navigation is a sidebar). On a narrow screen the
- * sidebar becomes a bar above the page. The classes come from
- * `reedRhythmStyle` in `../styles.ts`.
+ * The frame of each web page: a light sidebar on the canvas with the hare
+ * mark, the Source Serif 4 wordmark, the navigation and the account actions,
+ * and the page content (DESIGN.md: the web navigation is a sidebar). The
+ * current link has a soft olive tint and a thin olive bar on its left. On a
+ * narrow screen the sidebar becomes a bar above the page. The classes come
+ * from `reedRhythmStyle` in `../styles.ts`.
  */
 export const AppShell = Html.component({
   name: "AppShell",
@@ -56,7 +63,7 @@ export const AppShell = Html.component({
                       "aria-current": link.href === h.props.current ? "page" : undefined,
                     })
                     .children(
-                      link.icon === undefined ? null : icon(h, link.icon, 18),
+                      link.icon === undefined ? null : icon(h, link.icon, NAV_ICON_SIZE),
                       h.span(link.label),
                     ),
                 ),

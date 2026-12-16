@@ -149,7 +149,7 @@ describe("the server render", () => {
       // The strip starts at the left edge of the plot area: the first step starts at 0 s.
       expect(page.body).toContain('data-strip-offset="48"');
       // The strip spans the plot area of the 880 px chart: 880 - 48 - 12 = 820 px.
-      expect(page.body).toContain('viewBox="0 0 820 44"');
+      expect(page.body).toContain('viewBox="0 0 820 36"');
       expect(page.body).toContain('data-boundary="200"');
       expect(page.body).toContain('data-boundary="400"');
       expect(page.body).toContain('aria-label="Steps"');

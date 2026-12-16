@@ -1,5 +1,5 @@
 /**
- * Plain view functions that the pages share: the page frame and headings,
+ * Plain view functions that the pages share: the page head, the card heads,
  * data table cells, the family badge, and the states of a page without data.
  * The classes come from `reedRhythmStyle` in `@leveret/ui/styles`.
  */
@@ -42,17 +42,23 @@ const FAMILY_NAMES: Readonly<Record<WorkoutFamily, string>> = {
   test: "Test",
 };
 
-/** The share of the family colour in the tinted header field of a run. */
-const FIELD_TINT = "16%";
+/** The share of the family colour at the top of the header card of a run. */
+const FIELD_TINT = "9%";
+
+/** A faint heather glow in the top right corner of the header card. */
+const HEATHER_GLOW =
+  "radial-gradient(120% 90% at 100% 0%, rgba(201, 169, 192, 0.12), transparent 55%)";
 
 /**
- * The background of the header field of a run: the family colour mixed into
- * sand, so ink text reads on it. A run without a family gets plain sand.
+ * The background of the header card of a run: white, with a wash of the
+ * family colour that fades out from the top and a faint heather glow in the
+ * corner, so ink text reads on all of it. A run without a family gets an
+ * olive wash.
  */
-export const familyFieldBackground = (family: WorkoutFamily | undefined): string =>
-  family === undefined
-    ? colorValue("sand")
-    : `color-mix(in srgb, ${colorValue(runFamilyColors[family].field)} ${FIELD_TINT}, ${colorValue("sand")})`;
+export const familyFieldBackground = (family: WorkoutFamily | undefined): string => {
+  const tint = colorValue(family === undefined ? "olive" : runFamilyColors[family].field);
+  return `${HEATHER_GLOW}, linear-gradient(180deg, color-mix(in srgb, ${tint} ${FIELD_TINT}, transparent), transparent 62%), ${colorValue("surface")}`;
+};
 
 /** The badge of a run family: the name on the solid family colour. */
 export const familyBadge = <M>(h: Html.H<M>, family: WorkoutFamily): Span<M> =>
@@ -67,11 +73,11 @@ export const familyBadge = <M>(h: Html.H<M>, family: WorkoutFamily): Span<M> =>
 
 /** The heading of a page: the name in Source Serif 4. */
 export const pageHeading = <M>(h: Html.H<M>, title: string): Heading<M, "h1"> =>
-  h.h1.class("rr-page-title").style({ margin: "0 0 24px" }).children(title);
+  h.h1.class("rr-page-title").children(title);
 
-/** The heading of a section of a page. */
-export const sectionHeading = <M>(h: Html.H<M>, title: string): Heading<M, "h2"> =>
-  h.h2.class("rr-section-title").children(title);
+/** The heading of a card: a quiet Figtree title. */
+export const cardHeading = <M>(h: Html.H<M>, title: string): Heading<M, "h2"> =>
+  h.h2.class("rr-card-title").children(title);
 
 /** A column head of a data table. A numeric column aligns to the right. */
 export const headCell = <M>(h: Html.H<M>, label: string, numeric: boolean): Cell<M, "th"> =>
@@ -92,7 +98,7 @@ export const signInPrompt = <M>(h: Html.H<M>): Paragraph<M> =>
     .class("rr-muted")
     .children(
       "Signed out. ",
-      h.a.attr("href", AppRoute.SignIn.href()).style({ fontWeight: "600" }).children("Sign in"),
+      h.a.attr("href", AppRoute.SignIn.href()).style({ fontWeight: "500" }).children("Sign in"),
     );
 
 /** The state of a page when the API does not answer. */
