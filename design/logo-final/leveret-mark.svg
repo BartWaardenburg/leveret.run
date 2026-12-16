@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <title>Leveret</title>
-  <path d="M47.02 52.57A15.02 15.02 0 0 0 16.98 52.57" stroke="#37422A" stroke-width="6.8"/>
-  <path d="M53.35 52.57A21.35 21.35 0 0 0 40.68 33.06" stroke="#6E7A4C" stroke-width="3.8"/><path d="M40.68 33.06L16.85 22.45" stroke="#6E7A4C" stroke-width="3.8" stroke-linecap="round"/>
-  <path d="M58.17 52.57A26.17 26.17 0 0 0 52.05 35.74" stroke="#A9B187" stroke-width="3.8"/><path d="M52.05 35.74L33.24 13.33" stroke="#A9B187" stroke-width="3.8" stroke-linecap="round"/>
+  <path d="M42.73 58.07A19.27 19.27 0 0 0 4.19 58.07L14.59 58.07A8.86 8.86 0 0 1 32.32 58.07Z" fill="#37422A"/>
+  <path d="M52.36 58.07A28.91 28.91 0 0 0 35.22 31.67L6.61 18.93A3.28 3.28 0 0 0 3.94 24.92L32.55 37.65A22.35 22.35 0 0 1 45.81 58.07Z" fill="#56633F"/>
+  <path d="M62 58.07A38.54 38.54 0 0 0 52.98 33.3L31 7.1A3.28 3.28 0 0 0 25.98 11.31L47.96 37.51A31.99 31.99 0 0 1 55.45 58.07Z" fill="#6E7A4C"/>
 </svg>

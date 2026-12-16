@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none">
   <title>Leveret</title>
-  <style>svg{--a:#37422A;--b:#6E7A4C}@media(prefers-color-scheme:dark){svg{--a:#F7EFE2;--b:#B9B8A0}}</style>
-  <path d="M23.55 25.4A7.55 7.55 0 0 0 8.45 25.4" stroke="var(--a)" stroke-width="5.24"/>
-  <path d="M29.08 25.4A13.08 13.08 0 0 0 24.41 15.38" stroke="var(--b)" stroke-width="4.61"/><path d="M24.41 15.38L16.7 8.91" stroke="var(--b)" stroke-width="4.61" stroke-linecap="round"/>
+  <style>svg{--a:#37422A;--b:#56633F;--c:#6E7A4C}@media(prefers-color-scheme:dark){svg{--a:#FCF7EE;--b:#DCE8B8;--c:#B6D47A}}</style>
+  <path d="M9 16A4 4 0 0 0 1 16L4 16A1 1 0 0 1 6 16Z" fill="var(--a)"/>
+  <path d="M12.5 16A7.5 7.5 0 0 0 8.05 9.15L1.41 6.19A1 1 0 0 0 0.59 8.02L7.24 10.98A5.5 5.5 0 0 1 10.5 16Z" fill="var(--b)"/>
+  <path d="M16 16A11 11 0 0 0 13.43 8.93L6.23 0.36A1 1 0 0 0 4.7 1.64L11.89 10.21A9 9 0 0 1 14 16Z" fill="var(--c)"/>
 </svg>
