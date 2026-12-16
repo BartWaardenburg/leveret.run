@@ -1,6 +1,6 @@
 # 0013: The design system across web and native
 
-Status: proposed, 2026-12-15.
+Status: proposed, 2026-12-15. [0015](0015-phone-first.md) makes the shared chart geometry necessary. [0016](0016-web-with-effect-ui.md) changes the web part: Effect UI, and no Storybook.
 
 This record covers the technical form only. The design thread owns the look.
 

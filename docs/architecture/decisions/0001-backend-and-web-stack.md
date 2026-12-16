@@ -1,6 +1,6 @@
 # 0001: Backend and web stack
 
-Status: proposed, 2026-12-15.
+Status: proposed, 2026-12-15. [0015](0015-phone-first.md) changes the store of user data. [0016](0016-web-with-effect-ui.md) replaces TanStack Start with Effect UI.
 
 Labels: "verified" is a fact that this work read in the source of isagentready or in an official document. "Inferred" follows from verified facts. "Guess" has no source.
 

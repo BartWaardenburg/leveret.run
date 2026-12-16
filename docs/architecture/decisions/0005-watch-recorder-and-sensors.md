@@ -1,6 +1,6 @@
 # 0005: The watch as recorder, and the power source
 
-Status: proposed, 2026-12-15.
+Status: proposed, 2026-12-15. The owner confirmed on 2026-12-15 that Leveret is the recorder from the first field run.
 
 Labels: "verified" is a fact from a source that this work read. "Inferred" follows from verified facts or comes from a secondary source. "Guess" has no source.
 

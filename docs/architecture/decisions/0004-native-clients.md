@@ -1,6 +1,6 @@
 # 0004: Native or cross-platform for the phone and the watch
 
-Status: proposed, 2026-12-15.
+Status: proposed, 2026-12-15. [0015](0015-phone-first.md) replaces decision 4: the phone has SwiftUI screens from the first phone slice, and no web view.
 
 Labels: "verified" is a fact from a source that this work read. "Inferred" follows from verified facts or comes from a secondary source. "Guess" has no source.
 
@@ -49,7 +49,7 @@ Conclusion: WorkoutKit is a cheap second path for a runner without a pod. It can
 1. The watch application is Swift and SwiftUI, as an independent watch application. No other option exists.
 2. The phone application is Swift and SwiftUI. It shares Swift packages with the watch: the generated API client, the step state machine, the local store and the tokens.
 3. The phone application has native code for the parts that need the device: sign-in, HealthKit, the link to the watch, the pod settings and "send to watch".
-4. For the prepare and review screens, the phone application starts with the web application in a web view. A screen moves to SwiftUI when the web view is the limit. The owner decides this point (see open-questions.md).
+4. For the prepare and review screens, the phone application starts with the web application in a web view. A screen moves to SwiftUI when the web view is the limit. The owner decided against this point (see [0015](0015-phone-first.md)).
 
 ## Why
 

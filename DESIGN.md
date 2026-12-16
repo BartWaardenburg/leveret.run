@@ -2,7 +2,7 @@
 
 This file records the design direction of Leveret. The owner approved the direction on 2026-12-15. The details are not final.
 
-The reference study is `design/study/`. Open `prepare.html`, `workouts.html`, `routes.html`, `plan-run.html`, `run.html`, `watch.html` and `phone.html` there. `flow.png` shows the whole product on one sheet.
+The reference study is `design/study/`. It is not in git, because its pages show private run data. The owner has the folder. There, open `prepare.html`, `workouts.html`, `routes.html`, `plan-run.html`, `run.html`, `watch.html` and `phone.html` there. `flow.png` shows the whole product on one sheet.
 
 ## The product in three moments
 
