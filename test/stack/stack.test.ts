@@ -438,14 +438,14 @@ test(
     expect(v2Snapshot.data.schemaVersion).toBe(2);
     expect(v2Snapshot.data.workouts[0]?.family).toBe("easy");
 
-    // Default targetVersion upgrades the store from v2 to v4.
+    // Default targetVersion upgrades the store from v2 to v5.
     const upgraded = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userA}/snapshot`),
       UserStoreSnapshot,
     );
     expect(upgraded.status).toBe(200);
     expect(upgraded.data).toEqual({
-      schemaVersion: 4,
+      schemaVersion: 5,
       changeSeq: 2,
       workouts: [
         {
@@ -477,7 +477,7 @@ test(
       WriteResult,
     );
     expect(write3.status).toBe(200);
-    expect(write3.data).toEqual({ schemaVersion: 4, changeSeq: 3 });
+    expect(write3.data).toEqual({ schemaVersion: 5, changeSeq: 3 });
 
     const otherUser = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userB}/snapshot`),
@@ -485,7 +485,7 @@ test(
     );
     expect(otherUser.status).toBe(200);
     expect(otherUser.data).toEqual({
-      schemaVersion: 4,
+      schemaVersion: 5,
       changeSeq: 0,
       workouts: [],
       plannedRuns: [],
@@ -787,6 +787,7 @@ test(
         version: RECORDING_FORMAT_VERSION,
         runId,
         preparedRunId: "2026-12-16-intervals",
+        family: "reps",
         powerSource: "pod",
         device: "Apple Watch Ultra 2",
         startedAt: Date.parse("2026-12-16T08:00:00.000Z"),
@@ -902,6 +903,7 @@ test(
     );
     expect(runsAfterUpload.data.runs).toHaveLength(1);
     expect(runsAfterUpload.data.runs[0]?.id).toBe(runId);
+    expect(runsAfterUpload.data.runs[0]?.family).toBe("reps");
 
     const detail = yield* sendJson(
       HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs/${runId}`), fullHeaders),

@@ -532,6 +532,8 @@ extension Components {
             public var durationSec: Swift.Int
             /// - Remark: Generated from `#/components/schemas/RunSummary/distanceM`.
             public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RunSummary/family`.
+            public var family: Components.Schemas.WorkoutFamily?
             /// - Remark: Generated from `#/components/schemas/RunSummary/signature64`.
             public var signature64: Components.Schemas.RunSignature64
             /// - Remark: Generated from `#/components/schemas/RunSummary/bestPowers`.
@@ -547,6 +549,7 @@ extension Components {
             ///   - startedAt:
             ///   - durationSec:
             ///   - distanceM:
+            ///   - family:
             ///   - signature64:
             ///   - bestPowers:
             ///   - changeSeq:
@@ -557,6 +560,7 @@ extension Components {
                 startedAt: Swift.Int,
                 durationSec: Swift.Int,
                 distanceM: Swift.Double,
+                family: Components.Schemas.WorkoutFamily? = nil,
                 signature64: Components.Schemas.RunSignature64,
                 bestPowers: [Components.Schemas.BestPowerEntry],
                 changeSeq: Swift.Int
@@ -567,6 +571,7 @@ extension Components {
                 self.startedAt = startedAt
                 self.durationSec = durationSec
                 self.distanceM = distanceM
+                self.family = family
                 self.signature64 = signature64
                 self.bestPowers = bestPowers
                 self.changeSeq = changeSeq
@@ -578,6 +583,7 @@ extension Components {
                 case startedAt
                 case durationSec
                 case distanceM
+                case family
                 case signature64
                 case bestPowers
                 case changeSeq
@@ -608,6 +614,10 @@ extension Components {
                     Swift.Double.self,
                     forKey: .distanceM
                 )
+                self.family = try container.decodeIfPresent(
+                    Components.Schemas.WorkoutFamily.self,
+                    forKey: .family
+                )
                 self.signature64 = try container.decode(
                     Components.Schemas.RunSignature64.self,
                     forKey: .signature64
@@ -627,6 +637,7 @@ extension Components {
                     "startedAt",
                     "durationSec",
                     "distanceM",
+                    "family",
                     "signature64",
                     "bestPowers",
                     "changeSeq"
@@ -678,6 +689,14 @@ extension Components {
             public init(from decoder: any Swift.Decoder) throws {
                 try decoder.ensureNoAdditionalProperties(knownKeys: [])
             }
+        }
+        /// - Remark: Generated from `#/components/schemas/WorkoutFamily`.
+        @frozen public enum WorkoutFamily: String, Codable, Hashable, Sendable, CaseIterable {
+            case easy = "easy"
+            case reps = "reps"
+            case long = "long"
+            case steadyHard = "steady_hard"
+            case test = "test"
         }
         /// - Remark: Generated from `#/components/schemas/RunListDocument`.
         public struct RunListDocument: Codable, Hashable, Sendable {
@@ -963,6 +982,8 @@ extension Components {
             public var name: Swift.String
             /// - Remark: Generated from `#/components/schemas/PreparedRun/date`.
             public var date: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PreparedRun/family`.
+            public var family: Components.Schemas.WorkoutFamily?
             /// - Remark: Generated from `#/components/schemas/PreparedRun/steps`.
             public var steps: [Components.Schemas.PreparedStep]
             /// Creates a new `PreparedRun`.
@@ -972,18 +993,21 @@ extension Components {
             ///   - id:
             ///   - name:
             ///   - date:
+            ///   - family:
             ///   - steps:
             public init(
                 version: Components.Schemas.PreparedRun.VersionPayload,
                 id: Swift.String,
                 name: Swift.String,
                 date: Swift.String,
+                family: Components.Schemas.WorkoutFamily? = nil,
                 steps: [Components.Schemas.PreparedStep]
             ) {
                 self.version = version
                 self.id = id
                 self.name = name
                 self.date = date
+                self.family = family
                 self.steps = steps
             }
             public enum CodingKeys: String, CodingKey {
@@ -991,6 +1015,7 @@ extension Components {
                 case id
                 case name
                 case date
+                case family
                 case steps
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -1011,6 +1036,10 @@ extension Components {
                     Swift.String.self,
                     forKey: .date
                 )
+                self.family = try container.decodeIfPresent(
+                    Components.Schemas.WorkoutFamily.self,
+                    forKey: .family
+                )
                 self.steps = try container.decode(
                     [Components.Schemas.PreparedStep].self,
                     forKey: .steps
@@ -1020,6 +1049,7 @@ extension Components {
                     "id",
                     "name",
                     "date",
+                    "family",
                     "steps"
                 ])
             }

@@ -18,6 +18,10 @@ import {
   signedOutRoutes,
   unauthorized,
   urlsOf,
+  watchClaimed,
+  watchCodeRateLimited,
+  workoutRoutes,
+  workoutRun,
 } from "./apiFake.ts";
 
 /** The session cookie of the browser in these tests. */
@@ -47,6 +51,7 @@ const PAGES: ReadonlyArray<readonly [string, string]> = [
   ["/signin", "Go to runs"],
   ["/import", "FIT files"],
   ["/fitness", "Critical power"],
+  ["/watch", "Pairing code"],
   [`/runs/${sampleRun.id}`, "Average power"],
 ];
 
@@ -130,6 +135,26 @@ describe("the server render", () => {
       expect(page.body).toContain('data-lane="heartRate"');
       expect(page.body).toContain('data-lane="pace"');
       expect(page.body).toContain("Pace (min/km)");
+    }),
+  );
+
+  it.effect("renders the workout strip, the step lines and the steps of a workout run", () =>
+    Effect.gen(function* () {
+      const page = yield* send(`/runs/${workoutRun.id}`, apiRoutes(workoutRoutes).layer, {
+        headers: { cookie: COOKIE },
+      });
+      expect(page.status).toBe(200);
+      expect(page.body).toContain('aria-label="Workout strip: 3 steps, 10:00"');
+      // The strip starts at the left edge of the plot area: the first step starts at 0 s.
+      expect(page.body).toContain('data-strip-offset="48"');
+      // The strip spans the plot area of the 880 px chart: 880 - 48 - 12 = 820 px.
+      expect(page.body).toContain('viewBox="0 0 820 20"');
+      expect(page.body).toContain('data-boundary="200"');
+      expect(page.body).toContain('data-boundary="400"');
+      expect(page.body).toContain('aria-label="Planned vs actual"');
+      expect(page.body).toContain('href="/runs/run_reps_1"');
+      expect(page.body).not.toContain('href="/runs/run_easy_1"');
+      expect(page.body).not.toContain("NaN");
     }),
   );
 
@@ -252,6 +277,31 @@ describe("the API proxy", () => {
       });
       expect(response.status).toBe(401);
       expect(response.body).toContain("@leveret/contract/Unauthorized");
+    }),
+  );
+
+  it.effect.each([
+    ["a claimed code", watchClaimed, '"deviceLabel":"Apple Watch"'],
+    ["a rate limit", watchCodeRateLimited, "@leveret/contract/TooManyRequestsError"],
+  ] as const)("forwards a watch code claim and passes back %s", ([, answer, text]) =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ "/auth/watch/claim": answer });
+      const payload = '{"code":"ABC234"}';
+      const response = yield* send("/api/auth/watch/claim", api.layer, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost",
+          cookie: COOKIE,
+        },
+        body: payload,
+      });
+      expect(response.status).toBe(answer.status);
+      expect(response.body).toContain(text);
+      const [request] = api.requests;
+      expect(request?.url).toBe("http://api.test/auth/watch/claim");
+      expect(request?.headers["cookie"]).toBe(COOKIE);
+      expect(request?.body).toBe(payload);
     }),
   );
 

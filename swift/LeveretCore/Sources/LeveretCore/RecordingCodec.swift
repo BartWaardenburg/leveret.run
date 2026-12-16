@@ -24,6 +24,15 @@ public enum RecordingPowerSource: String, Codable, Equatable, Sendable {
     case watch
 }
 
+/// Training family of the prepared run behind a recording.
+public enum RecordingFamily: String, Codable, Equatable, Sendable, CaseIterable {
+    case easy
+    case reps
+    case long
+    case steadyHard = "steady_hard"
+    case test
+}
+
 /// Role of a step in a recorded workout.
 public enum RecordingStepKind: String, Codable, Equatable, Sendable {
     case warmUp
@@ -137,6 +146,8 @@ public struct RecordingHeader: Codable, Equatable, Sendable {
     public let version: Int
     public let runId: String
     public let preparedRunId: String?
+    /// The family of the prepared run, or `nil` for an unstructured run. The encoder omits the key when it is `nil`.
+    public let family: RecordingFamily?
     public let powerSource: RecordingPowerSource
     public let device: String
     public let startedAt: Int64
@@ -148,6 +159,7 @@ public struct RecordingHeader: Codable, Equatable, Sendable {
         version: Int = 1,
         runId: String,
         preparedRunId: String?,
+        family: RecordingFamily? = nil,
         powerSource: RecordingPowerSource,
         device: String,
         startedAt: Int64,
@@ -158,6 +170,7 @@ public struct RecordingHeader: Codable, Equatable, Sendable {
         self.version = version
         self.runId = runId
         self.preparedRunId = preparedRunId
+        self.family = family
         self.powerSource = powerSource
         self.device = device
         self.startedAt = startedAt

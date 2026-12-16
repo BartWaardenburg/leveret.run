@@ -1,0 +1,220 @@
+import { assert, describe, expect, it, layer } from "@effect/vitest";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as Layer from "effect/Layer";
+import * as Str from "effect/String";
+import { Router } from "effect/ui";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { App } from "../src/app/App.ts";
+import { earlierRunsOfFamily } from "../src/app/pages/RunReviewPage.ts";
+import { normalizeWatchCode } from "../src/app/pages/WatchPage.ts";
+import { AppRoute } from "../src/app/routes.ts";
+import {
+  apiRoutes,
+  bodiesOf,
+  posted,
+  sampleRun,
+  signedInRoutes,
+  unauthorized,
+  urlsOf,
+  watchClaimed,
+  watchCodeInvalid,
+  watchCodeRateLimited,
+  workoutRoutes,
+  workoutRun,
+} from "./apiFake.ts";
+
+/** What the entry module provides: the Router at `url` and the API client. */
+const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api).pipe(
+    Layer.provideMerge(TestHost.layer()),
+  );
+
+const CLAIM_URL = "http://api.test/auth/watch/claim";
+
+describe("the watch pairing page", () => {
+  const claimApi = apiRoutes({
+    ...signedInRoutes,
+    "/auth/watch/claim": [watchClaimed, watchCodeInvalid, watchCodeRateLimited, unauthorized],
+  });
+
+  layer(appTest("/watch", claimApi.layer), { buildPerTest: true })("/watch", (it) => {
+    it.effect("is in the sidebar and posts the code in capitals", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        assert.strictEqual(play.root.head().title, "Watch · Leveret");
+        const nav = play.root.get(HtmlLocator.role("link", { name: "Watch" }));
+        expect(nav.attrs?.["href"]).toBe("/watch");
+        expect(nav.attrs?.["aria-current"]).toBe("page");
+
+        yield* play.type(HtmlLocator.label("Pairing code"), "ab c234");
+        yield* play.click(HtmlLocator.role("button", { name: "Pair watch" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Paired: Apple Watch");
+        yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
+        expect(yield* bodiesOf(posted(claimApi))).toStrictEqual([{ code: "ABC234" }]);
+      }),
+    );
+
+    it.effect(
+      "shows the answer of the API for an invalid code, a rate limit and a lost session",
+      () =>
+        Effect.gen(function* () {
+          const before = posted(claimApi).length;
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const code = HtmlLocator.label("Pairing code");
+          const pair = HtmlLocator.role("button", { name: "Pair watch" });
+
+          yield* play.type(code, "XYZ789");
+          yield* play.click(pair);
+          yield* play.expect(HtmlLocator.role("alert")).toHaveText("Code not valid or expired.");
+
+          yield* play.click(pair);
+          yield* play
+            .expect(HtmlLocator.role("alert"))
+            .toHaveText("Too many attempts. Wait one minute and try again.");
+
+          yield* play.click(pair);
+          yield* play.expect(HtmlLocator.role("alert")).toHaveText("Signed out.");
+          yield* play.expect(HtmlLocator.role("status")).toBeAbsent();
+
+          expect(urlsOf(Arr.drop(posted(claimApi), before))).toStrictEqual([
+            CLAIM_URL,
+            CLAIM_URL,
+            CLAIM_URL,
+          ]);
+        }),
+    );
+
+    it.effect("refuses a code that is too short or has a character the API never uses", () =>
+      Effect.gen(function* () {
+        const before = posted(claimApi).length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(HtmlLocator.label("Pairing code"), "AB12");
+        yield* play.click(HtmlLocator.role("button", { name: "Pair watch" }));
+        yield* play
+          .expect(HtmlLocator.role("alert"))
+          .toHaveText("Enter the 6 characters that the watch shows.");
+        expect(Arr.drop(posted(claimApi), before)).toStrictEqual([]);
+      }),
+    );
+  });
+
+  it("normalizes a typed code: no spaces, capitals, at most 6 characters", () => {
+    expect(normalizeWatchCode(" ab c2 34 ")).toBe("ABC234");
+    expect(normalizeWatchCode("abcdefgh")).toBe("ABCDEF");
+    expect(normalizeWatchCode("")).toBe("");
+  });
+});
+
+describe("the review of a workout run", () => {
+  const api = apiRoutes(workoutRoutes);
+
+  layer(appTest(`/runs/${workoutRun.id}`, api.layer), { buildPerTest: true })(
+    "/runs/:runId with step results",
+    (it) => {
+      it.effect(
+        "draws the workout strip above the chart and the step lines through all lanes",
+        () =>
+          Effect.gen(function* () {
+            const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+            const strip = play.root.get(
+              HtmlLocator.role("img", { name: "Workout strip: 3 steps, 10:00" }),
+            );
+            expect(
+              Arr.map(Locator.all(strip, Locator.tag("rect")), (rect) => rect.attrs?.["data-kind"]),
+            ).toStrictEqual(["warmUp", "work", "coolDown"]);
+            const chart = play.root.get(
+              HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }),
+            );
+            const boundaries = Arr.flatMap(Locator.all(chart, Locator.tag("line")), (line) => {
+              const value = line.attrs?.["data-boundary"];
+              return value === undefined ? [] : [value];
+            });
+            expect(boundaries).toStrictEqual(["200", "400"]);
+          }),
+      );
+
+      it.effect("lists the planned and the actual numbers of each step", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const table = play.root.get(HtmlLocator.role("table", { name: "Planned vs actual" }));
+          expect(
+            Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row)),
+          ).toStrictEqual([
+            "StepKindTarget (W)Power (W)Heart rate (bpm)PlannedDurationDistance (km)",
+            "Warm-upWarm-up-2201343:203:200.68",
+            "Rep 1Work290-3103001451.00 km3:200.68",
+            "Cool-downCool-down-220154Open3:200.68",
+          ]);
+        }),
+      );
+
+      it.effect("links the five newest earlier runs of the same family", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play
+            .expect(HtmlLocator.role("heading", { name: "Earlier runs of this kind" }))
+            .toExist();
+          const table = play.root.get(
+            HtmlLocator.role("table", { name: "Earlier runs of this kind" }),
+          );
+          const links = Locator.all(table, HtmlLocator.role("link"));
+          expect(Arr.map(links, (link) => link.attrs?.["href"])).toStrictEqual([
+            "/runs/run_reps_1",
+            "/runs/run_reps_2",
+            "/runs/run_reps_3",
+            "/runs/run_reps_4",
+            "/runs/run_reps_5",
+          ]);
+          const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row));
+          expect(rows[0]).toBe("Date (UTC)RunDistance (km)DurationPower (W)Power delta (W)");
+          expect(rows[1]).toBe("2026-10-13 07:30run_reps_1.lvrr12.351:02:05272-2");
+        }),
+      );
+    },
+  );
+
+  layer(appTest(`/runs/${sampleRun.id}`, apiRoutes(signedInRoutes).layer), {
+    buildPerTest: true,
+  })("/runs/:runId of a FIT import", (it) => {
+    it.effect("shows no strip, no steps and no earlier runs", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play
+          .expect(HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }))
+          .toExist();
+        yield* play.expect(HtmlLocator.role("table", { name: "Planned vs actual" })).toBeAbsent();
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "Earlier runs of this kind" }))
+          .toBeAbsent();
+        const labels = Arr.map(play.root.all(Locator.tag("svg")), (svg) =>
+          String(svg.attrs?.["aria-label"] ?? ""),
+        );
+        assert.isFalse(Arr.some(labels, (label) => Str.startsWith("Workout strip")(label)));
+        assert.isTrue(Arr.some(labels, (label) => Str.startsWith("Samples")(label)));
+      }),
+    );
+  });
+
+  it("compares only earlier runs of the same family, newest first", () => {
+    const run = { ...sampleRun, id: "now", family: "long" as const, startedAt: 10 };
+    const runs = [
+      { ...sampleRun, id: "old", family: "long" as const, startedAt: 1 },
+      { ...sampleRun, id: "newer", family: "long" as const, startedAt: 5 },
+      { ...sampleRun, id: "later", family: "long" as const, startedAt: 11 },
+      { ...sampleRun, id: "easy", family: "easy" as const, startedAt: 4 },
+      { ...sampleRun, id: "none", startedAt: 3 },
+      run,
+    ];
+    expect(Arr.map(earlierRunsOfFamily(run, runs), (other) => other.id)).toStrictEqual([
+      "newer",
+      "old",
+    ]);
+    expect(Arr.map(earlierRunsOfFamily(run, runs, 1), (other) => other.id)).toStrictEqual([
+      "newer",
+    ]);
+    expect(earlierRunsOfFamily(sampleRun, runs)).toStrictEqual([]);
+  });
+});

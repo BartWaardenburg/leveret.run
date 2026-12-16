@@ -5,6 +5,7 @@
  */
 import * as Schema from "effect/Schema";
 import { StepKind } from "./PreparedRun.ts";
+import { WorkoutFamily } from "./Workout.ts";
 
 /** Version of the runs, import, and fitness documents. */
 export const RUN_DOCUMENT_VERSION = 1;
@@ -62,6 +63,8 @@ export const RunSummary = Schema.Struct({
   averageCadenceSpm: NullableNumber,
   elevationGainM: NullableNumber,
   strydCpWatts: NullableNumber,
+  /** The family of the run. A FIT import and an unstructured watch run have no family. */
+  family: Schema.optionalKey(WorkoutFamily),
   signature64: RunSignature64,
   bestPowers: Schema.Array(BestPowerEntry),
   changeSeq: Schema.Int,

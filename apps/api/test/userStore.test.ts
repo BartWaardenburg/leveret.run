@@ -175,7 +175,7 @@ describe("user store SQLite migrations and change counter", () => {
         });
 
         const upgradedLatest = yield* readSnapshot(sql, LATEST_SCHEMA_VERSION);
-        expect(upgradedLatest.schemaVersion).toBe(4);
+        expect(upgradedLatest.schemaVersion).toBe(5);
         expect(upgradedLatest.changeSeq).toBe(2);
         expect(upgradedLatest.workouts).toEqual(upgraded.workouts);
 
@@ -185,7 +185,7 @@ describe("user store SQLite migrations and change counter", () => {
           createdAt: 1_700_172_800_000,
           family: "reps",
         });
-        expect(thirdWrite).toEqual({ schemaVersion: 4, changeSeq: 3 });
+        expect(thirdWrite).toEqual({ schemaVersion: 5, changeSeq: 3 });
 
         const finalSnapshot = yield* readSnapshot(sql);
         expect(finalSnapshot.changeSeq).toBe(3);
@@ -219,8 +219,8 @@ describe("user store SQLite migrations and change counter", () => {
           createdAt: 1_700_000_000_000,
         });
 
-        expect(first).toEqual({ schemaVersion: 4, changeSeq: 1 });
-        expect(second).toEqual({ schemaVersion: 4, changeSeq: 2 });
+        expect(first).toEqual({ schemaVersion: 5, changeSeq: 1 });
+        expect(second).toEqual({ schemaVersion: 5, changeSeq: 2 });
 
         const snapshot = yield* readSnapshot(sql);
         expect(snapshot.workouts).toHaveLength(1);
@@ -441,6 +441,7 @@ describe("user store SQLite migrations and change counter", () => {
           sampleSha256: "sample-hash",
           originalObjectKey: "u1/runs/watch-run-1/hash-a.lvrr",
           originalSha256: hashA,
+          family: "reps" as const,
         };
 
         const first = yield* recordWatchRecording(sql, baseInput);
@@ -473,6 +474,7 @@ describe("user store SQLite migrations and change counter", () => {
         expect(stored?.stepResults).toHaveLength(1);
         expect(stored?.stepResults[0]?.name).toBe("Rep 1");
         expect(stored?.stepResults[0]?.inTargetPct).toBe(100);
+        expect(stored?.family).toBe("reps");
       }).pipe(Effect.scoped),
   );
 });

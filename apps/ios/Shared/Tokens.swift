@@ -16,6 +16,12 @@ enum Tokens {
         static let olive = Color(hex: 0x56633F)
         /// Heather, `#C9A9C0`. Heart rate bars.
         static let heather = Color(hex: 0xC9A9C0)
+        /// Muted, `#6A6155`. Secondary text on a light ground.
+        static let muted = Color(hex: 0x6A6155)
+        /// Line, `#E3D6C1`. Rules and secondary text on the black watch ground.
+        static let line = Color(hex: 0xE3D6C1)
+        /// Ochre, `#B08A3E`. Power under the target on the watch.
+        static let ochre = Color(hex: 0xB08A3E)
     }
 
     /// Font tokens.

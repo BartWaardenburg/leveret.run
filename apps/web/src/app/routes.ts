@@ -7,6 +7,7 @@ export const AppRoute = Route.union({
   RunReview: Route.make("/runs/:runId", { params: { runId: Schema.NonEmptyString } }),
   Import: Route.make("/import"),
   Fitness: Route.make("/fitness"),
+  Watch: Route.make("/watch"),
   SignIn: Route.make("/signin"),
   NotFound: Route.make("/*"),
 });

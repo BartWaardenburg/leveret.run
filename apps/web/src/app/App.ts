@@ -13,6 +13,7 @@ import { ImportPage } from "./pages/ImportPage.ts";
 import { RunReviewPage } from "./pages/RunReviewPage.ts";
 import { RunsPage } from "./pages/RunsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
+import { WatchPage } from "./pages/WatchPage.ts";
 import { AppRoute } from "./routes.ts";
 import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
@@ -23,6 +24,7 @@ const NAV_LINKS = [
   { href: AppRoute.Home.href(), label: "Runs" },
   { href: AppRoute.Import.href(), label: "Import" },
   { href: AppRoute.Fitness.href(), label: "Fitness" },
+  { href: AppRoute.Watch.href(), label: "Watch" },
 ];
 
 /** The sidebar link that a route highlights. A run review belongs to the runs. */
@@ -32,6 +34,7 @@ const currentLink = (route: AppRoute): string =>
     RunReview: () => AppRoute.Home.href(),
     Import: () => AppRoute.Import.href(),
     Fitness: () => AppRoute.Fitness.href(),
+    Watch: () => AppRoute.Watch.href(),
     SignIn: () => AppRoute.SignIn.href(),
     NotFound: () => "",
   });
@@ -83,6 +86,7 @@ const protectedTitle = (route: AppRoute): string | null =>
     RunReview: () => "Run",
     Import: () => "Import",
     Fitness: () => "Fitness",
+    Watch: () => "Watch",
     SignIn: () => null,
     NotFound: () => null,
   });
@@ -219,6 +223,10 @@ export const App = Html.component({
               Fitness: (page) =>
                 signedInPage(h, session, "Fitness", (userId) =>
                   FitnessPage(h, { key: key(userId, page), props: { userId } }),
+                ),
+              Watch: (page) =>
+                signedInPage(h, session, "Watch", (userId) =>
+                  WatchPage(h, { key: key(userId, page) }),
                 ),
               SignIn: (page) => SignInPage(h, { key: AppRoute.printPath(page) }),
               NotFound: () => [pageHeading(h, "Not found"), h.p("Page not found.")],

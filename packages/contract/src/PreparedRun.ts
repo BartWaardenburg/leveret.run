@@ -7,6 +7,7 @@
  * route distance. The watch gets a flat list of steps with absolute numbers.
  */
 import * as Schema from "effect/Schema";
+import { WorkoutFamily } from "./Workout.ts";
 
 /** The version of the prepared run document. The watch rejects a version it does not know. */
 export const PREPARED_RUN_VERSION = 1;
@@ -96,6 +97,8 @@ export const PreparedRun = Schema.Struct({
   id: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
   date: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
+  /** The family of the source workout. The watch copies it into the recording header. */
+  family: Schema.optionalKey(WorkoutFamily),
   steps: Schema.Array(PreparedStep),
 }).annotate({ identifier: "PreparedRun" });
 

@@ -34,6 +34,10 @@ export const kilometres = (metres: number | null | undefined): number | null =>
 export const numberText = (value: number | null | undefined, decimals = 0): string =>
   isUsable(value) ? value.toFixed(decimals) : MISSING;
 
+/** A signed whole number, such as `+12` or `-3`, or `-` when missing. */
+export const signedText = (value: number | null | undefined): string =>
+  isUsable(value) ? `${value > 0 ? "+" : ""}${value.toFixed(0)}` : MISSING;
+
 /** Seconds as `m:ss` or `h:mm:ss`, or `-`. */
 export const clockText = (seconds: number | null | undefined): string =>
   isUsable(seconds) && seconds >= 0 ? clockLabel(seconds) : MISSING;

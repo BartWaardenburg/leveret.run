@@ -1,0 +1,154 @@
+import Foundation
+import HTTPTypes
+import LeveretAPI
+import OpenAPIRuntime
+import Testing
+
+/// One request that the fake server received.
+private struct ReceivedRequest: Sendable {
+    let method: HTTPRequest.Method
+    let path: String
+    let authorization: String?
+    let body: String
+}
+
+/// A transport that answers each path with a fixed status and JSON body, and keeps the requests.
+private final class FakeServer: ClientTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var received: [ReceivedRequest] = []
+    private let routes: [String: (Int, String)]
+
+    init(routes: [String: (Int, String)]) {
+        self.routes = routes
+    }
+
+    var requests: [ReceivedRequest] {
+        lock.withLock { received }
+    }
+
+    func send(
+        _ request: HTTPRequest,
+        body: HTTPBody?,
+        baseURL: URL,
+        operationID: String
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        let path = request.path ?? ""
+        let text: String
+        if let body {
+            text = try await String(collecting: body, upTo: 1_000_000)
+        } else {
+            text = ""
+        }
+        lock.withLock {
+            received.append(
+                ReceivedRequest(
+                    method: request.method,
+                    path: path,
+                    authorization: request.headerFields[.authorization],
+                    body: text
+                )
+            )
+        }
+        guard let (status, json) = routes[path] else { return (HTTPResponse(status: .notFound), nil) }
+        var fields = HTTPFields()
+        fields[.contentType] = "application/json"
+        return (HTTPResponse(status: .init(code: status), headerFields: fields), HTTPBody(json))
+    }
+}
+
+private let serverURL = URL(string: "https://api.example.test")
+
+private func service(_ server: FakeServer, token: String?) throws -> WatchService {
+    WatchService(serverURL: try #require(serverURL), transport: server, token: { token })
+}
+
+@Test func pairingCodeRequestSendsNoTokenAndReadsTheCode() async throws {
+    let server = FakeServer(routes: [
+        "/auth/watch/code": (200, #"{"code":"K7Q2ZP","pollSecret":"secret","expiresAt":1797408600000}"#),
+    ])
+    let code = try await service(server, token: nil).requestPairingCode()
+    #expect(code == WatchPairingCode(code: "K7Q2ZP", pollSecret: "secret", expiresAt: 1_797_408_600_000))
+    #expect(server.requests.first?.method == .post)
+    #expect(server.requests.first?.authorization == nil)
+}
+
+@Test func pairingCodeRateLimitIsTyped() async throws {
+    let server = FakeServer(routes: [
+        "/auth/watch/code": (429, #"{"_tag":"@leveret/contract/TooManyRequestsError","message":"Slow down"}"#),
+    ])
+    await #expect(throws: WatchServiceError.rateLimited) {
+        try await service(server, token: nil).requestPairingCode()
+    }
+}
+
+@Test func pollReturnsPendingClaimedAndExpired() async throws {
+    let code = WatchPairingCode(code: "K7Q2ZP", pollSecret: "secret", expiresAt: 0)
+    let pending = FakeServer(routes: ["/auth/watch/poll": (200, #"{"status":"pending"}"#)])
+    #expect(try await service(pending, token: nil).pollPairing(code) == .pending)
+    #expect(pending.requests.first?.body.contains(#""pollSecret""#) == true)
+
+    let claimed = FakeServer(routes: ["/auth/watch/poll": (200, #"{"status":"claimed","sessionToken":"tok"}"#)])
+    #expect(try await service(claimed, token: nil).pollPairing(code) == .claimed(sessionToken: "tok"))
+
+    let expired = FakeServer(routes: [
+        "/auth/watch/poll": (401, #"{"_tag":"@leveret/contract/Unauthorized","message":"Expired"}"#),
+    ])
+    #expect(try await service(expired, token: nil).pollPairing(code) == .expired)
+}
+
+@Test func nextRunsSendsTheBearerTokenAndDecodesTheFamily() async throws {
+    let server = FakeServer(routes: [
+        "/runs/next": (
+            200,
+            #"{"version":1,"runs":[{"version":1,"id":"p1","name":"Reps","date":"2026-12-16","family":"reps","steps":[]}]}"#
+        ),
+    ])
+    let runs = try await service(server, token: "tok").nextRuns()
+    #expect(runs.runs.first?.family == .reps)
+    #expect(server.requests.first?.authorization == "Bearer tok")
+}
+
+@Test func nextRunsWithoutAValidTokenIsUnauthorized() async throws {
+    let server = FakeServer(routes: ["/runs/next": (401, #"{"_tag":"@leveret/contract/Unauthorized","message":"No session"}"#)])
+    await #expect(throws: WatchServiceError.unauthorized) {
+        try await service(server, token: nil).nextRuns()
+    }
+    let odd = FakeServer(routes: ["/runs/next": (401, #"{"error":"proxy"}"#)])
+    await #expect(throws: WatchServiceError.unauthorized) {
+        try await service(odd, token: nil).nextRuns()
+    }
+}
+
+@Test func uploadSendsBase64AndMapsTheReceiptAndTheConflict() async throws {
+    let sha = String(repeating: "a", count: 64)
+    let stored = FakeServer(routes: [
+        "/runs/run-1/recording": (
+            200,
+            #"{"version":1,"runId":"run-1","sha256":"\#(sha)","deduplicated":true}"#
+        ),
+    ])
+    let result = try await service(stored, token: "tok").uploadRecording(runId: "run-1", sha256: sha, data: Data([1, 2, 3]))
+    #expect(result == .stored(sha256: sha, deduplicated: true))
+    let request = try #require(stored.requests.first)
+    #expect(request.method == .put)
+    let sent = try JSONDecoder().decode(Components.Schemas.UploadRecordingRequest.self, from: Data(request.body.utf8))
+    #expect(sent == .init(sha256: sha, recordingBase64: "AQID"))
+
+    let conflict = FakeServer(routes: [
+        "/runs/run-1/recording": (409, #"{"_tag":"@leveret/contract/ConflictError","message":"Different hash"}"#),
+    ])
+    let conflictResult = try await service(conflict, token: "tok")
+        .uploadRecording(runId: "run-1", sha256: sha, data: Data([1]))
+    #expect(conflictResult == .conflict)
+}
+
+@Test func urlRequestKeepsTheBasePath() throws {
+    let base = try #require(URL(string: "https://example.test/api/"))
+    var request = HTTPRequest(method: .put, scheme: nil, authority: nil, path: "/runs/r1/recording")
+    request.headerFields[.authorization] = "Bearer tok"
+    let urlRequest = try URLSessionTransport.urlRequest(for: request, body: Data([1]), baseURL: base)
+    #expect(urlRequest.url?.absoluteString == "https://example.test/api/runs/r1/recording")
+    #expect(urlRequest.httpMethod == "PUT")
+    #expect(urlRequest.value(forHTTPHeaderField: "Authorization") == "Bearer tok")
+    #expect(urlRequest.httpBody == Data([1]))
+}
