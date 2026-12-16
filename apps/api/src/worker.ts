@@ -147,6 +147,14 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
+      recordWatchRecording: (userId, input) =>
+        userStores
+          .getByName(userId)
+          .recordWatchRecording(input)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       listRuns: (userId) =>
         userStores
           .getByName(userId)

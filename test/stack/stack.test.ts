@@ -8,13 +8,22 @@ import {
   PasskeyRegisterOptionsResponse,
   SESSION_COOKIE_NAME,
   SessionInfoResponse,
+  WatchClaimResponse,
+  WatchCodeResponse,
+  WatchPollResponse,
 } from "../../packages/contract/src/Auth.ts";
+import { PreparedRuns } from "../../packages/contract/src/PreparedRun.ts";
+import {
+  RECORDING_FORMAT_VERSION,
+  UploadRecordingReceipt,
+} from "../../packages/contract/src/Recording.ts";
 import {
   FitnessReportDocument,
   ImportFitResponse,
   RunDetailDocument,
   RunListDocument,
 } from "../../packages/contract/src/Runs.ts";
+import { encodeRecording } from "../../packages/ingest/src/RecordingCodec.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -123,6 +132,33 @@ const postJson = <S extends Schema.Top>(
       body,
     ).pipe(Effect.orDie),
     (request) => sendJson(request, schema),
+  );
+
+const putJson = <S extends Schema.Top>(
+  url: string,
+  body: unknown,
+  schema: S,
+  headers?: Readonly<Record<string, string>>,
+) =>
+  Effect.flatMap(
+    HttpClientRequest.bodyJson(
+      headers !== undefined
+        ? HttpClientRequest.setHeaders(HttpClientRequest.put(url), headers)
+        : HttpClientRequest.put(url),
+      body,
+    ).pipe(Effect.orDie),
+    (request) => sendJson(request, schema),
+  );
+
+const putRaw = (url: string, body: unknown, headers?: Readonly<Record<string, string>>) =>
+  Effect.flatMap(
+    HttpClientRequest.bodyJson(
+      headers !== undefined
+        ? HttpClientRequest.setHeaders(HttpClientRequest.put(url), headers)
+        : HttpClientRequest.put(url),
+      body,
+    ).pipe(Effect.orDie),
+    sendText,
   );
 
 const bytesToBase64 = (bytes: Uint8Array): string => {
@@ -402,14 +438,14 @@ test(
     expect(v2Snapshot.data.schemaVersion).toBe(2);
     expect(v2Snapshot.data.workouts[0]?.family).toBe("easy");
 
-    // Default targetVersion upgrades the store from v2 to v3.
+    // Default targetVersion upgrades the store from v2 to v4.
     const upgraded = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userA}/snapshot`),
       UserStoreSnapshot,
     );
     expect(upgraded.status).toBe(200);
     expect(upgraded.data).toEqual({
-      schemaVersion: 3,
+      schemaVersion: 4,
       changeSeq: 2,
       workouts: [
         {
@@ -441,7 +477,7 @@ test(
       WriteResult,
     );
     expect(write3.status).toBe(200);
-    expect(write3.data).toEqual({ schemaVersion: 3, changeSeq: 3 });
+    expect(write3.data).toEqual({ schemaVersion: 4, changeSeq: 3 });
 
     const otherUser = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userB}/snapshot`),
@@ -449,7 +485,7 @@ test(
     );
     expect(otherUser.status).toBe(200);
     expect(otherUser.data).toEqual({
-      schemaVersion: 3,
+      schemaVersion: 4,
       changeSeq: 0,
       workouts: [],
       plannedRuns: [],
@@ -619,5 +655,297 @@ test(
       HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs`), bearerHeaders),
     );
     expect(afterLogout.status).toBe(401);
+  }),
+);
+
+test(
+  "pairs a fake watch by code, enforces watch session scope, and uploads recordings idempotently (ADR 0006 & 0009)",
+  Effect.gen(function* () {
+    const { apiUrl } = yield* context;
+    const authenticator = yield* makeSoftwareAuthenticator;
+    const rpId = "localhost";
+    const origin = "http://localhost";
+
+    // 1. Register a web user with a full-scoped session
+    const regOpts = yield* postJson(
+      `${apiUrl}/auth/passkey/register/options`,
+      { deviceLabel: "Watch Pairing Web" },
+      PasskeyRegisterOptionsResponse,
+    );
+    const attestation = yield* authenticator.register(
+      String(regOpts.data.options["challenge"]),
+      rpId,
+      origin,
+    );
+    const regVerify = yield* postJson(
+      `${apiUrl}/auth/passkey/register/verify`,
+      {
+        challengeId: regOpts.data.challengeId,
+        deviceLabel: "Watch Pairing Web",
+        response: attestation,
+      },
+      AuthSessionResponse,
+    );
+    expect(regVerify.status).toBe(200);
+    const fullHeaders = { authorization: `Bearer ${regVerify.data.sessionToken}` };
+
+    // 2. Fake watch requests a pairing code and polls while pending
+    const watchCode = yield* postJson(
+      `${apiUrl}/auth/watch/code`,
+      { deviceLabel: "Apple Watch Ultra 2" },
+      WatchCodeResponse,
+    );
+    expect(watchCode.status).toBe(200);
+    expect(watchCode.data.code).toHaveLength(6);
+
+    const pendingPoll = yield* postJson(
+      `${apiUrl}/auth/watch/poll`,
+      { code: watchCode.data.code, pollSecret: watchCode.data.pollSecret },
+      WatchPollResponse,
+    );
+    expect(pendingPoll.status).toBe(200);
+    expect(pendingPoll.data).toEqual({ status: "pending" });
+
+    // 3. Web user claims the code, minting a watch-scoped session
+    const claimRes = yield* postJson(
+      `${apiUrl}/auth/watch/claim`,
+      { code: watchCode.data.code },
+      WatchClaimResponse,
+      fullHeaders,
+    );
+    expect(claimRes.status).toBe(200);
+    expect(claimRes.data.ok).toBe(true);
+
+    // Rate limit enforces 429 on excessive watch claim attempts for one user
+    let lastClaimStatus = 0;
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      const attemptRes = yield* Effect.flatMap(
+        HttpClientRequest.bodyJson(
+          HttpClientRequest.setHeaders(
+            HttpClientRequest.post(`${apiUrl}/auth/watch/claim`),
+            fullHeaders,
+          ),
+          { code: "ZZZZZZ" },
+        ).pipe(Effect.orDie),
+        sendText,
+      );
+      lastClaimStatus = attemptRes.status;
+    }
+    expect(lastClaimStatus).toBe(429);
+
+    // 4. Watch polls once and receives the single-use watch-scoped bearer token
+    const claimedPoll = yield* postJson(
+      `${apiUrl}/auth/watch/poll`,
+      { code: watchCode.data.code, pollSecret: watchCode.data.pollSecret },
+      WatchPollResponse,
+    );
+    expect(claimedPoll.status).toBe(200);
+    expect(claimedPoll.data.status).toBe("claimed");
+    if (claimedPoll.data.status !== "claimed") {
+      return;
+    }
+    const watchHeaders = { authorization: `Bearer ${claimedPoll.data.sessionToken}` };
+
+    // Second poll is rejected (single-use handoff)
+    const replayPoll = yield* Effect.flatMap(
+      HttpClientRequest.bodyJson(HttpClientRequest.post(`${apiUrl}/auth/watch/poll`), {
+        code: watchCode.data.code,
+        pollSecret: watchCode.data.pollSecret,
+      }).pipe(Effect.orDie),
+      sendText,
+    );
+    expect(replayPoll.status).toBe(401);
+
+    // 5. Watch-scoped token is allowed on GET /runs/next, forbidden (403) on web/account routes
+    const nextRuns = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs/next`), watchHeaders),
+      PreparedRuns,
+    );
+    expect(nextRuns.status).toBe(200);
+
+    const forbiddenRuns = yield* sendText(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs`), watchHeaders),
+    );
+    expect(forbiddenRuns.status).toBe(403);
+
+    const forbiddenClaim = yield* Effect.flatMap(
+      HttpClientRequest.bodyJson(
+        HttpClientRequest.setHeaders(
+          HttpClientRequest.post(`${apiUrl}/auth/watch/claim`),
+          watchHeaders,
+        ),
+        { code: "ABCDEF" },
+      ).pipe(Effect.orDie),
+      sendText,
+    );
+    expect(forbiddenClaim.status).toBe(403);
+
+    // 6. Fake watch builds a version 1 LVRR recording
+    const runId = "0195b6e0-7c00-7000-8000-000000000099";
+    const encoded = yield* encodeRecording({
+      header: {
+        version: RECORDING_FORMAT_VERSION,
+        runId,
+        preparedRunId: "2026-12-16-intervals",
+        powerSource: "pod",
+        device: "Apple Watch Ultra 2",
+        startedAt: Date.parse("2026-12-16T08:00:00.000Z"),
+        sampleRateHz: 1,
+        columns: [
+          "elapsedSec",
+          "powerW",
+          "heartRateBpm",
+          "speedMps",
+          "cadenceSpm",
+          "altitudeM",
+          "distanceM",
+          "lat",
+          "lon",
+        ],
+        stepEvents: [
+          {
+            stepIndex: 0,
+            name: "Warm-up",
+            kind: "warmUp",
+            startedAtSec: 0,
+            endedAtSec: 5,
+            target: { type: "power", minWatts: 190, maxWatts: 220 },
+            plannedDurationSec: 5,
+          },
+          {
+            stepIndex: 1,
+            name: "Rep 1",
+            kind: "work",
+            startedAtSec: 5,
+            endedAtSec: 10,
+            target: { type: "power", minWatts: 300, maxWatts: 325 },
+            plannedDurationSec: 5,
+          },
+        ],
+      },
+      samples: {
+        elapsedSec: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        powerW: [200, 205, 210, 208, 212, 310, 315, 318, 312, 308],
+        heartRateBpm: [130, 132, 134, 136, 138, 154, 158, 162, 164, 166],
+        speedMps: [3.1, 3.15, 3.2, 3.2, 3.25, 4.1, 4.15, 4.2, 4.15, 4.1],
+        cadenceSpm: [172, 172, 174, 174, 174, 184, 186, 186, 184, 184],
+        altitudeM: [10, 10.1, 10.2, 10.3, 10.4, 10.7, 11.0, 11.2, 11.3, 11.4],
+        distanceM: [0, 3.1, 6.3, 9.5, 12.8, 16.9, 21.1, 25.3, 29.4, 33.5],
+        lat: [
+          52.3676, 52.36763, 52.36766, 52.36769, 52.36772, 52.36776, 52.3678, 52.36784, 52.36788,
+          52.36792,
+        ],
+        lon: [
+          4.9041, 4.90413, 4.90416, 4.90419, 4.90422, 4.90426, 4.9043, 4.90434, 4.90438, 4.90442,
+        ],
+      },
+    }).pipe(Effect.orDie);
+    const recordingBase64 = bytesToBase64(encoded.bytes);
+
+    // 7. Wrong hash is refused with 400 and writes no run row
+    const badHashRes = yield* putRaw(
+      `${apiUrl}/runs/${runId}/recording`,
+      { sha256: Str.repeat(64)("0"), recordingBase64 },
+      watchHeaders,
+    );
+    expect(badHashRes.status).toBe(400);
+
+    const runsAfterBadHash = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs`), fullHeaders),
+      RunListDocument,
+    );
+    expect(runsAfterBadHash.data.runs).toHaveLength(0);
+
+    // 8. Upload the exact same recording 3 times (2 in parallel + 1 sequential)
+    const [parallelA, parallelB] = yield* Effect.all(
+      [
+        putJson(
+          `${apiUrl}/runs/${runId}/recording`,
+          { sha256: encoded.sha256, recordingBase64 },
+          UploadRecordingReceipt,
+          watchHeaders,
+        ),
+        putJson(
+          `${apiUrl}/runs/${runId}/recording`,
+          { sha256: encoded.sha256, recordingBase64 },
+          UploadRecordingReceipt,
+          watchHeaders,
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
+    expect(parallelA.status).toBe(200);
+    expect(parallelB.status).toBe(200);
+    expect(parallelA.data.runId).toBe(runId);
+    expect(parallelA.data.sha256).toBe(encoded.sha256);
+    expect(parallelB.data.runId).toBe(runId);
+    expect(parallelB.data.sha256).toBe(encoded.sha256);
+
+    const thirdSequential = yield* putJson(
+      `${apiUrl}/runs/${runId}/recording`,
+      { sha256: encoded.sha256, recordingBase64 },
+      UploadRecordingReceipt,
+      watchHeaders,
+    );
+    expect(thirdSequential.status).toBe(200);
+    expect(thirdSequential.data).toEqual({
+      version: RECORDING_FORMAT_VERSION,
+      runId,
+      sha256: encoded.sha256,
+      deduplicated: true,
+    });
+
+    // Only 1 run row exists in UserStore, with stepResults intact
+    const runsAfterUpload = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs`), fullHeaders),
+      RunListDocument,
+    );
+    expect(runsAfterUpload.data.runs).toHaveLength(1);
+    expect(runsAfterUpload.data.runs[0]?.id).toBe(runId);
+
+    const detail = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs/${runId}`), fullHeaders),
+      RunDetailDocument,
+    );
+    expect(detail.status).toBe(200);
+    expect(detail.data.stepResults).toHaveLength(2);
+    expect(detail.data.stepResults?.[1]?.name).toBe("Rep 1");
+    expect(detail.data.stepResults?.[1]?.inTargetPct).toBe(100);
+
+    // 9. Different recording content for the same runId returns 409 Conflict
+    const differentEncoded = yield* encodeRecording({
+      header: {
+        version: RECORDING_FORMAT_VERSION,
+        runId,
+        preparedRunId: null,
+        powerSource: "watch",
+        device: "Apple Watch Ultra 2",
+        startedAt: Date.parse("2026-12-16T08:00:00.000Z"),
+        sampleRateHz: 1,
+        columns: ["elapsedSec", "powerW"],
+        stepEvents: [],
+      },
+      samples: {
+        elapsedSec: [0, 1],
+        powerW: [250, 255],
+        heartRateBpm: [140, 142],
+        speedMps: [3.4, 3.4],
+        cadenceSpm: [176, 176],
+        altitudeM: [10, 10],
+        distanceM: [0, 3.4],
+        lat: [null, null],
+        lon: [null, null],
+      },
+    }).pipe(Effect.orDie);
+
+    const conflictRes = yield* putRaw(
+      `${apiUrl}/runs/${runId}/recording`,
+      {
+        sha256: differentEncoded.sha256,
+        recordingBase64: bytesToBase64(differentEncoded.bytes),
+      },
+      watchHeaders,
+    );
+    expect(conflictRes.status).toBe(409);
   }),
 );

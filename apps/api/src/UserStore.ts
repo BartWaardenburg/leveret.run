@@ -8,6 +8,7 @@ import {
   type PutWorkoutInput,
   type RecordRunInput,
   type RecordRunResult,
+  type RecordWatchRecordingResult,
   type SqlParam,
   type StoredFitnessReport,
   type StoredRun,
@@ -26,6 +27,7 @@ import {
   putWorkout,
   readSnapshot,
   recordRun,
+  recordWatchRecording,
 } from "./userStore/store.ts";
 
 /** RPC interface exposed by one per-user SQLite Durable Object. */
@@ -45,6 +47,13 @@ interface UserStoreShape {
   readonly recordRun: (
     input: RecordRunInput,
   ) => Effect.Effect<RecordRunResult, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly recordWatchRecording: (
+    input: RecordRunInput,
+  ) => Effect.Effect<
+    RecordWatchRecordingResult,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly listRuns: () => Effect.Effect<
     ReadonlyArray<StoredRun>,
     UserStoreError | UserStoreMigrationError,
@@ -108,6 +117,7 @@ export const UserStoreLive = UserStore.make(
         putPlannedRun: (input) => putPlannedRun(sql, input),
         snapshot: (targetVersion) => readSnapshot(sql, targetVersion),
         recordRun: (input) => recordRun(sql, input),
+        recordWatchRecording: (input) => recordWatchRecording(sql, input),
         listRuns: () => listRuns(sql),
         getRun: (runId) => getRun(sql, runId),
         getFitnessReport: () => getFitnessReport(sql),

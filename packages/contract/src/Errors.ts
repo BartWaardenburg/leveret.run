@@ -29,6 +29,18 @@ export class BadRequestError extends Schema.TaggedError<BadRequestError>()(
   },
 ) {}
 
+/** Authenticated session lacks the scope required for this endpoint (403). */
+export class ForbiddenError extends Schema.TaggedError<ForbiddenError>()(
+  "@leveret/contract/ForbiddenError",
+  {
+    message: Schema.String,
+  },
+  {
+    identifier: "ForbiddenError",
+    httpApiStatus: 403,
+  },
+) {}
+
 /** Requested resource does not exist for the authenticated user (404). */
 export class NotFoundError extends Schema.TaggedError<NotFoundError>()(
   "@leveret/contract/NotFoundError",
@@ -38,6 +50,30 @@ export class NotFoundError extends Schema.TaggedError<NotFoundError>()(
   {
     identifier: "NotFoundError",
     httpApiStatus: 404,
+  },
+) {}
+
+/** Resource already exists with conflicting content (409). */
+export class ConflictError extends Schema.TaggedError<ConflictError>()(
+  "@leveret/contract/ConflictError",
+  {
+    message: Schema.String,
+  },
+  {
+    identifier: "ConflictError",
+    httpApiStatus: 409,
+  },
+) {}
+
+/** Caller exceeded the rate limit for this endpoint (429). */
+export class TooManyRequestsError extends Schema.TaggedError<TooManyRequestsError>()(
+  "@leveret/contract/TooManyRequestsError",
+  {
+    message: Schema.String,
+  },
+  {
+    identifier: "TooManyRequestsError",
+    httpApiStatus: 429,
   },
 ) {}
 

@@ -2,8 +2,13 @@
  * Passkey registration, passkey sign-in, and opaque session verification
  * backed by `@simplewebauthn/server` and the D1 accounts store (ADR 0009).
  */
-import { WebAuthnJsonObject } from "@leveret/contract/Auth";
-import { BadRequestError, InternalError, Unauthorized } from "@leveret/contract/Errors";
+import { type SessionScope, WebAuthnJsonObject } from "@leveret/contract/Auth";
+import {
+  BadRequestError,
+  InternalError,
+  TooManyRequestsError,
+  Unauthorized,
+} from "@leveret/contract/Errors";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -15,26 +20,38 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import type { WebAuthnConfig } from "./config.ts";
 import {
   bytesToBase64Url,
   decodeBase64Bytes,
   randomId,
   randomToken,
+  randomWatchCode,
   sha256HexString,
 } from "./crypto.ts";
 import {
   type AccountsSql,
+  claimWatchLinkCode,
   completeLoginBatch,
   completeRegistrationBatch,
   consumeChallenge,
+  consumeRateLimitBucket,
   findActiveSession,
   findPasskeyById,
   insertChallenge,
+  insertWatchLinkCode,
+  pollWatchLinkCode,
+  pruneExpiredWatchLinkCodes,
   revokeSessionBatch,
 } from "./store.ts";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const WATCH_CODE_TTL_MS = 10 * 60 * 1000;
+const WATCH_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const WATCH_CODE_MAX_PER_WINDOW = 10;
+const WATCH_CLAIM_MAX_PER_USER_WINDOW = 10;
+const WATCH_CLAIM_MAX_PER_IP_WINDOW = 20;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const TransportLiteral = Schema.Literals([
@@ -162,11 +179,40 @@ export interface PasskeyAuthService {
       readonly userId: string;
       readonly deviceId: string;
       readonly tokenHash: string;
+      readonly scope: SessionScope;
       readonly expiresAt: number;
     },
     Unauthorized | InternalError
   >;
   readonly logoutSession: (tokenHash: string, userId: string) => Effect.Effect<void, InternalError>;
+  readonly createWatchCode: (
+    deviceLabel: string | undefined,
+    clientKey?: string,
+  ) => Effect.Effect<
+    { readonly code: string; readonly pollSecret: string; readonly expiresAt: number },
+    BadRequestError | TooManyRequestsError | InternalError
+  >;
+  readonly claimWatchCode: (input: {
+    readonly userId: string;
+    readonly code: string;
+    readonly deviceLabel: string | undefined;
+    readonly clientKey?: string;
+  }) => Effect.Effect<
+    {
+      readonly ok: true;
+      readonly deviceId: string;
+      readonly deviceLabel: string;
+      readonly expiresAt: number;
+    },
+    BadRequestError | TooManyRequestsError | InternalError
+  >;
+  readonly pollWatchCode: (input: {
+    readonly code: string;
+    readonly pollSecret: string;
+  }) => Effect.Effect<
+    { readonly status: "pending" } | { readonly status: "claimed"; readonly sessionToken: string },
+    BadRequestError | Unauthorized | InternalError
+  >;
 }
 
 const mapStoreError = (error: unknown): InternalError =>
@@ -455,6 +501,7 @@ export const makePasskeyAuthService = (
           userId: session.userId,
           deviceId: session.deviceId,
           tokenHash: session.tokenHash,
+          scope: session.scope,
           expiresAt: session.expiresAt,
         };
       }),
@@ -469,5 +516,127 @@ export const makePasskeyAuthService = (
           nowMs,
         });
       }).pipe(Effect.mapError(mapStoreError)),
+
+    createWatchCode: (deviceLabel, clientKey) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const allowed = yield* consumeRateLimitBucket(sql, {
+          key: `watch-code:${clientKey ?? "local"}`,
+          nowMs,
+          windowMs: WATCH_RATE_LIMIT_WINDOW_MS,
+          maxRequests: WATCH_CODE_MAX_PER_WINDOW,
+        }).pipe(Effect.mapError(mapStoreError));
+        if (!allowed) {
+          return yield* new TooManyRequestsError({
+            message: "Too many watch pairing code requests. Try again later.",
+          });
+        }
+        yield* pruneExpiredWatchLinkCodes(sql, nowMs).pipe(Effect.mapError(mapStoreError));
+        const code = randomWatchCode();
+        const pollSecret = randomToken(32);
+        const pollSecretHash = yield* sha256HexString(pollSecret).pipe(
+          Effect.mapError(mapStoreError),
+        );
+        const expiresAt = nowMs + WATCH_CODE_TTL_MS;
+        yield* insertWatchLinkCode(sql, {
+          code,
+          pollSecretHash,
+          deviceLabel: deviceLabel ?? "Apple Watch",
+          createdAt: nowMs,
+          expiresAt,
+        }).pipe(Effect.mapError(mapStoreError));
+        return { code, pollSecret, expiresAt };
+      }),
+
+    claimWatchCode: (input) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const userAllowed = yield* consumeRateLimitBucket(sql, {
+          key: `watch-claim:user:${input.userId}`,
+          nowMs,
+          windowMs: WATCH_RATE_LIMIT_WINDOW_MS,
+          maxRequests: WATCH_CLAIM_MAX_PER_USER_WINDOW,
+        }).pipe(Effect.mapError(mapStoreError));
+        if (!userAllowed) {
+          return yield* new TooManyRequestsError({
+            message: "Too many watch pairing attempts. Try again later.",
+          });
+        }
+        const ipAllowed = yield* consumeRateLimitBucket(sql, {
+          key: `watch-claim:ip:${input.clientKey ?? "local"}`,
+          nowMs,
+          windowMs: WATCH_RATE_LIMIT_WINDOW_MS,
+          maxRequests: WATCH_CLAIM_MAX_PER_IP_WINDOW,
+        }).pipe(Effect.mapError(mapStoreError));
+        if (!ipAllowed) {
+          return yield* new TooManyRequestsError({
+            message: "Too many watch pairing attempts from this address. Try again later.",
+          });
+        }
+        yield* pruneExpiredWatchLinkCodes(sql, nowMs).pipe(Effect.mapError(mapStoreError));
+        const normalizedCode = Str.toUpperCase(Str.trim(input.code));
+        if (normalizedCode.length !== 6) {
+          return yield* new BadRequestError({
+            message: "Watch pairing code must be 6 characters.",
+          });
+        }
+        const deviceId = randomId();
+        const sessionToken = randomToken(32);
+        const sessionTokenHash = yield* sha256HexString(sessionToken).pipe(
+          Effect.mapError(mapStoreError),
+        );
+        const sessionExpiresAt = nowMs + SESSION_TTL_MS;
+
+        const claimed = yield* claimWatchLinkCode(sql, {
+          code: normalizedCode,
+          userId: input.userId,
+          deviceId,
+          deviceLabel: input.deviceLabel,
+          sessionToken,
+          sessionTokenHash,
+          sessionExpiresAt,
+          securityEventId: randomId(),
+          nowMs,
+        }).pipe(Effect.mapError(mapStoreError));
+
+        if (claimed === null) {
+          return yield* new BadRequestError({
+            message: "Watch pairing code is invalid, expired, or already claimed.",
+          });
+        }
+
+        return {
+          ok: true as const,
+          deviceId: claimed.deviceId,
+          deviceLabel: claimed.deviceLabel,
+          expiresAt: claimed.expiresAt,
+        };
+      }),
+
+    pollWatchCode: (input) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const normalizedCode = Str.toUpperCase(Str.trim(input.code));
+        if (normalizedCode.length !== 6) {
+          return yield* new BadRequestError({
+            message: "Watch pairing code must be 6 characters.",
+          });
+        }
+        const pollSecretHash = yield* sha256HexString(input.pollSecret).pipe(
+          Effect.mapError(mapStoreError),
+        );
+        const result = yield* pollWatchLinkCode(sql, {
+          code: normalizedCode,
+          pollSecretHash,
+          nowMs,
+        }).pipe(Effect.mapError(mapStoreError));
+
+        if (result === null) {
+          return yield* new Unauthorized({
+            message: "Watch pairing code is invalid, expired, or already consumed.",
+          });
+        }
+        return result;
+      }),
   };
 };

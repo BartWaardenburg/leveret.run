@@ -57,6 +57,29 @@ export const randomToken = (byteLength = 32): string => {
   return bytesToBase64Url(bytes);
 };
 
+const WATCH_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const WATCH_CODE_LENGTH = 6;
+const WATCH_CODE_REJECTION_LIMIT = 248; // 31 * 8
+
+/** Generates a 6-character uppercase watch pairing code without ambiguous glyphs. */
+export const randomWatchCode = (): string => {
+  const chars: Array<string> = [];
+  const buf = new Uint8Array(16);
+  while (chars.length < WATCH_CODE_LENGTH) {
+    crypto.getRandomValues(buf);
+    for (const byte of buf) {
+      if (byte < WATCH_CODE_REJECTION_LIMIT && chars.length < WATCH_CODE_LENGTH) {
+        const ch = Option.getOrElse(
+          Str.charAt(byte % WATCH_CODE_ALPHABET.length)(WATCH_CODE_ALPHABET),
+          () => "2",
+        );
+        chars.push(ch);
+      }
+    }
+  }
+  return Arr.join(chars, "");
+};
+
 /** Generates a random 128-bit hex identifier using `crypto.getRandomValues`. */
 export const randomId = (): string => {
   const bytes = new Uint8Array(16);

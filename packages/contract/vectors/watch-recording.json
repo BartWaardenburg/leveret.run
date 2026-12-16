@@ -1,0 +1,86 @@
+{
+  "header": {
+    "version": 1,
+    "runId": "0195b6e0-7c00-7000-8000-000000000001",
+    "preparedRunId": "2026-12-16-intervals",
+    "powerSource": "pod",
+    "device": "Apple Watch Ultra 2",
+    "startedAt": 1797408000000,
+    "sampleRateHz": 1,
+    "columns": [
+      "elapsedSec",
+      "powerW",
+      "heartRateBpm",
+      "speedMps",
+      "cadenceSpm",
+      "altitudeM",
+      "distanceM",
+      "lat",
+      "lon",
+      "formPowerW"
+    ],
+    "stepEvents": [
+      {
+        "stepIndex": 0,
+        "name": "Warm-up",
+        "kind": "warmUp",
+        "startedAtSec": 0,
+        "endedAtSec": 4,
+        "target": {
+          "type": "power",
+          "minWatts": 190,
+          "maxWatts": 220
+        },
+        "plannedDurationSec": 4
+      },
+      {
+        "stepIndex": 1,
+        "name": "Rep 1",
+        "kind": "work",
+        "startedAtSec": 4,
+        "endedAtSec": 8,
+        "target": {
+          "type": "power",
+          "minWatts": 300,
+          "maxWatts": 325
+        },
+        "plannedDurationSec": 4
+      },
+      {
+        "stepIndex": 2,
+        "name": "Cool-down",
+        "kind": "coolDown",
+        "startedAtSec": 8,
+        "endedAtSec": 10,
+        "target": {
+          "type": "none"
+        }
+      }
+    ]
+  },
+  "samples": {
+    "elapsedSec": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    "powerW": [200, 205, null, 215, 310, 315, 320, 305, 180, 175],
+    "heartRateBpm": [132, 134, 136, 138, 152, 158, 162, 165, 148, 142],
+    "speedMps": [3.1, 3.15, 3.2, 3.25, 4.1, 4.15, 4.2, 4.1, 2.9, 2.85],
+    "cadenceSpm": [172, 172, 174, 174, 184, 186, 186, 184, 168, 166],
+    "altitudeM": [10, 10.1, 10.3, 10.5, 10.8, 11.2, 11.5, 11.6, 11.4, 11.2],
+    "distanceM": [0, 3.1, 6.3, 9.5, 13.6, 17.8, 22, 26.1, 29, 31.9],
+    "lat": [
+      52.3676,
+      52.36763,
+      null,
+      52.36769,
+      52.36773,
+      52.36777,
+      52.36781,
+      52.36785,
+      52.36788,
+      52.3679
+    ],
+    "lon": [4.9041, 4.90413, null, 4.90419, 4.90423, 4.90427, 4.90431, 4.90435, 4.90438, 4.9044],
+    "formPowerW": [58, 59, null, 60, 68, 69, 70, 68, 55, 54]
+  },
+  "encodedBase64": "TFZSUgEA9QIAAHsidmVyc2lvbiI6MSwicnVuSWQiOiIwMTk1YjZlMC03YzAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJwcmVwYXJlZFJ1bklkIjoiMjAyNi0xMi0xNi1pbnRlcnZhbHMiLCJwb3dlclNvdXJjZSI6InBvZCIsImRldmljZSI6IkFwcGxlIFdhdGNoIFVsdHJhIDIiLCJzdGFydGVkQXQiOjE3OTc0MDgwMDAwMDAsInNhbXBsZVJhdGVIeiI6MSwiY29sdW1ucyI6WyJlbGFwc2VkU2VjIiwicG93ZXJXIiwiaGVhcnRSYXRlQnBtIiwic3BlZWRNcHMiLCJjYWRlbmNlU3BtIiwiYWx0aXR1ZGVNIiwiZGlzdGFuY2VNIiwibGF0IiwibG9uIiwiZm9ybVBvd2VyVyJdLCJzdGVwRXZlbnRzIjpbeyJzdGVwSW5kZXgiOjAsIm5hbWUiOiJXYXJtLXVwIiwia2luZCI6Indhcm1VcCIsInN0YXJ0ZWRBdFNlYyI6MCwiZW5kZWRBdFNlYyI6NCwidGFyZ2V0Ijp7InR5cGUiOiJwb3dlciIsIm1pbldhdHRzIjoxOTAsIm1heFdhdHRzIjoyMjB9LCJwbGFubmVkRHVyYXRpb25TZWMiOjR9LHsic3RlcEluZGV4IjoxLCJuYW1lIjoiUmVwIDEiLCJraW5kIjoid29yayIsInN0YXJ0ZWRBdFNlYyI6NCwiZW5kZWRBdFNlYyI6OCwidGFyZ2V0Ijp7InR5cGUiOiJwb3dlciIsIm1pbldhdHRzIjozMDAsIm1heFdhdHRzIjozMjV9LCJwbGFubmVkRHVyYXRpb25TZWMiOjR9LHsic3RlcEluZGV4IjoyLCJuYW1lIjoiQ29vbC1kb3duIiwia2luZCI6ImNvb2xEb3duIiwic3RhcnRlZEF0U2VjIjo4LCJlbmRlZEF0U2VjIjoxMCwidGFyZ2V0Ijp7InR5cGUiOiJub25lIn19XX1MVlJDAQAKAAAACgABAAAA/wMAAgICAgICAgICAQEAAAD7A5ADChS+AQoKHfkBCQIBAAAA/wOIAgQEBBwMCAYhCwPoAwAA/wO4MGRkZKQNZGTHAd8SYwQBAAAA/wPYAgAEABQEAAMfAwUKAAAA/wPIAQIEBAYIBgIDAwYKAAAA/wMAPkBAUlRUUjo6B6CGAQD7A7Cg/wQGDAgICAgGBAighgEA+wPU7jsGDAgICAgGBAkBAAAA+wN0AgIQAgIDGQE=",
+  "sha256": "0fdcee149f4e617a9e99fe63dc5a36aea0a931a67c4b82d940944daeab3a61c0"
+}

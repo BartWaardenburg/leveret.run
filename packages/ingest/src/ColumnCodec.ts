@@ -228,10 +228,10 @@ const writeColumnBytes = (
   }
 };
 
-/** Encodes `RunSampleColumns` into a delta-encoded, gzipped binary object with SHA-256. */
-export const encodeSampleColumns = (
+/** Encodes `RunSampleColumns` into an uncompressed LVRC binary buffer. */
+export const encodeSampleColumnsRaw = (
   columns: RunSampleColumns,
-): Effect.Effect<EncodedColumnObject, ColumnCodecError> =>
+): Effect.Effect<Uint8Array, ColumnCodecError> =>
   Effect.gen(function* () {
     const sampleCount = columns.elapsedSec.length;
     const activeSpecs = yield* collectActiveColumns(columns, sampleCount);
@@ -252,12 +252,21 @@ export const encodeSampleColumns = (
     for (const column of activeSpecs) {
       writeColumnBytes(out, column, sampleCount, maskBytes);
     }
-    const compressed = yield* gzipCompress(new Uint8Array(out));
+    return new Uint8Array(out);
+  });
+
+/** Encodes `RunSampleColumns` into a delta-encoded, gzipped binary object with SHA-256. */
+export const encodeSampleColumns = (
+  columns: RunSampleColumns,
+): Effect.Effect<EncodedColumnObject, ColumnCodecError> =>
+  Effect.gen(function* () {
+    const raw = yield* encodeSampleColumnsRaw(columns);
+    const compressed = yield* gzipCompress(raw);
     const sha256 = yield* sha256Hex(compressed);
     return {
       bytes: compressed,
       sha256,
-      sampleCount,
+      sampleCount: columns.elapsedSec.length,
       version: COLUMN_FORMAT_VERSION,
     };
   });
@@ -390,13 +399,27 @@ const assembleColumns = (
   };
 };
 
-/** Decodes a gzipped ADR 0003 column sample object back into `RunSampleColumns`. */
-export const decodeSampleColumns = (
-  compressed: Uint8Array,
+/** Maximum supported 1 Hz sample count per run (24 hours). */
+export const MAX_SAMPLE_COUNT = 86_400;
+
+/** Decodes an uncompressed LVRC binary buffer back into `RunSampleColumns`. */
+export const decodeSampleColumnsRaw = (
+  raw: Uint8Array,
 ): Effect.Effect<RunSampleColumns, ColumnCodecError> =>
   Effect.gen(function* () {
-    const raw = yield* gzipDecompress(compressed);
     const { sampleCount, columnCount } = yield* parseHeader(raw);
+    if (sampleCount > MAX_SAMPLE_COUNT) {
+      return yield* new ColumnCodecError({
+        operation: "decodeSampleColumnsRaw",
+        message: `Sample count ${String(sampleCount)} exceeds maximum supported count ${String(MAX_SAMPLE_COUNT)}.`,
+      });
+    }
+    if (sampleCount > 0 && columnCount === 0) {
+      return yield* new ColumnCodecError({
+        operation: "decodeSampleColumnsRaw",
+        message: "Non-empty sample buffer must declare at least one column.",
+      });
+    }
     const maskBytes = Math.ceil(sampleCount / 8);
     const decodedById = new Map<number, ReadonlyArray<number | null>>();
     let cursor = 11;
@@ -407,3 +430,9 @@ export const decodeSampleColumns = (
     }
     return assembleColumns(decodedById, sampleCount);
   });
+
+/** Decodes a gzipped ADR 0003 column sample object back into `RunSampleColumns`. */
+export const decodeSampleColumns = (
+  compressed: Uint8Array,
+): Effect.Effect<RunSampleColumns, ColumnCodecError> =>
+  Effect.flatMap(gzipDecompress(compressed), decodeSampleColumnsRaw);

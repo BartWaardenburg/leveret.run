@@ -3,6 +3,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { DatabaseSync } from "node:sqlite";
 import {
   LATEST_SCHEMA_VERSION,
@@ -20,6 +21,7 @@ import {
   putWorkout,
   readSnapshot,
   recordRun,
+  recordWatchRecording,
 } from "../src/userStore/store.ts";
 
 const SqlCellSchema = Schema.Union([
@@ -172,10 +174,10 @@ describe("user store SQLite migrations and change counter", () => {
           ],
         });
 
-        const upgradedV3 = yield* readSnapshot(sql, LATEST_SCHEMA_VERSION);
-        expect(upgradedV3.schemaVersion).toBe(3);
-        expect(upgradedV3.changeSeq).toBe(2);
-        expect(upgradedV3.workouts).toEqual(upgraded.workouts);
+        const upgradedLatest = yield* readSnapshot(sql, LATEST_SCHEMA_VERSION);
+        expect(upgradedLatest.schemaVersion).toBe(4);
+        expect(upgradedLatest.changeSeq).toBe(2);
+        expect(upgradedLatest.workouts).toEqual(upgraded.workouts);
 
         const thirdWrite = yield* putWorkout(sql, {
           id: "w-2",
@@ -183,7 +185,7 @@ describe("user store SQLite migrations and change counter", () => {
           createdAt: 1_700_172_800_000,
           family: "reps",
         });
-        expect(thirdWrite).toEqual({ schemaVersion: 3, changeSeq: 3 });
+        expect(thirdWrite).toEqual({ schemaVersion: 4, changeSeq: 3 });
 
         const finalSnapshot = yield* readSnapshot(sql);
         expect(finalSnapshot.changeSeq).toBe(3);
@@ -217,8 +219,8 @@ describe("user store SQLite migrations and change counter", () => {
           createdAt: 1_700_000_000_000,
         });
 
-        expect(first).toEqual({ schemaVersion: 3, changeSeq: 1 });
-        expect(second).toEqual({ schemaVersion: 3, changeSeq: 2 });
+        expect(first).toEqual({ schemaVersion: 4, changeSeq: 1 });
+        expect(second).toEqual({ schemaVersion: 4, changeSeq: 2 });
 
         const snapshot = yield* readSnapshot(sql);
         expect(snapshot.workouts).toHaveLength(1);
@@ -374,6 +376,103 @@ describe("user store SQLite migrations and change counter", () => {
           Arr.findFirst(reportAfter.series, (p) => p.date === "2026-10-15"),
         );
         expect(oct15?.load).toBeCloseTo(50, 1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "records watch recordings idempotently by runId+sha256, stores step results, and reports conflicts",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Effect.acquireRelease(
+          Effect.sync(() => new DatabaseSync(":memory:")),
+          (opened) =>
+            Effect.sync(() => {
+              opened.close();
+            }),
+        );
+        const sql = memorySql(db);
+
+        const emptySignature64 = {
+          paceSecPerKm: Array.from({ length: 64 }, () => 280),
+          heartRateBpm: Array.from({ length: 64 }, () => 155),
+        };
+
+        const hashA = Str.repeat(64)("a");
+        const hashB = Str.repeat(64)("b");
+
+        const baseInput = {
+          id: "watch-run-1",
+          sourceId: "watch:watch-run-1",
+          filename: "watch-run-1.lvrr",
+          startedAt: Date.parse("2026-12-16T08:00:00.000Z"),
+          durationSec: 10,
+          distanceM: 31.9,
+          averagePowerW: 255,
+          maxPowerW: 320,
+          averageHeartRateBpm: 148,
+          maxHeartRateBpm: 165,
+          averageSpeedMps: 3.5,
+          averageCadenceSpm: 178,
+          elevationGainM: 1.6,
+          strydCpWatts: null,
+          signature64: emptySignature64,
+          bestPowers: [{ durationSec: 1, watts: 320 }],
+          stepResults: [
+            {
+              stepIndex: 0,
+              name: "Rep 1",
+              kind: "work" as const,
+              startedAtSec: 0,
+              endedAtSec: 10,
+              actualDurationSec: 10,
+              actualDistanceM: 31.9,
+              averagePowerW: 255,
+              averageHeartRateBpm: 148,
+              averageSpeedMps: 3.5,
+              plannedDurationSec: 10,
+              plannedDistanceM: null,
+              plannedMinPowerW: 240,
+              plannedMaxPowerW: 270,
+              inTargetPct: 100,
+            },
+          ],
+          powerW: Array.from({ length: 10 }, () => 255),
+          sampleObjectKey: "u1/runs/watch-run-1/samples.bin",
+          sampleSha256: "sample-hash",
+          originalObjectKey: "u1/runs/watch-run-1/hash-a.lvrr",
+          originalSha256: hashA,
+        };
+
+        const first = yield* recordWatchRecording(sql, baseInput);
+        expect(first).toEqual({
+          status: "created",
+          runId: "watch-run-1",
+          sha256: hashA,
+          changeSeq: 1,
+        });
+
+        const sameHash = yield* recordWatchRecording(sql, baseInput);
+        expect(sameHash).toEqual({
+          status: "deduplicated",
+          runId: "watch-run-1",
+          sha256: hashA,
+          changeSeq: 1,
+        });
+
+        const differentHash = yield* recordWatchRecording(sql, {
+          ...baseInput,
+          originalSha256: hashB,
+        });
+        expect(differentHash).toEqual({
+          status: "conflict",
+          runId: "watch-run-1",
+          existingSha256: hashA,
+        });
+
+        const stored = yield* getRun(sql, "watch-run-1");
+        expect(stored?.stepResults).toHaveLength(1);
+        expect(stored?.stepResults[0]?.name).toBe("Rep 1");
+        expect(stored?.stepResults[0]?.inTargetPct).toBe(100);
       }).pipe(Effect.scoped),
   );
 });

@@ -94,6 +94,48 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/ForbiddenErrorEncoded`.
+        public struct ForbiddenErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ForbiddenErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractForbiddenError = "@leveret/contract/ForbiddenError"
+            }
+            /// - Remark: Generated from `#/components/schemas/ForbiddenErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.ForbiddenErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/ForbiddenErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `ForbiddenErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.ForbiddenErrorEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.ForbiddenErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/FitnessReportDocument`.
         public struct FitnessReportDocument: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/version`.
@@ -351,6 +393,106 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/RunStepResult`.
+        public struct RunStepResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RunStepResult/stepIndex`.
+            public var stepIndex: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RunStepResult/name`.
+            public var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RunStepResult/kind`.
+            public var kind: Components.Schemas.StepKind
+            /// - Remark: Generated from `#/components/schemas/RunStepResult/startedAtSec`.
+            public var startedAtSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RunStepResult/endedAtSec`.
+            public var endedAtSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RunStepResult/actualDurationSec`.
+            public var actualDurationSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RunStepResult/actualDistanceM`.
+            public var actualDistanceM: Swift.Double
+            /// Creates a new `RunStepResult`.
+            ///
+            /// - Parameters:
+            ///   - stepIndex:
+            ///   - name:
+            ///   - kind:
+            ///   - startedAtSec:
+            ///   - endedAtSec:
+            ///   - actualDurationSec:
+            ///   - actualDistanceM:
+            public init(
+                stepIndex: Swift.Int,
+                name: Swift.String,
+                kind: Components.Schemas.StepKind,
+                startedAtSec: Swift.Int,
+                endedAtSec: Swift.Int,
+                actualDurationSec: Swift.Int,
+                actualDistanceM: Swift.Double
+            ) {
+                self.stepIndex = stepIndex
+                self.name = name
+                self.kind = kind
+                self.startedAtSec = startedAtSec
+                self.endedAtSec = endedAtSec
+                self.actualDurationSec = actualDurationSec
+                self.actualDistanceM = actualDistanceM
+            }
+            public enum CodingKeys: String, CodingKey {
+                case stepIndex
+                case name
+                case kind
+                case startedAtSec
+                case endedAtSec
+                case actualDurationSec
+                case actualDistanceM
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.stepIndex = try container.decode(
+                    Swift.Int.self,
+                    forKey: .stepIndex
+                )
+                self.name = try container.decode(
+                    Swift.String.self,
+                    forKey: .name
+                )
+                self.kind = try container.decode(
+                    Components.Schemas.StepKind.self,
+                    forKey: .kind
+                )
+                self.startedAtSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .startedAtSec
+                )
+                self.endedAtSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .endedAtSec
+                )
+                self.actualDurationSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .actualDurationSec
+                )
+                self.actualDistanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .actualDistanceM
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "stepIndex",
+                    "name",
+                    "kind",
+                    "startedAtSec",
+                    "endedAtSec",
+                    "actualDurationSec",
+                    "actualDistanceM"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/StepKind`.
+        @frozen public enum StepKind: String, Codable, Hashable, Sendable, CaseIterable {
+            case warmUp = "warmUp"
+            case work = "work"
+            case recovery = "recovery"
+            case coolDown = "coolDown"
+        }
         /// - Remark: Generated from `#/components/schemas/RunSampleColumns`.
         public struct RunSampleColumns: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/RunSampleColumns/elapsedSec`.
@@ -576,6 +718,192 @@ extension Components {
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "runs"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded`.
+        public struct ConflictErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractConflictError = "@leveret/contract/ConflictError"
+            }
+            /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.ConflictErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `ConflictErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.ConflictErrorEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.ConflictErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded`.
+        public struct BadRequestErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractBadRequestError = "@leveret/contract/BadRequestError"
+            }
+            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `BadRequestErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.BadRequestErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UploadRecordingReceipt`.
+        public struct UploadRecordingReceipt: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/UploadRecordingReceipt/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/UploadRecordingReceipt/version`.
+            public var version: Components.Schemas.UploadRecordingReceipt.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/UploadRecordingReceipt/runId`.
+            public var runId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/UploadRecordingReceipt/sha256`.
+            public var sha256: Swift.String
+            /// - Remark: Generated from `#/components/schemas/UploadRecordingReceipt/deduplicated`.
+            public var deduplicated: Swift.Bool
+            /// Creates a new `UploadRecordingReceipt`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - runId:
+            ///   - sha256:
+            ///   - deduplicated:
+            public init(
+                version: Components.Schemas.UploadRecordingReceipt.VersionPayload,
+                runId: Swift.String,
+                sha256: Swift.String,
+                deduplicated: Swift.Bool
+            ) {
+                self.version = version
+                self.runId = runId
+                self.sha256 = sha256
+                self.deduplicated = deduplicated
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case runId
+                case sha256
+                case deduplicated
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.UploadRecordingReceipt.VersionPayload.self,
+                    forKey: .version
+                )
+                self.runId = try container.decode(
+                    Swift.String.self,
+                    forKey: .runId
+                )
+                self.sha256 = try container.decode(
+                    Swift.String.self,
+                    forKey: .sha256
+                )
+                self.deduplicated = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .deduplicated
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "runId",
+                    "sha256",
+                    "deduplicated"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UploadRecordingRequest`.
+        public struct UploadRecordingRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/UploadRecordingRequest/sha256`.
+            public var sha256: Swift.String
+            /// - Remark: Generated from `#/components/schemas/UploadRecordingRequest/recordingBase64`.
+            public var recordingBase64: Swift.String
+            /// Creates a new `UploadRecordingRequest`.
+            ///
+            /// - Parameters:
+            ///   - sha256:
+            ///   - recordingBase64:
+            public init(
+                sha256: Swift.String,
+                recordingBase64: Swift.String
+            ) {
+                self.sha256 = sha256
+                self.recordingBase64 = recordingBase64
+            }
+            public enum CodingKeys: String, CodingKey {
+                case sha256
+                case recordingBase64
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.sha256 = try container.decode(
+                    Swift.String.self,
+                    forKey: .sha256
+                )
+                self.recordingBase64 = try container.decode(
+                    Swift.String.self,
+                    forKey: .recordingBase64
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "sha256",
+                    "recordingBase64"
                 ])
             }
         }
@@ -1157,55 +1485,6 @@ extension Components {
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/StepKind`.
-        @frozen public enum StepKind: String, Codable, Hashable, Sendable, CaseIterable {
-            case warmUp = "warmUp"
-            case work = "work"
-            case recovery = "recovery"
-            case coolDown = "coolDown"
-        }
-        /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded`.
-        public struct BadRequestErrorEncoded: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
-            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                case _commat_leveretContractBadRequestError = "@leveret/contract/BadRequestError"
-            }
-            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
-            public var _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload
-            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/message`.
-            public var message: Swift.String
-            /// Creates a new `BadRequestErrorEncoded`.
-            ///
-            /// - Parameters:
-            ///   - _tag:
-            ///   - message:
-            public init(
-                _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload,
-                message: Swift.String
-            ) {
-                self._tag = _tag
-                self.message = message
-            }
-            public enum CodingKeys: String, CodingKey {
-                case _tag
-                case message
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self._tag = try container.decode(
-                    Components.Schemas.BadRequestErrorEncoded._TagPayload.self,
-                    forKey: ._tag
-                )
-                self.message = try container.decode(
-                    Swift.String.self,
-                    forKey: .message
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "_tag",
-                    "message"
-                ])
-            }
-        }
         /// - Remark: Generated from `#/components/schemas/ImportFitResponse`.
         public struct ImportFitResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ImportFitResponse/version`.
@@ -1306,6 +1585,334 @@ extension Components {
                     "filename",
                     "fitBase64"
                 ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchPollResponse`.
+        @frozen public enum WatchPollResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WatchPollResponse/case1`.
+            case WatchPollPending(Components.Schemas.WatchPollPending)
+            /// - Remark: Generated from `#/components/schemas/WatchPollResponse/case2`.
+            case WatchPollClaimed(Components.Schemas.WatchPollClaimed)
+            public init(from decoder: any Swift.Decoder) throws {
+                var errors: [any Swift.Error] = []
+                do {
+                    self = .WatchPollPending(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                do {
+                    self = .WatchPollClaimed(try .init(from: decoder))
+                    return
+                } catch {
+                    errors.append(error)
+                }
+                throw Swift.DecodingError.failedToDecodeOneOfSchema(
+                    type: Self.self,
+                    codingPath: decoder.codingPath,
+                    errors: errors
+                )
+            }
+            public func encode(to encoder: any Swift.Encoder) throws {
+                switch self {
+                case let .WatchPollPending(value):
+                    try value.encode(to: encoder)
+                case let .WatchPollClaimed(value):
+                    try value.encode(to: encoder)
+                }
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchPollClaimed`.
+        public struct WatchPollClaimed: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WatchPollClaimed/status`.
+            @frozen public enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case claimed = "claimed"
+            }
+            /// - Remark: Generated from `#/components/schemas/WatchPollClaimed/status`.
+            public var status: Components.Schemas.WatchPollClaimed.StatusPayload
+            /// - Remark: Generated from `#/components/schemas/WatchPollClaimed/sessionToken`.
+            public var sessionToken: Swift.String
+            /// Creates a new `WatchPollClaimed`.
+            ///
+            /// - Parameters:
+            ///   - status:
+            ///   - sessionToken:
+            public init(
+                status: Components.Schemas.WatchPollClaimed.StatusPayload,
+                sessionToken: Swift.String
+            ) {
+                self.status = status
+                self.sessionToken = sessionToken
+            }
+            public enum CodingKeys: String, CodingKey {
+                case status
+                case sessionToken
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.status = try container.decode(
+                    Components.Schemas.WatchPollClaimed.StatusPayload.self,
+                    forKey: .status
+                )
+                self.sessionToken = try container.decode(
+                    Swift.String.self,
+                    forKey: .sessionToken
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "status",
+                    "sessionToken"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchPollPending`.
+        public struct WatchPollPending: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WatchPollPending/status`.
+            @frozen public enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case pending = "pending"
+            }
+            /// - Remark: Generated from `#/components/schemas/WatchPollPending/status`.
+            public var status: Components.Schemas.WatchPollPending.StatusPayload
+            /// Creates a new `WatchPollPending`.
+            ///
+            /// - Parameters:
+            ///   - status:
+            public init(status: Components.Schemas.WatchPollPending.StatusPayload) {
+                self.status = status
+            }
+            public enum CodingKeys: String, CodingKey {
+                case status
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.status = try container.decode(
+                    Components.Schemas.WatchPollPending.StatusPayload.self,
+                    forKey: .status
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "status"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchPollRequest`.
+        public struct WatchPollRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WatchPollRequest/code`.
+            public var code: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WatchPollRequest/pollSecret`.
+            public var pollSecret: Swift.String
+            /// Creates a new `WatchPollRequest`.
+            ///
+            /// - Parameters:
+            ///   - code:
+            ///   - pollSecret:
+            public init(
+                code: Swift.String,
+                pollSecret: Swift.String
+            ) {
+                self.code = code
+                self.pollSecret = pollSecret
+            }
+            public enum CodingKeys: String, CodingKey {
+                case code
+                case pollSecret
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.code = try container.decode(
+                    Swift.String.self,
+                    forKey: .code
+                )
+                self.pollSecret = try container.decode(
+                    Swift.String.self,
+                    forKey: .pollSecret
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "code",
+                    "pollSecret"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TooManyRequestsErrorEncoded`.
+        public struct TooManyRequestsErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TooManyRequestsErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractTooManyRequestsError = "@leveret/contract/TooManyRequestsError"
+            }
+            /// - Remark: Generated from `#/components/schemas/TooManyRequestsErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.TooManyRequestsErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/TooManyRequestsErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `TooManyRequestsErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.TooManyRequestsErrorEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.TooManyRequestsErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchClaimResponse`.
+        public struct WatchClaimResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WatchClaimResponse/ok`.
+            public var ok: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/WatchClaimResponse/deviceId`.
+            public var deviceId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WatchClaimResponse/deviceLabel`.
+            public var deviceLabel: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WatchClaimResponse/expiresAt`.
+            public var expiresAt: Swift.Int
+            /// Creates a new `WatchClaimResponse`.
+            ///
+            /// - Parameters:
+            ///   - ok:
+            ///   - deviceId:
+            ///   - deviceLabel:
+            ///   - expiresAt:
+            public init(
+                ok: Swift.Bool,
+                deviceId: Swift.String,
+                deviceLabel: Swift.String,
+                expiresAt: Swift.Int
+            ) {
+                self.ok = ok
+                self.deviceId = deviceId
+                self.deviceLabel = deviceLabel
+                self.expiresAt = expiresAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case ok
+                case deviceId
+                case deviceLabel
+                case expiresAt
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.ok = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .ok
+                )
+                self.deviceId = try container.decode(
+                    Swift.String.self,
+                    forKey: .deviceId
+                )
+                self.deviceLabel = try container.decode(
+                    Swift.String.self,
+                    forKey: .deviceLabel
+                )
+                self.expiresAt = try container.decode(
+                    Swift.Int.self,
+                    forKey: .expiresAt
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "ok",
+                    "deviceId",
+                    "deviceLabel",
+                    "expiresAt"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchClaimRequest`.
+        public struct WatchClaimRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WatchClaimRequest/code`.
+            public var code: Swift.String
+            /// Creates a new `WatchClaimRequest`.
+            ///
+            /// - Parameters:
+            ///   - code:
+            public init(code: Swift.String) {
+                self.code = code
+            }
+            public enum CodingKeys: String, CodingKey {
+                case code
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.code = try container.decode(
+                    Swift.String.self,
+                    forKey: .code
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "code"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchCodeResponse`.
+        public struct WatchCodeResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WatchCodeResponse/code`.
+            public var code: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WatchCodeResponse/pollSecret`.
+            public var pollSecret: Swift.String
+            /// - Remark: Generated from `#/components/schemas/WatchCodeResponse/expiresAt`.
+            public var expiresAt: Swift.Int
+            /// Creates a new `WatchCodeResponse`.
+            ///
+            /// - Parameters:
+            ///   - code:
+            ///   - pollSecret:
+            ///   - expiresAt:
+            public init(
+                code: Swift.String,
+                pollSecret: Swift.String,
+                expiresAt: Swift.Int
+            ) {
+                self.code = code
+                self.pollSecret = pollSecret
+                self.expiresAt = expiresAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case code
+                case pollSecret
+                case expiresAt
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.code = try container.decode(
+                    Swift.String.self,
+                    forKey: .code
+                )
+                self.pollSecret = try container.decode(
+                    Swift.String.self,
+                    forKey: .pollSecret
+                )
+                self.expiresAt = try container.decode(
+                    Swift.Int.self,
+                    forKey: .expiresAt
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "code",
+                    "pollSecret",
+                    "expiresAt"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WatchCodeRequest`.
+        public struct WatchCodeRequest: Codable, Hashable, Sendable {
+            /// Creates a new `WatchCodeRequest`.
+            public init() {}
+            public init(from decoder: any Swift.Decoder) throws {
+                try decoder.ensureNoAdditionalProperties(knownKeys: [])
             }
         }
         /// - Remark: Generated from `#/components/schemas/LogoutResponse`.

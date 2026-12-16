@@ -2,7 +2,7 @@
  * Domain schemas, errors, and versioned SQLite migrations for the per-user
  * Durable Object store (docs/architecture/decisions/0015-phone-first.md).
  */
-import type { RunSignature64 } from "@leveret/contract/Runs";
+import type { RunSignature64, RunStepResult } from "@leveret/contract/Runs";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -124,6 +124,7 @@ export interface RecordRunInput {
   readonly strydCpWatts: number | null;
   readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
+  readonly stepResults?: ReadonlyArray<RunStepResult>;
   readonly powerW: ReadonlyArray<number | null>;
   readonly sampleObjectKey: string;
   readonly sampleSha256: string;
@@ -136,6 +137,25 @@ export interface RecordRunResult {
   readonly deduplicated: boolean;
   readonly changeSeq: number;
 }
+
+export type RecordWatchRecordingResult =
+  | {
+      readonly status: "created";
+      readonly runId: string;
+      readonly sha256: string;
+      readonly changeSeq: number;
+    }
+  | {
+      readonly status: "deduplicated";
+      readonly runId: string;
+      readonly sha256: string;
+      readonly changeSeq: number;
+    }
+  | {
+      readonly status: "conflict";
+      readonly runId: string;
+      readonly existingSha256: string;
+    };
 
 export interface StoredRun {
   readonly id: string;
@@ -155,6 +175,7 @@ export interface StoredRun {
   readonly load: number;
   readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
+  readonly stepResults: ReadonlyArray<RunStepResult>;
   readonly sampleObjectKey: string;
   readonly sampleSha256: string;
   readonly originalObjectKey: string;
@@ -188,13 +209,14 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 3;
+export const LATEST_SCHEMA_VERSION = 4;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
  * Version 1 creates `store_meta`, `workouts`, and `planned_runs`.
  * Version 2 adds the `family` column to `workouts` with a safe default for existing rows.
  * Version 3 adds `runs`, `run_best_powers`, `fitness_daily`, and `cp_history`.
+ * Version 4 adds `run_step_results` for planned-versus-actual workout step execution.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -273,6 +295,30 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         change_seq INTEGER NOT NULL
       ) STRICT`,
       `CREATE INDEX IF NOT EXISTS idx_cp_history_date ON cp_history (date ASC)`,
+    ],
+  },
+  {
+    version: 4,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS run_step_results (
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        step_index INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        started_at_sec INTEGER NOT NULL,
+        ended_at_sec INTEGER NOT NULL,
+        actual_duration_sec INTEGER NOT NULL,
+        actual_distance_m REAL NOT NULL,
+        average_power_w REAL,
+        average_heart_rate_bpm REAL,
+        average_speed_mps REAL,
+        planned_duration_sec REAL,
+        planned_distance_m REAL,
+        planned_min_power_w REAL,
+        planned_max_power_w REAL,
+        in_target_pct REAL,
+        PRIMARY KEY (run_id, step_index)
+      ) STRICT`,
     ],
   },
 ];

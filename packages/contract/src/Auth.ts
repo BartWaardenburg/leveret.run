@@ -11,11 +11,19 @@ import { InternalError, Unauthorized } from "./Errors.ts";
 /** Name of the `HttpOnly` session cookie set for web clients. */
 export const SESSION_COOKIE_NAME = "leveret_session";
 
+/** Scope of an authenticated session: full web/phone access or narrow watch access. */
+export const SessionScope = Schema.Literals(["full", "watch"]).annotate({
+  identifier: "SessionScope",
+});
+
+export type SessionScope = typeof SessionScope.Type;
+
 /** Authenticated session derived strictly from the session token, never from request input. */
 export interface SessionContext {
   readonly userId: string;
   readonly deviceId: string;
   readonly tokenHash: string;
+  readonly scope: SessionScope;
   readonly expiresAt: number;
 }
 
@@ -95,3 +103,51 @@ export const SessionInfoResponse = Schema.Struct({
 export const LogoutResponse = Schema.Struct({
   ok: Schema.Literal(true),
 }).annotate({ identifier: "LogoutResponse" });
+
+/** Request from a watch to allocate a short pairing code and poll secret. */
+export const WatchCodeRequest = Schema.Struct({
+  deviceLabel: Schema.optional(Schema.NonEmptyString),
+}).annotate({ identifier: "WatchCodeRequest" });
+
+/** Pairing code and poll secret returned to the watch (10 minute TTL). */
+export const WatchCodeResponse = Schema.Struct({
+  code: Schema.NonEmptyString,
+  pollSecret: Schema.NonEmptyString,
+  expiresAt: Schema.Int,
+}).annotate({ identifier: "WatchCodeResponse" });
+
+/** Request from a signed-in web user to claim a watch pairing code. */
+export const WatchClaimRequest = Schema.Struct({
+  code: Schema.NonEmptyString,
+  deviceLabel: Schema.optional(Schema.NonEmptyString),
+}).annotate({ identifier: "WatchClaimRequest" });
+
+/** Confirmation returned to the web user after claiming a watch code. */
+export const WatchClaimResponse = Schema.Struct({
+  ok: Schema.Literal(true),
+  deviceId: Schema.NonEmptyString,
+  deviceLabel: Schema.NonEmptyString,
+  expiresAt: Schema.Int,
+}).annotate({ identifier: "WatchClaimResponse" });
+
+/** Poll request from a watch waiting for its pairing code to be claimed. */
+export const WatchPollRequest = Schema.Struct({
+  code: Schema.NonEmptyString,
+  pollSecret: Schema.NonEmptyString,
+}).annotate({ identifier: "WatchPollRequest" });
+
+/** Watch poll response while the pairing code has not yet been claimed. */
+export const WatchPollPending = Schema.Struct({
+  status: Schema.Literal("pending"),
+}).annotate({ identifier: "WatchPollPending" });
+
+/** Watch poll response delivering the single-use watch-scoped bearer session token. */
+export const WatchPollClaimed = Schema.Struct({
+  status: Schema.Literal("claimed"),
+  sessionToken: Schema.NonEmptyString,
+}).annotate({ identifier: "WatchPollClaimed" });
+
+/** Result of polling a watch pairing code. */
+export const WatchPollResponse = Schema.Union([WatchPollPending, WatchPollClaimed], {
+  mode: "oneOf",
+}).annotate({ identifier: "WatchPollResponse" });
