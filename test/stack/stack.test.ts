@@ -169,7 +169,11 @@ const bytesToBase64 = (bytes: Uint8Array): string => {
   return btoa(binary);
 };
 
-const buildSyntheticFitBase64 = (isoStart: string, sampleCount: number): string => {
+const buildSyntheticFitBase64 = (
+  isoStart: string,
+  sampleCount: number,
+  powerAtSecond: (second: number) => number = (second) => 270 + (second % 10),
+): string => {
   const startDate = DateTime.toDateUtc(DateTime.makeUnsafe(isoStart));
   const encoder = new FitEncoder();
   const startFitTs = FitEncoder.toFitTimestamp(startDate);
@@ -187,7 +191,7 @@ const buildSyntheticFitBase64 = (isoStart: string, sampleCount: number): string 
       { number: 4, size: 1, baseType: FitBaseType.Uint8, value: 89 },
       { number: 5, size: 4, baseType: FitBaseType.Uint32, value: Math.round(i * 3.6 * 100) },
       { number: 6, size: 2, baseType: FitBaseType.Uint16, value: 3600 },
-      { number: 7, size: 2, baseType: FitBaseType.Uint16, value: 270 + (i % 10) },
+      { number: 7, size: 2, baseType: FitBaseType.Uint16, value: powerAtSecond(i) },
       { number: 2, size: 2, baseType: FitBaseType.Uint16, value: Math.round((15 + 500) * 5) },
     ]);
   }
@@ -763,6 +767,7 @@ test(
       PreparedRuns,
     );
     expect(nextRuns.status).toBe(200);
+    expect(nextRuns.data).toEqual({ version: 1, runs: [] });
 
     const forbiddenRuns = yield* sendText(
       HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs`), watchHeaders),
@@ -950,5 +955,121 @@ test(
       watchHeaders,
     );
     expect(conflictRes.status).toBe(409);
+  }),
+);
+
+test(
+  "compiles the starter threshold workout on GET /runs/next for a watch token once critical power is fitted",
+  Effect.gen(function* () {
+    const { apiUrl } = yield* context;
+    const authenticator = yield* makeSoftwareAuthenticator;
+    const rpId = "localhost";
+    const origin = "http://localhost";
+
+    // 1. Register user and pair a watch-scoped bearer token
+    const regOpts = yield* postJson(
+      `${apiUrl}/auth/passkey/register/options`,
+      { deviceLabel: "CP Compile Web" },
+      PasskeyRegisterOptionsResponse,
+    );
+    const attestation = yield* authenticator.register(
+      String(regOpts.data.options["challenge"]),
+      rpId,
+      origin,
+    );
+    const regVerify = yield* postJson(
+      `${apiUrl}/auth/passkey/register/verify`,
+      {
+        challengeId: regOpts.data.challengeId,
+        deviceLabel: "CP Compile Web",
+        response: attestation,
+      },
+      AuthSessionResponse,
+    );
+    expect(regVerify.status).toBe(200);
+    const fullHeaders = { authorization: `Bearer ${regVerify.data.sessionToken}` };
+
+    const watchCode = yield* postJson(
+      `${apiUrl}/auth/watch/code`,
+      { deviceLabel: "Apple Watch Ultra 2" },
+      WatchCodeResponse,
+    );
+    const claimRes = yield* postJson(
+      `${apiUrl}/auth/watch/claim`,
+      { code: watchCode.data.code },
+      WatchClaimResponse,
+      fullHeaders,
+    );
+    expect(claimRes.status).toBe(200);
+
+    const claimedPoll = yield* postJson(
+      `${apiUrl}/auth/watch/poll`,
+      { code: watchCode.data.code, pollSecret: watchCode.data.pollSecret },
+      WatchPollResponse,
+    );
+    expect(claimedPoll.status).toBe(200);
+    expect(claimedPoll.data.status).toBe("claimed");
+    if (claimedPoll.data.status !== "claimed") {
+      return;
+    }
+    const watchHeaders = { authorization: `Bearer ${claimedPoll.data.sessionToken}` };
+
+    // 2. Import a 10-minute run whose power profile follows P(t) = 300 + 15000 / t exactly
+    // (120s at 425 W followed by 480s at 300 W), fitting CP = 300 W.
+    const cpFitBase64 = buildSyntheticFitBase64("2026-10-18T07:30:00.000Z", 600, (second) =>
+      second < 120 ? 425 : 300,
+    );
+    const imported = yield* postJson(
+      `${apiUrl}/imports/fit`,
+      { filename: "cp-fit.fit", fitBase64: cpFitBase64 },
+      ImportFitResponse,
+      fullHeaders,
+    );
+    expect(imported.status).toBe(200);
+
+    const fitness = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/fitness`), fullHeaders),
+      FitnessReportDocument,
+    );
+    expect(fitness.status).toBe(200);
+    expect(fitness.data.latestCpWatts).toBe(300);
+
+    // 3. Watch fetches GET /runs/next and receives the compiled starter workout
+    const nextRuns = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs/next`), watchHeaders),
+      PreparedRuns,
+    );
+    expect(nextRuns.status).toBe(200);
+    expect(nextRuns.data.version).toBe(1);
+    expect(nextRuns.data.runs).toHaveLength(1);
+
+    const compiled = nextRuns.data.runs[0];
+    expect(compiled?.name).toBe("5 x 4 min threshold");
+    expect(compiled?.family).toBe("reps");
+    expect(compiled?.steps).toHaveLength(12);
+    expect(compiled?.steps[0]).toEqual({
+      name: "Warm-up",
+      kind: "warmUp",
+      end: { type: "time", seconds: 600 },
+      target: { type: "power", minWatts: 210, maxWatts: 240 },
+    });
+    expect(compiled?.steps[1]).toEqual({
+      name: "Threshold 1 of 5",
+      kind: "work",
+      end: { type: "time", seconds: 240 },
+      target: { type: "power", minWatts: 294, maxWatts: 306 },
+    });
+    expect(compiled?.steps[2]).toEqual({
+      name: "Recovery 1 of 5",
+      kind: "recovery",
+      end: { type: "time", seconds: 120 },
+      target: { type: "power", minWatts: 195, maxWatts: 225 },
+    });
+    expect(compiled?.steps[11]).toEqual({
+      name: "Cool-down",
+      kind: "coolDown",
+      end: { type: "time", seconds: 600 },
+      target: { type: "power", minWatts: 195, maxWatts: 225 },
+    });
   }),
 );

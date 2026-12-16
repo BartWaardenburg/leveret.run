@@ -213,6 +213,7 @@ describe("workout compiler", () => {
 
       const validated = yield* decodePreparedRun(summary.run);
       expect(validated.date).toBe("2026-12-16");
+      expect(validated.family).toBe("reps");
       expect(validated.steps).toHaveLength(12);
       expect(summary.totalPlannedSeconds).toBe(3000);
       expect(plannedDurationSeconds(validated)).toBe(3000);
@@ -288,6 +289,7 @@ describe("workout compiler", () => {
         });
 
         expect(summary.totalPlannedSeconds).toBeNull();
+        expect(summary.run.family).toBe("test");
         expect(summary.run.steps[0]?.target).toEqual({
           type: "power",
           minWatts: 290,

@@ -326,6 +326,7 @@ export const compileWorkout = (
       id: options.runId,
       name: workout.name,
       date,
+      family: workout.family,
       steps,
     }).pipe(
       Effect.mapError(

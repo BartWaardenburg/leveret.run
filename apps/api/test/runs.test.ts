@@ -2,6 +2,7 @@ import { LeveretApi } from "@leveret/contract/Api";
 import { InternalError, Unauthorized } from "@leveret/contract/Errors";
 import { PreparedRuns } from "@leveret/contract/PreparedRun";
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
@@ -13,6 +14,7 @@ import { type ApiBackend, apiRoutes, makeApiRoutes } from "../src/http/routes.ts
 
 const makeTestBackend = (
   verifySessionToken: ApiBackend["auth"]["verifySessionToken"],
+  latestCpWatts: number | null = null,
 ): ApiBackend => ({
   auth: {
     secureCookie: false,
@@ -32,7 +34,12 @@ const makeTestBackend = (
   recordWatchRecording: () => Effect.fail(new InternalError({ message: "not implemented" })),
   listRuns: () => Effect.fail(new InternalError({ message: "not implemented" })),
   getRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  getFitnessReport: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  getFitnessReport: () =>
+    Effect.succeed({
+      latestCpWatts,
+      series: [],
+      cpHistory: [],
+    }),
 });
 
 const PUBLIC_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
@@ -54,18 +61,20 @@ const materializePath = (path: string): string =>
   Str.replace(/:([A-Za-z0-9_]+)/gu, "test_id")(path);
 
 describe("the next prepared runs", () => {
-  it.effect("answers authenticated GET /runs/next with a prepared runs document", () =>
+  it.effect("returns an empty prepared runs list when no critical power is fitted yet", () =>
     Effect.gen(function* () {
-      const backend = makeTestBackend((token) =>
-        token === "valid-token"
-          ? Effect.succeed({
-              userId: "user-1",
-              deviceId: "device-1",
-              tokenHash: "hash-1",
-              scope: "full",
-              expiresAt: 1_900_000_000_000,
-            })
-          : Effect.fail(new Unauthorized({ message: "Invalid session." })),
+      const backend = makeTestBackend(
+        (token) =>
+          token === "valid-token"
+            ? Effect.succeed({
+                userId: "user-1",
+                deviceId: "device-1",
+                tokenHash: "hash-1",
+                scope: "full",
+                expiresAt: 1_900_000_000_000,
+              })
+            : Effect.fail(new Unauthorized({ message: "Invalid session." })),
+        null,
       );
       const app = HttpRouter.toWebHandler(
         makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
@@ -85,6 +94,77 @@ describe("the next prepared runs", () => {
       const document = yield* Schema.decodeUnknownEffect(PreparedRuns)(body);
       expect(document).toEqual({ version: 1, runs: [] });
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "compiles the starter threshold workout with absolute watt targets when critical power is fitted",
+    () =>
+      Effect.gen(function* () {
+        const backend = makeTestBackend(
+          (token) =>
+            token === "watch-token"
+              ? Effect.succeed({
+                  userId: "user-1",
+                  deviceId: "watch-1",
+                  tokenHash: "hash-watch",
+                  scope: "watch",
+                  expiresAt: 1_900_000_000_000,
+                })
+              : Effect.fail(new Unauthorized({ message: "Invalid session." })),
+          300,
+        );
+        const app = HttpRouter.toWebHandler(
+          makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
+          { disableLogger: true },
+        );
+        yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+
+        const expectedDate = DateTime.formatIsoDateUtc(DateTime.nowUnsafe());
+        const response = yield* Effect.promise(() =>
+          app.handler(
+            new Request("http://localhost/runs/next", {
+              headers: { authorization: "Bearer watch-token" },
+            }),
+          ),
+        );
+        expect(response.status).toBe(200);
+        const body = yield* Effect.promise(() => response.json());
+        const document = yield* Schema.decodeUnknownEffect(PreparedRuns)(body);
+        expect(document.version).toBe(1);
+        expect(document.runs).toHaveLength(1);
+
+        const compiled = document.runs[0];
+        expect(compiled).toBeDefined();
+        expect(compiled?.id).toBe(`threshold-5x4m-${expectedDate}`);
+        expect(compiled?.name).toBe("5 x 4 min threshold");
+        expect(compiled?.date).toBe(expectedDate);
+        expect(compiled?.family).toBe("reps");
+        expect(compiled?.steps).toHaveLength(12);
+        expect(compiled?.steps[0]).toEqual({
+          name: "Warm-up",
+          kind: "warmUp",
+          end: { type: "time", seconds: 600 },
+          target: { type: "power", minWatts: 210, maxWatts: 240 },
+        });
+        expect(compiled?.steps[1]).toEqual({
+          name: "Threshold 1 of 5",
+          kind: "work",
+          end: { type: "time", seconds: 240 },
+          target: { type: "power", minWatts: 294, maxWatts: 306 },
+        });
+        expect(compiled?.steps[2]).toEqual({
+          name: "Recovery 1 of 5",
+          kind: "recovery",
+          end: { type: "time", seconds: 120 },
+          target: { type: "power", minWatts: 195, maxWatts: 225 },
+        });
+        expect(compiled?.steps[11]).toEqual({
+          name: "Cool-down",
+          kind: "coolDown",
+          end: { type: "time", seconds: 600 },
+          target: { type: "power", minWatts: 195, maxWatts: 225 },
+        });
+      }).pipe(Effect.scoped),
   );
 });
 
