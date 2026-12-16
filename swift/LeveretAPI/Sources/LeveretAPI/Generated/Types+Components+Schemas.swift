@@ -1731,6 +1731,48 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/TooManyRequestsErrorEncoded`.
+        public struct TooManyRequestsErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TooManyRequestsErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractTooManyRequestsError = "@leveret/contract/TooManyRequestsError"
+            }
+            /// - Remark: Generated from `#/components/schemas/TooManyRequestsErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.TooManyRequestsErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/TooManyRequestsErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `TooManyRequestsErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.TooManyRequestsErrorEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.TooManyRequestsErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/WatchClaimResponse`.
         public struct WatchClaimResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/WatchClaimResponse/ok`.

@@ -65,6 +65,18 @@ export class ConflictError extends Schema.TaggedError<ConflictError>()(
   },
 ) {}
 
+/** Caller exceeded the rate limit for this endpoint (429). */
+export class TooManyRequestsError extends Schema.TaggedError<TooManyRequestsError>()(
+  "@leveret/contract/TooManyRequestsError",
+  {
+    message: Schema.String,
+  },
+  {
+    identifier: "TooManyRequestsError",
+    httpApiStatus: 429,
+  },
+) {}
+
 /** Unexpected backend storage or processing failure (500). */
 export class InternalError extends Schema.TaggedError<InternalError>()(
   "@leveret/contract/InternalError",

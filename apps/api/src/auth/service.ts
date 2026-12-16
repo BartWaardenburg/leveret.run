@@ -3,7 +3,12 @@
  * backed by `@simplewebauthn/server` and the D1 accounts store (ADR 0009).
  */
 import { type SessionScope, WebAuthnJsonObject } from "@leveret/contract/Auth";
-import { BadRequestError, InternalError, Unauthorized } from "@leveret/contract/Errors";
+import {
+  BadRequestError,
+  InternalError,
+  TooManyRequestsError,
+  Unauthorized,
+} from "@leveret/contract/Errors";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -31,16 +36,22 @@ import {
   completeLoginBatch,
   completeRegistrationBatch,
   consumeChallenge,
+  consumeRateLimitBucket,
   findActiveSession,
   findPasskeyById,
   insertChallenge,
   insertWatchLinkCode,
   pollWatchLinkCode,
+  pruneExpiredWatchLinkCodes,
   revokeSessionBatch,
 } from "./store.ts";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const WATCH_CODE_TTL_MS = 10 * 60 * 1000;
+const WATCH_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const WATCH_CODE_MAX_PER_WINDOW = 10;
+const WATCH_CLAIM_MAX_PER_USER_WINDOW = 10;
+const WATCH_CLAIM_MAX_PER_IP_WINDOW = 20;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const TransportLiteral = Schema.Literals([
@@ -176,14 +187,16 @@ export interface PasskeyAuthService {
   readonly logoutSession: (tokenHash: string, userId: string) => Effect.Effect<void, InternalError>;
   readonly createWatchCode: (
     deviceLabel: string | undefined,
+    clientKey?: string,
   ) => Effect.Effect<
     { readonly code: string; readonly pollSecret: string; readonly expiresAt: number },
-    BadRequestError | InternalError
+    BadRequestError | TooManyRequestsError | InternalError
   >;
   readonly claimWatchCode: (input: {
     readonly userId: string;
     readonly code: string;
     readonly deviceLabel: string | undefined;
+    readonly clientKey?: string;
   }) => Effect.Effect<
     {
       readonly ok: true;
@@ -191,7 +204,7 @@ export interface PasskeyAuthService {
       readonly deviceLabel: string;
       readonly expiresAt: number;
     },
-    BadRequestError | InternalError
+    BadRequestError | TooManyRequestsError | InternalError
   >;
   readonly pollWatchCode: (input: {
     readonly code: string;
@@ -504,9 +517,21 @@ export const makePasskeyAuthService = (
         });
       }).pipe(Effect.mapError(mapStoreError)),
 
-    createWatchCode: (deviceLabel) =>
+    createWatchCode: (deviceLabel, clientKey) =>
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
+        const allowed = yield* consumeRateLimitBucket(sql, {
+          key: `watch-code:${clientKey ?? "local"}`,
+          nowMs,
+          windowMs: WATCH_RATE_LIMIT_WINDOW_MS,
+          maxRequests: WATCH_CODE_MAX_PER_WINDOW,
+        }).pipe(Effect.mapError(mapStoreError));
+        if (!allowed) {
+          return yield* new TooManyRequestsError({
+            message: "Too many watch pairing code requests. Try again later.",
+          });
+        }
+        yield* pruneExpiredWatchLinkCodes(sql, nowMs).pipe(Effect.mapError(mapStoreError));
         const code = randomWatchCode();
         const pollSecret = randomToken(32);
         const pollSecretHash = yield* sha256HexString(pollSecret).pipe(
@@ -526,6 +551,29 @@ export const makePasskeyAuthService = (
     claimWatchCode: (input) =>
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
+        const userAllowed = yield* consumeRateLimitBucket(sql, {
+          key: `watch-claim:user:${input.userId}`,
+          nowMs,
+          windowMs: WATCH_RATE_LIMIT_WINDOW_MS,
+          maxRequests: WATCH_CLAIM_MAX_PER_USER_WINDOW,
+        }).pipe(Effect.mapError(mapStoreError));
+        if (!userAllowed) {
+          return yield* new TooManyRequestsError({
+            message: "Too many watch pairing attempts. Try again later.",
+          });
+        }
+        const ipAllowed = yield* consumeRateLimitBucket(sql, {
+          key: `watch-claim:ip:${input.clientKey ?? "local"}`,
+          nowMs,
+          windowMs: WATCH_RATE_LIMIT_WINDOW_MS,
+          maxRequests: WATCH_CLAIM_MAX_PER_IP_WINDOW,
+        }).pipe(Effect.mapError(mapStoreError));
+        if (!ipAllowed) {
+          return yield* new TooManyRequestsError({
+            message: "Too many watch pairing attempts from this address. Try again later.",
+          });
+        }
+        yield* pruneExpiredWatchLinkCodes(sql, nowMs).pipe(Effect.mapError(mapStoreError));
         const normalizedCode = Str.toUpperCase(Str.trim(input.code));
         if (normalizedCode.length !== 6) {
           return yield* new BadRequestError({

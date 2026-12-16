@@ -399,12 +399,27 @@ const assembleColumns = (
   };
 };
 
+/** Maximum supported 1 Hz sample count per run (24 hours). */
+export const MAX_SAMPLE_COUNT = 86_400;
+
 /** Decodes an uncompressed LVRC binary buffer back into `RunSampleColumns`. */
 export const decodeSampleColumnsRaw = (
   raw: Uint8Array,
 ): Effect.Effect<RunSampleColumns, ColumnCodecError> =>
   Effect.gen(function* () {
     const { sampleCount, columnCount } = yield* parseHeader(raw);
+    if (sampleCount > MAX_SAMPLE_COUNT) {
+      return yield* new ColumnCodecError({
+        operation: "decodeSampleColumnsRaw",
+        message: `Sample count ${String(sampleCount)} exceeds maximum supported count ${String(MAX_SAMPLE_COUNT)}.`,
+      });
+    }
+    if (sampleCount > 0 && columnCount === 0) {
+      return yield* new ColumnCodecError({
+        operation: "decodeSampleColumnsRaw",
+        message: "Non-empty sample buffer must declare at least one column.",
+      });
+    }
     const maskBytes = Math.ceil(sampleCount / 8);
     const decodedById = new Map<number, ReadonlyArray<number | null>>();
     let cursor = 11;

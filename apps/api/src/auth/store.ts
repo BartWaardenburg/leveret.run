@@ -350,6 +350,55 @@ export const revokeSessionBatch = (
     },
   ]);
 
+export const pruneExpiredWatchLinkCodes = (
+  sql: AccountsSql,
+  nowMs: number,
+): Effect.Effect<void, AccountsStoreError> =>
+  sql.execute("DELETE FROM watch_link_codes WHERE expires_at <= ?", [nowMs]);
+
+const RateLimitCountRow = Schema.Struct({
+  count: Schema.Int,
+});
+
+/**
+ * Atomically increments a fixed-window rate limit counter in D1 and returns
+ * whether the request is within `maxRequests` for the current window.
+ */
+export const consumeRateLimitBucket = (
+  sql: AccountsSql,
+  input: {
+    readonly key: string;
+    readonly nowMs: number;
+    readonly windowMs: number;
+    readonly maxRequests: number;
+  },
+): Effect.Effect<boolean, AccountsStoreError> =>
+  Effect.gen(function* () {
+    const rows = yield* sql.query(
+      `INSERT INTO rate_limits (bucket_key, window_start, count)
+       VALUES (?, ?, 1)
+       ON CONFLICT(bucket_key) DO UPDATE SET
+         count = CASE WHEN window_start + ? <= ? THEN 1 ELSE count + 1 END,
+         window_start = CASE WHEN window_start + ? <= ? THEN ? ELSE window_start END
+       RETURNING count`,
+      [
+        input.key,
+        input.nowMs,
+        input.windowMs,
+        input.nowMs,
+        input.windowMs,
+        input.nowMs,
+        input.nowMs,
+      ],
+    );
+    const first = Arr.head(rows);
+    if (Option.isNone(first)) {
+      return false;
+    }
+    const decoded = yield* decodeOne(RateLimitCountRow, "consumeRateLimitBucket", first.value);
+    return decoded.count <= input.maxRequests;
+  });
+
 export const insertWatchLinkCode = (
   sql: AccountsSql,
   input: {

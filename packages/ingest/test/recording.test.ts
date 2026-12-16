@@ -110,4 +110,46 @@ describe("versioned watch recording codec (ADR 0006)", () => {
       expect(truncated._tag).toBe("Failure");
     }),
   );
+
+  it.effect(
+    "rejects huge sampleCount, invalid UTF-8 header, and deflate bombs as typed failures",
+    () =>
+      Effect.gen(function* () {
+        // 1. Invalid UTF-8 in header -> typed Failure, never a defect
+        const badUtf8 = new Uint8Array([0x4c, 0x56, 0x52, 0x52, 1, 0, 2, 0, 0, 0, 0xff, 0xfe]);
+        const utf8Result = yield* Effect.result(decodeRecording(badUtf8));
+        expect(utf8Result._tag).toBe("Failure");
+
+        // 2. Tiny LVRR with sampleCount = 10_000_000 and columnCount = 0
+        const headerBytes = new TextEncoder().encode(
+          '{"version":1,"runId":"run-dos","preparedRunId":null,"powerSource":"pod","device":"Watch","startedAt":1797408000000,"sampleRateHz":1,"columns":["elapsedSec"],"stepEvents":[]}',
+        );
+        const lvrcHeader = new Uint8Array([
+          0x4c, 0x56, 0x52, 0x43, 1, 1, 0x80, 0x96, 0x98, 0x00, 0,
+        ]);
+        const oomPacket = new Uint8Array(10 + headerBytes.byteLength + lvrcHeader.byteLength);
+        oomPacket.set([0x4c, 0x56, 0x52, 0x52, 1, 0], 0);
+        new DataView(oomPacket.buffer).setUint32(6, headerBytes.byteLength, true);
+        oomPacket.set(headerBytes, 10);
+        oomPacket.set(lvrcHeader, 10 + headerBytes.byteLength);
+        const oomResult = yield* Effect.result(decodeRecording(oomPacket));
+        expect(oomResult._tag).toBe("Failure");
+
+        // 3. Deflate decompression bomb (> 16 MiB of zeros)
+        const zeros = new Uint8Array(18 * 1024 * 1024);
+        const compressedStream = new Blob([zeros])
+          .stream()
+          .pipeThrough(new CompressionStream("deflate"));
+        const compressed = new Uint8Array(
+          yield* Effect.promise(() => new Response(compressedStream).arrayBuffer()),
+        );
+        const bombPacket = new Uint8Array(10 + headerBytes.byteLength + compressed.byteLength);
+        bombPacket.set([0x4c, 0x56, 0x52, 0x52, 1, 1], 0);
+        new DataView(bombPacket.buffer).setUint32(6, headerBytes.byteLength, true);
+        bombPacket.set(headerBytes, 10);
+        bombPacket.set(compressed, 10 + headerBytes.byteLength);
+        const bombResult = yield* Effect.result(decodeRecording(bombPacket));
+        expect(bombResult._tag).toBe("Failure");
+      }),
+  );
 });

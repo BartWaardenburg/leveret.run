@@ -90,19 +90,62 @@ const deflateCompress = (raw: Uint8Array): Effect.Effect<Uint8Array, RecordingCo
       new RecordingCodecError({ operation: "deflateCompress", message: String(error) }),
   }).pipe(Effect.map((buffer) => new Uint8Array(buffer)));
 
+/** Maximum allowed decompressed LVRC body size in bytes (16 MiB). */
+export const MAX_DECOMPRESSED_RECORDING_BYTES = 16 * 1024 * 1024;
+
+const readStreamWithLimit = (
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+): Effect.Effect<Uint8Array, RecordingCodecError> =>
+  Effect.gen(function* () {
+    const reader = stream.getReader();
+    const chunks: Array<Uint8Array> = [];
+    let total = 0;
+    for (;;) {
+      const next = yield* Effect.tryPromise({
+        try: () => reader.read(),
+        catch: (error) =>
+          new RecordingCodecError({ operation: "deflateDecompress", message: String(error) }),
+      });
+      if (next.done) {
+        break;
+      }
+      if (next.value !== undefined) {
+        total += next.value.byteLength;
+        if (total > maxBytes) {
+          yield* Effect.tryPromise({
+            try: () => reader.cancel(),
+            catch: () =>
+              new RecordingCodecError({
+                operation: "deflateDecompress",
+                message: `Decompressed recording body exceeds ${String(maxBytes)} byte limit.`,
+              }),
+          });
+          return yield* new RecordingCodecError({
+            operation: "deflateDecompress",
+            message: `Decompressed recording body exceeds ${String(maxBytes)} byte limit.`,
+          });
+        }
+        chunks.push(next.value);
+      }
+    }
+    const combined = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      combined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return combined;
+  });
+
 const deflateDecompress = (
   compressed: Uint8Array,
-): Effect.Effect<Uint8Array, RecordingCodecError> =>
-  Effect.tryPromise({
-    try: () => {
-      const stream = new Blob([toArrayBuffer(compressed)])
-        .stream()
-        .pipeThrough(new DecompressionStream("deflate"));
-      return new Response(stream).arrayBuffer();
-    },
-    catch: (error) =>
-      new RecordingCodecError({ operation: "deflateDecompress", message: String(error) }),
-  }).pipe(Effect.map((buffer) => new Uint8Array(buffer)));
+): Effect.Effect<Uint8Array, RecordingCodecError> => {
+  const stream = new Blob([toArrayBuffer(compressed)])
+    .stream()
+    .pipeThrough(new DecompressionStream("deflate"));
+  return readStreamWithLimit(stream, MAX_DECOMPRESSED_RECORDING_BYTES);
+};
 
 const readUint32Le = (bytes: Uint8Array, offset: number): number =>
   ((bytes[offset] ?? 0) |
@@ -239,9 +282,17 @@ export const decodeRecording = (
   Effect.gen(function* () {
     const { compression, bodyOffset } = yield* parseContainerHeader(bytes);
 
-    const headerText = new TextDecoder("utf-8", { fatal: true }).decode(
-      bytes.subarray(CONTAINER_HEADER_BYTES, bodyOffset),
-    );
+    const headerText = yield* Effect.try({
+      try: () =>
+        new TextDecoder("utf-8", { fatal: true }).decode(
+          bytes.subarray(CONTAINER_HEADER_BYTES, bodyOffset),
+        ),
+      catch: (error) =>
+        new RecordingCodecError({
+          operation: "decodeRecording.headerUtf8",
+          message: String(error),
+        }),
+    });
     const header = yield* Schema.decodeEffect(RecordingHeaderJson)(headerText).pipe(
       Effect.mapError(
         (error) =>

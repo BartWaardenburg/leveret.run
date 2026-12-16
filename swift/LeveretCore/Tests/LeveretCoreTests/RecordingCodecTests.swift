@@ -71,3 +71,29 @@ private let vectorURL = URL(fileURLWithPath: #filePath)
         try RecordingCodec.encode(WatchRecording(header: header, samples: samples))
     }
 }
+
+@Test func rejectsSampleCountExceedingLimit() throws {
+    let header = RecordingHeader(
+        runId: "run-dos",
+        preparedRunId: nil,
+        powerSource: .pod,
+        device: "Apple Watch",
+        startedAt: 1_797_408_000_000,
+        columns: ["elapsedSec"],
+        stepEvents: []
+    )
+    let headerData = try JSONEncoder().encode(header)
+    var packet: [UInt8] = [0x4C, 0x56, 0x52, 0x52, 1, 0]
+    let headerLen = UInt32(headerData.count)
+    packet.append(UInt8(headerLen & 0xFF))
+    packet.append(UInt8((headerLen >> 8) & 0xFF))
+    packet.append(UInt8((headerLen >> 16) & 0xFF))
+    packet.append(UInt8((headerLen >> 24) & 0xFF))
+    packet.append(contentsOf: headerData)
+    // LVRC header with sampleCount = 10_000_000 (0x00989680 LE) and columnCount = 0
+    packet.append(contentsOf: [0x4C, 0x56, 0x52, 0x43, 1, 1, 0x80, 0x96, 0x98, 0x00, 0])
+
+    #expect(throws: RecordingCodecError.sampleCountExceedsLimit(10_000_000)) {
+        try RecordingCodec.decode(Data(packet))
+    }
+}

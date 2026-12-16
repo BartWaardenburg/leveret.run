@@ -18,3 +18,9 @@ CREATE TABLE watch_link_codes (
 ) STRICT;
 
 CREATE INDEX idx_watch_link_codes_expires_at ON watch_link_codes (expires_at);
+
+CREATE TABLE rate_limits (
+  bucket_key TEXT PRIMARY KEY NOT NULL,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL
+) STRICT;

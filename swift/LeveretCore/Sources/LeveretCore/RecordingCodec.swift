@@ -14,6 +14,8 @@ public enum RecordingCodecError: Error, Equatable, Sendable {
     case zeroColumnScale(UInt8)
     case varintOverflow
     case mismatchedColumnLength(expected: Int, actual: Int)
+    case sampleCountExceedsLimit(Int)
+    case emptyColumnsForNonZeroSamples
 }
 
 /// Source of running power in a watch recording.
@@ -226,6 +228,7 @@ public struct WatchRecording: Equatable, Sendable {
 /// Pure Foundation encoder and decoder for the version 1 Leveret recording format (`LVRR`).
 public enum RecordingCodec {
     public static let formatVersion: UInt8 = 1
+    public static let maxSampleCount: Int = 86_400
     private static let containerMagic: [UInt8] = [0x4C, 0x56, 0x52, 0x52] // "LVRR"
     private static let columnMagic: [UInt8] = [0x4C, 0x56, 0x52, 0x43] // "LVRC"
     private static let columnFormatVersion: UInt8 = 1
@@ -353,7 +356,9 @@ public enum RecordingCodec {
                 if let value = column.values[i], value.isFinite {
                     let byteIndex = maskStart + (i >> 3)
                     out[byteIndex] |= UInt8(1 << (i & 7))
-                    let scaled = Int32(truncatingIfNeeded: Int64((value * Double(column.scale)).rounded()))
+                    let scaledDouble = (value * Double(column.scale)).rounded()
+                    let clamped = min(max(scaledDouble, Double(Int32.min)), Double(Int32.max))
+                    let scaled = Int32(clamped)
                     let delta = scaled &- previous
                     pushVarint(&out, zigzagEncode(delta))
                     previous = scaled
@@ -376,6 +381,12 @@ public enum RecordingCodec {
         }
         let sampleCount = Int(readUInt32LE(raw, offset: 6))
         let columnCount = Int(raw[10])
+        guard sampleCount <= maxSampleCount else {
+            throw RecordingCodecError.sampleCountExceedsLimit(sampleCount)
+        }
+        guard !(sampleCount > 0 && columnCount == 0) else {
+            throw RecordingCodecError.emptyColumnsForNonZeroSamples
+        }
         let maskBytes = (sampleCount + 7) / 8
 
         var decodedById: [UInt8: [Double?]] = [:]

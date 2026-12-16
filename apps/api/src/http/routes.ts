@@ -24,6 +24,7 @@ import type * as FileSystem from "effect/FileSystem";
 import type * as Etag from "effect/http/Etag";
 import type * as HttpPlatform from "effect/http/HttpPlatform";
 import type * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
 import type * as Path from "effect/Path";
@@ -115,6 +116,21 @@ const makeSessionAuthLayer = (auth: PasskeyAuthService): Layer.Layer<SessionAuth
       ),
   });
 
+const extractClientKey = (headers: Readonly<Record<string, string | undefined>>): string => {
+  const cfIp = headers["cf-connecting-ip"];
+  if (cfIp !== undefined && Str.trim(cfIp).length > 0) {
+    return Str.trim(cfIp);
+  }
+  const forwarded = headers["x-forwarded-for"];
+  if (forwarded !== undefined && Str.trim(forwarded).length > 0) {
+    const first = Str.trim(Str.split(",")(forwarded)[0] ?? "");
+    if (first.length > 0) {
+      return first;
+    }
+  }
+  return "local";
+};
+
 const healthHandlers = HttpApiBuilder.group(LeveretApi, "health", (group) =>
   group.handle("health", () => Effect.succeed({ status: "ok" as const })),
 );
@@ -192,14 +208,23 @@ export const makeApiRoutes = (
           return { ok: true as const };
         }),
       )
-      .handle("watchCode", ({ payload }) => backend.auth.createWatchCode(payload.deviceLabel))
+      .handle("watchCode", ({ payload }) =>
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const clientKey = extractClientKey(request.headers);
+          return yield* backend.auth.createWatchCode(payload.deviceLabel, clientKey);
+        }),
+      )
       .handle("watchClaim", ({ payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const clientKey = extractClientKey(request.headers);
           return yield* backend.auth.claimWatchCode({
             userId: session.userId,
             code: payload.code,
             deviceLabel: payload.deviceLabel,
+            clientKey,
           });
         }),
       )

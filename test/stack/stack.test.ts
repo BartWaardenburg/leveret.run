@@ -716,6 +716,23 @@ test(
     expect(claimRes.status).toBe(200);
     expect(claimRes.data.ok).toBe(true);
 
+    // Rate limit enforces 429 on excessive watch claim attempts for one user
+    let lastClaimStatus = 0;
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      const attemptRes = yield* Effect.flatMap(
+        HttpClientRequest.bodyJson(
+          HttpClientRequest.setHeaders(
+            HttpClientRequest.post(`${apiUrl}/auth/watch/claim`),
+            fullHeaders,
+          ),
+          { code: "ZZZZZZ" },
+        ).pipe(Effect.orDie),
+        sendText,
+      );
+      lastClaimStatus = attemptRes.status;
+    }
+    expect(lastClaimStatus).toBe(429);
+
     // 4. Watch polls once and receives the single-use watch-scoped bearer token
     const claimedPoll = yield* postJson(
       `${apiUrl}/auth/watch/poll`,

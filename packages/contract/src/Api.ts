@@ -31,6 +31,7 @@ import {
   ForbiddenError,
   InternalError,
   NotFoundError,
+  TooManyRequestsError,
   Unauthorized,
 } from "./Errors.ts";
 import { PreparedRuns } from "./PreparedRun.ts";
@@ -96,14 +97,14 @@ export class AuthGroup extends HttpApiGroup.make("auth")
     HttpApiEndpoint.post("watchCode", "/auth/watch/code", {
       payload: WatchCodeRequest,
       success: WatchCodeResponse,
-      error: [BadRequestError, InternalError],
+      error: [BadRequestError, TooManyRequestsError, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.post("watchClaim", "/auth/watch/claim", {
       payload: WatchClaimRequest,
       success: WatchClaimResponse,
-      error: [BadRequestError, Unauthorized, ForbiddenError, InternalError],
+      error: [BadRequestError, Unauthorized, ForbiddenError, TooManyRequestsError, InternalError],
     }).middleware(SessionAuth),
   )
   .add(
