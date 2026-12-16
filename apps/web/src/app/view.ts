@@ -1,8 +1,10 @@
 /**
- * Plain view functions and styles that the pages share: the page heading,
- * data tables, the sign-in link and the alert of an API failure.
+ * Plain view functions that the pages share: the page frame and headings,
+ * data table cells, the family badge, and the states of a page without data.
+ * The classes come from `reedRhythmStyle` in `@leveret/ui/styles`.
  */
-import { colorValue, fontStack, numericFeature, spacing, typeScale } from "@leveret/tokens/tokens";
+import type { WorkoutFamily } from "@leveret/contract/Workout";
+import { colorValue, runFamilyColors } from "@leveret/tokens/tokens";
 import * as Option from "effect/Option";
 import type { Html } from "effect/ui/html";
 import { AppRoute } from "./routes.ts";
@@ -19,102 +21,87 @@ type Heading<M, Tag extends "h1" | "h2"> = Html.Element<
 /** A paragraph element of a view. */
 type Paragraph<M> = Html.Element<M, never, Html.Events, HTMLParagraphElement, "p">;
 
+/** A table cell element of a view. */
+type Cell<M, Tag extends "td" | "th"> = Html.Element<
+  M,
+  never,
+  Html.Events,
+  HTMLTableCellElement,
+  Tag
+>;
+
+/** A span element of a view. */
+type Span<M> = Html.Element<M, never, Html.Events, HTMLSpanElement, "span">;
+
+/** The plain name of each run family (DESIGN.md). */
+const FAMILY_NAMES: Readonly<Record<WorkoutFamily, string>> = {
+  easy: "Easy",
+  reps: "Reps",
+  long: "Long",
+  steady_hard: "Steady hard",
+  test: "Test",
+};
+
+/** The share of the family colour in the tinted header field of a run. */
+const FIELD_TINT = "16%";
+
+/**
+ * The background of the header field of a run: the family colour mixed into
+ * sand, so ink text reads on it. A run without a family gets plain sand.
+ */
+export const familyFieldBackground = (family: WorkoutFamily | undefined): string =>
+  family === undefined
+    ? colorValue("sand")
+    : `color-mix(in srgb, ${colorValue(runFamilyColors[family].field)} ${FIELD_TINT}, ${colorValue("sand")})`;
+
+/** The badge of a run family: the name on the solid family colour. */
+export const familyBadge = <M>(h: Html.H<M>, family: WorkoutFamily): Span<M> =>
+  h.span
+    .class("rr-badge")
+    .attr("data-family", family)
+    .style({
+      background: colorValue(runFamilyColors[family].field),
+      color: colorValue(runFamilyColors[family].text),
+    })
+    .children(FAMILY_NAMES[family]);
+
 /** The heading of a page: the name in Source Serif 4. */
 export const pageHeading = <M>(h: Html.H<M>, title: string): Heading<M, "h1"> =>
-  h.h1
-    .style({
-      fontFamily: fontStack("serif"),
-      fontSize: `${typeScale.xxl}px`,
-      fontWeight: "600",
-      margin: `0 0 ${spacing.lg}px`,
-    })
-    .children(title);
+  h.h1.class("rr-page-title").style({ margin: "0 0 24px" }).children(title);
 
 /** The heading of a section of a page. */
 export const sectionHeading = <M>(h: Html.H<M>, title: string): Heading<M, "h2"> =>
-  h.h2
-    .style({
-      fontFamily: fontStack("serif"),
-      fontSize: `${typeScale.lg}px`,
-      fontWeight: "600",
-      margin: `${spacing.xl}px 0 ${spacing.sm}px`,
-    })
-    .children(title);
+  h.h2.class("rr-section-title").children(title);
 
-/** A table of numbers with tabular figures and line-coloured rules. */
-export const tableStyle = {
-  borderCollapse: "collapse",
-  width: "100%",
-  fontVariantNumeric: numericFeature,
-  fontSize: `${typeScale.sm}px`,
-};
-
-/** A column head of a data table. */
-export const headCellStyle = {
-  textAlign: "left",
-  color: colorValue("muted"),
-  fontWeight: "500",
-  padding: `${spacing.xs}px ${spacing.sm}px`,
-  borderBottom: `1px solid ${colorValue("line")}`,
-  whiteSpace: "nowrap",
-};
-
-/** A cell of a data table. */
-export const cellStyle = {
-  padding: `${spacing.xs}px ${spacing.sm}px`,
-  borderBottom: `1px solid ${colorValue("line")}`,
-  verticalAlign: "middle",
-};
+/** A column head of a data table. A numeric column aligns to the right. */
+export const headCell = <M>(h: Html.H<M>, label: string, numeric: boolean): Cell<M, "th"> =>
+  h.th
+    .key(label)
+    .attr("scope", "col")
+    .class(numeric && "rr-num")
+    .children(label);
 
 /** A numeric cell of a data table, aligned to the right. */
-export const numberCellStyle = { ...cellStyle, textAlign: "right" };
-
-/** A link in the olive of the palette. */
-export const linkStyle = { color: colorValue("deepOlive"), fontWeight: "600" };
-
-/** A row of metric readouts. */
-export const metricRowStyle = {
-  display: "flex",
-  flexWrap: "wrap",
-  gap: `${spacing.lg}px ${spacing.xl}px`,
-  margin: `0 0 ${spacing.lg}px`,
-};
-
-/** A button of the palette: paper text on olive. */
-export const buttonStyle = {
-  fontFamily: fontStack("sans"),
-  fontSize: `${typeScale.md}px`,
-  fontWeight: "600",
-  color: colorValue("paper"),
-  background: colorValue("olive"),
-  border: "none",
-  borderRadius: "8px",
-  padding: `${spacing.sm}px ${spacing.md}px`,
-  cursor: "pointer",
-};
+export const numberCell = <M>(h: Html.H<M>, text: string, strong = false): Cell<M, "td"> =>
+  h.td.class("rr-num", strong && "rr-strong").children(text);
 
 /** The state of a page when the browser has no session. */
 export const signInPrompt = <M>(h: Html.H<M>): Paragraph<M> =>
   h.p
     .attr("data-state", "signed-out")
+    .class("rr-muted")
     .children(
       "Signed out. ",
-      h.a.attr("href", AppRoute.SignIn.href()).style(linkStyle).children("Sign in"),
+      h.a.attr("href", AppRoute.SignIn.href()).style({ fontWeight: "600" }).children("Sign in"),
     );
 
 /** The state of a page when the API does not answer. */
 export const apiAlert = <M>(h: Html.H<M>): Paragraph<M> =>
-  h.p
-    .attr("role", "alert")
-    .style({ color: colorValue("deepHeather") })
-    .children("The API does not answer.");
+  h.p.attr("role", "alert").class("rr-alert").children("The API does not answer.");
 
 /** The state of a page while its data loads. */
 export const loading = <M>(h: Html.H<M>): Paragraph<M> =>
-  h.p
-    .attr("aria-busy", "true")
-    .style({ color: colorValue("muted") })
-    .children("Loading");
+  h.p.attr("aria-busy", "true").class("rr-muted").children("Loading");
 
 /** The state of a page whose protected read failed: signed out, or the API is down. */
 export const readFailure = <M>(

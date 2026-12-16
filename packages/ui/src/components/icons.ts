@@ -1,0 +1,82 @@
+/**
+ * The line icons of the interface: one plain mark per metric and per page
+ * (DESIGN.md: an icon and a plain name for each metric). Each icon is a
+ * 24-unit stroke drawing in the current text colour, hidden from assistive
+ * technology because a text label always sits next to it.
+ */
+import * as Arr from "effect/Array";
+import * as Schema from "effect/Schema";
+import type { Html } from "effect/ui/html";
+
+/** The names of the icons. */
+export const IconName = Schema.Literals([
+  "runs",
+  "import",
+  "fitness",
+  "watch",
+  "signOut",
+  "distance",
+  "time",
+  "power",
+  "heartRate",
+  "pace",
+  "target",
+  "load",
+  "calendar",
+  "form",
+]);
+
+export type IconName = typeof IconName.Type;
+
+/** The SVG path data of each icon, on a 24 by 24 grid. */
+const ICON_PATHS: Readonly<Record<IconName, ReadonlyArray<string>>> = {
+  runs: ["M8 6h12", "M8 12h12", "M8 18h12", "M4 6h.01", "M4 12h.01", "M4 18h.01"],
+  import: ["M12 15V3", "M7 8l5-5 5 5", "M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"],
+  fitness: ["M4 20V10", "M10 20V4", "M16 20v-7", "M22 20H2"],
+  watch: [
+    "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
+    "M9 6l.6-3h4.8l.6 3",
+    "M9 18l.6 3h4.8l.6-3",
+    "M12 10v2l1.5 1",
+  ],
+  signOut: ["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"],
+  distance: ["M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M8 17h6a4 4 0 0 0 0-8H10a4 4 0 0 1 0-8h8"],
+  time: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 6v6l4 2"],
+  power: ["M13 2L4 14h7l-1 8 9-12h-7l1-8z"],
+  heartRate: ["M19.5 13.6L12 21l-7.5-7.4A5 5 0 0 1 12 6.5a5 5 0 0 1 7.5 7.1z"],
+  pace: ["M12 14l4-4", "M3.3 19a10 10 0 1 1 17.4 0"],
+  target: [
+    "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z",
+    "M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z",
+    "M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  ],
+  load: ["M5 21v-6", "M12 21V9", "M19 21V3"],
+  calendar: [
+    "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
+    "M16 3v4",
+    "M8 3v4",
+    "M3 11h18",
+  ],
+  form: ["M3 12h4l3-8 4 16 3-8h4"],
+};
+
+/** An SVG element of a view. */
+export type Svg<M> = Html.SvgElement<M, never, SVGSVGElement, "svg">;
+
+/** One icon at `size` pixels in the current text colour. */
+export const icon = <M>(h: Html.H<M>, name: IconName, size = 16): Svg<M> =>
+  h.svg
+    .attrs({
+      viewBox: "0 0 24 24",
+      width: String(size),
+      height: String(size),
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.9",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+      "data-icon": name,
+    })
+    .style({ flex: "none" })
+    .children(Arr.map(ICON_PATHS[name], (d) => h.path.key(d).attr("d", d)));

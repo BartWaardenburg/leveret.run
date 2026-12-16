@@ -68,7 +68,7 @@ final class RunSession {
     private var podCadence: Double?
     private var watchPower: Double?
     private var watchSpeed: Double?
-    private var distance: Double = 0
+    private(set) var distance: Double = 0
 
     init(plan: RunPlan, model: WatchModel, haptics: any HapticPlayer = WatchHapticPlayer()) {
         self.plan = plan

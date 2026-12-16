@@ -69,8 +69,8 @@ describe("the app on the test host", () => {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           assert.strictEqual(play.root.head().title, "tempo.fit · Leveret");
           yield* play
-            .expect(HtmlLocator.role("group", { name: "Average power" }))
-            .toHaveText("Average power281 W");
+            .expect(HtmlLocator.role("group", { name: "Avg power" }))
+            .toHaveText("Avg power281 W");
           yield* play
             .expect(HtmlLocator.role("group", { name: "Distance" }))
             .toHaveText("Distance12.35 km");
@@ -114,7 +114,7 @@ describe("the app on the test host", () => {
         const history = play.root.get(HtmlLocator.role("table", { name: "Critical power" }));
         const rows = Locator.all(history, Locator.tag("tr"));
         expect(Arr.map(rows, (row) => Locator.textOf(row))).toStrictEqual([
-          "DateLeveret CP (W)Stryd CP (W)Delta (W)",
+          "DateLeveret CP · WStryd CP · WDelta · W",
           "2026-10-15288285+3",
           "2026-10-01281--",
         ]);

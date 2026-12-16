@@ -1,3 +1,4 @@
+import LeveretCore
 import SwiftUI
 
 /// Design tokens from `DESIGN.md` (the Reed Rhythm style).
@@ -20,8 +21,24 @@ enum Tokens {
         static let muted = Color(hex: 0x6A6155)
         /// Line, `#E3D6C1`. Rules and secondary text on the black watch ground.
         static let line = Color(hex: 0xE3D6C1)
-        /// Ochre, `#B08A3E`. Power under the target on the watch.
+        /// Ochre, `#B08A3E`. Accents on a light ground.
         static let ochre = Color(hex: 0xB08A3E)
+    }
+
+    /// The luminous watch colours on the black ground, from `DesignTokens.Watch`.
+    enum Watch {
+        /// Black. The ground of every watch screen.
+        static let ground = Color(hex: DesignTokens.Watch.ground)
+        /// Bright sage. Power in the target and the primary action.
+        static let inTarget = Color(hex: DesignTokens.Watch.inTarget)
+        /// Bright pink heather. Power over the target.
+        static let over = Color(hex: DesignTokens.Watch.over)
+        /// Warm amber. Power under the target.
+        static let under = Color(hex: DesignTokens.Watch.under)
+        /// Warm off-white. Labels and secondary numbers.
+        static let label = Color(hex: DesignTokens.Watch.label)
+        /// The ground of a list row or a secondary button.
+        static let raised = Color(white: 0.14)
     }
 
     /// Font tokens.
@@ -41,6 +58,11 @@ enum Tokens {
         /// Large numbers on the watch. The target family is Figtree with tabular figures.
         static func watchNumber(size: CGFloat) -> SwiftUI.Font {
             .system(size: size, weight: .semibold, design: .default).monospacedDigit()
+        }
+
+        /// The one main number of a run step on the watch. The target family is Source Serif 4 bold.
+        static func watchHero(size: CGFloat) -> SwiftUI.Font {
+            .system(size: size, weight: .bold, design: .serif).monospacedDigit()
         }
     }
 }

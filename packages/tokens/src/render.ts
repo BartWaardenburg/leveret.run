@@ -19,7 +19,11 @@ import {
   seriesColors,
   spacing,
   stepKindColors,
+  stepKindTextColors,
   typeScale,
+  type WatchColorName,
+  watchPalette,
+  watchStepColors,
 } from "./tokens.ts";
 
 /** The CSS file, relative to the repository root. */
@@ -53,6 +57,8 @@ export const cssText = (): string =>
       `  --family-${kebab(family)}-text: ${colorReference(colors.text)};`,
     ]),
     ...cssEntries("step", stepKindColors, colorReference),
+    ...cssEntries("step-text", stepKindTextColors, colorReference),
+    ...cssEntries("watch", watchPalette, (hex) => hex),
     ...cssEntries("series", seriesColors, colorReference),
     `  --font-serif: ${fontStack("serif")};`,
     `  --font-sans: ${fontStack("sans")};`,
@@ -68,6 +74,8 @@ export const cssText = (): string =>
 const swiftHex = (hex: string): string => `0x${Str.toUpperCase(Str.slice(1)(hex))}`;
 
 const swiftColor = (name: ColorName): string => swiftHex(palette[name]);
+
+const swiftWatchColor = (name: WatchColorName): string => swiftHex(watchPalette[name]);
 
 const swiftDouble = (value: number): string =>
   Number.isInteger(value) ? `${value}.0` : String(value);
@@ -121,6 +129,30 @@ export const swiftText = (): string =>
       "UInt32",
       stepKindColors,
       swiftColor,
+    ),
+    "",
+    ...swiftEnum(
+      "StepKindText",
+      "The text colour on the block of each step kind.",
+      "UInt32",
+      stepKindTextColors,
+      swiftColor,
+    ),
+    "",
+    ...swiftEnum(
+      "Watch",
+      "The luminous watch colours on the black ground.",
+      "UInt32",
+      watchPalette,
+      swiftHex,
+    ),
+    "",
+    ...swiftEnum(
+      "WatchStepKind",
+      "The block colour of each step kind in the workout strip on the watch.",
+      "UInt32",
+      watchStepColors,
+      swiftWatchColor,
     ),
     "",
     ...swiftEnum(

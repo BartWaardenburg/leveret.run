@@ -13,9 +13,9 @@ The reference study is `design/study/`. Open `prepare.html`, `workouts.html`, `r
 ## Visual style
 
 - Name of the style: Reed Rhythm.
-- Colours: sand `#F7EFE2`, paper `#FCF7EE`, ink `#2E2A24`, muted `#6A6155`, line `#E3D6C1`, olive `#56633F`, deep olive `#37422A`, heather `#C9A9C0`, deep heather `#7D4470`, ochre `#B08A3E`.
+- Colours: sand `#F7EFE2`, paper `#FCF7EE`, ink `#2E2A24`, muted `#6A6155`, line `#E3D6C1`, olive `#56633F`, deep olive `#37422A`, heather `#C9A9C0`, deep heather `#7D4470`, ochre `#B08A3E`, wheat `#D4A857`.
 - Type: Source Serif 4 for names and large numbers. Figtree for the interface. Tabular figures.
-- The header field of a run takes the colour of the run family.
+- The header field of a run takes a tint of the colour of the run family. The family badge uses the full colour.
 - Navigation on the web is a sidebar.
 - The logo is in `design/logo-final/`. Use the small cuts below 40 px.
 
@@ -25,9 +25,9 @@ The signature is the identity of a run. Olive bars show pace above a line. Heath
 
 ## The workout strip
 
-The strip shows a workout as blocks on a time axis: warm-up, work, recovery and cool-down. The width of a block is its duration. The strip is the thread through the product: catalogue, plan, route, watch and review. A structure line gives the same workout in words, for example "20 min warm-up, 5 x 10 min, 3 min easy, 20 min cool-down".
+The strip shows a workout as blocks on a time axis: warm-up (wheat), work (deep olive), recovery (line) and cool-down (heather). The width of a block is its duration. The strip is the thread through the product: catalogue, plan, route, watch and review. A structure line gives the same workout in words, for example "20 min warm-up, 5 x 10 min, 3 min easy, 20 min cool-down".
 
-In the review, the strip sits above the charts. The step boundaries go through all chart lanes. The planned target is a band behind the measured power.
+In the review, the strip sits above the charts. The step boundaries go through all chart lanes. The planned target is an olive band behind the measured power. Power over the target is deep heather. Power under the target is a dashed ochre line.
 
 ## Charts
 
@@ -53,14 +53,14 @@ In the review, the strip sits above the charts. The step boundaries go through a
 
 ## Watch
 
-- Black ground. Apple Watch shape. Large Figtree numerals.
+- Black ground. Apple Watch shape. Large tabular numerals: the main number in the serif, the other numbers in Figtree.
+- Luminous colours on the black ground: sage `#B6D47A` in the target and for the main action, pink heather `#E3A6CF` over the target, amber `#E9B45C` under the target, and warm off-white `#E3D6C1` for labels.
 - One main number per step. The workout strip shows the position in the workout.
 - A step change is a full-screen signal with a haptic pattern.
 - No illustration during a run.
 
 ## Open points
 
-- The overlay colours for target, over and under must come from the palette. The watch strip colours also.
 - The finish time prediction uses a formula that is not calibrated.
 - The map, the routing, the wind forecast and the transfer to the watch are mock-ups.
 - A long steps table needs groups. A run that left its plan needs two strips: planned and done.

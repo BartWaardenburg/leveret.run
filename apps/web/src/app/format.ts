@@ -56,6 +56,67 @@ export const startText = (epochMs: number): string => {
   });
 };
 
+/** The names of the days of the week, from Sunday, as `DateTime` numbers them. */
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** The names of the months, from January. */
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** The calendar parts of a start in UTC, or `null` for a start that is not a date. */
+const utcParts = (epochMs: number): DateTime.DateTime.PartsWithWeekday | null =>
+  Number.isFinite(epochMs)
+    ? Option.match(DateTime.make(epochMs), {
+        onNone: () => null,
+        onSome: DateTime.toPartsUtc,
+      })
+    : null;
+
+/**
+ * The day of a run as `Thursday, 15 October 2026` in UTC. The server and
+ * the browser print the same text, so hydration does not see a difference.
+ */
+export const dayText = (epochMs: number): string => {
+  const parts = utcParts(epochMs);
+  return parts === null
+    ? MISSING
+    : `${WEEKDAYS[parts.weekDay] ?? ""}, ${parts.day} ${MONTHS[parts.month - 1] ?? ""} ${parts.year}`;
+};
+
+/** The day of a run as `15 Oct 2026` in UTC. */
+export const shortDayText = (epochMs: number): string => {
+  const parts = utcParts(epochMs);
+  return parts === null
+    ? MISSING
+    : `${parts.day} ${Str.slice(0, 3)(MONTHS[parts.month - 1] ?? "")} ${parts.year}`;
+};
+
+/** The start time of a run as `07:30` in UTC. */
+export const timeText = (epochMs: number): string => {
+  const parts = utcParts(epochMs);
+  return parts === null
+    ? MISSING
+    : `${Str.padStart(2, "0")(String(parts.hour))}:${Str.padStart(2, "0")(String(parts.minute))}`;
+};
+
+/** The start of a run as an ISO 8601 text for a `datetime` attribute, or `null`. */
+export const isoText = (epochMs: number): string | null =>
+  Number.isFinite(epochMs)
+    ? Option.match(DateTime.make(epochMs), { onNone: () => null, onSome: DateTime.formatIso })
+    : null;
+
 /** The pace of one speed sample in seconds per kilometre. */
 export const paceSecPerKm = (speedMps: number | null | undefined): number | null =>
   isUsable(speedMps) && speedMps > MIN_PACE_SPEED_MPS ? 1000 / speedMps : null;

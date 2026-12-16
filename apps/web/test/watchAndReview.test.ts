@@ -145,15 +145,50 @@ describe("the review of a workout run", () => {
       it.effect("lists the planned and the actual numbers of each step", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-          const table = play.root.get(HtmlLocator.role("table", { name: "Planned vs actual" }));
+          const table = play.root.get(HtmlLocator.role("table", { name: "Steps" }));
           expect(
             Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row)),
           ).toStrictEqual([
-            "StepKindTarget (W)Power (W)Heart rate (bpm)PlannedDurationDistance (km)",
-            "Warm-upWarm-up-2201343:203:200.68",
-            "Rep 1Work290-3103001451.00 km3:200.68",
-            "Cool-downCool-down-220154Open3:200.68",
+            "StepPlanTimeTarget · WPower · WDone · WGap · WbpmDistance · km",
+            "Warm-up3:203:20-220-1340.68",
+            "Rep 11.00 km3:20290-31030001450.68",
+            "Cool-downOpen3:20-220-1540.68",
           ]);
+          // Only the rep has a target, and its 300 W average is inside 290-310.
+          expect(
+            Arr.flatMap(Locator.all(table, Locator.tag("svg")), (svg) => {
+              const side = svg.attrs?.["data-side"];
+              return side === undefined ? [] : [side];
+            }),
+          ).toStrictEqual(["none", "in", "none"]);
+        }),
+      );
+
+      it.effect("shows the family field, the time in target and the target band", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const header = play.root.get(Locator.tag("header"));
+          expect(header.attrs?.["data-family"]).toBe("reps");
+          expect(header.attrs?.["style"]).toContain("color-mix(in srgb, var(--color-deep-heather");
+          yield* play
+            .expect(HtmlLocator.role("group", { name: "In target" }))
+            .toHaveText("In target100 %");
+          yield* play.expect(HtmlLocator.role("group", { name: "Legend" })).toExist();
+          const strip = play.root.get(
+            HtmlLocator.role("img", { name: "Workout strip: 3 steps, 10:00" }),
+          );
+          expect(
+            Arr.map(Locator.all(strip, Locator.tag("text")), (text) => Locator.textOf(text)),
+          ).toStrictEqual(["Warm-up220 W", "Rep 1300 W", "Cool-down220 W"]);
+          const chart = play.root.get(
+            HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }),
+          );
+          expect(
+            Arr.map(
+              Locator.all(chart, Locator.attr("data-target")),
+              (band) => band.attrs?.["data-target"],
+            ),
+          ).toStrictEqual(["200"]);
         }),
       );
 
@@ -175,8 +210,8 @@ describe("the review of a workout run", () => {
             "/runs/run_reps_5",
           ]);
           const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row));
-          expect(rows[0]).toBe("Date (UTC)RunDistance (km)DurationPower (W)Power delta (W)");
-          expect(rows[1]).toBe("2026-10-13 07:30run_reps_1.lvrr12.351:02:05272-2");
+          expect(rows[0]).toBe("DateRunDistance · kmElapsedPower · WChange · W");
+          expect(rows[1]).toBe("13 Oct 2026run_reps_1.lvrr12.351:02:05272-2");
         }),
       );
     },
@@ -229,7 +264,7 @@ describe("the review of a workout run", () => {
         yield* play
           .expect(HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }))
           .toExist();
-        yield* play.expect(HtmlLocator.role("table", { name: "Planned vs actual" })).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("table", { name: "Steps" })).toBeAbsent();
         yield* play
           .expect(HtmlLocator.role("heading", { name: "Earlier runs of this kind" }))
           .toBeAbsent();

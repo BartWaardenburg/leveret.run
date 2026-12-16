@@ -14,6 +14,7 @@ public enum DesignTokens {
         public static let heather: UInt32 = 0xC9A9C0
         public static let deepHeather: UInt32 = 0x7D4470
         public static let ochre: UInt32 = 0xB08A3E
+        public static let wheat: UInt32 = 0xD4A857
     }
 
     /// The header field colour of each run family.
@@ -36,17 +37,42 @@ public enum DesignTokens {
 
     /// The block colour of each step kind in the workout strip.
     public enum StepKind {
-        public static let warmUp: UInt32 = 0xC9A9C0
-        public static let work: UInt32 = 0x56633F
+        public static let warmUp: UInt32 = 0xD4A857
+        public static let work: UInt32 = 0x37422A
         public static let recovery: UInt32 = 0xE3D6C1
         public static let coolDown: UInt32 = 0xC9A9C0
+    }
+
+    /// The text colour on the block of each step kind.
+    public enum StepKindText {
+        public static let warmUp: UInt32 = 0x2E2A24
+        public static let work: UInt32 = 0xFCF7EE
+        public static let recovery: UInt32 = 0x2E2A24
+        public static let coolDown: UInt32 = 0x2E2A24
+    }
+
+    /// The luminous watch colours on the black ground.
+    public enum Watch {
+        public static let ground: UInt32 = 0x000000
+        public static let inTarget: UInt32 = 0xB6D47A
+        public static let over: UInt32 = 0xE3A6CF
+        public static let under: UInt32 = 0xE9B45C
+        public static let label: UInt32 = 0xE3D6C1
+    }
+
+    /// The block colour of each step kind in the workout strip on the watch.
+    public enum WatchStepKind {
+        public static let warmUp: UInt32 = 0xE9B45C
+        public static let work: UInt32 = 0xB6D47A
+        public static let recovery: UInt32 = 0xE3D6C1
+        public static let coolDown: UInt32 = 0xE3A6CF
     }
 
     /// The line colour of each measured series in the charts.
     public enum Series {
         public static let pace: UInt32 = 0x56633F
         public static let heartRate: UInt32 = 0x7D4470
-        public static let power: UInt32 = 0x2E2A24
+        public static let power: UInt32 = 0x37422A
     }
 
     /// The font families: serif for names and large numbers, sans for the interface.

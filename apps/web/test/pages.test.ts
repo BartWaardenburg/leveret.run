@@ -52,7 +52,7 @@ const PAGES: ReadonlyArray<readonly [string, string]> = [
   ["/import", "FIT files"],
   ["/fitness", "Critical power"],
   ["/watch", "Pairing code"],
-  [`/runs/${sampleRun.id}`, "Average power"],
+  [`/runs/${sampleRun.id}`, "Avg power"],
 ];
 
 /** An API that cannot be reached: every request fails in transport. */
@@ -82,7 +82,7 @@ describe("the server render", () => {
       expect(page.body).toContain("font-variant-numeric: var(--font-numeric)");
       expect(page.body).not.toContain("NaN");
       expect(page.body).not.toContain("Infinity");
-      expect(page.body).toContain('<nav aria-label="Main">');
+      expect(page.body).toMatch(/<nav [^>]*aria-label="Main"/u);
     }),
   );
 
@@ -106,7 +106,8 @@ describe("the server render", () => {
       const page = yield* send("/", signedIn().layer, { headers: { cookie: COOKIE } });
       expect(page.body).toMatch(/<title[^>]*>Runs · Leveret<\/title>/u);
       expect(page.body).toContain(`href="/runs/${sampleRun.id}"`);
-      expect(page.body).toContain("2026-10-15 07:30");
+      expect(page.body).toContain("15 Oct 2026 · 07:30 UTC");
+      expect(page.body).toContain('datetime="2026-10-15T07:30:00.000Z"');
       expect(page.body).toContain("12.35");
       expect(page.body).toContain("1:02:05");
       expect(page.body).toContain(
@@ -148,10 +149,10 @@ describe("the server render", () => {
       // The strip starts at the left edge of the plot area: the first step starts at 0 s.
       expect(page.body).toContain('data-strip-offset="48"');
       // The strip spans the plot area of the 880 px chart: 880 - 48 - 12 = 820 px.
-      expect(page.body).toContain('viewBox="0 0 820 20"');
+      expect(page.body).toContain('viewBox="0 0 820 44"');
       expect(page.body).toContain('data-boundary="200"');
       expect(page.body).toContain('data-boundary="400"');
-      expect(page.body).toContain('aria-label="Planned vs actual"');
+      expect(page.body).toContain('aria-label="Steps"');
       expect(page.body).toContain('href="/runs/run_reps_1"');
       expect(page.body).not.toContain('href="/runs/run_easy_1"');
       expect(page.body).not.toContain("NaN");
@@ -173,7 +174,7 @@ describe("the server render", () => {
       const page = yield* send("/nowhere", signedIn().layer);
       expect(page.status).toBe(404);
       expect(page.body).toContain("Page not found.");
-      expect(page.body).toContain('<nav aria-label="Main">');
+      expect(page.body).toMatch(/<nav [^>]*aria-label="Main"/u);
       expect(page.body).toMatch(/<title[^>]*>Not found<\/title>/u);
       expect(page.body).not.toContain("NaN");
     }),
