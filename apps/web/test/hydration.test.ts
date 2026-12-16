@@ -37,7 +37,7 @@ const PAGES: ReadonlyArray<readonly [string, string, string, Parameters<typeof a
   [
     `/runs/${sampleRun.id}`,
     `/App/AppShell[]/[content]/RunReviewPage[user-1/runs/${sampleRun.id}]`,
-    "Average power",
+    "Avg power",
   ],
   ["/import", "/App/AppShell[]/[content]/ImportPage[user-1/import]", "FIT files"],
   ["/fitness", "/App/AppShell[]/[content]/FitnessPage[user-1/fitness]", "Critical power"],

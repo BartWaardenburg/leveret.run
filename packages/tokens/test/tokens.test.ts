@@ -12,6 +12,10 @@ import {
   palette,
   runFamilyColors,
   spacing,
+  stepKindColors,
+  stepKindTextColors,
+  watchPalette,
+  watchStepColors,
 } from "../src/tokens.ts";
 
 /** The relative luminance of a `#RRGGBB` colour (WCAG 2.2). */
@@ -23,11 +27,13 @@ const luminance = (hex: string): number => {
   return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
 };
 
-const contrast = (a: ColorName, b: ColorName): number => {
-  const first = luminance(palette[a]);
-  const second = luminance(palette[b]);
+const hexContrast = (a: string, b: string): number => {
+  const first = luminance(a);
+  const second = luminance(b);
   return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 };
+
+const contrast = (a: ColorName, b: ColorName): number => hexContrast(palette[a], palette[b]);
 
 describe("the Reed Rhythm tokens", () => {
   it("hold the palette of DESIGN.md", () => {
@@ -42,7 +48,34 @@ describe("the Reed Rhythm tokens", () => {
       heather: "#C9A9C0",
       deepHeather: "#7D4470",
       ochre: "#B08A3E",
+      wheat: "#D4A857",
     });
+  });
+
+  it("give each step block a text colour that reads at WCAG AA contrast", () => {
+    for (const [kind, field] of Rec.toEntries(stepKindColors)) {
+      expect({ kind, contrast: contrast(field, stepKindTextColors[kind]) >= 4.5 }).toStrictEqual({
+        kind,
+        contrast: true,
+      });
+    }
+  });
+
+  it("give each luminous watch colour WCAG AAA contrast (7:1) on the black ground", () => {
+    for (const [name, hex] of Rec.toEntries(watchPalette)) {
+      if (name !== "ground") {
+        expect({ name, contrast: hexContrast(hex, watchPalette.ground) >= 7 }).toStrictEqual({
+          name,
+          contrast: true,
+        });
+      }
+    }
+    expect(watchPalette.ground).toBe("#000000");
+  });
+
+  it("draw the watch strip with the zone colours, never with the ground", () => {
+    expect(Rec.values(watchStepColors)).not.toContain("ground");
+    expect(watchStepColors.work).toBe("inTarget");
   });
 
   it("give each run family a header field whose text reads at WCAG AA contrast", () => {
@@ -77,6 +110,8 @@ describe("the written token files", () => {
       expect(css).toContain(`  --color-${kebab(name)}: ${hex};`);
     }
     expect(css).toContain("  --family-steady-hard-field: var(--color-muted);");
+    expect(css).toContain("  --step-warm-up: var(--color-wheat);");
+    expect(css).toContain("  --watch-in-target: #B6D47A;");
   });
 
   it("write Swift constants that import nothing, so LeveretCore builds on Linux", () => {
@@ -85,5 +120,6 @@ describe("the written token files", () => {
     expect(swift).toContain("public static let deepOlive: UInt32 = 0x37422A");
     expect(swift).toContain("public static let steadyHard: UInt32 = 0x6A6155");
     expect(swift).toContain("public static let md: Double = 16.0");
+    expect(swift).toContain("public static let inTarget: UInt32 = 0xB6D47A");
   });
 });

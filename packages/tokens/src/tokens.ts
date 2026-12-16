@@ -19,7 +19,8 @@ export type ColorName =
   | "deepOlive"
   | "heather"
   | "deepHeather"
-  | "ochre";
+  | "ochre"
+  | "wheat";
 
 /** The Reed Rhythm palette, as `#RRGGBB` hex values. */
 export const palette: Readonly<Record<ColorName, string>> = {
@@ -33,6 +34,7 @@ export const palette: Readonly<Record<ColorName, string>> = {
   heather: "#C9A9C0",
   deepHeather: "#7D4470",
   ochre: "#B08A3E",
+  wheat: "#D4A857",
 };
 
 /** The run families. Each family has its own view and its own main comparison. */
@@ -62,10 +64,45 @@ export type StepKind = "warmUp" | "work" | "recovery" | "coolDown";
 
 /** The block colour of each step kind in the workout strip. */
 export const stepKindColors: Readonly<Record<StepKind, ColorName>> = {
-  warmUp: "heather",
-  work: "olive",
+  warmUp: "wheat",
+  work: "deepOlive",
   recovery: "line",
   coolDown: "heather",
+};
+
+/**
+ * The text colour on the block of each step kind. Each pair reads at WCAG AA
+ * contrast (4.5:1).
+ */
+export const stepKindTextColors: Readonly<Record<StepKind, ColorName>> = {
+  warmUp: "ink",
+  work: "paper",
+  recovery: "ink",
+  coolDown: "ink",
+};
+
+/** The names of the luminous watch colours. */
+export type WatchColorName = "ground" | "inTarget" | "over" | "under" | "label";
+
+/**
+ * The luminous palette of the watch. Each colour reads on the black ground
+ * at a glance during a run: sage in the target, pink heather over it, amber
+ * under it, and warm off-white for labels.
+ */
+export const watchPalette: Readonly<Record<WatchColorName, string>> = {
+  ground: "#000000",
+  inTarget: "#B6D47A",
+  over: "#E3A6CF",
+  under: "#E9B45C",
+  label: "#E3D6C1",
+};
+
+/** The block colour of each step kind in the workout strip on the watch. */
+export const watchStepColors: Readonly<Record<StepKind, WatchColorName>> = {
+  warmUp: "under",
+  work: "inTarget",
+  recovery: "label",
+  coolDown: "over",
 };
 
 /** The measured series of a run. */
@@ -75,7 +112,7 @@ export type SeriesName = "pace" | "heartRate" | "power";
 export const seriesColors: Readonly<Record<SeriesName, ColorName>> = {
   pace: "olive",
   heartRate: "deepHeather",
-  power: "ink",
+  power: "deepOlive",
 };
 
 /** The roles of the two font families. */

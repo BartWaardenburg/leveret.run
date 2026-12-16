@@ -23,7 +23,63 @@ struct RootView: View {
                 }
             }
         }
-        .background(.black)
+        .background(Tokens.Watch.ground)
+    }
+}
+
+/// The Leveret hare mark from `design/logo-final/leveret-mark-on-dark.svg`, drawn for the black ground.
+struct LeveretMark: View {
+    var body: some View {
+        Canvas { context, size in
+            let scale = min(size.width, size.height) / 64
+            func point(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * scale, y: y * scale) }
+            func arc(radius: Double, from start: Double, to end: Double) -> Path {
+                var path = Path()
+                let steps = 24
+                for step in 0...steps {
+                    let angle = (start + (end - start) * Double(step) / Double(steps)) * .pi / 180
+                    let next = point(32 + radius * cos(angle), 52.57 + radius * sin(angle))
+                    if step == 0 { path.move(to: next) } else { path.addLine(to: next) }
+                }
+                return path
+            }
+            context.stroke(
+                arc(radius: 15.02, from: 0, to: -180),
+                with: .color(Color(hex: 0xF7EFE2)),
+                style: StrokeStyle(lineWidth: 6.8 * scale)
+            )
+            var middle = arc(radius: 21.35, from: 0, to: -66)
+            middle.addLine(to: point(16.85, 22.45))
+            context.stroke(
+                middle,
+                with: .color(Color(hex: 0xC2C6A6)),
+                style: StrokeStyle(lineWidth: 3.8 * scale, lineCap: .round, lineJoin: .round)
+            )
+            var outer = arc(radius: 26.17, from: 0, to: -40)
+            outer.addLine(to: point(33.24, 13.33))
+            context.stroke(
+                outer,
+                with: .color(Color(hex: 0x8E976F)),
+                style: StrokeStyle(lineWidth: 3.8 * scale, lineCap: .round, lineJoin: .round)
+            )
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A full-width capsule button on the black ground: sage for the main action, grey for the others.
+private struct WatchButtonStyle: ButtonStyle {
+    let primary: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Tokens.Font.interface(size: 16).weight(.semibold))
+            .foregroundStyle(primary ? Tokens.Watch.ground : Tokens.Watch.label)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .background(
+                Capsule().fill(primary ? Tokens.Watch.inTarget : Tokens.Watch.raised)
+            )
+            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
@@ -32,43 +88,48 @@ struct PairingView: View {
     let model: WatchModel
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             switch model.pairing {
             case .noServer:
+                LeveretMark().frame(width: 36, height: 36)
                 Text("No server")
-                    .font(Tokens.Font.interface(size: 16))
-                    .foregroundStyle(Tokens.Colour.heather)
+                    .font(Tokens.Font.interface(size: 16).weight(.semibold))
+                    .foregroundStyle(Tokens.Watch.over)
             case .unpaired, .paired:
+                LeveretMark().frame(width: 44, height: 44)
                 Text("Leveret")
-                    .font(Tokens.Font.display(size: 22))
-                    .foregroundStyle(.white)
+                    .font(Tokens.Font.display(size: 26).weight(.bold))
+                    .foregroundStyle(Tokens.Watch.label)
                 Button("Pair") { model.startPairing() }
-                    .tint(Tokens.Colour.olive)
+                    .buttonStyle(WatchButtonStyle(primary: true))
+                    .padding(.top, 4)
             case .requesting:
-                ProgressView()
+                ProgressView().tint(Tokens.Watch.inTarget)
             case let .showing(code):
                 Text("Watch code")
-                    .font(Tokens.Font.interface(size: 14))
-                    .foregroundStyle(Tokens.Colour.line)
+                    .font(Tokens.Font.interface(size: 14).weight(.semibold))
+                    .foregroundStyle(Tokens.Watch.label)
                 Text(code.code)
-                    .font(.system(size: 34, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white)
+                    .font(Tokens.Font.watchHero(size: 34))
+                    .tracking(3)
+                    .foregroundStyle(Tokens.Watch.inTarget)
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)
                     .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
                 Button("Cancel") { model.cancelPairing() }
-                    .tint(.gray)
+                    .buttonStyle(WatchButtonStyle(primary: false))
             case let .failed(message):
                 Text(message)
-                    .font(Tokens.Font.interface(size: 14))
-                    .foregroundStyle(Tokens.Colour.heather)
+                    .font(Tokens.Font.interface(size: 14).weight(.semibold))
+                    .foregroundStyle(Tokens.Watch.over)
                     .multilineTextAlignment(.center)
                 Button("New code") { model.startPairing() }
-                    .tint(Tokens.Colour.olive)
+                    .buttonStyle(WatchButtonStyle(primary: true))
             }
         }
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.black)
+        .background(Tokens.Watch.ground)
         .onDisappear { model.cancelPairing() }
     }
 }
@@ -84,37 +145,60 @@ struct RunListView: View {
                 Section {
                     ForEach(model.runs) { plan in
                         Button { start(plan) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Text(plan.name)
-                                    .font(Tokens.Font.interface(size: 16))
-                                WorkoutStrip(plan: plan, activeIndex: nil)
+                                    .font(Tokens.Font.display(size: 17).weight(.bold))
+                                    .foregroundStyle(Tokens.Watch.label)
+                                    .lineLimit(2)
+                                WorkoutStrip(plan: plan, activeIndex: nil, progress: nil)
                                     .frame(height: 8)
                             }
+                            .padding(.vertical, 4)
                         }
+                        .listRowBackground(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Tokens.Watch.raised)
+                        )
                     }
                     Button { start(.unstructured) } label: {
                         Text("Run without steps")
-                            .font(Tokens.Font.interface(size: 16))
+                            .font(Tokens.Font.interface(size: 16).weight(.semibold))
+                            .foregroundStyle(Tokens.Watch.ground)
+                            .frame(maxWidth: .infinity)
                     }
+                    .listRowBackground(Capsule().fill(Tokens.Watch.inTarget))
+                } header: {
+                    Text("Runs")
+                        .font(Tokens.Font.interface(size: 13).weight(.semibold))
+                        .foregroundStyle(Tokens.Watch.label)
                 } footer: {
                     if model.fetch == .offline {
                         Text("Offline")
+                            .foregroundStyle(Tokens.Watch.under)
                     }
                 }
                 if !model.uploads.isEmpty {
-                    Section("Uploads") {
+                    Section {
                         ForEach(model.uploads, id: \.runId) { entry in
                             UploadRow(entry: entry, state: model.uploadStates[entry.runId] ?? .waiting) {
                                 model.retry(runId: entry.runId)
                                 Task { await model.uploadPending() }
                             }
+                            .listRowBackground(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Tokens.Watch.raised)
+                            )
                         }
+                    } header: {
+                        Text("Uploads")
+                            .font(Tokens.Font.interface(size: 13).weight(.semibold))
+                            .foregroundStyle(Tokens.Watch.label)
                     }
                 }
                 Section {
                     NavigationLink("Pod test") { SpikeView() }
+                        .foregroundStyle(Tokens.Watch.label)
                 }
             }
+            .tint(Tokens.Watch.inTarget)
             .refreshable {
                 await model.refreshRuns()
                 await model.uploadPending()
@@ -137,16 +221,17 @@ private struct UploadRow: View {
         HStack {
             VStack(alignment: .leading) {
                 Text(String(entry.runId.prefix(8)))
-                    .font(Tokens.Font.interface(size: 14))
+                    .font(Tokens.Font.interface(size: 14).weight(.semibold))
+                    .foregroundStyle(Tokens.Watch.label)
                 Text(label)
                     .font(Tokens.Font.interface(size: 12))
-                    .foregroundStyle(isProblem ? Tokens.Colour.heather : .gray)
+                    .foregroundStyle(isProblem ? Tokens.Watch.over : Tokens.Watch.label.opacity(0.7))
             }
             Spacer()
             if state != .uploading {
                 Button("Retry", action: retry)
                     .buttonStyle(.bordered)
-                    .tint(Tokens.Colour.olive)
+                    .tint(Tokens.Watch.inTarget)
             }
         }
     }
@@ -168,39 +253,54 @@ private struct UploadRow: View {
     }
 }
 
-/// The workout as blocks on a time axis. The active block is solid, the other blocks are pale.
+/// The workout as blocks on a time axis. The active block is bright, the other blocks are dim.
+///
+/// A white tick in the active block marks the position in the step when `progress` is known.
 struct WorkoutStrip: View {
     let plan: RunPlan
     let activeIndex: Int?
+    let progress: Double?
 
     var body: some View {
         GeometryReader { geometry in
             let seconds = plan.stripSeconds
             let total = max(seconds.reduce(0, +), 1)
-            let gap: CGFloat = seconds.count > 1 ? 1 : 0
+            let gap: CGFloat = seconds.count > 1 ? 2 : 0
             let width = max(geometry.size.width - gap * CGFloat(max(seconds.count - 1, 0)), 0)
             HStack(spacing: gap) {
                 ForEach(Array(plan.steps.enumerated()), id: \.offset) { index, step in
+                    let blockWidth = width * CGFloat(seconds[index] / total)
+                    let active = activeIndex == index
                     Rectangle()
                         .fill(Self.colour(step.kind))
-                        .opacity(activeIndex == nil || activeIndex == index ? 1 : 0.35)
-                        .frame(width: width * CGFloat(seconds[index] / total))
+                        .opacity(activeIndex == nil || active ? 1 : 0.4)
+                        .frame(width: blockWidth, height: step.kind == .recovery ? geometry.size.height * 0.5 : geometry.size.height)
+                        .overlay(alignment: .leading) {
+                            if active, let progress {
+                                Rectangle()
+                                    .fill(Color.white)
+                                    .frame(width: 2, height: geometry.size.height + 4)
+                                    .offset(x: max(0, min(blockWidth - 2, blockWidth * CGFloat(progress))))
+                            }
+                        }
                 }
             }
+            .frame(maxHeight: .infinity, alignment: .center)
         }
         .accessibilityHidden(true)
     }
 
     private static func colour(_ kind: PreparedStepKind) -> Color {
         switch kind {
-        case .warmUp, .coolDown: return Tokens.Colour.line
-        case .work: return Tokens.Colour.olive
-        case .recovery: return Tokens.Colour.heather
+        case .warmUp: return Color(hex: DesignTokens.WatchStepKind.warmUp)
+        case .work: return Color(hex: DesignTokens.WatchStepKind.work)
+        case .recovery: return Color(hex: DesignTokens.WatchStepKind.recovery)
+        case .coolDown: return Color(hex: DesignTokens.WatchStepKind.coolDown)
         }
     }
 }
 
-/// The run screen: the step, one main number, the time or distance left, and the lap and end buttons.
+/// The run screen: the step and the time left, the strip, one main number with its target, and the heart rate and distance.
 struct ActiveRunView: View {
     let session: RunSession
     let close: () -> Void
@@ -208,10 +308,10 @@ struct ActiveRunView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Tokens.Watch.ground.ignoresSafeArea()
             switch session.phase {
             case .starting, .ending:
-                ProgressView()
+                ProgressView().tint(Tokens.Watch.inTarget)
             case .running:
                 running
             case let .ended(queued, healthSaved):
@@ -222,14 +322,15 @@ struct ActiveRunView: View {
             case let .failed(message):
                 summary(lines: [message], problem: true)
             }
-            if case let .stepStarted(_, name) = session.stepSignal {
+            if case let .stepStarted(index, name) = session.stepSignal {
                 ZStack {
-                    Tokens.Colour.olive.ignoresSafeArea()
+                    stepColour(at: index).ignoresSafeArea()
                     Text(name)
-                        .font(Tokens.Font.watchNumber(size: 36))
-                        .foregroundStyle(.white)
+                        .font(Tokens.Font.watchHero(size: 36))
+                        .foregroundStyle(Tokens.Watch.ground)
                         .multilineTextAlignment(.center)
                         .minimumScaleFactor(0.5)
+                        .padding(.horizontal, 8)
                 }
                 .transition(.opacity)
             }
@@ -240,72 +341,145 @@ struct ActiveRunView: View {
     }
 
     private var running: some View {
-        VStack(spacing: 2) {
-            if !session.plan.steps.isEmpty {
-                WorkoutStrip(plan: session.plan, activeIndex: session.recorder.state.activeStepIndex)
-                    .frame(height: 6)
+        VStack(spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(stepTitle)
+                    .font(Tokens.Font.interface(size: 15).weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                Text(remainingText)
+                    .font(Tokens.Font.watchNumber(size: 20).weight(.bold))
+                    .foregroundStyle(.white)
+                    .contentTransition(.identity)
             }
-            Text(session.activeStep?.name ?? session.plan.name)
-                .font(Tokens.Font.interface(size: 15))
-                .foregroundStyle(Tokens.Colour.line)
-                .lineLimit(1)
+            if !session.plan.steps.isEmpty {
+                WorkoutStrip(
+                    plan: session.plan,
+                    activeIndex: session.recorder.state.activeStepIndex,
+                    progress: stepProgress
+                )
+                .frame(height: 9)
+                .padding(.vertical, 2)
+            }
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(session.power.map { String(Int($0.rounded())) } ?? "--")
-                    .font(Tokens.Font.watchNumber(size: 60))
+                    .font(Tokens.Font.watchHero(size: 58))
                     .foregroundStyle(zoneColour)
                     .contentTransition(.identity)
                 Text("W")
-                    .font(Tokens.Font.interface(size: 16))
-                    .foregroundStyle(.gray)
+                    .font(Tokens.Font.interface(size: 20).weight(.bold))
+                    .foregroundStyle(zoneColour)
             }
+            .lineLimit(1)
             .minimumScaleFactor(0.6)
             .accessibilityElement(children: .combine)
             .accessibilityValue(zoneLabel)
-            if let target = targetText {
-                Text(target)
-                    .font(Tokens.Font.interface(size: 14))
-                    .foregroundStyle(.gray)
+            if let status = statusText {
+                Text(status)
+                    .font(Tokens.Font.interface(size: 14).weight(.bold))
+                    .foregroundStyle(zoneColour)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             HStack {
-                Text(remainingText)
-                    .font(Tokens.Font.watchNumber(size: 22))
-                    .foregroundStyle(.white)
+                HStack(spacing: 3) {
+                    Image(systemName: "heart")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.Watch.over)
+                    Text(session.heartRate.map { String(Int($0.rounded())) } ?? "--")
+                        .font(Tokens.Font.watchNumber(size: 17).weight(.bold))
+                        .foregroundStyle(.white)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Heart rate")
                 Spacer()
-                Text(session.heartRate.map { "\(Int($0.rounded())) bpm" } ?? "-- bpm")
-                    .font(Tokens.Font.interface(size: 15))
-                    .foregroundStyle(Tokens.Colour.heather)
+                Text(distanceText)
+                    .font(Tokens.Font.watchNumber(size: 17).weight(.bold))
+                    .foregroundStyle(.white)
             }
-            HStack {
+            HStack(spacing: 6) {
                 Button("Lap") { session.lap() }
-                    .tint(Tokens.Colour.olive)
+                    .buttonStyle(WatchButtonStyle(primary: false))
                 Button("End") { confirmEnd = true }
-                    .tint(.gray)
+                    .buttonStyle(WatchButtonStyle(primary: false))
             }
+            .padding(.top, 2)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 6)
     }
 
     private func summary(lines: [String], problem: Bool) -> some View {
         VStack(spacing: 6) {
-            Text(Self.clock(session.elapsed))
-                .font(Tokens.Font.watchNumber(size: 34))
+            Image(systemName: problem ? "exclamationmark.circle" : "checkmark")
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(problem ? Tokens.Watch.over : .white)
+            Text(distanceText)
+                .font(Tokens.Font.watchHero(size: 30))
                 .foregroundStyle(.white)
+            Text(Self.clock(session.elapsed))
+                .font(Tokens.Font.watchNumber(size: 17).weight(.semibold))
+                .foregroundStyle(Tokens.Watch.label)
             ForEach(lines, id: \.self) { line in
                 Text(line)
-                    .font(Tokens.Font.interface(size: 14))
-                    .foregroundStyle(problem ? Tokens.Colour.heather : Tokens.Colour.line)
+                    .font(Tokens.Font.interface(size: 13).weight(.semibold))
+                    .foregroundStyle(problem ? Tokens.Watch.over : Tokens.Watch.label)
                     .multilineTextAlignment(.center)
             }
             Button("Done", action: close)
-                .tint(Tokens.Colour.olive)
+                .buttonStyle(WatchButtonStyle(primary: true))
+                .padding(.top, 4)
+        }
+        .padding(.horizontal, 10)
+    }
+
+    /// The name of the active step. A work step adds its place among the work steps, such as `Rep 2 / 5`.
+    private var stepTitle: String {
+        guard let index = session.recorder.state.activeStepIndex, let step = session.activeStep else {
+            return session.plan.name
+        }
+        guard step.kind == .work else { return step.name }
+        let work = session.plan.steps.indices.filter { session.plan.steps[$0].kind == .work }
+        guard work.count > 1, let place = work.firstIndex(of: index) else { return step.name }
+        return step.name.contains(where: \.isNumber)
+            ? "\(step.name) / \(work.count)"
+            : "\(step.name) \(place + 1) of \(work.count)"
+    }
+
+    /// The share of the active step that is done, from 0 to 1, or `nil` for a step that ends on a button.
+    private var stepProgress: Double? {
+        guard let index = session.recorder.state.activeStepIndex, session.plan.steps.indices.contains(index) else {
+            return nil
+        }
+        let state = session.recorder.state
+        switch session.plan.steps[index].end {
+        case let .time(seconds):
+            guard seconds > 0 else { return nil }
+            return min(max((session.elapsed - state.stepStartElapsedSec) / seconds, 0), 1)
+        case let .distance(meters):
+            guard meters > 0 else { return nil }
+            return min(max((session.distance - state.stepStartDistanceM) / meters, 0), 1)
+        case .button:
+            return nil
+        }
+    }
+
+    private func stepColour(at index: Int) -> Color {
+        guard session.plan.steps.indices.contains(index) else { return Tokens.Watch.inTarget }
+        switch session.plan.steps[index].kind {
+        case .warmUp: return Color(hex: DesignTokens.WatchStepKind.warmUp)
+        case .work: return Color(hex: DesignTokens.WatchStepKind.work)
+        case .recovery: return Color(hex: DesignTokens.WatchStepKind.recovery)
+        case .coolDown: return Color(hex: DesignTokens.WatchStepKind.coolDown)
         }
     }
 
     private var zoneColour: Color {
         switch session.recorder.state.zoneStatus {
-        case .under: return Tokens.Colour.ochre
-        case .inTarget: return Tokens.Colour.olive
-        case .over: return Tokens.Colour.heather
+        case .under: return Tokens.Watch.under
+        case .inTarget: return Tokens.Watch.inTarget
+        case .over: return Tokens.Watch.over
         case .none: return .white
         }
     }
@@ -319,11 +493,22 @@ struct ActiveRunView: View {
         }
     }
 
+    /// The zone and the target of the active step, such as `✓ In · 299-311`, or `nil` without a target.
+    private var statusText: String? {
+        guard let target = targetText else { return nil }
+        switch session.recorder.state.zoneStatus {
+        case .under: return "↓ Under · \(target)"
+        case .inTarget: return "✓ In · \(target)"
+        case .over: return "↑ Over · \(target)"
+        case .none: return target
+        }
+    }
+
     private var targetText: String? {
         guard let step = session.activeStep else { return nil }
         switch step.target {
         case let .power(minWatts, maxWatts):
-            return "\(Int(minWatts.rounded()))-\(Int(maxWatts.rounded())) W"
+            return "\(Int(minWatts.rounded()))-\(Int(maxWatts.rounded()))"
         case let .heartRate(minBeatsPerMinute, maxBeatsPerMinute):
             return "\(Int(minBeatsPerMinute.rounded()))-\(Int(maxBeatsPerMinute.rounded())) bpm"
         case let .pace(minSecondsPerKilometer, maxSecondsPerKilometer):
@@ -340,6 +525,10 @@ struct ActiveRunView: View {
         case .open: return "Open"
         case nil: return Self.clock(session.elapsed)
         }
+    }
+
+    private var distanceText: String {
+        String(format: "%.2f km", max(session.distance, 0) / 1000)
     }
 
     private static func clock(_ seconds: Double) -> String {

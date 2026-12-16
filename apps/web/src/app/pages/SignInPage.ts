@@ -1,4 +1,4 @@
-import { colorValue, spacing } from "@leveret/tokens/tokens";
+import { leveretMark } from "@leveret/ui/components/LeveretMark";
 import { BadRequestError, Unauthorized } from "@leveret/contract/Errors";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -10,7 +10,7 @@ import { Html } from "effect/ui/html";
 import { GetSession, LeveretClient, RunsTag, SessionTag, verifyPasskey } from "../leveret.ts";
 import { PasskeyFailed, Passkeys } from "../passkeys.ts";
 import { AppRoute } from "../routes.ts";
-import { apiAlert, buttonStyle, linkStyle, loading, pageHeading } from "../view.ts";
+import { apiAlert, loading } from "../view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -95,12 +95,11 @@ const statusLine = <M>(h: Html.H<M>, model: typeof SignInModel.Type) =>
     Working: ({ action }) =>
       h.p
         .attr("role", "status")
+        .class("rr-muted")
+        .style({ margin: "0" })
         .children(action === "register" ? "Creating account" : "Signing in"),
     Failed: ({ message }) =>
-      h.p
-        .attr("role", "alert")
-        .style({ color: colorValue("deepHeather") })
-        .children(message),
+      h.p.attr("role", "alert").class("rr-alert").style({ margin: "0" }).children(message),
   });
 
 /**
@@ -132,45 +131,45 @@ export const SignInPage = Html.component({
     head: () => [Head.title("Sign in")],
     view: (h, model) => {
       const working = model._tag === "Working";
-      return h.section(
-        pageHeading(h, "Sign in"),
-        AsyncResult.match(h.queries.session, {
-          onInitial: () => loading(h),
-          onFailure: () => apiAlert(h),
-          onSuccess: ({ value }) =>
-            value === null
-              ? h.div(
-                  h.div
-                    .style({
-                      display: "flex",
-                      flexWrap: "wrap",
-                      gap: `${spacing.sm}px`,
-                      margin: `${spacing.md}px 0`,
-                    })
+      return h.section.class("rr-page", "rr-center").children(
+        h.div.class("rr-card", "rr-auth-card").children(
+          leveretMark(h, 64),
+          h.h1("Sign in"),
+          AsyncResult.match(h.queries.session, {
+            onInitial: () => loading(h),
+            onFailure: () => apiAlert(h),
+            onSuccess: ({ value }) =>
+              value === null
+                ? h.div
+                    .class("rr-auth-actions")
                     .children(
                       h.button
                         .attr("type", "button")
-                        .style(buttonStyle)
+                        .class("rr-button")
                         .disabled(working)
                         .on("click", SignInMessage.ClickedSignIn())
                         .children("Sign in with passkey"),
                       h.button
                         .attr("type", "button")
-                        .style({ ...buttonStyle, background: colorValue("deepHeather") })
+                        .class("rr-button", "rr-button-quiet")
                         .disabled(working)
                         .on("click", SignInMessage.ClickedRegister())
                         .children("Create account with passkey"),
+                      statusLine(h, model),
+                    )
+                : h.p
+                    .attr("data-state", "signed-in")
+                    .class("rr-muted")
+                    .children(
+                      "Signed in. ",
+                      h.a
+                        .attr("href", AppRoute.Home.href())
+                        .style({ fontWeight: "600" })
+                        .children("Go to runs"),
+                      ". Use Sign out to change account.",
                     ),
-                  statusLine(h, model),
-                )
-              : h.p
-                  .attr("data-state", "signed-in")
-                  .children(
-                    "Signed in. ",
-                    h.a.attr("href", AppRoute.Home.href()).style(linkStyle).children("Go to runs"),
-                    ". Use Sign out to change account.",
-                  ),
-        }),
+          }),
+        ),
       );
     },
   })

@@ -1,4 +1,5 @@
-import { colorValue, spacing, typeScale } from "@leveret/tokens/tokens";
+import { colorValue } from "@leveret/tokens/tokens";
+import { icon } from "@leveret/ui/components/icons";
 import { BadRequestError, Unauthorized } from "@leveret/contract/Errors";
 import { MAX_FIT_BASE64_LENGTH } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
@@ -12,7 +13,7 @@ import { Html, HtmlFiles } from "effect/ui/html";
 import { bytesToBase64 } from "../base64.ts";
 import { LeveretClient, RunsTag } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
-import { cellStyle, headCellStyle, linkStyle, pageHeading, tableStyle } from "../view.ts";
+import { headCell, pageHeading } from "../view.ts";
 
 /** The import state of one chosen file. */
 const FileStatus = Schema.Literals(["importing", "imported", "duplicate", "failed"]);
@@ -129,34 +130,23 @@ const STATUS_TEXT: Readonly<Record<ImportRow["status"], string>> = {
   failed: "Failed",
 };
 
+/** The colour of the text of each import state. */
+const STATUS_COLORS: Readonly<Record<ImportRow["status"], string>> = {
+  importing: colorValue("muted"),
+  imported: colorValue("deepOlive"),
+  duplicate: colorValue("muted"),
+  failed: colorValue("deepHeather"),
+};
+
 const statusCell = <M>(h: Html.H<M>, row: ImportRow) =>
-  h.td
-    .attr("data-status", row.status)
-    .style({
-      ...cellStyle,
-      color: row.status === "failed" ? colorValue("deepHeather") : colorValue("ink"),
-    })
-    .children(
-      row.reason === null ? STATUS_TEXT[row.status] : `${STATUS_TEXT[row.status]}: ${row.reason}`,
-    );
-
-const fieldStyle = {
-  display: "grid",
-  gap: `${spacing.xs}px`,
-  margin: `0 0 ${spacing.md}px`,
-  maxWidth: "20rem",
-  fontSize: `${typeScale.sm}px`,
-  color: colorValue("muted"),
-};
-
-const inputStyle = {
-  fontSize: `${typeScale.md}px`,
-  padding: `${spacing.xs}px ${spacing.sm}px`,
-  border: `1px solid ${colorValue("line")}`,
-  borderRadius: "4px",
-  background: colorValue("paper"),
-  color: colorValue("ink"),
-};
+  h.td.attr("data-status", row.status).children(
+    h.span
+      .class("rr-file-status")
+      .style({ color: STATUS_COLORS[row.status] })
+      .children(
+        row.reason === null ? STATUS_TEXT[row.status] : `${STATUS_TEXT[row.status]}: ${row.reason}`,
+      ),
+  );
 
 /** The import of Stryd FIT files: each chosen file becomes a run. */
 export const ImportPage = Html.component({
@@ -209,56 +199,70 @@ export const ImportPage = Html.component({
     },
     head: () => [Head.title("Import")],
     view: (h, model) =>
-      h.section(
+      h.section.class("rr-page").children(
         pageHeading(h, "Import"),
-        h.label.style(fieldStyle).children(
-          "Stryd CP (W)",
-          h.input
-            .attrs({ type: "number", min: "1", step: "1", inputmode: "numeric" })
-            .style(inputStyle)
-            .value(model.cp)
-            .on("input", ({ value }) => ImportMessage.UpdatedCp({ text: value })),
-        ),
-        h.label.style(fieldStyle).children(
-          "FIT files",
-          h.input
-            .attrs({ type: "file", accept: ".fit", multiple: "" })
-            .style(inputStyle)
-            .value("")
-            .on("change", ({ files }) => ImportMessage.ChoseFiles({ files })),
-        ),
+        h.div
+          .class("rr-card")
+          .style({ display: "grid", gap: "20px", padding: "24px", maxWidth: "760px" })
+          .children(
+            h.label
+              .class("rr-field")
+              .style({ maxWidth: "220px" })
+              .children(
+                "Stryd CP (W)",
+                h.input
+                  .class("rr-input")
+                  .attrs({ type: "number", min: "1", step: "1", inputmode: "numeric" })
+                  .value(model.cp)
+                  .on("input", ({ value }) => ImportMessage.UpdatedCp({ text: value })),
+              ),
+            h.div.class("rr-dropzone").children(
+              icon(h, "import", 28),
+              h.span.class("rr-dropzone-title").attr("aria-hidden", "true").children("FIT files"),
+              h.span.class("rr-muted").attr("aria-hidden", "true").children(".fit · 12 MB each"),
+              h.input
+                .attrs({ type: "file", accept: ".fit", multiple: "", "aria-label": "FIT files" })
+                .value("")
+                .on("change", ({ files }) => ImportMessage.ChoseFiles({ files })),
+            ),
+          ),
         model.rows.length === 0
           ? null
-          : h.table
-              .attr("aria-label", "Imports")
-              .style(tableStyle)
+          : h.div
+              .class("rr-table-wrap")
+              .style({ maxWidth: "760px", marginTop: "24px" })
               .children(
-                h.thead(
-                  h.tr(
-                    h.th.attr("scope", "col").style(headCellStyle).children("File"),
-                    h.th.attr("scope", "col").style(headCellStyle).children("Status"),
-                    h.th.attr("scope", "col").style(headCellStyle).children("Run"),
-                  ),
-                ),
-                h.tbody(
-                  Arr.map(model.rows, (row) =>
-                    h.tr.key(row.key).children(
-                      h.td.style(cellStyle).children(row.name),
-                      statusCell(h, row),
-                      h.td.style(cellStyle).children(
-                        row.runId === null
-                          ? null
-                          : h.a
-                              .attr(
-                                "href",
-                                AppRoute.RunReview.href({ params: { runId: row.runId } }),
-                              )
-                              .style(linkStyle)
-                              .children("Open run"),
+                h.table
+                  .class("rr-table")
+                  .attr("aria-label", "Imports")
+                  .children(
+                    h.thead(
+                      h.tr(
+                        headCell(h, "File", false),
+                        headCell(h, "Status", false),
+                        headCell(h, "Run", false),
+                      ),
+                    ),
+                    h.tbody(
+                      Arr.map(model.rows, (row) =>
+                        h.tr.key(row.key).children(
+                          h.td.style({ fontWeight: "600" }).children(row.name),
+                          statusCell(h, row),
+                          h.td.children(
+                            row.runId === null
+                              ? null
+                              : h.a
+                                  .attr(
+                                    "href",
+                                    AppRoute.RunReview.href({ params: { runId: row.runId } }),
+                                  )
+                                  .style({ fontWeight: "600" })
+                                  .children("Open run"),
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
               ),
       ),
   })

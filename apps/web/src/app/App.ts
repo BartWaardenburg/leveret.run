@@ -1,6 +1,6 @@
 import { Unauthorized } from "@leveret/contract/Errors";
-import { colorValue, fontStack, spacing, typeScale } from "@leveret/tokens/tokens";
 import { AppShell } from "@leveret/ui/components/AppShell";
+import { icon, type IconName } from "@leveret/ui/components/icons";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -20,11 +20,15 @@ import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 const AppNavigation = Router.navigable(AppRoute);
 
 /** The links of the sidebar. */
-const NAV_LINKS = [
-  { href: AppRoute.Home.href(), label: "Runs" },
-  { href: AppRoute.Import.href(), label: "Import" },
-  { href: AppRoute.Fitness.href(), label: "Fitness" },
-  { href: AppRoute.Watch.href(), label: "Watch" },
+const NAV_LINKS: ReadonlyArray<{
+  readonly href: string;
+  readonly label: string;
+  readonly icon: IconName;
+}> = [
+  { href: AppRoute.Home.href(), label: "Runs", icon: "runs" },
+  { href: AppRoute.Import.href(), label: "Import", icon: "import" },
+  { href: AppRoute.Fitness.href(), label: "Fitness", icon: "fitness" },
+  { href: AppRoute.Watch.href(), label: "Watch", icon: "watch" },
 ];
 
 /** The sidebar link that a route highlights. A run review belongs to the runs. */
@@ -113,26 +117,13 @@ const signedInPage = <M, A>(
   page: (userId: string) => A,
 ) =>
   AsyncResult.match(session, {
-    onInitial: () => [pageHeading(h, title), loading(h)],
-    onFailure: () => [pageHeading(h, title), apiAlert(h)],
+    onInitial: () => h.div.class("rr-page").children(pageHeading(h, title), loading(h)),
+    onFailure: () => h.div.class("rr-page").children(pageHeading(h, title), apiAlert(h)),
     onSuccess: ({ value }) =>
-      value === null ? [pageHeading(h, title), signInPrompt(h)] : page(value.userId),
+      value === null
+        ? h.div.class("rr-page").children(pageHeading(h, title), signInPrompt(h))
+        : page(value.userId),
   });
-
-const actionStyle = {
-  display: "block",
-  width: "100%",
-  textAlign: "left",
-  padding: `${spacing.xs}px ${spacing.sm}px`,
-  fontFamily: fontStack("sans"),
-  fontSize: `${typeScale.md}px`,
-  color: colorValue("deepOlive"),
-  background: "transparent",
-  border: `1px solid ${colorValue("line")}`,
-  borderRadius: "4px",
-  textDecoration: "none",
-  cursor: "pointer",
-};
 
 /**
  * The root of the web application: the sidebar shell around the page of
@@ -183,23 +174,19 @@ export const App = Html.component({
                     "aria-current":
                       currentLink(route) === AppRoute.SignIn.href() ? "page" : undefined,
                   })
-                  .style(actionStyle)
+                  .class("rr-rail-action")
                   .children("Sign in")
               : h.div(
                   h.button
                     .attr("type", "button")
-                    .style(actionStyle)
+                    .class("rr-rail-action")
                     .disabled(signOut._tag === "Working")
                     .on("click", AppMessage.ClickedSignOut())
-                    .children("Sign out"),
+                    .children(icon(h, "signOut", 18), h.span("Sign out")),
                   signOut._tag === "Failed"
                     ? h.p
                         .attr("role", "alert")
-                        .style({
-                          margin: `${spacing.xs}px 0 0`,
-                          fontSize: `${typeScale.sm}px`,
-                          color: colorValue("deepHeather"),
-                        })
+                        .class("rr-rail-alert")
                         .children("Sign out failed. You are still signed in. Try again.")
                     : null,
                 ),
@@ -229,7 +216,13 @@ export const App = Html.component({
                   WatchPage(h, { key: key(userId, page) }),
                 ),
               SignIn: (page) => SignInPage(h, { key: AppRoute.printPath(page) }),
-              NotFound: () => [pageHeading(h, "Not found"), h.p("Page not found.")],
+              NotFound: () =>
+                h.div
+                  .class("rr-page")
+                  .children(
+                    pageHeading(h, "Not found"),
+                    h.p.class("rr-muted").children("Page not found."),
+                  ),
             }),
           ),
         },

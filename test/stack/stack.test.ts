@@ -221,7 +221,7 @@ test(
 
     const page = yield* sendText(HttpClientRequest.get(`${webUrl}/`));
     expect(page.status).toBe(200);
-    expect(page.text).toContain('<nav aria-label="Main">');
+    expect(page.text).toMatch(/<nav [^>]*aria-label="Main"/u);
     expect(page.text).toContain('data-state="signed-out"');
     expect(page.text).toContain("--color-sand: #F7EFE2;");
   }),
@@ -323,7 +323,8 @@ test(
       HttpClientRequest.setHeaders(HttpClientRequest.get(`${webUrl}/`), cookie),
     );
     expect(emptyHome.status).toBe(200);
-    expect(emptyHome.text).toContain("No runs.");
+    expect(emptyHome.text).toContain('data-state="empty"');
+    expect(emptyHome.text).toContain("No runs");
     expect(emptyHome.text).toContain("Sign out");
 
     const imported = yield* postJson(

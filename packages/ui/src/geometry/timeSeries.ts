@@ -221,6 +221,12 @@ export const timeTicks = (
   }));
 };
 
+/** The y of `value` in a lane, or `null` when the lane has no sample or the value is not finite. */
+export const laneY = (lane: LaneGeometry, value: number): number | null =>
+  lane.domain === null || !Number.isFinite(value)
+    ? null
+    : coordinate(yPosition(lane.kind, lane.domain, lane.height, value));
+
 /** The runs of samples without a gap, as points. */
 const segmentsOf = (
   values: ReadonlyArray<number | null>,

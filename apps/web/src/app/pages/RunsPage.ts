@@ -1,59 +1,87 @@
 import type { RunSummary } from "@leveret/contract/Runs";
+import { icon } from "@leveret/ui/components/icons";
 import { RunSignatureView } from "@leveret/ui/components/RunSignatureView";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Head } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { clockText, kilometres, numberText, signatureBars, startText } from "../format.ts";
+import {
+  clockText,
+  isoText,
+  kilometres,
+  numberText,
+  shortDayText,
+  signatureBars,
+  timeText,
+} from "../format.ts";
 import { ListRuns } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
-import {
-  cellStyle,
-  headCellStyle,
-  linkStyle,
-  loading,
-  numberCellStyle,
-  pageHeading,
-  readFailure,
-  tableStyle,
-} from "../view.ts";
+import { familyBadge, loading, pageHeading, readFailure } from "../view.ts";
 
-/** The column heads of the runs table. The unit of a number is in its head. */
-const COLUMNS: ReadonlyArray<{ readonly label: string; readonly numeric: boolean }> = [
-  { label: "Date (UTC)", numeric: false },
-  { label: "Run", numeric: false },
-  { label: "Signature", numeric: false },
-  { label: "Distance (km)", numeric: true },
-  { label: "Duration", numeric: true },
-  { label: "Power (W)", numeric: true },
-  { label: "Heart rate (bpm)", numeric: true },
-];
+/** The size of the run signature on a card, in pixels. */
+const SIGNATURE = { width: 192, height: 48 };
 
-const runRow = <M>(h: Html.H<M>, run: RunSummary) => {
+/** One readout of a run card: the name, the number and the unit. */
+const stat = <M>(h: Html.H<M>, label: string, value: string, unit: string) =>
+  h.div
+    .key(label)
+    .class("rr-run-stat")
+    .children(h.dt(label), h.dd(value, unit === "" ? null : h.small(unit)));
+
+const runCard = <M>(h: Html.H<M>, run: RunSummary) => {
   const bars = signatureBars(run.signature64);
-  return h.tr.key(run.id).children(
-    h.td.style(cellStyle).children(startText(run.startedAt)),
-    h.td.style(cellStyle).children(
-      h.a
-        .attr("href", AppRoute.RunReview.href({ params: { runId: run.id } }))
-        .style(linkStyle)
-        .children(run.filename),
-    ),
-    h.td.style(cellStyle).children(
+  const iso = isoText(run.startedAt);
+  return h.li
+    .key(run.id)
+    .class("rr-card", "rr-run-card")
+    .children(
+      h.div(
+        h.h2
+          .class("rr-run-title")
+          .children(
+            h.a
+              .attr("href", AppRoute.RunReview.href({ params: { runId: run.id } }))
+              .children(run.filename),
+          ),
+        h.div
+          .class("rr-run-meta")
+          .children(
+            run.family === undefined ? null : familyBadge(h, run.family),
+            h.time
+              .attr("datetime", iso ?? undefined)
+              .children(`${shortDayText(run.startedAt)} · ${timeText(run.startedAt)} UTC`),
+          ),
+        h.dl
+          .class("rr-run-stats")
+          .children(
+            stat(h, "Distance", numberText(kilometres(run.distanceM), 2), "km"),
+            stat(h, "Elapsed", clockText(run.durationSec), ""),
+            stat(h, "Avg power", numberText(run.averagePowerW), "W"),
+            stat(h, "Heart rate", numberText(run.averageHeartRateBpm), "bpm"),
+          ),
+      ),
       RunSignatureView(h, {
         key: run.id,
-        props: { pace: bars.pace, heartRate: bars.heartRate, width: 128, height: 32 },
+        props: { pace: bars.pace, heartRate: bars.heartRate, ...SIGNATURE },
       }),
-    ),
-    h.td.style(numberCellStyle).children(numberText(kilometres(run.distanceM), 2)),
-    h.td.style(numberCellStyle).children(clockText(run.durationSec)),
-    h.td.style(numberCellStyle).children(numberText(run.averagePowerW)),
-    h.td.style(numberCellStyle).children(numberText(run.averageHeartRateBpm)),
-  );
+    );
 };
 
-/** The runs of the user, newest first, each linked to its review. */
+/** The state of the runs page when the user has no run yet. */
+const emptyState = <M>(h: Html.H<M>) =>
+  h.div
+    .class("rr-card", "rr-empty")
+    .attr("data-state", "empty")
+    .children(
+      h.h2("No runs"),
+      h.a
+        .class("rr-button")
+        .attr("href", AppRoute.Import.href())
+        .children(icon(h, "import", 18), "Import FIT files"),
+    );
+
+/** The runs of the user, newest first, each a card linked to its review. */
 export const RunsPage = Html.component({
   name: "RunsPage",
   props: Schema.Struct({ userId: Schema.String }),
@@ -66,41 +94,18 @@ export const RunsPage = Html.component({
     update: ($) => $.model,
     head: () => [Head.title("Runs")],
     view: (h) =>
-      h.section(
+      h.section.class("rr-page").children(
         pageHeading(h, "Runs"),
         AsyncResult.match(h.queries.runs, {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) =>
             value.runs.length === 0
-              ? h.p(
-                  "No runs. ",
-                  h.a
-                    .attr("href", AppRoute.Import.href())
-                    .style(linkStyle)
-                    .children("Import FIT files"),
-                )
-              : h.table
+              ? emptyState(h)
+              : h.ul
+                  .class("rr-run-list")
                   .attr("aria-label", "Runs")
-                  .style(tableStyle)
-                  .children(
-                    h.thead(
-                      h.tr(
-                        Arr.map(COLUMNS, (column) =>
-                          h.th
-                            .key(column.label)
-                            .attr("scope", "col")
-                            .style(
-                              column.numeric
-                                ? { ...headCellStyle, textAlign: "right" }
-                                : headCellStyle,
-                            )
-                            .children(column.label),
-                        ),
-                      ),
-                    ),
-                    h.tbody(Arr.map(value.runs, (run) => runRow(h, run))),
-                  ),
+                  .children(Arr.map(value.runs, (run) => runCard(h, run))),
         }),
       ),
   })

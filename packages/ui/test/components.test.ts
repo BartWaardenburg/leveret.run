@@ -12,7 +12,7 @@ import { AppShell } from "../src/components/AppShell.ts";
 import { MetricStatView, MISSING_VALUE } from "../src/components/MetricStatView.ts";
 import { RunSignatureView } from "../src/components/RunSignatureView.ts";
 import { TimeSeriesChartView } from "../src/components/TimeSeriesChartView.ts";
-import { WorkoutStripView } from "../src/components/WorkoutStripView.ts";
+import { blockLines, WorkoutStripView } from "../src/components/WorkoutStripView.ts";
 
 /** The attribute values of every element under a node, flattened. */
 const attributeValues = (node: Locator.Node): ReadonlyArray<string> => [
@@ -37,7 +37,7 @@ const ShellPage = Html.component({
       props: {
         current: h.props.current,
         links: [
-          { href: "/runs", label: "Runs" },
+          { href: "/runs", label: "Runs", icon: "runs" },
           { href: "/workouts", label: "Workouts" },
           { href: "/routes", label: "Routes" },
         ],
@@ -65,6 +65,48 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         undefined,
       ]);
       expect(play.root.all(Locator.tag("main"))).toHaveLength(1);
+      expect(
+        Arr.map(play.root.all(Locator.attr("data-icon")), (node) => attr(node, "data-icon")),
+      ).toStrictEqual(["runs"]);
+      const brand = play.root.get(HtmlLocator.role("link", { name: "Leveret" }));
+      expect(attr(Locator.get(brand, Locator.tag("svg")), "data-mark")).toBe("full");
+    }),
+  );
+
+  it.effect("WorkoutStripView names a wide block and leaves a narrow block plain", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(WorkoutStripView, {
+        steps: [
+          { kind: "warmUp", seconds: 900, label: "Warm-up", detail: "268 W" },
+          { kind: "recovery", seconds: 60, label: "Recovery" },
+          { kind: "work", seconds: 600, label: "Rep 1", detail: "310 W" },
+        ],
+        width: 400,
+        height: 44,
+      });
+      const svg = play.root.get(HtmlLocator.role("img"));
+      expect(
+        Arr.map(Locator.all(svg, Locator.tag("text")), (text) => Locator.textOf(text)),
+      ).toStrictEqual(["Warm-up268 W", "Rep 1310 W"]);
+      expect(Locator.all(svg, Locator.tag("rect"))).toHaveLength(3);
+    }),
+  );
+
+  it.effect("TimeSeriesChartView draws the target band and the power over and under it", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Workout",
+        lanes: [{ kind: "power", values: [200, 200, 320, 300, 260, 200] }],
+        targets: [{ startSeconds: 2, endSeconds: 5, min: 290, max: 310 }],
+      });
+      const svg = play.root.get(HtmlLocator.role("img"));
+      expect(
+        Arr.map(Locator.all(svg, Locator.attr("data-target")), (band) => attr(band, "data-target")),
+      ).toStrictEqual(["2"]);
+      expect(
+        Arr.map(Locator.all(svg, Locator.attr("data-side")), (path) => attr(path, "data-side")),
+      ).toStrictEqual(["over", "under"]);
+      expect(Arr.filter(attributeValues(svg), Str.includes("NaN"))).toStrictEqual([]);
     }),
   );
 
@@ -189,6 +231,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       });
       const group = play.root.get(HtmlLocator.role("group", { name: "Average power" }));
       expect(Locator.textOf(group)).toBe("Average power251.5 W");
+      expect(play.root.all(Locator.attr("data-icon"))).toHaveLength(0);
       const value = Locator.get(group, Locator.attr("data-metric-value"));
       expect(attr(value, "style")).toMatch(/font-variant-numeric:\s*tabular-nums/u);
     }),
@@ -219,6 +262,18 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       );
     }),
   );
+});
+
+describe("the lines of a strip block", () => {
+  it("show the name and the detail when both fit, and nothing when the name does not fit", () => {
+    expect(blockLines({ label: "Rep 1", detail: "310 W" }, 80, 44)).toStrictEqual([
+      "Rep 1",
+      "310 W",
+    ]);
+    expect(blockLines({ label: "Rep 1", detail: "310 W" }, 80, 20)).toStrictEqual(["Rep 1"]);
+    expect(blockLines({ label: "Recovery" }, 30, 44)).toStrictEqual([]);
+    expect(blockLines({}, 300, 44)).toStrictEqual([]);
+  });
 });
 
 describe("the server render of the views", () => {

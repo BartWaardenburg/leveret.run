@@ -25,6 +25,7 @@ const bar = <M>(h: Html.H<M>, item: SignatureBar, fill: string, side: string) =>
     width: String(item.width),
     height: String(item.height),
     fill,
+    "shape-rendering": "crispEdges",
   });
 
 /**
@@ -62,8 +63,10 @@ export const RunSignatureView = Html.component({
           y1: String(geometry.baseline),
           x2: String(geometry.width),
           y2: String(geometry.baseline),
-          stroke: palette.line,
+          stroke: palette.muted,
+          "stroke-opacity": "0.45",
           "stroke-width": "1",
+          "shape-rendering": "crispEdges",
         }),
         h.g
           .attr("data-series", "pace")

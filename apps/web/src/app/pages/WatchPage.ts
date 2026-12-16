@@ -1,4 +1,4 @@
-import { colorValue, fontStack, spacing, typeScale } from "@leveret/tokens/tokens";
+import { icon } from "@leveret/ui/components/icons";
 import { BadRequestError, TooManyRequestsError, Unauthorized } from "@leveret/contract/Errors";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -7,7 +7,6 @@ import * as Str from "effect/String";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { LeveretClient } from "../leveret.ts";
-import { buttonStyle, pageHeading } from "../view.ts";
 
 /** The length of a watch pairing code. */
 const WATCH_CODE_LENGTH = 6;
@@ -96,27 +95,6 @@ const alertText = (state: PairingState): string | null => {
   }
 };
 
-const codeInputStyle = {
-  fontFamily: fontStack("serif"),
-  fontSize: `${typeScale.xxl}px`,
-  letterSpacing: "0.3em",
-  textTransform: "uppercase",
-  fontVariantNumeric: "tabular-nums",
-  width: `${WATCH_CODE_LENGTH + 2}ch`,
-  padding: `${spacing.xs}px ${spacing.sm}px`,
-  border: `1px solid ${colorValue("line")}`,
-  borderRadius: "4px",
-  background: colorValue("paper"),
-  color: colorValue("ink"),
-};
-
-const labelStyle = {
-  display: "grid",
-  gap: `${spacing.xs}px`,
-  fontSize: `${typeScale.sm}px`,
-  color: colorValue("muted"),
-};
-
 /**
  * The pairing of an Apple Watch: the runner types the code that the watch
  * shows, and the API gives the watch a session of the runner.
@@ -150,52 +128,47 @@ export const WatchPage = Html.component({
     view: (h, model) => {
       const alert = alertText(model.state);
       const claiming = model.state._tag === "Claiming";
-      return h.section(
-        pageHeading(h, "Watch"),
-        h.form
-          .attrs({ "aria-label": "Pair watch", novalidate: "" })
-          .style({
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "end",
-            gap: `${spacing.md}px`,
-            margin: `0 0 ${spacing.md}px`,
-          })
-          .on("submit", () => WatchMessage.SubmittedCode())
-          .children(
-            h.label.style(labelStyle).children(
-              "Pairing code",
-              h.input
-                .attrs({
-                  type: "text",
-                  name: "code",
-                  autocomplete: "off",
-                  autocapitalize: "characters",
-                  spellcheck: "false",
-                  "aria-invalid": `${alert !== null && model.state._tag !== "SignedOut"}`,
-                })
-                .style(codeInputStyle)
-                .value(model.code)
-                .on("input", ({ value }) => WatchMessage.UpdatedCode({ text: value })),
+      return h.section.class("rr-page", "rr-center").children(
+        h.div.class("rr-card", "rr-auth-card").children(
+          h.span.style({ color: "var(--color-deep-olive)" }).children(icon(h, "watch", 40)),
+          h.h1("Watch"),
+          h.form
+            .class("rr-auth-actions")
+            .attrs({ "aria-label": "Pair watch", novalidate: "" })
+            .on("submit", () => WatchMessage.SubmittedCode())
+            .children(
+              h.label.class("rr-field").children(
+                "Pairing code",
+                h.input
+                  .class("rr-code-input")
+                  .attrs({
+                    type: "text",
+                    name: "code",
+                    autocomplete: "off",
+                    autocapitalize: "characters",
+                    spellcheck: "false",
+                    "aria-invalid": `${alert !== null && model.state._tag !== "SignedOut"}`,
+                  })
+                  .value(model.code)
+                  .on("input", ({ value }) => WatchMessage.UpdatedCode({ text: value })),
+              ),
+              h.button
+                .attr("type", "submit")
+                .class("rr-button")
+                .disabled(claiming)
+                .children(claiming ? "Pairing" : "Pair watch"),
             ),
-            h.button
-              .attr("type", "submit")
-              .style(buttonStyle)
-              .disabled(claiming)
-              .children(claiming ? "Pairing" : "Pair watch"),
-          ),
-        model.state._tag === "Paired"
-          ? h.p
-              .attr("role", "status")
-              .style({ color: colorValue("deepOlive"), fontWeight: "600" })
-              .children(`Paired: ${model.state.deviceLabel}`)
-          : null,
-        alert === null
-          ? null
-          : h.p
-              .attr("role", "alert")
-              .style({ color: colorValue("deepHeather") })
-              .children(alert),
+          model.state._tag === "Paired"
+            ? h.p
+                .attr("role", "status")
+                .class("rr-status")
+                .style({ margin: "0" })
+                .children(`Paired: ${model.state.deviceLabel}`)
+            : null,
+          alert === null
+            ? null
+            : h.p.attr("role", "alert").class("rr-alert").style({ margin: "0" }).children(alert),
+        ),
       );
     },
   })

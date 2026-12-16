@@ -2,6 +2,9 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import {
   clockText,
+  dayText,
+  shortDayText,
+  timeText,
   kilometres,
   numberText,
   paceSecPerKm,
@@ -20,6 +23,11 @@ describe("the view formats", () => {
     expect(clockText(-1)).toBe("-");
     expect(startText(1_792_049_400_000)).toBe("2026-10-15 07:30");
     expect(startText(Number.NaN)).toBe("-");
+    expect(dayText(1_792_049_400_000)).toBe("Thursday, 15 October 2026");
+    expect(shortDayText(1_792_049_400_000)).toBe("15 Oct 2026");
+    expect(timeText(1_792_049_400_000)).toBe("07:30");
+    expect(dayText(Number.NaN)).toBe("-");
+    expect(timeText(Number.POSITIVE_INFINITY)).toBe("-");
   });
 
   it("derives pace from speed and leaves slow or missing samples empty", () => {
