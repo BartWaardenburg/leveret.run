@@ -1,0 +1,358 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "time-distance-button-lifecycle",
+      "run": {
+        "version": 1,
+        "id": "vec-lifecycle",
+        "name": "Lifecycle vector",
+        "date": "2026-12-16",
+        "steps": [
+          {
+            "name": "Warm-up",
+            "kind": "warmUp",
+            "end": { "type": "time", "seconds": 10 },
+            "target": { "type": "power", "minWatts": 180, "maxWatts": 200 }
+          },
+          {
+            "name": "Work",
+            "kind": "work",
+            "end": { "type": "distance", "meters": 100 },
+            "target": { "type": "power", "minWatts": 300, "maxWatts": 320 }
+          },
+          {
+            "name": "Cool-down",
+            "kind": "coolDown",
+            "end": { "type": "button" },
+            "target": { "type": "none" }
+          }
+        ]
+      },
+      "ticks": [
+        {
+          "sample": { "elapsedSec": 0, "distanceM": 0, "powerW": 170, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 0,
+            "zoneStatus": "under",
+            "remaining": { "type": "seconds", "value": 10 },
+            "events": [
+              { "type": "StepStarted", "stepIndex": 0, "stepName": "Warm-up", "elapsedSec": 0 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 3, "distanceM": 9, "powerW": 180, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 0,
+            "zoneStatus": "in-target",
+            "remaining": { "type": "seconds", "value": 7 },
+            "events": []
+          }
+        },
+        {
+          "sample": { "elapsedSec": 6, "distanceM": 18, "powerW": 215, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 0,
+            "zoneStatus": "over",
+            "remaining": { "type": "seconds", "value": 4 },
+            "events": []
+          }
+        },
+        {
+          "sample": { "elapsedSec": 9, "distanceM": 27, "powerW": null, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 0,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 1 },
+            "events": []
+          }
+        },
+        {
+          "sample": { "elapsedSec": 10, "distanceM": 30, "powerW": 310, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 1,
+            "zoneStatus": "in-target",
+            "remaining": { "type": "meters", "value": 100 },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 0, "stepName": "Warm-up", "elapsedSec": 10 },
+              { "type": "StepStarted", "stepIndex": 1, "stepName": "Work", "elapsedSec": 10 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 20, "distanceM": 85, "powerW": 295, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 1,
+            "zoneStatus": "under",
+            "remaining": { "type": "meters", "value": 45 },
+            "events": []
+          }
+        },
+        {
+          "sample": { "elapsedSec": 30, "distanceM": 130, "powerW": 325, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 2,
+            "zoneStatus": "none",
+            "remaining": { "type": "open" },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 1, "stepName": "Work", "elapsedSec": 30 },
+              { "type": "StepStarted", "stepIndex": 2, "stepName": "Cool-down", "elapsedSec": 30 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 35, "distanceM": 145, "powerW": 160, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 2,
+            "zoneStatus": "none",
+            "remaining": { "type": "open" },
+            "events": []
+          }
+        },
+        {
+          "sample": { "elapsedSec": 40, "distanceM": 160, "powerW": 150, "buttonPressed": true },
+          "expected": {
+            "status": "completed",
+            "activeStepIndex": null,
+            "zoneStatus": "none",
+            "remaining": null,
+            "events": [
+              {
+                "type": "StepCompleted",
+                "stepIndex": 2,
+                "stepName": "Cool-down",
+                "elapsedSec": 40
+              },
+              { "type": "WorkoutCompleted", "elapsedSec": 40 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 41, "distanceM": 163, "powerW": 150, "buttonPressed": true },
+          "expected": {
+            "status": "completed",
+            "activeStepIndex": null,
+            "zoneStatus": "none",
+            "remaining": null,
+            "events": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "consecutive-button-steps",
+      "run": {
+        "version": 1,
+        "id": "vec-buttons",
+        "name": "Consecutive buttons",
+        "date": "2026-12-16",
+        "steps": [
+          {
+            "name": "Open 1",
+            "kind": "warmUp",
+            "end": { "type": "button" },
+            "target": { "type": "power", "minWatts": 190, "maxWatts": 210 }
+          },
+          {
+            "name": "Open 2",
+            "kind": "coolDown",
+            "end": { "type": "button" },
+            "target": { "type": "power", "minWatts": 150, "maxWatts": 170 }
+          }
+        ]
+      },
+      "ticks": [
+        {
+          "sample": { "elapsedSec": 0, "distanceM": 0, "powerW": 200, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 0,
+            "zoneStatus": "in-target",
+            "remaining": { "type": "open" },
+            "events": [
+              { "type": "StepStarted", "stepIndex": 0, "stepName": "Open 1", "elapsedSec": 0 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 5, "distanceM": 15, "powerW": 180, "buttonPressed": true },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 1,
+            "zoneStatus": "over",
+            "remaining": { "type": "open" },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 0, "stepName": "Open 1", "elapsedSec": 5 },
+              { "type": "StepStarted", "stepIndex": 1, "stepName": "Open 2", "elapsedSec": 5 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 12, "distanceM": 35, "powerW": 160, "buttonPressed": true },
+          "expected": {
+            "status": "completed",
+            "activeStepIndex": null,
+            "zoneStatus": "none",
+            "remaining": null,
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 1, "stepName": "Open 2", "elapsedSec": 12 },
+              { "type": "WorkoutCompleted", "elapsedSec": 12 }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "multi-step-time-overshoot",
+      "run": {
+        "version": 1,
+        "id": "vec-overshoot",
+        "name": "Time overshoot",
+        "date": "2026-12-16",
+        "steps": [
+          {
+            "name": "Step A",
+            "kind": "work",
+            "end": { "type": "time", "seconds": 5 },
+            "target": { "type": "power", "minWatts": 250, "maxWatts": 270 }
+          },
+          {
+            "name": "Step B",
+            "kind": "recovery",
+            "end": { "type": "time", "seconds": 5 },
+            "target": { "type": "power", "minWatts": 170, "maxWatts": 190 }
+          },
+          {
+            "name": "Step C",
+            "kind": "work",
+            "end": { "type": "time", "seconds": 10 },
+            "target": { "type": "power", "minWatts": 280, "maxWatts": 300 }
+          }
+        ]
+      },
+      "ticks": [
+        {
+          "sample": { "elapsedSec": 0, "distanceM": 0, "powerW": 260, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 0,
+            "zoneStatus": "in-target",
+            "remaining": { "type": "seconds", "value": 5 },
+            "events": [
+              { "type": "StepStarted", "stepIndex": 0, "stepName": "Step A", "elapsedSec": 0 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 12, "distanceM": 40, "powerW": 290, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 2,
+            "zoneStatus": "in-target",
+            "remaining": { "type": "seconds", "value": 8 },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 0, "stepName": "Step A", "elapsedSec": 12 },
+              { "type": "StepStarted", "stepIndex": 1, "stepName": "Step B", "elapsedSec": 12 },
+              { "type": "StepCompleted", "stepIndex": 1, "stepName": "Step B", "elapsedSec": 12 },
+              { "type": "StepStarted", "stepIndex": 2, "stepName": "Step C", "elapsedSec": 12 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 20, "distanceM": 70, "powerW": 290, "buttonPressed": false },
+          "expected": {
+            "status": "completed",
+            "activeStepIndex": null,
+            "zoneStatus": "none",
+            "remaining": null,
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 2, "stepName": "Step C", "elapsedSec": 20 },
+              { "type": "WorkoutCompleted", "elapsedSec": 20 }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "non-power-targets",
+      "run": {
+        "version": 1,
+        "id": "vec-non-power",
+        "name": "Pace and heart rate targets",
+        "date": "2026-12-16",
+        "steps": [
+          {
+            "name": "Pace rep",
+            "kind": "work",
+            "end": { "type": "time", "seconds": 5 },
+            "target": {
+              "type": "pace",
+              "minSecondsPerKilometer": 225,
+              "maxSecondsPerKilometer": 235
+            }
+          },
+          {
+            "name": "HR recovery",
+            "kind": "recovery",
+            "end": { "type": "time", "seconds": 5 },
+            "target": { "type": "heartRate", "minBeatsPerMinute": 120, "maxBeatsPerMinute": 140 }
+          }
+        ]
+      },
+      "ticks": [
+        {
+          "sample": { "elapsedSec": 0, "distanceM": 0, "powerW": 300, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 0,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 5 },
+            "events": [
+              { "type": "StepStarted", "stepIndex": 0, "stepName": "Pace rep", "elapsedSec": 0 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 5, "distanceM": 20, "powerW": 200, "buttonPressed": false },
+          "expected": {
+            "status": "active",
+            "activeStepIndex": 1,
+            "zoneStatus": "none",
+            "remaining": { "type": "seconds", "value": 5 },
+            "events": [
+              { "type": "StepCompleted", "stepIndex": 0, "stepName": "Pace rep", "elapsedSec": 5 },
+              { "type": "StepStarted", "stepIndex": 1, "stepName": "HR recovery", "elapsedSec": 5 }
+            ]
+          }
+        },
+        {
+          "sample": { "elapsedSec": 10, "distanceM": 35, "powerW": 180, "buttonPressed": false },
+          "expected": {
+            "status": "completed",
+            "activeStepIndex": null,
+            "zoneStatus": "none",
+            "remaining": null,
+            "events": [
+              {
+                "type": "StepCompleted",
+                "stepIndex": 1,
+                "stepName": "HR recovery",
+                "elapsedSec": 10
+              },
+              { "type": "WorkoutCompleted", "elapsedSec": 10 }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

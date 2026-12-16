@@ -1,0 +1,13 @@
+{
+  "name": "@leveret/workouts",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@leveret/contract": "workspace:*",
+    "effect": "catalog:"
+  }
+}
