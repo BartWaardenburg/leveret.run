@@ -38,6 +38,8 @@ export const StepEnd = Schema.Union([TimeEnd, DistanceEnd, ButtonEnd], { mode: "
   identifier: "StepEnd",
 });
 
+export type StepEnd = typeof StepEnd.Type;
+
 /** A power range in watts. */
 export const PowerTarget = Schema.Struct({
   type: Schema.Literal("power"),
@@ -69,10 +71,14 @@ export const StepTarget = Schema.Union([PowerTarget, PaceTarget, HeartRateTarget
   mode: "oneOf",
 }).annotate({ identifier: "StepTarget" });
 
+export type StepTarget = typeof StepTarget.Type;
+
 /** The role of a step in the workout. */
 export const StepKind = Schema.Literals(["warmUp", "work", "recovery", "coolDown"]).annotate({
   identifier: "StepKind",
 });
+
+export type StepKind = typeof StepKind.Type;
 
 /** One compiled step of a prepared run. */
 export const PreparedStep = Schema.Struct({
@@ -81,6 +87,8 @@ export const PreparedStep = Schema.Struct({
   end: StepEnd,
   target: StepTarget,
 }).annotate({ identifier: "PreparedStep" });
+
+export type PreparedStep = typeof PreparedStep.Type;
 
 /** A workout compiled for one runner on one date. */
 export const PreparedRun = Schema.Struct({

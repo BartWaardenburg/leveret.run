@@ -23,6 +23,7 @@ const runtimeNeutralPaths = [
   "packages/contract/src/**",
   "packages/tokens/src/**",
   "packages/ui/src/**",
+  "packages/workouts/src/**",
 ];
 
 export default defineConfig({
