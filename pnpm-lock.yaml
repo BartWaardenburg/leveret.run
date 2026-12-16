@@ -95,6 +95,9 @@ importers:
       '@leveret/models':
         specifier: workspace:*
         version: link:../../packages/models
+      '@leveret/workouts':
+        specifier: workspace:*
+        version: link:../../packages/workouts
       '@simplewebauthn/server':
         specifier: 14.1.0
         version: 14.1.0

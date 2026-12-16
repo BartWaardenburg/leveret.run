@@ -18,7 +18,11 @@ import { RUN_DOCUMENT_VERSION, type RunSummary } from "@leveret/contract/Runs";
 import { decodeSampleColumns, encodeSampleColumns, sha256Hex } from "@leveret/ingest/ColumnCodec";
 import { parseFitBuffer } from "@leveret/ingest/FitParser";
 import { decodeRecording, summarizeWatchRecording } from "@leveret/ingest/RecordingCodec";
+import { THRESHOLD_5X4M_WORKOUT } from "@leveret/workouts/Catalogue";
+import { compileWorkout } from "@leveret/workouts/Compiler";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Etag from "effect/http/Etag";
@@ -312,7 +316,23 @@ export const makeApiRoutes = (
 
   const runsHandlers = HttpApiBuilder.group(LeveretApi, "runs", (group) =>
     group
-      .handle("next", () => Effect.as(CurrentSession, { version: PREPARED_RUN_VERSION, runs: [] }))
+      .handle("next", () =>
+        Effect.gen(function* () {
+          const session = yield* CurrentSession;
+          const fitness = yield* backend.getFitnessReport(session.userId);
+          if (fitness.latestCpWatts === null || fitness.latestCpWatts <= 0) {
+            return { version: PREPARED_RUN_VERSION, runs: [] };
+          }
+          const nowMs = yield* Clock.currentTimeMillis;
+          const today = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(nowMs));
+          const compiled = yield* compileWorkout(THRESHOLD_5X4M_WORKOUT, {
+            cpWatts: fitness.latestCpWatts,
+            runId: `${THRESHOLD_5X4M_WORKOUT.id}-${today}`,
+            scheduledAt: today,
+          }).pipe(Effect.mapError((error) => new InternalError({ message: error.message })));
+          return { version: PREPARED_RUN_VERSION, runs: [compiled] };
+        }),
+      )
       .handle("uploadRecording", ({ params, payload }) =>
         Effect.gen(function* () {
           const session = yield* CurrentSession;
