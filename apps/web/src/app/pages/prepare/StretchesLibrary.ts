@@ -1,14 +1,17 @@
+import type { SavedRoute } from "@leveret/contract/Routes";
 import type {
   CreateStretchRequest,
   PersonalStretch,
   StretchAttempt,
 } from "@leveret/contract/Stretches";
-import { heartRateMicroBar, resultPill } from "@leveret/ui/components/EffortView";
+import { palette } from "@leveret/tokens/tokens";
+import { heartRateMicroBar, type ResultTone, resultPill } from "@leveret/ui/components/EffortView";
 import { icon } from "@leveret/ui/components/icons";
 import { heartRateBar } from "@leveret/ui/geometry/effort";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -26,12 +29,14 @@ import {
 import { clockText, numberText } from "../../format.ts";
 import {
   LeveretClient,
+  ListRoutes,
   ListStretches,
   StretchesTag,
   writeFailureText,
   userQueryArgs,
 } from "../../leveret.ts";
-import { cardHeading, headCell, loading, numberCell, readFailure } from "../../view.ts";
+import { ariaFlag, loading, readFailure } from "../../view.ts";
+import { routeMap } from "./RoutesLibrary.ts";
 
 /** The text fields of the new stretch form. */
 const StretchForm = Schema.Struct({
@@ -54,6 +59,7 @@ const StretchesMessage = UiSchema.TaggedEnum({
   UpdatedField: { field: FormField, text: Schema.String },
   SubmittedForm: {},
   SavedStretch: { name: Schema.String },
+  ChoseStretch: { stretchId: Schema.String },
   FailedStretch: { reason: Schema.String },
 });
 
@@ -131,115 +137,171 @@ const highest = (
   return high;
 };
 
-/** The change of an attempt against the best time: a best, or the seconds behind it. */
-const deltaPill = <M>(h: Html.H<M>, attempt: StretchAttempt, best: number | null) => {
-  if (best === null) {
-    return null;
-  }
-  const behind = attempt.elapsedSeconds - best;
-  return behind <= 0
-    ? resultPill(h, "pr", clockText(attempt.elapsedSeconds), "Best")
-    : resultPill(h, "under", `+${clockText(behind)}`, "vs best");
-};
-
-/** The efficiency bar of an attempt: its W/bpm as a share of the best W/bpm of the stretch. */
-const efficiencyCell = <M>(h: Html.H<M>, value: number | null, best: number | null) =>
-  h.td.class("rr-num").children(
-    h.span.class("rr-cell-bar").children(
-      numberText(value, 2),
-      value === null || best === null || best <= 0
-        ? null
-        : h.span
-            .class("rr-eff-bar")
-            .attr("aria-hidden", "true")
-            .children(h.span.style({ width: `${Math.round((value / best) * 100)}%` })),
-    ),
-  );
-
-/** The heart rate cell of an attempt: the number and its micro-bar. */
-const heartRateCell = <M>(h: Html.H<M>, bpm: number | null, highestBpm: number | null) => {
-  const bar = heartRateBar(bpm, highestBpm);
-  return h.td
-    .class("rr-num")
-    .children(
-      h.span
-        .class("rr-cell-bar")
-        .children(numberText(bpm), bar === null ? null : heartRateMicroBar(h, bar)),
-    );
-};
-
-const ATTEMPT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
-  ["Date", false],
-  ["Time", true],
-  ["Power W", true],
-  ["HR bpm", true],
-  ["W/bpm", true],
-  ["vs best", true],
+/** The short names of the months, for dates such as `14 Dec`. */
+const MONTH_NAMES: ReadonlyArray<string> = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
 ];
 
-/** The attempts table of one stretch, newest first. */
-const attemptsTable = <M>(h: Html.H<M>, stretch: PersonalStretch) => {
-  const best = bestSeconds(stretch.attempts);
-  const bestEfficiency = highest(stretch.attempts, (attempt) => attempt.efficiencyWPerBpm);
-  const highestBpm = highest(stretch.attempts, (attempt) => attempt.averageHeartRateBpm);
-  return h.div
-    .class("rr-table-wrap")
-    .attrs({ tabindex: "0", role: "region", "aria-label": `${stretch.name} attempts` })
-    .children(
-      h.table
-        .class("rr-table")
-        .attr("aria-label", `${stretch.name} attempts`)
-        .children(
-          h.thead(
-            h.tr(Arr.map(ATTEMPT_COLUMNS, ([label, numeric]) => headCell(h, label, numeric))),
-          ),
-          h.tbody(
-            Arr.map(newestFirst(stretch.attempts), (attempt) =>
-              h.tr
-                .key(attempt.id)
-                .children(
-                  h.td(attempt.date),
-                  numberCell(h, clockText(attempt.elapsedSeconds), attempt.elapsedSeconds === best),
-                  numberCell(h, numberText(attempt.averagePowerW)),
-                  heartRateCell(h, attempt.averageHeartRateBpm, highestBpm),
-                  efficiencyCell(h, attempt.efficiencyWPerBpm, bestEfficiency),
-                  h.td.class("rr-num").children(deltaPill(h, attempt, best)),
-                ),
-            ),
-          ),
-        ),
-    );
+/** The day of an ISO date, such as `2026-12-14`, as `14 Dec`. */
+const shortDate = (date: string): string => {
+  const [, month, day] = Str.split(date, "-");
+  return `${Number(day)} ${MONTH_NAMES[Number(month) - 1] ?? ""}`;
 };
 
-/** One stretch: the name, the numbers, and the attempts table. */
-const stretchCard = <M>(h: Html.H<M>, stretch: PersonalStretch) =>
-  h.article
-    .key(stretch.id)
-    .class("rr-card", "rr-card-pad")
-    .attr("aria-label", stretch.name)
-    .children(
-      h.div
-        .class("rr-card-head")
-        .children(
-          h.h3.class("rr-card-title").children(stretch.name),
-          h.dl
-            .class("rr-stat-line")
-            .children(
-              h.div(h.dt("Distance"), h.dd(`${numberText(stretch.distanceM)} m`)),
-              h.div(h.dt("Gain"), h.dd(`${numberText(stretch.elevationGainM)} m`)),
-              h.div(h.dt("Grade"), h.dd(`${numberText(stretch.avgGradePct, 1)}%`)),
-              h.div(h.dt("Best"), h.dd(clockText(bestSeconds(stretch.attempts)))),
+/** The month of an ISO date, such as `2026-12`, as a key. */
+const monthKey = (date: string): string => Str.slice(0, 7)(date);
+
+/** The days of the window that the averages of a stretch use. */
+const WINDOW_DAYS = 90;
+
+/** The milliseconds of one day. */
+const DAY_MS = 86_400_000;
+
+/**
+ * The attempts of the last 90 days, newest first. The window ends at the
+ * newest attempt, so a stretch that the runner did not run for a while
+ * still shows its own history.
+ */
+const windowAttempts = (attempts: ReadonlyArray<StretchAttempt>): ReadonlyArray<StretchAttempt> => {
+  const sorted = newestFirst(attempts);
+  const newest = sorted[0];
+  if (newest === undefined) {
+    return [];
+  }
+  const from = Date.parse(newest.date) - WINDOW_DAYS * DAY_MS;
+  return Arr.filter(sorted, (attempt) => Date.parse(attempt.date) >= from);
+};
+
+/** The mean of some numbers, or `null` without numbers. */
+const mean = (values: ReadonlyArray<number>): number | null =>
+  values.length === 0 ? null : Arr.reduce(values, 0, (sum, value) => sum + value) / values.length;
+
+/** The efficiencies of some attempts that have one. */
+const efficiencies = (attempts: ReadonlyArray<StretchAttempt>): ReadonlyArray<number> =>
+  Arr.flatMap(attempts, (attempt) =>
+    attempt.efficiencyWPerBpm === null ? [] : [attempt.efficiencyWPerBpm],
+  );
+
+/** The numbers of one stretch: every attempt, the all-time best, and the means of the 90-day window. */
+interface StretchSummary {
+  readonly all: ReadonlyArray<StretchAttempt>;
+  readonly recent: ReadonlyArray<StretchAttempt>;
+  readonly best: number | null;
+  readonly averageSeconds: number | null;
+  readonly averageEfficiency: number | null;
+}
+
+/**
+ * The summary of a stretch. The best time is the fastest attempt of all
+ * time. The mean time and the mean efficiency use the 90-day window only.
+ */
+const summaryOf = (stretch: PersonalStretch): StretchSummary => {
+  const recent = windowAttempts(stretch.attempts);
+  return {
+    all: newestFirst(stretch.attempts),
+    recent,
+    best: bestSeconds(stretch.attempts),
+    averageSeconds: mean(Arr.map(recent, (attempt) => attempt.elapsedSeconds)),
+    averageEfficiency: mean(efficiencies(recent)),
+  };
+};
+
+/** A gap in seconds with its sign, such as `-12 s` or `+3 s`. */
+const gapText = (seconds: number): string => {
+  const rounded = Math.round(seconds);
+  return `${rounded > 0 ? "+" : rounded < 0 ? "\u2212" : ""}${Math.abs(rounded)} s`;
+};
+
+/** The gap of the best time to the mean time, or `null` without attempts. */
+const bestGap = (summary: StretchSummary): number | null =>
+  summary.best === null || summary.averageSeconds === null
+    ? null
+    : summary.best - summary.averageSeconds;
+
+/** The tone of a gap to the mean: at or under it, up to 2.5 % over it, or more. */
+const gapTone = (gap: number, average: number): ResultTone =>
+  gap <= 0 ? "in" : gap / average <= 0.025 ? "under" : "over";
+
+/** The distance and grade of a stretch, such as `1.2 km · +2.8%` or `2.0 km · Flat`. */
+const stretchShape = (stretch: PersonalStretch): string =>
+  `${numberText(stretch.distanceM / 1000, 1)} km \u00b7 ${
+    Math.abs(stretch.avgGradePct) < 1
+      ? "Flat"
+      : `${stretch.avgGradePct > 0 ? "+" : "\u2212"}${numberText(Math.abs(stretch.avgGradePct), 1)}%`
+  }`;
+
+/** The count of attempts, such as `1 attempt` or `8 attempts`. */
+const attemptsText = (count: number): string => `${count} ${count === 1 ? "attempt" : "attempts"}`;
+
+/** The icon of a stretch row: a climb, or a flat line for a stretch under 1 % grade. */
+const stretchIcon = <M>(h: Html.H<M>, stretch: PersonalStretch) =>
+  h.svg.attrs({ viewBox: "0 0 20 20", width: "20", height: "20", "aria-hidden": "true" }).children(
+    Math.abs(stretch.avgGradePct) < 1
+      ? h.path.attrs({ d: "M4 8.5h12M4 12.5h12", stroke: palette.label, "stroke-width": "1.4" })
+      : h.path.attrs({
+          d: "M3 15.5 L8 12 L11.5 13 L17 6.5",
+          fill: "none",
+          stroke: palette.ink,
+          "stroke-width": "1.5",
+          "stroke-linejoin": "round",
+          "stroke-linecap": "round",
+        }),
+    Math.abs(stretch.avgGradePct) < 1
+      ? null
+      : h.path.attrs({
+          d: "M3 17.5h14",
+          stroke: palette.ink,
+          "stroke-width": "1.2",
+          opacity: ".45",
+        }),
+  );
+
+/** One row of the stretch list: a button that shows the stretch in the detail card. */
+const stretchRow = (h: Html.H<StretchesMessage>, stretch: PersonalStretch, chosen: boolean) => {
+  const summary = summaryOf(stretch);
+  const gap = bestGap(summary);
+  const newest = summary.all[0];
+  return h.li.key(stretch.id).children(
+    h.button
+      .class("rr-prep-stretch-row")
+      .attrs({ type: "button", "aria-pressed": ariaFlag(chosen) })
+      .on("click", StretchesMessage.ChoseStretch({ stretchId: stretch.id }))
+      .children(
+        h.span.class("rr-prep-stretch-icon").children(stretchIcon(h, stretch)),
+        h.span
+          .class("rr-prep-stretch-name")
+          .children(h.b(stretch.name), h.span(stretchShape(stretch))),
+        h.span
+          .class("rr-prep-stretch-gap")
+          .children(
+            h.b
+              .attr("data-better", String(gap !== null && gap <= 0))
+              .children(gap === null ? "-" : gapText(gap)),
+            h.span(
+              newest === undefined
+                ? "No attempts"
+                : `${attemptsText(stretch.attempts.length)} \u00b7 ${shortDate(newest.date)}`,
             ),
-        ),
-      stretch.attempts.length === 0
-        ? h.p.class("rr-muted").style({ margin: "0" }).children("No attempts.")
-        : attemptsTable(h, stretch),
-    );
+          ),
+      ),
+  );
+};
 
 /** The new stretch form. */
 const stretchForm = (h: Html.H<StretchesMessage>, form: StretchForm, state: FormState) =>
   h.form
-    .class("rr-card", "rr-card-pad", "rr-form")
+    .class("rr-form", "rr-prep-stretch-form")
     .attrs({ "aria-label": "New stretch", novalidate: "" })
     .on("submit", () => StretchesMessage.SubmittedForm())
     .children(
@@ -267,10 +329,544 @@ const stretchForm = (h: Html.H<StretchesMessage>, form: StretchForm, state: Form
       formActions(h, state, "Save stretch", StretchesMessage.ClosedForm()),
     );
 
+/** The list card: the head with the new stretch button, the form, and a row per stretch. */
+const listCard = (
+  h: Html.H<StretchesMessage>,
+  stretches: ReadonlyArray<PersonalStretch>,
+  chosen: string | null,
+  form: StretchForm,
+  state: FormState,
+) =>
+  h.section
+    .class("rr-card", "rr-prep-stretch-list")
+    .attr("aria-label", "Personal stretches")
+    .children(
+      h.div.class("rr-prep-stretch-list-head").children(
+        h.div(h.h2.class("rr-micro").children("Personal stretches"), h.p("Best vs 90-day average")),
+        state._tag === "Closed"
+          ? h.button
+              .attr("type", "button")
+              .class("rr-button")
+              .on("click", StretchesMessage.OpenedForm())
+              .children(icon(h, "plus", 14), "New stretch")
+          : null,
+      ),
+      state._tag === "Closed" ? null : stretchForm(h, form, state),
+      stretches.length === 0
+        ? h.p.class("rr-muted", "rr-prep-stretch-empty").children("No stretches yet.")
+        : h.ul.children(
+            Arr.map(stretches, (stretch) => stretchRow(h, stretch, stretch.id === chosen)),
+          ),
+    );
+
+/** One number of the detail head: a micro label and a large value. */
+const headStat = <M>(h: Html.H<M>, label: string, value: string) =>
+  h.div.key(label).children(h.dt(label), h.dd(value));
+
+/** The head of the detail card: the name, the shape of the stretch and the three times. */
+const detailHead = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: StretchSummary) => {
+  const gap = bestGap(summary);
+  return h.div
+    .class("rr-prep-stretch-head")
+    .children(
+      h.div(
+        h.h2(stretch.name),
+        h.p(
+          `${numberText(stretch.distanceM / 1000, 2)} km \u00b7 +${numberText(stretch.elevationGainM)} m \u00b7 ${
+            stretch.avgGradePct >= 0 ? "+" : "\u2212"
+          }${numberText(Math.abs(stretch.avgGradePct), 1)}% avg`,
+        ),
+      ),
+      h.dl.children(
+        headStat(h, "Best", clockText(summary.best)),
+        headStat(h, "90d avg", clockText(summary.averageSeconds)),
+        headStat(h, "Vs avg", gap === null ? "-" : gapText(gap)),
+      ),
+    );
+};
+
+/** The size of the efficiency chart, in pixels. CSS scales it to the card. */
+const EFF = { height: 150, left: 34, right: 10, top: 10, bottom: 128 };
+
+/** The width of the efficiency chart: the full card, or the right half next to the route map. */
+const EFF_WIDTH = { full: 880, split: 426 };
+
+/** The step between the efficiency grid lines, for a range of values. */
+const efficiencyStep = (range: number): number =>
+  Option.getOrElse(
+    Arr.findFirst([0.05, 0.1, 0.25, 0.5, 1], (step) => range / step <= 5),
+    () => 2,
+  );
+
+/** The scale of the efficiency chart: the grid values and the map from a value to y. */
+const efficiencyScale = (
+  values: ReadonlyArray<number>,
+): { readonly ticks: ReadonlyArray<number>; readonly y: (value: number) => number } => {
+  const low = Arr.reduce(values, Infinity, (low, value) => Math.min(low, value));
+  const high = Arr.reduce(values, -Infinity, (high, value) => Math.max(high, value));
+  const step = efficiencyStep(Math.max(high - low, 0.05));
+  const from = Math.floor(low / step) * step;
+  const to = Math.max(Math.ceil(high / step) * step, from + step);
+  const ticks = Arr.map(
+    Arr.range(0, Math.round((to - from) / step)),
+    (index) => from + index * step,
+  );
+  return {
+    ticks,
+    y: (value) => EFF.bottom - ((value - from) / (to - from)) * (EFF.bottom - EFF.top),
+  };
+};
+
+/** The months of a date range, from the first to the last, as ISO dates of their first day. */
+const monthStarts = (first: string, last: string): ReadonlyArray<string> => {
+  const [startYear, startMonth] = Arr.map(Str.split(first, "-"), Number);
+  const [endYear, endMonth] = Arr.map(Str.split(last, "-"), Number);
+  if (
+    startYear === undefined ||
+    startMonth === undefined ||
+    endYear === undefined ||
+    endMonth === undefined
+  ) {
+    return [];
+  }
+  const count = (endYear - startYear) * 12 + endMonth - startMonth + 1;
+  return Arr.map(Arr.range(0, Math.max(0, count - 1)), (offset) => {
+    const index = startMonth - 1 + offset;
+    const year = startYear + Math.floor(index / 12);
+    return `${year}-${Str.padStart(2, "0")(String((index % 12) + 1))}-01`;
+  });
+};
+
+/** The mean efficiency of the attempts of one month. */
+const monthEfficiency = (attempts: ReadonlyArray<StretchAttempt>, month: string): number | null =>
+  mean(efficiencies(Arr.filter(attempts, (attempt) => monthKey(attempt.date) === month)));
+
+/** The change of the mean efficiency from the first to the last month, in percent. */
+const efficiencyChange = (
+  points: ReadonlyArray<StretchAttempt>,
+): { readonly pct: number; readonly from: string; readonly to: string } | null => {
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (first === undefined || last === undefined || monthKey(first.date) === monthKey(last.date)) {
+    return null;
+  }
+  const before = monthEfficiency(points, monthKey(first.date));
+  const after = monthEfficiency(points, monthKey(last.date));
+  return before === null || after === null || before <= 0
+    ? null
+    : {
+        pct: ((after - before) / before) * 100,
+        from: MONTH_NAMES[Number(Str.slice(5, 7)(first.date)) - 1] ?? "",
+        to: MONTH_NAMES[Number(Str.slice(5, 7)(last.date)) - 1] ?? "",
+      };
+};
+
+/** The x position of a date in an efficiency chart of `width`, between the first and the last date. */
+const dateX = (date: string, first: string, last: string, width: number): number => {
+  const start = Date.parse(first);
+  const span = Date.parse(last) - start;
+  const usable = width - EFF.left - EFF.right;
+  return EFF.left + (span <= 0 ? usable / 2 : ((Date.parse(date) - start) / span) * usable);
+};
+
+/** The attempts of a chart: the oldest first, with an efficiency each. */
+type ChartAttempt = StretchAttempt & { readonly efficiencyWPerBpm: number };
+
+/** The attempts that have an efficiency, the oldest first. */
+const chartAttempts = (recent: ReadonlyArray<StretchAttempt>): ReadonlyArray<ChartAttempt> =>
+  Arr.reverse(
+    Arr.flatMap(recent, (attempt): ReadonlyArray<ChartAttempt> =>
+      attempt.efficiencyWPerBpm === null
+        ? []
+        : [{ ...attempt, efficiencyWPerBpm: attempt.efficiencyWPerBpm }],
+    ),
+  );
+
+/** The shaded columns of the first and the last month that the change chip compares. */
+const monthShades = <M>(
+  h: Html.H<M>,
+  points: ReadonlyArray<ChartAttempt>,
+  first: string,
+  last: string,
+  width: number,
+) => {
+  const months = monthStarts(first, last);
+  if (months.length < 2) {
+    return [];
+  }
+  const lastMonth = months[months.length - 1] ?? last;
+  const firstEnd = Option.getOrElse(Arr.get(months, 1), () => last);
+  const shade = (key: string, from: number, to: number) =>
+    h.rect.key(key).attrs({
+      x: from.toFixed(1),
+      y: String(EFF.top),
+      width: Math.max(0, to - from).toFixed(1),
+      height: String(EFF.bottom - EFF.top),
+      fill: palette.well,
+      opacity: ".6",
+    });
+  return points.length < 2
+    ? []
+    : [
+        shade("first", EFF.left, Math.min(dateX(firstEnd, first, last, width), width - EFF.right)),
+        shade("last", Math.max(dateX(lastMonth, first, last, width), EFF.left), width - EFF.right),
+      ];
+};
+
 /**
- * The Personal Stretches: each stretch with its distance, gain, grade and
- * best time, and its attempts with power, heart rate, efficiency and the
- * gap to the best time. A form adds a new stretch.
+ * The efficiency chart: the W/bpm of each attempt over time, the grid,
+ * the dashed 90-day mean, and the first and the last month shaded.
+ */
+const efficiencyChart = <M>(
+  h: Html.H<M>,
+  points: ReadonlyArray<ChartAttempt>,
+  average: number | null,
+  width: number,
+) => {
+  const first = points[0]?.date ?? "";
+  const last = points[points.length - 1]?.date ?? "";
+  const values = Arr.map(points, (point) => point.efficiencyWPerBpm);
+  const scale = efficiencyScale(average === null ? values : [...values, average]);
+  const xy = Arr.map(points, (point) => ({
+    x: dateX(point.date, first, last, width),
+    y: scale.y(point.efficiencyWPerBpm),
+    point,
+  }));
+  const line = Arr.join(
+    Arr.map(xy, ({ x, y }, index) => `${index === 0 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`),
+    " ",
+  );
+  const months = monthStarts(first, last);
+  return h.svg
+    .class("rr-prep-eff-chart")
+    .attrs({
+      viewBox: `0 0 ${width} ${EFF.height}`,
+      width: String(width),
+      height: String(EFF.height),
+      role: "img",
+      "aria-label": `Efficiency of the last ${points.length} attempts in W per bpm`,
+    })
+    .children(
+      ...monthShades(h, points, first, last, width),
+      ...Arr.flatMap(scale.ticks, (tick) => [
+        h.line.key(`g${tick}`).attrs({
+          x1: String(EFF.left),
+          x2: String(width - EFF.right),
+          y1: scale.y(tick).toFixed(1),
+          y2: scale.y(tick).toFixed(1),
+          stroke: palette.border,
+        }),
+        h.svgText
+          .key(`l${tick}`)
+          .attrs({
+            x: String(EFF.left - 8),
+            y: (scale.y(tick) + 3).toFixed(1),
+            "text-anchor": "end",
+          })
+          .children(numberText(tick, 2)),
+      ]),
+      average === null
+        ? null
+        : h.line.attrs({
+            x1: String(EFF.left),
+            x2: String(width - EFF.right),
+            y1: scale.y(average).toFixed(1),
+            y2: scale.y(average).toFixed(1),
+            stroke: palette.tick,
+            "stroke-dasharray": "3 3",
+          }),
+      average === null
+        ? null
+        : h.svgText
+            .attrs({ x: String(EFF.left + 6), y: (scale.y(average) - 5).toFixed(1) })
+            .children(`90d avg ${numberText(average, 2)}`),
+      h.path.attrs({ d: line, fill: "none", stroke: palette.deepOlive, "stroke-width": "1.6" }),
+      ...Arr.map(xy, ({ x, y, point }, index) =>
+        h.circle.key(point.id).attrs({
+          cx: x.toFixed(1),
+          cy: y.toFixed(1),
+          r: index === xy.length - 1 ? "3.5" : "3",
+          fill: palette.surface,
+          stroke: index === xy.length - 1 ? palette.ink : palette.deepOlive,
+          "stroke-width": index === xy.length - 1 ? "1.8" : "1.2",
+        }),
+      ),
+      ...Arr.map(months, (month) =>
+        h.svgText
+          .key(`m${month}`)
+          .attrs({
+            x: Math.max(EFF.left, dateX(month, first, last, width)).toFixed(1),
+            y: String(EFF.height - 4),
+          })
+          .children(MONTH_NAMES[Number(Str.slice(5, 7)(month)) - 1] ?? ""),
+      ),
+    );
+};
+
+/** The efficiency block of the detail card, or `null` with fewer than two efficiencies. */
+const efficiencyBlock = <M>(h: Html.H<M>, summary: StretchSummary, width: number) => {
+  const points = chartAttempts(summary.recent);
+  const newest = points[points.length - 1];
+  const oldest = points[0];
+  if (points.length < 2 || newest === undefined || oldest === undefined) {
+    return null;
+  }
+  const change = efficiencyChange(points);
+  return h.div.class("rr-prep-eff").children(
+    h.div.class("rr-prep-eff-head").children(
+      h.div(
+        h.h3.class("rr-micro").children("Efficiency \u00b7 W / bpm"),
+        h.p(
+          `Last ${points.length} attempts \u00b7 ${shortDate(oldest.date)} to ${shortDate(newest.date)}`,
+        ),
+      ),
+      h.div.class("rr-prep-eff-value").children(
+        h.p(h.b(numberText(newest.efficiencyWPerBpm, 2)), h.span(" W/bpm")),
+        change === null
+          ? null
+          : h.span
+              .class("rr-prep-eff-chip")
+              .attr("data-up", String(change.pct >= 0))
+              .children(
+                `${change.pct >= 0 ? "+" : "\u2212"}${numberText(Math.abs(change.pct), 1)}% ${change.to} vs ${change.from}`,
+              ),
+      ),
+    ),
+    h.div
+      .class("rr-prep-chart-scroll")
+      .attrs({ tabindex: "0", role: "region", "aria-label": "Efficiency chart" })
+      .children(efficiencyChart(h, points, summary.averageEfficiency, width)),
+  );
+};
+
+/** The efficiency bar of an attempt: the value against the 90-day mean, which sits at the middle tick. */
+const efficiencyBar = <M>(
+  h: Html.H<M>,
+  value: number | null,
+  average: number | null,
+  spread: number,
+) => {
+  if (value === null || average === null || spread <= 0) {
+    return null;
+  }
+  const share = Math.min(1, Math.max(0.04, 0.5 + (value - average) / (2 * spread)));
+  return h.span
+    .class("rr-prep-eff-bar")
+    .attrs({ "aria-hidden": "true", "data-better": String(value >= average) })
+    .children(h.span.style({ width: `${Math.round(share * 100)}%` }), h.i);
+};
+
+/** The widest distance of an efficiency from the mean, with a margin, so every bar fits. */
+const efficiencySpread = (
+  attempts: ReadonlyArray<StretchAttempt>,
+  average: number | null,
+): number =>
+  average === null
+    ? 0
+    : Arr.reduce(efficiencies(attempts), 0, (wide, value) =>
+        Math.max(wide, Math.abs(value - average)),
+      ) * 1.25;
+
+/** The chip of a row: the newest attempt, the best time, or both. */
+const rowChip = <M>(h: Html.H<M>, latest: boolean, best: boolean) =>
+  latest || best
+    ? h.span
+        .class("rr-prep-row-chip")
+        .children(latest && best ? "Latest \u00b7 Best" : latest ? "Latest" : "Best")
+    : null;
+
+/** The context that every row of the attempts table shares. */
+interface RowContext {
+  readonly stretch: PersonalStretch;
+  readonly summary: StretchSummary;
+  readonly highestBpm: number | null;
+  readonly spread: number;
+}
+
+/** One row of the attempts table. */
+const attemptRow = <M>(
+  h: Html.H<M>,
+  attempt: StretchAttempt,
+  index: number,
+  context: RowContext,
+) => {
+  const { stretch, summary } = context;
+  const gap =
+    summary.averageSeconds === null ? null : attempt.elapsedSeconds - summary.averageSeconds;
+  const bar = heartRateBar(attempt.averageHeartRateBpm, context.highestBpm);
+  const pace = stretch.distanceM > 0 ? attempt.elapsedSeconds / (stretch.distanceM / 1000) : null;
+  return h.tr
+    .key(attempt.id)
+    .attr("data-latest", index === 0 ? "true" : undefined)
+    .children(
+      h.td(
+        h.span
+          .class("rr-prep-date")
+          .children(
+            shortDate(attempt.date),
+            rowChip(h, index === 0, attempt.elapsedSeconds === summary.best),
+          ),
+      ),
+      h.td.class("rr-num", "rr-prep-time-cell").children(clockText(attempt.elapsedSeconds)),
+      h.td.class("rr-num").children(clockText(pace)),
+      h.td.class("rr-num").children(numberText(attempt.averagePowerW)),
+      h.td
+        .class("rr-num")
+        .children(
+          h.span
+            .class("rr-prep-hr")
+            .children(
+              numberText(attempt.averageHeartRateBpm),
+              bar === null ? null : heartRateMicroBar(h, bar),
+            ),
+        ),
+      h.td
+        .class("rr-num")
+        .children(
+          h.span
+            .class("rr-prep-eff-cell")
+            .children(
+              efficiencyBar(
+                h,
+                attempt.efficiencyWPerBpm,
+                summary.averageEfficiency,
+                context.spread,
+              ),
+              h.span(numberText(attempt.efficiencyWPerBpm, 2)),
+            ),
+        ),
+      h.td
+        .class("rr-num")
+        .children(
+          gap === null || summary.averageSeconds === null
+            ? null
+            : resultPill(h, gapTone(gap, summary.averageSeconds), gapText(gap), ""),
+        ),
+    );
+};
+
+const ATTEMPT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
+  ["Date", false],
+  ["Time", true],
+  ["Pace /km", true],
+  ["Power W", true],
+  ["HR bpm", true],
+  ["Efficiency W/bpm", true],
+  ["vs 90d avg", true],
+];
+
+/** The count of attempts in the head of the table, such as `8 in 90 days` or `12 · 8 in 90 days`. */
+const attemptCount = (summary: StretchSummary): string =>
+  summary.all.length === summary.recent.length
+    ? `${summary.recent.length} in 90 days`
+    : `${summary.all.length} \u00b7 ${summary.recent.length} in 90 days`;
+
+/** The attempts block: the head and the table of every attempt, newest first. */
+const attemptsBlock = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: StretchSummary) => {
+  const context: RowContext = {
+    stretch,
+    summary,
+    highestBpm: highest(summary.all, (attempt) => attempt.averageHeartRateBpm),
+    spread: efficiencySpread(summary.all, summary.averageEfficiency),
+  };
+  return h.div.class("rr-prep-attempts").children(
+    h.div
+      .class("rr-prep-attempts-head")
+      .children(
+        h.h3.class("rr-micro").children(`Attempts \u00b7 ${attemptCount(summary)}`),
+        summary.averageEfficiency === null
+          ? null
+          : h.p(
+              `Newest first \u00b7 tick marks 90d avg ${numberText(summary.averageEfficiency, 2)}`,
+            ),
+      ),
+    summary.all.length === 0
+      ? h.p.class("rr-muted").children("No attempts.")
+      : h.div
+          .class("rr-table-wrap")
+          .attrs({ tabindex: "0", role: "region", "aria-label": `${stretch.name} attempts` })
+          .children(
+            h.table
+              .class("rr-prep-attempt-table")
+              .attr("aria-label", `${stretch.name} attempts`)
+              .children(
+                h.thead(
+                  h.tr(
+                    Arr.map(ATTEMPT_COLUMNS, ([label, numeric]) =>
+                      h.th
+                        .key(label)
+                        .attr("scope", "col")
+                        .class(numeric ? "rr-num" : "")
+                        .children(label),
+                    ),
+                  ),
+                ),
+                h.tbody(
+                  Arr.map(summary.all, (attempt, index) => attemptRow(h, attempt, index, context)),
+                ),
+              ),
+          ),
+  );
+};
+
+/** The map panel of the split: the map of the route that holds the stretch. */
+const routePanel = <M>(h: Html.H<M>, route: SavedRoute) =>
+  h.div
+    .class("rr-prep-stretch-route")
+    .children(h.h3.class("rr-micro").children(`Route \u00b7 ${route.name}`), routeMap(h, route));
+
+/**
+ * The middle of the detail card. With a known route, the route map sits
+ * on the left and the efficiency chart on the right. Without a route, the
+ * efficiency chart takes the full width.
+ */
+const detailMiddle = <M>(h: Html.H<M>, summary: StretchSummary, route: SavedRoute | undefined) =>
+  route === undefined
+    ? efficiencyBlock(h, summary, EFF_WIDTH.full)
+    : h.div
+        .class("rr-prep-stretch-split")
+        .children(routePanel(h, route), efficiencyBlock(h, summary, EFF_WIDTH.split));
+
+/** The detail card of the chosen stretch: the head, the route and efficiency split, and the attempts. */
+const detailCard = <M>(h: Html.H<M>, stretch: PersonalStretch, route: SavedRoute | undefined) => {
+  const summary = summaryOf(stretch);
+  return h.article
+    .key(stretch.id)
+    .class("rr-card", "rr-prep-stretch-detail")
+    .attr("aria-label", stretch.name)
+    .children(
+      detailHead(h, stretch, summary),
+      detailMiddle(h, summary, route),
+      attemptsBlock(h, stretch, summary),
+    );
+};
+
+/** The saved route of a stretch, when the stretch has one and the routes are loaded. */
+const stretchRoute = (
+  routes: ReadonlyArray<SavedRoute>,
+  stretch: PersonalStretch,
+): SavedRoute | undefined =>
+  stretch.routeId === null
+    ? undefined
+    : Option.getOrUndefined(Arr.findFirst(routes, (route) => route.id === stretch.routeId));
+
+/** The chosen stretch, or the first one. */
+const chosenStretch = (
+  stretches: ReadonlyArray<PersonalStretch>,
+  chosen: string | null,
+): PersonalStretch | undefined =>
+  Option.getOrElse(
+    Arr.findFirst(stretches, (stretch) => stretch.id === chosen),
+    () => stretches[0],
+  );
+
+/**
+ * The Personal Stretches: a list of the stretches with the gap of the best
+ * time to the 90-day mean, and a detail card for the chosen stretch with
+ * its times, the map of its route, the efficiency over its attempts, and
+ * every attempt with pace, power, heart rate, efficiency and the gap to
+ * the mean. A form in
+ * the list card adds a new stretch.
  */
 export const StretchesLibrary = Html.component({
   name: "StretchesLibrary",
@@ -279,14 +875,16 @@ export const StretchesLibrary = Html.component({
     form: StretchForm,
     state: FormState,
     saved: Schema.NullOr(Schema.String),
+    chosen: Schema.NullOr(Schema.String),
   }),
   message: StretchesMessage,
   queries: {
     stretches: { query: ListStretches, args: userQueryArgs },
+    routes: { query: ListRoutes, args: userQueryArgs },
   },
 })
   .make({
-    init: () => ({ form: EMPTY_FORM, state: FormState.Closed(), saved: null }),
+    init: () => ({ form: EMPTY_FORM, state: FormState.Closed(), saved: null, chosen: null }),
     update: {
       OpenedForm: ($) => $.evolve({ state: FormState.Open(), saved: null }),
       UpdatedField: ($, { field, text }) =>
@@ -302,39 +900,42 @@ export const StretchesLibrary = Html.component({
       SavedStretch: ($, { name }) =>
         $.evolve({ state: FormState.Closed(), form: EMPTY_FORM, saved: name }),
       FailedStretch: ($, { reason }) => $.evolve({ state: FormState.Failed({ reason }) }),
+      ChoseStretch: ($, { stretchId }) => $.evolve({ chosen: stretchId }),
     },
     view: (h, model) =>
       h.section
-        .class("rr-stack")
+        .class("rr-prep-stretches")
         .attr("aria-label", "Stretches")
         .children(
-          h.div
-            .class("rr-card-head")
-            .style({ margin: "0" })
-            .children(
-              cardHeading(h, "Personal Stretches"),
-              model.state._tag === "Closed"
-                ? h.button
-                    .attr("type", "button")
-                    .class("rr-button")
-                    .on("click", StretchesMessage.OpenedForm())
-                    .children(icon(h, "plus", 16), "New stretch")
-                : null,
-            ),
           model.saved === null
             ? null
             : h.p.attr("role", "status").class("rr-status").children(`Saved: ${model.saved}`),
-          model.state._tag === "Closed" ? null : stretchForm(h, model.form, model.state),
           AsyncResult.match(h.queries.stretches, {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
-            onSuccess: ({ value }) =>
-              value.stretches.length === 0
-                ? h.p.class("rr-muted").children("No stretches.")
-                : h.div
-                    .class("rr-stack")
-                    .children(Arr.map(value.stretches, (stretch) => stretchCard(h, stretch))),
+            onSuccess: ({ value }) => {
+              const chosen = chosenStretch(value.stretches, model.chosen);
+              return h.div
+                .class("rr-prep-stretch-body")
+                .children(
+                  listCard(h, value.stretches, chosen?.id ?? null, model.form, model.state),
+                  chosen === undefined
+                    ? null
+                    : detailCard(
+                        h,
+                        chosen,
+                        stretchRoute(
+                          AsyncResult.isSuccess(h.queries.routes)
+                            ? h.queries.routes.value.routes
+                            : [],
+                          chosen,
+                        ),
+                      ),
+                );
+            },
           }),
         ),
   })
-  .pipe(Component.provide(Layer.mergeAll(ListStretches.layer, CreateStretch.layer)));
+  .pipe(
+    Component.provide(Layer.mergeAll(ListStretches.layer, ListRoutes.layer, CreateStretch.layer)),
+  );

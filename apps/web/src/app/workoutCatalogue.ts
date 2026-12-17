@@ -242,6 +242,10 @@ export interface BalancePoint {
 /** The time between two points of the balance trace inside a step, in seconds. */
 const TRACE_STEP_SECONDS = 15;
 
+/** The time constant of the W' recovery below CP, in seconds (Skiba 2012). */
+const recoveryTau = (watts: number, physiology: Physiology): number =>
+  546 * Math.exp(-0.01 * (physiology.cpWatts - watts)) + 316;
+
 /** The balance after `elapsed` seconds of one step that starts at `start` joules. */
 const balanceAfter = (
   start: number,
@@ -255,8 +259,10 @@ const balanceAfter = (
   if (watts > physiology.cpWatts) {
     return start - (watts - physiology.cpWatts) * elapsed;
   }
-  const tau = 546 * Math.exp(-0.01 * (physiology.cpWatts - watts)) + 316;
-  return physiology.wPrimeJoules - (physiology.wPrimeJoules - start) * Math.exp(-elapsed / tau);
+  return (
+    physiology.wPrimeJoules -
+    (physiology.wPrimeJoules - start) * Math.exp(-elapsed / recoveryTau(watts, physiology))
+  );
 };
 
 /** The W' balance over a workout, from the start to the end of the last timed step. */
@@ -334,3 +340,138 @@ export const structureLine = (base: Workout): string =>
     ),
     ", ",
   );
+
+/** One step of a workout on its time axis, with the repeat that holds it. */
+export interface PlannedBlock {
+  readonly kind: WorkoutStep["kind"];
+  readonly name: string;
+  readonly startSeconds: number;
+  readonly seconds: number;
+  readonly lowPct: number | null;
+  readonly highPct: number | null;
+  /** The index of the repeat element that holds the step, or `null` outside a repeat. */
+  readonly repeat: number | null;
+  /** The round of the repeat, from 1, or `null` outside a repeat. */
+  readonly round: number | null;
+}
+
+/** The planned block of one step that starts at `startSeconds`. */
+const blockOf = (
+  item: WorkoutStep,
+  startSeconds: number,
+  repeat: number | null,
+  round: number | null,
+): PlannedBlock => ({
+  kind: item.kind,
+  name: item.name,
+  startSeconds,
+  seconds: stepSeconds(item),
+  lowPct: item.target.type === "percentCp" ? item.target.lowPct : null,
+  highPct: item.target.type === "percentCp" ? item.target.highPct : null,
+  repeat,
+  round,
+});
+
+/**
+ * The steps of a workout in order on its time axis, with each repeat
+ * unrolled. A step inside a repeat carries the index of its repeat element
+ * and its round.
+ */
+export const plannedBlocks = (base: Workout): ReadonlyArray<PlannedBlock> => {
+  const placed = Arr.flatMap(
+    base.elements,
+    (
+      element,
+      index,
+    ): ReadonlyArray<{
+      readonly item: WorkoutStep;
+      readonly repeat: number | null;
+      readonly round: number | null;
+    }> =>
+      element.type === "step"
+        ? [{ item: element, repeat: null, round: null }]
+        : Arr.flatMap(element.count < 1 ? [] : Arr.range(1, element.count), (round) =>
+            Arr.map(element.steps, (item) => ({ item, repeat: index, round })),
+          ),
+  );
+  const blocks: Array<PlannedBlock> = [];
+  let clock = 0;
+  for (const { item, repeat, round } of placed) {
+    blocks.push(blockOf(item, clock, repeat, round));
+    clock += stepSeconds(item);
+  }
+  return blocks;
+};
+
+/** The half width of the target band of the first work step, in percent of CP. */
+export const workBandHalfWidth = (base: Workout): number => {
+  const work = firstWorkStep(base.elements);
+  return work === undefined ? WORK_BAND_PCT : bandHalfWidth(work.target);
+};
+
+/** The watts that the stress case adds to the upper edge of each work band. */
+export const STRESS_OVER_WATTS = 20;
+
+/** The upper edge of the band of a step in watts, or `null` for a step without a power band. */
+const upperWatts = (item: WorkoutStep, cpWatts: number): number | null => {
+  switch (item.target.type) {
+    case "percentCp":
+      return (cpWatts * item.target.highPct) / 100;
+    case "watts":
+      return item.target.maxWatts;
+    case "paceSecPerKm":
+    case "heartRateBpm":
+    case "none":
+      return null;
+  }
+};
+
+/** A work step at the upper edge of its band plus `STRESS_OVER_WATTS`. Other steps stay. */
+const stressedStep = (item: WorkoutStep, cpWatts: number): WorkoutStep => {
+  const upper = upperWatts(item, cpWatts);
+  if (item.kind !== "work" || upper === null) {
+    return item;
+  }
+  const watts = upper + STRESS_OVER_WATTS;
+  return { ...item, target: { type: "watts", minWatts: watts, maxWatts: watts } };
+};
+
+/**
+ * The stress case of a workout: each work step at the upper edge of its
+ * band plus `STRESS_OVER_WATTS`. The W' chart draws this case. The verdict
+ * of `workoutVerdict` checks the planned targets.
+ */
+export const stressCase = (base: Workout, cpWatts: number): Workout => ({
+  ...base,
+  elements: Arr.map(base.elements, (element): WorkoutElement =>
+    element.type === "step"
+      ? stressedStep(element, cpWatts)
+      : { ...element, steps: Arr.map(element.steps, (inner) => stressedStep(inner, cpWatts)) },
+  ),
+});
+
+/** The watts of the first work step in the stress case, or `null` without a power band. */
+export const stressWatts = (base: Workout, cpWatts: number): number | null => {
+  const work = firstWorkStep(base.elements);
+  const upper = work === undefined ? null : upperWatts(work, cpWatts);
+  return upper === null ? null : upper + STRESS_OVER_WATTS;
+};
+
+/** The first recovery step of a workout, with the share of the W' gap that it gives back. */
+export const firstRecovery = (
+  base: Workout,
+  physiology: Physiology,
+): { readonly seconds: number; readonly share: number } | null => {
+  const recovery = Arr.findFirst(
+    flatSteps(base.elements),
+    (item) => item.kind === "recovery" && item.end.type === "seconds",
+  );
+  if (Option.isNone(recovery)) {
+    return null;
+  }
+  const seconds = stepSeconds(recovery.value);
+  const watts = stepWatts(recovery.value, physiology.cpWatts);
+  return watts === null || watts >= physiology.cpWatts || seconds <= 0
+    ? null
+    : { seconds, share: 1 - Math.exp(-seconds / recoveryTau(watts, physiology)) };
+};

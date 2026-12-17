@@ -53,7 +53,7 @@ describe("the prepare page", () => {
   });
 
   layer(appTest("/prepare", api.layer), { buildPerTest: true })("/prepare", (it) => {
-    it.effect("shows a saved route with its shape, breakdowns and Prepare marked", () =>
+    it.effect("shows a saved route with its shape, surface breakdown and Prepare marked", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const nav = play.root.get(HtmlLocator.role("link", { name: "Prepare" }));
@@ -66,7 +66,9 @@ describe("the prepare page", () => {
         yield* play
           .expect(Locator.inside(card, Locator.text("Asphalt", { exact: false })))
           .toExist();
-        yield* play.expect(Locator.inside(card, Locator.text("Path", { exact: false }))).toExist();
+        yield* play
+          .expect(Locator.inside(card, Locator.text("Path", { exact: false })))
+          .toBeAbsent();
       }),
     );
 
@@ -96,7 +98,7 @@ describe("the prepare page", () => {
     it.effect("names the GPX input as its visible label", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const input = HtmlLocator.label("Import GPX");
+        const input = HtmlLocator.label("Drop .gpx file or browse");
         yield* play.expect(input).toExist();
         expect(play.root.get(input).attrs?.["aria-label"]).toBeUndefined();
         yield* play.expect(HtmlLocator.label("GPX file")).toBeAbsent();
@@ -107,7 +109,7 @@ describe("the prepare page", () => {
       Effect.gen(function* () {
         const before = sent(api, "POST").length;
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        yield* play.change(HtmlLocator.label("Import GPX"), {
+        yield* play.change(HtmlLocator.label("Drop .gpx file or browse"), {
           files: [new File([LOOP_GPX], "park.gpx", { type: "application/gpx+xml" })],
         });
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved: River loop");
