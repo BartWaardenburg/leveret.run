@@ -116,7 +116,7 @@ describe("the app on the test host", () => {
         expect(Arr.map(rows, (row) => Locator.textOf(row))).toStrictEqual([
           "DateType3 min W12 min W20 min WCP WStryd CP Wvs Stryd WChange W",
           "2026-10-15Auto---288285+3+7",
-          "2026-10-01Auto---281---",
+          "2026-10-01Unknown---281---",
         ]);
         const daily = play.root.get(
           HtmlLocator.role("table", { name: "Fitness, fatigue and form" }),

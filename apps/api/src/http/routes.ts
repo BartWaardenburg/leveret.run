@@ -93,6 +93,7 @@ const toRunSummary = (run: StoredRun): RunSummary => ({
   averageCadenceSpm: run.averageCadenceSpm,
   elevationGainM: run.elevationGainM,
   strydCpWatts: run.strydCpWatts,
+  load: run.load,
   ...(run.family === null ? {} : { family: run.family }),
   signature64: {
     paceSecPerKm: Arr.fromIterable(run.signature64.paceSecPerKm),

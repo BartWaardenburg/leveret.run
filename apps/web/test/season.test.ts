@@ -12,6 +12,30 @@ import { AppRoute } from "../src/app/routes.ts";
 import { apiRoutes, session } from "./apiFake.ts";
 import { routeDetail, routeRun, seasonRoutes } from "./seasonFake.ts";
 
+/** A failed read of the API. */
+const serverError = { status: 500, body: { _tag: "InternalError", message: "Store offline." } };
+
+/** The season fitness report without a Leveret CP: only the Stryd CP of each run. */
+const strydOnlyFitness = {
+  status: 200,
+  body: {
+    ...seasonRoutes["/fitness"].body,
+    latestCpWatts: null,
+    cpHistory: Arr.map(seasonRoutes["/fitness"].body.cpHistory, (entry) => ({
+      ...entry,
+      leveretCpWatts: null,
+      strydCpWatts: 296,
+    })),
+  },
+};
+
+/** The text of each type badge of a CP history table. */
+const cpTypes = (table: Locator.Node): ReadonlyArray<string> =>
+  Arr.map(Locator.all(table, Locator.className("rr-type")), (badge) => Locator.textOf(badge));
+
+/** The locator of the CP history table. */
+const CP_TABLE = HtmlLocator.role("table", { name: "Critical power" });
+
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api).pipe(
@@ -88,6 +112,23 @@ describe("the season on the test host", () => {
         }),
       );
 
+      it.effect("lets assistive technology read the stats of a row on a narrow screen", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play
+            .expect(HtmlLocator.role("heading", { name: "Week 51 14 to 20 Dec", level: 2 }))
+            .toExist();
+          const stats = play.root.all(Locator.className("rr-run-stats"));
+          expect(stats).toHaveLength(11);
+          for (const group of stats) {
+            expect(group.attrs?.["aria-hidden"]).toBeUndefined();
+            expect(Locator.textOf(group)).toMatch(
+              /^Distance [\d.]+kmTime [\d:]+timePower \d+WHeart rate \d+bpm$/u,
+            );
+          }
+        }),
+      );
+
       it.effect("shows CP, W′ and the sync state in the telemetry ribbon", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
@@ -160,6 +201,35 @@ describe("the season on the test host", () => {
       );
     },
   );
+
+  layer(appTest("/fitness", apiRoutes({ ...seasonRoutes, "/runs": serverError }).layer), {
+    buildPerTest: true,
+  })("the fitness page when the runs do not load", (it) => {
+    it.effect("marks the type of each CP as unknown", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(CP_TABLE).toExist();
+        const types = cpTypes(play.root.get(CP_TABLE));
+        expect(types).toHaveLength(11);
+        expect(Arr.filter(types, (type) => type !== "Unknown")).toStrictEqual([]);
+      }),
+    );
+  });
+
+  layer(appTest("/fitness", apiRoutes({ ...seasonRoutes, "/fitness": strydOnlyFitness }).layer), {
+    buildPerTest: true,
+  })("the fitness page with only Stryd CP", (it) => {
+    it.effect("shows the empty Leveret fit above the CP history", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "Critical power not fitted yet" }))
+          .toExist();
+        yield* play.expect(CP_TABLE).toExist();
+        expect(cpTypes(play.root.get(CP_TABLE))).toHaveLength(11);
+      }),
+    );
+  });
 
   layer(appTest("/fitness", apiRoutes({ ...seasonRoutes, "/fitness": noFitness }).layer), {
     buildPerTest: true,

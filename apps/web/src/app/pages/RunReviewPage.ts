@@ -822,15 +822,16 @@ const ELEVATION_FRAME: RouteFrame = { width: 300, height: 92, padding: 6 };
 /** The fewest seconds with power and heart rate that give a decoupling readout: 10 minutes. */
 const MIN_STEADY_SECONDS = 600;
 
-/** The step that holds an elapsed second, or `undefined` outside the steps. */
+/**
+ * The step that holds an elapsed second, or `undefined` outside the steps.
+ * A step holds the seconds from its start up to, but not including, its
+ * end. With an inclusive end, the first second after the last work step
+ * counts as work, and 599 seconds of work reach the 600 second minimum of
+ * the steady section.
+ */
 const stepAt = (steps: ReadonlyArray<RunStepResult>, second: number): RunStepResult | undefined =>
   Option.getOrUndefined(
-    Arr.findFirst(
-      steps,
-      (step, index) =>
-        second >= step.startedAtSec &&
-        (second < step.endedAtSec || (index === steps.length - 1 && second <= step.endedAtSec)),
-    ),
+    Arr.findFirst(steps, (step) => second >= step.startedAtSec && second < step.endedAtSec),
   );
 
 /** The tone of the route in a step: a work step by its side of the target, else easy. */
@@ -966,7 +967,7 @@ const routeCard = <M>(
  * work steps of a workout, or the whole run without steps. `null` below 10
  * minutes of samples with power and heart rate.
  */
-const steadySection = (
+export const steadySection = (
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
 ): {

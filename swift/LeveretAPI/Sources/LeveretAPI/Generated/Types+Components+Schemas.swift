@@ -532,6 +532,8 @@ extension Components {
             public var durationSec: Swift.Int
             /// - Remark: Generated from `#/components/schemas/RunSummary/distanceM`.
             public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RunSummary/load`.
+            public var load: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/RunSummary/family`.
             public var family: Components.Schemas.WorkoutFamily?
             /// - Remark: Generated from `#/components/schemas/RunSummary/signature64`.
@@ -549,6 +551,7 @@ extension Components {
             ///   - startedAt:
             ///   - durationSec:
             ///   - distanceM:
+            ///   - load:
             ///   - family:
             ///   - signature64:
             ///   - bestPowers:
@@ -560,6 +563,7 @@ extension Components {
                 startedAt: Swift.Int64,
                 durationSec: Swift.Int,
                 distanceM: Swift.Double,
+                load: Swift.Double? = nil,
                 family: Components.Schemas.WorkoutFamily? = nil,
                 signature64: Components.Schemas.RunSignature64,
                 bestPowers: [Components.Schemas.BestPowerEntry],
@@ -571,6 +575,7 @@ extension Components {
                 self.startedAt = startedAt
                 self.durationSec = durationSec
                 self.distanceM = distanceM
+                self.load = load
                 self.family = family
                 self.signature64 = signature64
                 self.bestPowers = bestPowers
@@ -583,6 +588,7 @@ extension Components {
                 case startedAt
                 case durationSec
                 case distanceM
+                case load
                 case family
                 case signature64
                 case bestPowers
@@ -614,6 +620,10 @@ extension Components {
                     Swift.Double.self,
                     forKey: .distanceM
                 )
+                self.load = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .load
+                )
                 self.family = try container.decodeIfPresent(
                     Components.Schemas.WorkoutFamily.self,
                     forKey: .family
@@ -637,6 +647,7 @@ extension Components {
                     "startedAt",
                     "durationSec",
                     "distanceM",
+                    "load",
                     "family",
                     "signature64",
                     "bestPowers",

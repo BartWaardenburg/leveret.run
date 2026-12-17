@@ -34,6 +34,7 @@ import {
   matchesFilter,
   personalBest,
   type RunFilter,
+  type RunLoad,
   runLoads,
   type RunWeek,
 } from "../runStats.ts";
@@ -65,7 +66,7 @@ const MISSING = "-";
 
 /** The derived values of the runs list that each row reads. */
 interface ListContext {
-  readonly loads: ReadonlyMap<string, number | null>;
+  readonly loads: ReadonlyMap<string, RunLoad | null>;
   readonly bests: ReadonlyArray<BestEffort>;
   readonly cpByRun: ReadonlyMap<string, CpHistoryEntry>;
   readonly highestHeartRate: number | null;
@@ -133,9 +134,25 @@ const numberCell = <M>(
       unit === "" ? null : h.span.class("rr-visually-hidden").children(` ${unit}`),
     );
 
-/** One readout of a row on a narrow screen: the number with its unit below. */
-const narrowStat = <M>(h: Html.H<M>, key: string, value: string, unit: string) =>
-  h.span.key(key).children(value, h.small(unit));
+/**
+ * One readout of a row on a narrow screen: the number with its unit below.
+ * Assistive technology reads the name before the number.
+ */
+const narrowStat = <M>(h: Html.H<M>, key: string, name: string, value: string, unit: string) =>
+  h.span
+    .key(key)
+    .children(h.span.class("rr-visually-hidden").children(`${name} `), value, h.small(unit));
+
+/**
+ * The text of a load. An estimated load starts with `~`, and assistive
+ * technology reads "estimated" before it.
+ */
+const loadText = <M>(h: Html.H<M>, load: RunLoad | null) =>
+  load === null
+    ? [MISSING]
+    : load.estimated
+      ? [h.span.class("rr-visually-hidden").children("estimated "), `~${numberText(load.value)}`]
+      : [numberText(load.value)];
 
 /**
  * One run as a row of a week card: the day, the title, the family, the run
@@ -146,7 +163,7 @@ const narrowStat = <M>(h: Html.H<M>, key: string, value: string, unit: string) =
 const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
   const bars = signatureBars(run.signature64);
   const load = context.loads.get(run.id) ?? null;
-  const level = effortLevel(load);
+  const level = effortLevel(load === null ? null : load.value);
   const heartRate = heartRateBar(run.averageHeartRateBpm, context.highestHeartRate);
   const distance = numberText(kilometres(run.distanceM), 2);
   const duration = clockText(run.durationSec);
@@ -214,20 +231,16 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
         .class("rr-cell", "rr-cell-load")
         .attr("data-col", "load")
         .children(
-          h.span(
-            h.span.class("rr-visually-hidden").children("Load "),
-            load === null ? MISSING : numberText(load),
-          ),
+          h.span(h.span.class("rr-visually-hidden").children("Load "), ...loadText(h, load)),
           effortMeter(h, level),
         ),
       h.div
         .class("rr-run-stats")
-        .attr("aria-hidden", "true")
         .children(
-          narrowStat(h, "km", distance, "km"),
-          narrowStat(h, "time", duration, "time"),
-          narrowStat(h, "power", power, "W"),
-          narrowStat(h, "hr", bpm, "bpm"),
+          narrowStat(h, "km", "Distance", distance, "km"),
+          narrowStat(h, "time", "Time", duration, "time"),
+          narrowStat(h, "power", "Power", power, "W"),
+          narrowStat(h, "hr", "Heart rate", bpm, "bpm"),
         ),
     );
 };
@@ -270,9 +283,9 @@ const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext) => {
   const seconds = Arr.reduce(week.runs, 0, (sum, run) => sum + Math.max(0, run.durationSec));
   const loads = Arr.filter(
     Arr.map(week.runs, (run) => context.loads.get(run.id) ?? null),
-    (value): value is number => value !== null,
+    (value): value is RunLoad => value !== null,
   );
-  const load = loads.length === 0 ? null : Arr.reduce(loads, 0, (sum, value) => sum + value);
+  const load = loads.length === 0 ? null : Arr.reduce(loads, 0, (sum, value) => sum + value.value);
   return h.div.class("rr-week-head").children(
     h.h2.attr("id", `week-${week.key}`).children(week.name, " ", h.span(week.range)),
     h.p

@@ -163,7 +163,7 @@ th { font-weight: 500; }
 .rr-select { min-height: 36px; padding: 6px 30px 6px 12px; border: 0; border-radius: 9px; background: var(--color-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236A6155' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center; color: var(--color-ink); font-size: 13px; font-weight: 500; appearance: none; box-shadow: var(--shadow-control); }
 .rr-select:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--color-olive), ${FOCUS_HALO}; }
 .rr-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px 6px 8px; border-radius: 9px; background: var(--color-surface); color: var(--color-ink); font-size: 13px; font-weight: 500; white-space: nowrap; box-shadow: var(--shadow-control); cursor: pointer; }
-.rr-toggle input { position: relative; flex: none; width: 28px; height: 16px; margin: 0; border-radius: 999px; background: ${WELL}; box-shadow: inset 0 0 0 1px rgba(31, 29, 26, 0.12); appearance: none; cursor: pointer; transition: background-color 120ms ease; }
+.rr-toggle input { position: relative; flex: none; width: 28px; height: 16px; margin: 0; border-radius: 999px; background: ${WELL}; box-shadow: inset 0 0 0 1px var(--color-muted); appearance: none; cursor: pointer; transition: background-color 120ms ease; }
 .rr-toggle input::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--color-surface); box-shadow: 0 1px 2px rgba(31, 29, 26, 0.3); transition: transform 120ms ease; }
 .rr-toggle input:checked { background: var(--color-olive); box-shadow: none; }
 .rr-toggle input:checked::after { transform: translateX(12px); }
@@ -284,6 +284,7 @@ th { font-weight: 500; }
 .rr-type { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.01em; }
 .rr-type[data-type="test"] { background: var(--color-ink); color: var(--color-paper); }
 .rr-type[data-type="auto"] { background: ${WELL}; color: var(--color-muted); }
+.rr-type[data-type="unknown"] { color: var(--color-muted); }
 .rr-eligibility { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12.5px; color: var(--color-muted); }
 .rr-check { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; color: var(--color-ink); }
 .rr-check > span { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; }
@@ -322,7 +323,7 @@ th { font-weight: 500; }
 
 .rr-code-input { width: 100%; min-height: 72px; padding: 10px 16px; border: 0; border-radius: var(--radius-lg); background: var(--color-paper); color: var(--color-deep-olive); font-family: var(--font-sans); font-size: 36px; font-weight: 600; letter-spacing: 0.28em; text-indent: 0.28em; text-align: center; text-transform: uppercase; font-variant-numeric: var(--font-numeric); box-shadow: var(--shadow-control); }
 .rr-code-input:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--color-olive), ${FOCUS_HALO}; }
-.rr-code-input::placeholder { color: rgba(55, 66, 42, 0.22); }
+.rr-code-input::placeholder { color: var(--color-muted); }
 .rr-code-input[aria-invalid="true"] { box-shadow: 0 0 0 1px var(--color-deep-heather), 0 0 0 3px rgba(125, 68, 112, 0.16); }
 
 @media (max-width: 1320px) {

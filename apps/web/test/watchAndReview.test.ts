@@ -7,8 +7,9 @@ import * as Str from "effect/String";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
+import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
 import { App } from "../src/app/App.ts";
-import { earlierRunsOfFamily } from "../src/app/pages/RunReviewPage.ts";
+import { earlierRunsOfFamily, steadySection } from "../src/app/pages/RunReviewPage.ts";
 import { normalizeWatchCode } from "../src/app/pages/WatchPage.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import {
@@ -298,5 +299,58 @@ describe("the review of a workout run", () => {
       "newer",
     ]);
     expect(earlierRunsOfFamily(sampleRun, runs)).toStrictEqual([]);
+  });
+});
+
+describe("the steady section of a run", () => {
+  /** A step from `start` up to, but not including, `end`. */
+  const step = (
+    stepIndex: number,
+    kind: RunStepResult["kind"],
+    start: number,
+    end: number,
+  ): RunStepResult => ({
+    stepIndex,
+    name: kind,
+    kind,
+    startedAtSec: start,
+    endedAtSec: end,
+    actualDurationSec: end - start,
+    actualDistanceM: end - start,
+    averagePowerW: 250,
+    averageHeartRateBpm: 150,
+    averageSpeedMps: 3,
+    plannedDurationSec: null,
+    plannedDistanceM: null,
+    plannedMinPowerW: null,
+    plannedMaxPowerW: null,
+    inTargetPct: null,
+  });
+
+  /** A run of `seconds` samples with power and heart rate at each second. */
+  const detail = (seconds: number): RunDetailDocument => ({
+    version: 1,
+    run: sampleRun,
+    columns: {
+      elapsedSec: Arr.makeBy(seconds, (index) => index),
+      powerW: Arr.makeBy(seconds, (index) => 250 + (index % 7)),
+      heartRateBpm: Arr.makeBy(seconds, (index) => 140 + index / 100),
+      speedMps: Arr.makeBy(seconds, () => 3),
+      cadenceSpm: Arr.makeBy(seconds, () => 178),
+      altitudeM: Arr.makeBy(seconds, () => null),
+      distanceM: Arr.makeBy(seconds, (index) => index * 3),
+      lat: Arr.makeBy(seconds, () => null),
+      lon: Arr.makeBy(seconds, () => null),
+    },
+  });
+
+  it("does not count the first second of the cool-down as work", () => {
+    const steps = [step(0, "work", 0, 599), step(1, "coolDown", 599, 900)];
+    expect(steadySection(detail(900), steps)).toBeNull();
+  });
+
+  it("reads the decoupling of 600 seconds of work", () => {
+    const steps = [step(0, "work", 0, 600), step(1, "coolDown", 600, 900)];
+    expect(steadySection(detail(900), steps)?.name).toBe("Work steps");
   });
 });

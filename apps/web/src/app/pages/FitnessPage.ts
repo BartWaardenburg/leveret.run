@@ -124,12 +124,16 @@ const eligibilityChecks = <M>(
       ),
     );
 
-/** The type badge of a critical power: `Test` or `Auto`. */
+/** The text of each source of a critical power. */
+const SOURCE_NAMES: Readonly<Record<CpProvenance["source"], string>> = {
+  test: "Test",
+  auto: "Auto",
+  unknown: "Unknown",
+};
+
+/** The type badge of a critical power: `Test`, `Auto`, or `Unknown` without its run. */
 const typeBadge = <M>(h: Html.H<M>, source: CpProvenance["source"]) =>
-  h.span
-    .class("rr-type")
-    .attr("data-type", source)
-    .children(source === "test" ? "Test" : "Auto");
+  h.span.class("rr-type").attr("data-type", source).children(SOURCE_NAMES[source]);
 
 /** The CP history with the type and the efforts behind each critical power. */
 const cpHistoryTable = <M>(h: Html.H<M>, rows: ReadonlyArray<CpProvenance>) =>
@@ -394,6 +398,34 @@ const loadChart = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =>
   );
 };
 
+/**
+ * The CP history card. Without a Leveret CP, the card shows the state before
+ * a fit above the history, so the Stryd CP of each run stays visible. A
+ * fitted CP shows the effort checks in the head when runs are loaded.
+ */
+const cpHistoryCard = <M>(
+  h: Html.H<M>,
+  cp: number | null,
+  rows: ReadonlyArray<CpProvenance>,
+  checks: ReadonlyArray<{ readonly seconds: number; readonly ok: boolean }>,
+  hasRuns: boolean,
+) => {
+  const fitted = cp !== null;
+  const empty = fitted ? h.p.class("rr-muted").children("No critical power.") : null;
+  return h.section
+    .class("rr-card", "rr-card-pad")
+    .children(
+      h.div
+        .class("rr-card-head")
+        .children(
+          cardHeading(h, "Critical power history"),
+          fitted && hasRuns ? eligibilityChecks(h, checks) : null,
+        ),
+      fitted ? null : uncalibrated(h, checks),
+      rows.length > 0 ? cpHistoryTable(h, rows) : empty,
+    );
+};
+
 const report = <M>(h: Html.H<M>, value: FitnessReportDocument, runs: ReadonlyArray<RunSummary>) => {
   const rows = cpProvenance(value.cpHistory, runs);
   const cp = finite(value.latestCpWatts);
@@ -454,21 +486,7 @@ const report = <M>(h: Html.H<M>, value: FitnessReportDocument, runs: ReadonlyArr
               h.div.class("rr-card-head").children(cardHeading(h, "Load")),
               loadChart(h, value.series),
             ),
-      h.section
-        .class("rr-card", "rr-card-pad")
-        .children(
-          h.div
-            .class("rr-card-head")
-            .children(
-              cardHeading(h, "Critical power history"),
-              cp === null || runs.length === 0 ? null : eligibilityChecks(h, checks),
-            ),
-          cp === null
-            ? uncalibrated(h, checks)
-            : rows.length === 0
-              ? h.p.class("rr-muted").children("No critical power.")
-              : cpHistoryTable(h, rows),
-        ),
+      cpHistoryCard(h, cp, rows, checks, runs.length > 0),
       bestsStrip(h, runs),
       h.section.class("rr-card", "rr-card-pad").children(
         h.div.class("rr-card-head").children(cardHeading(h, "Fitness, fatigue and form")),

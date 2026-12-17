@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { RunSummary } from "@leveret/contract/Runs";
+import { computePowerCurve, STANDARD_POWER_DURATIONS } from "@leveret/models/PowerCurve";
 import * as Arr from "effect/Array";
 import {
   BEST_DURATIONS,
@@ -16,6 +17,13 @@ import {
   runLoads,
 } from "../src/app/runStats.ts";
 import { seasonRoutes, seasonRuns } from "./seasonFake.ts";
+
+/** The power curve of 1 Hz power samples on the canonical grid, as the API stores it. */
+const curveOf = (samples: ReadonlyArray<number>): RunSummary["bestPowers"] =>
+  Arr.map(computePowerCurve(samples).points, (point) => ({
+    durationSec: point.durationSeconds,
+    watts: point.watts,
+  }));
 
 /** 2027-01-01 08:00 UTC, a Friday in ISO week 53 of 2026. */
 const NEW_YEAR = 1_798_790_400_000;
@@ -56,28 +64,47 @@ describe("the weeks of the runs list", () => {
 });
 
 describe("the load of each run", () => {
+  const date = "2026-12-16";
+  const day = (load: number) => [{ date, load, fitness: 50, fatigue: 50, form: 0 }];
+
   it("gives a run alone on its day the load of the day", () => {
     const loads = runLoads(seasonRuns, seasonRoutes["/fitness"].body.series);
-    expect(loads.get("run_s04")).toBeGreaterThan(0);
+    expect(loads.get("run_s04")?.value).toBeGreaterThan(0);
+    expect(loads.get("run_s04")?.estimated).toBe(false);
   });
 
-  it("splits a day with two runs by duration times power squared", () => {
+  it("gives each run of a day its stored load", () => {
+    const steady = { ...runById("run_s01"), averagePowerW: 200, load: 40 };
+    const alternating = {
+      ...steady,
+      id: "run_pm",
+      startedAt: steady.startedAt + 3_600_000,
+      load: 60,
+    };
+    const loads = runLoads([steady, alternating], day(100));
+    expect(loads.get(steady.id)).toStrictEqual({ value: 40, estimated: false });
+    expect(loads.get(alternating.id)).toStrictEqual({ value: 60, estimated: false });
+    expect(runLoads([steady], []).get(steady.id)).toStrictEqual({ value: 40, estimated: false });
+  });
+
+  it("marks a split of a day with two runs without a stored load as an estimate", () => {
     const first = runById("run_s01");
     const second = { ...first, id: "run_pm", startedAt: first.startedAt + 3_600_000 };
-    const date = "2026-12-16";
-    const loads = runLoads(
-      [first, second],
-      [{ date, load: 90, fitness: 50, fatigue: 50, form: 0 }],
-    );
-    expect(loads.get(first.id)).toBe(45);
-    expect(loads.get(second.id)).toBe(45);
+    const loads = runLoads([first, second], day(90));
+    expect(loads.get(first.id)).toStrictEqual({ value: 45, estimated: true });
+    expect(loads.get(second.id)).toStrictEqual({ value: 45, estimated: true });
     const harder = { ...second, averagePowerW: (first.averagePowerW ?? 0) * 2 };
-    const split = runLoads(
-      [first, harder],
-      [{ date, load: 100, fitness: 50, fatigue: 50, form: 0 }],
-    );
-    expect(split.get(first.id)).toBe(20);
-    expect(split.get(harder.id)).toBe(80);
+    const split = runLoads([first, harder], day(100));
+    expect(split.get(first.id)).toStrictEqual({ value: 20, estimated: true });
+    expect(split.get(harder.id)).toStrictEqual({ value: 80, estimated: true });
+  });
+
+  it("gives a run without a stored load the rest of a day after the stored loads", () => {
+    const first = { ...runById("run_s01"), load: 30 };
+    const second = { ...runById("run_s01"), id: "run_pm", startedAt: first.startedAt + 3_600_000 };
+    const loads = runLoads([first, second], day(100));
+    expect(loads.get(first.id)).toStrictEqual({ value: 30, estimated: false });
+    expect(loads.get(second.id)).toStrictEqual({ value: 70, estimated: false });
   });
 
   it("gives no load to a run on a day outside the report", () => {
@@ -94,6 +121,33 @@ describe("the best efforts of the loaded runs", () => {
     expect(powerAt(curve, 720)).toBe(320);
     expect(powerAt(curve, 600)).toBe(330);
     expect(powerAt(curve, 1200)).toBeNull();
+  });
+
+  it("gives the exact point of a curve before a longer point within 10 %", () => {
+    const curve = [
+      { durationSec: 180, watts: 400 },
+      { durationSec: 197, watts: 380 },
+    ];
+    expect(powerAt(curve, 180)).toBe(400);
+  });
+
+  it("gives the 3 min best to 180 s at 400 W over 240 s at 390 W", () => {
+    const easy = Arr.makeBy(600, () => 200);
+    const short = { ...runById("run_s10"), id: "run_short", startedAt: 2 };
+    const long = { ...runById("run_s10"), id: "run_long", startedAt: 1 };
+    const runs = [
+      { ...short, bestPowers: curveOf([...Arr.makeBy(180, () => 400), ...easy]) },
+      { ...long, bestPowers: curveOf([...Arr.makeBy(240, () => 390), ...easy]) },
+    ];
+    const threeMinutes = Arr.findFirst(bestEfforts(runs), (best) => best.seconds === 180);
+    expect(threeMinutes._tag === "Some" ? threeMinutes.value.watts : null).toBe(400);
+    expect(threeMinutes._tag === "Some" ? threeMinutes.value.run?.id : null).toBe("run_short");
+  });
+
+  it("finds each standard duration on the canonical grid of the power curve", () => {
+    for (const { seconds } of BEST_DURATIONS) {
+      expect(STANDARD_POWER_DURATIONS).toContain(seconds);
+    }
   });
 
   it("finds the best of the season at each standard duration", () => {
@@ -166,6 +220,18 @@ describe("the provenance of critical power", () => {
       { seconds: 1200, watts: 315 },
     ]);
     expect(rows[0]?.source).toBe("auto");
+  });
+
+  it("marks the source of a CP as unknown when its run is not loaded", () => {
+    const unknown = cpProvenance(seasonRoutes["/fitness"].body.cpHistory, []);
+    expect(Arr.map(unknown, (row) => row.source)).toStrictEqual(
+      Arr.map(seasonRuns, (): CpSource => "unknown"),
+    );
+    expect(unknown[9]?.efforts).toStrictEqual([
+      { seconds: 180, watts: null },
+      { seconds: 720, watts: null },
+      { seconds: 1200, watts: null },
+    ]);
   });
 
   it("checks the efforts of the fit in the 90 days up to a day", () => {

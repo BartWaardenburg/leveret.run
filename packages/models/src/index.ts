@@ -56,6 +56,7 @@ export {
   computePowerCurve,
   DEFAULT_POWER_CURVE_DURATION_COUNT,
   POWER_CURVE_MODEL_VERSION,
+  STANDARD_POWER_DURATIONS,
   type PowerCurvePoint,
   type PowerCurveResult,
 } from "./PowerCurve.ts";

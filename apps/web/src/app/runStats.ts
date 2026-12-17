@@ -161,35 +161,60 @@ const runsByDay = (
   return byDay;
 };
 
-/** The load of a day split over its runs by `loadWeight`, rounded to 0.1. */
+/**
+ * The load of one run. `estimated` is `true` when the load is a share of a
+ * daily load that more runs have, and not the load of the run itself.
+ */
+export interface RunLoad {
+  readonly value: number;
+  readonly estimated: boolean;
+}
+
+/** The stored load of a run, or `null` for a run from a server that sends none. */
+const storedLoad = (run: RunSummary): number | null =>
+  run.load === undefined ? null : finite(run.load);
+
+/**
+ * The load of a day that the runs without a stored load share, split over
+ * those runs by `loadWeight` and rounded to 0.1. The share is an estimate
+ * when more than one run shares the load.
+ */
 const splitDayLoad = (
   total: number,
   dayRuns: ReadonlyArray<RunSummary>,
-): ReadonlyArray<readonly [string, number]> => {
-  const byPower = Arr.every(dayRuns, (run) => (finite(run.averagePowerW) ?? 0) > 0);
-  const weights = Arr.map(dayRuns, (run) => loadWeight(run, byPower));
+): ReadonlyArray<readonly [string, RunLoad]> => {
+  const known = Arr.reduce(dayRuns, 0, (sum, run) => sum + (storedLoad(run) ?? 0));
+  const open = Arr.filter(dayRuns, (run) => storedLoad(run) === null);
+  const rest = Math.max(0, total - known);
+  const byPower = Arr.every(open, (run) => (finite(run.averagePowerW) ?? 0) > 0);
+  const weights = Arr.map(open, (run) => loadWeight(run, byPower));
   const sum = Arr.reduce(weights, 0, (acc, weight) => acc + weight);
-  return Arr.map(dayRuns, (run, index): readonly [string, number] => {
-    const share = sum > 0 ? (weights[index] ?? 0) / sum : 1 / dayRuns.length;
-    return [run.id, Math.round(total * share * 10) / 10];
+  return Arr.map(open, (run, index): readonly [string, RunLoad] => {
+    const share = sum > 0 ? (weights[index] ?? 0) / sum : 1 / open.length;
+    return [run.id, { value: Math.round(rest * share * 10) / 10, estimated: open.length > 1 }];
   });
 };
 
 /**
- * The load of each run. The fitness report holds the load of each day, the
- * sum of the loads of the runs of that day. A day with one run gives that
- * run the load of the day. A day with more runs splits it by `loadWeight`.
- * A run on a day outside the report has no load.
+ * The load of each run. A run with a stored load gives that load. For a run
+ * without one, the fitness report holds the load of each day: the sum of the
+ * loads of the runs of that day. A run alone on its day gets the load of the
+ * day. Two or more such runs on one day split the rest of the day by
+ * `loadWeight`, and the split is an estimate. A run without a stored load on
+ * a day outside the report has no load.
  */
 export const runLoads = (
   runs: ReadonlyArray<RunSummary>,
   series: ReadonlyArray<FitnessDailyPoint>,
-): ReadonlyMap<string, number | null> => {
+): ReadonlyMap<string, RunLoad | null> => {
   const dayLoads = new Map(
     Arr.map(series, (point): readonly [string, number] => [point.date, point.load]),
   );
-  const loads = new Map<string, number | null>(
-    Arr.map(runs, (run): readonly [string, number | null] => [run.id, null]),
+  const loads = new Map<string, RunLoad | null>(
+    Arr.map(runs, (run): readonly [string, RunLoad | null] => {
+      const stored = storedLoad(run);
+      return [run.id, stored === null ? null : { value: stored, estimated: false }];
+    }),
   );
   for (const [day, dayRuns] of runsByDay(runs)) {
     const total = dayLoads.get(day);
@@ -214,25 +239,34 @@ export const BEST_DURATIONS: ReadonlyArray<{ readonly seconds: number; readonly 
 
 /**
  * The share past a standard duration that a best of a longer duration may
- * have and still count for it. The power curve has log-spaced durations,
- * so the nearest longer point stands in for the standard duration.
+ * have and still count for it. A power curve from before the canonical grid
+ * held the standard durations has only log-spaced points, so the nearest
+ * longer point stands in for the standard duration.
  */
 const DURATION_TOLERANCE = 1.1;
 
+/** `true` for a point of a power curve with a real power. */
+const hasPower = (entry: BestPowerEntry): boolean =>
+  Number.isFinite(entry.watts) && entry.watts > 0;
+
 /**
- * The best mean power of a run over `seconds`: the power of the shortest
- * duration of its power curve at or past `seconds`, within 10 %. The power
- * curve does not rise with the duration, so the value is never above the
- * true best. `null` for a run shorter than `seconds`.
+ * The best mean power of a run over `seconds`. A curve with a point at
+ * exactly `seconds` gives that point. An older curve gives the shortest
+ * point past `seconds`, within 10 %. The power curve does not rise with the
+ * duration, so the value is never above the true best. `null` for a run
+ * shorter than `seconds`.
  */
 export const powerAt = (bests: ReadonlyArray<BestPowerEntry>, seconds: number): number | null => {
+  const exact = Arr.findFirst(bests, (entry) => entry.durationSec === seconds && hasPower(entry));
+  if (Option.isSome(exact)) {
+    return exact.value.watts;
+  }
   const candidates = Arr.filter(
     bests,
     (entry) =>
-      entry.durationSec >= seconds &&
+      entry.durationSec > seconds &&
       entry.durationSec <= seconds * DURATION_TOLERANCE &&
-      Number.isFinite(entry.watts) &&
-      entry.watts > 0,
+      hasPower(entry),
   );
   return Option.match(
     Arr.head(
@@ -327,8 +361,12 @@ export const matchesFilter = (
   return Arr.every(words, (word) => Str.includes(word)(haystack));
 };
 
-/** How a critical power came about: from a test run, or fitted from the efforts of other runs. */
-export type CpSource = "test" | "auto";
+/**
+ * How a critical power came about: from a test run, fitted from the efforts
+ * of other runs, or `unknown` when the run of the critical power is not
+ * loaded.
+ */
+export type CpSource = "test" | "auto" | "unknown";
 
 /** One row of the critical power history, with the efforts behind it. */
 export interface CpProvenance {
@@ -343,7 +381,8 @@ export const CP_EFFORT_SECONDS: ReadonlyArray<number> = [180, 720, 1200];
 
 /**
  * The provenance of each critical power, newest first: `test` for a run of
- * the test family, `auto` for any other run, the bests of the run at 3, 12
+ * the test family, `auto` for any other run, `unknown` for a run that is
+ * not loaded, the bests of the run at 3, 12
  * and 20 minutes, and the change against the CP before it.
  */
 export const cpProvenance = (
@@ -360,7 +399,7 @@ export const cpProvenance = (
     const before = previous === null ? null : finite(previous.leveretCpWatts);
     return {
       entry,
-      source: run?.family === "test" ? "test" : "auto",
+      source: run === undefined ? "unknown" : run.family === "test" ? "test" : "auto",
       efforts: Arr.map(CP_EFFORT_SECONDS, (seconds) => ({
         seconds,
         watts: run === undefined ? null : powerAt(run.bestPowers, seconds),
