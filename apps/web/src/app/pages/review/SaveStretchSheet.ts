@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { formInput } from "../../forms.ts";
 import { clockText, numberText } from "../../format.ts";
 import { LeveretClient, StretchesTag, writeFailureText } from "../../leveret.ts";
@@ -39,6 +39,9 @@ type SheetMessage = typeof SheetMessage.Type;
 
 /** What the sheet tells the review: the runner closed it. */
 const SheetEvents = UiSchema.TaggedEnum({ Closed: {} });
+
+/** The name field, which takes the focus when the sheet opens. */
+const NAME_FIELD = Html.ref("StretchSheetName", "input");
 
 /** Saves a Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRangeStretch", {
@@ -104,8 +107,10 @@ const savedView = (h: Html.H<SheetMessage>, name: string) =>
 
 /**
  * The Save as Stretch sheet of a selected range: a name, the distance and
- * the climb of the range, and the range as the first attempt. A save posts
- * the stretch with `POST /stretches` and links to the stretches.
+ * the climb of the range, and the range as the first attempt. The name field
+ * takes the focus when the sheet opens, and the browser scrolls it into
+ * view. A save posts the stretch with `POST /stretches` and links to the
+ * stretches.
  */
 export const SaveStretchSheet = Html.component({
   name: "SaveStretchSheet",
@@ -115,7 +120,10 @@ export const SaveStretchSheet = Html.component({
   events: SheetEvents,
 })
   .make({
-    init: ({ props }) => ({ draft: stretchDraft(props), state: SheetState.Open() }),
+    init: ($) =>
+      $.set({ draft: stretchDraft($.props), state: SheetState.Open() }).run(
+        HtmlCommand.focus(NAME_FIELD, () => Component.noop),
+      ),
     update: {
       UpdatedField: ($, { field, text }) =>
         $.evolve({ draft: (draft) => ({ ...draft, [field]: text }) }),
@@ -155,6 +163,7 @@ export const SaveStretchSheet = Html.component({
                     { name: "name", label: "Name", numeric: false },
                     model.draft.name,
                     (text) => SheetMessage.UpdatedField({ field: "name", text }),
+                    NAME_FIELD,
                   ),
                   formInput(
                     h,

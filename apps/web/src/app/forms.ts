@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { UiSchema } from "effect/ui";
+import { type Renderer, UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 /** The state of an add form: closed, open, saving, or open with the reason of a failure. */
@@ -51,16 +51,20 @@ export const submitForm = <Request, Next>(
   return checked.ok ? next.send(checked.request) : next.fail(checked.reason);
 };
 
-/** One labelled text or number field of an add form. */
+/**
+ * One labelled text or number field of an add form. A `ref` names the input,
+ * so a command can move the focus to it.
+ */
 export const formInput = <Message>(
   h: Html.H<Message>,
   field: { readonly name: string; readonly label: string; readonly numeric: boolean },
   value: string,
   onInput: (text: string) => Message,
+  ref?: Renderer.Ref<HTMLInputElement>,
 ): Label<Message> =>
   h.label.class("rr-field").children(
     field.label,
-    h.input
+    (ref === undefined ? h.input : h.input.ref(ref))
       .class("rr-input")
       .attrs(
         field.numeric

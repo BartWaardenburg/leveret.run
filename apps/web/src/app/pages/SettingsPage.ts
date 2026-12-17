@@ -369,7 +369,7 @@ export const SettingsPage = Html.component({
                 settingsCard(h, settings, manualCp, model.failure, cpWatts),
                 ZonesEditor(h, {
                   key: `zones-${h.props.userId}`,
-                  props: { cpWatts },
+                  props: { userId: h.props.userId, cpWatts },
                 }),
               ),
               h.div.class("rr-stack").children(

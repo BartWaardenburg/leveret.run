@@ -1,4 +1,5 @@
 import { describe, expect, layer } from "@effect/vitest";
+import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import * as Effect from "effect/Effect";
@@ -9,9 +10,11 @@ import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
+import { criticalPowerFit } from "../src/app/runStats.ts";
 import {
   apiRoutes,
   bodiesOf,
+  gpsDetail,
   gpsRoutes,
   gpsRun,
   prepareRoutes,
@@ -20,6 +23,7 @@ import {
   sent,
   urlsOf,
 } from "./apiFake.ts";
+import { seasonRoutes, seasonRuns } from "./seasonFake.ts";
 
 /** What the entry module provides, and a fake of the browser downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
@@ -70,6 +74,17 @@ describe("the range inspector of a run review", () => {
         yield* play.expect(Locator.inside(strip, Locator.text("180"))).toExist();
         yield* play.expect(Locator.attr("data-selection", "19-94")).toExist();
         yield* play.expect(Locator.attr("data-highlight")).toExist();
+        const casing = play.root.all(
+          Locator.inside(Locator.attr("data-highlight"), Locator.tag("path")),
+        );
+        expect(Arr.map(casing, (path) => path.attrs?.["stroke"])).toStrictEqual([
+          palette.deepHeather,
+          palette.paper,
+        ]);
+        expect(Arr.map(casing, (path) => path.attrs?.["stroke-opacity"])).toStrictEqual([
+          undefined,
+          undefined,
+        ]);
         yield* play
           .expect(HtmlLocator.role("slider", { name: "Start" }))
           .toHaveAttribute("aria-valuetext", "0:19");
@@ -97,6 +112,45 @@ describe("the range inspector of a run review", () => {
         yield* play.expect(strip).toHaveAttribute("data-range", "60-120");
         yield* play.click(clear);
         yield* play.expect(strip).toBeAbsent();
+      }),
+    );
+
+    it.effect("keeps the chart and the focused slider in place when a range appears", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const strip = HtmlLocator.role("region", { name: "Selected range" });
+        const start = HtmlLocator.label("Start");
+        const chart = play.root.get(Locator.attr("data-slot", "10"));
+        const slider = play.root.get(start);
+        yield* play.focus(start);
+        yield* play.type(start, "60");
+        yield* play.expect(strip).toHaveAttribute("data-range", "60-299");
+        yield* play.expect(start).toBeFocused();
+        expect(play.root.get(start)).toBe(slider);
+        expect(play.root.get(Locator.attr("data-slot", "10"))).toBe(chart);
+
+        yield* play.press("Escape");
+        yield* play.expect(strip).toBeAbsent();
+        yield* play.expect(start).toBeFocused();
+
+        const slot = play.root.get(Locator.attr("data-slot", "20"));
+        yield* play.fire(Locator.attr("data-slot", "10"), "pointerenter", mouse);
+        yield* play.expect(Locator.attr("data-crosshair")).toExist();
+        expect(play.root.get(Locator.attr("data-slot", "20"))).toBe(slot);
+      }),
+    );
+
+    it.effect("opens the stretch sheet with the focus in its name field", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(HtmlLocator.label("Start"), "19");
+        yield* play.type(HtmlLocator.label("End"), "94");
+        yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
+        yield* play.expect(HtmlLocator.role("region", { name: "Save as stretch" })).toExist();
+        yield* play.expect(HtmlLocator.label("Name")).toBeFocused();
+        yield* play
+          .expect(HtmlLocator.role("region", { name: "Selected range" }))
+          .toHaveAttribute("data-sheet", "open");
       }),
     );
 
@@ -161,6 +215,58 @@ describe("the range inspector of a run review", () => {
   });
 });
 
+describe("the review of a run with a zero track and a late distance", () => {
+  const zeros = Arr.makeBy(300, () => 0);
+  const detail = {
+    ...gpsDetail,
+    columns: {
+      ...gpsDetail.columns,
+      lat: zeros,
+      lon: zeros,
+      distanceM: Arr.map(gpsDetail.columns.distanceM, (value, index) =>
+        index < 30 ? null : value,
+      ),
+    },
+  };
+  const api = apiRoutes({
+    ...prepareRoutes,
+    ...gpsRoutes,
+    [`/runs/${gpsRun.id}`]: { status: 200, body: detail },
+  });
+
+  layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {
+    it.effect("offers no GPX export and no stretch without a distance at the range start", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const strip = HtmlLocator.role("region", { name: "Selected range" });
+        yield* play.expect(HtmlLocator.role("button", { name: "Export GPX" })).toBeAbsent();
+        yield* play.type(HtmlLocator.label("End"), "60");
+        yield* play.expect(strip).toHaveAttribute("data-range", "0-60");
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Save as stretch" }))
+          .toHaveAttribute("disabled", "");
+        yield* play.expect(Locator.inside(strip, Locator.attr("data-no-distance"))).toExist();
+
+        yield* play.type(HtmlLocator.label("Start"), "30");
+        yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
+        const sheet = HtmlLocator.role("region", { name: "Save as stretch" });
+        yield* play.expect(sheet).toExist();
+        yield* play.focus(HtmlLocator.label("Start"));
+        yield* play.type(HtmlLocator.label("Start"), "10");
+        yield* play.expect(sheet).toBeAbsent();
+        yield* play.type(HtmlLocator.label("Start"), "30");
+        yield* play.expect(sheet).toBeAbsent();
+        yield* play.expect(HtmlLocator.label("Start")).toBeFocused();
+        yield* play.expect(strip).toHaveAttribute("data-range", "30-60");
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Save as stretch" }))
+          .toBeDisabled(false);
+        yield* play.expect(Locator.attr("data-no-distance")).toBeAbsent();
+      }),
+    );
+  });
+});
+
 describe("the fitness page with records and a manual CP", () => {
   const manual = { ...sampleSettings, cpMode: "manual" as const, manualCpWatts: 281 };
   const api = apiRoutes({
@@ -206,8 +312,9 @@ describe("the fitness page with records and a manual CP", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const card = HtmlLocator.role("region", { name: "CP update" });
         yield* play.expect(Locator.inside(card, Locator.text("New CP 288 W (+7 W)"))).toExist();
+        // The loaded runs give no fit of 288 W, so the card names no efforts and no fit error.
         yield* play
-          .expect(Locator.inside(card, Locator.text("· 90 days · fit error", { exact: false })))
+          .expect(Locator.inside(card, Locator.text("Fitness report · 90 days")))
           .toExist();
         const before = sent(api, "PATCH").length;
         yield* play.click(HtmlLocator.role("button", { name: "Keep 281 W" }));
@@ -226,6 +333,31 @@ describe("the fitness page with records and a manual CP", () => {
         const patches = Arr.drop(sent(api, "PATCH"), before);
         expect(urlsOf(patches)).toStrictEqual(["http://api.test/settings"]);
         expect(yield* bodiesOf(patches)).toStrictEqual([{ manualCpWatts: 288 }]);
+      }),
+    );
+  });
+});
+
+describe("the CP consent of the season runs with a manual CP of 275 W", () => {
+  const manual = { ...sampleSettings, cpMode: "manual" as const, manualCpWatts: 275 };
+  const api = apiRoutes({
+    ...prepareRoutes,
+    ...seasonRoutes,
+    "/records": { status: 200, body: sampleRecords },
+    "/settings": { status: 200, body: { version: 1, settings: manual } },
+  });
+
+  layer(appTest("/fitness", api.layer), { buildPerTest: true })("/fitness", (it) => {
+    it.effect("names the efforts and the error of the fit that gives the CP", () =>
+      Effect.gen(function* () {
+        const fit = criticalPowerFit(seasonRuns);
+        expect(fit).toMatchObject({ cpWatts: 300, effortCount: 8 });
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const card = HtmlLocator.role("region", { name: "CP update" });
+        yield* play.expect(Locator.inside(card, Locator.text("New CP 301 W (+26 W)"))).toExist();
+        yield* play
+          .expect(Locator.inside(card, Locator.text("8 efforts · 90 days · fit error 0.0%")))
+          .toExist();
       }),
     );
   });
@@ -296,8 +428,8 @@ describe("the settings depth", () => {
 
         yield* play.click(HtmlLocator.role("button", { name: "W" }));
         expect(HtmlLocator.value(play.root.get(second))).toBe("253");
-        // 253 W of a CP of 288 W reads 87.8% CP, and the unit change alone changes nothing.
-        yield* play.expect(Locator.text("87.8% CP")).toExist();
+        // The field rounds 88% of 288 W to 253 W, and the boundary stays at 88% CP.
+        yield* play.expect(Locator.text("88.0% CP")).toExist();
         yield* play.expect(save).toHaveAttribute("disabled", "");
 
         yield* play.click(HtmlLocator.role("button", { name: "Reset to defaults" }));
@@ -305,6 +437,31 @@ describe("the settings depth", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Discard" }));
         expect(HtmlLocator.value(play.root.get(second))).toBe("253");
         expect(Arr.drop(sent(api, "PATCH"), before)).toStrictEqual([]);
+      }),
+    );
+
+    it.effect("keeps the saved zones when the runner leaves the settings and comes back", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const second = HtmlLocator.label("Z2 to Z3");
+        yield* play.type(second, "88");
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
+
+        const router = yield* Router.Router;
+        yield* router.navigate(AppRoute.Fitness.href());
+        yield* play
+          .expect(HtmlLocator.role("link", { name: "Fitness" }))
+          .toHaveAttribute("aria-current", "page");
+        yield* play.expect(second).toBeAbsent();
+        yield* router.navigate(AppRoute.Settings.href());
+        yield* play.expect(second).toExist();
+        expect(HtmlLocator.value(play.root.get(second))).toBe("88");
+        const zones = HtmlLocator.role("table", { name: "Power zones" });
+        yield* play.expect(Locator.inside(zones, Locator.text("75.0 to 88.0"))).toExist();
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Save" }))
+          .toHaveAttribute("disabled", "");
       }),
     );
 
@@ -347,6 +504,44 @@ describe("the settings depth", () => {
             defaultFamilies: ["easy", "long"],
           },
         ]);
+      }),
+    );
+  });
+});
+
+describe("the zones editor at a CP of 281 W", () => {
+  const manual = { ...sampleSettings, cpMode: "manual" as const, manualCpWatts: 281 };
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "/settings": { status: 200, body: { version: 1, settings: manual } },
+  });
+
+  layer(appTest("/settings", api.layer), { buildPerTest: true })("/settings", (it) => {
+    it.effect("keeps the boundaries in % CP when the unit changes to W and back", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const save = HtmlLocator.role("button", { name: "Save" });
+        const fields = Arr.map(["Z1 to Z2", "Z2 to Z3", "Z3 to Z4", "Z4 to Z5"], (name) =>
+          HtmlLocator.label(name),
+        );
+        const texts = () => Arr.map(fields, (field) => HtmlLocator.value(play.root.get(field)));
+        const unit = (name: string) =>
+          Locator.inside(
+            HtmlLocator.role("group", { name: "Boundary unit" }),
+            HtmlLocator.role("button", { name }),
+          );
+        expect(texts()).toStrictEqual(["75", "85", "93", "100"]);
+
+        yield* play.click(unit("W"));
+        expect(texts()).toStrictEqual(["211", "239", "261", "281"]);
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+
+        yield* play.click(unit("% CP"));
+        expect(texts()).toStrictEqual(["75", "85", "93", "100"]);
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Discard" }))
+          .toHaveAttribute("disabled", "");
       }),
     );
   });

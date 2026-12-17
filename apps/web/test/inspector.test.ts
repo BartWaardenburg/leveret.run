@@ -9,6 +9,7 @@ import {
   elevationGainM,
   gpxFilename,
   gpxFromRun,
+  hasGpsTrack,
   routeFromGpx,
 } from "../src/app/gpx.ts";
 import {
@@ -108,6 +109,15 @@ describe("the GPX export", () => {
     ).toBeNull();
   });
 
+  it("offers the export only for a track that gives a file", () => {
+    const zeros = Arr.makeBy(300, () => 0);
+    expect(gpxFromRun({ ...track, lat: zeros, lon: zeros })).toBeNull();
+    expect(hasGpsTrack(zeros, zeros)).toBe(false);
+    expect(hasGpsTrack([0, 0, 52], [0, 0, 5])).toBe(false);
+    expect(hasGpsTrack([null, 91, 52], [5, 5, 5])).toBe(false);
+    expect(hasGpsTrack(track.lat, track.lon)).toBe(true);
+  });
+
   it("names the file by the start day and a slug of the run name", () => {
     expect(gpxFilename("Dike & <tower>", track.startedAt)).toBe("2026-10-15-dike-tower.gpx");
     expect(gpxFilename("  ", track.startedAt)).toBe("2026-10-15.gpx");
@@ -152,6 +162,30 @@ describe("the range inspector", () => {
       paceSecPerKm: expect.closeTo(75 / ((75 * 3.3356) / 1000), 6),
       elevationGainM: gainM,
       avgGradePct: expect.closeTo((7.5 / (75 * 3.3356)) * 100, 6),
+    });
+  });
+
+  it("gives no distance, pace or grade for a range whose first sample has no distance", () => {
+    // Samples 0 to 29 have no distance: 30 s of distance over 60 s of time doubles the pace.
+    const late: RunDetailDocument = {
+      ...detail,
+      columns: {
+        ...detail.columns,
+        distanceM: Arr.map(detail.columns.distanceM, (value, index) => (index < 30 ? null : value)),
+      },
+    };
+    const summary = rangeSummary(late, { startSec: 0, endSec: 60 });
+    expect(summary).toMatchObject({
+      durationSec: 60,
+      distanceM: null,
+      paceSecPerKm: null,
+      avgGradePct: null,
+      averageHeartRateBpm: 140,
+    });
+    expect(summary === null ? null : stretchDraft(summary).distanceM).toBe("");
+    expect(rangeSummary(late, { startSec: 30, endSec: 60 })).toMatchObject({
+      distanceM: expect.closeTo(30 * 3.3356, 6),
+      paceSecPerKm: expect.closeTo(30 / ((30 * 3.3356) / 1000), 6),
     });
   });
 

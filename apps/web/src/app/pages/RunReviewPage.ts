@@ -41,7 +41,7 @@ import {
   structureText,
   timeText,
 } from "../format.ts";
-import { gpxFilename, gpxFromRun } from "../gpx.ts";
+import { gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
 import { GetRun, ListRuns, userQueryArgs } from "../leveret.ts";
 import {
   clampRange,
@@ -1051,20 +1051,6 @@ const steadyLine = <M>(
         );
 };
 
-/** `true` for a run with at least two GPS positions, which a GPX file can hold. */
-const hasTrack = (detail: RunDetailDocument): boolean => {
-  let found = 0;
-  for (const [index, lat] of detail.columns.lat.entries()) {
-    if (finite(lat) !== null && finite(detail.columns.lon[index]) !== null) {
-      found += 1;
-      if (found >= 2) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
-
 /** The model of the review: the selected range and whether its stretch sheet is open. */
 const ReviewModel = Schema.Struct({
   selection: Schema.NullOr(Schema.Struct({ startSec: Schema.Finite, endSec: Schema.Finite })),
@@ -1073,35 +1059,41 @@ const ReviewModel = Schema.Struct({
 
 type ReviewModel = typeof ReviewModel.Type;
 
-/** The sticky strip of the selected range and its Save as Stretch sheet. */
-const inspectorStrip = (
+/**
+ * The slot of the sticky strip of the selected range and its Save as Stretch
+ * sheet. The slot is always in the tree, so a new range does not move the
+ * chart and the range controls after it. A moved element loses the focus
+ * and the pointer drag that it holds. A range without a distance shows no
+ * sheet, because a stretch needs the distance.
+ */
+const inspectorSlot = (
   h: Html.H<ReviewMessage>,
   userId: string,
   run: RunSummary,
   summary: RangeSummary | null,
   sheet: boolean,
-) =>
-  summary === null
-    ? null
-    : [
-        selectionStrip(h, summary, sheet),
-        sheet
-          ? SaveStretchSheet(h, {
-              key: `sheet-${userId}-${summary.range.startSec}-${summary.range.endSec}`,
-              props: {
-                runId: run.id,
-                startedAt: run.startedAt,
-                durationSec: summary.durationSec,
-                distanceM: summary.distanceM,
-                elevationGainM: summary.elevationGainM,
-                avgGradePct: summary.avgGradePct,
-                averagePowerW: summary.averagePowerW,
-                averageHeartRateBpm: summary.averageHeartRateBpm,
-              },
-              onEmit: () => ReviewMessage.ClosedSheet(),
-            })
-          : null,
-      ];
+) => {
+  const open = sheet && summary !== null && summary.distanceM !== null && summary.distanceM > 0;
+  return h.div.class("rr-inspector-slot").children(
+    summary === null ? null : selectionStrip(h, summary, open),
+    summary === null || !open
+      ? null
+      : SaveStretchSheet(h, {
+          key: `sheet-${userId}-${summary.range.startSec}-${summary.range.endSec}`,
+          props: {
+            runId: run.id,
+            startedAt: run.startedAt,
+            durationSec: summary.durationSec,
+            distanceM: summary.distanceM,
+            elevationGainM: summary.elevationGainM,
+            avgGradePct: summary.avgGradePct,
+            averagePowerW: summary.averagePowerW,
+            averageHeartRateBpm: summary.averageHeartRateBpm,
+          },
+          onEmit: () => ReviewMessage.ClosedSheet(),
+        }),
+  );
+};
 
 const review = (
   h: Html.H<ReviewMessage>,
@@ -1162,10 +1154,10 @@ const review = (
       ),
     RunControls(h, {
       key: `controls-${run.id}`,
-      props: { userId, run, gpx: hasTrack(detail) },
+      props: { userId, run, gpx: hasGpsTrack(detail.columns.lat, detail.columns.lon) },
       onEmit: () => ReviewMessage.ExportedGpx(),
     }),
-    inspectorStrip(h, userId, run, summary, model.sheet),
+    inspectorSlot(h, userId, run, summary, model.sheet),
     routeCard(h, detail, steps, summary),
     chartSection(h, detail, steps, model.selection),
     steps.length === 0 ? null : stepsTable(h, steps),
@@ -1230,11 +1222,17 @@ export const RunReviewPage = Html.component({
       ClearedRange: ($) => $.evolve({ selection: null, sheet: false }),
       MovedStart: ($, { text }) => {
         const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
-        return $.evolve({ selection: movedRange($.model.selection, "start", text, total) });
+        return $.evolve({
+          selection: movedRange($.model.selection, "start", text, total),
+          sheet: false,
+        });
       },
       MovedEnd: ($, { text }) => {
         const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
-        return $.evolve({ selection: movedRange($.model.selection, "end", text, total) });
+        return $.evolve({
+          selection: movedRange($.model.selection, "end", text, total),
+          sheet: false,
+        });
       },
       OpenedSheet: ($) => $.evolve({ sheet: $.model.selection !== null }),
       ClosedSheet: ($) => $.evolve({ sheet: false }),

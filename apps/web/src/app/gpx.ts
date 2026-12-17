@@ -328,6 +328,27 @@ const gpsPoint = (
 ): { readonly lat: number; readonly lon: number } | null =>
   isFiniteValue(lat) && isFiniteValue(lon) && onGlobe(lat, lon) ? { lat, lon } : null;
 
+/**
+ * `true` when the columns hold at least two positions that the GPX export
+ * writes, with the check of `gpxFromRun`: finite, in range, and not the null
+ * island.
+ */
+export const hasGpsTrack = (
+  lat: ReadonlyArray<number | null>,
+  lon: ReadonlyArray<number | null>,
+): boolean => {
+  let found = 0;
+  for (const [index, value] of lat.entries()) {
+    if (gpsPoint(value, lon[index]) !== null) {
+      found += 1;
+      if (found >= MIN_POINTS) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 /** One `trkpt` line of the export: the position, the elevation, and the time. */
 const trackPoint = (track: RunTrack, index: number): string | null => {
   const point = gpsPoint(track.lat[index], track.lon[index]);

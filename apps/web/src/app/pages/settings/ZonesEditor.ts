@@ -1,6 +1,7 @@
 import * as Arr from "effect/Array";
+import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { UiSchema } from "effect/ui";
+import { UiAtom, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { ariaFlag, cardHeading, headCell, numberCell } from "../../view.ts";
@@ -26,49 +27,56 @@ const ZonesMessage = UiSchema.TaggedEnum({
 
 type ZonesMessage = typeof ZonesMessage.Type;
 
-/** The fields of the boundaries in `unit`. */
-const draftOf = (
-  boundaries: ReadonlyArray<number>,
-  unit: BoundaryUnit,
-  cpWatts: number,
-): ReadonlyArray<string> => Arr.map(boundaries, (pct) => boundaryText(pct, unit, cpWatts));
+/**
+ * The saved boundaries of each user in percent of CP. The App holds the
+ * registry, so the boundaries stay while the runner moves between pages and
+ * end with the browser session.
+ */
+const savedZonesAtom = Atom.family((_userId: string) =>
+  Atom.make<ReadonlyArray<number>>(DEFAULT_BOUNDARIES).pipe(Atom.keepAlive),
+);
 
-/** The boundaries of the fields in percent of CP, `null` for a field that is not a number. */
-const parsed = (
-  draft: ReadonlyArray<string>,
-  unit: BoundaryUnit,
-  cpWatts: number,
-): ReadonlyArray<number | null> => Arr.map(draft, (text) => boundaryPct(text, unit, cpWatts));
+const SavedZones = UiAtom.family(savedZonesAtom, {
+  name: "SavedZones",
+  schema: Schema.Array(Schema.Finite),
+});
 
-/** The boundaries of the fields when all are valid, else `null`. */
-const validBoundaries = (
-  draft: ReadonlyArray<string>,
-  unit: BoundaryUnit,
-  cpWatts: number,
-): ReadonlyArray<number> | null => {
-  const values = parsed(draft, unit, cpWatts);
-  return Arr.every(boundaryProblems(values), (problem) => problem === null)
-    ? Arr.map(values, (value) => value ?? 0)
-    : null;
-};
+/** No typed text: each field shows its boundary in the unit of the fields. */
+const NO_TEXTS: ReadonlyArray<string | null> = Arr.map(DEFAULT_BOUNDARIES, () => null);
 
 /**
- * `true` when the fields differ from the saved boundaries, both written in
- * the unit of the fields, so a change of the unit alone changes nothing.
+ * The boundaries of the fields in percent of CP: the draft, or the saved
+ * boundaries while the runner changed nothing. `null` for a field whose
+ * text is not a number.
  */
-const draftChanged = (
-  draft: ReadonlyArray<string>,
+const draftBoundaries = (
+  draft: ReadonlyArray<number | null> | null,
   saved: ReadonlyArray<number>,
+): ReadonlyArray<number | null> => draft ?? saved;
+
+/** The boundaries when all are valid, else `null`. */
+const validBoundaries = (values: ReadonlyArray<number | null>): ReadonlyArray<number> | null =>
+  Arr.every(boundaryProblems(values), (problem) => problem === null)
+    ? Arr.map(values, (value) => value ?? 0)
+    : null;
+
+/** `true` when a boundary of the draft differs from the saved boundary. */
+const draftChanged = (
+  draft: ReadonlyArray<number | null> | null,
+  saved: ReadonlyArray<number>,
+): boolean =>
+  draft !== null && Arr.some(draft, (value, index) => value === null || value !== saved[index]);
+
+/**
+ * The text of a field: the text that the runner typed in the current unit,
+ * else the boundary written in that unit.
+ */
+const fieldText = (
+  typed: string | null | undefined,
+  pct: number | null | undefined,
   unit: BoundaryUnit,
   cpWatts: number,
-): boolean => {
-  const savedDraft = draftOf(saved, unit, cpWatts);
-  return Arr.some(draft, (text, index) => {
-    const value = boundaryPct(text, unit, cpWatts);
-    const before = boundaryPct(savedDraft[index] ?? "", unit, cpWatts);
-    return value === null || before === null || value !== before;
-  });
-};
+): string => typed ?? (pct === null || pct === undefined ? "" : boundaryText(pct, unit, cpWatts));
 
 /** The name of the boundary between zone `index` and the zone above it, such as `Z1 to Z2`. */
 const boundaryName = (index: number): string => `Z${index + 1} to Z${index + 2}`;
@@ -173,68 +181,70 @@ const zoneTable = (h: Html.H<ZonesMessage>, zones: ReadonlyArray<CustomZone>, ha
  * The power zones with an editor of the four boundaries between them. The
  * runner types each boundary in percent of CP or in watts and sees the
  * other unit beside it. The editor checks that the boundaries ascend and
- * that each zone is at least 5% CP wide. The API stores no custom zones,
- * so a save keeps the boundaries for this visit of the settings.
+ * that each zone is at least 5% CP wide. The draft keeps each boundary in
+ * percent of CP, so a change of the unit changes no boundary. The API
+ * stores no custom zones, so a save keeps the boundaries for the browser
+ * session.
  */
 export const ZonesEditor = Html.component({
   name: "ZonesEditor",
-  props: Schema.Struct({ cpWatts: Schema.NullOr(Schema.Finite) }),
+  props: Schema.Struct({ userId: Schema.String, cpWatts: Schema.NullOr(Schema.Finite) }),
   model: Schema.Struct({
-    saved: Schema.Array(Schema.Finite),
-    draft: Schema.Array(Schema.String),
+    draft: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.Finite))),
+    texts: Schema.Array(Schema.NullOr(Schema.String)),
     unit: Unit,
     status: Schema.NullOr(Schema.String),
   }),
   message: ZonesMessage,
+  reads: { saved: { owner: SavedZones, select: (_model, props) => props.userId } },
 }).make({
-  init: () => ({
-    saved: DEFAULT_BOUNDARIES,
-    draft: draftOf(DEFAULT_BOUNDARIES, "pct", 0),
-    unit: "pct",
-    status: null,
-  }),
+  init: () => ({ draft: null, texts: NO_TEXTS, unit: "pct", status: null }),
   update: {
     ChoseUnit: ($, { unit }) => {
       const cp = $.props.cpWatts ?? 0;
       if (unit === $.model.unit || (unit === "watts" && cp <= 0)) {
         return $.evolve({});
       }
-      const draft = Arr.map($.model.draft, (text) => {
-        const pct = boundaryPct(text, $.model.unit, cp);
-        return pct === null ? text : boundaryText(pct, unit, cp);
+      const values = draftBoundaries($.model.draft, $.reads.saved);
+      return $.evolve({
+        unit,
+        texts: Arr.map($.model.texts, (text, index) =>
+          values[index] === null || values[index] === undefined ? text : null,
+        ),
       });
-      return $.evolve({ unit, draft });
     },
-    EditedBoundary: ($, { index, text }) =>
-      $.evolve({
-        draft: Arr.map($.model.draft, (value, at) => (at === index ? text : value)),
+    EditedBoundary: ($, { index, text }) => {
+      const pct = boundaryPct(text, $.model.unit, $.props.cpWatts ?? 0);
+      return $.evolve({
+        draft: Arr.map(draftBoundaries($.model.draft, $.reads.saved), (value, at) =>
+          at === index ? pct : value,
+        ),
+        texts: Arr.map($.model.texts, (value, at) => (at === index ? text : value)),
         status: null,
-      }),
-    ResetDefaults: ($) =>
-      $.evolve({
-        draft: draftOf(DEFAULT_BOUNDARIES, $.model.unit, $.props.cpWatts ?? 0),
-        status: null,
-      }),
-    Discarded: ($) =>
-      $.evolve({
-        draft: draftOf($.model.saved, $.model.unit, $.props.cpWatts ?? 0),
-        status: null,
-      }),
+      });
+    },
+    ResetDefaults: ($) => $.evolve({ draft: DEFAULT_BOUNDARIES, texts: NO_TEXTS, status: null }),
+    Discarded: ($) => $.evolve({ draft: null, texts: NO_TEXTS, status: null }),
     Saved: ($) => {
-      const boundaries = validBoundaries($.model.draft, $.model.unit, $.props.cpWatts ?? 0);
+      const boundaries = validBoundaries(draftBoundaries($.model.draft, $.reads.saved));
       return boundaries === null
         ? $.evolve({})
-        : $.evolve({ saved: boundaries, status: "Zones saved for this session." });
+        : $.evolve({
+            draft: null,
+            texts: NO_TEXTS,
+            status: "Zones saved for this session.",
+          }).run(SavedZones.set($.props.userId, boundaries));
     },
   },
   view: (h, model) => {
     const cp = h.props.cpWatts;
     const cpWatts = cp ?? 0;
-    const values = parsed(model.draft, model.unit, cpWatts);
+    const saved = h.reads.saved;
+    const values = draftBoundaries(model.draft, saved);
     const problems = boundaryProblems(values);
-    const valid = validBoundaries(model.draft, model.unit, cpWatts);
-    const changed = draftChanged(model.draft, model.saved, model.unit, cpWatts);
-    const zones = customZones(valid ?? model.saved, cpWatts);
+    const valid = validBoundaries(values);
+    const changed = draftChanged(model.draft, saved);
+    const zones = customZones(valid ?? saved, cpWatts);
     return h.section
       .class("rr-card", "rr-card-pad")
       .attr("aria-label", "Power zones")
@@ -276,12 +286,12 @@ export const ZonesEditor = Html.component({
             h.div
               .class("rr-zone-fields")
               .children(
-                Arr.map(model.draft, (text, index) =>
+                Arr.map(values, (pct, index) =>
                   boundaryField(
                     h,
                     index,
-                    text,
-                    values[index] ?? null,
+                    fieldText(model.texts[index], pct, model.unit, cpWatts),
+                    pct,
                     problems[index] ?? null,
                     model.unit,
                     cp,

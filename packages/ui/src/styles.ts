@@ -435,6 +435,9 @@ th { font-weight: 500; }
 .rr-range:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; }
 .rr-range-value { min-width: 4.5em; color: var(--color-ink); font-weight: 600; text-align: right; font-variant-numeric: var(--font-numeric); }
 .rr-selection { position: sticky; top: 44px; z-index: 4; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 20px; padding: 12px 18px; box-shadow: var(--shadow-raised), inset 3px 0 0 var(--color-deep-heather); }
+.rr-inspector-slot { display: contents; }
+.rr-selection[data-sheet="open"] { position: relative; top: auto; }
+.rr-selection-note { grid-column: 1 / -1; margin: 0; font-size: 12.5px; }
 .rr-selection-span { margin: 0; font-size: 13px; white-space: nowrap; }
 .rr-selection-span b { font-weight: 600; font-variant-numeric: var(--font-numeric); }
 .rr-selection-cells { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 16px; margin: 0; }

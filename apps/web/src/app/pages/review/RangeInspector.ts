@@ -54,9 +54,14 @@ const slider = (
     h.span.class("rr-range-value").attr("aria-hidden", "true").children(clockText(value)),
   );
 
+/** The message of a key in the inspector: Escape clears the range. */
+const clearOnEscape = ({ key }: { readonly key: string }): ReviewMessage | undefined =>
+  key === "Escape" ? ReviewMessage.ClearedRange() : undefined;
+
 /**
  * The start and end controls of the range: two sliders over the run time
- * and a clear button. They select a range without a pointer.
+ * and a clear button. They select a range without a pointer. Escape in the
+ * controls clears the range.
  */
 export const rangeControls = (
   h: Html.H<ReviewMessage>,
@@ -66,6 +71,7 @@ export const rangeControls = (
   h.div
     .class("rr-range-controls")
     .attrs({ role: "group", "aria-label": "Range" })
+    .on("keydown", (event) => (selection === null ? undefined : clearOnEscape(event)))
     .children(
       slider(h, "range-start", "Start", selection?.startSec ?? 0, totalSec, (text) =>
         ReviewMessage.MovedStart({ text }),
@@ -91,20 +97,25 @@ const readout = (h: Html.H<ReviewMessage>, name: string, value: string, unit: st
 /**
  * The sticky strip of a selected range: the span, its time, distance,
  * power, heart rate, pace and cadence, and the Save as Stretch and Clear
- * actions. Escape in the strip clears the range.
+ * actions. Escape in the strip clears the range. A range without a distance
+ * at its first or last sample has no distance, no pace and no stretch, and
+ * the strip says so. The strip stays in the page flow while the stretch
+ * sheet below it is open, so the sheet is not hidden behind the strip.
  */
 export const selectionStrip = (
   h: Html.H<ReviewMessage>,
   summary: RangeSummary,
   sheetOpen: boolean,
-): Section =>
-  h.section
+): Section => {
+  const hasDistance = summary.distanceM !== null && summary.distanceM > 0;
+  return h.section
     .class("rr-card", "rr-selection")
     .attrs({
       "aria-label": "Selected range",
       "data-range": `${summary.range.startSec}-${summary.range.endSec}`,
+      "data-sheet": sheetOpen ? "open" : undefined,
     })
-    .on("keydown", ({ key }) => (key === "Escape" ? ReviewMessage.ClearedRange() : undefined))
+    .on("keydown", clearOnEscape)
     .children(
       h.p
         .class("rr-selection-span")
@@ -125,7 +136,7 @@ export const selectionStrip = (
         h.button
           .attrs({ type: "button", "aria-expanded": sheetOpen ? "true" : "false" })
           .class("rr-button", "rr-button-sm")
-          .disabled(summary.distanceM === null || summary.distanceM <= 0)
+          .disabled(!hasDistance)
           .on("click", sheetOpen ? ReviewMessage.ClosedSheet() : ReviewMessage.OpenedSheet())
           .children("Save as stretch"),
         h.button
@@ -134,4 +145,13 @@ export const selectionStrip = (
           .on("click", ReviewMessage.ClearedRange())
           .children("Clear"),
       ),
+      hasDistance
+        ? null
+        : h.p
+            .class("rr-muted", "rr-selection-note")
+            .attr("data-no-distance", "")
+            .children(
+              "No distance at the start or end of this range, so it has no pace, grade or stretch.",
+            ),
     );
+};

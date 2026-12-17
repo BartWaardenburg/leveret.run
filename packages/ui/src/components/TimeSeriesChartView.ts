@@ -894,10 +894,19 @@ export const TimeSeriesChartView = Html.component({
             ),
             boundaryLines(h, frame, h.props.boundaries ?? []),
             timeAxis(h, frame),
-            selection === null || frame.lanes.length === 0
-              ? null
-              : selectionShade(h, frame, selection),
-            hover === null ? null : crosshair(h, frame, hover),
+            // The selection and the hover sit in fixed groups. A new range or
+            // hover then does not move the hit slots after them, and a moved
+            // slot ends the pointer drag over it.
+            h.g
+              .attr("data-layer", "selection")
+              .children(
+                selection === null || frame.lanes.length === 0
+                  ? null
+                  : selectionShade(h, frame, selection),
+              ),
+            h.g
+              .attr("data-layer", "hover")
+              .children(hover === null ? null : crosshair(h, frame, hover)),
             hitSlots(h, frame),
           ),
         chartFoot(h, frame, hover, h.props),

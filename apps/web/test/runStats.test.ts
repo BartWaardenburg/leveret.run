@@ -254,6 +254,7 @@ describe("the provenance of critical power", () => {
       cpWatts: 300,
       wPrimeKj: 18,
       standardErrorPct: 0,
+      effortCount: 8,
     });
     expect(criticalPowerFit([])).toBeNull();
   });

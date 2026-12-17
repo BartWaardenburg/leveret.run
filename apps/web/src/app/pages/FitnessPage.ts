@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { type CpChange, cpChange } from "../criticalPower.ts";
+import { CP_CHANGE_MIN_W, type CpChange, cpChange } from "../criticalPower.ts";
 import { clockText, finite, numberText, shortDayText, signedText } from "../format.ts";
 import {
   GetFitness,
@@ -184,11 +184,31 @@ const recordsStrip = (h: Html.H<FitnessMessage>, records: RecordsDocument, scope
             .children(Arr.map(records.distances, (distance) => recordCell(h, distance, scope))),
     );
 
-/** The provenance of a fitted CP: the efforts found, the window, and the fit error. */
-const cpProvenanceLine = (found: number, errorPct: number | null): string =>
-  `${found} ${found === 1 ? "effort" : "efforts"} · 90 days · fit error ${
-    errorPct === null ? "-" : `${numberText(errorPct, 1)}%`
-  }`;
+/** The evidence of a CP fit: the efforts that the fit used and its standard error. */
+interface FitEvidence {
+  readonly cpWatts: number;
+  readonly effortCount: number;
+  readonly standardErrorPct: number;
+}
+
+/**
+ * The fit of the loaded runs when it gives the CP of the fitness report,
+ * within `CP_CHANGE_MIN_W`, else `null`. The efforts and the error of
+ * another fit do not describe the CP of the report.
+ */
+const reportFit = (fit: FitEvidence | null, reportCpWatts: number | null): FitEvidence | null =>
+  fit === null || reportCpWatts === null || Math.abs(fit.cpWatts - reportCpWatts) >= CP_CHANGE_MIN_W
+    ? null
+    : fit;
+
+/**
+ * The provenance of a fitted CP: the efforts that the fit used, the window,
+ * and the fit error. Without a fit that gives the CP, only the window.
+ */
+const cpProvenanceLine = (fit: FitEvidence | null): string =>
+  fit === null
+    ? "Fitness report · 90 days"
+    : `${fit.effortCount} ${fit.effortCount === 1 ? "effort" : "efforts"} · 90 days · fit error ${numberText(fit.standardErrorPct, 1)}%`;
 
 /**
  * The consent card of a new fitted CP: the new value and its change, where
@@ -678,7 +698,6 @@ const report = (
   const fit = cp === null ? null : criticalPowerFit(runs);
   const newest = Arr.reduce(runs, 0, (latest, run) => Math.max(latest, run.startedAt));
   const checks = effortEligibility(runs, newest);
-  const found = Arr.filter(checks, (check) => check.ok).length;
   const latest = Arr.last(value.series);
   const latestOf = (pick: (point: FitnessDailyPoint) => number): number | null =>
     Option.match(latest, { onNone: () => null, onSome: (point) => finite(pick(point)) });
@@ -686,7 +705,7 @@ const report = (
   return h.div
     .style({ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "16px" })
     .children(
-      cpConsent(h, state, cp, cpProvenanceLine(found, fit === null ? null : fit.standardErrorPct)),
+      cpConsent(h, state, cp, cpProvenanceLine(reportFit(fit, cp))),
       h.div.class("rr-hero-grid").children(
         hero(
           h,

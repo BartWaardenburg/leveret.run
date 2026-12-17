@@ -497,7 +497,7 @@ export const gpsRun: RunSummary = {
 };
 
 /** The samples of the GPS run, one per second. */
-const gpsDetail: RunDetailDocument = {
+export const gpsDetail: RunDetailDocument = {
   version: 1,
   run: gpsRun,
   columns: {

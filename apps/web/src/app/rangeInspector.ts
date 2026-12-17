@@ -82,34 +82,25 @@ const meanOf = (values: ReadonlyArray<number | null>, from: number, to: number):
   return count === 0 ? null : total / count;
 };
 
-/** The first finite value from `from` up to `to`, searching in the direction of `step`. */
-const edgeValue = (
-  values: ReadonlyArray<number | null>,
-  start: number,
-  stop: number,
-  step: 1 | -1,
-): number | null => {
-  for (let index = start; step === 1 ? index <= stop : index >= stop; index += step) {
-    const value = finite(values[index]);
-    if (value !== null) {
-      return value;
-    }
-  }
-  return null;
-};
-
-/** The change of a cumulative column over the samples, or `null` without two values. */
+/**
+ * The change of a cumulative column from sample `from` to sample `to`, or
+ * `null` when either sample has no value. A value from a later or an earlier
+ * sample would cover a shorter span than the time of the range, and the pace
+ * and the grade over it would be wrong.
+ */
 const spanOf = (values: ReadonlyArray<number | null>, from: number, to: number): number | null => {
-  const first = edgeValue(values, from, to, 1);
-  const last = edgeValue(values, to, from, -1);
+  const first = finite(values[from]);
+  const last = finite(values[to]);
   return first === null || last === null ? null : Math.max(0, last - first);
 };
 
 /**
  * The numbers of the samples in a range: the time of the range, the
- * distance between its first and last distance samples, the pace over that
- * distance, the mean power, heart rate and cadence, the climb, and the net
- * grade. `null` for a range without a sample.
+ * distance between its first and last samples, the pace over that distance,
+ * the mean power, heart rate and cadence, the climb, and the net grade. The
+ * distance, the pace and the grade are `null` when the first or the last
+ * sample has no distance. The grade is also `null` when either sample has no
+ * altitude. `null` for a range without a sample.
  */
 export const rangeSummary = (detail: RunDetailDocument, range: TimeRange): RangeSummary | null => {
   const columns = detail.columns;
@@ -124,8 +115,8 @@ export const rangeSummary = (detail: RunDetailDocument, range: TimeRange): Range
     Arr.map(columns.altitudeM.slice(from, to + 1), finite),
     (value): value is number => value !== null,
   );
-  const firstAltitude = edgeValue(columns.altitudeM, from, to, 1);
-  const lastAltitude = edgeValue(columns.altitudeM, to, from, -1);
+  const firstAltitude = finite(columns.altitudeM[from]);
+  const lastAltitude = finite(columns.altitudeM[to]);
   return {
     range,
     from,
