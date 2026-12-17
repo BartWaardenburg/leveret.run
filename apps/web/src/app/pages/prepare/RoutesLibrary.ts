@@ -232,18 +232,20 @@ const noticeLine = <M>(h: Html.H<M>, notice: Notice) => {
   }
 };
 
-/** The GPX upload: a file input inside a button-styled label. */
+/**
+ * The GPX upload: a hidden file input inside a button-styled label. The
+ * label text names the input, and the label shows the focus ring of the
+ * input.
+ */
 const gpxUpload = (h: Html.H<RoutesMessage>, importing: boolean) =>
   h.label
-    .class("rr-button")
-    .style({ position: "relative", overflow: "hidden" })
+    .class("rr-button", "rr-file-button")
     .attr("aria-busy", ariaFlag(importing))
     .children(
       icon(h, "import", 16),
       importing ? "Importing" : "Import GPX",
       h.input
-        .attrs({ type: "file", accept: ".gpx,application/gpx+xml", "aria-label": "GPX file" })
-        .style({ position: "absolute", inset: "0", opacity: "0", cursor: "pointer" })
+        .attrs({ type: "file", accept: ".gpx,application/gpx+xml" })
         .value("")
         .on("change", ({ files }) => RoutesMessage.ChoseGpx({ files })),
     );

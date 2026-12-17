@@ -1,4 +1,5 @@
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
+import type { UserSettings } from "@leveret/contract/Settings";
 import { rangeBar } from "@leveret/ui/components/InstrumentMarks";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
@@ -7,8 +8,9 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { effectiveCp } from "../criticalPower.ts";
 import { clockText, numberText, paceSecPerKm } from "../format.ts";
-import { GetFitness, ListRuns, userQueryArgs } from "../leveret.ts";
+import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "../leveret.ts";
 import {
   ADAPTATION_NAMES,
   adaptedWeeks,
@@ -75,8 +77,14 @@ const paceText = (speedMps: number | null): string => clockText(paceSecPerKm(spe
 const predictionOf = (
   model: PlanModel,
   fitness: FitnessReportDocument | null,
+  settings: UserSettings | null,
   runs: ReadonlyArray<RunSummary>,
-): RacePrediction | null => predictRace(model.distance, fitness?.latestCpWatts ?? null, runs);
+): RacePrediction | null =>
+  predictRace(
+    model.distance,
+    effectiveCp(settings, fitness?.latestCpWatts ?? null)?.watts ?? null,
+    runs,
+  );
 
 /** The scale of the range bar: the prediction range and the goal, with a margin. */
 const rangeScale = (prediction: RacePrediction, goal: number | null) => {
@@ -449,6 +457,7 @@ export const PlanPage = Html.component({
   message: PlanMessage,
   queries: {
     fitness: { query: GetFitness, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
     runs: { query: ListRuns, args: userQueryArgs },
   },
 })
@@ -486,7 +495,10 @@ export const PlanPage = Html.component({
     view: (h, model) => {
       const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
       const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : [];
-      const prediction = predictionOf(model, fitness, runs);
+      const settings = AsyncResult.isSuccess(h.queries.settings)
+        ? h.queries.settings.value.settings
+        : null;
+      const prediction = predictionOf(model, fitness, settings, runs);
       return h.section
         .class("rr-page")
         .children(
@@ -497,4 +509,4 @@ export const PlanPage = Html.component({
         );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(GetFitness.layer, ListRuns.layer)));
+  .pipe(Component.provide(Layer.mergeAll(GetFitness.layer, GetSettings.layer, ListRuns.layer)));

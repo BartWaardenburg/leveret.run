@@ -229,13 +229,20 @@ const personStem = (filename: string): string | null => {
 };
 
 /**
- * The title of a run for a person. A file name that a person chose stays,
+ * The title of a run for a person. A title that the person gave the run
+ * wins. Without one, a file name that a person chose stays,
  * without its extension: `tempo.fit` becomes `Tempo`. A file name that the
  * watch or the API made, such as `run_0195b6e0.lvrr`, becomes the part of
  * the day and the family, such as `Morning reps`, or `Morning run` for a run
  * without a family.
  */
-export const runTitle = (run: Pick<RunSummary, "filename" | "family" | "startedAt">): string => {
+export const runTitle = (
+  run: Pick<RunSummary, "filename" | "family" | "startedAt" | "title">,
+): string => {
+  const given = run.title === undefined ? "" : Str.trim(run.title);
+  if (given !== "") {
+    return given;
+  }
   const chosen = personStem(run.filename);
   if (chosen !== null) {
     return chosen;

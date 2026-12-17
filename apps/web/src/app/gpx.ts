@@ -76,16 +76,21 @@ const pointOf = (attributes: string, body: string): TrackPoint | null => {
   return { lat, lon, ele: numberOf(ELE_PATTERN.exec(body)?.[1]) };
 };
 
-/** The track points of a GPX text, in order. Route points count when the file has no track. */
+/**
+ * The track points of a GPX text, in order. Route points count only when
+ * the file has no track points: a file can hold a route and the track of
+ * the same path, and the two together count the distance twice.
+ */
 const gpxPoints = (text: string): ReadonlyArray<TrackPoint> => {
-  const points: Array<TrackPoint> = [];
+  const trackPoints: Array<TrackPoint> = [];
+  const routePoints: Array<TrackPoint> = [];
   for (const match of Str.matchAll(POINT_PATTERN)(text)) {
     const point = pointOf(match[2] ?? "", match[3] ?? "");
     if (point !== null) {
-      points.push(point);
+      (match[1] === "trkpt" ? trackPoints : routePoints).push(point);
     }
   }
-  return points;
+  return trackPoints.length > 0 ? trackPoints : routePoints;
 };
 
 /** The first `name` of a GPX text, or `null`. */

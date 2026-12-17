@@ -1,7 +1,7 @@
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
-import { Head, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Component, Head, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ariaFlag, pageHeading } from "../view.ts";
 import { RoutesLibrary } from "./prepare/RoutesLibrary.ts";
 import { StretchesLibrary } from "./prepare/StretchesLibrary.ts";
@@ -19,11 +19,45 @@ const TAB_NAMES: Readonly<Record<PrepareTab, string>> = {
   workouts: "Workouts",
 };
 
+/** The button of each tab, so an arrow key can move the focus to it. */
+const TAB_REFS = {
+  routes: Html.ref("PrepareTabRoutes", "button"),
+  stretches: Html.ref("PrepareTabStretches", "button"),
+  workouts: Html.ref("PrepareTabWorkouts", "button"),
+} satisfies Record<PrepareTab, unknown>;
+
 const PrepareMessage = UiSchema.TaggedEnum({
   ChoseTab: { tab: PrepareTab },
+  MovedToTab: { tab: PrepareTab },
 });
 
-/** The tab list of the page: one button per tab, the current tab selected. */
+/**
+ * The tab that a key moves to from `tab`: the next or previous tab with the
+ * arrow keys, around the ends, and the first or last tab with Home and End.
+ * Another key gives `undefined`.
+ */
+const tabForKey = (tab: PrepareTab, key: string): PrepareTab | undefined => {
+  const tabs = PrepareTab.literals;
+  const index = tabs.indexOf(tab);
+  switch (key) {
+    case "ArrowRight":
+      return tabs[(index + 1) % tabs.length];
+    case "ArrowLeft":
+      return tabs[(index - 1 + tabs.length) % tabs.length];
+    case "Home":
+      return tabs[0];
+    case "End":
+      return tabs[tabs.length - 1];
+    default:
+      return undefined;
+  }
+};
+
+/**
+ * The tab list of the page: one button per tab, the current tab selected.
+ * Only the current tab is in the tab order and controls the panel. The
+ * arrow keys, Home and End move the focus and the selection.
+ */
 const tabList = (h: Html.H<typeof PrepareMessage.Type>, current: PrepareTab) =>
   h.div
     .class("rr-tabs")
@@ -32,15 +66,25 @@ const tabList = (h: Html.H<typeof PrepareMessage.Type>, current: PrepareTab) =>
       Arr.map(PrepareTab.literals, (tab) =>
         h.button
           .key(tab)
+          .ref(TAB_REFS[tab])
           .class("rr-tab")
           .attrs({
             type: "button",
             role: "tab",
             id: `prepare-tab-${tab}`,
+            tabindex: tab === current ? "0" : "-1",
             "aria-selected": ariaFlag(tab === current),
-            "aria-controls": `prepare-panel-${tab}`,
+            "aria-controls": tab === current ? `prepare-panel-${tab}` : undefined,
           })
           .on("click", PrepareMessage.ChoseTab({ tab }))
+          .on(
+            "keydown",
+            ({ key }) => {
+              const next = tabForKey(tab, key);
+              return next === undefined ? undefined : PrepareMessage.MovedToTab({ tab: next });
+            },
+            { preventDefault: true },
+          )
           .children(TAB_NAMES[tab]),
       ),
     );
@@ -59,6 +103,8 @@ export const PreparePage = Html.component({
   init: () => ({ tab: "routes" as const }),
   update: {
     ChoseTab: ($, { tab }) => $.evolve({ tab }),
+    MovedToTab: ($, { tab }) =>
+      $.evolve({ tab }).run(HtmlCommand.focus(TAB_REFS[tab], () => Component.noop)),
   },
   head: () => [Head.title("Prepare")],
   view: (h, model) => {

@@ -91,6 +91,28 @@ describe("the GPX import", () => {
       reason: "The file has no track.",
     });
   });
+  /** Eleven GPX points of one kind from (52, 5) north to (52.01, 5). */
+  const gpxLine = (tag: "trkpt" | "rtept"): string =>
+    Arr.join(
+      Arr.makeBy(
+        11,
+        (index) => `<${tag} lat="${(52 + index * 0.001).toFixed(3)}" lon="5"></${tag}>`,
+      ),
+      "",
+    );
+
+  it("reads only the track when a GPX file holds a route and a track of one path", () => {
+    const gpx = `<gpx><rte>${gpxLine("rtept")}</rte><trk><trkseg>${gpxLine("trkpt")}</trkseg></trk></gpx>`;
+    const result = routeFromGpx(gpx, "Both.gpx");
+    expect(result).toMatchObject({ ok: true, route: { shape: "point_to_point" } });
+    expect(result.ok && Math.abs(result.route.distanceM - 1112)).toBeLessThan(5);
+  });
+
+  it("reads the route points when a GPX file has no track", () => {
+    const result = routeFromGpx(`<gpx><rte>${gpxLine("rtept")}</rte></gpx>`, "Route only.gpx");
+    expect(result).toMatchObject({ ok: true, route: { name: "Route only" } });
+    expect(result.ok && Math.abs(result.route.distanceM - 1112)).toBeLessThan(5);
+  });
 });
 
 /** A run with a speed per watt of `economy` at 250 W. */
@@ -180,6 +202,25 @@ describe("the workout builder", () => {
       label: "Threshold",
       detail: "103-107% CP",
     });
+  });
+
+  it("leaves every starter workout and its power bands as they are without an edit", () => {
+    for (const base of STARTER_CATALOGUE) {
+      expect(applyEdits(base, editsOf(base))).toStrictEqual(base);
+    }
+    const easy = STARTER_CATALOGUE[2];
+    expect(easy === undefined ? [] : stripSteps(applyEdits(easy, editsOf(easy)))).toMatchObject([
+      { detail: "65-75% CP" },
+    ]);
+  });
+
+  it("keeps the band width of a work step when the runner moves its intensity", () => {
+    const easy = STARTER_CATALOGUE[2];
+    expect(easy?.id).toBe("easy-aerobic");
+    if (easy !== undefined) {
+      const harder = applyEdits(easy, { ...editsOf(easy), workPct: 80 });
+      expect(stripSteps(harder)).toMatchObject([{ detail: "75-85% CP" }]);
+    }
   });
 
   it("keeps the W' balance full on an easy run and ends the trace at the end of the workout", () => {

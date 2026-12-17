@@ -583,6 +583,19 @@ describe("user store SQLite migrations and change counter", () => {
       const shoesAfterRun = yield* listShoes(sql);
       expect(shoesAfterRun[0]?.loggedKm).toBeCloseTo(7.5, 2);
 
+      const storedRun = yield* getRun(sql, "run-v6");
+      expect(storedRun).toMatchObject({
+        title: "Canal tempo",
+        family: "steady_hard",
+        shoeId: "shoe-1",
+        effort: 4,
+        note: "Felt strong in the wind",
+        surface: "road",
+      });
+
+      const untouchedRun = yield* updateRun(sql, "run-v6", { note: "Windy" });
+      expect(untouchedRun).toMatchObject({ title: "Canal tempo", family: "steady_hard" });
+
       const retiredShoe = yield* updateShoe(sql, "shoe-1", {
         retiredAt: 1_790_000_000_000,
       });
@@ -594,6 +607,23 @@ describe("user store SQLite migrations and change counter", () => {
       );
       expect(oneKm?.allTime).toHaveLength(1);
       expect(oneKm?.currentYear).toHaveLength(1);
+
+      yield* updateRun(sql, "run-v6", {
+        title: null,
+        family: null,
+        shoeId: null,
+        effort: null,
+        note: null,
+        surface: null,
+      });
+      expect(yield* getRun(sql, "run-v6")).toMatchObject({
+        title: null,
+        family: null,
+        shoeId: null,
+        effort: null,
+        note: null,
+        surface: null,
+      });
 
       const deletedRun = yield* deleteRun(sql, "run-v6");
       expect(deletedRun?.deletedId).toBe("run-v6");

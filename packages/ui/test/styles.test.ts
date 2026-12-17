@@ -61,6 +61,15 @@ describe("the contrast of the controls (WCAG 2.2 AA, 1.4.11)", () => {
     expect(contrast(border ?? "", palette.surface)).toBeGreaterThanOrEqual(3);
   });
 
+  it("rings a file button when its hidden file input has the focus, at 3:1 on paper", () => {
+    const outline = /outline: 2px solid ([^;]+);/u.exec(
+      declarations(".rr-file-button:focus-within"),
+    );
+    const ring = opaqueColor(outline?.[1] ?? "");
+    expect(ring).not.toBeNull();
+    expect(contrast(ring ?? "", palette.paper)).toBeGreaterThanOrEqual(3);
+  });
+
   it("draws the placeholder of the pairing code at 3:1 on paper", () => {
     const color = /color: ([^;]+);/u.exec(declarations(".rr-code-input::placeholder"));
     const placeholder = opaqueColor(color?.[1] ?? "");

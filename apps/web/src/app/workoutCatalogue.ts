@@ -76,7 +76,7 @@ interface WorkoutEdits {
   readonly workPct: number;
 }
 
-/** The half width of a work target around its middle, in percent of CP. */
+/** The half width of a work target without a percent-of-CP band, in percent of CP. */
 const WORK_BAND_PCT = 2;
 
 /** The middle of a percent-of-CP target, or `null` for another target. */
@@ -115,19 +115,34 @@ export const editsOf = (base: Workout): WorkoutEdits => {
 /** `true` when the workout has a repeat block, so the builder offers a repeat count. */
 export const hasRepeat = (base: Workout): boolean => firstRepeat(base.elements) !== undefined;
 
-/** The first work step with the edited duration and intensity. Other steps stay. */
-const editedStep = (original: WorkoutStep, first: WorkoutStep, edits: WorkoutEdits): WorkoutStep =>
-  original === first
-    ? {
-        ...original,
-        end: { type: "seconds", seconds: edits.workSeconds },
-        target: {
-          type: "percentCp",
-          lowPct: edits.workPct - WORK_BAND_PCT,
-          highPct: edits.workPct + WORK_BAND_PCT,
-        },
-      }
-    : original;
+/** The half width of a target band: the band of the catalogue step, or `WORK_BAND_PCT`. */
+const bandHalfWidth = (target: WorkoutStep["target"]): number =>
+  target.type === "percentCp" ? (target.highPct - target.lowPct) / 2 : WORK_BAND_PCT;
+
+/**
+ * The first work step with the edited duration and intensity. Other steps
+ * stay. The band keeps the width of the catalogue step around the new
+ * middle, so the edits of `editsOf` give back the catalogue band.
+ */
+const editedStep = (
+  original: WorkoutStep,
+  first: WorkoutStep,
+  edits: WorkoutEdits,
+): WorkoutStep => {
+  if (original !== first) {
+    return original;
+  }
+  const halfWidth = bandHalfWidth(original.target);
+  return {
+    ...original,
+    end: { type: "seconds", seconds: edits.workSeconds },
+    target: {
+      type: "percentCp",
+      lowPct: edits.workPct - halfWidth,
+      highPct: edits.workPct + halfWidth,
+    },
+  };
+};
 
 /** A catalogue workout with the edits of the builder applied to its first work step and repeat. */
 export const applyEdits = (base: Workout, edits: WorkoutEdits): Workout => {

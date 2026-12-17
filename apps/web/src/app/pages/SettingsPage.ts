@@ -13,6 +13,7 @@ import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { effectiveCp } from "../criticalPower.ts";
 import { numberText } from "../format.ts";
 import {
   GetFitness,
@@ -131,13 +132,19 @@ const unitSettings = (h: Html.H<SettingsMessage>, settings: UserSettings) => [
   ),
 ];
 
+/** The id of the auto-pause name, which names the switch. */
+const AUTO_PAUSE_NAME_ID = "setting-auto-pause";
+
 /** The auto-pause switch and the CP mode with the manual CP field. */
 const runSettings = (h: Html.H<SettingsMessage>, settings: UserSettings, manualCp: string) => [
   h.div.class("rr-setting").children(
-    h.span.class("rr-setting-name").children("Auto-pause on easy runs"),
+    h.span
+      .class("rr-setting-name")
+      .attr("id", AUTO_PAUSE_NAME_ID)
+      .children("Auto-pause on easy runs"),
     h.label.class("rr-toggle").children(
       h.input
-        .attrs({ type: "checkbox", role: "switch" })
+        .attrs({ type: "checkbox", role: "switch", "aria-labelledby": AUTO_PAUSE_NAME_ID })
         .checked(settings.autoPauseEasy)
         .on("change", ({ checked }) =>
           SettingsMessage.ChoseSetting({ patch: { autoPauseEasy: checked } }),
@@ -174,12 +181,6 @@ const runSettings = (h: Html.H<SettingsMessage>, settings: UserSettings, manualC
         )
     : null,
 ];
-
-/** The CP that the zones use: the manual CP in manual mode, else the fitted CP. */
-export const zonesCp = (settings: UserSettings, fittedCp: number | null): number | null =>
-  settings.cpMode === "manual" && settings.manualCpWatts !== null
-    ? settings.manualCpWatts
-    : fittedCp;
 
 /** The power zones table for a CP. */
 const zonesCard = <M>(h: Html.H<M>, cpWatts: number | null) => {
@@ -304,6 +305,18 @@ const manualCpPatch = (text: string): UpdateSettingsRequest | null => {
 };
 
 /**
+ * Whether the saved settings hold the typed manual CP. A save of another
+ * setting keeps a typed CP that the runner did not submit yet.
+ */
+const draftSaved = (draft: string | null, settings: UserSettings): boolean => {
+  if (draft === null) {
+    return true;
+  }
+  const patch = manualCpPatch(draft);
+  return patch !== null && patch.manualCpWatts === settings.manualCpWatts;
+};
+
+/**
  * The settings of the runner: units and display, watch power smoothing,
  * auto-pause, the CP mode with the power zones, the shoes, and the
  * account links. Each change saves at once with `PATCH /settings`.
@@ -336,7 +349,11 @@ export const SettingsPage = Html.component({
           ? $.evolve({ failure: "Manual CP must be a positive number of watts." })
           : $.evolve({ failure: null }).run(UpdateSettings.make({ userId: $.props.userId, patch }));
       },
-      SavedSettings: ($) => $.evolve({ failure: null, manualCp: null }),
+      SavedSettings: ($, { document }) =>
+        $.evolve({
+          failure: null,
+          manualCp: draftSaved($.model.manualCp, document.settings) ? null : $.model.manualCp,
+        }),
       FailedSettings: ($, { reason }) => $.evolve({ failure: reason }),
     },
     head: () => [Head.title("Settings")],
@@ -358,7 +375,7 @@ export const SettingsPage = Html.component({
                 .class("rr-stack")
                 .children(
                   settingsCard(h, value.settings, manualCp, model.failure),
-                  zonesCard(h, zonesCp(value.settings, fittedCp)),
+                  zonesCard(h, effectiveCp(value.settings, fittedCp)?.watts ?? null),
                 ),
               h.div.class("rr-stack").children(
                 ShoesCard(h, {

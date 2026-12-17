@@ -159,13 +159,13 @@ const shoeName = (shoe: Shoe): string =>
 /** The mileage meter of a shoe: the distance against the limit. */
 const mileage = <M>(h: Html.H<M>, shoe: Shoe) => {
   const total = totalKm(shoe);
-  const share = shoe.limitKm === null ? null : total / shoe.limitKm;
+  const limit = shoe.limitKm;
   return h.div.class("rr-meter").children(
     h.span.children(
       h.b.style({ color: "var(--color-ink)", fontWeight: "600" }).children(numberText(total)),
-      shoe.limitKm === null ? " km" : ` / ${numberText(shoe.limitKm)} km`,
+      limit === null ? " km" : ` / ${numberText(limit)} km`,
     ),
-    share === null
+    limit === null
       ? null
       : h.div
           .class("rr-meter-track")
@@ -173,13 +173,14 @@ const mileage = <M>(h: Html.H<M>, shoe: Shoe) => {
             role: "meter",
             "aria-label": `${shoeName(shoe)} mileage`,
             "aria-valuemin": "0",
-            "aria-valuemax": String(shoe.limitKm),
-            "aria-valuenow": String(Math.round(total)),
+            "aria-valuemax": String(limit),
+            "aria-valuenow": String(Math.round(Math.min(total, limit))),
+            "aria-valuetext": `${numberText(total)} of ${numberText(limit)} km`,
           })
           .children(
             h.span
-              .attr("data-tone", mileageTone(share))
-              .style({ width: `${Math.round(Math.min(1, share) * 100)}%` }),
+              .attr("data-tone", mileageTone(total / limit))
+              .style({ width: `${Math.round(Math.min(1, total / limit) * 100)}%` }),
           ),
   );
 };

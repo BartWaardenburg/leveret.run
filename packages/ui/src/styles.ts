@@ -124,6 +124,9 @@ th { font-weight: 500; }
 .rr-badge { display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 500; letter-spacing: 0.01em; line-height: 1; white-space: nowrap; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 1px 2px rgba(46, 42, 36, 0.22); }
 .rr-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 16px; border: 0; border-radius: 9px; background: var(--color-deep-olive); color: var(--color-paper); font-size: 14px; font-weight: 500; text-decoration: none; box-shadow: ${BUTTON_EDGE}; transition: background-color 120ms ease, box-shadow 120ms ease; }
 .rr-button:hover:not(:disabled) { background: var(--color-olive); text-decoration: none; }
+.rr-file-button { position: relative; overflow: hidden; }
+.rr-file-button input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.rr-file-button:focus-within { outline: 2px solid var(--color-olive); outline-offset: 2px; }
 .rr-button-quiet { background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-control); }
 .rr-button-quiet:hover:not(:disabled) { background: var(--color-surface); box-shadow: var(--shadow-control), 0 2px 6px -2px rgba(60, 45, 20, 0.16); }
 .rr-field { display: grid; gap: 6px; font-size: 13px; font-weight: 500; color: var(--color-muted); }

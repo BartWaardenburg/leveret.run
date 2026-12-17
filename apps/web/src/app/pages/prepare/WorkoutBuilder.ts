@@ -9,8 +9,9 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { type CpSource, type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
 import { clockText, numberText } from "../../format.ts";
-import { GetFitness } from "../../leveret.ts";
+import { GetFitness, GetSettings, userQueryArgs } from "../../leveret.ts";
 import {
   applyEdits,
   type BalancePoint,
@@ -28,6 +29,13 @@ import {
   wPrimeTrace,
 } from "../../workoutCatalogue.ts";
 import { ariaFlag, cardHeading } from "../../view.ts";
+
+/** The label of the CP in the readout, by the source of the CP. */
+const CP_LABELS: Readonly<Record<CpSource | "default", string>> = {
+  manual: "CP (manual)",
+  fitted: "CP",
+  default: "CP (default)",
+};
 
 /** The limits of the builder inputs: repeat count, work minutes and work intensity. */
 const LIMITS = {
@@ -211,7 +219,7 @@ const wPrimeReadout = <M>(
   h: Html.H<M>,
   built: Workout,
   physiology: Physiology,
-  cpSource: "fitted" | "default",
+  cpSource: CpSource | "default",
 ) => {
   const verdict = workoutVerdict(built, physiology);
   const trace = wPrimeTrace(built, physiology);
@@ -241,10 +249,7 @@ const wPrimeReadout = <M>(
                 h.dt("Share"),
                 h.dd(`${numberText((lowest / physiology.wPrimeJoules) * 100)}%`),
               ),
-              h.div(
-                h.dt(cpSource === "fitted" ? "CP" : "CP (default)"),
-                h.dd(`${numberText(physiology.cpWatts)} W`),
-              ),
+              h.div(h.dt(CP_LABELS[cpSource]), h.dd(`${numberText(physiology.cpWatts)} W`)),
               h.div(h.dt("W' (default)"), h.dd(`${numberText(physiology.wPrimeJoules / 1000)} kJ`)),
             ),
         ),
@@ -260,11 +265,11 @@ const wPrimeReadout = <M>(
 };
 
 /** The builder card: the strip, the structure line, the inputs and the W' readout. */
-const builderCard = (h: Html.H<BuilderMessage>, model: BuilderModel, cpWatts: number | null) => {
+const builderCard = (h: Html.H<BuilderMessage>, model: BuilderModel, cp: EffectiveCp | null) => {
   const base = workoutById(model.workoutId);
   const built = builtWorkout(model);
   const physiology: Physiology = {
-    cpWatts: cpWatts ?? DEFAULT_CP_WATTS,
+    cpWatts: cp?.watts ?? DEFAULT_CP_WATTS,
     wPrimeJoules: DEFAULT_W_PRIME_J,
   };
   return h.div.class("rr-card", "rr-card-pad", "rr-stack").children(
@@ -298,7 +303,7 @@ const builderCard = (h: Html.H<BuilderMessage>, model: BuilderModel, cpWatts: nu
               .children("Reset"),
           ),
       ),
-    wPrimeReadout(h, built, physiology, cpWatts === null ? "default" : "fitted"),
+    wPrimeReadout(h, built, physiology, cp?.source ?? "default"),
   );
 };
 
@@ -313,7 +318,10 @@ export const WorkoutBuilder = Html.component({
   props: Schema.Struct({ userId: Schema.String }),
   model: BuilderModel,
   message: BuilderMessage,
-  queries: { fitness: { query: GetFitness, args: ({ props }) => ({ userId: props.userId }) } },
+  queries: {
+    fitness: { query: GetFitness, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
+  },
 })
   .make({
     init: () => modelOf(FIRST_WORKOUT),
@@ -326,13 +334,19 @@ export const WorkoutBuilder = Html.component({
       ResetWorkout: ($) => $.set(modelOf(workoutById($.model.workoutId))),
     },
     view: (h, model) => {
-      const cpWatts = AsyncResult.isSuccess(h.queries.fitness)
+      const fittedCp = AsyncResult.isSuccess(h.queries.fitness)
         ? h.queries.fitness.value.latestCpWatts
+        : null;
+      const settings = AsyncResult.isSuccess(h.queries.settings)
+        ? h.queries.settings.value.settings
         : null;
       return h.section
         .class("rr-grid2", "rr-builder")
         .attr("aria-label", "Workouts")
-        .children(catalogueList(h, model.workoutId), builderCard(h, model, cpWatts));
+        .children(
+          catalogueList(h, model.workoutId),
+          builderCard(h, model, effectiveCp(settings, fittedCp)),
+        );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(GetFitness.layer)));
+  .pipe(Component.provide(Layer.mergeAll(GetFitness.layer, GetSettings.layer)));
