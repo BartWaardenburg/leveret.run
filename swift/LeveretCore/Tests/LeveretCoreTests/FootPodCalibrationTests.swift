@@ -25,6 +25,13 @@ import Testing
     #expect(CalibrationFactor(1).suggestedFactor(knownKm: 4.9, podKm: 5) == 0.98)
 }
 
+@Test func theSuggestedFactorAcceptsTheEndsOfTheRangeAfterRounding() {
+    #expect(4.86 / 4.05 > CalibrationFactor.maximum)
+    #expect(CalibrationFactor(1).suggestedFactor(knownKm: 4.86, podKm: 4.05) == 1.2)
+    #expect(CalibrationFactor(1).suggestedFactor(knownKm: 4, podKm: 5) == 0.8)
+    #expect(CalibrationFactor(1).suggestedFactor(knownKm: 4.86, podKm: 4.04) == nil)
+}
+
 @Test func theSuggestedFactorRefusesAWrongDistance() {
     #expect(CalibrationFactor(1).suggestedFactor(knownKm: 0, podKm: 5) == nil)
     #expect(CalibrationFactor(1).suggestedFactor(knownKm: 5, podKm: 0) == nil)

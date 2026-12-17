@@ -57,3 +57,20 @@ private let utc = TimeZone(identifier: "UTC") ?? .current
     let missing = root.appendingPathComponent("missing", isDirectory: true)
     #expect(UploadQueue.otherAccountRecordingCount(root: missing, excludingOwner: nil) == 0)
 }
+
+@Test func theSizeComesFromTheFileOnDiskWhenItIsThere() throws {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("upload-size-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let queue = try UploadQueue(directory: directory)
+    let data = Data(repeating: 7, count: 2_500_000)
+    let stored = try queue.enqueue(runId: "run-1", sha256: SHA256.hex(data), recording: data)
+    let wrong = UploadQueueEntry(runId: stored.runId, sha256: stored.sha256, sequence: stored.sequence, byteCount: 10)
+    let missing = UploadQueueEntry(runId: "run-2", sha256: stored.sha256, sequence: 2, byteCount: 400_000)
+
+    #expect(queue.storedByteCount(of: wrong) == 2_500_000)
+    #expect(queue.storedByteCount(of: missing) == 400_000)
+    let summary = UploadQueueSummary(entries: [wrong, missing], in: queue, lastAttempt: nil, otherAccountCount: 0)
+    #expect(summary.byteCount == 2_900_000)
+    #expect(summary.header(timeZone: utc) == "2 waiting · 2.9 MB")
+}

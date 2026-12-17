@@ -7,8 +7,10 @@ import Observation
 ///
 /// The scanner looks for pods that advertise the Cycling Power Service (`0x1818`). A pair connects to
 /// the pod, reads the Battery Level (`0x2A19`) of the Battery Service (`0x180F`) when the pod has it,
-/// and disconnects again. The run connects to the paired pod with ``PodPowerSource``, so the scanner
-/// writes the identifier of the pod to the key that ``PodPowerSource`` reads at its start.
+/// and disconnects again. A pod that does not connect in time is not paired. A pod that connects but
+/// gives no level in time is paired without a level. The run connects to the paired pod with
+/// ``PodPowerSource``, so the scanner writes the identifier of the pod to the key that
+/// ``PodPowerSource`` reads at its start.
 ///
 /// The scanner uses Bluetooth only while the pairing screen is open. CoreBluetooth calls it on the
 /// main queue, so the delegate conformances are isolated to the main actor.
@@ -20,8 +22,26 @@ final class PodPairingScanner: NSObject {
     private static let cyclingPowerService = CBUUID(string: "1818")
     private static let batteryService = CBUUID(string: "180F")
     private static let batteryLevel = CBUUID(string: "2A19")
-    /// The seconds that a pair waits for the battery level before it pairs without a level.
+    /// The seconds that a pair waits for the connection before it gives up.
+    private static let connectTimeout = 5.0
+    /// The seconds that a pair waits for the battery level after the connection before it pairs without a level.
     private static let batteryTimeout = 5.0
+
+    /// The reason of a connection to a pod.
+    private enum Purpose {
+        /// A pair of a found pod. Without a level in time, the pod pairs without a level.
+        case pair
+        /// A new read of the level of the paired pod. Without a level in time, the stored level stays.
+        case refresh(storedBattery: Int?)
+    }
+
+    /// The step of a connection to a pod.
+    private enum Link {
+        /// The scanner waits for ``CBCentralManagerDelegate/centralManager(_:didConnect:)``.
+        case connecting
+        /// The pod is connected and the scanner waits for its battery level.
+        case readingBattery
+    }
 
     /// The state of the pod on the pairing screen.
     private(set) var state: PodConnectionState
@@ -37,8 +57,8 @@ final class PodPairingScanner: NSObject {
     private var found: [DiscoveredPod] = []
     private var target: CBPeripheral?
     private var targetName = "Pod"
-    /// The level that a pair keeps when the pod gives none in time: the stored level for a refresh, `nil` for a new pod.
-    private var fallbackBattery: Int?
+    private var purpose = Purpose.pair
+    private var link = Link.connecting
     private var wantsScan = false
     private var timeoutTask: Task<Void, Never>?
 
@@ -64,7 +84,7 @@ final class PodPairingScanner: NSObject {
         guard let central, let peripheral = peripherals[pod.id] else { return }
         wantsScan = false
         central.stopScan()
-        fallbackBattery = nil
+        purpose = .pair
         connect(peripheral, name: pod.name, with: central)
     }
 
@@ -73,7 +93,7 @@ final class PodPairingScanner: NSObject {
         guard let identifier = UUID(uuidString: pod.identifier) else { return }
         targetName = pod.name
         pairingId = pod.identifier
-        fallbackBattery = pod.batteryPercent
+        purpose = .refresh(storedBattery: pod.batteryPercent)
         let central = startCentral()
         guard central.state == .poweredOn else { return }
         if let peripheral = central.retrievePeripherals(withIdentifiers: [identifier]).first {
@@ -127,20 +147,52 @@ final class PodPairingScanner: NSObject {
         target = peripheral
         targetName = name
         pairingId = peripheral.identifier.uuidString
+        link = .connecting
+        problem = nil
         peripheral.delegate = self
         central.connect(peripheral)
-        timeoutTask?.cancel()
-        timeoutTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.batteryTimeout))
-            guard !Task.isCancelled else { return }
-            guard let self else { return }
-            self.finish(peripheral, batteryPercent: self.fallbackBattery)
+        startTimeout(seconds: Self.connectTimeout) { [weak self] in
+            self?.giveUp(peripheral, problem: "Pod did not connect")
         }
     }
 
-    /// Pairs the pod with the level that the scanner read, and ends the connection.
+    /// Runs `action` after `seconds`, unless a new timeout or the end of the connection cancels it.
+    private func startTimeout(seconds: Double, action: @escaping @MainActor () -> Void) {
+        timeoutTask?.cancel()
+        timeoutTask = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            action()
+        }
+    }
+
+    /// Ends a connection that did not succeed. The scanner pairs nothing and stores nothing.
+    ///
+    /// A pair goes back to the found pods. A refresh keeps the paired pod with its stored level.
+    private func giveUp(_ peripheral: CBPeripheral, problem: String) {
+        guard target === peripheral, link == .connecting else { return }
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        central?.cancelPeripheralConnection(peripheral)
+        target = nil
+        pairingId = nil
+        self.problem = problem
+        if case .pair = purpose {
+            state = found.isEmpty ? .none : .found(DiscoveredPod.sorted(found))
+        }
+    }
+
+    /// The level that a connected pod keeps when it gives none: `nil` for a pair, the stored level for a refresh.
+    private var fallbackBattery: Int? {
+        switch purpose {
+        case .pair: return nil
+        case let .refresh(storedBattery): return storedBattery
+        }
+    }
+
+    /// Pairs the connected pod with the level that the scanner read, and ends the connection.
     private func finish(_ peripheral: CBPeripheral, batteryPercent: Int?) {
-        guard target === peripheral else { return }
+        guard target === peripheral, link == .readingBattery else { return }
         timeoutTask?.cancel()
         timeoutTask = nil
         let pod = PairedPod(identifier: peripheral.identifier.uuidString, name: targetName, batteryPercent: batteryPercent)
@@ -199,16 +251,17 @@ extension PodPairingScanner: @MainActor CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard target === peripheral, link == .connecting else { return }
+        link = .readingBattery
+        startTimeout(seconds: Self.batteryTimeout) { [weak self] in
+            guard let self else { return }
+            self.finish(peripheral, batteryPercent: self.fallbackBattery)
+        }
         peripheral.discoverServices([Self.batteryService])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
-        guard target === peripheral else { return }
-        timeoutTask?.cancel()
-        timeoutTask = nil
-        target = nil
-        pairingId = nil
-        problem = "Pod did not connect"
+        giveUp(peripheral, problem: "Pod did not connect")
     }
 }
 

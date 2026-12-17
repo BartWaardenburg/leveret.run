@@ -59,11 +59,12 @@ public struct CalibrationFactor: Hashable, Sendable {
     ///
     /// Returns `nil` when a distance is not a positive finite number, or when the new factor is out of the range.
     /// A factor out of the range points to a wrong distance, so the watch does not suggest the nearest end.
+    /// The check uses the factor rounded to 3 decimals, so a factor such as `4.86 / 4.05` gives ``maximum``.
     public func suggestedFactor(knownKm: Double, podKm: Double) -> Double? {
         guard knownKm.isFinite, podKm.isFinite, knownKm > 0, podKm > 0 else { return nil }
-        let suggested = value * knownKm / podKm
+        let suggested = (value * knownKm / podKm * 1000).rounded() / 1000
         guard suggested >= Self.minimum, suggested <= Self.maximum else { return nil }
-        return Self.clamp(suggested)
+        return suggested
     }
 
     /// The calibrated distance of a pod distance in meters.

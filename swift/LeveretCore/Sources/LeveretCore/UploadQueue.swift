@@ -276,6 +276,17 @@ public struct UploadQueue: Sendable {
         return isSafe(runId: runId) ? runId : nil
     }
 
+    /// Returns the size of the recording of `entry` on disk in bytes.
+    ///
+    /// When the file system gives no size, the result is the ``UploadQueueEntry/byteCount`` of the entry.
+    public func storedByteCount(of entry: UploadQueueEntry) -> Int {
+        guard Self.isSafe(runId: entry.runId),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: dataURL(entry.runId).path),
+              let size = attributes[.size] as? NSNumber
+        else { return entry.byteCount }
+        return size.intValue
+    }
+
     private func dataURL(_ runId: String) -> URL {
         directory.appendingPathComponent("\(runId).\(Self.dataExtension)", isDirectory: false)
     }

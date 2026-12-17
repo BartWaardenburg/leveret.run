@@ -18,11 +18,23 @@ public struct UploadQueueSummary: Hashable, Sendable {
         self.otherAccountCount = max(otherAccountCount, 0)
     }
 
-    /// Creates the summary of the `entries` of the queue of the paired account.
+    /// Creates the summary of the `entries` of the queue of the paired account, with the sizes that the entries store.
     public init(entries: [UploadQueueEntry], lastAttempt: Date?, otherAccountCount: Int) {
         self.init(
             waitingCount: entries.count,
             byteCount: entries.reduce(0) { $0 + max($1.byteCount, 0) },
+            lastAttempt: lastAttempt,
+            otherAccountCount: otherAccountCount
+        )
+    }
+
+    /// Creates the summary of the `entries` of `queue`, with the size of each recording on disk.
+    ///
+    /// An entry without a readable file size counts with the size that the entry stores.
+    public init(entries: [UploadQueueEntry], in queue: UploadQueue, lastAttempt: Date?, otherAccountCount: Int) {
+        self.init(
+            waitingCount: entries.count,
+            byteCount: entries.reduce(0) { $0 + max(queue.storedByteCount(of: $1), 0) },
             lastAttempt: lastAttempt,
             otherAccountCount: otherAccountCount
         )

@@ -145,3 +145,17 @@ import Testing
     #expect(tracker.openGap(at: 200) == nil)
     #expect(tracker.totalGapSeconds(at: 200) == 14)
 }
+
+@Test func aRestoredTrackerKeepsTheGapsAndTheLastReading() {
+    var tracker = PowerGapTracker(
+        limit: 3,
+        gaps: [PowerGap(start: 40, length: 10), PowerGap(start: 5, length: 2), PowerGap(start: 12, length: .nan)],
+        lastReading: 30
+    )
+    #expect(tracker.gaps == [PowerGap(start: 40, length: 10)])
+    #expect(tracker.lastReading == 50)
+    #expect(tracker.maximumGap == 10)
+    #expect(tracker.totalGapSeconds(at: 52) == 10)
+    #expect(tracker.record(at: 58) == PowerGap(start: 50, length: 8))
+    #expect(tracker.totalGapSeconds == 18)
+}

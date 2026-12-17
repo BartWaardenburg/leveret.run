@@ -131,10 +131,8 @@ final class RunSession {
 
     /// The wall-clock start of the run on this watch, for the auto-pause.
     private var wallStart: Date?
-    /// The moving seconds before the running segment that started at `segmentStart`.
-    private var movingBase: Double = 0
-    /// The start of the running segment, or `nil` while the run does not run.
-    private var segmentStart: Date?
+    /// The moving time of the run. It runs only while the run runs.
+    private var clock = MovingClock()
     private var smoothing: RollingPowerAverage
     private var autoPause = AutoPauseDetector()
     /// `true` when the run pauses by itself when the runner stands still.
@@ -155,8 +153,8 @@ final class RunSession {
     private var powerCount = 0
     /// The gaps in the power of the locked pod, on moving time.
     private var powerGaps = PowerGapTracker(limit: 3)
-    /// The time of the last pod power reading that went into ``powerGaps``.
-    private var lastGapReading: Date?
+    /// The start of the open power gap that the journal holds, so the journal gets each open gap once.
+    private var journaledOpenGap: Double?
     /// The time of the last battery read during the run.
     private var lastBatteryRead: Date?
     private var podPower: PowerSample?
@@ -211,14 +209,19 @@ final class RunSession {
         autoPauseEnabled = Self.autoPauses(plan, settings: settings)
         recorder = resumed.recorder
         journal = resumed.journal
+        clock = MovingClock(base: resumed.movingSeconds)
+        elapsed = clock.base
         if let last = resumed.lastSample {
-            movingBase = last.elapsedSec.rounded(.down) + 1
-            elapsed = movingBase
             distanceBase = last.distanceM
             distance = last.distanceM
         }
         splitter = resumed.splitter
         courseOffsetM = self.race == nil ? 0 : resumed.courseOffsetM
+        // A journal of an older build has no distance source: the pod distance then needs pod power.
+        distanceSource = resumed.distanceSource
+            ?? (settings.distanceSource == .pod && resumed.recorder.identity.powerSource == .pod ? .pod : .watch)
+        powerGaps = resumed.powerGapTracker(limit: 3)
+        journaledOpenGap = resumed.openPowerGapStart
         listenToPod()
     }
 
@@ -352,7 +355,8 @@ final class RunSession {
                 directory: queue.journalDirectory,
                 identity: recorder.identity,
                 steps: plan.steps,
-                name: plan.name
+                name: plan.name,
+                distanceSource: distanceSource
             )
         }
         if settings.waterLockAtStart {
@@ -360,9 +364,10 @@ final class RunSession {
         }
         heartRateReady = true
         powerGaps = PowerGapTracker(limit: 3)
+        journaledOpenGap = nil
         readBattery()
         wallStart = start
-        segmentStart = start
+        clock.start(at: start)
         phase = .running
         tick()
         startClock()
@@ -399,12 +404,10 @@ final class RunSession {
                 return
             }
         }
-        distanceSource = settings.distanceSource == .pod && recorder.identity.powerSource == .pod ? .pod : .watch
         heartRateReady = true
-        powerGaps = PowerGapTracker(limit: 3, startingAt: movingBase)
         readBattery()
         wallStart = now
-        segmentStart = now
+        clock.start(at: now)
         phase = .running
         tick()
         startClock()
@@ -454,11 +457,9 @@ final class RunSession {
 
     /// Pauses the run. The moving time and the samples stop until ``resume()``.
     func pause(_ reason: PauseReason = .manual) {
-        guard phase == .running, let segmentStart else { return }
-        let now = Date()
-        movingBase += now.timeIntervalSince(segmentStart)
-        elapsed = movingBase
-        self.segmentStart = nil
+        guard phase == .running, clock.isRunning else { return }
+        clock.stop(at: Date())
+        elapsed = clock.base
         phase = .paused(reason)
         session?.pause()
         haptics.play(.stepChange)
@@ -468,7 +469,7 @@ final class RunSession {
     func resume() {
         guard case .paused = phase else { return }
         autoPause.reset()
-        segmentStart = Date()
+        clock.start(at: Date())
         phase = .running
         session?.resume()
         haptics.play(.stepChange)
@@ -520,7 +521,7 @@ final class RunSession {
         })
         tasks.append(Task { [weak self, pod] in
             for await sample in pod.samples() {
-                self?.podPower = sample
+                self?.receivePodPower(sample)
             }
         })
         tasks.append(Task { [weak self, pod] in
@@ -648,10 +649,10 @@ final class RunSession {
         let podSpeed = podReading.speedMps
         checkAutoPause(at: now, speed: podSpeed ?? location.speed(at: now) ?? watchSpeed)
 
-        guard phase == .running || phase == .ending, let segmentStart else { return }
-        elapsed = movingBase + now.timeIntervalSince(segmentStart)
+        guard phase == .running || phase == .ending, clock.isRunning else { return }
+        elapsed = clock.seconds(at: now)
         updateDistance(rawPodSpeed: rawPodSpeed)
-        trackPowerGap(at: now)
+        trackPowerGap()
         if lastBatteryRead.map({ now.timeIntervalSince($0) >= 30 }) ?? true {
             readBattery()
         }
@@ -698,20 +699,34 @@ final class RunSession {
         }
     }
 
-    /// Adds the newest power reading of the locked pod to the gap tracker, and updates the live gap.
+    /// Keeps the newest pod power reading, and adds it to the gap tracker of a run with pod power.
     ///
-    /// The tracker works on moving time. A reading counts at the moving second when it arrived, so a
-    /// gap starts at the last reading and not at the end of the 3-second freshness window.
-    private func trackPowerGap(at now: Date) {
+    /// The tracker works on moving time. Each reading counts at the moving second of its own
+    /// timestamp, so a late sample never hides a reading and a gap starts at the last reading.
+    /// The journal gets each closed gap, so a resume after a crash keeps it.
+    private func receivePodPower(_ reading: PowerSample) {
+        podPower = reading
+        guard recorder.identity.powerSource == .pod else { return }
+        switch phase {
+        case .running, .paused:
+            break
+        default:
+            return
+        }
+        guard let gap = powerGaps.record(at: clock.seconds(at: reading.timestamp)) else { return }
+        try? journal?.appendPowerGap(start: gap.start, end: gap.start + gap.length)
+    }
+
+    /// Updates the live power gap of the locked pod. The journal gets each gap once when it opens.
+    private func trackPowerGap() {
         guard recorder.identity.powerSource == .pod else {
             podGapSeconds = nil
             return
         }
-        if let reading = podPower, reading.timestamp != lastGapReading {
-            lastGapReading = reading.timestamp
-            powerGaps.record(at: elapsed - max(now.timeIntervalSince(reading.timestamp), 0))
-        }
         podGapSeconds = powerGaps.openGap(at: elapsed)
+        guard podGapSeconds != nil, journaledOpenGap != powerGaps.lastReading else { return }
+        journaledOpenGap = powerGaps.lastReading
+        try? journal?.appendPowerGap(start: powerGaps.lastReading, end: nil)
     }
 
     /// Closes the open power gap at the end of the run, so the summary shows the full gap.

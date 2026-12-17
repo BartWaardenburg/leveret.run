@@ -41,6 +41,22 @@ public struct PowerGapTracker: Hashable, Sendable {
         lastReading = start.isFinite ? max(start, 0) : 0
     }
 
+    /// Creates a tracker that continues a session with the closed `gaps` and the last reading at `lastReading` seconds.
+    ///
+    /// A run that continues after an interruption uses this to keep the gaps of its journal. The tracker
+    /// keeps only the gaps that are finite and longer than `limit`, in the order of their start.
+    /// The last reading is never earlier than the end of the last gap.
+    public init(limit: Double = 3, gaps: [PowerGap], lastReading: Double) {
+        self.limit = limit
+        let kept = gaps
+            .filter { $0.start.isFinite && $0.length.isFinite && $0.start >= 0 && $0.length > limit }
+            .sorted { $0.start < $1.start }
+        self.gaps = kept
+        maximumGap = kept.map(\.length).max() ?? 0
+        let end = kept.last.map { $0.start + $0.length } ?? 0
+        self.lastReading = max(lastReading.isFinite ? lastReading : 0, end, 0)
+    }
+
     /// The sum of the lengths of the closed ``gaps`` in seconds.
     public var totalGapSeconds: Double {
         gaps.reduce(0) { $0 + $1.length }

@@ -285,3 +285,92 @@ private func raceSample(_ second: Int) -> WatchRunSample {
     #expect(abs(split.durationSec - (1240 - fourth)) < 1e-9)
     #expect(split.averagePowerW == 250)
 }
+
+private func powerSample(_ second: Int, hasPower: Bool) -> WatchRunSample {
+    WatchRunSample(
+        elapsedSec: Double(second),
+        distanceM: Double(second) * 4,
+        powerW: hasPower ? 250 : nil,
+        heartRateBpm: 140,
+        speedMps: 4,
+        cadenceSpm: 176,
+        buttonPressed: false
+    )
+}
+
+@Test func aResumeKeepsAClosedPowerGapOfTenSeconds() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let journal = try RunJournal.start(directory: root, identity: identity("run-gap", startedAt: 1_000), steps: [])
+    // The pod sends power to 10 seconds, nothing to 20 seconds, then power again.
+    for second in 0..<30 {
+        try journal.append(powerSample(second, hasPower: second <= 13 || second >= 20))
+        if second == 14 { try journal.appendPowerGap(start: 10, end: nil) }
+        if second == 20 { try journal.appendPowerGap(start: 10, end: 20) }
+    }
+
+    let resumed = try RunJournal.resume(try #require(RunJournal.interrupted(in: root).first))
+    #expect(resumed.powerGaps == [PowerGap(start: 10, length: 10)])
+    #expect(resumed.openPowerGapStart == nil)
+    #expect(resumed.movingSeconds == 30)
+    #expect(resumed.recorder.sampleCount == 30)
+    var tracker = resumed.powerGapTracker()
+    #expect(tracker.totalGapSeconds(at: resumed.movingSeconds) == 10)
+    #expect(tracker.openGap(at: resumed.movingSeconds) == nil)
+    tracker.record(at: 31)
+    #expect(tracker.totalGapSeconds == 10)
+}
+
+@Test func aResumeKeepsAPowerGapThatWasOpenAtTheInterruption() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let journal = try RunJournal.start(directory: root, identity: identity("run-open-gap", startedAt: 1_000), steps: [])
+    // The pod sends power to 10 seconds. The application stops at 19 seconds, while the gap is open.
+    for second in 0..<20 {
+        try journal.append(powerSample(second, hasPower: second <= 13))
+        if second == 14 { try journal.appendPowerGap(start: 10, end: nil) }
+    }
+
+    let resumed = try RunJournal.resume(try #require(RunJournal.interrupted(in: root).first))
+    #expect(resumed.powerGaps.isEmpty)
+    #expect(resumed.openPowerGapStart == 10)
+    var tracker = resumed.powerGapTracker()
+    #expect(resumed.movingSeconds == 20)
+    #expect(tracker.openGap(at: resumed.movingSeconds) == 10)
+    #expect(tracker.totalGapSeconds(at: resumed.movingSeconds) == 10)
+    #expect(tracker.record(at: 22) == PowerGap(start: 10, length: 12))
+}
+
+@Test func aResumeKeepsTheDistanceSourceOfTheStart() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let watchPower = WatchRunIdentity(
+        runId: "run-watch-power",
+        preparedRunId: nil,
+        family: .easy,
+        powerSource: .watch,
+        device: "Apple Watch",
+        startedAt: 1_000
+    )
+    let journal = try RunJournal.start(directory: root, identity: watchPower, steps: [], distanceSource: .pod)
+    try journal.append(sample(0))
+
+    let resumed = try RunJournal.resume(try #require(RunJournal.interrupted(in: root).first))
+    #expect(resumed.recorder.identity.powerSource == .watch)
+    #expect(resumed.distanceSource == .pod)
+}
+
+@Test func aJournalOfAnOlderBuildResumesWithoutADistanceSourceOrGaps() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let header = #"{"identity":{"device":"Apple Watch","powerSource":"pod","runId":"run-older","startedAt":7000},"steps":[],"version":1}"#
+    let line = #"{"buttonPressed":false,"distanceM":12,"elapsedSec":3}"#
+    try Data("\(header)\n\(line)\n".utf8).write(to: root.appendingPathComponent("run-older.journal"))
+
+    let resumed = try RunJournal.resume(try #require(RunJournal.interrupted(in: root).first))
+    #expect(resumed.distanceSource == nil)
+    #expect(resumed.powerGaps.isEmpty)
+    #expect(resumed.openPowerGapStart == nil)
+    #expect(resumed.powerGapTracker().lastReading == 4)
+}

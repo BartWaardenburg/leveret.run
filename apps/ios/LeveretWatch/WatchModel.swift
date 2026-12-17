@@ -64,7 +64,15 @@ final class WatchModel {
 
     /// The queue of the paired account as the upload screen shows it, from the files on disk.
     var uploadSummary: UploadQueueSummary {
-        UploadQueueSummary(entries: uploads, lastAttempt: lastUploadAttempt, otherAccountCount: otherAccountRecordings)
+        guard let queue else {
+            return UploadQueueSummary(entries: uploads, lastAttempt: lastUploadAttempt, otherAccountCount: otherAccountRecordings)
+        }
+        return UploadQueueSummary(
+            entries: uploads,
+            in: queue,
+            lastAttempt: lastUploadAttempt,
+            otherAccountCount: otherAccountRecordings
+        )
     }
 
     /// `true` when the paired account owns this watch: the screens can show its pairing state.
