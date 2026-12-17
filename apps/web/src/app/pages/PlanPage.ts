@@ -64,6 +64,7 @@ import {
   withAdaptation,
   withoutAdaptation,
 } from "../plan.ts";
+import { PlanSave } from "../planSave.ts";
 import { ariaFlag, loading, pageHeading, readFailure } from "../view.ts";
 
 const RaceDistanceSchema = Schema.Literals(["5k", "10k", "half", "marathon"]);
@@ -87,13 +88,15 @@ const PlanBlockSchema = Schema.Struct({
  * follows the fitness until the first save. `history` holds the block before
  * each adaptation of this visit, so Remove and Undo restore the weeks.
  * `startDate` is the Monday of week 1. It is `null` until the clock gives
- * the start of a starter season.
+ * the start of a starter season. `editingGoal` shows the goal fields in
+ * the page head.
  */
 const PlanModel = Schema.Struct({
   distance: RaceDistanceSchema,
   goal: Schema.String,
   goalRace: Schema.NullOr(GoalRace),
   goalInvalid: Schema.Boolean,
+  editingGoal: Schema.Boolean,
   startDate: Schema.NullOr(Schema.String),
   todayDate: Schema.NullOr(Schema.String),
   block: Schema.NullOr(PlanBlockSchema),
@@ -113,6 +116,7 @@ const PlanMessage = UiSchema.TaggedEnum({
   ChoseDistance: { value: Schema.String },
   UpdatedGoal: { text: Schema.String },
   CommittedGoal: {},
+  ToggledGoalEditor: {},
   ChoseChangeKind: { value: Schema.String },
   ChoseChangeWeek: { value: Schema.String },
   PreviewedChange: {},
@@ -224,6 +228,24 @@ const savingFields = (model: PlanModel): Pick<PlanModel, "saving" | "saveFailure
 const saveOf = (userId: string, goalRace: GoalRace | null, block: PlanBlock) =>
   PutPlan.make({ userId, goalRace, block });
 
+/** Tells the plan ribbon that a save of `goalRace` is on its way. */
+const savingOf = (userId: string, goalRace: GoalRace | null) =>
+  PlanSave.set(userId, { kind: "saving", goalRace });
+
+/**
+ * Tells the plan ribbon the save state after one save ends: saving while
+ * more saves are on their way, else the result of the last save.
+ */
+const settledOf = (
+  userId: string,
+  model: Pick<PlanModel, "saving" | "goalRace">,
+  result: "saved" | "failed",
+) =>
+  PlanSave.set(userId, {
+    kind: model.saving > 1 ? "saving" : result,
+    goalRace: model.goalRace,
+  });
+
 /** The default goal time of each race distance, in seconds. */
 const DEFAULT_GOAL_SEC: Readonly<Record<RaceDistance, number>> = {
   "5k": 1320,
@@ -282,6 +304,7 @@ const blockFields = (
 const initialModel = (saved: TrainingPlan | null): PlanModel => ({
   ...goalFields(saved?.goalRace ?? null),
   ...blockFields(saved),
+  editingGoal: false,
   todayDate: null,
   history: [],
   changeKind: "vacation",
@@ -415,19 +438,82 @@ const goalControls = (h: Html.H<PlanMessage>, model: PlanModel) => {
   ];
 };
 
-/** The scale of the range track: whole minutes around the range and the goal. */
-const rangeScale = (
-  prediction: RacePrediction,
-  goal: number | null,
-): { readonly min: number; readonly max: number; readonly step: number } => {
+/**
+ * The Edit goal button of the page head and the goal fields that it shows.
+ * The fields stay open while the goal time does not parse, so the runner
+ * can fix it.
+ */
+const goalEditor = (h: Html.H<PlanMessage>, model: PlanModel, problem: boolean) => {
+  const open = model.editingGoal || problem;
+  return [
+    h.button
+      .key("edit-goal")
+      .class("rr-button", "rr-button-quiet")
+      .attrs({
+        type: "button",
+        "aria-expanded": ariaFlag(open),
+        "aria-controls": open ? "plan-goal-fields" : undefined,
+      })
+      .on("click", PlanMessage.ToggledGoalEditor())
+      .children("Edit goal"),
+    open
+      ? h.div
+          .key("goal-fields")
+          .class("rr-plan-goal-fields")
+          .attrs({ id: "plan-goal-fields", role: "group", "aria-label": "Goal" })
+          .children(goalControls(h, model))
+      : null,
+  ];
+};
+
+/** The tick intervals of the range track, in seconds: 1, 2, 5, 10, 15, 20 and 30 minutes, and 1 hour. */
+const TICK_STEPS: ReadonlyArray<number> = [60, 120, 300, 600, 900, 1200, 1800, 3600];
+
+/** The most intervals between ticks on the range track. */
+const MAX_TICK_INTERVALS = 12;
+
+/** The most intervals between labelled ticks, for a narrow range track. */
+const MAX_MAJOR_INTERVALS = 5;
+
+/** The scale of the range track, in seconds. A major tick keeps its label on a narrow track. */
+interface RangeScale {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly major: number;
+}
+
+/** The intervals of a step between `low` and `high`, on whole steps. */
+const intervalsOf = (low: number, high: number, step: number): number =>
+  Math.ceil(high / step) - Math.floor(low / step);
+
+/** The first step whose intervals between `low` and `high` stay within `most`, or the longest step. */
+const stepFor = (low: number, high: number, most: number, steps: ReadonlyArray<number>): number =>
+  Option.getOrElse(
+    Arr.findFirst(steps, (step) => intervalsOf(low, high, step) <= most),
+    () => Option.getOrElse(Arr.last(steps), () => 3600),
+  );
+
+/**
+ * The scale of the range track: whole steps around the range and the goal.
+ * The step keeps the ticks to 13 or less. The major step is a multiple of
+ * the step and keeps the labelled ticks of a narrow track to 6 or less.
+ */
+const rangeScale = (prediction: RacePrediction, goal: number | null): RangeScale => {
   const low = Math.min(prediction.lowSeconds, goal ?? prediction.lowSeconds) - 60;
   const high = Math.max(prediction.highSeconds, goal ?? prediction.highSeconds) + 60;
-  const step = (high - low) / 60 > 12 ? 300 : 60;
-  return { min: Math.floor(low / step) * step, max: Math.ceil(high / step) * step, step };
+  const step = stepFor(low, high, MAX_TICK_INTERVALS, TICK_STEPS);
+  const major = stepFor(
+    low,
+    high,
+    MAX_MAJOR_INTERVALS,
+    Arr.filter(TICK_STEPS, (candidate) => candidate % step === 0),
+  );
+  return { min: Math.floor(low / step) * step, max: Math.ceil(high / step) * step, step, major };
 };
 
 /** The ticks of a range scale, in seconds. */
-const scaleTicks = (scale: { readonly min: number; readonly max: number; readonly step: number }) =>
+const scaleTicks = (scale: RangeScale): ReadonlyArray<number> =>
   Arr.makeBy(
     Math.round((scale.max - scale.min) / scale.step) + 1,
     (index) => scale.min + index * scale.step,
@@ -442,7 +528,7 @@ const tickText = (seconds: number): string => {
 };
 
 /**
- * The predicted finish range on a time axis: a tick per minute, the range as
+ * The predicted finish range on a time axis: bounded ticks, the range as
  * a band with olive ends, the likely time inside it, and the goal as an ink
  * line with its label.
  */
@@ -465,6 +551,7 @@ const rangeTrack = <M>(h: Html.H<M>, prediction: RacePrediction, goal: number | 
           h.span
             .key(String(tick))
             .class("rr-plan-range-tick")
+            .attr("data-major", String(tick % scale.major === 0))
             .style({ left: at(tick) })
             .children(h.small(tickText(tick))),
         ),
@@ -664,11 +751,28 @@ const coveredWeeks = (
   return first === null || last === null ? null : [first, last];
 };
 
-/** The weeks from `index` on that share the phase of the week at `index`. */
-const phaseRun = (weeks: ReadonlyArray<SeasonWeek>, index: number): number => {
-  const phase = weeks[index]?.phase;
+/** A phase of the season. */
+type Phase = SeasonWeek["phase"];
+
+/**
+ * The phase that the band of each week shows. With `joinRace`, a race week
+ * joins the band of the week before it, because the race column after the
+ * strip marks the race. The week keeps its stored phase.
+ */
+const bandPhases = (weeks: ReadonlyArray<SeasonWeek>, joinRace: boolean): ReadonlyArray<Phase> => {
+  let previous: Phase | null = null;
+  return Arr.map(weeks, (week) => {
+    const phase = joinRace && week.phase === "race" && previous !== null ? previous : week.phase;
+    previous = phase;
+    return phase;
+  });
+};
+
+/** The weeks from `index` on that share the band phase of the week at `index`. */
+const phaseRun = (phases: ReadonlyArray<Phase>, index: number): number => {
+  const phase = phases[index];
   let count = 0;
-  while (weeks[index + count]?.phase === phase && phase !== undefined) {
+  while (phases[index + count] === phase && phase !== undefined) {
     count += 1;
   }
   return count;
@@ -691,6 +795,7 @@ const weekTag = (
 /** The inputs of one column of the season strip. */
 interface WeekColumn {
   readonly week: SeasonWeek;
+  readonly band: Phase;
   readonly before: SeasonWeek | null;
   readonly change: string | null;
   readonly first: boolean;
@@ -713,7 +818,7 @@ const weekColumn = <M>(h: Html.H<M>, column: WeekColumn, peak: number) => {
     .class("rr-plan-week")
     .attrs({
       role: "listitem",
-      "data-phase": week.phase,
+      "data-phase": column.band,
       "data-first": String(column.first),
       "data-last": String(column.last),
       "data-changed": String(before !== null),
@@ -727,7 +832,7 @@ const weekColumn = <M>(h: Html.H<M>, column: WeekColumn, peak: number) => {
         .class("rr-plan-phase")
         .attr("aria-hidden", "true")
         .children(
-          column.first ? h.span(PHASE_NAMES[week.phase], " ", h.small(`${column.run} wk`)) : null,
+          column.first ? h.span(PHASE_NAMES[column.band], " ", h.small(`${column.run} wk`)) : null,
         ),
       h.div
         .class("rr-plan-week-body")
@@ -835,6 +940,7 @@ const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) 
   const peak = Arr.reduce([...applied, ...preview], 1, (high, week) => Math.max(high, week.load));
   const loadOf = (weeks: ReadonlyArray<SeasonWeek>) =>
     Arr.reduce(weeks, 0, (sum, week) => sum + week.load);
+  const bands = bandPhases(preview, model.goalRace !== null);
   const longRuns = Arr.some(shownWeeks, (week) => week.longRunKm > 0);
   const longRunOf = (week: number): number | null =>
     longRuns
@@ -887,11 +993,12 @@ const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) 
                     h,
                     {
                       week,
+                      band: bands[index] ?? week.phase,
                       before: Arr.contains(changed, week.week) ? (applied[index] ?? null) : null,
                       change: changeOf(week.week),
-                      first: preview[index - 1]?.phase !== week.phase,
-                      last: preview[index + 1]?.phase !== week.phase,
-                      run: phaseRun(preview, index),
+                      first: bands[index - 1] !== bands[index],
+                      last: bands[index + 1] !== bands[index],
+                      run: phaseRun(bands, index),
                       current: week.week === currentWeek,
                       longRun: longRunOf(week.week),
                     },
@@ -932,7 +1039,11 @@ const calendarGlyph = <M>(h: Html.H<M>) =>
       h.path.attrs({ d: "M3 8.5h14M7 2.8v3M13 2.8v3" }),
     );
 
-/** The change that the editor holds: its kind, its days and its first week. */
+/**
+ * The change that the editor holds: its kind, its days, its dates and its
+ * first week. The dates wait for the clock: before it, a starter season has
+ * draft dates only.
+ */
 const changeTrigger = (
   h: Html.H<PlanMessage>,
   model: PlanModel,
@@ -941,14 +1052,13 @@ const changeTrigger = (
 ) => {
   const proposal = proposalOf(model, block);
   const days = proposal === null ? null : daysBetween(proposal.startDate, proposal.endDate);
+  const dated = proposal !== null && model.startDate !== null;
   return h.div.class("rr-plan-trigger").children(
     calendarGlyph(h),
     h.p.children(
       ADAPTATION_NAMES[model.changeKind],
       days === null ? null : ` · ${days + 1} ${days === 0 ? "day" : "days"}`,
-      proposal === null
-        ? null
-        : [" ", h.span(`(${rangeText(proposal.startDate, proposal.endDate)})`)],
+      dated ? [" ", h.span(`(${rangeText(proposal.startDate, proposal.endDate)})`)] : null,
     ),
     h.label.class("rr-select-field").children(
       "From",
@@ -968,10 +1078,11 @@ const changeTrigger = (
   );
 };
 
-/** The before and after table of a plan change: a row per changed week. */
+/** The before and after table of a plan change: a row per changed week, with its dates when `dated`. */
 const diffTable = <M>(
   h: Html.H<M>,
   block: PlanBlock,
+  dated: boolean,
   before: ReadonlyArray<SeasonWeek>,
   after: ReadonlyArray<SeasonWeek>,
 ) =>
@@ -994,7 +1105,7 @@ const diffTable = <M>(
           ),
           h.tbody(
             Arr.map(planDiff(before, after), (row) => {
-              const start = weekStart(block.weeks, row.week);
+              const start = dated ? weekStart(block.weeks, row.week) : null;
               return h.tr
                 .key(String(row.week))
                 .children(
@@ -1107,7 +1218,7 @@ const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) =
         .class("rr-plan-card-head")
         .children(h.h2.class("rr-plan-card-name").children("Adapt plan"), changeKindTabs(h, model)),
       changeTrigger(h, model, block, changeWeeks(applied)),
-      proposal === null ? null : diffTable(h, block, applied, preview),
+      proposal === null ? null : diffTable(h, block, model.startDate !== null, applied, preview),
       block.adaptations.length === 0
         ? null
         : changeList(h, block, firstNewAdaptation({ block, history: model.history })),
@@ -1395,7 +1506,11 @@ const PlanEditor = Html.component({
   },
 })
   .make({
-    init: ($) => $.set(initialModel($.props.saved)).run(StartSeason.make({})),
+    init: ($) =>
+      $.set(initialModel($.props.saved)).run(
+        StartSeason.make({}),
+        PlanSave.set($.props.userId, null),
+      ),
     update: {
       StartedSeason: ($, { startDate, todayDate }) => {
         if ($.model.startDate !== null) {
@@ -1427,7 +1542,7 @@ const PlanEditor = Html.component({
           goalRace,
           block,
           ...savingFields($.model),
-        }).run(saveOf($.props.userId, goalRace, block));
+        }).run(saveOf($.props.userId, goalRace, block), savingOf($.props.userId, goalRace));
       },
       UpdatedGoal: ($, { text }) =>
         $.evolve({
@@ -1453,8 +1568,10 @@ const PlanEditor = Html.component({
           ? $.evolve({ goalInvalid: false })
           : $.evolve({ goalInvalid: false, goalRace, block, ...savingFields($.model) }).run(
               saveOf($.props.userId, goalRace, block),
+              savingOf($.props.userId, goalRace),
             );
       },
+      ToggledGoalEditor: ($) => $.evolve({ editingGoal: !$.model.editingGoal }),
       ChoseChangeKind: ($, { value }) =>
         $.evolve(isAdaptation(value) ? { changeKind: value, previewing: false } : {}),
       ChoseChangeWeek: ($, { value }) => {
@@ -1474,7 +1591,10 @@ const PlanEditor = Html.component({
           block: next,
           history: [...$.model.history, block],
           ...savingFields($.model),
-        }).run(saveOf($.props.userId, $.model.goalRace, next));
+        }).run(
+          saveOf($.props.userId, $.model.goalRace, next),
+          savingOf($.props.userId, $.model.goalRace),
+        );
       },
       DiscardedChange: ($) => $.evolve({ previewing: false }),
       RemovedChange: ($, { index }) => {
@@ -1486,6 +1606,7 @@ const PlanEditor = Html.component({
           ? $.evolve({})
           : $.evolve({ ...edit, previewing: false, ...savingFields($.model) }).run(
               saveOf($.props.userId, $.model.goalRace, edit.block),
+              savingOf($.props.userId, $.model.goalRace),
             );
       },
       UndidChanges: ($) => {
@@ -1497,7 +1618,10 @@ const PlanEditor = Html.component({
               history: [],
               previewing: false,
               ...savingFields($.model),
-            }).run(saveOf($.props.userId, $.model.goalRace, before));
+            }).run(
+              saveOf($.props.userId, $.model.goalRace, before),
+              savingOf($.props.userId, $.model.goalRace),
+            );
       },
       RetriedSave: ($) => {
         const block = currentBlock($.model, fitnessOf($.queries.fitness));
@@ -1505,6 +1629,7 @@ const PlanEditor = Html.component({
           ? $.evolve({})
           : $.evolve({ block, ...savingFields($.model) }).run(
               saveOf($.props.userId, $.model.goalRace, block),
+              savingOf($.props.userId, $.model.goalRace),
             );
       },
       SavedPlan: ($, { document }) =>
@@ -1512,13 +1637,16 @@ const PlanEditor = Html.component({
           saving: Math.max(0, $.model.saving - 1),
           saveState: "saved",
           saveFailure: null,
-        }).run(StorePlan.make({ userId: $.props.userId, document })),
+        }).run(
+          StorePlan.make({ userId: $.props.userId, document }),
+          settledOf($.props.userId, $.model, "saved"),
+        ),
       FailedPlan: ($, { reason }) =>
         $.evolve({
           saving: Math.max(0, $.model.saving - 1),
           saveState: "failed",
           saveFailure: reason,
-        }),
+        }).run(settledOf($.props.userId, $.model, "failed")),
     },
     view: (h, model) => {
       const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
@@ -1539,7 +1667,10 @@ const PlanEditor = Html.component({
               pageHeading(h, "Training plan"),
               h.div
                 .class("rr-plan-actions")
-                .children(saveStatus(h, model, h.props.saved !== null), goalControls(h, model)),
+                .children(
+                  saveStatus(h, model, h.props.saved !== null),
+                  goalEditor(h, model, problem),
+                ),
             ),
           problem
             ? h.p

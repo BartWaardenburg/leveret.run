@@ -1,0 +1,165 @@
+import { describe, expect, layer } from "@effect/vitest";
+import type { TrainingPlan } from "@leveret/contract/Plan";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as Layer from "effect/Layer";
+import { Router } from "effect/ui";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { App } from "../src/app/App.ts";
+import { AppRoute } from "../src/app/routes.ts";
+import { apiRoutes, samplePlan, workoutRoutes } from "./apiFake.ts";
+
+/** What the entry module provides: the Router at `url` and the API client. */
+const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api).pipe(
+    Layer.provideMerge(TestHost.layer()),
+  );
+
+/** The phase of each week of the race plan: base, build, peak, taper, and the race week. */
+const RACE_PLAN_PHASES = [
+  "base",
+  "base",
+  "base",
+  "base",
+  "build",
+  "build",
+  "build",
+  "build",
+  "peak",
+  "taper",
+  "taper",
+  "race",
+] as const;
+
+/** A marathon plan with a 5:30:00 goal whose last week is in the race phase. */
+const racePlan: TrainingPlan = {
+  ...samplePlan,
+  goalRace: {
+    name: "Slow marathon",
+    date: "2027-03-07",
+    distanceKm: 42.195,
+    targetMinSec: 19_800,
+    targetMaxSec: 19_800,
+  },
+  blockWeeks: Arr.map(samplePlan.blockWeeks, (week, index) => ({
+    ...week,
+    phase: RACE_PLAN_PHASES[index] ?? week.phase,
+  })),
+};
+
+const planOk = { status: 200, body: { version: 1, plan: racePlan } };
+
+/** The 500 answer of a store that is down. */
+const serverError = {
+  status: 500,
+  body: { _tag: "@leveret/contract/InternalError", message: "Store offline." },
+};
+
+const ribbon = HtmlLocator.role("region", { name: "Plan telemetry" });
+
+/** The dot of the plan ribbon with the save state `name`. */
+const ribbonDot = (name: string) => Locator.inside(ribbon, HtmlLocator.role("img", { name }));
+
+/** The value of one cell of the plan ribbon. */
+const ribbonValue = (cell: string) =>
+  Locator.inside(Locator.attr("data-cell", cell), Locator.tag("dd"));
+
+describe("the plan page", () => {
+  layer(
+    appTest("/plan", apiRoutes({ ...workoutRoutes, "/plan": planOk, "PUT /plan": planOk }).layer),
+    { buildPerTest: true },
+  )("/plan", (it) => {
+    it.effect("joins the race week into the taper band and keeps the stored race phase", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        yield* play.expect(Locator.text("Taper 3 wk", { exact: true })).toExist();
+        yield* play.expect(Locator.text("Race 1 wk")).toBeAbsent();
+        yield* play.expect(Locator.attr("aria-label", "Week 12, Race, load 410")).toExist();
+        yield* play
+          .expect(HtmlLocator.role("group", { name: "Race, Slow marathon, 7 Mar 2027" }))
+          .toExist();
+      }),
+    );
+
+    it.effect("shows the goal fields only after Edit goal", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const edit = HtmlLocator.role("button", { name: "Edit goal" });
+        const goal = HtmlLocator.label("Goal time");
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        yield* play.expect(edit).toHaveAttribute("aria-expanded", "false");
+        yield* play.expect(goal).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("combobox", { name: "Distance" })).toBeAbsent();
+
+        yield* play.click(edit);
+        yield* play.expect(edit).toHaveAttribute("aria-expanded", "true");
+        yield* play.expect(goal).toExist();
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:30:00");
+
+        yield* play.click(edit);
+        yield* play.expect(goal).toBeAbsent();
+      }),
+    );
+
+    it.effect("keeps the range axis to a few ticks for a 5:30:00 marathon goal", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(HtmlLocator.role("img", { name: /^Predicted / })).toExist();
+        const ticks = play.root.all(Locator.className("rr-plan-range-tick"));
+        const major = play.root.all(
+          Locator.inside(
+            Locator.className("rr-plan-range-axis"),
+            Locator.attr("data-major", "true"),
+          ),
+        );
+        expect(ticks.length).toBeGreaterThanOrEqual(3);
+        expect(ticks.length).toBeLessThanOrEqual(13);
+        expect(major.length).toBeGreaterThanOrEqual(2);
+        expect(major.length).toBeLessThanOrEqual(6);
+      }),
+    );
+  });
+
+  layer(
+    appTest(
+      "/plan",
+      apiRoutes({
+        ...workoutRoutes,
+        "/plan": planOk,
+        "PUT /plan": [serverError, planOk, serverError, planOk],
+      }).layer,
+    ),
+    { buildPerTest: true },
+  )("/plan", (it) => {
+    it.effect("shows a failed save and the unsaved goal in the ribbon until a save works", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const retry = HtmlLocator.role("button", { name: "Retry" });
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        yield* play.expect(ribbonDot("Synced")).toExist();
+        yield* play.expect(ribbonValue("target")).toHaveText("5:30:00");
+
+        yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
+        yield* play.expect(retry).toExist();
+        yield* play.expect(ribbonDot("Not saved")).toExist();
+        yield* play.expect(ribbonDot("Synced")).toBeAbsent();
+
+        yield* play.click(retry);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        yield* play.expect(ribbonDot("Synced")).toExist();
+
+        const goal = HtmlLocator.label("Goal time");
+        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
+        yield* play.type(goal, "5:20:00");
+        yield* play.change(goal, "5:20:00");
+        yield* play.expect(retry).toExist();
+        yield* play.expect(ribbonDot("Not saved")).toExist();
+        yield* play.expect(ribbonValue("target")).toHaveText("5:20:00");
+      }),
+    );
+  });
+});

@@ -116,6 +116,17 @@ describe("the server render", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("renders no dates of a starter plan before the browser reads the clock", () =>
+    Effect.gen(function* () {
+      const page = yield* send("/plan", apiRoutes(prepareRoutes).layer, {
+        headers: { cookie: COOKIE },
+      });
+      expect(page.body).toContain("Adapt plan");
+      expect(page.body).not.toMatch(/\(\d{1,2}( [A-Z][a-z]{2})? to \d{1,2} [A-Z][a-z]{2}\)/u);
+      expect(page.body).not.toContain("2001");
+    }),
+  );
+
   it.effect("forwards the cookie of the browser to every API call of the render", () =>
     Effect.gen(function* () {
       const api = signedIn();

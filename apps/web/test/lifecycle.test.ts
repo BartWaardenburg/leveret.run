@@ -438,6 +438,7 @@ describe("the persisted plan", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const goal = HtmlLocator.label("Goal time");
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
         expect(HtmlLocator.value(play.root.get(goal))).toBe("1:40:00");
         expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 3"]);
         yield* play.expect(seasonWeek("Week 3, Base, load 320")).toExist();
@@ -482,6 +483,7 @@ describe("the persisted plan", () => {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           const goal = HtmlLocator.label("Goal time");
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+          yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
           expect(HtmlLocator.value(play.root.get(goal))).toBe("2:50:00");
           yield* play.expect(seasonWeek("Week 1, Base, load 320")).toExist();
           yield* play.expect(seasonWeek("Week 12, Race, load 180")).toExist();
@@ -522,6 +524,7 @@ describe("the persisted plan", () => {
         const goal = HtmlLocator.label("Goal time");
         const status = HtmlLocator.role("status");
         yield* play.expect(status).toHaveText("Saved");
+        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
         yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
         yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
         yield* play.expect(status).toHaveText("Saved");

@@ -349,6 +349,14 @@ describe("the pages with a manual CP", () => {
         const goal = HtmlLocator.role("region", { name: "Race goal" });
         yield* play.expect(Locator.inside(goal, Locator.text("220W", { exact: true }))).toExist();
         yield* play.expect(Locator.inside(goal, Locator.text("288"))).toBeAbsent();
+        yield* play
+          .expect(
+            Locator.inside(
+              goal,
+              HtmlLocator.role("img", { name: /^Predicted 2:22:28 to 2:26:05,/u }),
+            ),
+          )
+          .toExist();
         const plan = HtmlLocator.role("table", { name: "Race power plan" });
         const avg = Locator.inside(plan, Locator.text(" avg"));
         yield* play.expect(avg).toExist();

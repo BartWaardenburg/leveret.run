@@ -13,6 +13,7 @@ import { effectiveCp } from "./criticalPower.ts";
 import { clockText, numberText } from "./format.ts";
 import { GetFitness, GetPlan, GetSettings, ListRuns, userQueryArgs } from "./leveret.ts";
 import { daysBetween, isoDateOf, predictRace, RACE_NAMES, raceDistanceOf } from "./plan.ts";
+import { PlanSave, type PlanSaveState } from "./planSave.ts";
 
 /** The text of a value that is not loaded yet. */
 const MISSING = "-";
@@ -68,15 +69,45 @@ export const planReadouts = (
 const cell = <M>(h: Html.H<M>, key: string, label: string, value: string) =>
   h.div.key(key).class("rr-ribbon-cell").attr("data-cell", key).children(h.dt(label), h.dd(value));
 
-/** The state of the plan load, as the dot of the first cell shows it. */
-type LoadState = "synced" | "waiting" | "offline";
+/**
+ * The state of the plan that the dot of the first cell shows: the load of
+ * `GET /plan`, or the last save of the plan editor.
+ */
+type SyncState = "synced" | "loading" | "offline" | "saving" | "failed";
 
-/** The text of each load state. */
-const LOAD_TEXT: Readonly<Record<LoadState, string>> = {
-  synced: "Synced",
-  waiting: "Syncing",
-  offline: "Offline",
+/** The colour state and the text of the dot for each sync state. */
+const SYNC_DOTS: Readonly<
+  Record<SyncState, { readonly dot: "synced" | "waiting" | "offline"; readonly text: string }>
+> = {
+  synced: { dot: "synced", text: "Synced" },
+  loading: { dot: "waiting", text: "Syncing" },
+  offline: { dot: "offline", text: "Offline" },
+  saving: { dot: "waiting", text: "Saving" },
+  failed: { dot: "offline", text: "Not saved" },
 };
+
+/** The sync state of the ribbon: a pending or failed save of the editor first, else the load of the plan. */
+const syncStateOf = (
+  save: PlanSaveState,
+  plan: AsyncResult.AsyncResult<unknown, unknown>,
+): SyncState => {
+  if (save !== null && save.kind !== "saved") {
+    return save.kind;
+  }
+  if (AsyncResult.isSuccess(plan)) {
+    return "synced";
+  }
+  return AsyncResult.isFailure(plan) ? "offline" : "loading";
+};
+
+/**
+ * The plan that the readouts show. While a save of the editor is on its way
+ * or failed, the goal race is the one of the editor, not the saved one.
+ */
+const shownPlan = (plan: TrainingPlan | null, save: PlanSaveState): TrainingPlan | null =>
+  plan === null || save === null || save.kind === "saved"
+    ? plan
+    : { ...plan, goalRace: save.goalRace };
 
 const PlanRibbonMessage = UiSchema.TaggedEnum({
   ReadClock: { now: Schema.Finite },
@@ -90,7 +121,8 @@ const ReadClock = Command.make("leveret/PlanRibbonReadClock", {}, () =>
 /**
  * The telemetry ribbon of the plan page, as in the Paper design: the goal
  * race, the time to the race, the target time, the predicted range and the
- * CP. The dot of the first cell shows the load state of the plan.
+ * CP. The dot of the first cell shows the load state of the plan, or a
+ * pending or failed save of the plan editor.
  */
 export const PlanRibbon = Html.component({
   name: "PlanRibbon",
@@ -103,6 +135,7 @@ export const PlanRibbon = Html.component({
     fitness: { query: GetFitness, args: userQueryArgs },
     settings: { query: GetSettings, args: userQueryArgs },
   },
+  reads: { save: { owner: PlanSave, select: (_model, props) => props.userId } },
 })
   .make({
     init: ($) => $.set({ now: null }).run(ReadClock.make({})),
@@ -117,12 +150,14 @@ export const PlanRibbon = Html.component({
       const settings = AsyncResult.isSuccess(h.queries.settings)
         ? h.queries.settings.value.settings
         : null;
-      const values = planReadouts(plan, runs, fitness, settings, model.now);
-      const state: LoadState = AsyncResult.isSuccess(h.queries.plan)
-        ? "synced"
-        : AsyncResult.isFailure(h.queries.plan)
-          ? "offline"
-          : "waiting";
+      const values = planReadouts(
+        shownPlan(plan, h.reads.save),
+        runs,
+        fitness,
+        settings,
+        model.now,
+      );
+      const sync = SYNC_DOTS[syncStateOf(h.reads.save, h.queries.plan)];
       return h.div
         .class("rr-ribbon")
         .attrs({ role: "region", "aria-label": "Plan telemetry", tabindex: "0" })
@@ -136,7 +171,7 @@ export const PlanRibbon = Html.component({
                 h.dt(
                   h.span
                     .class("rr-live")
-                    .attrs({ role: "img", "aria-label": LOAD_TEXT[state], "data-state": state }),
+                    .attrs({ role: "img", "aria-label": sync.text, "data-state": sync.dot }),
                   "Goal",
                 ),
                 h.dd(values.goal),

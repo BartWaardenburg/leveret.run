@@ -501,6 +501,8 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-plan-goal-input { width: 76px; min-height: 32px; padding: 0 8px; border: 0; background: transparent; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; font-variant-numeric: var(--font-numeric); }
 .rr-plan-goal-input:focus-visible { outline: none; }
 .rr-plan-goal-field:has([aria-invalid="true"]) { box-shadow: 0 0 0 1.5px var(--color-deep-heather); }
+.rr-plan-goal-field:has([aria-invalid="true"]:focus-visible) { outline: 2px solid var(--color-olive); outline-offset: 2px; }
+.rr-plan-goal-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .rr-plan-problem { margin: 0; font-size: 13px; }
 .rr-plan-goal { padding: 14px 20px; }
 .rr-plan-goal-tags { display: flex; align-items: center; gap: 8px; }
@@ -518,7 +520,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-plan-goal-stats .rr-plan-goal-value { display: flex; align-items: baseline; gap: 4px; color: var(--color-ink); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 32px; white-space: nowrap; }
 .rr-plan-goal-value small { color: var(--color-muted); font-size: 15px; font-weight: 500; letter-spacing: 0; }
 .rr-plan-goal-value .rr-plan-unit { font-size: 12px; line-height: 14px; }
-.rr-plan-range { position: relative; height: 62px; margin-top: 12px; }
+.rr-plan-range { position: relative; height: 62px; margin-top: 12px; container-type: inline-size; }
 .rr-plan-range-axis { position: absolute; inset: 0 12px; }
 .rr-plan-range-axis > span { position: absolute; display: block; }
 .rr-plan-range-base { left: 0; right: 0; top: 34px; height: 1px; background: var(--color-tick); }
@@ -529,6 +531,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-plan-range-mid { top: 30.5px; width: 1px; height: 8px; background: var(--color-deep-olive); }
 .rr-plan-range-goal { top: 20px; width: 1.5px; height: 24px; margin-left: -0.75px; background: var(--color-ink); }
 .rr-plan-range-goal small { position: absolute; bottom: calc(100% + 5px); left: 50%; display: flex; gap: 5px; transform: translateX(-50%); color: var(--color-ink); font-size: var(--text-micro); font-weight: 600; line-height: 12px; white-space: nowrap; }
+@container (max-width: 560px) { .rr-plan-range-tick[data-major="false"] small { display: none; } }
 .rr-plan-range-goal small span { color: var(--color-label); font-weight: 500; letter-spacing: var(--tracking-micro); text-transform: uppercase; }
 .rr-plan-goal-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--color-hairline); }
 .rr-plan-goal-foot p { margin: 0; color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 18px; font-variant-numeric: var(--font-numeric); }
@@ -651,7 +654,6 @@ textarea.rr-input { padding: 8px 12px; }
 @media (max-width: ${NARROW_BREAKPOINT}px) {
   .rr-plan-actions { width: 100%; }
   .rr-plan-goal-stats > div, .rr-plan-goal-stats > div:nth-child(2), .rr-plan-goal-stats > div:nth-child(3) { width: auto; }
-  .rr-plan-range-tick:nth-child(odd) small { display: none; }
   .rr-shell { display: block; }
   .rr-rail { position: sticky; top: 0; z-index: 10; height: auto; flex-direction: row; align-items: center; gap: 6px; padding: 8px 10px; background: var(--color-surface); border-right: 0; border-bottom: 1px solid var(--color-border); }
   .rr-nav { flex: 1 1 auto; min-width: 0; }
