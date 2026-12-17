@@ -31,15 +31,32 @@ const SHARED_LABEL_PX = 16;
 const KM_MARK_RADIUS = 3;
 
 /**
+ * The casing under a highlighted part of the trace: a deep heather edge
+ * around a paper core, in pixels. The edge reads at more than 3:1 on the
+ * paper ground (WCAG 2.2 AA, 1.4.11), and the core keeps each tone of the
+ * trace visible, deep heather included.
+ */
+export const ROUTE_HIGHLIGHT = {
+  edge: palette.deepHeather,
+  core: palette.paper,
+  ground: palette.paper,
+  edgeWidth: 11,
+  coreWidth: 6,
+} as const;
+
+/**
  * The map of a run: the trace on a paper ground with the start, the finish
  * and the kilometre marks. A work step over its target is deep heather, and
- * under it is a dashed ochre line (DESIGN.md).
+ * under it is a dashed ochre line (DESIGN.md). A `highlight` path, such as
+ * the part of a selected time range, gets a deep heather casing under the
+ * trace.
  */
 export const routeMap = <M>(
   h: Html.H<M>,
   geometry: RouteGeometry,
   frame: RouteFrame,
   label: string,
+  highlight: string | null = null,
 ): Svg<M> =>
   h.svg
     .attrs({
@@ -60,6 +77,27 @@ export const routeMap = <M>(
         rx: "10",
         fill: palette.paper,
       }),
+      highlight === null
+        ? null
+        : h.g
+            .attrs({
+              fill: "none",
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+              "data-highlight": "",
+            })
+            .children(
+              h.path.attrs({
+                d: highlight,
+                stroke: ROUTE_HIGHLIGHT.edge,
+                "stroke-width": String(ROUTE_HIGHLIGHT.edgeWidth),
+              }),
+              h.path.attrs({
+                d: highlight,
+                stroke: ROUTE_HIGHLIGHT.core,
+                "stroke-width": String(ROUTE_HIGHLIGHT.coreWidth),
+              }),
+            ),
       h.g.attrs({ fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }).children(
         Arr.map(geometry.segments, (segment, index) =>
           h.path.key(`segment-${index}`).attrs({

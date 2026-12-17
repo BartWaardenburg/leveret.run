@@ -58,12 +58,22 @@ const LegendEntry = Schema.Struct({
 
 type LegendEntry = typeof LegendEntry.Type;
 
+/** A selected time range of the chart, in seconds from the start. */
+const ChartRange = Schema.Struct({
+  startSeconds: Schema.Finite,
+  endSeconds: Schema.Finite,
+});
+
+/** A selected time range of the chart, in seconds from the start. */
+export type ChartRange = typeof ChartRange.Type;
+
 /**
  * The props of the chart: a title, one lane per series, the time between two
  * samples, the step boundaries in seconds from the start, the seconds that
  * the time axis spans, the planned power targets, the named steps for the
- * hover readout, and the legend entries. The axis spans at least the samples, so a view that
- * draws a workout strip above the chart can give both the same time axis.
+ * hover readout, the legend entries, and the selected range that the chart
+ * shades. The axis spans at least the samples, so a view that draws a
+ * workout strip above the chart can give both the same time axis.
  */
 const TimeSeriesChartProps = Schema.Struct({
   title: Schema.String,
@@ -75,20 +85,40 @@ const TimeSeriesChartProps = Schema.Struct({
   steps: Schema.optional(Schema.Array(NamedStep)),
   legend: Schema.optional(Schema.Array(LegendEntry)),
   width: Schema.optional(Schema.Finite),
+  selection: Schema.optional(Schema.NullOr(ChartRange)),
 });
 
 /**
- * The hover state: the time slot under the pointer, or `null` while the
- * pointer is outside the plot. The server render has no pointer, so it
- * draws no crosshair.
+ * The pointer state: the time slot under the pointer, or `null` while the
+ * pointer is outside the plot, and the slot where a mouse or pen press
+ * started a range drag, or `null` without a drag. The server render has no
+ * pointer, so it draws no crosshair.
  */
-const ChartModel = Schema.NullOr(Schema.Int);
+const ChartModel = Schema.Struct({
+  hover: Schema.NullOr(Schema.Int),
+  anchor: Schema.NullOr(Schema.Int),
+});
 
 const ChartMessage = UiSchema.TaggedEnum({
   Hovered: { slot: Schema.Int },
+  Pressed: { slot: Schema.Int, touch: Schema.Boolean },
+  Released: { slot: Schema.Int },
   Left: { touch: Schema.Boolean },
   PressedKey: { key: Schema.String, slots: Schema.Int },
 });
+
+/**
+ * What the chart tells its parent: a drag over the plot selected a time
+ * range, or Escape cleared it. The parent owns the selection and gives it
+ * back in the `selection` prop.
+ */
+export const ChartEvents = UiSchema.TaggedEnum({
+  SelectedRange: { startSeconds: Schema.Finite, endSeconds: Schema.Finite },
+  ClearedRange: {},
+});
+
+/** One event of the chart to its parent. */
+export type ChartEvents = typeof ChartEvents.Type;
 
 /**
  * The slot after a key on the focused chart: the arrows move one slot, Home
@@ -371,6 +401,30 @@ const hoveredSample = (
   return { index, seconds: index * sampleSeconds };
 };
 
+/**
+ * The time range between two slots of a drag, in seconds from the start:
+ * from the sample of the earlier slot to the sample of the later slot, in
+ * either drag direction. `null` when the slots read one sample, as a tap
+ * or a click does.
+ */
+export const slotRange = (
+  from: number,
+  to: number,
+  frame: {
+    readonly slots: number;
+    readonly duration: number;
+    readonly sampleSeconds: number;
+    readonly samples: number;
+  },
+): ChartRange | null => {
+  const read = (slot: number): number | null =>
+    hoveredSample(slot, frame.slots, frame.duration, frame.sampleSeconds, frame.samples)?.seconds ??
+    null;
+  const a = read(Math.min(from, to));
+  const b = read(Math.max(from, to));
+  return a === null || b === null || b <= a ? null : { startSeconds: a, endSeconds: b };
+};
+
 /** The sample of `values` at `index`, or `null` when it is missing. */
 const sampleAt = (values: ReadonlyArray<number | null>, index: number): number | null =>
   Option.getOrElse(Arr.get(values, index), () => null);
@@ -636,7 +690,52 @@ const crosshair = <M>(h: Html.H<M>, frame: ChartFrame, hover: HoveredSample) =>
     }),
   );
 
-/** The transparent hit area of each time slot. A pointer over one, or a tap on it, hovers it. */
+/** The heather of the selected range and of its edges. */
+const SELECTION_OPACITY = "0.2";
+const SELECTION_EDGE_OPACITY = "0.9";
+
+/**
+ * The selected range through every lane: a heather wash with a solid edge
+ * at its start and its end, so the range reads apart from the hover line.
+ */
+const selectionShade = <M>(h: Html.H<M>, frame: ChartFrame, range: ChartRange) => {
+  const start = frame.xOf(Math.min(range.startSeconds, range.endSeconds));
+  const end = frame.xOf(Math.max(range.startSeconds, range.endSeconds));
+  const edge = (x: number, key: string) =>
+    h.line.key(key).attrs({
+      x1: String(x),
+      y1: String(frame.plotTop),
+      x2: String(x),
+      y2: String(frame.plotBottom),
+      stroke: palette.deepHeather,
+      "stroke-opacity": SELECTION_EDGE_OPACITY,
+      "stroke-width": "1.5",
+      "shape-rendering": "crispEdges",
+    });
+  return h.g
+    .attrs({
+      "aria-hidden": "true",
+      "data-selection": `${range.startSeconds}-${range.endSeconds}`,
+    })
+    .children(
+      h.rect.attrs({
+        x: String(start),
+        y: String(frame.plotTop),
+        width: String(Math.max(1, coordinate(end - start))),
+        height: String(Math.max(0, frame.plotBottom - frame.plotTop)),
+        fill: palette.heather,
+        "fill-opacity": SELECTION_OPACITY,
+      }),
+      edge(start, "start"),
+      edge(end, "end"),
+    );
+};
+
+/**
+ * The transparent hit area of each time slot. A pointer over one, or a tap
+ * on it, hovers it. A mouse or pen press starts a range drag, and the slot
+ * where the press ends closes it.
+ */
 const hitSlots = (h: Html.H<typeof ChartMessage.Type>, frame: ChartFrame) =>
   frame.slots === 0
     ? null
@@ -656,7 +755,10 @@ const hitSlots = (h: Html.H<typeof ChartMessage.Type>, frame: ChartFrame) =>
                 "data-slot": String(slot),
               })
               .on("pointerenter", ChartMessage.Hovered({ slot }))
-              .on("pointerdown", ChartMessage.Hovered({ slot })),
+              .on("pointerdown", ({ pointerType }) =>
+                ChartMessage.Pressed({ slot, touch: pointerType === "touch" }),
+              )
+              .on("pointerup", ChartMessage.Released({ slot })),
           ),
         );
 
@@ -700,24 +802,45 @@ const chartFoot = <M>(
  * the arrow keys, Home and End move the crosshair, and the readout is a live
  * region. The server render draws neither the crosshair nor a readout. The
  * legend sits next to the readout.
+ *
+ * A mouse or pen drag over the plot selects a time range and emits it to
+ * the parent, which shades it through the `selection` prop. Escape on the
+ * focused chart clears the hover and asks the parent to clear the range.
  */
 export const TimeSeriesChartView = Html.component({
   name: "TimeSeriesChartView",
   props: TimeSeriesChartProps,
   model: ChartModel,
   message: ChartMessage,
+  events: ChartEvents,
 }).make({
-  init: () => null,
+  init: () => ({ hover: null, anchor: null }),
   update: {
-    Hovered: ($, { slot }) => $.set(slot),
-    Left: ($, { touch }) => $.set(touch ? $.model : null),
-    PressedKey: ($, { key, slots }) => $.set(slotAfterKey($.model, key, slots)),
+    Hovered: ($, { slot }) => {
+      const range =
+        $.model.anchor === null ? null : slotRange($.model.anchor, slot, chartFrame($.props));
+      const next = $.set({ hover: slot, anchor: $.model.anchor });
+      return range === null ? next : next.emit(ChartEvents.SelectedRange(range));
+    },
+    Pressed: ($, { slot, touch }) => $.set({ hover: slot, anchor: touch ? null : slot }),
+    Released: ($, { slot }) => {
+      const range =
+        $.model.anchor === null ? null : slotRange($.model.anchor, slot, chartFrame($.props));
+      const next = $.set({ hover: slot, anchor: null });
+      return range === null ? next : next.emit(ChartEvents.SelectedRange(range));
+    },
+    Left: ($, { touch }) => $.set({ hover: touch ? $.model.hover : null, anchor: null }),
+    PressedKey: ($, { key, slots }) => {
+      const next = $.set({ hover: slotAfterKey($.model.hover, key, slots), anchor: null });
+      return key === "Escape" ? next.emit(ChartEvents.ClearedRange()) : next;
+    },
   },
-  view: (h, hovered) => {
+  view: (h, model) => {
     const frame = chartFrame(h.props);
     const targets = h.props.targets ?? [];
+    const selection = h.props.selection ?? null;
     const hover = hoveredSample(
-      hovered,
+      model.hover,
       frame.slots,
       frame.duration,
       frame.sampleSeconds,
@@ -771,7 +894,19 @@ export const TimeSeriesChartView = Html.component({
             ),
             boundaryLines(h, frame, h.props.boundaries ?? []),
             timeAxis(h, frame),
-            hover === null ? null : crosshair(h, frame, hover),
+            // The selection and the hover sit in fixed groups. A new range or
+            // hover then does not move the hit slots after them, and a moved
+            // slot ends the pointer drag over it.
+            h.g
+              .attr("data-layer", "selection")
+              .children(
+                selection === null || frame.lanes.length === 0
+                  ? null
+                  : selectionShade(h, frame, selection),
+              ),
+            h.g
+              .attr("data-layer", "hover")
+              .children(hover === null ? null : crosshair(h, frame, hover)),
             hitSlots(h, frame),
           ),
         chartFoot(h, frame, hover, h.props),

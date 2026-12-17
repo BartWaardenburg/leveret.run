@@ -4,7 +4,7 @@ import { icon, type IconName } from "@leveret/ui/components/icons";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
 import { GetSession, LeveretClient, RunsTag, SessionTag } from "./leveret.ts";
@@ -154,7 +154,9 @@ const signedInPage = <M, A>(
  * The root of the web application: the icon rail shell around the page of
  * the current route, with the telemetry ribbon above a page of a signed-in
  * user. The entry module provides only the platform services:
- * the Router and the `HttpClient`.
+ * the Router and the `HttpClient`. The App holds the Atom registry, so
+ * state that a page shares through an Atom, such as the saved power zones,
+ * stays while the runner moves between pages.
  */
 export const App = Html.component({
   name: "App",
@@ -275,4 +277,4 @@ export const App = Html.component({
       });
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(GetSession.layer, SignOut.layer)));
+  .pipe(Component.provide(Layer.mergeAll(GetSession.layer, SignOut.layer, AtomRegistry.layer)));

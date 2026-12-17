@@ -11,6 +11,7 @@ import {
   SessionInfoResponse,
 } from "@leveret/contract/Auth";
 import { BadRequestError, NotFoundError, Unauthorized } from "@leveret/contract/Errors";
+import { RecordsDocument } from "@leveret/contract/Records";
 import { RouteListDocument } from "@leveret/contract/Routes";
 import { FitnessReportDocument, RunDetailDocument, RunListDocument } from "@leveret/contract/Runs";
 import { SettingsDocument } from "@leveret/contract/Settings";
@@ -164,6 +165,22 @@ export class GetFitness extends Query.Service<GetFitness>()("leveret/GetFitness"
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return () => client.fitness.report().pipe(Effect.mapError(readError));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The Best Efforts of the user at the standard distances, all-time and this year. */
+export class GetRecords extends Query.Service<GetRecords>()("leveret/GetRecords", {
+  args: UserArgs,
+  success: RecordsDocument,
+  error: ReadError,
+  staleTime: "1 minute",
+  tags: [RunsTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.records.list().pipe(Effect.mapError(readError));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }

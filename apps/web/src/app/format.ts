@@ -300,3 +300,40 @@ export const structureText = (steps: ReadonlyArray<RunStepResult>): string | nul
   ];
   return parts.length === 0 ? null : Arr.join(parts, ", ");
 };
+
+/** Metres in one mile. */
+const METRES_PER_MILE = 1609.344;
+
+/** The values of the live units sample: an easy pace in s/km, a mild day in °C, and a steady power. */
+const UNITS_SAMPLE = { paceSecPerKm: 312, tempC: 18, powerW: 242 };
+
+/**
+ * The live units sample of the settings, such as `5:12 /km · 18 °C · 242 W · 88% CP`:
+ * one pace, temperature and power in the chosen units. The power shows the
+ * chosen display first, and the share of CP only with a CP.
+ */
+export const unitsSample = (
+  units: {
+    readonly distanceUnit: "km" | "mi";
+    readonly tempUnit: "c" | "f";
+    readonly powerDisplay: "watts" | "percent_cp";
+  },
+  cpWatts: number | null,
+): string => {
+  const pace =
+    units.distanceUnit === "km"
+      ? `${clockText(UNITS_SAMPLE.paceSecPerKm)} /km`
+      : `${clockText((UNITS_SAMPLE.paceSecPerKm * METRES_PER_MILE) / 1000)} /mi`;
+  const temperature =
+    units.tempUnit === "c"
+      ? `${UNITS_SAMPLE.tempC} °C`
+      : `${Math.round((UNITS_SAMPLE.tempC * 9) / 5 + 32)} °F`;
+  const watts = `${UNITS_SAMPLE.powerW} W`;
+  const share =
+    cpWatts === null || !(cpWatts > 0)
+      ? null
+      : `${Math.round((UNITS_SAMPLE.powerW / cpWatts) * 100)}% CP`;
+  const power =
+    share === null ? [watts] : units.powerDisplay === "watts" ? [watts, share] : [share, watts];
+  return Arr.join([pace, temperature, ...power], " · ");
+};

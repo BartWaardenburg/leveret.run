@@ -3,7 +3,6 @@ import {
   UpdateSettingsRequest,
   type UserSettings,
 } from "@leveret/contract/Settings";
-import { computePowerZones } from "@leveret/models/zones";
 import { icon } from "@leveret/ui/components/icons";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -14,7 +13,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
-import { numberText } from "../format.ts";
+import { unitsSample } from "../format.ts";
 import {
   GetFitness,
   GetSettings,
@@ -24,16 +23,9 @@ import {
   SettingsTag,
 } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
-import {
-  ariaFlag,
-  cardHeading,
-  headCell,
-  loading,
-  numberCell,
-  pageHeading,
-  readFailure,
-} from "../view.ts";
+import { ariaFlag, cardHeading, loading, pageHeading, readFailure } from "../view.ts";
 import { ShoesCard } from "./settings/ShoesCard.ts";
+import { ZonesEditor } from "./settings/ZonesEditor.ts";
 
 const SettingsMessage = UiSchema.TaggedEnum({
   ChoseSetting: { patch: UpdateSettingsRequest },
@@ -182,64 +174,6 @@ const runSettings = (h: Html.H<SettingsMessage>, settings: UserSettings, manualC
     : null,
 ];
 
-/** The power zones table for a CP. */
-const zonesCard = <M>(h: Html.H<M>, cpWatts: number | null) => {
-  const zones = cpWatts === null ? [] : computePowerZones(cpWatts);
-  return h.section
-    .class("rr-card", "rr-card-pad")
-    .attr("aria-label", "Power zones")
-    .children(
-      h.div
-        .class("rr-card-head")
-        .children(
-          cardHeading(h, "Power zones"),
-          h.span
-            .class("rr-muted")
-            .children(cpWatts === null ? "No CP" : `CP ${numberText(cpWatts)} W`),
-        ),
-      zones.length === 0
-        ? h.p.class("rr-muted").style({ margin: "0" }).children("No CP yet.")
-        : h.div.class("rr-table-wrap").children(
-            h.table
-              .class("rr-table")
-              .attr("aria-label", "Power zones")
-              .children(
-                h.thead(
-                  h.tr(
-                    headCell(h, "Zone", false),
-                    headCell(h, "Name", false),
-                    headCell(h, "% CP", true),
-                    headCell(h, "Watts", true),
-                  ),
-                ),
-                h.tbody(
-                  Arr.map(zones, (zone) =>
-                    h.tr
-                      .key(zone.id)
-                      .children(
-                        h.td.class("rr-strong").children(zone.id),
-                        h.td(zone.name),
-                        numberCell(
-                          h,
-                          zone.maxPctCp === null
-                            ? `> ${zone.minPctCp}`
-                            : `${zone.minPctCp} to ${zone.maxPctCp}`,
-                        ),
-                        numberCell(
-                          h,
-                          zone.maxWatts === null
-                            ? `> ${numberText(zone.minWatts)}`
-                            : `${numberText(zone.minWatts)} to ${numberText(zone.maxWatts)}`,
-                          true,
-                        ),
-                      ),
-                  ),
-                ),
-              ),
-          ),
-    );
-};
-
 /** The account card: the watch pairing, the FIT import, and the MCP agent. */
 const accountCard = <M>(h: Html.H<M>) =>
   h.section
@@ -272,12 +206,34 @@ const accountCard = <M>(h: Html.H<M>) =>
         ),
     );
 
+/**
+ * The live sample of the units: one pace, temperature and power in the
+ * chosen units, so a change of a unit shows its effect at once.
+ */
+const unitsSampleRow = (
+  h: Html.H<SettingsMessage>,
+  settings: UserSettings,
+  cpWatts: number | null,
+) =>
+  h.div.class("rr-setting", "rr-units-sample").children(
+    h.span.class("rr-setting-name").attr("id", "units-sample-name").children("Sample"),
+    h.p
+      .attrs({
+        "aria-labelledby": "units-sample-name",
+        "aria-live": "polite",
+        "data-units-sample": "",
+      })
+      .style({ margin: "0" })
+      .children(unitsSample(settings, cpWatts)),
+  );
+
 /** The units, display and run settings card, live from `GET /settings`. */
 const settingsCard = (
   h: Html.H<SettingsMessage>,
   settings: UserSettings,
   manualCp: string,
   failure: string | null,
+  cpWatts: number | null,
 ) =>
   h.section
     .class("rr-card", "rr-card-pad")
@@ -286,7 +242,11 @@ const settingsCard = (
       h.div.class("rr-card-head").children(cardHeading(h, "Units and display")),
       h.div
         .class("rr-settings")
-        .children(unitSettings(h, settings), runSettings(h, settings, manualCp)),
+        .children(
+          unitSettings(h, settings),
+          unitsSampleRow(h, settings, cpWatts),
+          runSettings(h, settings, manualCp),
+        ),
       failure === null
         ? null
         : h.p
@@ -317,9 +277,26 @@ const draftSaved = (draft: string | null, settings: UserSettings): boolean => {
 };
 
 /**
- * The settings of the runner: units and display, watch power smoothing,
- * auto-pause, the CP mode with the power zones, the shoes, and the
- * account links. Each change saves at once with `PATCH /settings`.
+ * The settings with the choices that are still on their way to the API, so
+ * a chosen option and the units sample change at once.
+ */
+const withPending = (settings: UserSettings, pending: UpdateSettingsRequest): UserSettings => ({
+  ...settings,
+  ...(pending.distanceUnit === undefined ? {} : { distanceUnit: pending.distanceUnit }),
+  ...(pending.powerDisplay === undefined ? {} : { powerDisplay: pending.powerDisplay }),
+  ...(pending.tempUnit === undefined ? {} : { tempUnit: pending.tempUnit }),
+  ...(pending.powerSmoothingSec === undefined
+    ? {}
+    : { powerSmoothingSec: pending.powerSmoothingSec }),
+  ...(pending.autoPauseEasy === undefined ? {} : { autoPauseEasy: pending.autoPauseEasy }),
+  ...(pending.cpMode === undefined ? {} : { cpMode: pending.cpMode }),
+});
+
+/**
+ * The settings of the runner: units and display with a live sample, watch
+ * power smoothing, auto-pause, the CP mode with the power zones editor, the
+ * shoes, and the account links. Each change saves at once with
+ * `PATCH /settings`.
  */
 export const SettingsPage = Html.component({
   name: "SettingsPage",
@@ -327,6 +304,8 @@ export const SettingsPage = Html.component({
   model: Schema.Struct({
     manualCp: Schema.NullOr(Schema.String),
     failure: Schema.NullOr(Schema.String),
+    pending: UpdateSettingsRequest,
+    saving: Schema.Int,
   }),
   message: SettingsMessage,
   queries: {
@@ -335,10 +314,14 @@ export const SettingsPage = Html.component({
   },
 })
   .make({
-    init: () => ({ manualCp: null, failure: null }),
+    init: () => ({ manualCp: null, failure: null, pending: {}, saving: 0 }),
     update: {
       ChoseSetting: ($, { patch }) =>
-        $.evolve({ failure: null }).run(UpdateSettings.make({ userId: $.props.userId, patch })),
+        $.evolve({
+          failure: null,
+          pending: { ...$.model.pending, ...patch },
+          saving: $.model.saving + 1,
+        }).run(UpdateSettings.make({ userId: $.props.userId, patch })),
       UpdatedManualCp: ($, { text }) => $.evolve({ manualCp: text }),
       SubmittedManualCp: ($) => {
         if ($.model.manualCp === null) {
@@ -347,14 +330,23 @@ export const SettingsPage = Html.component({
         const patch = manualCpPatch($.model.manualCp);
         return patch === null
           ? $.evolve({ failure: "Manual CP must be a positive number of watts." })
-          : $.evolve({ failure: null }).run(UpdateSettings.make({ userId: $.props.userId, patch }));
+          : $.evolve({ failure: null, saving: $.model.saving + 1 }).run(
+              UpdateSettings.make({ userId: $.props.userId, patch }),
+            );
       },
-      SavedSettings: ($, { document }) =>
-        $.evolve({
+      SavedSettings: ($, { document }) => {
+        const saving = Math.max(0, $.model.saving - 1);
+        return $.evolve({
           failure: null,
           manualCp: draftSaved($.model.manualCp, document.settings) ? null : $.model.manualCp,
-        }),
-      FailedSettings: ($, { reason }) => $.evolve({ failure: reason }),
+          saving,
+          pending: saving === 0 ? {} : $.model.pending,
+        });
+      },
+      FailedSettings: ($, { reason }) => {
+        const saving = Math.max(0, $.model.saving - 1);
+        return $.evolve({ failure: reason, saving, pending: saving === 0 ? {} : $.model.pending });
+      },
     },
     head: () => [Head.title("Settings")],
     view: (h, model) => {
@@ -367,16 +359,19 @@ export const SettingsPage = Html.component({
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) => {
+            const settings = withPending(value.settings, model.pending);
             const manualCp =
               model.manualCp ??
-              (value.settings.manualCpWatts === null ? "" : String(value.settings.manualCpWatts));
+              (settings.manualCpWatts === null ? "" : String(settings.manualCpWatts));
+            const cpWatts = effectiveCp(settings, fittedCp)?.watts ?? null;
             return h.div.class("rr-grid2").children(
-              h.div
-                .class("rr-stack")
-                .children(
-                  settingsCard(h, value.settings, manualCp, model.failure),
-                  zonesCard(h, effectiveCp(value.settings, fittedCp)?.watts ?? null),
-                ),
+              h.div.class("rr-stack").children(
+                settingsCard(h, settings, manualCp, model.failure, cpWatts),
+                ZonesEditor(h, {
+                  key: `zones-${h.props.userId}`,
+                  props: { userId: h.props.userId, cpWatts },
+                }),
+              ),
               h.div.class("rr-stack").children(
                 ShoesCard(h, {
                   key: `shoes-${h.props.userId}`,

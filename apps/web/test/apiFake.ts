@@ -1,3 +1,4 @@
+import type { RecordsDocument } from "@leveret/contract/Records";
 import type { SavedRoute } from "@leveret/contract/Routes";
 import type { RunDetailDocument, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
@@ -482,4 +483,93 @@ export const prepareRoutes: Readonly<Record<string, Answer | ReadonlyArray<Answe
   "/routes": { status: 200, body: { version: 1, routes: [sampleRoute] } },
   "/stretches": { status: 200, body: { version: 1, stretches: [sampleStretch] } },
   "/settings": { status: 200, body: { version: 1, settings: sampleSettings } },
+};
+
+/** An outdoor run of 300 seconds that climbs north at 3.3 m/s, 0.1 m of altitude a second. */
+export const gpsRun: RunSummary = {
+  ...sampleRun,
+  id: "run_gps_climb",
+  sourceId: "watch:run_gps_climb",
+  filename: "climb.lvrr",
+  title: "Dike & tower",
+  durationSec: 300,
+  distanceM: 1000,
+};
+
+/** The samples of the GPS run, one per second. */
+export const gpsDetail: RunDetailDocument = {
+  version: 1,
+  run: gpsRun,
+  columns: {
+    elapsedSec: Arr.makeBy(300, (index) => index),
+    powerW: Arr.makeBy(300, (index) => 250 + (index % 10)),
+    heartRateBpm: Arr.makeBy(300, () => 140),
+    speedMps: Arr.makeBy(300, () => 3.3),
+    cadenceSpm: Arr.makeBy(300, () => 180),
+    altitudeM: Arr.makeBy(300, (index) => 10 + index / 10),
+    distanceM: Arr.makeBy(300, (index) => index * 3.3356),
+    lat: Arr.makeBy(300, (index) => 52 + index * 0.00003),
+    lon: Arr.makeBy(300, () => 5),
+  },
+};
+
+/** The answers of the API for the GPS run, with the stretches and settings of `prepareRoutes`. */
+export const gpsRoutes: Readonly<Record<string, Answer>> = {
+  "/runs": { status: 200, body: { version: 1, runs: [gpsRun] } },
+  [`/runs/${gpsRun.id}`]: { status: 200, body: gpsDetail },
+  "POST /stretches": { status: 200, body: { version: 1, stretch: sampleStretch } },
+};
+
+/** The Best Efforts of the user: two 1 km records, a 5 km record of last year, and a half. */
+export const sampleRecords: RecordsDocument = {
+  version: 1,
+  year: 2026,
+  distances: [
+    {
+      distanceM: 1000,
+      allTime: [
+        {
+          distanceM: 1000,
+          runId: "run_fast_km",
+          elapsedSeconds: 201,
+          date: "2025-06-01",
+          avgPower: 360,
+          avgHr: 172,
+        },
+        {
+          distanceM: 1000,
+          runId: sampleRun.id,
+          elapsedSeconds: 214,
+          date: "2026-10-15",
+          avgPower: 340,
+          avgHr: 168,
+        },
+      ],
+      currentYear: [
+        {
+          distanceM: 1000,
+          runId: sampleRun.id,
+          elapsedSeconds: 214,
+          date: "2026-10-15",
+          avgPower: 340,
+          avgHr: 168,
+        },
+      ],
+    },
+    {
+      distanceM: 5000,
+      allTime: [
+        {
+          distanceM: 5000,
+          runId: "run_fast_5k",
+          elapsedSeconds: 1170,
+          date: "2025-09-20",
+          avgPower: null,
+          avgHr: null,
+        },
+      ],
+      currentYear: [],
+    },
+    { distanceM: 21097, allTime: [], currentYear: [] },
+  ],
 };

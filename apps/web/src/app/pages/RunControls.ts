@@ -57,9 +57,13 @@ const ControlsMessage = UiSchema.TaggedEnum({
   ConfirmedDelete: {},
   DeletedRun: {},
   Failed: { reason: Schema.String },
+  ClickedExport: {},
 });
 
 type ControlsMessage = typeof ControlsMessage.Type;
+
+/** What the controls tell the review: the runner asked for the GPX file of the run. */
+const ControlsEvents = UiSchema.TaggedEnum({ ExportedGpx: {} });
 
 /** Saves the edited fields of a run with `PATCH /runs/:runId`. A changed shoe changes its mileage. */
 class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
@@ -276,8 +280,8 @@ type PanelTag = (typeof Panel.Type)["_tag"];
 /** `true` while the edit form is open. */
 const isEditing = (panel: PanelTag): boolean => panel === "Editing" || panel === "Saving";
 
-/** The buttons of the controls, and the status after a save. */
-const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, saved: boolean) =>
+/** The buttons of the controls, and the status after a save. A run without GPS has no export. */
+const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, saved: boolean, gpx: boolean) =>
   h.div
     .class("rr-card-head")
     .style({ margin: "0" })
@@ -296,6 +300,13 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, saved: boolea
           .class("rr-button", "rr-button-quiet", "rr-button-sm")
           .on("click", ControlsMessage.AskedDelete())
           .children(icon(h, "trash", 14), "Delete run"),
+        gpx
+          ? h.button
+              .attr("type", "button")
+              .class("rr-button", "rr-button-quiet", "rr-button-sm")
+              .on("click", ControlsMessage.ClickedExport())
+              .children(icon(h, "route", 14), "Export GPX")
+          : null,
       ),
       saved
         ? h.p
@@ -328,11 +339,12 @@ const panelBody = (
 /**
  * The controls of a run review: an edit form for the title, family, shoe,
  * effort, surface and note, saved with `PATCH /runs/:runId`, and a delete
- * with a confirmation that goes back to the runs list.
+ * with a confirmation that goes back to the runs list, and the GPX export
+ * of a run with a GPS track, which the review builds and downloads.
  */
 export const RunControls = Html.component({
   name: "RunControls",
-  props: Schema.Struct({ userId: Schema.String, run: RunSummary }),
+  props: Schema.Struct({ userId: Schema.String, run: RunSummary, gpx: Schema.Boolean }),
   model: Schema.Struct({
     panel: Panel,
     form: RunForm,
@@ -340,6 +352,7 @@ export const RunControls = Html.component({
     saved: Schema.Boolean,
   }),
   message: ControlsMessage,
+  events: ControlsEvents,
   queries: { shoes: { query: ListShoes, args: userQueryArgs } },
 })
   .make({
@@ -379,6 +392,7 @@ export const RunControls = Html.component({
           failure: reason,
           panel: $.model.panel._tag === "Deleting" ? Panel.Confirming() : Panel.Editing(),
         }),
+      ClickedExport: ($) => $.evolve({}).emit(ControlsEvents.ExportedGpx()),
     },
     view: (h, model) => {
       const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
@@ -386,7 +400,7 @@ export const RunControls = Html.component({
         .class("rr-card", "rr-card-pad", "rr-run-controls")
         .attr("aria-label", "Run controls")
         .children(
-          controlsHead(h, model.panel._tag, model.saved),
+          controlsHead(h, model.panel._tag, model.saved, h.props.gpx),
           panelBody(h, model.panel._tag, model.form, shoes),
           model.failure === null
             ? null

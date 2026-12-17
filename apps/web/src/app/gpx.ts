@@ -8,6 +8,7 @@ import type { CreateRouteRequest, RouteShape } from "@leveret/contract/Routes";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import { isoText } from "./format.ts";
 
 /** One track point: the position in degrees and the elevation in metres, or `null`. */
 interface TrackPoint {
@@ -285,4 +286,122 @@ export const routeFromGpx = (text: string, filename: string): GpxImport => {
       polyline: encodePolyline(thinned(points)),
     },
   };
+};
+
+/** The characters that XML text and attributes must escape, with `&` first. */
+const XML_ESCAPES: ReadonlyArray<readonly [string, string]> = [
+  ["&", "&amp;"],
+  ["<", "&lt;"],
+  [">", "&gt;"],
+  ['"', "&quot;"],
+  ["'", "&apos;"],
+];
+
+/** Text with the XML special characters escaped. */
+const xmlText = (text: string): string =>
+  Arr.reduce(XML_ESCAPES, text, (current, [character, entity]) =>
+    Str.replaceAll(character, entity)(current),
+  );
+
+/** The columns of a run that the GPX export reads. */
+interface RunTrack {
+  readonly startedAt: number;
+  readonly name: string;
+  readonly elapsedSec: ReadonlyArray<number>;
+  readonly lat: ReadonlyArray<number | null>;
+  readonly lon: ReadonlyArray<number | null>;
+  readonly altitudeM: ReadonlyArray<number | null>;
+}
+
+/** A sample value that is a finite number. */
+const isFiniteValue = (value: number | null | undefined): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
+/** A position in the latitude and longitude ranges that is not the null island. */
+const onGlobe = (lat: number, lon: number): boolean =>
+  Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && (lat !== 0 || lon !== 0);
+
+/** The position of one sample that GPX can hold: finite, in range, and not the null island. */
+const gpsPoint = (
+  lat: number | null | undefined,
+  lon: number | null | undefined,
+): { readonly lat: number; readonly lon: number } | null =>
+  isFiniteValue(lat) && isFiniteValue(lon) && onGlobe(lat, lon) ? { lat, lon } : null;
+
+/**
+ * `true` when the columns hold at least two positions that the GPX export
+ * writes, with the check of `gpxFromRun`: finite, in range, and not the null
+ * island.
+ */
+export const hasGpsTrack = (
+  lat: ReadonlyArray<number | null>,
+  lon: ReadonlyArray<number | null>,
+): boolean => {
+  let found = 0;
+  for (const [index, value] of lat.entries()) {
+    if (gpsPoint(value, lon[index]) !== null) {
+      found += 1;
+      if (found >= MIN_POINTS) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+/** One `trkpt` line of the export: the position, the elevation, and the time. */
+const trackPoint = (track: RunTrack, index: number): string | null => {
+  const point = gpsPoint(track.lat[index], track.lon[index]);
+  if (point === null) {
+    return null;
+  }
+  const ele = track.altitudeM[index];
+  const seconds = track.elapsedSec[index];
+  const time = seconds === undefined ? null : isoText(track.startedAt + seconds * 1000);
+  const eleTag =
+    ele === null || ele === undefined || !Number.isFinite(ele)
+      ? ""
+      : `<ele>${ele.toFixed(1)}</ele>`;
+  const timeTag = time === null ? "" : `<time>${time}</time>`;
+  return `<trkpt lat="${point.lat.toFixed(7)}" lon="${point.lon.toFixed(7)}">${eleTag}${timeTag}</trkpt>`;
+};
+
+/**
+ * The GPS track of a run as a GPX 1.1 file with one `trk`: each sample
+ * with a position, its elevation and its time. `null` for a run with fewer
+ * than two positions, such as an indoor run.
+ */
+export const gpxFromRun = (track: RunTrack): string | null => {
+  const points = Arr.getSomes(
+    Arr.map(track.elapsedSec, (_, index) => Option.fromNullOr(trackPoint(track, index))),
+  );
+  if (points.length < MIN_POINTS) {
+    return null;
+  }
+  const name = xmlText(track.name);
+  const time = isoText(track.startedAt);
+  return Arr.join(
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<gpx version="1.1" creator="Leveret" xmlns="http://www.topografix.com/GPX/1/1">',
+      `<metadata><name>${name}</name>${time === null ? "" : `<time>${time}</time>`}</metadata>`,
+      `<trk><name>${name}</name><type>running</type><trkseg>`,
+      ...points,
+      "</trkseg></trk>",
+      "</gpx>",
+      "",
+    ],
+    "\n",
+  );
+};
+
+/** The file name of the GPX export of a run: the start day and a slug of its name. */
+export const gpxFilename = (name: string, startedAt: number): string => {
+  const iso = isoText(startedAt);
+  const day = iso === null ? "run" : Str.slice(0, 10)(iso);
+  const slug = Str.replace(
+    /^-+|-+$/gu,
+    "",
+  )(Str.replace(/[^a-z0-9]+/gu, "-")(Str.toLowerCase(name)));
+  return `${day}${slug === "" ? "" : `-${slug}`}.gpx`;
 };

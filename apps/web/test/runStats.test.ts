@@ -5,7 +5,7 @@ import * as Arr from "effect/Array";
 import {
   BEST_DURATIONS,
   bestEfforts,
-  type CpSource,
+  type CpRunSource,
   cpProvenance,
   criticalPowerFit,
   effortEligibility,
@@ -212,7 +212,7 @@ describe("the provenance of critical power", () => {
 
   it("marks a test run and keeps its 3, 12 and 20 minute efforts", () => {
     const test = rows[9];
-    const source: CpSource | undefined = test?.source;
+    const source: CpRunSource | undefined = test?.source;
     expect(source).toBe("test");
     expect(test?.efforts).toStrictEqual([
       { seconds: 180, watts: 400 },
@@ -225,7 +225,7 @@ describe("the provenance of critical power", () => {
   it("marks the source of a CP as unknown when its run is not loaded", () => {
     const unknown = cpProvenance(seasonRoutes["/fitness"].body.cpHistory, []);
     expect(Arr.map(unknown, (row) => row.source)).toStrictEqual(
-      Arr.map(seasonRuns, (): CpSource => "unknown"),
+      Arr.map(seasonRuns, (): CpRunSource => "unknown"),
     );
     expect(unknown[9]?.efforts).toStrictEqual([
       { seconds: 180, watts: null },
@@ -250,7 +250,12 @@ describe("the provenance of critical power", () => {
   });
 
   it("fits CP and W′ from the power curves of the season", () => {
-    expect(criticalPowerFit(seasonRuns)).toStrictEqual({ cpWatts: 300, wPrimeKj: 18 });
+    expect(criticalPowerFit(seasonRuns)).toStrictEqual({
+      cpWatts: 300,
+      wPrimeKj: 18,
+      standardErrorPct: 0,
+      effortCount: 8,
+    });
     expect(criticalPowerFit([])).toBeNull();
   });
 });
