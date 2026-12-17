@@ -82,7 +82,7 @@ struct SettingsView: View {
                 NavigationLink {
                     OfflineMapsView()
                 } label: {
-                    LabeledContent("Offline maps", value: OfflineMaps.size(model.offlineStorage.totalBytes))
+                    LabeledContent("Offline maps", value: OfflineMaps.size(model.savedRouteBytes))
                 }
             }
             Section("Account") {

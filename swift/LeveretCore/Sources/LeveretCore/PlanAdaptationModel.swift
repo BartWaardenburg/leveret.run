@@ -1,6 +1,6 @@
 import Foundation
 
-/// One changed week of an adaptation preview: the load budget and the long run before and after.
+/// One changed week of an adaptation preview: the load budget, the long run and the week marks before and after.
 public struct PlanWeekChange: Hashable, Sendable, Identifiable {
     public let weekNumber: Int
     public let startDate: String
@@ -8,6 +8,10 @@ public struct PlanWeekChange: Hashable, Sendable, Identifiable {
     public let loadAfter: Double
     public let longRunBefore: Double
     public let longRunAfter: Double
+    /// `true` when the adaptation marks the week as a B-race week.
+    public let becomesBRace: Bool
+    /// `true` when the adaptation marks the week as a deload week.
+    public let becomesDeload: Bool
 
     public var id: Int { weekNumber }
     /// The signed change of the load budget.
@@ -88,18 +92,25 @@ public enum PlanAdaptationModel {
     }
 
     /// Returns the weeks that differ between `before` and `after`, matched by week number.
+    ///
+    /// A week also counts as changed when only its B-race mark or its deload mark is new.
     public static func changes(before: [PlanBlockWeek], after: [PlanBlockWeek]) -> [PlanWeekChange] {
         let old = Dictionary(before.map { ($0.weekNumber, $0) }, uniquingKeysWith: { first, _ in first })
         return after.sorted { $0.weekNumber < $1.weekNumber }.compactMap { week in
             guard let previous = old[week.weekNumber] else { return nil }
-            guard previous.loadBudget != week.loadBudget || previous.longRunKm != week.longRunKm else { return nil }
+            let becomesBRace = week.isBRace && !previous.isBRace
+            let becomesDeload = week.isDeload && !previous.isDeload
+            let valuesChanged = previous.loadBudget != week.loadBudget || previous.longRunKm != week.longRunKm
+            guard valuesChanged || becomesBRace || becomesDeload else { return nil }
             return PlanWeekChange(
                 weekNumber: week.weekNumber,
                 startDate: week.startDate,
                 loadBefore: previous.loadBudget,
                 loadAfter: week.loadBudget,
                 longRunBefore: previous.longRunKm,
-                longRunAfter: week.longRunKm
+                longRunAfter: week.longRunKm,
+                becomesBRace: becomesBRace,
+                becomesDeload: becomesDeload
             )
         }
     }

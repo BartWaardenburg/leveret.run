@@ -213,7 +213,7 @@ struct PhoneAPI: Sendable {
 
     /// `POST /runs/:id/restore`. Returns the run with its original samples.
     func restoreRun(id: String) async throws(PhoneAPIError) -> RunDetail {
-        try await request("POST", "/runs/\(try Self.segment(id))/restore", body: NoBody())
+        try await request("POST", "/runs/\(try Self.segment(id))/restore")
     }
 
     /// `GET /plan`. A runner without a plan gets `nil`.
@@ -254,7 +254,7 @@ struct PhoneAPI: Sendable {
 
     /// `POST /account/deletion`. Schedules the deletion of the account.
     func scheduleDeletion() async throws(PhoneAPIError) -> AccountDeletionStatus {
-        try await request("POST", "/account/deletion", body: NoBody())
+        try await request("POST", "/account/deletion")
     }
 
     /// `DELETE /account/deletion`. Cancels a scheduled deletion.

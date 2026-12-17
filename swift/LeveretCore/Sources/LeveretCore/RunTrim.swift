@@ -23,10 +23,19 @@ public enum RunTrim {
     ///
     /// A start that leaves too little room moves back, so the end stays where the runner put it.
     public static func clamped(_ range: RunTrimRange, durationSec: Int) -> RunTrimRange {
-        let total = max(minimumSec, durationSec)
-        let end = min(total, max(minimumSec, range.endSec))
-        let start = min(max(0, range.startSec), end - minimumSec)
-        return RunTrimRange(startSec: max(0, start), endSec: end)
+        clamped(range, within: RunTrimRange(startSec: 0, endSec: max(minimumSec, durationSec)))
+    }
+
+    /// Returns `range` inside `window` with at least `minimumSec` between the ends.
+    ///
+    /// A run that has a trim keeps only the samples of its current trim, so a new trim stays inside that window.
+    /// A start that leaves too little room moves back, but never before the start of `window`.
+    public static func clamped(_ range: RunTrimRange, within window: RunTrimRange) -> RunTrimRange {
+        let lower = max(0, window.startSec)
+        let upper = max(lower + minimumSec, window.endSec)
+        let end = min(upper, max(lower + minimumSec, range.endSec))
+        let start = min(max(lower, range.startSec), end - minimumSec)
+        return RunTrimRange(startSec: max(lower, start), endSec: end)
     }
 
     /// Returns `true` when the server accepts `range` for a run of `durationSec` seconds.

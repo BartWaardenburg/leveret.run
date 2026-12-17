@@ -33,3 +33,23 @@ import Testing
     #expect(RunTrim.isFull(RunTrimRange(startSec: 0, endSec: 3600), durationSec: 3600))
     #expect(RunTrimRange(startSec: 60, endSec: 3500).durationSec == 3440)
 }
+
+@Test func theEffectiveCpIsTheValueInUseUntilTheRunnerAccepts() {
+    // The server value stays in use while a new phone fit waits for consent.
+    #expect(CpConsent.effectiveWatts(isManual: false, manualWatts: nil, serverWatts: 286) == 286)
+    #expect(CpConsent.effectiveWatts(isManual: false, manualWatts: 300, serverWatts: 286) == 286)
+    // Accept stores the fit as the manual value, so the fit is in use after Accept.
+    #expect(CpConsent.effectiveWatts(isManual: true, manualWatts: 283, serverWatts: 286) == 283)
+    #expect(CpConsent.effectiveWatts(isManual: true, manualWatts: nil, serverWatts: 286) == 286)
+    #expect(CpConsent.effectiveWatts(isManual: false, manualWatts: nil, serverWatts: nil) == nil)
+    #expect(CpConsent.effectiveWatts(isManual: true, manualWatts: .nan, serverWatts: 0) == nil)
+}
+
+@Test func aNewTrimOfATrimmedRunStaysInsideTheCurrentTrim() {
+    let window = RunTrimRange(startSec: 60, endSec: 300)
+    #expect(RunTrim.clamped(RunTrimRange(startSec: 59, endSec: 300), within: window) == window)
+    #expect(RunTrim.clamped(RunTrimRange(startSec: 60, endSec: 301), within: window) == window)
+    #expect(RunTrim.clamped(RunTrimRange(startSec: 295, endSec: 300), within: window) == RunTrimRange(startSec: 290, endSec: 300))
+    #expect(RunTrim.clamped(RunTrimRange(startSec: 60, endSec: 61), within: window) == RunTrimRange(startSec: 60, endSec: 70))
+    #expect(RunTrim.clamped(RunTrimRange(startSec: 100, endSec: 200), within: window) == RunTrimRange(startSec: 100, endSec: 200))
+}

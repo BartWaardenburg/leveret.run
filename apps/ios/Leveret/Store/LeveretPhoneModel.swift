@@ -19,6 +19,19 @@ final class LeveretPhoneModel {
         case live
     }
 
+    /// The state of the training plan of the server on this iPhone.
+    ///
+    /// `PUT /plan` replaces the full plan, so the phone sends a plan only after `GET /plan` succeeded.
+    /// A plan from the cache alone can be older than the plan on the server.
+    enum PlanLoadState: Equatable, Sendable {
+        /// `GET /plan` did not answer yet in this session.
+        case unloaded
+        /// The last `GET /plan` failed.
+        case failed
+        /// The last `GET /plan` succeeded, so `trainingPlan` is the plan of the server.
+        case loaded
+    }
+
     /// The state of the last refresh.
     enum SyncState: Equatable, Sendable {
         case idle
@@ -50,14 +63,14 @@ final class LeveretPhoneModel {
     private(set) var syncLog: [SyncEvent] = []
     /// The training plan on the server: the goal race, the block weeks and the adaptations. `nil` without a plan.
     private(set) var trainingPlan: TrainingPlan?
+    /// The state of `trainingPlan`. Only a loaded plan can change with `PUT /plan`.
+    private(set) var planLoadState: PlanLoadState = .unloaded
     /// The active sessions and watch credentials of the account, after `loadAccount()`.
     private(set) var accountSessions: [AccountSession] = []
     /// The deletion state of the account, after `loadAccount()`.
     private(set) var deletion: AccountDeletionStatus?
     /// The fitted critical power that the runner declined with Keep, or `nil`.
     private(set) var keptCpFit: Double?
-    /// The offline map regions on this iPhone: the route identifier and the download record.
-    private(set) var offlineRegions: [String: OfflineRegionRecord] = [:]
     /// The original samples of the trimmed demo runs, so a restore works without a server.
     private var demoOriginals: [String: RunDetail] = [:]
     /// The goal time of the half marathon in seconds.
@@ -163,7 +176,7 @@ final class LeveretPhoneModel {
         apply(results.routes, failures: &failures) { routes = $0; persist(routes, "routes") }
         apply(results.stretches, failures: &failures) { stretches = $0; persist(stretches, "stretches") }
         apply(results.settings, failures: &failures) { settings = $0; persist(settings, "settings") }
-        apply(results.plan, failures: &failures) { trainingPlan = $0; persist(trainingPlan, "training-plan") }
+        applyPlan(results.plan, failures: &failures)
 
         if let failure = failures.first {
             sync = .offline(cache.load([RunRecord].self, key: "runs")?.savedAt)
@@ -358,12 +371,9 @@ final class LeveretPhoneModel {
         return true
     }
 
-    /// The proposal to change the critical power to the fit of the phone, or `nil`.
-    ///
-    /// The value in use is the manual value, or else the last value of the server.
+    /// The proposal to change the critical power in use to the fit of the phone, or `nil`.
     var cpProposal: CpProposal? {
-        let inUse = settings.cpMode == .manual ? settings.manualCpWatts : fitness?.latestCpWatts
-        return CpConsent.proposal(fittedWatts: cpFit?.cpWatts, currentWatts: inUse, keptFittedWatts: keptCpFit)
+        CpConsent.proposal(fittedWatts: cpFit?.cpWatts, currentWatts: currentCp, keptFittedWatts: keptCpFit)
     }
 
     /// Sets the fitted critical power as the manual value with `PATCH /settings`.
@@ -419,10 +429,10 @@ final class LeveretPhoneModel {
             guard epoch == sessionEpoch else { return false }
         }
         accountSessions.removeAll { $0.id == id }
-        if session.scope == .watch, accountSessions.allSatisfy({ $0.scope != .watch }) {
-            watch = nil
-            persist(watch, "watch")
-        }
+        // The identifier of a session is the device identifier, so a revoked watch credential ends that pairing.
+        let revokesPairedWatch = watch.map { $0.deviceId == session.id } ?? false
+        let noWatchLeft = session.scope == .watch && accountSessions.allSatisfy { $0.scope != .watch }
+        if revokesPairedWatch || noWatchLeft { forgetWatch() }
         log(.deleted, "Revoked \(session.label)")
         return true
     }
@@ -464,6 +474,9 @@ final class LeveretPhoneModel {
             let date = now().addingTimeInterval(Double(AccountDeletionStatus.graceDays) * 86400)
             deletion = AccountDeletionStatus(scheduledFor: AccountDeletionStatus.format(date), counts: localCounts)
         }
+        // The server revokes every other session and every watch credential when it schedules the deletion.
+        accountSessions.removeAll { !$0.current }
+        forgetWatch()
         log(.edited, "Account deletion scheduled")
         return true
     }
@@ -482,6 +495,13 @@ final class LeveretPhoneModel {
         }
         log(.edited, "Account deletion cancelled")
         return true
+    }
+
+    /// Removes the paired watch from this iPhone after the server revoked its credential.
+    private func forgetWatch() {
+        guard watch != nil else { return }
+        watch = nil
+        persist(watch, "watch")
     }
 
     /// The counts of the data on this iPhone, for the demo deletion sheet.
@@ -600,9 +620,32 @@ final class LeveretPhoneModel {
         persist(planEdits, "plan-edits")
     }
 
+    /// `true` when the phone can send the plan with `PUT /plan`: in the demo, or after `GET /plan` succeeded.
+    var canSavePlan: Bool { mode == .demo || planLoadState == .loaded }
+
+    /// Fetches the plan with `GET /plan` again, for example after a failed refresh.
+    func reloadPlan() async {
+        guard let api else {
+            planLoadState = .loaded
+            return
+        }
+        let epoch = sessionEpoch
+        let result = await Self.attempt { () async throws(PhoneAPIError) in try await api.plan() }
+        guard epoch == sessionEpoch else { return }
+        var failures: [PhoneAPIError] = []
+        applyPlan(result, failures: &failures)
+        if let failure = failures.first { fail(failure, epoch: epoch) }
+    }
+
     /// Applies an adaptation to the block weeks and stores the plan with `PUT /plan`.
+    ///
+    /// The phone refuses the change until `GET /plan` succeeded, so a failed load never replaces the plan of the server.
     @discardableResult
     func applyAdaptation(_ adaptation: PlanAdaptation) async -> Bool {
+        guard canSavePlan else {
+            errorMessage = "The plan is not loaded. Load the plan again before you change it."
+            return false
+        }
         let current = trainingPlan
         let weeks = PlanAdaptationModel.apply(adaptation, to: current?.blockWeeks ?? [])
         let update = TrainingPlanUpdate(
@@ -638,39 +681,22 @@ final class LeveretPhoneModel {
 
     // MARK: Offline maps
 
-    /// The offline map regions: one corridor region for each saved route with a line.
+    /// The planned offline map regions: one corridor region for each saved route with a line.
+    ///
+    /// The phone does not store map tiles yet, so each size is an estimate and no region is on this iPhone.
     var offlineMapRegions: [OfflineMapRegion] {
         routes.compactMap { route in
             guard let bounds = GeoBounds.around(route.points) else { return nil }
-            let record = offlineRegions[route.id]
-            return OfflineMapRegion(
-                routeId: route.id,
-                name: route.name,
-                bytes: OfflineMaps.estimatedBytes(bounds),
-                state: OfflineRegionState.of(downloadedSeq: record?.routeSeq, currentSeq: route.changeSeq),
-                downloadedAt: record?.downloadedAt
-            )
+            return OfflineMapRegion(routeId: route.id, name: route.name, estimatedBytes: OfflineMaps.estimatedBytes(bounds))
         }
     }
 
-    /// The bytes on this iPhone: the stored map regions and the saved route lines.
-    var offlineStorage: OfflineStorageBreakdown {
-        let regionBytes = offlineMapRegions.filter { $0.state != .notDownloaded }.reduce(0) { $0 + $1.bytes }
-        let routeBytes = (try? JSONEncoder().encode(routes).count) ?? 0
-        return OfflineStorageBreakdown(regionBytes: regionBytes, routeBytes: routeBytes)
-    }
-
-    /// Records the region of a route as stored on this iPhone at the current version of the route.
-    func storeOfflineRegion(routeId: String) {
-        guard let route = routes.first(where: { $0.id == routeId }) else { return }
-        offlineRegions[routeId] = OfflineRegionRecord(routeSeq: route.changeSeq, downloadedAt: now())
-        persist(offlineRegions, "offline-regions")
-    }
-
-    /// Removes the region of a route from this iPhone.
-    func removeOfflineRegion(routeId: String) {
-        offlineRegions[routeId] = nil
-        persist(offlineRegions, "offline-regions")
+    /// The bytes of the saved routes on this iPhone: the size of the route cache file.
+    ///
+    /// The demo keeps its routes in memory only, so it gives the size of the encoded routes.
+    var savedRouteBytes: Int {
+        if mode == .live { return cache.storedByteCount(key: "routes") ?? 0 }
+        return (try? JSONEncoder().encode(routes).count) ?? 0
     }
 
     // MARK: Recovery
@@ -756,8 +782,9 @@ final class LeveretPhoneModel {
         }
     }
 
-    /// The weekly load budget: seven days at the current fitness, so the week holds the fitness level.
+    /// The weekly load budget: the budget of the current block week, or else seven days at the current fitness.
     var loadBudget: Double {
+        if let week = blockWeek(containing: today) { return week.loadBudget }
         guard let fitnessLevel = fitness?.series.last?.fitness, fitnessLevel > 0 else { return 300 }
         return (fitnessLevel * 7 / 10).rounded() * 10
     }
@@ -780,10 +807,13 @@ final class LeveretPhoneModel {
 
     var cpFit: CriticalPowerFit? { CriticalPowerFit.fit(powerEnvelope) }
 
-    /// The critical power for the targets: the manual value, the fit of the phone, or the value of the server.
+    /// The critical power in use for Today, Plan and Fitness: the manual value, or else the value of the server.
+    ///
+    /// The fit of the phone is not in use until the runner accepts the proposal.
     var currentCp: Double? {
-        if settings.cpMode == .manual, let manual = settings.manualCpWatts { return manual }
-        return cpFit?.cpWatts ?? fitness?.latestCpWatts
+        CpConsent.effectiveWatts(
+            isManual: settings.cpMode == .manual, manualWatts: settings.manualCpWatts, serverWatts: fitness?.latestCpWatts
+        )
     }
 
     /// The best efforts of each standard distance, all time.
@@ -881,6 +911,19 @@ final class LeveretPhoneModel {
         persist(syncLog, "sync-log")
     }
 
+    /// Stores the result of `GET /plan` and its load state.
+    private func applyPlan(_ result: Result<TrainingPlan?, PhoneAPIError>, failures: inout [PhoneAPIError]) {
+        switch result {
+        case let .success(plan):
+            trainingPlan = plan
+            planLoadState = .loaded
+            persist(trainingPlan, "training-plan")
+        case let .failure(error):
+            planLoadState = .failed
+            failures.append(error)
+        }
+    }
+
     private func apply<Value>(
         _ result: Result<Value, PhoneAPIError>,
         failures: inout [PhoneAPIError],
@@ -950,7 +993,7 @@ final class LeveretPhoneModel {
         syncLog = cache.load([SyncEvent].self, key: "sync-log")?.value ?? []
         trainingPlan = cache.load(TrainingPlan.self, key: "training-plan")?.value
         keptCpFit = cache.load(Double.self, key: "cp-kept")?.value
-        offlineRegions = cache.load([String: OfflineRegionRecord].self, key: "offline-regions")?.value ?? [:]
+        planLoadState = .unloaded
         if let saved = cache.load([RunRecord].self, key: "runs")?.savedAt { sync = .offline(saved) }
     }
 
@@ -973,10 +1016,10 @@ final class LeveretPhoneModel {
         recovery = seed.recovery
         syncLog = []
         trainingPlan = seed.plan
+        planLoadState = .loaded
         accountSessions = []
         deletion = nil
         keptCpFit = nil
-        offlineRegions = seed.offlineRegions
         demoOriginals = [:]
         halfGoalSec = 6480
         sync = .synced(now())
@@ -999,10 +1042,10 @@ final class LeveretPhoneModel {
         recovery = []
         syncLog = []
         trainingPlan = nil
+        planLoadState = .unloaded
         accountSessions = []
         deletion = nil
         keptCpFit = nil
-        offlineRegions = [:]
         demoOriginals = [:]
     }
 

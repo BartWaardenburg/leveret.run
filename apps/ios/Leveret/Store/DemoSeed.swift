@@ -19,7 +19,6 @@ enum DemoSeed {
         var watch: WatchLink
         var recovery: [RecoveryDay]
         var plan: TrainingPlan
-        var offlineRegions: [String: OfflineRegionRecord]
     }
 
     /// The meters per second for one watt, for a runner of about 70 kg.
@@ -94,11 +93,7 @@ enum DemoSeed {
                     hrvMs: (62 + 7 * noise(day, 13)).rounded()
                 )
             },
-            plan: makePlan(monday: monday),
-            offlineRegions: Dictionary(uniqueKeysWithValues: routes.prefix(2).enumerated().map { index, route in
-                // The second route changed after its download, so the demo shows an update.
-                (route.id, OfflineRegionRecord(routeSeq: route.changeSeq - index, downloadedAt: Date(timeIntervalSince1970: Double((todayDay - 2 - index * 5) * 86400))))
-            })
+            plan: makePlan(monday: monday)
         )
     }
 
@@ -134,7 +129,7 @@ enum DemoSeed {
             AccountSession(id: "demo-session-web", label: "Safari on Mac", scope: .full, createdAt: ms - 12 * day, lastSeenAt: ms - 2 * day, current: false),
         ]
         if let watch {
-            sessions.append(AccountSession(id: "demo-session-watch", label: watch.deviceLabel, scope: .watch, createdAt: ms - 30 * day, lastSeenAt: ms - day / 2, current: false))
+            sessions.append(AccountSession(id: watch.deviceId, label: watch.deviceLabel, scope: .watch, createdAt: ms - 30 * day, lastSeenAt: ms - day / 2, current: false))
         }
         return sessions
     }

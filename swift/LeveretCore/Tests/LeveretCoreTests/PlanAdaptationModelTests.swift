@@ -55,3 +55,26 @@ private let block: [PlanBlockWeek] = (0..<4).map { index in
     #expect(PlanAdaptationModel.signed(-0.04, digits: 1) == "0.0")
     #expect(PlanAdaptationModel.signed(-4.25, digits: 1) == "\u{2212}4.3")
 }
+
+@Test func aFullCapacityBRaceInTheFinalWeekShowsAsAChange() {
+    let race = PlanAdaptation(id: "b", kind: .bRace, startDate: "2027-01-06", endDate: "2027-01-06", capacityPct: 100)
+    let after = PlanAdaptationModel.apply(race, to: block)
+    #expect(after[3].isBRace)
+    #expect(after[3].loadBudget == block[3].loadBudget)
+    #expect(after[3].longRunKm == block[3].longRunKm)
+
+    let changes = PlanAdaptationModel.changes(before: block, after: after)
+    #expect(changes.map(\.weekNumber) == [4])
+    #expect(changes[0].becomesBRace)
+    #expect(!changes[0].becomesDeload)
+    #expect(changes[0].loadDelta == 0)
+}
+
+@Test func aNewDeloadMarkAloneShowsAsAChange() {
+    var after = block
+    after[1].isDeload = true
+    let changes = PlanAdaptationModel.changes(before: block, after: after)
+    #expect(changes.map(\.weekNumber) == [2])
+    #expect(changes[0].becomesDeload)
+    #expect(PlanAdaptationModel.changes(before: after, after: after).isEmpty)
+}

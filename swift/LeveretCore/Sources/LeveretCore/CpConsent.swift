@@ -25,6 +25,16 @@ public enum CpConsent {
     /// The smallest change in watts that gives a proposal.
     public static let thresholdWatts = 3
 
+    /// Returns the critical power in use: the manual value in manual mode, else the last value of the server.
+    ///
+    /// A new fit of the phone never counts here. It becomes the value in use only after the runner accepts it,
+    /// because Accept stores the fit as the manual value.
+    public static func effectiveWatts(isManual: Bool, manualWatts: Double?, serverWatts: Double?) -> Double? {
+        if isManual, let manualWatts, manualWatts.isFinite, manualWatts > 0 { return manualWatts }
+        guard let serverWatts, serverWatts.isFinite, serverWatts > 0 else { return nil }
+        return serverWatts
+    }
+
     /// Returns the proposal, or `nil` when the change is too small or the runner declined this fit.
     public static func proposal(fittedWatts: Double?, currentWatts: Double?, keptFittedWatts: Double? = nil) -> CpProposal? {
         guard let fittedWatts, let currentWatts, fittedWatts.isFinite, currentWatts.isFinite, fittedWatts > 0, currentWatts > 0 else {

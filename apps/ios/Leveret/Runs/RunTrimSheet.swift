@@ -14,8 +14,10 @@ struct RunTrimSheet: View {
 
     private var timeline: Int { max(RunTrim.minimumSec, detail.trimTimelineSec) }
     private var initial: RunTrimRange { detail.trim ?? RunTrimRange(startSec: 0, endSec: timeline) }
+    /// The range that a new trim can keep: the current trim, or the full run. Only a restore widens it again.
+    private var window: RunTrimRange { RunTrim.clamped(initial, durationSec: timeline) }
     private var canApply: Bool {
-        RunTrim.isValid(range, durationSec: timeline) && range != initial && !RunTrim.isFull(range, durationSec: timeline) && !isSending
+        RunTrim.isValid(range, durationSec: timeline) && range != window && !RunTrim.isFull(range, durationSec: timeline) && !isSending
     }
 
     var body: some View {
@@ -37,10 +39,10 @@ struct RunTrimSheet: View {
                     }
                 }
                 Section("Start") {
-                    TrimControl(label: "Start", seconds: startBinding, bounds: 0...max(0, timeline - RunTrim.minimumSec))
+                    TrimControl(label: "Start", seconds: startBinding, bounds: window.startSec...max(window.startSec, window.endSec - RunTrim.minimumSec))
                 }
                 Section("End") {
-                    TrimControl(label: "End", seconds: endBinding, bounds: RunTrim.minimumSec...timeline)
+                    TrimControl(label: "End", seconds: endBinding, bounds: (window.startSec + RunTrim.minimumSec)...max(window.startSec + RunTrim.minimumSec, window.endSec))
                 }
                 if detail.trim != nil {
                     Section {
@@ -72,7 +74,7 @@ struct RunTrimSheet: View {
                     .disabled(!canApply)
                 }
             }
-            .onAppear { range = initial }
+            .onAppear { range = window }
         }
         .presentationDetents([.large])
     }
@@ -80,18 +82,14 @@ struct RunTrimSheet: View {
     private var startBinding: Binding<Int> {
         Binding(
             get: { range.startSec },
-            set: { range = RunTrim.clamped(RunTrimRange(startSec: $0, endSec: range.endSec), durationSec: timeline) }
+            set: { range = RunTrim.clamped(RunTrimRange(startSec: $0, endSec: range.endSec), within: window) }
         )
     }
 
     private var endBinding: Binding<Int> {
         Binding(
             get: { range.endSec },
-            set: { value in
-                let end = min(timeline, max(RunTrim.minimumSec, value))
-                let start = min(range.startSec, end - RunTrim.minimumSec)
-                range = RunTrimRange(startSec: max(0, start), endSec: end)
-            }
+            set: { range = RunTrim.clamped(RunTrimRange(startSec: range.startSec, endSec: $0), within: window) }
         )
     }
 

@@ -12,6 +12,7 @@ struct AdaptPlanSheet: View {
     @State private var end = Date()
     @State private var capacity: Double = PlanAdaptationModel.defaultCapacityPct(.vacation)
     @State private var isSending = false
+    @State private var isReloading = false
 
     var body: some View {
         let adaptation = draft
@@ -50,8 +51,26 @@ struct AdaptPlanSheet: View {
                 } footer: {
                     Text("The share of your normal training that stays possible on these days.")
                 }
+                if !model.canSavePlan {
+                    Section {
+                        Label("The plan did not load from the server. Changes stay off until the plan loads, so the plan on the server stays safe.", systemImage: "exclamationmark.triangle")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Tokens.Colour.deepHeather)
+                        Button(isReloading ? "Loading plan" : "Retry", systemImage: "arrow.clockwise") {
+                            isReloading = true
+                            Task {
+                                await model.reloadPlan()
+                                isReloading = false
+                            }
+                        }
+                        .disabled(isReloading)
+                    }
+                }
                 Section {
-                    if before.isEmpty {
+                    if !model.canSavePlan {
+                        Text("Load the plan to see the changed weeks.")
+                            .foregroundStyle(Tokens.Colour.muted)
+                    } else if before.isEmpty {
                         Text("No training block on the server yet. The change is stored with the plan.")
                             .foregroundStyle(Tokens.Colour.muted)
                     } else if changes.isEmpty {
@@ -84,7 +103,7 @@ struct AdaptPlanSheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Tokens.Colour.deepOlive)
-                .disabled(isSending || !isValid)
+                .disabled(isSending || !isValid || !model.canSavePlan)
                 .padding(PhoneLayout.gutter)
                 .background(.bar)
             }
@@ -130,6 +149,16 @@ private struct WeekChangeRow: View {
                 delta: PlanAdaptationModel.signed(change.longRunDelta, digits: 1),
                 unit: "km"
             )
+            if change.becomesBRace {
+                Label("Becomes a B-race week", systemImage: "flag")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Tokens.Colour.ink)
+            }
+            if change.becomesDeload {
+                Label("Becomes a deload week", systemImage: "arrow.down.right")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Tokens.Colour.ink)
+            }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)

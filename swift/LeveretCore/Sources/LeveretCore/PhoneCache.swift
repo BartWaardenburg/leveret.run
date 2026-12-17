@@ -63,6 +63,15 @@ public struct PhoneCache: Sendable {
         return PhoneCacheEntry(value: envelope.value, savedAt: Date(timeIntervalSince1970: Double(envelope.savedAtMs) / 1000))
     }
 
+    /// Returns the size in bytes of the file under `key` on disk, or `nil` when the file is missing.
+    public func storedByteCount(key: String) -> Int? {
+        guard let url = try? fileURL(for: key),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attributes[.size] as? NSNumber
+        else { return nil }
+        return size.intValue
+    }
+
     /// Removes the file under `key`. A missing file is not an error.
     public func remove(key: String) throws(PhoneCacheError) {
         try Self.removeItem(at: try fileURL(for: key))

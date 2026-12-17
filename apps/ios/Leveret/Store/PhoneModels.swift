@@ -573,21 +573,12 @@ extension RouteRecord {
     }
 }
 
-/// The record of one offline map region on this iPhone.
-struct OfflineRegionRecord: Codable, Hashable, Sendable {
-    /// The `changeSeq` of the route at the download. A later route change makes the region old.
-    var routeSeq: Int
-    var downloadedAt: Date
-}
-
-/// One offline map region for the Offline maps screen.
+/// One planned offline map region for the Offline maps screen. The phone does not store map tiles yet.
 struct OfflineMapRegion: Hashable, Sendable, Identifiable {
     var routeId: String
     var name: String
-    /// The estimated size of the map tiles of the region.
-    var bytes: Int
-    var state: OfflineRegionState
-    var downloadedAt: Date?
+    /// The estimated size of the map tiles of the region. These bytes are not on this iPhone.
+    var estimatedBytes: Int
 
     var id: String { routeId }
 }

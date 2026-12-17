@@ -117,9 +117,9 @@ struct RouteDetailView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionTitle(title: "Offline region")
-                    Label(regionText(region), systemImage: region?.state == .downloaded ? "checkmark.circle" : "arrow.down.circle")
+                    Label(regionText(region), systemImage: "map")
                         .font(.system(size: 15))
-                        .foregroundStyle(region?.state == .downloaded ? Tokens.Colour.olive : Tokens.Colour.muted)
+                        .foregroundStyle(Tokens.Colour.muted)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
@@ -133,12 +133,7 @@ struct RouteDetailView: View {
 
     private func regionText(_ region: OfflineMapRegion?) -> String {
         guard let region else { return "No map region" }
-        let size = OfflineMaps.size(region.bytes)
-        switch region.state {
-        case .downloaded: return "On iPhone · \(size)"
-        case .updateAvailable: return "Update available · \(size)"
-        case .notDownloaded: return "Not downloaded · \(size)"
-        }
+        return "Estimated \(OfflineMaps.size(region.estimatedBytes)) · Tile packs not yet available"
     }
 
     /// Writes the GPX file of the route to the temporary folder and returns its URL.
