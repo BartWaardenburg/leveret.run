@@ -2,6 +2,7 @@
  * UserStore v6 entity operations: Best Efforts records, shoe garage, saved GPX
  * routes, Personal Stretches, and per-user settings.
  */
+import { GoalRace, PlanAdaptation, PlanBlockWeek } from "@leveret/contract/Plan";
 import type { BestEffortRecord } from "@leveret/contract/Records";
 import { RouteBreakdownEntry, RouteShape } from "@leveret/contract/Routes";
 import {
@@ -22,9 +23,13 @@ import * as Schema from "effect/Schema";
 import {
   type DeleteEntityResult,
   LATEST_SCHEMA_VERSION,
+  type StoredAccountCounts,
+  type StoredAccountDeletionState,
   type StoredCreateRouteInput,
   type StoredCreateShoeInput,
   type StoredCreateStretchInput,
+  type StoredPlan,
+  type StoredPutPlanInput,
   type StoredRecordsReport,
   type StoredRoute,
   type StoredSettings,
@@ -43,6 +48,25 @@ const NullableString = Schema.NullOr(Schema.String);
 
 const FamiliesJsonSchema = Schema.fromJsonString(Schema.Array(WorkoutFamily));
 const BreakdownJsonSchema = Schema.fromJsonString(Schema.Array(RouteBreakdownEntry));
+const GoalRaceJsonSchema = Schema.fromJsonString(GoalRace);
+const BlockWeeksJsonSchema = Schema.fromJsonString(Schema.Array(PlanBlockWeek));
+const AdaptationsJsonSchema = Schema.fromJsonString(Schema.Array(PlanAdaptation));
+
+const RawPlanRow = Schema.Struct({
+  goal_race: NullableString,
+  block_weeks: Schema.String,
+  adaptations: Schema.String,
+  updated_at: Schema.Finite,
+  change_seq: Schema.Finite,
+});
+
+const RawAccountDeletionRow = Schema.Struct({
+  scheduled_for: NullableFinite,
+});
+
+const RawCountRow = Schema.Struct({
+  count: Schema.Finite,
+});
 
 const RawBestEffortRow = Schema.Struct({
   run_id: Schema.String,
@@ -690,5 +714,158 @@ export const updateSettings = <R>(
       );
 
       return next;
+    }),
+  );
+
+/** Reads the user's persisted training plan, or `null` when none is saved. */
+export const getPlan = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<StoredPlan | null, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+    const rows = yield* sql.exec("SELECT * FROM training_plan WHERE id = 1");
+    const first = Arr.head(rows);
+    if (Option.isNone(first)) {
+      return null;
+    }
+    const row = yield* decodeRow(RawPlanRow, "getPlan.row", first.value);
+    const goalRace =
+      row.goal_race === null
+        ? null
+        : yield* decodeRow(GoalRaceJsonSchema, "getPlan.goalRace", row.goal_race);
+    const blockWeeks = yield* decodeRow(
+      BlockWeeksJsonSchema,
+      "getPlan.blockWeeks",
+      row.block_weeks,
+    );
+    const adaptations = yield* decodeRow(
+      AdaptationsJsonSchema,
+      "getPlan.adaptations",
+      row.adaptations,
+    );
+    return {
+      goalRace,
+      blockWeeks: Arr.fromIterable(blockWeeks),
+      adaptations: Arr.fromIterable(adaptations),
+      updatedAt: row.updated_at,
+      changeSeq: row.change_seq,
+    };
+  });
+
+/** Replaces the user's persisted training plan and advances `change_seq`. */
+export const putPlan = <R>(
+  sql: UserStoreSql<R>,
+  input: StoredPutPlanInput,
+  nowMs: number,
+): Effect.Effect<StoredPlan, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const changeSeq = yield* incrementChangeSeq(sql);
+      const goalRaceJson =
+        input.goalRace === null
+          ? null
+          : yield* encodeJsonField(GoalRaceJsonSchema, "putPlan.goalRace", input.goalRace);
+      const blockWeeksJson = yield* encodeJsonField(
+        BlockWeeksJsonSchema,
+        "putPlan.blockWeeks",
+        input.blockWeeks,
+      );
+      const adaptationsJson = yield* encodeJsonField(
+        AdaptationsJsonSchema,
+        "putPlan.adaptations",
+        input.adaptations,
+      );
+
+      yield* sql.exec(
+        `INSERT INTO training_plan (
+          id, goal_race, block_weeks, adaptations, updated_at, change_seq
+        ) VALUES (1, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          goal_race = excluded.goal_race,
+          block_weeks = excluded.block_weeks,
+          adaptations = excluded.adaptations,
+          updated_at = excluded.updated_at,
+          change_seq = excluded.change_seq`,
+        [goalRaceJson, blockWeeksJson, adaptationsJson, nowMs, changeSeq],
+      );
+
+      return {
+        goalRace: input.goalRace,
+        blockWeeks: Arr.fromIterable(input.blockWeeks),
+        adaptations: Arr.fromIterable(input.adaptations),
+        updatedAt: nowMs,
+        changeSeq,
+      };
+    }),
+  );
+
+const readTableCount = <R>(
+  sql: UserStoreSql<R>,
+  table: "runs" | "routes" | "stretches" | "shoes",
+): Effect.Effect<number, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const rows = yield* sql.exec(`SELECT COUNT(*) AS count FROM ${table}`);
+    const first = Arr.head(rows);
+    if (Option.isNone(first)) {
+      return 0;
+    }
+    const decoded = yield* decodeRow(RawCountRow, `readTableCount.${table}`, first.value);
+    return decoded.count;
+  });
+
+const readAccountCounts = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<StoredAccountCounts, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const runs = yield* readTableCount(sql, "runs");
+    const routes = yield* readTableCount(sql, "routes");
+    const stretches = yield* readTableCount(sql, "stretches");
+    const shoes = yield* readTableCount(sql, "shoes");
+    return { runs, routes, stretches, shoes };
+  });
+
+/** Reads the user's scheduled account deletion timestamp and stored item counts. */
+export const getAccountDeletion = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<StoredAccountDeletionState, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+    const rows = yield* sql.exec("SELECT scheduled_for FROM account_deletion WHERE id = 1");
+    const first = Arr.head(rows);
+    let scheduledForMs: number | null = null;
+    if (Option.isSome(first)) {
+      const decoded = yield* decodeRow(
+        RawAccountDeletionRow,
+        "getAccountDeletion.row",
+        first.value,
+      );
+      scheduledForMs = decoded.scheduled_for;
+    }
+    const counts = yield* readAccountCounts(sql);
+    return { scheduledForMs, counts };
+  });
+
+/** Sets or clears the scheduled account deletion timestamp and returns updated state. */
+export const setAccountDeletion = <R>(
+  sql: UserStoreSql<R>,
+  scheduledForMs: number | null,
+  nowMs: number,
+): Effect.Effect<StoredAccountDeletionState, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const changeSeq = yield* incrementChangeSeq(sql);
+      yield* sql.exec(
+        `INSERT INTO account_deletion (id, scheduled_for, updated_at, change_seq)
+         VALUES (1, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           scheduled_for = excluded.scheduled_for,
+           updated_at = excluded.updated_at,
+           change_seq = excluded.change_seq`,
+        [scheduledForMs, nowMs, changeSeq],
+      );
+      const counts = yield* readAccountCounts(sql);
+      return { scheduledForMs, counts };
     }),
   );

@@ -2,6 +2,7 @@
  * The routes of the API Worker: the `LeveretApi` of `@leveret/contract` with
  * its handlers and `SessionAuth` middleware.
  */
+import { ACCOUNT_DOCUMENT_VERSION } from "@leveret/contract/Account";
 import { LeveretApi } from "@leveret/contract/Api";
 import { CurrentSession, SessionAuth, SessionCookieSecurity } from "@leveret/contract/Auth";
 import {
@@ -12,14 +13,26 @@ import {
   NotFoundError,
   Unauthorized,
 } from "@leveret/contract/Errors";
+import { PLAN_DOCUMENT_VERSION } from "@leveret/contract/Plan";
 import { PREPARED_RUN_VERSION } from "@leveret/contract/PreparedRun";
 import { RECORDING_FORMAT_VERSION } from "@leveret/contract/Recording";
-import { RUN_DOCUMENT_VERSION, type RunSummary } from "@leveret/contract/Runs";
+import {
+  RUN_DOCUMENT_VERSION,
+  type RunSampleColumnsDocument,
+  type RunSummary,
+} from "@leveret/contract/Runs";
 import { decodeSampleColumns, encodeSampleColumns, sha256Hex } from "@leveret/ingest/ColumnCodec";
 import { parseFitBuffer } from "@leveret/ingest/FitParser";
 import { decodeRecording, summarizeWatchRecording } from "@leveret/ingest/RecordingCodec";
 import { extractRunBestEfforts } from "@leveret/models/bestEfforts";
 import { computeSteadyEfficiency } from "@leveret/models/efficiency";
+import {
+  type RunTrimSampleColumns,
+  sliceSampleColumns,
+  summarizeRunColumns,
+  trimRunSamples,
+  validateTrimRange,
+} from "@leveret/models/Trim";
 import { THRESHOLD_5X4M_WORKOUT } from "@leveret/workouts/Catalogue";
 import { compileWorkout } from "@leveret/workouts/Compiler";
 import * as Arr from "effect/Array";
@@ -31,6 +44,7 @@ import type * as Etag from "effect/http/Etag";
 import type * as HttpPlatform from "effect/http/HttpPlatform";
 import type * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
 import type * as Path from "effect/Path";
@@ -40,16 +54,21 @@ import { decodeBase64Bytes, randomToken, sha256HexString } from "../auth/crypto.
 import type { PasskeyAuthService } from "../auth/service.ts";
 import type {
   DeleteEntityResult,
+  OriginalRunSummary,
   RecordRunInput,
   RecordRunResult,
   RecordWatchRecordingResult,
+  StoredAccountDeletionState,
   StoredCreateRouteInput,
   StoredCreateShoeInput,
   StoredCreateStretchInput,
   StoredFitnessReport,
+  StoredPlan,
+  StoredPutPlanInput,
   StoredRecordsReport,
   StoredRoute,
   StoredRun,
+  StoredRunMetricsUpdate,
   StoredRunPatch,
   StoredSettings,
   StoredShoe,
@@ -129,7 +148,71 @@ export interface ApiBackend {
     userId: string,
     patch: StoredUpdateSettingsInput,
   ) => Effect.Effect<StoredSettings, InternalError>;
+  readonly applyRunMetricsUpdate: (
+    userId: string,
+    runId: string,
+    update: StoredRunMetricsUpdate,
+  ) => Effect.Effect<StoredRun | null, InternalError>;
+  readonly getPlan: (userId: string) => Effect.Effect<StoredPlan | null, InternalError>;
+  readonly putPlan: (
+    userId: string,
+    input: StoredPutPlanInput,
+    nowMs: number,
+  ) => Effect.Effect<StoredPlan, InternalError>;
+  readonly getAccountDeletion: (
+    userId: string,
+  ) => Effect.Effect<StoredAccountDeletionState, InternalError>;
+  readonly setAccountDeletion: (
+    userId: string,
+    scheduledForMs: number | null,
+    nowMs: number,
+  ) => Effect.Effect<StoredAccountDeletionState, InternalError>;
 }
+
+const DELETION_GRACE_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
+
+const toIsoDateTime = (epochMs: number): string => DateTime.formatIso(DateTime.makeUnsafe(epochMs));
+
+const toContractColumns = (columns: RunTrimSampleColumns): RunSampleColumnsDocument => ({
+  elapsedSec: Arr.fromIterable(columns.elapsedSec),
+  powerW: Arr.fromIterable(columns.powerW),
+  heartRateBpm: Arr.fromIterable(columns.heartRateBpm),
+  speedMps: Arr.fromIterable(columns.speedMps),
+  cadenceSpm: Arr.fromIterable(columns.cadenceSpm),
+  altitudeM: Arr.fromIterable(columns.altitudeM),
+  distanceM: Arr.fromIterable(columns.distanceM),
+  lat: Arr.fromIterable(columns.lat),
+  lon: Arr.fromIterable(columns.lon),
+  ...(columns.formPowerW === undefined ? {} : { formPowerW: Arr.fromIterable(columns.formPowerW) }),
+  ...(columns.legSpringStiffness === undefined
+    ? {}
+    : { legSpringStiffness: Arr.fromIterable(columns.legSpringStiffness) }),
+  ...(columns.airPowerW === undefined ? {} : { airPowerW: Arr.fromIterable(columns.airPowerW) }),
+  ...(columns.temperatureC === undefined
+    ? {}
+    : { temperatureC: Arr.fromIterable(columns.temperatureC) }),
+});
+
+const exportContentTypeForKey = (objectKey: string, filename: string): string => {
+  const lower = Str.toLowerCase(objectKey.length > 0 ? objectKey : filename);
+  if (Str.endsWith(".fit")(lower)) {
+    return "application/vnd.ant.fit";
+  }
+  if (Str.endsWith(".json")(lower)) {
+    return "application/json";
+  }
+  return "application/octet-stream";
+};
+
+const pickRestoredSummary = (
+  saved: OriginalRunSummary | null,
+  fallback: OriginalRunSummary,
+): OriginalRunSummary => saved ?? fallback;
+
+const sanitizeDispositionFilename = (filename: string): string => {
+  const cleaned = Str.replace(/[^A-Za-z0-9._-]/gu, "_")(Str.trim(filename));
+  return cleaned.length > 0 ? cleaned : "run.fit";
+};
 
 const requireFullSession = Effect.filterOrFail(
   CurrentSession,
@@ -587,11 +670,22 @@ export const makeApiRoutes = (
           const columns = yield* decodeSampleColumns(bytes).pipe(
             Effect.mapError((error) => new InternalError({ message: error.message })),
           );
+          const hasTrim = run.trimStartSec !== null && run.trimEndSec !== null;
+          const displayColumns = hasTrim
+            ? toContractColumns(
+                sliceSampleColumns(columns, {
+                  startSec: run.trimStartSec,
+                  endSec: run.trimEndSec,
+                }),
+              )
+            : columns;
           return {
             version: RUN_DOCUMENT_VERSION,
             run: toRunSummary(run),
-            columns,
+            columns: displayColumns,
             stepResults: Arr.fromIterable(run.stepResults),
+            trim: hasTrim ? { startSec: run.trimStartSec, endSec: run.trimEndSec } : null,
+            canRestore: hasTrim,
           };
         }),
       )
@@ -636,6 +730,195 @@ export const makeApiRoutes = (
             deletedRunId: deleted.deletedId,
             changeSeq: deleted.changeSeq,
           };
+        }),
+      )
+      .handle("trim", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const existing = yield* backend.getRun(session.userId, params.runId);
+          if (existing === null) {
+            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
+          }
+          const bytes = yield* backend.getRunObject(existing.sampleObjectKey);
+          if (bytes === null) {
+            return yield* new InternalError({
+              message: `Sample object missing for run ${params.runId}.`,
+            });
+          }
+          const originalColumns = yield* decodeSampleColumns(bytes).pipe(
+            Effect.mapError((error) => new InternalError({ message: error.message })),
+          );
+          const lastElapsed =
+            originalColumns.elapsedSec.length > 0
+              ? (originalColumns.elapsedSec[originalColumns.elapsedSec.length - 1] ?? 0)
+              : 0;
+          const originalDurationSec =
+            existing.originalDurationSec ?? Math.max(existing.durationSec, lastElapsed);
+
+          const validation = validateTrimRange(
+            { startSec: payload.startSec, endSec: payload.endSec },
+            originalDurationSec,
+          );
+          if (!validation.ok) {
+            return yield* new BadRequestError({ message: validation.reason });
+          }
+
+          const trimmed = trimRunSamples(originalColumns, {
+            startSec: validation.startSec,
+            endSec: validation.endSec,
+          });
+          const runDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(existing.startedAt));
+          const bestEfforts = extractRunBestEfforts({
+            runId: existing.id,
+            date: runDate,
+            elapsedSec: trimmed.columns.elapsedSec,
+            distanceM: trimmed.columns.distanceM,
+            powerW: trimmed.columns.powerW,
+            heartRateBpm: trimmed.columns.heartRateBpm,
+          });
+
+          const updated = yield* backend.applyRunMetricsUpdate(session.userId, existing.id, {
+            durationSec: trimmed.durationSec,
+            distanceM: trimmed.distanceM,
+            averagePowerW: trimmed.averagePowerW,
+            maxPowerW: trimmed.maxPowerW,
+            averageHeartRateBpm: trimmed.averageHeartRateBpm,
+            maxHeartRateBpm: trimmed.maxHeartRateBpm,
+            averageSpeedMps: trimmed.averageSpeedMps,
+            averageCadenceSpm: trimmed.averageCadenceSpm,
+            elevationGainM: trimmed.elevationGainM,
+            signature64: {
+              paceSecPerKm: Arr.fromIterable(trimmed.signature64.paceSecPerKm),
+              heartRateBpm: Arr.fromIterable(trimmed.signature64.heartRateBpm),
+            },
+            bestPowers: trimmed.bestPowers,
+            bestEfforts,
+            decouplingPct: trimmed.decouplingPct,
+            efficiencyWPerBpm: trimmed.efficiencyWPerBpm,
+            powerW: trimmed.columns.powerW,
+            trimStartSec: validation.startSec,
+            trimEndSec: validation.endSec,
+            originalDurationSec,
+          });
+          if (updated === null) {
+            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
+          }
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            run: toRunSummary(updated),
+            columns: toContractColumns(trimmed.columns),
+            stepResults: Arr.fromIterable(updated.stepResults),
+            trim: { startSec: validation.startSec, endSec: validation.endSec },
+            canRestore: true,
+          };
+        }),
+      )
+      .handle("restore", ({ params }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const existing = yield* backend.getRun(session.userId, params.runId);
+          if (existing === null) {
+            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
+          }
+          const bytes = yield* backend.getRunObject(existing.sampleObjectKey);
+          if (bytes === null) {
+            return yield* new InternalError({
+              message: `Sample object missing for run ${params.runId}.`,
+            });
+          }
+          const originalColumns = yield* decodeSampleColumns(bytes).pipe(
+            Effect.mapError((error) => new InternalError({ message: error.message })),
+          );
+          if (existing.trimStartSec === null && existing.trimEndSec === null) {
+            return {
+              version: RUN_DOCUMENT_VERSION,
+              run: toRunSummary(existing),
+              columns: originalColumns,
+              stepResults: Arr.fromIterable(existing.stepResults),
+              trim: null,
+              canRestore: false,
+            };
+          }
+          const lastElapsed =
+            originalColumns.elapsedSec.length > 0
+              ? (originalColumns.elapsedSec[originalColumns.elapsedSec.length - 1] ?? 0)
+              : 0;
+          const originalDurationSec =
+            existing.originalDurationSec ?? Math.max(existing.durationSec, lastElapsed);
+          const restored = summarizeRunColumns(originalColumns, {
+            durationSec: originalDurationSec,
+          });
+          const summary = pickRestoredSummary(existing.originalSummary, restored);
+          const runDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(existing.startedAt));
+          const bestEfforts = extractRunBestEfforts({
+            runId: existing.id,
+            date: runDate,
+            elapsedSec: originalColumns.elapsedSec,
+            distanceM: originalColumns.distanceM,
+            powerW: originalColumns.powerW,
+            heartRateBpm: originalColumns.heartRateBpm,
+          });
+
+          const updated = yield* backend.applyRunMetricsUpdate(session.userId, existing.id, {
+            durationSec: summary.durationSec,
+            distanceM: summary.distanceM,
+            averagePowerW: summary.averagePowerW,
+            maxPowerW: summary.maxPowerW,
+            averageHeartRateBpm: summary.averageHeartRateBpm,
+            maxHeartRateBpm: summary.maxHeartRateBpm,
+            averageSpeedMps: summary.averageSpeedMps,
+            averageCadenceSpm: summary.averageCadenceSpm,
+            elevationGainM: summary.elevationGainM,
+            signature64: {
+              paceSecPerKm: Arr.fromIterable(restored.signature64.paceSecPerKm),
+              heartRateBpm: Arr.fromIterable(restored.signature64.heartRateBpm),
+            },
+            bestPowers: restored.bestPowers,
+            bestEfforts,
+            decouplingPct: summary.decouplingPct,
+            efficiencyWPerBpm: summary.efficiencyWPerBpm,
+            powerW: originalColumns.powerW,
+            trimStartSec: null,
+            trimEndSec: null,
+            originalDurationSec,
+          });
+          if (updated === null) {
+            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
+          }
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            run: toRunSummary(updated),
+            columns: originalColumns,
+            stepResults: Arr.fromIterable(updated.stepResults),
+            trim: null,
+            canRestore: false,
+          };
+        }),
+      )
+      .handle("export", ({ params }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const existing = yield* backend.getRun(session.userId, params.runId);
+          if (existing === null) {
+            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
+          }
+          const originalBytes = yield* backend.getRunObject(existing.originalObjectKey);
+          if (originalBytes === null) {
+            return yield* new NotFoundError({
+              message: `Original recording for run ${params.runId} not found.`,
+            });
+          }
+          const contentType = exportContentTypeForKey(
+            existing.originalObjectKey,
+            existing.filename,
+          );
+          const safeFilename = sanitizeDispositionFilename(existing.filename);
+          return HttpServerResponse.uint8Array(originalBytes, {
+            headers: {
+              "content-type": contentType,
+              "content-disposition": `attachment; filename="${safeFilename}"`,
+            },
+          });
         }),
       ),
   );
@@ -816,6 +1099,165 @@ export const makeApiRoutes = (
       ),
   );
 
+  const planHandlers = HttpApiBuilder.group(LeveretApi, "plan", (group) =>
+    group
+      .handle("get", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const plan = yield* backend.getPlan(session.userId);
+          return {
+            version: PLAN_DOCUMENT_VERSION,
+            plan,
+          };
+        }),
+      )
+      .handle("put", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          if (
+            payload.goalRace !== null &&
+            payload.goalRace.targetMinSec > payload.goalRace.targetMaxSec
+          ) {
+            return yield* new BadRequestError({
+              message: "Goal race targetMinSec cannot exceed targetMaxSec.",
+            });
+          }
+          for (const adaptation of payload.adaptations) {
+            if (adaptation.startDate > adaptation.endDate) {
+              return yield* new BadRequestError({
+                message: `Adaptation ${adaptation.id} startDate cannot be after endDate.`,
+              });
+            }
+          }
+          const nowMs = yield* Clock.currentTimeMillis;
+          const plan = yield* backend.putPlan(session.userId, payload, nowMs);
+          return {
+            version: PLAN_DOCUMENT_VERSION,
+            plan,
+          };
+        }),
+      ),
+  );
+
+  const accountHandlers = HttpApiBuilder.group(LeveretApi, "account", (group) =>
+    group
+      .handle("sessions", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const sessions = yield* backend.auth.listSessions(session.userId, session.tokenHash);
+          return {
+            version: ACCOUNT_DOCUMENT_VERSION,
+            sessions: Arr.fromIterable(sessions),
+          };
+        }),
+      )
+      .handle("revokeSession", ({ params }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          yield* backend.auth.revokeSession({
+            userId: session.userId,
+            sessionId: params.sessionId,
+            currentDeviceId: session.deviceId,
+          });
+          return {
+            version: ACCOUNT_DOCUMENT_VERSION,
+            revokedSessionId: params.sessionId,
+          };
+        }),
+      )
+      .handle("exportData", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const nowMs = yield* Clock.currentTimeMillis;
+          const [settings, shoes, routes, stretches, plan, runs] = yield* Effect.all([
+            backend.getSettings(session.userId),
+            backend.listShoes(session.userId),
+            backend.listRoutes(session.userId),
+            backend.listStretches(session.userId),
+            backend.getPlan(session.userId),
+            backend.listRuns(session.userId),
+          ]);
+          return {
+            version: ACCOUNT_DOCUMENT_VERSION,
+            exportedAt: toIsoDateTime(nowMs),
+            settings,
+            shoes: Arr.fromIterable(shoes),
+            routes: Arr.fromIterable(routes),
+            stretches: Arr.fromIterable(stretches),
+            plan,
+            runs: Arr.map(runs, toRunSummary),
+          };
+        }),
+      )
+      .handle("getDeletion", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const [state, sessions] = yield* Effect.all([
+            backend.getAccountDeletion(session.userId),
+            backend.auth.listSessions(session.userId, session.tokenHash),
+          ]);
+          return {
+            version: ACCOUNT_DOCUMENT_VERSION,
+            scheduledFor:
+              state.scheduledForMs === null ? null : toIsoDateTime(state.scheduledForMs),
+            counts: {
+              runs: state.counts.runs,
+              routes: state.counts.routes,
+              stretches: state.counts.stretches,
+              shoes: state.counts.shoes,
+              sessions: sessions.length,
+            },
+          };
+        }),
+      )
+      .handle("scheduleDeletion", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const nowMs = yield* Clock.currentTimeMillis;
+          const scheduledForMs = nowMs + DELETION_GRACE_PERIOD_MS;
+          const state = yield* backend.setAccountDeletion(session.userId, scheduledForMs, nowMs);
+          yield* backend.auth.revokeNonCurrentSessionsForDeletion(
+            session.userId,
+            session.tokenHash,
+          );
+          const sessions = yield* backend.auth.listSessions(session.userId, session.tokenHash);
+          return {
+            version: ACCOUNT_DOCUMENT_VERSION,
+            scheduledFor:
+              state.scheduledForMs === null ? null : toIsoDateTime(state.scheduledForMs),
+            counts: {
+              runs: state.counts.runs,
+              routes: state.counts.routes,
+              stretches: state.counts.stretches,
+              shoes: state.counts.shoes,
+              sessions: sessions.length,
+            },
+          };
+        }),
+      )
+      .handle("cancelDeletion", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const nowMs = yield* Clock.currentTimeMillis;
+          const [state, sessions] = yield* Effect.all([
+            backend.setAccountDeletion(session.userId, null, nowMs),
+            backend.auth.listSessions(session.userId, session.tokenHash),
+          ]);
+          return {
+            version: ACCOUNT_DOCUMENT_VERSION,
+            scheduledFor: null,
+            counts: {
+              runs: state.counts.runs,
+              routes: state.counts.routes,
+              stretches: state.counts.stretches,
+              shoes: state.counts.shoes,
+              sessions: sessions.length,
+            },
+          };
+        }),
+      ),
+  );
+
   return HttpApiBuilder.layer(LeveretApi).pipe(
     Layer.provide([
       healthHandlers,
@@ -828,6 +1270,8 @@ export const makeApiRoutes = (
       routesHandlers,
       stretchesHandlers,
       settingsHandlers,
+      planHandlers,
+      accountHandlers,
     ]),
     Layer.provide(sessionAuthLayer),
   );
@@ -852,6 +1296,11 @@ const unauthenticatedBackend: ApiBackend = {
     claimWatchCode: () =>
       Effect.fail(new InternalError({ message: "Auth backend not configured." })),
     pollWatchCode: () =>
+      Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    listSessions: () => Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    revokeSession: () =>
+      Effect.fail(new InternalError({ message: "Auth backend not configured." })),
+    revokeNonCurrentSessionsForDeletion: () =>
       Effect.fail(new InternalError({ message: "Auth backend not configured." })),
   },
   putRunObjectCreateOnly: () =>
@@ -889,6 +1338,14 @@ const unauthenticatedBackend: ApiBackend = {
   getSettings: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   updateSettings: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  applyRunMetricsUpdate: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  getPlan: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  putPlan: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  getAccountDeletion: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  setAccountDeletion: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
 };
 

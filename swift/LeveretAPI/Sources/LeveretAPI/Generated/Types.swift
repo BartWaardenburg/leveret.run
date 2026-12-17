@@ -60,6 +60,15 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /runs/{runId}`.
     /// - Remark: Generated from `#/paths//runs/{runId}/delete(runs.remove)`.
     func runs_remove(_ input: Operations.Runs_remove.Input) async throws -> Operations.Runs_remove.Output
+    /// - Remark: HTTP `POST /runs/{runId}/trim`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/trim/post(runs.trim)`.
+    func runs_trim(_ input: Operations.Runs_trim.Input) async throws -> Operations.Runs_trim.Output
+    /// - Remark: HTTP `POST /runs/{runId}/restore`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/restore/post(runs.restore)`.
+    func runs_restore(_ input: Operations.Runs_restore.Input) async throws -> Operations.Runs_restore.Output
+    /// - Remark: HTTP `GET /runs/{runId}/export`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/export/get(runs.export)`.
+    func runs_export(_ input: Operations.Runs_export.Input) async throws -> Operations.Runs_export.Output
     /// - Remark: HTTP `GET /fitness`.
     /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.
     func fitness_report(_ input: Operations.Fitness_report.Input) async throws -> Operations.Fitness_report.Output
@@ -96,6 +105,30 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PATCH /settings`.
     /// - Remark: Generated from `#/paths//settings/patch(settings.update)`.
     func settings_update(_ input: Operations.Settings_update.Input) async throws -> Operations.Settings_update.Output
+    /// - Remark: HTTP `GET /plan`.
+    /// - Remark: Generated from `#/paths//plan/get(plan.get)`.
+    func plan_get(_ input: Operations.Plan_get.Input) async throws -> Operations.Plan_get.Output
+    /// - Remark: HTTP `PUT /plan`.
+    /// - Remark: Generated from `#/paths//plan/put(plan.put)`.
+    func plan_put(_ input: Operations.Plan_put.Input) async throws -> Operations.Plan_put.Output
+    /// - Remark: HTTP `GET /account/sessions`.
+    /// - Remark: Generated from `#/paths//account/sessions/get(account.sessions)`.
+    func account_sessions(_ input: Operations.Account_sessions.Input) async throws -> Operations.Account_sessions.Output
+    /// - Remark: HTTP `DELETE /account/sessions/{sessionId}`.
+    /// - Remark: Generated from `#/paths//account/sessions/{sessionId}/delete(account.revokeSession)`.
+    func account_revokeSession(_ input: Operations.Account_revokeSession.Input) async throws -> Operations.Account_revokeSession.Output
+    /// - Remark: HTTP `GET /account/export`.
+    /// - Remark: Generated from `#/paths//account/export/get(account.exportData)`.
+    func account_exportData(_ input: Operations.Account_exportData.Input) async throws -> Operations.Account_exportData.Output
+    /// - Remark: HTTP `GET /account/deletion`.
+    /// - Remark: Generated from `#/paths//account/deletion/get(account.getDeletion)`.
+    func account_getDeletion(_ input: Operations.Account_getDeletion.Input) async throws -> Operations.Account_getDeletion.Output
+    /// - Remark: HTTP `POST /account/deletion`.
+    /// - Remark: Generated from `#/paths//account/deletion/post(account.scheduleDeletion)`.
+    func account_scheduleDeletion(_ input: Operations.Account_scheduleDeletion.Input) async throws -> Operations.Account_scheduleDeletion.Output
+    /// - Remark: HTTP `DELETE /account/deletion`.
+    /// - Remark: Generated from `#/paths//account/deletion/delete(account.cancelDeletion)`.
+    func account_cancelDeletion(_ input: Operations.Account_cancelDeletion.Input) async throws -> Operations.Account_cancelDeletion.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -255,6 +288,41 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// - Remark: HTTP `POST /runs/{runId}/trim`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/trim/post(runs.trim)`.
+    public func runs_trim(
+        path: Operations.Runs_trim.Input.Path,
+        headers: Operations.Runs_trim.Input.Headers = .init(),
+        body: Operations.Runs_trim.Input.Body
+    ) async throws -> Operations.Runs_trim.Output {
+        try await runs_trim(Operations.Runs_trim.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /runs/{runId}/restore`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/restore/post(runs.restore)`.
+    public func runs_restore(
+        path: Operations.Runs_restore.Input.Path,
+        headers: Operations.Runs_restore.Input.Headers = .init()
+    ) async throws -> Operations.Runs_restore.Output {
+        try await runs_restore(Operations.Runs_restore.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /runs/{runId}/export`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/export/get(runs.export)`.
+    public func runs_export(
+        path: Operations.Runs_export.Input.Path,
+        headers: Operations.Runs_export.Input.Headers = .init()
+    ) async throws -> Operations.Runs_export.Output {
+        try await runs_export(Operations.Runs_export.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// - Remark: HTTP `GET /fitness`.
     /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.
     public func fitness_report(headers: Operations.Fitness_report.Input.Headers = .init()) async throws -> Operations.Fitness_report.Output {
@@ -352,6 +420,58 @@ extension APIProtocol {
             headers: headers,
             body: body
         ))
+    }
+    /// - Remark: HTTP `GET /plan`.
+    /// - Remark: Generated from `#/paths//plan/get(plan.get)`.
+    public func plan_get(headers: Operations.Plan_get.Input.Headers = .init()) async throws -> Operations.Plan_get.Output {
+        try await plan_get(Operations.Plan_get.Input(headers: headers))
+    }
+    /// - Remark: HTTP `PUT /plan`.
+    /// - Remark: Generated from `#/paths//plan/put(plan.put)`.
+    public func plan_put(
+        headers: Operations.Plan_put.Input.Headers = .init(),
+        body: Operations.Plan_put.Input.Body
+    ) async throws -> Operations.Plan_put.Output {
+        try await plan_put(Operations.Plan_put.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `GET /account/sessions`.
+    /// - Remark: Generated from `#/paths//account/sessions/get(account.sessions)`.
+    public func account_sessions(headers: Operations.Account_sessions.Input.Headers = .init()) async throws -> Operations.Account_sessions.Output {
+        try await account_sessions(Operations.Account_sessions.Input(headers: headers))
+    }
+    /// - Remark: HTTP `DELETE /account/sessions/{sessionId}`.
+    /// - Remark: Generated from `#/paths//account/sessions/{sessionId}/delete(account.revokeSession)`.
+    public func account_revokeSession(
+        path: Operations.Account_revokeSession.Input.Path,
+        headers: Operations.Account_revokeSession.Input.Headers = .init()
+    ) async throws -> Operations.Account_revokeSession.Output {
+        try await account_revokeSession(Operations.Account_revokeSession.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /account/export`.
+    /// - Remark: Generated from `#/paths//account/export/get(account.exportData)`.
+    public func account_exportData(headers: Operations.Account_exportData.Input.Headers = .init()) async throws -> Operations.Account_exportData.Output {
+        try await account_exportData(Operations.Account_exportData.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /account/deletion`.
+    /// - Remark: Generated from `#/paths//account/deletion/get(account.getDeletion)`.
+    public func account_getDeletion(headers: Operations.Account_getDeletion.Input.Headers = .init()) async throws -> Operations.Account_getDeletion.Output {
+        try await account_getDeletion(Operations.Account_getDeletion.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /account/deletion`.
+    /// - Remark: Generated from `#/paths//account/deletion/post(account.scheduleDeletion)`.
+    public func account_scheduleDeletion(headers: Operations.Account_scheduleDeletion.Input.Headers = .init()) async throws -> Operations.Account_scheduleDeletion.Output {
+        try await account_scheduleDeletion(Operations.Account_scheduleDeletion.Input(headers: headers))
+    }
+    /// - Remark: HTTP `DELETE /account/deletion`.
+    /// - Remark: Generated from `#/paths//account/deletion/delete(account.cancelDeletion)`.
+    public func account_cancelDeletion(headers: Operations.Account_cancelDeletion.Input.Headers = .init()) async throws -> Operations.Account_cancelDeletion.Output {
+        try await account_cancelDeletion(Operations.Account_cancelDeletion.Input(headers: headers))
     }
 }
 
