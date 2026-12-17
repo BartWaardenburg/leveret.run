@@ -3,6 +3,20 @@ import type { RuntimeContext } from "alchemy/RuntimeContext";
 import { DurableObjectStorageError } from "alchemy/Workers/Workerd/DurableObjectStorage";
 import * as Effect from "effect/Effect";
 import {
+  createRoute,
+  createShoe,
+  createStretch,
+  deleteRoute,
+  getRecords,
+  getSettings,
+  listRoutes,
+  listShoes,
+  listStretches,
+  updateSettings,
+  updateShoe,
+} from "./userStore/entities.ts";
+import {
+  type DeleteEntityResult,
   type MigrateResult,
   type PutPlannedRunInput,
   type PutWorkoutInput,
@@ -10,8 +24,19 @@ import {
   type RecordRunResult,
   type RecordWatchRecordingResult,
   type SqlParam,
+  type StoredCreateRouteInput,
+  type StoredCreateShoeInput,
+  type StoredCreateStretchInput,
   type StoredFitnessReport,
+  type StoredRecordsReport,
+  type StoredRoute,
   type StoredRun,
+  type StoredRunPatch,
+  type StoredSettings,
+  type StoredShoe,
+  type StoredStretch,
+  type StoredUpdateSettingsInput,
+  type StoredUpdateShoeInput,
   UserStoreError,
   UserStoreMigrationError,
   type UserStoreSnapshot,
@@ -19,6 +44,7 @@ import {
   type WriteResult,
 } from "./userStore/schema.ts";
 import {
+  deleteRun,
   getFitnessReport,
   getRun,
   listRuns,
@@ -28,6 +54,7 @@ import {
   readSnapshot,
   recordRun,
   recordWatchRecording,
+  updateRun,
 } from "./userStore/store.ts";
 
 /** RPC interface exposed by one per-user SQLite Durable Object. */
@@ -62,11 +89,71 @@ interface UserStoreShape {
   readonly getRun: (
     runId: string,
   ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly updateRun: (
+    runId: string,
+    patch: StoredRunPatch,
+  ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly deleteRun: (
+    runId: string,
+  ) => Effect.Effect<
+    DeleteEntityResult | null,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly getFitnessReport: () => Effect.Effect<
     StoredFitnessReport,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
+  readonly getRecords: (
+    year: number,
+  ) => Effect.Effect<StoredRecordsReport, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly listShoes: () => Effect.Effect<
+    ReadonlyArray<StoredShoe>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly createShoe: (
+    id: string,
+    input: StoredCreateShoeInput,
+  ) => Effect.Effect<StoredShoe, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly updateShoe: (
+    shoeId: string,
+    patch: StoredUpdateShoeInput,
+  ) => Effect.Effect<StoredShoe | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly listRoutes: () => Effect.Effect<
+    ReadonlyArray<StoredRoute>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly createRoute: (
+    id: string,
+    input: StoredCreateRouteInput,
+  ) => Effect.Effect<StoredRoute, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly deleteRoute: (
+    routeId: string,
+  ) => Effect.Effect<
+    DeleteEntityResult | null,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly listStretches: () => Effect.Effect<
+    ReadonlyArray<StoredStretch>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly createStretch: (
+    id: string,
+    input: StoredCreateStretchInput,
+  ) => Effect.Effect<StoredStretch, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getSettings: () => Effect.Effect<
+    StoredSettings,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly updateSettings: (
+    patch: StoredUpdateSettingsInput,
+  ) => Effect.Effect<StoredSettings, UserStoreError | UserStoreMigrationError, RuntimeContext>;
 }
 
 /**
@@ -120,7 +207,20 @@ export const UserStoreLive = UserStore.make(
         recordWatchRecording: (input) => recordWatchRecording(sql, input),
         listRuns: () => listRuns(sql),
         getRun: (runId) => getRun(sql, runId),
+        updateRun: (runId, patch) => updateRun(sql, runId, patch),
+        deleteRun: (runId) => deleteRun(sql, runId),
         getFitnessReport: () => getFitnessReport(sql),
+        getRecords: (year) => getRecords(sql, year),
+        listShoes: () => listShoes(sql),
+        createShoe: (id, input) => createShoe(sql, id, input),
+        updateShoe: (shoeId, patch) => updateShoe(sql, shoeId, patch),
+        listRoutes: () => listRoutes(sql),
+        createRoute: (id, input) => createRoute(sql, id, input),
+        deleteRoute: (routeId) => deleteRoute(sql, routeId),
+        listStretches: () => listStretches(sql),
+        createStretch: (id, input) => createStretch(sql, id, input),
+        getSettings: () => getSettings(sql),
+        updateSettings: (patch) => updateSettings(sql, patch),
       };
     }),
   ),

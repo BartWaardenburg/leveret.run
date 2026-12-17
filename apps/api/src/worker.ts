@@ -139,6 +139,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
           Effect.mapError((error) => new InternalError({ message: String(error) })),
           Effect.provideContext(context),
         ),
+      deleteRunObject: (key) =>
+        runSamples.delete(key).pipe(
+          Effect.mapError((error) => new InternalError({ message: String(error) })),
+          Effect.provideContext(context),
+        ),
       recordRun: (userId, input) =>
         userStores
           .getByName(userId)
@@ -171,10 +176,114 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
+      updateRun: (userId, runId, patch) =>
+        userStores
+          .getByName(userId)
+          .updateRun(runId, patch)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      deleteRun: (userId, runId) =>
+        userStores
+          .getByName(userId)
+          .deleteRun(runId)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       getFitnessReport: (userId) =>
         userStores
           .getByName(userId)
           .getFitnessReport()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getRecords: (userId, year) =>
+        userStores
+          .getByName(userId)
+          .getRecords(year)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      listShoes: (userId) =>
+        userStores
+          .getByName(userId)
+          .listShoes()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      createShoe: (userId, id, input) =>
+        userStores
+          .getByName(userId)
+          .createShoe(id, input)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      updateShoe: (userId, shoeId, patch) =>
+        userStores
+          .getByName(userId)
+          .updateShoe(shoeId, patch)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      listRoutes: (userId) =>
+        userStores
+          .getByName(userId)
+          .listRoutes()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      createRoute: (userId, id, input) =>
+        userStores
+          .getByName(userId)
+          .createRoute(id, input)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      deleteRoute: (userId, routeId) =>
+        userStores
+          .getByName(userId)
+          .deleteRoute(routeId)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      listStretches: (userId) =>
+        userStores
+          .getByName(userId)
+          .listStretches()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      createStretch: (userId, id, input) =>
+        userStores
+          .getByName(userId)
+          .createStretch(id, input)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getSettings: (userId) =>
+        userStores
+          .getByName(userId)
+          .getSettings()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      updateSettings: (userId, patch) =>
+        userStores
+          .getByName(userId)
+          .updateSettings(patch)
           .pipe(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),

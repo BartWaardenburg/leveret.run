@@ -30,16 +30,30 @@ const makeTestBackend = (
   },
   putRunObjectCreateOnly: () => Effect.fail(new InternalError({ message: "not implemented" })),
   getRunObject: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  deleteRunObject: () => Effect.fail(new InternalError({ message: "not implemented" })),
   recordRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
   recordWatchRecording: () => Effect.fail(new InternalError({ message: "not implemented" })),
   listRuns: () => Effect.fail(new InternalError({ message: "not implemented" })),
   getRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  updateRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  deleteRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
   getFitnessReport: () =>
     Effect.succeed({
       latestCpWatts,
       series: [],
       cpHistory: [],
     }),
+  getRecords: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  listShoes: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  createShoe: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  updateShoe: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  listRoutes: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  createRoute: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  deleteRoute: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  listStretches: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  createStretch: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  getSettings: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  updateSettings: () => Effect.fail(new InternalError({ message: "not implemented" })),
 });
 
 const PUBLIC_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
@@ -246,6 +260,13 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       const sampleBodies: Readonly<Record<string, string>> = {
         "POST /auth/watch/claim": '{"code":"ABCDEF"}',
         "POST /imports/fit": '{"filename":"run.fit","fitBase64":"AA=="}',
+        "PATCH /runs/:runId": '{"title":"Tempo"}',
+        "POST /shoes": '{"brand":"Nike","model":"Pegasus"}',
+        "PATCH /shoes/:shoeId": '{"customName":"Daily"}',
+        "POST /routes":
+          '{"name":"Park Loop","distanceM":5000,"elevationGainM":20,"shape":"loop","polyline":"abc"}',
+        "POST /stretches": '{"name":"Hill","distanceM":400,"elevationGainM":20,"avgGradePct":5}',
+        "PATCH /settings": '{"distanceUnit":"mi"}',
       };
 
       const forbiddenChecked: Array<string> = [];
@@ -278,7 +299,20 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       expect(forbiddenChecked).toContain("POST /imports/fit");
       expect(forbiddenChecked).toContain("GET /runs");
       expect(forbiddenChecked).toContain("GET /runs/:runId");
+      expect(forbiddenChecked).toContain("PATCH /runs/:runId");
+      expect(forbiddenChecked).toContain("DELETE /runs/:runId");
       expect(forbiddenChecked).toContain("GET /fitness");
+      expect(forbiddenChecked).toContain("GET /records");
+      expect(forbiddenChecked).toContain("GET /shoes");
+      expect(forbiddenChecked).toContain("POST /shoes");
+      expect(forbiddenChecked).toContain("PATCH /shoes/:shoeId");
+      expect(forbiddenChecked).toContain("GET /routes");
+      expect(forbiddenChecked).toContain("POST /routes");
+      expect(forbiddenChecked).toContain("DELETE /routes/:routeId");
+      expect(forbiddenChecked).toContain("GET /stretches");
+      expect(forbiddenChecked).toContain("POST /stretches");
+      expect(forbiddenChecked).toContain("GET /settings");
+      expect(forbiddenChecked).toContain("PATCH /settings");
       expect(forbiddenChecked).toContain("GET /auth/session");
       expect(forbiddenChecked).toContain("POST /auth/logout");
 

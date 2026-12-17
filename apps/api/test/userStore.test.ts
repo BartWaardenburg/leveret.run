@@ -6,6 +6,19 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { DatabaseSync } from "node:sqlite";
 import {
+  createRoute,
+  createShoe,
+  createStretch,
+  deleteRoute,
+  getRecords,
+  getSettings,
+  listRoutes,
+  listShoes,
+  listStretches,
+  updateSettings,
+  updateShoe,
+} from "../src/userStore/entities.ts";
+import {
   LATEST_SCHEMA_VERSION,
   type SqlParam,
   type SqlRow,
@@ -13,6 +26,7 @@ import {
   type UserStoreSql,
 } from "../src/userStore/schema.ts";
 import {
+  deleteRun,
   getFitnessReport,
   getRun,
   listRuns,
@@ -22,6 +36,7 @@ import {
   readSnapshot,
   recordRun,
   recordWatchRecording,
+  updateRun,
 } from "../src/userStore/store.ts";
 
 const SqlCellSchema = Schema.Union([
@@ -175,7 +190,7 @@ describe("user store SQLite migrations and change counter", () => {
         });
 
         const upgradedLatest = yield* readSnapshot(sql, LATEST_SCHEMA_VERSION);
-        expect(upgradedLatest.schemaVersion).toBe(5);
+        expect(upgradedLatest.schemaVersion).toBe(6);
         expect(upgradedLatest.changeSeq).toBe(2);
         expect(upgradedLatest.workouts).toEqual(upgraded.workouts);
 
@@ -185,7 +200,7 @@ describe("user store SQLite migrations and change counter", () => {
           createdAt: 1_700_172_800_000,
           family: "reps",
         });
-        expect(thirdWrite).toEqual({ schemaVersion: 5, changeSeq: 3 });
+        expect(thirdWrite).toEqual({ schemaVersion: 6, changeSeq: 3 });
 
         const finalSnapshot = yield* readSnapshot(sql);
         expect(finalSnapshot.changeSeq).toBe(3);
@@ -219,8 +234,8 @@ describe("user store SQLite migrations and change counter", () => {
           createdAt: 1_700_000_000_000,
         });
 
-        expect(first).toEqual({ schemaVersion: 5, changeSeq: 1 });
-        expect(second).toEqual({ schemaVersion: 5, changeSeq: 2 });
+        expect(first).toEqual({ schemaVersion: 6, changeSeq: 1 });
+        expect(second).toEqual({ schemaVersion: 6, changeSeq: 2 });
 
         const snapshot = yield* readSnapshot(sql);
         expect(snapshot.workouts).toHaveLength(1);
@@ -476,5 +491,217 @@ describe("user store SQLite migrations and change counter", () => {
         expect(stored?.stepResults[0]?.inTargetPct).toBe(100);
         expect(stored?.family).toBe("reps");
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("supports v6 shoes, run patch/delete, and best-efforts records", () =>
+    Effect.gen(function* () {
+      const db = yield* Effect.acquireRelease(
+        Effect.sync(() => new DatabaseSync(":memory:")),
+        (opened) =>
+          Effect.sync(() => {
+            opened.close();
+          }),
+      );
+      const sql = memorySql(db);
+
+      const shoe = yield* createShoe(sql, "shoe-1", {
+        brand: "Nike",
+        model: "Vaporfly 3",
+        customName: "Race pair",
+        startingKm: 12.5,
+        limitKm: 400,
+        defaultFamilies: ["reps", "test"],
+      });
+      expect(shoe.loggedKm).toBe(0);
+      expect(shoe.defaultFamilies).toEqual(["reps", "test"]);
+
+      const emptySignature64 = {
+        paceSecPerKm: Array.from({ length: 64 }, () => 270),
+        heartRateBpm: Array.from({ length: 64 }, () => 155),
+      };
+      yield* recordRun(sql, {
+        id: "run-v6",
+        sourceId: "fit:v6:1",
+        filename: "tempo.fit",
+        startedAt: Date.parse("2026-11-01T08:00:00.000Z"),
+        durationSec: 1800,
+        distanceM: 7500,
+        averagePowerW: 280,
+        maxPowerW: 330,
+        averageHeartRateBpm: 158,
+        maxHeartRateBpm: 175,
+        averageSpeedMps: 4.16,
+        averageCadenceSpm: 180,
+        elevationGainM: 35,
+        strydCpWatts: null,
+        signature64: emptySignature64,
+        bestPowers: [{ durationSec: 300, watts: 310 }],
+        bestEfforts: [
+          {
+            distanceM: 1000,
+            runId: "run-v6",
+            elapsedSeconds: 230,
+            date: "2026-11-01",
+            avgPower: 295,
+            avgHr: 165,
+          },
+          {
+            distanceM: 5000,
+            runId: "run-v6",
+            elapsedSeconds: 1180,
+            date: "2026-11-01",
+            avgPower: 285,
+            avgHr: 162,
+          },
+        ],
+        decouplingPct: 3.2,
+        efficiencyWPerBpm: 1.77,
+        powerW: Array.from({ length: 1800 }, () => 280),
+        sampleObjectKey: "u1/runs/run-v6/s.bin",
+        sampleSha256: "s",
+        originalObjectKey: "u1/runs/run-v6/o.fit",
+        originalSha256: "o",
+      });
+
+      const patchedRun = yield* updateRun(sql, "run-v6", {
+        title: "Canal tempo",
+        family: "steady_hard",
+        shoeId: "shoe-1",
+        effort: 4,
+        note: "Felt strong in the wind",
+        surface: "road",
+      });
+      expect(patchedRun).toMatchObject({
+        title: "Canal tempo",
+        family: "steady_hard",
+        shoeId: "shoe-1",
+        effort: 4,
+        surface: "road",
+        decouplingPct: 3.2,
+      });
+
+      const shoesAfterRun = yield* listShoes(sql);
+      expect(shoesAfterRun[0]?.loggedKm).toBeCloseTo(7.5, 2);
+
+      const retiredShoe = yield* updateShoe(sql, "shoe-1", {
+        retiredAt: 1_790_000_000_000,
+      });
+      expect(retiredShoe).toMatchObject({ retiredAt: 1_790_000_000_000, loggedKm: 7.5 });
+
+      const recordsBeforeDelete = yield* getRecords(sql, 2026);
+      const oneKm = Option.getOrUndefined(
+        Arr.findFirst(recordsBeforeDelete.distances, (d) => d.distanceM === 1000),
+      );
+      expect(oneKm?.allTime).toHaveLength(1);
+      expect(oneKm?.currentYear).toHaveLength(1);
+
+      const deletedRun = yield* deleteRun(sql, "run-v6");
+      expect(deletedRun?.deletedId).toBe("run-v6");
+      expect(yield* getRun(sql, "run-v6")).toBeNull();
+
+      const recordsAfterDelete = yield* getRecords(sql, 2026);
+      const oneKmAfter = Option.getOrUndefined(
+        Arr.findFirst(recordsAfterDelete.distances, (d) => d.distanceM === 1000),
+      );
+      expect(oneKmAfter?.allTime).toHaveLength(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("supports v6 routes, stretches, and settings CRUD", () =>
+    Effect.gen(function* () {
+      const db = yield* Effect.acquireRelease(
+        Effect.sync(() => new DatabaseSync(":memory:")),
+        (opened) =>
+          Effect.sync(() => {
+            opened.close();
+          }),
+      );
+      const sql = memorySql(db);
+
+      const route = yield* createRoute(sql, "route-1", {
+        name: "Amstel loop",
+        distanceM: 10200,
+        elevationGainM: 45,
+        shape: "loop",
+        surfaceBreakdown: [
+          { label: "asphalt", pct: 80 },
+          { label: "gravel", pct: 20 },
+        ],
+        waytypeBreakdown: [{ label: "cycleway", pct: 100 }],
+        polyline: "encoded_poly",
+      });
+      expect(route.shape).toBe("loop");
+      expect(yield* listRoutes(sql)).toHaveLength(1);
+
+      yield* recordRun(sql, {
+        id: "run-v6",
+        sourceId: "fit:v6:stretch",
+        filename: "stretch.fit",
+        startedAt: Date.parse("2026-11-01T08:00:00.000Z"),
+        durationSec: 1500,
+        distanceM: 5200,
+        averagePowerW: 300,
+        maxPowerW: 340,
+        averageHeartRateBpm: 160,
+        maxHeartRateBpm: 175,
+        averageSpeedMps: 3.5,
+        averageCadenceSpm: 180,
+        elevationGainM: 30,
+        strydCpWatts: null,
+        signature64: {
+          paceSecPerKm: Array.from({ length: 64 }, () => 285),
+          heartRateBpm: Array.from({ length: 64 }, () => 160),
+        },
+        bestPowers: [{ durationSec: 300, watts: 310 }],
+        powerW: Array.from({ length: 1500 }, () => 300),
+        sampleObjectKey: "u1/runs/run-v6/s.bin",
+        sampleSha256: "s",
+        originalObjectKey: "u1/runs/run-v6/o.fit",
+        originalSha256: "o",
+      });
+
+      const stretch = yield* createStretch(sql, "stretch-1", {
+        name: "Bridge climb",
+        routeId: "route-1",
+        distanceM: 600,
+        elevationGainM: 24,
+        avgGradePct: 4.0,
+        attempts: [
+          {
+            runId: "run-v6",
+            date: "2026-11-01",
+            elapsedSeconds: 150,
+            averagePowerW: 300,
+            averageHeartRateBpm: 160,
+          },
+        ],
+      });
+      expect(stretch.attempts).toHaveLength(1);
+      expect(stretch.attempts[0]?.efficiencyWPerBpm).toBeCloseTo(1.875, 3);
+      expect(yield* listStretches(sql)).toHaveLength(1);
+
+      const deletedRoute = yield* deleteRoute(sql, "route-1");
+      expect(deletedRoute?.deletedId).toBe("route-1");
+      expect(yield* listRoutes(sql)).toHaveLength(0);
+
+      const defaultSettings = yield* getSettings(sql);
+      expect(defaultSettings).toMatchObject({ distanceUnit: "km", cpMode: "auto" });
+
+      const updatedSettings = yield* updateSettings(sql, {
+        distanceUnit: "mi",
+        powerDisplay: "percent_cp",
+        powerSmoothingSec: 10,
+        autoPauseEasy: false,
+        cpMode: "manual",
+        manualCpWatts: 295,
+      });
+      expect(updatedSettings).toMatchObject({
+        distanceUnit: "mi",
+        powerSmoothingSec: 10,
+        autoPauseEasy: false,
+        cpMode: "manual",
+        manualCpWatts: 295,
+      });
+    }).pipe(Effect.scoped),
   );
 });
