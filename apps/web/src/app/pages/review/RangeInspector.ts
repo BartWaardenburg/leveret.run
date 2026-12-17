@@ -1,15 +1,21 @@
 /**
  * The range inspector of a run review: the messages of the selection, the
  * start and end controls below the chart, and the sticky strip with the
- * numbers of the selected range.
+ * numbers of the selected range and the trim confirmation.
  */
+import { RunDetailDocument } from "@leveret/contract/Runs";
+import { MIN_TRIM_DURATION_SEC } from "@leveret/models/Trim";
+import { icon } from "@leveret/ui/components/icons";
 import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { clockText, kilometres, numberText } from "../../format.ts";
 import type { RangeSummary, TimeRange } from "../../rangeInspector.ts";
 
-/** The messages of the run review: the selected range, the stretch sheet, and the GPX export. */
+/**
+ * The messages of the run review: the selected range, the stretch sheet,
+ * the GPX export, and the trim of the run to the selected range.
+ */
 export const ReviewMessage = UiSchema.TaggedEnum({
   SelectedRange: { startSeconds: Schema.Finite, endSeconds: Schema.Finite },
   ClearedRange: {},
@@ -18,9 +24,30 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   OpenedSheet: {},
   ClosedSheet: {},
   ExportedGpx: {},
+  AskedTrim: {},
+  CancelledTrim: {},
+  ConfirmedTrim: {},
+  TrimmedRun: { document: RunDetailDocument },
+  FailedTrim: { reason: Schema.String },
 });
 
 export type ReviewMessage = typeof ReviewMessage.Type;
+
+/** The trim of the selected range: no question, the open confirmation, or the request in flight. */
+export const TrimState = Schema.Literals(["idle", "confirming", "applying"]);
+
+type TrimState = typeof TrimState.Type;
+
+/** The trim part of the strip: the state, the duration of the run now, and a failure text. */
+interface TrimView {
+  readonly state: TrimState;
+  readonly runDurationSec: number;
+  readonly failure: string | null;
+}
+
+/** `true` when the range is long enough for a trim: the API keeps at least 10 seconds. */
+export const canTrim = (summary: RangeSummary): boolean =>
+  summary.durationSec >= MIN_TRIM_DURATION_SEC;
 
 /** A div element of the inspector. */
 type Div = Html.Element<ReviewMessage, never, Html.Events, HTMLDivElement, "div">;
@@ -95,9 +122,47 @@ const readout = (h: Html.H<ReviewMessage>, name: string, value: string, unit: st
     .children(h.dt(name), h.dd(value, unit === "" || value === "-" ? null : h.small(` ${unit}`)));
 
 /**
+ * The trim confirmation: the duration before and after, the note that the
+ * API keeps the original recording, and the Apply trim and Cancel actions.
+ */
+const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim: TrimView) => {
+  const applying = trim.state === "applying";
+  return h.div
+    .class("rr-confirm", "rr-trim-confirm")
+    .attrs({ role: "group", "aria-label": "Trim run" })
+    .children(
+      h.p
+        .class("rr-trim-diff")
+        .children(
+          "Duration ",
+          h.b(clockText(trim.runDurationSec)),
+          h.span.attr("aria-hidden", "true").children(" → "),
+          h.span.class("rr-visually-hidden").children(" to "),
+          h.b(clockText(summary.durationSec)),
+        ),
+      h.p.class("rr-muted").children("Original recording is kept."),
+      h.div.class("rr-actions").children(
+        h.button
+          .attr("type", "button")
+          .class("rr-button", "rr-button-sm")
+          .disabled(applying)
+          .on("click", ReviewMessage.ConfirmedTrim())
+          .children(applying ? "Trimming" : "Apply trim"),
+        h.button
+          .attr("type", "button")
+          .class("rr-button", "rr-button-quiet", "rr-button-sm")
+          .disabled(applying)
+          .on("click", ReviewMessage.CancelledTrim())
+          .children("Cancel"),
+      ),
+    );
+};
+
+/**
  * The sticky strip of a selected range: the span, its time, distance,
- * power, heart rate, pace and cadence, and the Save as Stretch and Clear
- * actions. Escape in the strip clears the range. A range without a distance
+ * power, heart rate, pace and cadence, and the Save as Stretch, Trim to
+ * selection and Clear actions. Trim to selection opens a confirmation with
+ * the new duration. A range under 10 seconds cannot be a trim. Escape in the strip clears the range. A range without a distance
  * at its first or last sample has no distance, no pace and no stretch, and
  * the strip says so. The strip stays in the page flow while the stretch
  * sheet below it is open, so the sheet is not hidden behind the strip.
@@ -106,6 +171,7 @@ export const selectionStrip = (
   h: Html.H<ReviewMessage>,
   summary: RangeSummary,
   sheetOpen: boolean,
+  trim: TrimView,
 ): Section => {
   const hasDistance = summary.distanceM !== null && summary.distanceM > 0;
   return h.section
@@ -140,11 +206,27 @@ export const selectionStrip = (
           .on("click", sheetOpen ? ReviewMessage.ClosedSheet() : ReviewMessage.OpenedSheet())
           .children("Save as stretch"),
         h.button
+          .attrs({
+            type: "button",
+            "aria-expanded": trim.state === "idle" ? "false" : "true",
+          })
+          .class("rr-button", "rr-button-quiet", "rr-button-sm")
+          .disabled(!canTrim(summary) || trim.state === "applying")
+          .on(
+            "click",
+            trim.state === "idle" ? ReviewMessage.AskedTrim() : ReviewMessage.CancelledTrim(),
+          )
+          .children(icon(h, "trim", 14), "Trim to selection"),
+        h.button
           .attr("type", "button")
           .class("rr-button", "rr-button-quiet", "rr-button-sm")
           .on("click", ReviewMessage.ClearedRange())
           .children("Clear"),
       ),
+      trim.state === "idle" ? null : trimConfirmation(h, summary, trim),
+      trim.failure === null
+        ? null
+        : h.p.attr("role", "alert").class("rr-alert", "rr-selection-note").children(trim.failure),
       hasDistance
         ? null
         : h.p

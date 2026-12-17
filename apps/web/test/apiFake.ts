@@ -1,3 +1,5 @@
+import type { AccountDeletionStatus, AccountSession } from "@leveret/contract/Account";
+import type { TrainingPlan } from "@leveret/contract/Plan";
 import type { RecordsDocument } from "@leveret/contract/Records";
 import type { SavedRoute } from "@leveret/contract/Routes";
 import type { RunDetailDocument, RunSummary } from "@leveret/contract/Runs";
@@ -184,6 +186,91 @@ const fitnessReport: Answer = {
   },
 };
 
+/** The sessions of the user: this browser, a phone, and a watch. */
+export const sampleSessions: ReadonlyArray<AccountSession> = [
+  {
+    id: "session_phone",
+    label: "iPhone",
+    scope: "full",
+    createdAt: 1_790_000_000_000,
+    lastSeenAt: 1_792_000_000_000,
+    current: false,
+  },
+  {
+    id: "session_web",
+    label: "Web browser",
+    scope: "full",
+    createdAt: 1_791_000_000_000,
+    lastSeenAt: 1_792_049_400_000,
+    current: true,
+  },
+  {
+    id: "session_watch",
+    label: "Apple Watch",
+    scope: "watch",
+    createdAt: 1_789_000_000_000,
+    lastSeenAt: 1_792_000_000_000,
+    current: false,
+  },
+];
+
+/** The deletion state of an account without a scheduled deletion. */
+export const sampleDeletion: AccountDeletionStatus = {
+  version: 1,
+  scheduledFor: null,
+  counts: { runs: 12, routes: 1, stretches: 1, shoes: 2, sessions: 3 },
+};
+
+/** The Mondays of the 12 weeks of the saved plan. */
+const PLAN_WEEK_STARTS: ReadonlyArray<string> = [
+  "2026-12-14",
+  "2026-12-21",
+  "2026-12-28",
+  "2027-01-04",
+  "2027-01-11",
+  "2027-01-18",
+  "2027-01-25",
+  "2027-02-01",
+  "2027-02-08",
+  "2027-02-15",
+  "2027-02-22",
+  "2027-03-01",
+];
+
+/**
+ * A saved plan: a half marathon goal of 1:40:00 on 2027-03-07, 12 block
+ * weeks from Monday 2026-12-14, and a vacation that starts in week 3.
+ */
+export const samplePlan: TrainingPlan = {
+  goalRace: {
+    name: "Half marathon",
+    date: "2027-03-07",
+    distanceKm: 21.0975,
+    targetMinSec: 6000,
+    targetMaxSec: 6000,
+  },
+  blockWeeks: Arr.map(PLAN_WEEK_STARTS, (startDate, index) => ({
+    weekNumber: index + 1,
+    startDate,
+    phase: index < 4 ? ("base" as const) : index < 8 ? ("build" as const) : ("peak" as const),
+    loadBudget: 300 + index * 10,
+    longRunKm: 0,
+    isDeload: index === 3 || index === 7,
+    isBRace: false,
+  })),
+  adaptations: [
+    {
+      id: "adaptation_1_vacation_w3",
+      kind: "vacation",
+      startDate: "2026-12-28",
+      endDate: "2027-01-10",
+      capacityPct: 30,
+    },
+  ],
+  updatedAt: 1_797_000_000_000,
+  changeSeq: 4,
+};
+
 /** The answers of the API for a signed-in user. */
 export const signedInRoutes: Readonly<Record<string, Answer>> = {
   "/health": { status: 200, body: { status: "ok" } },
@@ -191,6 +278,9 @@ export const signedInRoutes: Readonly<Record<string, Answer>> = {
   "/runs": runList,
   [`/runs/${sampleRun.id}`]: { status: 200, body: runDetail },
   "/fitness": fitnessReport,
+  "/plan": { status: 200, body: { version: 1, plan: null } },
+  "/account/sessions": { status: 200, body: { version: 1, sessions: sampleSessions } },
+  "/account/deletion": { status: 200, body: sampleDeletion },
 };
 
 /** The answers of the API for a browser without a session. */
@@ -240,7 +330,7 @@ const workoutRunList: Answer = {
 };
 
 /** The detail of the workout run: 600 seconds in a warm-up, one rep and a cool-down. */
-const workoutDetail: RunDetailDocument = {
+export const workoutDetail: RunDetailDocument = {
   ...runDetail,
   run: workoutRun,
   columns: {

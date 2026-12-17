@@ -42,6 +42,7 @@ const send = (path: string, api: Layer.Layer<HttpClient.HttpClient>, init: Reque
     return {
       status: response.status,
       contentType: response.headers.get("content-type"),
+      disposition: response.headers.get("content-disposition"),
       setCookie: response.headers.getSetCookie(),
       body: yield* Effect.promise(() => response.text()),
     };
@@ -247,6 +248,28 @@ describe("the API proxy", () => {
       expect(request?.headers["authorization"]).toBe("Bearer token-2");
       expect(request?.headers["accept"]).toBe("application/json");
       expect(request?.headers["x-forwarded-for"]).toBeUndefined();
+    }),
+  );
+
+  it.effect("passes the file name of an original recording back to the browser", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({
+        "/runs/run-1/export": {
+          status: 200,
+          body: "FIT",
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-disposition": 'attachment; filename="tempo.fit"',
+          },
+        },
+      });
+      const response = yield* send("/api/runs/run-1/export", api.layer, {
+        headers: { cookie: COOKIE },
+      });
+      expect(response.status).toBe(200);
+      expect(response.contentType).toBe("application/octet-stream");
+      expect(response.disposition).toBe('attachment; filename="tempo.fit"');
+      expect(urlsOf(api.requests)).toStrictEqual(["http://api.test/runs/run-1/export"]);
     }),
   );
 
