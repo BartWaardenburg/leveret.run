@@ -17,19 +17,32 @@ import {
   RECORDING_FORMAT_VERSION,
   UploadRecordingReceipt,
 } from "../../packages/contract/src/Recording.ts";
+import { RecordsDocument } from "../../packages/contract/src/Records.ts";
 import {
+  DeleteRouteResponse,
+  RouteListDocument,
+  RouteResponse,
+} from "../../packages/contract/src/Routes.ts";
+import {
+  DeleteRunResponse,
   FitnessReportDocument,
   ImportFitResponse,
   RunDetailDocument,
   RunListDocument,
+  UpdateRunResponse,
 } from "../../packages/contract/src/Runs.ts";
+import { SettingsDocument } from "../../packages/contract/src/Settings.ts";
+import { ShoeListDocument, ShoeResponse } from "../../packages/contract/src/Shoes.ts";
+import { StretchListDocument, StretchResponse } from "../../packages/contract/src/Stretches.ts";
 import { encodeRecording } from "../../packages/ingest/src/RecordingCodec.ts";
+import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -443,14 +456,14 @@ test(
     expect(v2Snapshot.data.schemaVersion).toBe(2);
     expect(v2Snapshot.data.workouts[0]?.family).toBe("easy");
 
-    // Default targetVersion upgrades the store from v2 to v5.
+    // Default targetVersion upgrades the store from v2 to v6.
     const upgraded = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userA}/snapshot`),
       UserStoreSnapshot,
     );
     expect(upgraded.status).toBe(200);
     expect(upgraded.data).toEqual({
-      schemaVersion: 5,
+      schemaVersion: 6,
       changeSeq: 2,
       workouts: [
         {
@@ -482,7 +495,7 @@ test(
       WriteResult,
     );
     expect(write3.status).toBe(200);
-    expect(write3.data).toEqual({ schemaVersion: 5, changeSeq: 3 });
+    expect(write3.data).toEqual({ schemaVersion: 6, changeSeq: 3 });
 
     const otherUser = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userB}/snapshot`),
@@ -490,7 +503,7 @@ test(
     );
     expect(otherUser.status).toBe(200);
     expect(otherUser.data).toEqual({
-      schemaVersion: 5,
+      schemaVersion: 6,
       changeSeq: 0,
       workouts: [],
       plannedRuns: [],
@@ -1072,5 +1085,222 @@ test(
       end: { type: "time", seconds: 600 },
       target: { type: "power", minWatts: 195, maxWatts: 225 },
     });
+  }),
+);
+
+const patchJson = <S extends Schema.Top>(
+  url: string,
+  body: unknown,
+  schema: S,
+  headers?: Readonly<Record<string, string>>,
+) =>
+  Effect.gen(function* () {
+    const base = yield* HttpClientRequest.bodyJson(HttpClientRequest.patch(url), body);
+    const request = headers === undefined ? base : HttpClientRequest.setHeaders(base, headers);
+    return yield* sendJson(request, schema);
+  }).pipe(Effect.orDie);
+
+test(
+  "supports CRUD for runs patch/delete, records, shoes, routes, stretches, and settings",
+  Effect.gen(function* () {
+    const { apiUrl } = yield* context;
+    const authenticator = yield* makeSoftwareAuthenticator;
+    const regOpts = yield* postJson(
+      `${apiUrl}/auth/passkey/register/options`,
+      { deviceLabel: "Wave1 CRUD" },
+      PasskeyRegisterOptionsResponse,
+    );
+    const attestation = yield* authenticator.register(
+      String(regOpts.data.options["challenge"]),
+      "localhost",
+      "http://localhost",
+    );
+    const regVerify = yield* postJson(
+      `${apiUrl}/auth/passkey/register/verify`,
+      {
+        challengeId: regOpts.data.challengeId,
+        deviceLabel: "Wave1 CRUD",
+        response: attestation,
+      },
+      AuthSessionResponse,
+    );
+    const headers = { authorization: `Bearer ${regVerify.data.sessionToken}` };
+
+    // Import a 6-minute run at 3.5 m/s (~1260 m) so 1k Best Effort is extracted.
+    const fitBase64 = buildSyntheticFitBase64("2026-11-10T07:30:00.000Z", 360, () => 270);
+    const imported = yield* postJson(
+      `${apiUrl}/imports/fit`,
+      { filename: "wave1.fit", fitBase64 },
+      ImportFitResponse,
+      headers,
+    );
+    expect(imported.status).toBe(200);
+    const runId = imported.data.runId;
+
+    // Shoes: create, assign to run, list with loggedKm, patch.
+    const createdShoe = yield* postJson(
+      `${apiUrl}/shoes`,
+      {
+        brand: "Saucony",
+        model: "Endorphin Speed 4",
+        startingKm: 5,
+        limitKm: 500,
+        defaultFamilies: ["reps"],
+      },
+      ShoeResponse,
+      headers,
+    );
+    expect(createdShoe.status).toBe(200);
+
+    const patchedRun = yield* patchJson(
+      `${apiUrl}/runs/${runId}`,
+      {
+        title: "Canal steady",
+        family: "steady_hard",
+        shoeId: createdShoe.data.shoe.id,
+        effort: 4,
+        note: "Smooth rhythm",
+        surface: "road",
+      },
+      UpdateRunResponse,
+      headers,
+    );
+    expect(patchedRun.status).toBe(200);
+    expect(patchedRun.data.run.title).toBe("Canal steady");
+    expect(patchedRun.data.run.shoeId).toBe(createdShoe.data.shoe.id);
+
+    const shoes = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/shoes`), headers),
+      ShoeListDocument,
+    );
+    expect(shoes.status).toBe(200);
+    expect(shoes.data.shoes[0]?.loggedKm).toBeGreaterThan(1);
+
+    const patchedShoe = yield* patchJson(
+      `${apiUrl}/shoes/${createdShoe.data.shoe.id}`,
+      { customName: "Tempo pair" },
+      ShoeResponse,
+      headers,
+    );
+    expect(patchedShoe.status).toBe(200);
+    expect(patchedShoe.data.shoe.customName).toBe("Tempo pair");
+
+    // Records: 1000m best effort extracted from the imported FIT run.
+    const records = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/records`), headers),
+      RecordsDocument,
+    );
+    expect(records.status).toBe(200);
+    const oneKm = Option.getOrUndefined(
+      Arr.findFirst(records.data.distances, (d) => d.distanceM === 1000),
+    );
+    expect(oneKm?.allTime).toHaveLength(1);
+
+    // Routes: create, list, delete.
+    const createdRoute = yield* postJson(
+      `${apiUrl}/routes`,
+      {
+        name: "Park 5k",
+        distanceM: 5000,
+        elevationGainM: 25,
+        shape: "loop",
+        surfaceBreakdown: [{ label: "asphalt", pct: 100 }],
+        waytypeBreakdown: [{ label: "path", pct: 100 }],
+        polyline: "poly_stack",
+      },
+      RouteResponse,
+      headers,
+    );
+    expect(createdRoute.status).toBe(200);
+
+    const routes = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/routes`), headers),
+      RouteListDocument,
+    );
+    expect(routes.data.routes).toHaveLength(1);
+
+    // Stretches: create with an attempt and verify efficiencyWPerBpm, then list.
+    const createdStretch = yield* postJson(
+      `${apiUrl}/stretches`,
+      {
+        name: "Overpass climb",
+        routeId: createdRoute.data.route.id,
+        distanceM: 450,
+        elevationGainM: 18,
+        avgGradePct: 4.0,
+        attempts: [
+          {
+            runId,
+            date: "2026-11-10",
+            elapsedSeconds: 110,
+            averagePowerW: 300,
+            averageHeartRateBpm: 160,
+          },
+        ],
+      },
+      StretchResponse,
+      headers,
+    );
+    expect(createdStretch.status).toBe(200);
+    expect(createdStretch.data.stretch.attempts[0]?.efficiencyWPerBpm).toBeCloseTo(1.875, 3);
+
+    const stretches = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/stretches`), headers),
+      StretchListDocument,
+    );
+    expect(stretches.data.stretches).toHaveLength(1);
+
+    const deletedRoute = yield* sendJson(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.delete(`${apiUrl}/routes/${createdRoute.data.route.id}`),
+        headers,
+      ),
+      DeleteRouteResponse,
+    );
+    expect(deletedRoute.status).toBe(200);
+    expect(deletedRoute.data.deletedRouteId).toBe(createdRoute.data.route.id);
+
+    // Settings: get defaults, patch, and verify persistence.
+    const initialSettings = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/settings`), headers),
+      SettingsDocument,
+    );
+    expect(initialSettings.status).toBe(200);
+    expect(initialSettings.data.settings.distanceUnit).toBe("km");
+
+    const updatedSettings = yield* patchJson(
+      `${apiUrl}/settings`,
+      {
+        distanceUnit: "mi",
+        powerDisplay: "percent_cp",
+        tempUnit: "f",
+        powerSmoothingSec: 10,
+        autoPauseEasy: false,
+        cpMode: "manual",
+        manualCpWatts: 290,
+      },
+      SettingsDocument,
+      headers,
+    );
+    expect(updatedSettings.status).toBe(200);
+    expect(updatedSettings.data.settings.distanceUnit).toBe("mi");
+    expect(updatedSettings.data.settings.manualCpWatts).toBe(290);
+
+    // Delete run and verify records are cleaned up.
+    const deletedRun = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.delete(`${apiUrl}/runs/${runId}`), headers),
+      DeleteRunResponse,
+    );
+    expect(deletedRun.status).toBe(200);
+    expect(deletedRun.data.deletedRunId).toBe(runId);
+
+    const recordsAfter = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/records`), headers),
+      RecordsDocument,
+    );
+    const oneKmAfter = Option.getOrUndefined(
+      Arr.findFirst(recordsAfter.data.distances, (d) => d.distanceM === 1000),
+    );
+    expect(oneKmAfter?.allTime).toHaveLength(0);
   }),
 );

@@ -36,13 +36,26 @@ import {
 } from "./Errors.ts";
 import { PreparedRuns } from "./PreparedRun.ts";
 import { UploadRecordingReceipt, UploadRecordingRequest } from "./Recording.ts";
+import { RecordsDocument } from "./Records.ts";
 import {
+  CreateRouteRequest,
+  DeleteRouteResponse,
+  RouteListDocument,
+  RouteResponse,
+} from "./Routes.ts";
+import {
+  DeleteRunResponse,
   FitnessReportDocument,
   ImportFitRequest,
   ImportFitResponse,
   RunDetailDocument,
   RunListDocument,
+  UpdateRunRequest,
+  UpdateRunResponse,
 } from "./Runs.ts";
+import { SettingsDocument, UpdateSettingsRequest } from "./Settings.ts";
+import { CreateShoeRequest, ShoeListDocument, ShoeResponse, UpdateShoeRequest } from "./Shoes.ts";
+import { CreateStretchRequest, StretchListDocument, StretchResponse } from "./Stretches.ts";
 
 /** The answer of the health check. */
 export const Health = Schema.Struct({ status: Schema.Literal("ok") });
@@ -155,6 +168,21 @@ export class RunsGroup extends HttpApiGroup.make("runs")
       error: [ForbiddenError, NotFoundError, InternalError],
     }),
   )
+  .add(
+    HttpApiEndpoint.patch("update", "/runs/:runId", {
+      params: { runId: Schema.NonEmptyString },
+      payload: UpdateRunRequest,
+      success: UpdateRunResponse,
+      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("remove", "/runs/:runId", {
+      params: { runId: Schema.NonEmptyString },
+      success: DeleteRunResponse,
+      error: [ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
   .middleware(SessionAuth) {}
 
 /** Critical power and fitness/fatigue/form report endpoints. */
@@ -167,10 +195,108 @@ export class FitnessGroup extends HttpApiGroup.make("fitness")
   )
   .middleware(SessionAuth) {}
 
+/** Best Efforts records endpoints. */
+export class RecordsGroup extends HttpApiGroup.make("records")
+  .add(
+    HttpApiEndpoint.get("list", "/records", {
+      success: RecordsDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
+/** Shoe garage and mileage tracking endpoints. */
+export class ShoesGroup extends HttpApiGroup.make("shoes")
+  .add(
+    HttpApiEndpoint.get("list", "/shoes", {
+      success: ShoeListDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("create", "/shoes", {
+      payload: CreateShoeRequest,
+      success: ShoeResponse,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch("update", "/shoes/:shoeId", {
+      params: { shoeId: Schema.NonEmptyString },
+      payload: UpdateShoeRequest,
+      success: ShoeResponse,
+      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
+/** Saved GPX routes endpoints. */
+export class RoutesGroup extends HttpApiGroup.make("routes")
+  .add(
+    HttpApiEndpoint.get("list", "/routes", {
+      success: RouteListDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("create", "/routes", {
+      payload: CreateRouteRequest,
+      success: RouteResponse,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("remove", "/routes/:routeId", {
+      params: { routeId: Schema.NonEmptyString },
+      success: DeleteRouteResponse,
+      error: [ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
+/** Personal Stretches endpoints. */
+export class StretchesGroup extends HttpApiGroup.make("stretches")
+  .add(
+    HttpApiEndpoint.get("list", "/stretches", {
+      success: StretchListDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("create", "/stretches", {
+      payload: CreateStretchRequest,
+      success: StretchResponse,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
+/** Per-user preferences and CP mode endpoints. */
+export class SettingsGroup extends HttpApiGroup.make("settings")
+  .add(
+    HttpApiEndpoint.get("get", "/settings", {
+      success: SettingsDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch("update", "/settings", {
+      payload: UpdateSettingsRequest,
+      success: SettingsDocument,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
 export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(HealthGroup)
   .add(AuthGroup)
   .add(ImportsGroup)
   .add(RunsGroup)
   .add(FitnessGroup)
+  .add(RecordsGroup)
+  .add(ShoesGroup)
+  .add(RoutesGroup)
+  .add(StretchesGroup)
+  .add(SettingsGroup)
   .annotateMerge(OpenApi.annotations({ title: "Leveret API", version: "0.1.0" })) {}

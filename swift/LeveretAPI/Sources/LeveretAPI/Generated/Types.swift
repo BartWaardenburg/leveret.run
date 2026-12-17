@@ -54,9 +54,48 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /runs/{runId}`.
     /// - Remark: Generated from `#/paths//runs/{runId}/get(runs.detail)`.
     func runs_detail(_ input: Operations.Runs_detail.Input) async throws -> Operations.Runs_detail.Output
+    /// - Remark: HTTP `PATCH /runs/{runId}`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/patch(runs.update)`.
+    func runs_update(_ input: Operations.Runs_update.Input) async throws -> Operations.Runs_update.Output
+    /// - Remark: HTTP `DELETE /runs/{runId}`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/delete(runs.remove)`.
+    func runs_remove(_ input: Operations.Runs_remove.Input) async throws -> Operations.Runs_remove.Output
     /// - Remark: HTTP `GET /fitness`.
     /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.
     func fitness_report(_ input: Operations.Fitness_report.Input) async throws -> Operations.Fitness_report.Output
+    /// - Remark: HTTP `GET /records`.
+    /// - Remark: Generated from `#/paths//records/get(records.list)`.
+    func records_list(_ input: Operations.Records_list.Input) async throws -> Operations.Records_list.Output
+    /// - Remark: HTTP `GET /shoes`.
+    /// - Remark: Generated from `#/paths//shoes/get(shoes.list)`.
+    func shoes_list(_ input: Operations.Shoes_list.Input) async throws -> Operations.Shoes_list.Output
+    /// - Remark: HTTP `POST /shoes`.
+    /// - Remark: Generated from `#/paths//shoes/post(shoes.create)`.
+    func shoes_create(_ input: Operations.Shoes_create.Input) async throws -> Operations.Shoes_create.Output
+    /// - Remark: HTTP `PATCH /shoes/{shoeId}`.
+    /// - Remark: Generated from `#/paths//shoes/{shoeId}/patch(shoes.update)`.
+    func shoes_update(_ input: Operations.Shoes_update.Input) async throws -> Operations.Shoes_update.Output
+    /// - Remark: HTTP `GET /routes`.
+    /// - Remark: Generated from `#/paths//routes/get(routes.list)`.
+    func routes_list(_ input: Operations.Routes_list.Input) async throws -> Operations.Routes_list.Output
+    /// - Remark: HTTP `POST /routes`.
+    /// - Remark: Generated from `#/paths//routes/post(routes.create)`.
+    func routes_create(_ input: Operations.Routes_create.Input) async throws -> Operations.Routes_create.Output
+    /// - Remark: HTTP `DELETE /routes/{routeId}`.
+    /// - Remark: Generated from `#/paths//routes/{routeId}/delete(routes.remove)`.
+    func routes_remove(_ input: Operations.Routes_remove.Input) async throws -> Operations.Routes_remove.Output
+    /// - Remark: HTTP `GET /stretches`.
+    /// - Remark: Generated from `#/paths//stretches/get(stretches.list)`.
+    func stretches_list(_ input: Operations.Stretches_list.Input) async throws -> Operations.Stretches_list.Output
+    /// - Remark: HTTP `POST /stretches`.
+    /// - Remark: Generated from `#/paths//stretches/post(stretches.create)`.
+    func stretches_create(_ input: Operations.Stretches_create.Input) async throws -> Operations.Stretches_create.Output
+    /// - Remark: HTTP `GET /settings`.
+    /// - Remark: Generated from `#/paths//settings/get(settings.get)`.
+    func settings_get(_ input: Operations.Settings_get.Input) async throws -> Operations.Settings_get.Output
+    /// - Remark: HTTP `PATCH /settings`.
+    /// - Remark: Generated from `#/paths//settings/patch(settings.update)`.
+    func settings_update(_ input: Operations.Settings_update.Input) async throws -> Operations.Settings_update.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -192,10 +231,127 @@ extension APIProtocol {
             headers: headers
         ))
     }
+    /// - Remark: HTTP `PATCH /runs/{runId}`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/patch(runs.update)`.
+    public func runs_update(
+        path: Operations.Runs_update.Input.Path,
+        headers: Operations.Runs_update.Input.Headers = .init(),
+        body: Operations.Runs_update.Input.Body
+    ) async throws -> Operations.Runs_update.Output {
+        try await runs_update(Operations.Runs_update.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `DELETE /runs/{runId}`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/delete(runs.remove)`.
+    public func runs_remove(
+        path: Operations.Runs_remove.Input.Path,
+        headers: Operations.Runs_remove.Input.Headers = .init()
+    ) async throws -> Operations.Runs_remove.Output {
+        try await runs_remove(Operations.Runs_remove.Input(
+            path: path,
+            headers: headers
+        ))
+    }
     /// - Remark: HTTP `GET /fitness`.
     /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.
     public func fitness_report(headers: Operations.Fitness_report.Input.Headers = .init()) async throws -> Operations.Fitness_report.Output {
         try await fitness_report(Operations.Fitness_report.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /records`.
+    /// - Remark: Generated from `#/paths//records/get(records.list)`.
+    public func records_list(headers: Operations.Records_list.Input.Headers = .init()) async throws -> Operations.Records_list.Output {
+        try await records_list(Operations.Records_list.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /shoes`.
+    /// - Remark: Generated from `#/paths//shoes/get(shoes.list)`.
+    public func shoes_list(headers: Operations.Shoes_list.Input.Headers = .init()) async throws -> Operations.Shoes_list.Output {
+        try await shoes_list(Operations.Shoes_list.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /shoes`.
+    /// - Remark: Generated from `#/paths//shoes/post(shoes.create)`.
+    public func shoes_create(
+        headers: Operations.Shoes_create.Input.Headers = .init(),
+        body: Operations.Shoes_create.Input.Body
+    ) async throws -> Operations.Shoes_create.Output {
+        try await shoes_create(Operations.Shoes_create.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `PATCH /shoes/{shoeId}`.
+    /// - Remark: Generated from `#/paths//shoes/{shoeId}/patch(shoes.update)`.
+    public func shoes_update(
+        path: Operations.Shoes_update.Input.Path,
+        headers: Operations.Shoes_update.Input.Headers = .init(),
+        body: Operations.Shoes_update.Input.Body
+    ) async throws -> Operations.Shoes_update.Output {
+        try await shoes_update(Operations.Shoes_update.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `GET /routes`.
+    /// - Remark: Generated from `#/paths//routes/get(routes.list)`.
+    public func routes_list(headers: Operations.Routes_list.Input.Headers = .init()) async throws -> Operations.Routes_list.Output {
+        try await routes_list(Operations.Routes_list.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /routes`.
+    /// - Remark: Generated from `#/paths//routes/post(routes.create)`.
+    public func routes_create(
+        headers: Operations.Routes_create.Input.Headers = .init(),
+        body: Operations.Routes_create.Input.Body
+    ) async throws -> Operations.Routes_create.Output {
+        try await routes_create(Operations.Routes_create.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `DELETE /routes/{routeId}`.
+    /// - Remark: Generated from `#/paths//routes/{routeId}/delete(routes.remove)`.
+    public func routes_remove(
+        path: Operations.Routes_remove.Input.Path,
+        headers: Operations.Routes_remove.Input.Headers = .init()
+    ) async throws -> Operations.Routes_remove.Output {
+        try await routes_remove(Operations.Routes_remove.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /stretches`.
+    /// - Remark: Generated from `#/paths//stretches/get(stretches.list)`.
+    public func stretches_list(headers: Operations.Stretches_list.Input.Headers = .init()) async throws -> Operations.Stretches_list.Output {
+        try await stretches_list(Operations.Stretches_list.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /stretches`.
+    /// - Remark: Generated from `#/paths//stretches/post(stretches.create)`.
+    public func stretches_create(
+        headers: Operations.Stretches_create.Input.Headers = .init(),
+        body: Operations.Stretches_create.Input.Body
+    ) async throws -> Operations.Stretches_create.Output {
+        try await stretches_create(Operations.Stretches_create.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `GET /settings`.
+    /// - Remark: Generated from `#/paths//settings/get(settings.get)`.
+    public func settings_get(headers: Operations.Settings_get.Input.Headers = .init()) async throws -> Operations.Settings_get.Output {
+        try await settings_get(Operations.Settings_get.Input(headers: headers))
+    }
+    /// - Remark: HTTP `PATCH /settings`.
+    /// - Remark: Generated from `#/paths//settings/patch(settings.update)`.
+    public func settings_update(
+        headers: Operations.Settings_update.Input.Headers = .init(),
+        body: Operations.Settings_update.Input.Body
+    ) async throws -> Operations.Settings_update.Output {
+        try await settings_update(Operations.Settings_update.Input(
+            headers: headers,
+            body: body
+        ))
     }
 }
 

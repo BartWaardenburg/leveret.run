@@ -1,0 +1,79 @@
+/**
+ * Per-user preferences and Critical Power mode settings shared across
+ * the API Worker, web app, and Swift clients.
+ */
+import * as Schema from "effect/Schema";
+import { RUN_DOCUMENT_VERSION } from "./Runs.ts";
+
+const Version = Schema.Literal(RUN_DOCUMENT_VERSION).check(Schema.isInt());
+const PositiveWatts = Schema.Finite.check(Schema.isGreaterThan(0));
+
+/** Preferred distance display unit. */
+export const DistanceUnit = Schema.Literals(["km", "mi"]).annotate({
+  identifier: "DistanceUnit",
+});
+
+export type DistanceUnit = typeof DistanceUnit.Type;
+
+/** Preferred running power display unit. */
+export const PowerDisplay = Schema.Literals(["watts", "percent_cp"]).annotate({
+  identifier: "PowerDisplay",
+});
+
+export type PowerDisplay = typeof PowerDisplay.Type;
+
+/** Preferred temperature display unit. */
+export const TempUnit = Schema.Literals(["c", "f"]).annotate({
+  identifier: "TempUnit",
+});
+
+export type TempUnit = typeof TempUnit.Type;
+
+/** Supported power smoothing window lengths in seconds. */
+export const PowerSmoothingSec = Schema.Literals([3, 10, 30]).annotate({
+  identifier: "PowerSmoothingSec",
+});
+
+export type PowerSmoothingSec = typeof PowerSmoothingSec.Type;
+
+/** Critical Power resolution mode. */
+export const CpMode = Schema.Literals(["auto", "manual"]).annotate({
+  identifier: "CpMode",
+});
+
+export type CpMode = typeof CpMode.Type;
+
+/** Stored per-user preferences and CP configuration. */
+export const UserSettings = Schema.Struct({
+  distanceUnit: DistanceUnit,
+  powerDisplay: PowerDisplay,
+  tempUnit: TempUnit,
+  powerSmoothingSec: PowerSmoothingSec,
+  autoPauseEasy: Schema.Boolean,
+  cpMode: CpMode,
+  manualCpWatts: Schema.NullOr(PositiveWatts),
+  changeSeq: Schema.Int,
+}).annotate({ identifier: "UserSettings" });
+
+export type UserSettings = typeof UserSettings.Type;
+
+/** Settings response returned by `GET /settings` and `PATCH /settings`. */
+export const SettingsDocument = Schema.Struct({
+  version: Version,
+  settings: UserSettings,
+}).annotate({ identifier: "SettingsDocument" });
+
+export type SettingsDocument = typeof SettingsDocument.Type;
+
+/** Partial update request for `PATCH /settings`. */
+export const UpdateSettingsRequest = Schema.Struct({
+  distanceUnit: Schema.optional(DistanceUnit),
+  powerDisplay: Schema.optional(PowerDisplay),
+  tempUnit: Schema.optional(TempUnit),
+  powerSmoothingSec: Schema.optional(PowerSmoothingSec),
+  autoPauseEasy: Schema.optional(Schema.Boolean),
+  cpMode: Schema.optional(CpMode),
+  manualCpWatts: Schema.optional(Schema.NullOr(PositiveWatts)),
+}).annotate({ identifier: "UpdateSettingsRequest" });
+
+export type UpdateSettingsRequest = typeof UpdateSettingsRequest.Type;

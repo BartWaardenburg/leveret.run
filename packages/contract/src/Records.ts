@@ -1,0 +1,39 @@
+/**
+ * Best Efforts records document shared across the API Worker, web app, and Swift clients.
+ */
+import * as Schema from "effect/Schema";
+import { RUN_DOCUMENT_VERSION } from "./Runs.ts";
+
+const Version = Schema.Literal(RUN_DOCUMENT_VERSION).check(Schema.isInt());
+const NullableNumber = Schema.NullOr(Schema.Finite);
+const IsoDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u));
+
+/** One ranked Best Effort achievement at a standard distance. */
+export const BestEffortRecord = Schema.Struct({
+  distanceM: Schema.Int,
+  runId: Schema.NonEmptyString,
+  elapsedSeconds: Schema.Finite,
+  date: IsoDate,
+  avgPower: NullableNumber,
+  avgHr: NullableNumber,
+}).annotate({ identifier: "BestEffortRecord" });
+
+export type BestEffortRecord = typeof BestEffortRecord.Type;
+
+/** All-time and current-year Best Efforts for one standard distance. */
+export const DistanceRecords = Schema.Struct({
+  distanceM: Schema.Int,
+  allTime: Schema.Array(BestEffortRecord),
+  currentYear: Schema.Array(BestEffortRecord),
+}).annotate({ identifier: "DistanceRecords" });
+
+export type DistanceRecords = typeof DistanceRecords.Type;
+
+/** Best Efforts records response returned by `GET /records`. */
+export const RecordsDocument = Schema.Struct({
+  version: Version,
+  year: Schema.Int,
+  distances: Schema.Array(DistanceRecords),
+}).annotate({ identifier: "RecordsDocument" });
+
+export type RecordsDocument = typeof RecordsDocument.Type;

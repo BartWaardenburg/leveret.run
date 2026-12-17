@@ -69,3 +69,48 @@ export {
   type RunSignatureInput,
   type RunSignaturePoint,
 } from "./Signature.ts";
+
+export {
+  BEST_EFFORTS_ALL_TIME_LIMIT,
+  BEST_EFFORTS_MODEL_VERSION,
+  BEST_EFFORTS_PER_YEAR_LIMIT,
+  computeBestEfforts,
+  extractRunBestEfforts,
+  rankBestEfforts,
+  STANDARD_EFFORT_DISTANCES_M,
+  type BestEffortEntry,
+  type BestEffortRunInput,
+  type BestEffortsReport,
+  type DistanceBestEfforts,
+} from "./bestEfforts.ts";
+
+export {
+  computeCpProvenance,
+  CP_PROVENANCE_MODEL_VERSION,
+  type CpEffortRole,
+  type CpEligibilityFlags,
+  type CpMode,
+  type CpProvenanceEffort,
+  type CpProvenanceOptions,
+  type CpProvenanceResult,
+  type DatedRunPowerCurve,
+} from "./cpProvenance.ts";
+
+export {
+  computeNormalizedEfficiency,
+  computeSteadyEfficiency,
+  EFFICIENCY_MODEL_VERSION,
+  MIN_STEADY_DURATION_SECONDS,
+  type SteadyEfficiencyResult,
+} from "./efficiency.ts";
+
+export {
+  classifyPowerZone,
+  computePowerZones,
+  computeTimeInZones,
+  POWER_ZONES_MODEL_VERSION,
+  type PowerZoneBoundary,
+  type PowerZoneId,
+  type TimeInZoneEntry,
+  type TimeInZonesResult,
+} from "./zones.ts";

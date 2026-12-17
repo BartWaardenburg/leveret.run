@@ -48,6 +48,23 @@ export const RunSignature64 = Schema.Struct({
 
 export type RunSignature64 = typeof RunSignature64.Type;
 
+/** Surface type for a recorded run. */
+export const RunSurface = Schema.Literals([
+  "road",
+  "trail",
+  "track",
+  "treadmill",
+  "mixed",
+]).annotate({ identifier: "RunSurface" });
+
+export type RunSurface = typeof RunSurface.Type;
+
+/** Perceived effort rating on a 1 to 5 scale. */
+export const RunEffort = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1),
+  Schema.isLessThanOrEqualTo(5),
+);
+
 /** Summary metrics and 64-point signature for one canonical run. */
 export const RunSummary = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -71,12 +88,48 @@ export const RunSummary = Schema.Struct({
   load: Schema.optionalKey(Schema.Finite),
   /** The family of the run. A FIT import and an unstructured watch run have no family. */
   family: Schema.optionalKey(WorkoutFamily),
+  title: Schema.optionalKey(Schema.String),
+  shoeId: Schema.optionalKey(Schema.NonEmptyString),
+  effort: Schema.optionalKey(RunEffort),
+  note: Schema.optionalKey(Schema.String),
+  surface: Schema.optionalKey(RunSurface),
+  decouplingPct: Schema.optionalKey(Schema.Finite),
+  efficiencyWPerBpm: Schema.optionalKey(Schema.Finite),
   signature64: RunSignature64,
   bestPowers: Schema.Array(BestPowerEntry),
   changeSeq: Schema.Int,
 }).annotate({ identifier: "RunSummary" });
 
 export type RunSummary = typeof RunSummary.Type;
+
+/** Patch request to edit user-editable metadata on a recorded run. */
+export const UpdateRunRequest = Schema.Struct({
+  title: Schema.optional(Schema.NullOr(Schema.NonEmptyString)),
+  family: Schema.optional(Schema.NullOr(WorkoutFamily)),
+  shoeId: Schema.optional(Schema.NullOr(Schema.NonEmptyString)),
+  effort: Schema.optional(Schema.NullOr(RunEffort)),
+  note: Schema.optional(Schema.NullOr(Schema.String)),
+  surface: Schema.optional(Schema.NullOr(RunSurface)),
+}).annotate({ identifier: "UpdateRunRequest" });
+
+export type UpdateRunRequest = typeof UpdateRunRequest.Type;
+
+/** Updated run summary returned by `PATCH /runs/:runId`. */
+export const UpdateRunResponse = Schema.Struct({
+  version: Version,
+  run: RunSummary,
+}).annotate({ identifier: "UpdateRunResponse" });
+
+export type UpdateRunResponse = typeof UpdateRunResponse.Type;
+
+/** Confirmation returned by `DELETE /runs/:runId`. */
+export const DeleteRunResponse = Schema.Struct({
+  version: Version,
+  deletedRunId: Schema.NonEmptyString,
+  changeSeq: Schema.Int,
+}).annotate({ identifier: "DeleteRunResponse" });
+
+export type DeleteRunResponse = typeof DeleteRunResponse.Type;
 
 /** List of the authenticated user's runs, newest first. */
 export const RunListDocument = Schema.Struct({

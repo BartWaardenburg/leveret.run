@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import HealthKit
 import LeveretCore
@@ -18,34 +19,90 @@ struct WatchHapticPlayer: HapticPlayer {
     }
 }
 
-/// One run on the watch: the workout session, the pod, the clock of one sample per second and the recorder.
+/// One run on the watch: the workout session, the pod, the GPS, the clock of one sample per second and the recorder.
 ///
-/// The session writes each sample to a ``RunJournal``, so a crash loses no sample: the model turns
-/// the journal into a queued recording at the next launch. At the end, the session puts the
-/// recording in the upload queue on disk first, then saves the workout to Apple Health, and starts
-/// the upload without waiting for it. The run needs no network. When the workout session fails,
-/// the session keeps the samples up to that moment and ends the run.
+/// A new run starts armed in ``Phase/ready``: the pod and the GPS search, and the workout session
+/// is prepared, so the start has no delay. The session writes each sample to a ``RunJournal``, so a
+/// crash loses no sample. At the next launch the runner resumes the run or saves it as is. At the
+/// end, the session puts the recording in the upload queue on disk first, then saves the workout to
+/// Apple Health, and starts the upload without waiting for it. The run needs no network.
+///
+/// The elapsed time is moving time: a pause stops it. The distance comes from one source for the full
+/// run (``DistanceSourceLock``). With the pod source, a second without a fresh pod speed uses the
+/// distance of the watch for that second.
 @MainActor
 @Observable
 final class RunSession {
+    /// The reason of a pause, for the badge on the paused screen.
+    enum PauseReason: Equatable {
+        case manual
+        case auto
+    }
+
     /// The phase of the run.
     enum Phase: Equatable {
+        /// The run is armed: the sensors search and the runner can start.
+        case ready
         case starting
         case running
+        case paused(PauseReason)
         case ending
         /// The run ended. `queued` is `false` when the upload queue refused the recording.
         case ended(queued: Bool, healthSaved: Bool)
+        /// The runner cancelled or discarded the run. The watch keeps no recording.
+        case closed
         case failed(String)
     }
 
+    /// The state of one sensor check on the pre-run screen.
+    enum SensorCheck: Equatable {
+        case searching
+        case locked
+        case unavailable
+    }
+
+    /// The result of a press at a course marker in race mode, shown for 2 seconds.
+    enum MarkerFlash: Equatable {
+        /// The course distance snapped to the marker of `kilometer`.
+        case snapped(kilometer: Int)
+        /// No marker was near enough.
+        case noMarker
+    }
+
+    /// The seconds that the completed-step card stays on the live screen.
+    static let completedCardSeconds = 4.0
+
     let plan: RunPlan
-    private(set) var phase: Phase = .starting
+    let settings: WatchRunSettings
+    /// The race goal in race mode, otherwise `nil`.
+    let race: RaceGoal?
+    let location = LocationTracker()
+
+    private(set) var phase: Phase
     private(set) var recorder: WatchRunRecorder
+    /// The moving seconds of the run.
     private(set) var elapsed: Double = 0
     private(set) var heartRate: Double?
     private(set) var podState: PodState = .searching
-    /// The step that started on the last step change, while the full-screen signal shows.
-    private(set) var stepSignal: RunCue?
+    /// The measured distance in meters.
+    private(set) var distance: Double = 0
+    /// The power on the live screen: the rolling average over the smoothing window of the settings.
+    private(set) var livePower: Double?
+    /// The step that ended last, while its card shows on the live screen.
+    private(set) var completedCard: WatchStepSummary?
+    private(set) var markerFlash: MarkerFlash?
+    /// The offset in meters between the course distance and the measured distance, set by a marker snap.
+    private(set) var courseOffsetM: Double = 0
+    private(set) var splitter = KilometerSplitter()
+    /// `true` when the heart rate sensor is ready: the workout session is prepared or running.
+    private(set) var heartRateReady = false
+    /// The speed of the last sample in meters per second, or `nil` without a reading.
+    private(set) var speed: Double?
+    /// The average power of the samples with a power reading, or `nil` without a reading.
+    var averagePower: Double? { powerCount > 0 ? powerSum / Double(powerCount) : nil }
+    /// The finished recording after the end, for the summary.
+    private(set) var finished: FinishedWatchRun?
+    private(set) var totals: RunTotals?
 
     private let model: WatchModel
     /// The queue of the account that was paired when the run started.
@@ -57,24 +114,54 @@ final class RunSession {
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
     private var bridge: WorkoutSessionBridge?
-    private var startDate: Date?
     private var tasks: [Task<Void, Never>] = []
     private var clockTask: Task<Void, Never>?
-    private var signalTask: Task<Void, Never>?
+    private var cardTask: Task<Void, Never>?
+    private var flashTask: Task<Void, Never>?
+    private var isArming = false
     private var buttonPressed = false
 
+    /// The wall-clock start of the run on this watch, for the auto-pause.
+    private var wallStart: Date?
+    /// The moving seconds before the running segment that started at `segmentStart`.
+    private var movingBase: Double = 0
+    /// The start of the running segment, or `nil` while the run does not run.
+    private var segmentStart: Date?
+    private var smoothing: RollingPowerAverage
+    private var autoPause = AutoPauseDetector()
+    /// `true` when the run pauses by itself when the runner stands still.
+    let autoPauseEnabled: Bool
+
+    private var distanceSource: DistanceSourceLock = .watch
+    /// The distance of the samples before an interruption, in meters.
+    private var distanceBase: Double = 0
+    private var podDistance: PodDistanceIntegrator
+    /// The distance of the watch that the run used, in meters.
+    private var watchMeters: Double = 0
+    /// The distance of the watch since the last sample, in meters.
+    private var pendingWatchMeters: Double = 0
+    /// The last cumulative distance of the workout builder, or `nil` before the first value of a recovered session.
+    private var lastWatchDistance: Double? = 0
+
+    private var powerSum: Double = 0
+    private var powerCount = 0
     private var podPower: PowerSample?
-    private var podSpeed: Double?
-    private var podCadence: Double?
+    private var podStride: StrideSample?
     private var watchPower: Double?
     private var watchSpeed: Double?
-    private(set) var distance: Double = 0
 
-    init(plan: RunPlan, model: WatchModel, haptics: any HapticPlayer = WatchHapticPlayer()) {
+    /// Creates an armed run. The pod starts to search at once.
+    init(plan: RunPlan, model: WatchModel, settings: WatchRunSettings, race: RaceGoal?, haptics: any HapticPlayer = WatchHapticPlayer()) {
         self.plan = plan
+        self.settings = settings
+        self.race = plan.kind == .race ? race : nil
         self.model = model
         queue = model.queue
         self.haptics = haptics
+        phase = .ready
+        smoothing = RollingPowerAverage(window: settings.powerSmoothing)
+        podDistance = PodDistanceIntegrator(calibration: settings.podCalibration)
+        autoPauseEnabled = Self.autoPauses(plan, settings: settings)
         recorder = WatchRunRecorder(
             identity: WatchRunIdentity(
                 runId: UUID().uuidString.lowercased(),
@@ -86,78 +173,131 @@ final class RunSession {
             ),
             steps: plan.steps
         )
-        tasks.append(Task { [weak self, pod] in
-            for await state in pod.states() {
-                self?.podState = state
-            }
-        })
-        tasks.append(Task { [weak self, pod] in
-            for await sample in pod.samples() {
-                self?.podPower = sample
-            }
-        })
-        tasks.append(Task { [weak self, pod] in
-            for await sample in pod.strideSamples() {
-                self?.podSpeed = sample.metersPerSecond
-                self?.podCadence = Double(sample.cadence)
-            }
-        })
-        pod.start()
+        listenToPod()
     }
 
-    /// The power that the screen shows: the source of the recording, or `nil` without a recent reading.
-    var power: Double? { recorder.lastPowerW }
+    /// Opens the journal of an interrupted run again. Call ``resumeInterrupted()`` next.
+    init(
+        resuming run: InterruptedRun,
+        model: WatchModel,
+        settings: WatchRunSettings,
+        race: RaceGoal?,
+        haptics: any HapticPlayer = WatchHapticPlayer()
+    ) throws(RunJournalError) {
+        let resumed = try RunJournal.resume(run)
+        plan = RunPlan(interrupted: run)
+        self.settings = settings
+        self.race = plan.kind == .race ? race : nil
+        self.model = model
+        queue = model.queue
+        self.haptics = haptics
+        phase = .starting
+        smoothing = RollingPowerAverage(window: settings.powerSmoothing)
+        podDistance = PodDistanceIntegrator(calibration: settings.podCalibration)
+        autoPauseEnabled = Self.autoPauses(plan, settings: settings)
+        recorder = resumed.recorder
+        journal = resumed.journal
+        if let last = resumed.lastSample {
+            movingBase = last.elapsedSec.rounded(.down) + 1
+            elapsed = movingBase
+            distanceBase = last.distanceM
+            distance = last.distanceM
+        }
+        splitter = resumed.splitter
+        courseOffsetM = self.race == nil ? 0 : resumed.courseOffsetM
+        listenToPod()
+    }
+
+    /// Returns `true` when the run pauses by itself when the runner stands still.
+    ///
+    /// A race never pauses. A structured workout pauses only with ``AutoPauseMode/always``.
+    private static func autoPauses(_ plan: RunPlan, settings: WatchRunSettings) -> Bool {
+        plan.kind != .race && settings.autoPause.applies(to: plan.family, stepCount: plan.steps.count)
+    }
 
     /// The active step, or `nil` in a run without steps and after the last step.
     var activeStep: PreparedStep? { recorder.activeStep }
 
-    /// Starts the workout session and the clock.
-    func start() async {
-        guard phase == .starting else { return }
-        do {
-            try await healthStore.requestAuthorization(
-                toShare: [HKObjectType.workoutType(), HKQuantityType(.distanceWalkingRunning)],
-                read: [
-                    HKQuantityType(.heartRate),
-                    HKQuantityType(.runningPower),
-                    HKQuantityType(.runningSpeed),
-                    HKQuantityType(.distanceWalkingRunning),
-                ]
-            )
-        } catch {
-            abortStart(error.localizedDescription)
-            return
-        }
+    /// The pause reason while the run is paused, otherwise `nil`.
+    var pauseReason: PauseReason? {
+        if case let .paused(reason) = phase { return reason }
+        return nil
+    }
 
-        let configuration = HKWorkoutConfiguration()
-        configuration.activityType = .running
-        configuration.locationType = .outdoor
+    /// The distance on the course in race mode: the measured distance plus the marker offset.
+    var courseDistance: Double { max(distance + courseOffsetM, 0) }
+
+    /// The race projection at this moment, or `nil` outside race mode.
+    var projection: RaceProjection? {
+        race.map { RaceProjection.project(goal: $0, elapsedSec: elapsed, distanceM: courseDistance) }
+    }
+
+    /// The pod check on the pre-run screen.
+    var podCheck: SensorCheck {
+        switch podState {
+        case .connected: return .locked
+        case .bluetoothOff, .unauthorized: return .unavailable
+        case .searching, .connecting, .reconnecting: return .searching
+        }
+    }
+
+    /// The GPS check on the pre-run screen.
+    var gpsCheck: SensorCheck {
+        switch location.lock {
+        case .locked: return .locked
+        case .denied: return .unavailable
+        case .off, .searching: return .searching
+        }
+    }
+
+    /// The heart rate check on the pre-run screen.
+    var heartRateCheck: SensorCheck { heartRateReady ? .locked : .searching }
+
+    /// `true` when the pod, the GPS and the heart rate sensor are ready.
+    var allLocked: Bool { podCheck == .locked && gpsCheck == .locked && heartRateCheck == .locked }
+
+    /// Asks for the Health permission, prepares the workout session and starts the GPS, so the start has no delay.
+    func arm() async {
+        guard phase == .ready, session == nil, !isArming else { return }
+        isArming = true
+        defer { isArming = false }
+        location.start()
+        do {
+            try await requestAuthorization()
+            guard phase == .ready, session == nil else { return }
+            let session = try makeSession()
+            session.prepare()
+        } catch {
+            // The start asks again and shows the error.
+        }
+    }
+
+    /// Starts the armed run at once. `watchPower` records the power of the watch, also when the pod is connected.
+    func start(watchPower useWatchPower: Bool = false) async {
+        guard phase == .ready else { return }
+        phase = .starting
+        location.start()
         let session: HKWorkoutSession
         do {
-            session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
+            if let prepared = self.session {
+                session = prepared
+            } else {
+                try await requestAuthorization()
+                session = try makeSession()
+            }
         } catch {
             abortStart(error.localizedDescription)
             return
         }
-        let builder = session.associatedWorkoutBuilder()
-        builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: configuration)
-        let bridge = WorkoutSessionBridge { [weak self] update in
-            Task { @MainActor in self?.receive(update) }
+        guard let builder else {
+            abortStart("The workout builder is missing.")
+            return
         }
-        session.delegate = bridge
-        builder.delegate = bridge
-        self.session = session
-        self.builder = builder
-        self.bridge = bridge
 
         let start = Date()
-        startDate = start
-        let powerSource: RecordingPowerSource
-        if case .connected = podState {
-            powerSource = .pod
-        } else {
-            powerSource = .watch
-        }
+        let podConnected = podCheck == .locked
+        let powerSource: RecordingPowerSource = podConnected && !useWatchPower ? .pod : .watch
+        distanceSource = settings.distanceSource == .pod && podConnected ? .pod : .watch
         let old = recorder.identity
         recorder = WatchRunRecorder(
             identity: WatchRunIdentity(
@@ -182,12 +322,68 @@ final class RunSession {
             journal = try? RunJournal.start(
                 directory: queue.journalDirectory,
                 identity: recorder.identity,
-                steps: plan.steps
+                steps: plan.steps,
+                name: plan.name
             )
         }
+        if settings.waterLockAtStart {
+            WKInterfaceDevice.current().enableWaterLock()
+        }
+        heartRateReady = true
+        wallStart = start
+        segmentStart = start
         phase = .running
         tick()
         startClock()
+    }
+
+    /// Continues an interrupted run: takes over the workout session that the system kept, or starts a new one.
+    func resumeInterrupted() async {
+        guard phase == .starting, journal != nil else { return }
+        location.start()
+        do {
+            try await requestAuthorization()
+        } catch {
+            abortStart(error.localizedDescription)
+            return
+        }
+        let now = Date()
+        if let recovered = await WorkoutRecovery.take() {
+            attach(recovered)
+            lastWatchDistance = nil
+            if recovered.state == .paused {
+                recovered.resume()
+            }
+        } else {
+            do {
+                let session = try makeSession()
+                session.startActivity(with: now)
+                guard let builder else {
+                    abortStart("The workout builder is missing.")
+                    return
+                }
+                try await builder.beginCollection(at: now)
+            } catch {
+                abortStart(error.localizedDescription)
+                return
+            }
+        }
+        distanceSource = settings.distanceSource == .pod && recorder.identity.powerSource == .pod ? .pod : .watch
+        heartRateReady = true
+        wallStart = now
+        segmentStart = now
+        phase = .running
+        tick()
+        startClock()
+    }
+
+    /// Closes an armed run without a recording.
+    func cancel() {
+        guard phase == .ready else { return }
+        releaseSensors()
+        session?.end()
+        clearSession()
+        phase = .closed
     }
 
     /// Ends the active step on the next sample, when the step ends with the button.
@@ -196,14 +392,63 @@ final class RunSession {
         buttonPressed = true
     }
 
+    /// Snaps the course distance to the nearest kilometer marker in race mode, and flashes the result.
+    func snapMarker() {
+        guard race != nil, phase == .running else { return }
+        if let offset = CourseMarkerSnap.snap(measuredM: distance, offsetM: courseOffsetM) {
+            courseOffsetM = offset
+            try? journal?.appendCourseOffset(offset)
+            let kilometer = Int((courseDistance / CourseMarkerSnap.markerSpacingM).rounded())
+            haptics.play(.stepChange)
+            flash(.snapped(kilometer: kilometer))
+        } else {
+            haptics.play(.failure)
+            flash(.noMarker)
+        }
+    }
+
+    /// The primary action of a running run, for the Action button and the double tap.
+    ///
+    /// In race mode it snaps to a course marker. In a run with steps it ends the active step.
+    func primaryAction() {
+        guard phase == .running else { return }
+        if race != nil {
+            snapMarker()
+        } else if !plan.steps.isEmpty {
+            lap()
+        }
+    }
+
+    /// Pauses the run. The moving time and the samples stop until ``resume()``.
+    func pause(_ reason: PauseReason = .manual) {
+        guard phase == .running, let segmentStart else { return }
+        let now = Date()
+        movingBase += now.timeIntervalSince(segmentStart)
+        elapsed = movingBase
+        self.segmentStart = nil
+        phase = .paused(reason)
+        session?.pause()
+        haptics.play(.stepChange)
+    }
+
+    /// Continues a paused run.
+    func resume() {
+        guard case .paused = phase else { return }
+        autoPause.reset()
+        segmentStart = Date()
+        phase = .running
+        session?.resume()
+        haptics.play(.stepChange)
+    }
+
     /// Ends the run: puts the recording in the upload queue on disk, then saves the workout to
     /// Apple Health. The upload runs in the background, so the end never waits for the network.
     func end() async {
-        guard phase == .running, let session, let builder else { return }
+        guard phase == .running || pauseReason != nil, let session, let builder else { return }
+        if phase == .running { tick() }
         phase = .ending
         clockTask?.cancel()
         clockTask = nil
-        tick()
         let queued = queueRecording()
         releaseSensors()
         haptics.play(queued ? .workoutEnd : .failure)
@@ -216,18 +461,97 @@ final class RunSession {
             healthSaved = false
         }
         phase = .ended(queued: queued, healthSaved: healthSaved)
-        self.session = nil
-        self.builder = nil
+        clearSession()
+    }
+
+    /// Deletes the run: removes the journal and the workout. The watch keeps no recording.
+    func discard() {
+        guard phase == .running || pauseReason != nil else { return }
+        clockTask?.cancel()
+        clockTask = nil
+        releaseSensors()
+        journal?.discard()
+        journal = nil
+        session?.end()
+        builder?.discardWorkout()
+        clearSession()
+        phase = .closed
+    }
+
+    private func listenToPod() {
+        tasks.append(Task { [weak self, pod] in
+            for await state in pod.states() {
+                self?.podState = state
+            }
+        })
+        tasks.append(Task { [weak self, pod] in
+            for await sample in pod.samples() {
+                self?.podPower = sample
+            }
+        })
+        tasks.append(Task { [weak self, pod] in
+            for await sample in pod.strideSamples() {
+                self?.podStride = sample
+            }
+        })
+        pod.start()
+    }
+
+    private func requestAuthorization() async throws {
+        try await healthStore.requestAuthorization(
+            toShare: [HKObjectType.workoutType(), HKQuantityType(.distanceWalkingRunning)],
+            read: [
+                HKQuantityType(.heartRate),
+                HKQuantityType(.runningPower),
+                HKQuantityType(.runningSpeed),
+                HKQuantityType(.distanceWalkingRunning),
+            ]
+        )
+    }
+
+    /// Creates a running workout session with its live builder, and attaches it to this run.
+    private func makeSession() throws -> HKWorkoutSession {
+        let configuration = HKWorkoutConfiguration()
+        configuration.activityType = .running
+        configuration.locationType = .outdoor
+        let session = try HKWorkoutSession(healthStore: healthStore, configuration: configuration)
+        attach(session)
+        return session
+    }
+
+    private func attach(_ session: HKWorkoutSession) {
+        let builder = session.associatedWorkoutBuilder()
+        builder.dataSource = HKLiveWorkoutDataSource(healthStore: healthStore, workoutConfiguration: session.workoutConfiguration)
+        let bridge = WorkoutSessionBridge { [weak self] update in
+            Task { @MainActor in self?.receive(update) }
+        }
+        session.delegate = bridge
+        builder.delegate = bridge
+        self.session = session
+        self.builder = builder
+        self.bridge = bridge
+    }
+
+    private func clearSession() {
+        session = nil
+        builder = nil
         bridge = nil
     }
 
     /// Writes the recording to the upload queue and removes the journal. Returns `false` when the
     /// queue refused the recording. The journal then stays, so the next launch can try again.
     private func queueRecording() -> Bool {
+        let run: FinishedWatchRun
+        do {
+            run = try recorder.finish()
+        } catch {
+            return false
+        }
+        finished = run
+        totals = RunTotals.of(run.recording)
         guard let queue else { return false }
         do {
-            let finished = try recorder.finish()
-            try queue.enqueue(runId: finished.recording.header.runId, sha256: finished.sha256, recording: finished.data)
+            try queue.enqueue(runId: run.recording.header.runId, sha256: run.sha256, recording: run.data)
         } catch {
             return false
         }
@@ -237,28 +561,28 @@ final class RunSession {
         return true
     }
 
-    /// Stops the pod and every task of the session.
+    /// Stops the pod, the GPS and every task of the session.
     private func releaseSensors() {
         clockTask?.cancel()
         clockTask = nil
         pod.stop()
+        location.stop()
         tasks.forEach { $0.cancel() }
         tasks = []
-        signalTask?.cancel()
-        signalTask = nil
-        stepSignal = nil
+        cardTask?.cancel()
+        cardTask = nil
+        completedCard = nil
+        flashTask?.cancel()
+        flashTask = nil
+        markerFlash = nil
     }
 
-    /// Ends a start that failed: releases the pod and the tasks, and ends the workout session.
+    /// Ends a start that failed: releases the sensors, and ends the workout session.
     private func abortStart(_ message: String) {
         releaseSensors()
-        journal?.discard()
-        journal = nil
         session?.end()
         builder?.discardWorkout()
-        session = nil
-        builder = nil
-        bridge = nil
+        clearSession()
         phase = .failed(message)
     }
 
@@ -275,47 +599,114 @@ final class RunSession {
         }
     }
 
-    /// Records one sample. The pod gives power, speed and cadence when it read them in the last 3 seconds.
+    /// Records one sample while the run runs, and checks the auto-pause.
+    ///
+    /// The pod gives power, speed and cadence when it read them in the last 3 seconds.
     private func tick() {
-        guard phase == .running || phase == .ending, let startDate else { return }
         let now = Date()
-        elapsed = now.timeIntervalSince(startDate)
-        let podIsFresh = podPower.map { now.timeIntervalSince($0.timestamp) <= 3 } ?? false
+        let podPowerFresh = podPower.map { now.timeIntervalSince($0.timestamp) <= 3 } ?? false
+        let stride = podStride.flatMap { now.timeIntervalSince($0.timestamp) <= 3 ? $0 : nil }
+        let rawPodSpeed = stride?.metersPerSecond
+        let podSpeed = rawPodSpeed.map { $0 * podDistance.calibration }
+        checkAutoPause(at: now, speed: podSpeed ?? location.speed(at: now) ?? watchSpeed)
+
+        guard phase == .running || phase == .ending, let segmentStart else { return }
+        elapsed = movingBase + now.timeIntervalSince(segmentStart)
+        updateDistance(rawPodSpeed: rawPodSpeed)
+
         let power: Double?
         switch recorder.identity.powerSource {
-        case .pod: power = podIsFresh ? podPower?.watts : nil
+        case .pod: power = podPowerFresh ? podPower?.watts : nil
         case .watch: power = watchPower
         }
+        let fix = location.fix(at: now)
         let sample = WatchRunSample(
             elapsedSec: elapsed,
             distanceM: distance,
             powerW: power,
             heartRateBpm: heartRate,
-            speedMps: podIsFresh ? (podSpeed ?? watchSpeed) : watchSpeed,
-            cadenceSpm: podIsFresh ? podCadence : nil,
+            speedMps: podSpeed ?? watchSpeed,
+            cadenceSpm: stride.map { Double($0.cadence) },
+            altitudeM: fix.flatMap { $0.verticalAccuracy >= 0 ? $0.altitude : nil },
+            lat: fix?.coordinate.latitude,
+            lon: fix?.coordinate.longitude,
             buttonPressed: buttonPressed
         )
+        let countBefore = recorder.sampleCount
         let events = recorder.record(sample)
         try? journal?.append(sample)
+        speed = sample.speedMps
+        if recorder.sampleCount > countBefore, let power = recorder.lastPowerW {
+            powerSum += power
+            powerCount += 1
+        }
         buttonPressed = false
+        livePower = smoothing.add(second: Int(elapsed.rounded(.down)), watts: recorder.lastPowerW)
+        splitter.record(elapsedSec: elapsed, distanceM: race == nil ? distance : courseDistance, powerW: power)
         guard let cue = RunCue.cue(for: events) else { return }
         switch cue {
         case .stepStarted:
             haptics.play(.stepChange)
-            showSignal(cue)
         case .workoutCompleted:
             haptics.play(.workoutEnd)
         }
+        if let summary = recorder.completedSteps.last {
+            showCompletedCard(summary)
+        }
     }
 
-    /// Shows the full-screen step signal for 3 seconds.
-    private func showSignal(_ cue: RunCue) {
-        stepSignal = cue
-        signalTask?.cancel()
-        signalTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
+    /// Adds the distance since the last sample from the locked source.
+    /// The pod integrator applies the calibration, so it takes the speed as the pod sends it.
+    private func updateDistance(rawPodSpeed: Double?) {
+        let pending = pendingWatchMeters
+        pendingWatchMeters = 0
+        switch distanceSource {
+        case .pod:
+            podDistance.add(elapsedSec: elapsed, speedMps: rawPodSpeed)
+            if rawPodSpeed == nil { watchMeters += pending }
+        case .watch:
+            watchMeters += pending
+        }
+        let measured = distanceBase + watchMeters + (distanceSource == .pod ? podDistance.meters : 0)
+        distance = max(distance, measured)
+    }
+
+    private func checkAutoPause(at now: Date, speed: Double?) {
+        guard autoPauseEnabled, let wallStart else { return }
+        switch phase {
+        case .running, .paused(.auto):
+            break
+        default:
+            return
+        }
+        switch autoPause.update(speedMps: speed, at: now.timeIntervalSince(wallStart)) {
+        case .paused:
+            pause(.auto)
+        case .resumed:
+            resume()
+        case nil:
+            break
+        }
+    }
+
+    /// Shows the card of the step that ended, over the lower rows of the live screen.
+    private func showCompletedCard(_ summary: WatchStepSummary) {
+        completedCard = summary
+        cardTask?.cancel()
+        cardTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.completedCardSeconds))
             guard !Task.isCancelled else { return }
-            self?.stepSignal = nil
+            self?.completedCard = nil
+        }
+    }
+
+    private func flash(_ value: MarkerFlash) {
+        markerFlash = value
+        flashTask?.cancel()
+        flashTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.markerFlash = nil
         }
     }
 
@@ -326,13 +717,18 @@ final class RunSession {
         case let .watchPower(value):
             watchPower = value
         case let .distance(value):
-            distance = max(distance, value)
+            if let last = lastWatchDistance {
+                pendingWatchMeters += max(0, value - last)
+            }
+            lastWatchDistance = value
         case let .speed(value):
             watchSpeed = value
         case let .sessionState(state):
             switch state {
+            case .prepared, .running:
+                heartRateReady = true
             case .ended, .stopped:
-                if phase == .running { fail("The workout session stopped.") }
+                if phase == .running || pauseReason != nil { fail("The workout session stopped.") }
             default:
                 break
             }
@@ -343,19 +739,51 @@ final class RunSession {
 
     /// Keeps the samples up to now, queues the recording and ends the session.
     private func fail(_ message: String) {
-        guard phase == .running else { return }
+        guard phase == .running || pauseReason != nil else { return }
+        if phase == .running { tick() }
         clockTask?.cancel()
         clockTask = nil
-        tick()
         phase = .ending
         _ = queueRecording()
         releaseSensors()
         haptics.play(.failure)
         session?.end()
         builder?.discardWorkout()
-        session = nil
-        builder = nil
-        bridge = nil
+        clearSession()
         phase = .failed(message)
+    }
+}
+
+/// The workout session that the system kept after a crash of the application.
+///
+/// watchOS calls ``WatchAppDelegate/handleActiveWorkoutRecovery()`` at the launch after the crash.
+/// The delegate starts the recovery at once, so the session keeps its data until the runner
+/// chooses. A resume takes the session over, and a save as is ends it.
+@MainActor
+enum WorkoutRecovery {
+    private static let healthStore = HKHealthStore()
+    private static var recovery: Task<HKWorkoutSession?, Never>?
+
+    /// Starts the recovery of the kept workout session. A second call does nothing.
+    static func recover() {
+        guard recovery == nil else { return }
+        recovery = Task { try? await healthStore.recoverActiveWorkoutSession() }
+    }
+
+    /// Returns the recovered workout session once, or `nil` when the system kept no session.
+    static func take() async -> HKWorkoutSession? {
+        recover()
+        let task = recovery
+        recovery = nil
+        return await task?.value
+    }
+
+    /// Ends the recovered session and saves its workout to Apple Health. Without a recovered session it does nothing.
+    static func finishRecoveredSession() async {
+        guard let session = await take() else { return }
+        let builder = session.associatedWorkoutBuilder()
+        session.end()
+        _ = try? await builder.endCollection(at: Date())
+        _ = try? await builder.finishWorkout()
     }
 }
