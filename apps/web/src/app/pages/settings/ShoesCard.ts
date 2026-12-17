@@ -2,24 +2,18 @@ import type { RunSummary } from "@leveret/contract/Runs";
 import { CreateShoeRequest, type Shoe } from "@leveret/contract/Shoes";
 import { WorkoutFamily } from "@leveret/contract/Workout";
 import { icon } from "@leveret/ui/components/icons";
-import { shoeGlyph } from "@leveret/ui/components/InstrumentMarks";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import {
-  type Checked,
-  FormState,
-  formActions,
-  formInput,
-  submitForm,
-  typedNumber,
-} from "../../forms.ts";
+import { type Checked, FormState, submitForm, typedNumber } from "../../forms.ts";
 import { numberText } from "../../format.ts";
 import {
   LeveretClient,
@@ -30,16 +24,16 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { FAMILY_NAMES } from "../../runStats.ts";
-import { ariaFlag, cardHeading, loading, readFailure } from "../../view.ts";
+import { ariaFlag, loading, readFailure } from "../../view.ts";
+import { settingsTitle } from "./settingsView.ts";
 
-/** The fields of the new shoe form: the texts, the default run families, and a custom limit. */
+/** The fields of the new shoe form: the texts and the default run families. */
 const ShoeForm = Schema.Struct({
   brand: Schema.String,
   model: Schema.String,
   customName: Schema.String,
   startingKm: Schema.String,
   limitKm: Schema.String,
-  customLimit: Schema.Boolean,
   families: Schema.Array(WorkoutFamily),
 });
 
@@ -47,16 +41,12 @@ type ShoeForm = typeof ShoeForm.Type;
 
 const ShoeField = Schema.Literals(["brand", "model", "customName", "startingKm", "limitKm"]);
 
-/** The mileage limits that the form offers with one tap, in km. */
-const LIMIT_PRESETS_KM: ReadonlyArray<number> = [500, 650, 800];
-
 const EMPTY_FORM: ShoeForm = {
   brand: "",
   model: "",
   customName: "",
   startingKm: "0",
   limitKm: "650",
-  customLimit: false,
   families: [],
 };
 
@@ -64,7 +54,6 @@ const ShoesMessage = UiSchema.TaggedEnum({
   OpenedForm: {},
   ClosedForm: {},
   UpdatedField: { field: ShoeField, text: Schema.String },
-  ChoseLimit: { km: Schema.NullOr(Schema.Finite) },
   ToggledFamily: { family: WorkoutFamily },
   SubmittedForm: {},
   SavedShoe: {},
@@ -174,19 +163,53 @@ const shoeName = (shoe: Shoe): string =>
     ? `${shoe.brand} ${shoe.model}`
     : shoe.customName;
 
-/** The mileage meter of a shoe: the distance against the limit. */
+/** The outline of the shoe in side view, from the shoe of the Paper design. */
+const SHOE_BODY =
+  "M12 45C10 37 12 24 18 19C23 16 29 20 34 24L56 17C62 15 68 18 72 25C85 29 100 33 108 39C114 43 113 49 107 49L16 49C13 49 12 47 12 45Z";
+
+/**
+ * The shoe in side view: an olive upper with wheat laces for a shoe in use,
+ * and a pale upper with deep olive laces for a retired shoe.
+ */
+const shoeArt = <M>(h: Html.H<M>, retired: boolean) =>
+  h.svg
+    .attrs({ viewBox: "0 0 120 56", width: "112", height: "52", "aria-hidden": "true" })
+    .children(
+      h.path.attrs({ d: SHOE_BODY, fill: retired ? "var(--color-tick)" : "var(--color-olive)" }),
+      h.path.attrs({ d: "M12 44L111 44", fill: "none", stroke: "#FFFFFFB3", "stroke-width": "2" }),
+      h.path.attrs({
+        d: "M10 49L110 49",
+        fill: "none",
+        stroke: "#1F1D1A40",
+        "stroke-width": "3",
+        "stroke-linecap": "round",
+      }),
+      Arr.map(["M44 26L52 32M50 23L58 29", "M74 34C84 35 94 37 102 41"], (d) =>
+        h.path.key(d).attrs({
+          d,
+          fill: "none",
+          stroke: retired ? "var(--color-deep-olive)" : "var(--color-wheat)",
+          "stroke-width": "2.2",
+          "stroke-linecap": "round",
+        }),
+      ),
+    );
+
+/** The mileage of a shoe: the distance against the limit, and the meter of the limit. */
 const mileage = <M>(h: Html.H<M>, shoe: Shoe) => {
   const total = totalKm(shoe);
   const limit = shoe.limitKm;
-  return h.div.class("rr-meter").children(
-    h.span.children(
-      h.b.style({ color: "var(--color-ink)", fontWeight: "600" }).children(numberText(total)),
-      limit === null ? " km" : ` / ${numberText(limit)} km`,
-    ),
+  return [
+    h.p
+      .class("rr-set-shoe-km")
+      .children(
+        h.b(`${numberText(total)} km`),
+        limit === null ? null : h.span(`/ ${numberText(limit)}`),
+      ),
     limit === null
       ? null
       : h.div
-          .class("rr-meter-track")
+          .class("rr-set-shoe-track")
           .attrs({
             role: "meter",
             "aria-label": `${shoeName(shoe)} mileage`,
@@ -200,8 +223,43 @@ const mileage = <M>(h: Html.H<M>, shoe: Shoe) => {
               .attr("data-tone", mileageTone(total / limit))
               .style({ width: `${Math.round(Math.min(1, total / limit) * 100)}%` }),
           ),
-  );
+  ];
 };
+
+/** The state line of a shoe: the km that are left or over the limit, and the limit. */
+const shoeState = <M>(h: Html.H<M>, shoe: Shoe, retired: boolean) => {
+  const limit = shoe.limitKm;
+  if (retired) {
+    return h.p.class("rr-set-shoe-meta").children(h.b("Retired"));
+  }
+  if (limit === null) {
+    return h.p.class("rr-set-shoe-meta").children("No limit");
+  }
+  const left = limit - totalKm(shoe);
+  const tone = mileageTone(totalKm(shoe) / limit);
+  return h.p
+    .class("rr-set-shoe-meta")
+    .children(
+      h.b
+        .attr("data-tone", tone)
+        .children(left <= 0 ? "Over limit" : `${numberText(left)} km left`),
+      ` · retire at ${numberText(limit)}`,
+    );
+};
+
+/** The default run families of a shoe, as one tag. */
+const defaultsLine = <M>(h: Html.H<M>, shoe: Shoe) =>
+  shoe.defaultFamilies.length === 0
+    ? null
+    : h.p.class("rr-set-shoe-defaults").children(
+        h.span("Default"),
+        h.b(
+          Arr.join(
+            Arr.map(shoe.defaultFamilies, (family) => FAMILY_NAMES[family]),
+            ", ",
+          ),
+        ),
+      );
 
 /** The number of runs of a shoe. */
 const runCount = (shoe: Shoe, runs: ReadonlyArray<RunSummary>): number =>
@@ -212,42 +270,43 @@ const runCount = (shoe: Shoe, runs: ReadonlyArray<RunSummary>): number =>
  * shoe, and the retire and keep buttons.
  */
 const retireConfirmation = (h: Html.H<ShoesMessage>, shoe: Shoe, runs: number | null) =>
-  h.div
-    .class("rr-confirm")
+  h.section
+    .class("rr-set-card", "rr-set-retire")
     .attrs({ role: "group", "aria-label": `Retire ${shoeName(shoe)}` })
-    .style({ gridColumn: "1 / -1" })
     .children(
-      h.b(`Retire ${shoeName(shoe)}?`),
-      h.span(
-        `${numberText(totalKm(shoe))} km`,
-        runs === null ? null : ` · ${runs} ${runs === 1 ? "run" : "runs"}`,
+      h.div
+        .class("rr-set-retire-head")
+        .children(
+          h.h3(`Retire ${shoeName(shoe)}`),
+          h.span(
+            `${numberText(totalKm(shoe))} km`,
+            runs === null ? null : ` · ${runs} ${runs === 1 ? "run" : "runs"}`,
+          ),
+        ),
+      h.div.class("rr-set-retire-foot").children(
+        h.span("Past runs keep this shoe"),
+        h.div.class("rr-set-actions-end").children(
+          h.button
+            .attr("type", "button")
+            .class("rr-set-btn")
+            .on("click", ShoesMessage.KeptShoe())
+            .children("Keep shoe"),
+          h.button
+            .attr("type", "button")
+            .class("rr-set-btn", "rr-set-btn-danger")
+            .on("click", ShoesMessage.ToggledRetired({ shoeId: shoe.id, retire: true }))
+            .children("Retire"),
+        ),
       ),
-      h.button
-        .attr("type", "button")
-        .class("rr-button", "rr-button-danger", "rr-button-sm")
-        .on("click", ShoesMessage.ToggledRetired({ shoeId: shoe.id, retire: true }))
-        .children("Retire shoe"),
-      h.button
-        .attr("type", "button")
-        .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .on("click", ShoesMessage.KeptShoe())
-        .children("Keep shoe"),
     );
 
-/** The second line of a shoe row: the state, after the model when the shoe has a custom name. */
-const shoeDetail = (shoe: Shoe, retired: boolean): string => {
-  const state = retired ? "Retired" : "In use";
-  return shoe.customName === null
-    ? state
-    : `${shoe.brand} ${shoe.model}${retired ? " · Retired" : ""}`;
-};
-
-/** The row action: Retire opens the confirmation, Restore puts the shoe back in use at once. */
+/** The tile action: Retire opens the confirmation, Restore puts the shoe back in use at once. */
 const shoeAction = (h: Html.H<ShoesMessage>, shoe: Shoe, retired: boolean, confirming: boolean) => {
   const verb = retired ? "Restore" : "Retire";
   return h.button
     .attrs({ type: "button", "aria-label": `${verb} ${shoeName(shoe)}` })
-    .class("rr-button", "rr-button-quiet", "rr-button-sm", "rr-shoe-action")
+    .class("rr-set-textbtn", "rr-set-shoe-action")
+    .attr("data-verb", retired ? "restore" : "retire")
     .attr("aria-expanded", retired ? undefined : ariaFlag(confirming))
     .on(
       "click",
@@ -258,129 +317,179 @@ const shoeAction = (h: Html.H<ShoesMessage>, shoe: Shoe, retired: boolean, confi
     .children(verb);
 };
 
-/** One shoe row: the glyph, the name and the mileage, and the retire action. */
-const shoeRow = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean, runs: number | null) => {
+/** One shoe tile: the side view, the name, the mileage, the state, the defaults and the action. */
+const shoeTile = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean) => {
   const retired = shoe.retiredAt !== null;
-  const overLimit = !retired && shoe.limitKm !== null && totalKm(shoe) >= shoe.limitKm;
   return h.li
     .key(shoe.id)
-    .class("rr-shoe")
+    .class("rr-set-shoe")
     .attr("data-retired", String(retired))
     .children(
-      shoeGlyph(h, retired),
-      h.div
-        .style({ minWidth: "0" })
-        .children(
-          h.div
-            .class("rr-shoe-head")
-            .children(
-              h.p.class("rr-shoe-name").children(shoeName(shoe)),
-              overLimit
-                ? h.span.class("rr-pill").attr("data-tone", "over").children("Over limit")
-                : null,
-            ),
-          h.div.class("rr-run-detail").children(shoeDetail(shoe, retired)),
-          mileage(h, shoe),
-        ),
+      h.div.class("rr-set-shoe-art").children(shoeArt(h, retired)),
+      h.p.class("rr-set-shoe-name").children(shoeName(shoe)),
+      shoe.customName === null
+        ? null
+        : h.p.class("rr-set-shoe-model").children(`${shoe.brand} ${shoe.model}`),
+      mileage(h, shoe),
+      shoeState(h, shoe, retired),
+      defaultsLine(h, shoe),
       shoeAction(h, shoe, retired, confirming),
-      confirming && !retired ? retireConfirmation(h, shoe, runs) : null,
     );
 };
 
-/** The limit presets and the custom limit field. */
-const limitField = (h: Html.H<ShoesMessage>, form: ShoeForm) =>
-  h.div
-    .class("rr-field")
-    .style({ gridColumn: "1 / -1" })
-    .children(
-      h.span.attr("id", "shoe-limit-name").children("Limit"),
-      h.div
-        .class("rr-tabs")
-        .attrs({ role: "group", "aria-labelledby": "shoe-limit-name" })
-        .children(
-          Arr.map(LIMIT_PRESETS_KM, (km) =>
-            h.button
-              .key(String(km))
-              .class("rr-tab")
-              .attrs({
-                type: "button",
-                "aria-pressed": ariaFlag(!form.customLimit && form.limitKm === String(km)),
-              })
-              .on("click", ShoesMessage.ChoseLimit({ km }))
-              .children(`${km} km`),
-          ),
-          h.button
-            .key("custom")
-            .class("rr-tab")
-            .attrs({ type: "button", "aria-pressed": ariaFlag(form.customLimit) })
-            .on("click", ShoesMessage.ChoseLimit({ km: null }))
-            .children("Custom"),
-        ),
-      form.customLimit
-        ? formInput(
-            h,
-            { name: "limitKm", label: "Limit km", numeric: true },
-            form.limitKm,
-            (text) => ShoesMessage.UpdatedField({ field: "limitKm", text }),
-          )
-        : null,
-    );
+/** The id of a field of the new shoe form. */
+const fieldId = (field: string): string => `shoe-field-${field}`;
+
+/** One field of the new shoe form: the name above a well input, with a unit when it has one. */
+const shoeField = (
+  h: Html.H<ShoesMessage>,
+  field: typeof ShoeField.Type,
+  label: string,
+  value: string,
+  unit: string | null,
+) =>
+  h.div.class("rr-set-field").children(
+    h.label.class("rr-set-field-name").attr("for", fieldId(field)).children(label),
+    h.span.class("rr-set-well").children(
+      h.input
+        .attrs({
+          id: fieldId(field),
+          name: field,
+          ...(unit === null
+            ? { type: "text", autocomplete: "off" }
+            : { type: "number", inputmode: "decimal", min: "0", step: "any" }),
+        })
+        .value(value)
+        .on("input", ({ value: text }) => ShoesMessage.UpdatedField({ field, text })),
+      unit === null ? null : h.span.attr("aria-hidden", "true").children(unit),
+    ),
+  );
 
 /** The default run families of the shoe, as toggle chips. */
 const familyChips = (h: Html.H<ShoesMessage>, families: ReadonlyArray<WorkoutFamily>) =>
-  h.div
-    .class("rr-field")
-    .style({ gridColumn: "1 / -1" })
-    .children(
-      h.span.attr("id", "shoe-families-name").children("Default for"),
-      h.div
-        .class("rr-chips")
-        .attrs({ role: "group", "aria-labelledby": "shoe-families-name" })
-        .children(
-          Arr.map(WorkoutFamily.literals, (family) =>
-            h.button
-              .key(family)
-              .class("rr-chip")
-              .attrs({ type: "button", "aria-pressed": ariaFlag(Arr.contains(families, family)) })
-              .on("click", ShoesMessage.ToggledFamily({ family }))
-              .children(FAMILY_NAMES[family]),
-          ),
+  h.div.class("rr-set-field").children(
+    h.span
+      .class("rr-set-field-name")
+      .attr("id", "shoe-families-name")
+      .children("Default for run family"),
+    h.div
+      .class("rr-set-chips")
+      .attrs({ role: "group", "aria-labelledby": "shoe-families-name" })
+      .children(
+        Arr.map(WorkoutFamily.literals, (family) =>
+          h.button
+            .key(family)
+            .attrs({ type: "button", "aria-pressed": ariaFlag(Arr.contains(families, family)) })
+            .on("click", ShoesMessage.ToggledFamily({ family }))
+            .children(FAMILY_NAMES[family]),
         ),
-    );
+      ),
+  );
 
-/** The new shoe form. */
+/** The new shoe form, in a drawer card above the shoes. */
 const shoeForm = (h: Html.H<ShoesMessage>, form: ShoeForm, state: FormState) =>
   h.form
-    .class("rr-form")
+    .class("rr-set-card", "rr-set-drawer")
     .attrs({ "aria-label": "Add shoe", novalidate: "" })
-    .style({ marginTop: "12px" })
     .on("submit", () => ShoesMessage.SubmittedForm())
     .children(
-      formInput(h, { name: "brand", label: "Brand", numeric: false }, form.brand, (text) =>
-        ShoesMessage.UpdatedField({ field: "brand", text }),
+      h.div
+        .class("rr-set-card-head")
+        .children(
+          settingsTitle(h, "Add shoe"),
+          h.button
+            .attrs({ type: "button", "aria-label": "Close" })
+            .class("rr-set-close")
+            .on("click", ShoesMessage.ClosedForm())
+            .children(closeGlyph(h)),
+        ),
+      h.div.class("rr-set-fields").children(
+        h.div
+          .class("rr-set-pair")
+          .children(
+            shoeField(h, "brand", "Brand", form.brand, null),
+            shoeField(h, "model", "Model", form.model, null),
+          ),
+        shoeField(h, "customName", "Name", form.customName, null),
+        h.div
+          .class("rr-set-pair")
+          .children(
+            shoeField(h, "startingKm", "Starting km", form.startingKm, "km"),
+            shoeField(h, "limitKm", "Retirement limit", form.limitKm, "km"),
+          ),
+        familyChips(h, form.families),
+        state._tag === "Failed"
+          ? h.p.attr("role", "alert").class("rr-alert", "rr-set-flush").children(state.reason)
+          : null,
+        h.div.class("rr-set-actions", "rr-set-actions-rule").children(
+          h.span(),
+          h.div.class("rr-set-actions-end").children(
+            h.button
+              .attr("type", "button")
+              .class("rr-set-btn")
+              .on("click", ShoesMessage.ClosedForm())
+              .children("Cancel"),
+            h.button
+              .attr("type", "submit")
+              .class("rr-set-btn", "rr-set-btn-ink")
+              .disabled(state._tag === "Saving")
+              .children(state._tag === "Saving" ? "Saving" : "Add shoe"),
+          ),
+        ),
       ),
-      formInput(h, { name: "model", label: "Model", numeric: false }, form.model, (text) =>
-        ShoesMessage.UpdatedField({ field: "model", text }),
-      ),
-      formInput(h, { name: "customName", label: "Name", numeric: false }, form.customName, (text) =>
-        ShoesMessage.UpdatedField({ field: "customName", text }),
-      ),
-      formInput(
-        h,
-        { name: "startingKm", label: "Starting km", numeric: true },
-        form.startingKm,
-        (text) => ShoesMessage.UpdatedField({ field: "startingKm", text }),
-      ),
-      limitField(h, form),
-      familyChips(h, form.families),
-      formActions(h, state, "Save shoe", ShoesMessage.ClosedForm()),
     );
+
+/** The close glyph of the drawer. */
+const closeGlyph = <M>(h: Html.H<M>) =>
+  h.svg.attrs({ viewBox: "0 0 20 20", width: "12", height: "12", "aria-hidden": "true" }).children(
+    h.path.attrs({
+      d: "M5 5l10 10M15 5 5 15",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+    }),
+  );
 
 /** Shoes in use first, then retired shoes, each by name. */
 const ordered = (shoes: ReadonlyArray<Shoe>): ReadonlyArray<Shoe> => [
   ...Arr.filter(shoes, (shoe) => shoe.retiredAt === null),
   ...Arr.filter(shoes, (shoe) => shoe.retiredAt !== null),
 ];
+
+/** A shoe in use near its limit, with the km that are left. */
+interface NearLimit {
+  readonly shoe: Shoe;
+  readonly left: number;
+}
+
+/** The shoe in use that is nearest to its limit, when it is near it, with the km that are left. */
+const nearestLimit = (shoes: ReadonlyArray<Shoe>): NearLimit | null => {
+  const near = Arr.filterMap(shoes, (shoe) =>
+    shoe.retiredAt === null &&
+    shoe.limitKm !== null &&
+    mileageTone(totalKm(shoe) / shoe.limitKm) === "near"
+      ? Result.succeed({ shoe, left: shoe.limitKm - totalKm(shoe) })
+      : Result.failVoid,
+  );
+  return Arr.reduce(near, null, (best: NearLimit | null, entry: NearLimit) =>
+    best === null || entry.left < best.left ? entry : best,
+  );
+};
+
+/** The foot of the shoes card: the counts, and the shoe that nears its limit. */
+const shoesFoot = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>) => {
+  const active = Arr.filter(shoes, (shoe) => shoe.retiredAt === null).length;
+  const near = nearestLimit(shoes);
+  return h.div
+    .class("rr-set-shoes-foot")
+    .children(
+      h.span(`${active} active · ${shoes.length - active} retired`),
+      near === null
+        ? null
+        : h.b(`${shoeName(near.shoe)}: ${numberText(near.left)} km to retirement`),
+    );
+};
 
 /**
  * The shoes of the runner: each shoe with its side view, its mileage
@@ -410,13 +519,6 @@ export const ShoesCard = Html.component({
       ClosedForm: ($) => $.evolve({ state: FormState.Closed(), form: EMPTY_FORM, failure: null }),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
-      ChoseLimit: ($, { km }) =>
-        $.evolve({
-          form: (form) =>
-            km === null
-              ? { ...form, customLimit: true }
-              : { ...form, customLimit: false, limitKm: String(km) },
-        }),
       ToggledFamily: ($, { family }) =>
         $.evolve({
           form: (form) => ({
@@ -442,48 +544,57 @@ export const ShoesCard = Html.component({
       ChangedShoe: ($) => $.evolve({ failure: null }),
       FailedChange: ($, { reason }) => $.evolve({ failure: reason }),
     },
-    view: (h, model) =>
-      h.section
-        .class("rr-card", "rr-card-pad")
-        .attr("aria-label", "Shoes")
-        .children(
-          h.div.class("rr-card-head").children(
-            cardHeading(h, "Shoes"),
-            model.state._tag === "Closed"
-              ? h.button
-                  .attr("type", "button")
-                  .class("rr-button", "rr-button-quiet", "rr-button-sm")
-                  .on("click", ShoesMessage.OpenedForm())
-                  .children(icon(h, "plus", 14), "Add shoe")
-              : null,
-          ),
-          model.failure === null
-            ? null
-            : h.p.attr("role", "alert").class("rr-alert").children(model.failure),
-          AsyncResult.match(h.queries.shoes, {
-            onInitial: () => loading(h),
-            onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
-            onSuccess: ({ value }) =>
-              value.shoes.length === 0
-                ? h.p.class("rr-muted").style({ margin: "0" }).children("No shoes.")
-                : h.ul
-                    .class("rr-shoes")
-                    .attr("aria-label", "Shoes")
-                    .children(
-                      Arr.map(ordered(value.shoes), (shoe) =>
-                        shoeRow(
-                          h,
-                          shoe,
-                          model.confirming === shoe.id,
-                          AsyncResult.isSuccess(h.queries.runs)
-                            ? runCount(shoe, h.queries.runs.value.runs)
-                            : null,
+    view: (h, model) => {
+      const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
+      const confirming = Arr.findFirst(shoes, (shoe) => shoe.id === model.confirming);
+      const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
+      return h.div.class("rr-set-stack").children(
+        model.state._tag === "Closed" ? null : shoeForm(h, model.form, model.state),
+        h.section
+          .class("rr-set-card")
+          .attr("aria-label", "Shoes")
+          .children(
+            h.div.class("rr-set-card-head").children(
+              settingsTitle(h, "Shoes"),
+              model.state._tag === "Closed"
+                ? h.button
+                    .attr("type", "button")
+                    .class("rr-set-textbtn", "rr-set-textbtn-olive")
+                    .on("click", ShoesMessage.OpenedForm())
+                    .children(icon(h, "plus", 14), "Add shoe")
+                : null,
+            ),
+            model.failure === null
+              ? null
+              : h.p.attr("role", "alert").class("rr-alert", "rr-set-flush").children(model.failure),
+            AsyncResult.match(h.queries.shoes, {
+              onInitial: () => loading(h),
+              onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
+              onSuccess: ({ value }) =>
+                value.shoes.length === 0
+                  ? h.p.class("rr-set-empty").children("No shoes yet.")
+                  : [
+                      h.ul
+                        .class("rr-set-shoes")
+                        .attr("aria-label", "Shoes")
+                        .children(
+                          Arr.map(ordered(value.shoes), (shoe) =>
+                            shoeTile(h, shoe, model.confirming === shoe.id),
+                          ),
                         ),
-                      ),
-                    ),
-          }),
-          model.state._tag === "Closed" ? null : shoeForm(h, model.form, model.state),
-        ),
+                      shoesFoot(h, value.shoes),
+                    ],
+            }),
+          ),
+        Option.match(confirming, {
+          onNone: () => null,
+          onSome: (shoe) =>
+            shoe.retiredAt === null
+              ? retireConfirmation(h, shoe, runs === null ? null : runCount(shoe, runs))
+              : null,
+        }),
+      );
+    },
   })
   .pipe(
     Component.provide(

@@ -1,14 +1,14 @@
 /**
- * The account, data and security card of the settings: the active
- * sessions with a revoke, the export of all data, and the scheduled
- * deletion of the account with its 14-day grace period.
+ * The account tab of the settings: the passkey and the active sessions
+ * with a sign out for each other device, the privacy summary with the
+ * export of all data, and the scheduled deletion of the account with its
+ * 14-day grace period.
  */
 import {
   type AccountDeletionCounts,
   AccountDeletionStatus,
   type AccountSession,
 } from "@leveret/contract/Account";
-import { icon } from "@leveret/ui/components/icons";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -28,7 +28,8 @@ import {
   userQueryArgs,
   writeFailureText,
 } from "../../leveret.ts";
-import { cardHeading, loading, readFailure } from "../../view.ts";
+import { loading, readFailure } from "../../view.ts";
+import { settingsTitle } from "./settingsView.ts";
 
 /** The file name of the data export. */
 const EXPORT_FILENAME = "leveret-export.json";
@@ -97,10 +98,10 @@ class ChangeDeletion extends Command.Service<ChangeDeletion>()("leveret/ChangeDe
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** The name of each session scope. */
+/** The access of each session scope. */
 const SCOPE_NAMES: Readonly<Record<AccountSession["scope"], string>> = {
-  full: "Full",
-  watch: "Watch",
+  full: "Full access",
+  watch: "Watch access",
 };
 
 /** The day of an ISO timestamp as `31 Dec 2026` in UTC, or the text itself when it does not parse. */
@@ -110,166 +111,314 @@ const isoDayText = (iso: string): string =>
     onSome: (date) => shortDayText(DateTime.toEpochMillis(date)),
   });
 
-/** One session row: the device, its scope, `This device`, the created day, and a revoke. */
+/** The kind of device of a session, from its scope and its label. */
+const deviceKind = (session: AccountSession): "watch" | "phone" | "computer" => {
+  if (session.scope === "watch") {
+    return "watch";
+  }
+  return /iphone|ipad|phone|android/iu.test(session.label) ? "phone" : "computer";
+};
+
+/** The outline of each kind of device, from the session rows of the Paper design. */
+const DEVICE_PATHS: Readonly<Record<"watch" | "phone" | "computer", ReadonlyArray<string>>> = {
+  computer: [
+    "M4.5 4h11A1.5 1.5 0 0 1 17 5.5V12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 12V5.5A1.5 1.5 0 0 1 4.5 4z",
+    "M1.5 16h17",
+  ],
+  phone: ["M7.5 2h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M9 15.5h2"],
+  watch: [
+    "M7.5 5h5A2.5 2.5 0 0 1 15 7.5v5a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 5 12.5v-5A2.5 2.5 0 0 1 7.5 5z",
+    "M7.5 5V2.5h5V5M7.5 15v2.5h5V15",
+  ],
+};
+
+/** A 16 px line glyph on a 20 px grid. */
+const glyph = <M>(h: Html.H<M>, paths: ReadonlyArray<string>, size = 16) =>
+  h.svg
+    .attrs({
+      viewBox: "0 0 20 20",
+      width: String(size),
+      height: String(size),
+      "aria-hidden": "true",
+    })
+    .children(
+      Arr.map(paths, (d) =>
+        h.path.key(d).attrs({
+          d,
+          fill: "none",
+          stroke: "currentColor",
+          "stroke-width": "1.5",
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+        }),
+      ),
+    );
+
+/** The verb that ends a session of another device: sign out a phone or computer, unpair a watch. */
+const endVerb = (session: AccountSession, busy: boolean): string => {
+  if (session.scope === "watch") {
+    return busy ? "Unpairing" : "Unpair";
+  }
+  return busy ? "Signing out" : "Sign out";
+};
+
+/** One session row: the device, `This device`, the access and the day, and the end action. */
 const sessionRow = (h: Html.H<AccountMessage>, session: AccountSession, revoking: string | null) =>
   h.li
     .key(session.id)
-    .class("rr-session")
+    .class("rr-set-session")
     .attr("data-current", session.current ? "true" : "false")
     .children(
+      h.span.class("rr-set-item-glyph").children(glyph(h, DEVICE_PATHS[deviceKind(session)])),
       h.div
-        .class("rr-session-main")
+        .class("rr-set-row-text")
         .children(
           h.span
-            .class("rr-session-name")
-            .children(icon(h, session.scope === "watch" ? "watch" : "device", 16), session.label),
-          h.span
-            .class("rr-session-meta")
+            .class("rr-set-session-name")
             .children(
-              h.span
-                .class("rr-type")
-                .attr("data-type", "scope")
-                .children(SCOPE_NAMES[session.scope]),
-              session.current
-                ? h.span.class("rr-type").attr("data-type", "current").children("This device")
-                : null,
-              h.span.class("rr-muted").children(`Added ${shortDayText(session.createdAt)}`),
+              h.span.class("rr-set-row-name").children(session.label),
+              session.current ? h.span.class("rr-set-tag").children("This device") : null,
             ),
+          h.span
+            .class("rr-set-row-detail")
+            .children(`${SCOPE_NAMES[session.scope]} · Added ${shortDayText(session.createdAt)}`),
         ),
       session.current
-        ? null
+        ? h.span.class("rr-set-session-end").children("Current")
         : h.button
-            .attrs({ type: "button", "aria-label": `Revoke ${session.label}` })
-            .class("rr-button", "rr-button-quiet", "rr-button-sm")
+            .attrs({ type: "button", "aria-label": `${endVerb(session, false)} ${session.label}` })
+            .class("rr-set-session-end")
             .disabled(revoking !== null)
             .on("click", AccountMessage.ClickedRevoke({ sessionId: session.id }))
-            .children(revoking === session.id ? "Revoking" : "Revoke"),
+            .children(endVerb(session, revoking === session.id)),
     );
 
-/** The sessions part: one row per active session, the current one first. */
-const sessionsPart = (
+/** The passkey glyph of the sign-in summary. */
+const PASSKEY_PATHS: ReadonlyArray<string> = [
+  "M6.5 3H5a2 2 0 0 0-2 2v1.5M13.5 3H15a2 2 0 0 1 2 2v1.5M6.5 17H5a2 2 0 0 1-2-2v-1.5M13.5 17H15a2 2 0 0 0 2-2v-1.5",
+  "M7.5 7.5v1M12.5 7.5v1M10 7.5v3.5H9M7.5 13.2c1.4 1 3.6 1 5 0",
+];
+
+/** The sign-in card: the passkey, and one row per active session, the current one first. */
+const signInCard = (
   h: Html.H<AccountMessage>,
   sessions: ReadonlyArray<AccountSession>,
   revoking: string | null,
 ) => {
   const current = Arr.filter(sessions, (session) => session.current);
   const others = Arr.filter(sessions, (session) => !session.current);
-  return h.div.class("rr-account-part").children(
-    h.h3.class("rr-account-title").attr("id", "account-sessions").children("Devices and sessions"),
+  return [
+    h.div
+      .class("rr-set-identity")
+      .children(
+        h.span.class("rr-set-identity-glyph").children(glyph(h, PASSKEY_PATHS, 20)),
+        h.div
+          .class("rr-set-row-text")
+          .children(
+            h.span.class("rr-set-identity-name").children("Signed in with a passkey"),
+            h.span.class("rr-set-row-detail").children("Face ID, Touch ID or a security key"),
+          ),
+      ),
+    h.div
+      .class("rr-set-list-head")
+      .children(
+        h.h3.attr("id", "account-sessions").children("Active sessions"),
+        h.span(`${sessions.length} ${sessions.length === 1 ? "device" : "devices"}`),
+      ),
     h.ul
-      .class("rr-sessions")
+      .class("rr-set-sessions")
       .attr("aria-labelledby", "account-sessions")
       .children(Arr.map([...current, ...others], (session) => sessionRow(h, session, revoking))),
-  );
+    h.p.class("rr-set-card-foot").children("No password · No public profile"),
+  ];
 };
 
-/** The export part: one download of all data as a JSON archive. */
-const exportPart = <M>(h: Html.H<M>) =>
-  h.div.class("rr-account-part").children(
-    h.h3.class("rr-account-title").children("Export data"),
-    h.div.class("rr-account-row").children(
-      h.span
-        .class("rr-muted")
-        .children("Settings, shoes, routes, stretches, plan and runs as JSON"),
+/** The lock glyph of the privacy summary. */
+const LOCK_PATHS: ReadonlyArray<string> = [
+  "M6 9h8a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2z",
+  "M6.8 9V6.3a3.2 3.2 0 0 1 6.4 0V9",
+];
+
+/** The download glyph of the export. */
+const DOWNLOAD_PATHS: ReadonlyArray<string> = [
+  "M10 3v9.5M6 8.5l4 4 4-4M3.5 14.5v1A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-1",
+];
+
+/** One count with its noun, as `1 run` or `12 runs`. */
+const countText = (count: number, one: string, many: string): string =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** The counts of the stored data, one text per kind. */
+const storedParts = (counts: AccountDeletionCounts): ReadonlyArray<string> => [
+  countText(counts.runs, "run", "runs"),
+  countText(counts.routes, "route", "routes"),
+  countText(counts.stretches, "stretch", "stretches"),
+  countText(counts.shoes, "shoe", "shoes"),
+];
+
+/** The counts of the stored data, as `12 runs · 3 routes · 1 stretch · 2 shoes`. */
+const storedText = (counts: AccountDeletionCounts): string => Arr.join(storedParts(counts), " · ");
+
+/** The privacy card: what Leveret does not share, the stored data, and the export of all data. */
+const privacyCard = <M>(h: Html.H<M>, counts: AccountDeletionCounts | null) =>
+  h.section
+    .class("rr-set-card")
+    .attr("aria-label", "Privacy & data")
+    .children(
+      settingsTitle(h, "Privacy & data"),
+      h.div
+        .class("rr-set-privacy")
+        .children(
+          h.span.class("rr-set-privacy-glyph").children(glyph(h, LOCK_PATHS, 18)),
+          h.div
+            .class("rr-set-row-text")
+            .children(
+              h.span.class("rr-set-identity-name").children("Private by default"),
+              h.span
+                .class("rr-set-row-detail")
+                .children("No public profile · No social feed · No ads"),
+            ),
+        ),
+      counts === null
+        ? null
+        : h.dl.class("rr-set-facts").children(h.div(h.dt("Stored"), h.dd(storedText(counts)))),
       h.a
-        .attrs({ href: ACCOUNT_EXPORT_HREF, download: EXPORT_FILENAME })
-        .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .children(icon(h, "download", 14), "Export all data"),
-    ),
-  );
+        .attrs({
+          href: ACCOUNT_EXPORT_HREF,
+          download: EXPORT_FILENAME,
+          "aria-label": "Export all data",
+        })
+        .class("rr-set-export")
+        .children(
+          h.span.class("rr-set-export-glyph").children(glyph(h, DOWNLOAD_PATHS)),
+          h.span
+            .class("rr-set-row-text")
+            .children(
+              h.b("Export all data"),
+              h.span("JSON archive · runs, routes, plan and shoes"),
+            ),
+        ),
+    );
 
 /** The counts of the data that a deletion removes, as `12 runs · 3 routes · ...`. */
 export const deletionCountsText = (counts: AccountDeletionCounts): string =>
-  Arr.join(
-    [
-      `${counts.runs} ${counts.runs === 1 ? "run" : "runs"}`,
-      `${counts.routes} ${counts.routes === 1 ? "route" : "routes"}`,
-      `${counts.stretches} ${counts.stretches === 1 ? "stretch" : "stretches"}`,
-      `${counts.shoes} ${counts.shoes === 1 ? "shoe" : "shoes"}`,
-      `${counts.sessions} ${counts.sessions === 1 ? "session" : "sessions"}`,
-    ],
-    " · ",
-  );
+  Arr.join([...storedParts(counts), countText(counts.sessions, "session", "sessions")], " · ");
 
-/** The confirmation of a deletion: the grace period and the schedule and keep actions. */
+/** One numbered step of the deletion: the number, the name and detail, and an action. */
+const deletionStep = <M>(
+  h: Html.H<M>,
+  step: 1 | 2,
+  name: string,
+  detail: string,
+  action: Html.Element<M, never, Html.Events, HTMLAnchorElement, "a"> | null,
+) =>
+  h.li
+    .key(String(step))
+    .class("rr-set-step")
+    .attr("data-step", String(step))
+    .children(
+      h.span.class("rr-set-step-number").attr("aria-hidden", "true").children(String(step)),
+      h.div
+        .class("rr-set-row-text")
+        .children(
+          h.span.class("rr-set-row-name").children(name),
+          h.span.class("rr-set-row-detail").children(detail),
+        ),
+      action,
+    );
+
+/** The confirmation of a deletion: what ends at once, and the schedule and keep actions. */
 const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep) =>
   h.div
-    .class("rr-confirm")
+    .class("rr-set-confirm")
     .attrs({ role: "group", "aria-label": "Delete account" })
     .children(
-      h.b("Delete the account and all its data after 14 days?"),
-      h.p
-        .class("rr-muted")
-        .style({ margin: "0", flexBasis: "100%" })
-        .children(
-          "Watch and other device sessions are signed out immediately and are not restored if deletion is cancelled.",
-        ),
+      h.p(
+        "Watch and other device sessions are signed out immediately and are not restored if deletion is cancelled.",
+      ),
       h.button
         .attr("type", "button")
-        .class("rr-button", "rr-button-danger", "rr-button-sm")
+        .class("rr-set-btn", "rr-set-btn-danger", "rr-set-btn-wide")
         .disabled(step === "scheduling")
         .on("click", AccountMessage.ConfirmedDeletion())
-        .children(step === "scheduling" ? "Scheduling" : "Schedule deletion (14-day grace)"),
+        .children(step === "scheduling" ? "Scheduling" : "Schedule deletion"),
       h.button
         .attr("type", "button")
-        .class("rr-button", "rr-button-quiet", "rr-button-sm")
+        .class("rr-set-btn", "rr-set-btn-wide")
         .disabled(step === "scheduling")
         .on("click", AccountMessage.KeptAccount())
         .children("Keep account"),
     );
 
 /**
- * The deletion part: the counts of the data, the export first link, and
- * the two-step schedule. A scheduled deletion shows its day and a cancel.
+ * The deletion card: the counts of the data, the export first, and the
+ * two-step schedule. A scheduled deletion shows its day and a cancel.
  */
-const deletionPart = (
+const deletionCard = (
   h: Html.H<AccountMessage>,
   status: AccountDeletionStatus,
   step: DeletionStep,
 ) =>
-  h.div.class("rr-account-part").children(
-    h.h3.class("rr-account-title").children("Delete account"),
-    h.p
-      .class("rr-deletion-counts")
-      .attr("data-counts", "")
-      .children(deletionCountsText(status.counts)),
-    status.scheduledFor === null
-      ? h.div.class("rr-actions").children(
-          h.a
-            .attrs({ href: ACCOUNT_EXPORT_HREF, download: EXPORT_FILENAME })
-            .class("rr-button", "rr-button-quiet", "rr-button-sm")
-            .children(icon(h, "download", 14), "Export first"),
-          step === "idle"
-            ? h.button
-                .attrs({ type: "button", "aria-expanded": "false" })
-                .class("rr-button", "rr-button-quiet", "rr-button-sm")
-                .on("click", AccountMessage.AskedDeletion())
-                .children(icon(h, "trash", 14), "Delete account")
-            : null,
-        )
-      : h.div
-          .class("rr-account-row")
-          .attr("data-deletion", "scheduled")
-          .children(
-            h.p
-              .attr("role", "status")
-              .class("rr-deletion-date")
-              .children(`Deletion scheduled for ${isoDayText(status.scheduledFor)}`),
-            h.button
-              .attr("type", "button")
-              .class("rr-button", "rr-button-sm")
-              .disabled(step === "cancelling")
-              .on("click", AccountMessage.ClickedCancelDeletion())
-              .children(step === "cancelling" ? "Cancelling" : "Cancel deletion"),
+  h.section
+    .class("rr-set-card", "rr-set-danger-card")
+    .attr("aria-label", "Delete account")
+    .children(
+      h.div
+        .class("rr-set-row-text")
+        .children(
+          settingsTitle(h, "Delete account"),
+          h.p
+            .class("rr-set-row-detail")
+            .attr("data-counts", "")
+            .children(deletionCountsText(status.counts)),
+        ),
+      h.ol
+        .class("rr-set-steps")
+        .children(
+          deletionStep(
+            h,
+            1,
+            "Export archive",
+            "All data as one JSON file",
+            h.a
+              .attrs({ href: ACCOUNT_EXPORT_HREF, download: EXPORT_FILENAME })
+              .class("rr-set-btn", "rr-set-btn-sm")
+              .children("Download"),
           ),
-    status.scheduledFor === null && (step === "confirming" || step === "scheduling")
-      ? deletionConfirmation(h, step)
-      : null,
-  );
+          status.scheduledFor === null
+            ? deletionStep(h, 2, "Schedule deletion", "14-day grace · Cancel any time", null)
+            : null,
+        ),
+      status.scheduledFor === null
+        ? step === "confirming" || step === "scheduling"
+          ? deletionConfirmation(h, step)
+          : h.button
+              .attrs({ type: "button", "aria-expanded": "false" })
+              .class("rr-set-btn", "rr-set-btn-danger", "rr-set-btn-wide")
+              .on("click", AccountMessage.AskedDeletion())
+              .children("Delete account")
+        : h.div
+            .class("rr-set-scheduled")
+            .attr("data-deletion", "scheduled")
+            .children(
+              h.p
+                .attr("role", "status")
+                .children(`Deletion scheduled for ${isoDayText(status.scheduledFor)}`),
+              h.button
+                .attr("type", "button")
+                .class("rr-set-btn", "rr-set-btn-wide")
+                .disabled(step === "cancelling")
+                .on("click", AccountMessage.ClickedCancelDeletion())
+                .children(step === "cancelling" ? "Cancelling" : "Cancel deletion"),
+            ),
+      status.scheduledFor === null
+        ? h.p.class("rr-set-card-note").children("Sessions and the Watch end at once")
+        : null,
+    );
 
 /**
- * The account, data and security card: the devices and sessions of
- * `GET /account/sessions` with a revoke for each other device, the export
+ * The account tab: the passkey and the sessions of `GET /account/sessions`
+ * with a sign out or unpair for each other device, the export
  * of all data from `GET /account/export`, and the deletion of the account
  * with the counts of `GET /account/deletion`. A deletion needs two steps
  * and keeps a 14-day grace period, in which the runner can cancel it.
@@ -318,31 +467,42 @@ export const AccountCard = Html.component({
           step: $.model.step === "scheduling" ? "confirming" : "idle",
         }),
     },
-    view: (h, model) =>
-      h.section
-        .class("rr-card", "rr-card-pad", "rr-account")
-        .attr("aria-label", "Account, data and security")
-        .children(
-          h.div.class("rr-card-head").children(cardHeading(h, "Account, data and security")),
-          AsyncResult.match(h.queries.sessions, {
-            onInitial: () => loading(h),
-            onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
-            onSuccess: ({ value }) => sessionsPart(h, value.sessions, model.revoking),
-          }),
-          exportPart(h),
+    view: (h, model) => {
+      const counts = AsyncResult.isSuccess(h.queries.deletion)
+        ? h.queries.deletion.value.counts
+        : null;
+      return h.div.class("rr-set-account").children(
+        h.div.class("rr-set-stack").children(
+          h.section
+            .class("rr-set-card")
+            .attr("aria-label", "Account & sign-in")
+            .children(
+              h.div
+                .class("rr-set-card-head")
+                .children(
+                  settingsTitle(h, "Account & sign-in"),
+                  h.span.class("rr-set-chip").children("Passkey"),
+                ),
+              AsyncResult.match(h.queries.sessions, {
+                onInitial: () => loading(h),
+                onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
+                onSuccess: ({ value }) => signInCard(h, value.sessions, model.revoking),
+              }),
+            ),
+        ),
+        h.div.class("rr-set-stack").children(
+          privacyCard(h, counts),
           AsyncResult.match(h.queries.deletion, {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
-            onSuccess: ({ value }) => deletionPart(h, value, model.step),
+            onSuccess: ({ value }) => deletionCard(h, value, model.step),
           }),
           model.failure === null
             ? null
-            : h.p
-                .attr("role", "alert")
-                .class("rr-alert")
-                .style({ margin: "0" })
-                .children(model.failure),
+            : h.p.attr("role", "alert").class("rr-alert", "rr-set-flush").children(model.failure),
         ),
+      );
+    },
   })
   .pipe(
     Component.provide(

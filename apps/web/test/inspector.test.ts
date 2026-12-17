@@ -317,10 +317,10 @@ describe("the zones editor", () => {
   it("gives five zones from four boundaries with watts at the CP", () => {
     expect(customZones([70, 82, 92, 102], 300)).toStrictEqual([
       { id: "Z1", name: "Easy", minPct: 0, maxPct: 70, minWatts: 0, maxWatts: 210 },
-      { id: "Z2", name: "Aerobic", minPct: 70, maxPct: 82, minWatts: 210, maxWatts: 246 },
+      { id: "Z2", name: "Steady", minPct: 70, maxPct: 82, minWatts: 210, maxWatts: 246 },
       { id: "Z3", name: "Tempo", minPct: 82, maxPct: 92, minWatts: 246, maxWatts: 276 },
       { id: "Z4", name: "Threshold", minPct: 92, maxPct: 102, minWatts: 276, maxWatts: 306 },
-      { id: "Z5", name: "Above CP", minPct: 102, maxPct: null, minWatts: 306, maxWatts: null },
+      { id: "Z5", name: "VO2 max", minPct: 102, maxPct: null, minWatts: 306, maxWatts: null },
     ]);
   });
 });

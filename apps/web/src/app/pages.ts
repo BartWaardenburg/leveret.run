@@ -10,6 +10,7 @@ import { fitnessStyle } from "./pages/fitness/styles.ts";
 import { cpUpdateStyle } from "./pages/plan/cpUpdateStyle.ts";
 import { reviewStyle } from "./pages/review/reviewStyle.ts";
 import { AppRoute } from "./routes.ts";
+import { setupStyle } from "./setupStyle.ts";
 
 /**
  * The URL of the client bundle. `vite.config.ts` writes the bundle under
@@ -32,7 +33,7 @@ const FAVICON_SVG =
 const FAVICON_HREF = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`;
 
 /** The Reed Rhythm tokens as CSS custom properties, the base stylesheet, and the page styles. */
-const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}${reviewStyle}`;
+const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}${reviewStyle}${setupStyle}`;
 
 /**
  * The HTML document around a rendered page. The `state` script carries the

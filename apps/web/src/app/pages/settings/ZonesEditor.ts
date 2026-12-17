@@ -1,19 +1,25 @@
+import { CpMode, SettingsDocument, UpdateSettingsRequest } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { UiSchema } from "effect/ui";
+import * as Str from "effect/String";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
 import { numberText } from "../../format.ts";
+import { GetSettings, LeveretClient, SettingsTag, writeFailureText } from "../../leveret.ts";
 import { SavedZones } from "../../savedZones.ts";
-import { ariaFlag, cardHeading, headCell, numberCell } from "../../view.ts";
+import { ariaFlag } from "../../view.ts";
 import {
   type BoundaryUnit,
   boundaryPct,
   boundaryProblems,
   boundaryText,
-  type CustomZone,
   customZones,
   DEFAULT_BOUNDARIES,
 } from "../../zoneEditor.ts";
+import { clockGlyph, segmented, settingsTitle } from "./settingsView.ts";
 
 const Unit = Schema.Literals(["pct", "watts"]);
 
@@ -23,12 +29,52 @@ const ZonesMessage = UiSchema.TaggedEnum({
   ResetDefaults: {},
   Discarded: {},
   Saved: {},
+  ChoseCpMode: { mode: CpMode },
+  UpdatedManualCp: { text: Schema.String },
+  SubmittedManualCp: {},
+  SavedCp: { document: SettingsDocument },
+  FailedCp: { reason: Schema.String },
 });
 
 type ZonesMessage = typeof ZonesMessage.Type;
 
+/** Saves the CP mode or the manual CP with `PATCH /settings` and writes the answer into the cache. */
+class UpdateCpSettings extends Command.Service<UpdateCpSettings>()("leveret/UpdateCpSettings", {
+  args: { userId: Schema.String, patch: UpdateSettingsRequest },
+  success: ZonesMessage,
+  mode: "queue",
+  invalidates: () => [SettingsTag],
+  writes: (message, { userId }) =>
+    message._tag === "SavedCp" ? [GetSettings.set({ userId }, message.document)] : [],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ patch }) =>
+        client.settings.update({ payload: patch }).pipe(
+          Effect.match({
+            onSuccess: (document) => ZonesMessage.SavedCp({ document }),
+            onFailure: (error) => ZonesMessage.FailedCp({ reason: writeFailureText(error) }),
+          }),
+        );
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
 /** No typed text: each field shows its boundary in the unit of the fields. */
 const NO_TEXTS: ReadonlyArray<string | null> = Arr.map(DEFAULT_BOUNDARIES, () => null);
+
+/** The colour of the bar of each zone, from easy to above CP. */
+const ZONE_COLORS: ReadonlyArray<string> = [
+  "var(--color-tick)",
+  "#A3AD8C",
+  "var(--color-olive)",
+  "var(--color-deep-olive)",
+  "var(--color-deep-heather)",
+];
+
+/** The width of the top zone in the zone strip, in percent of CP. */
+const STRIP_TOP_ZONE_PCT = 15;
 
 /**
  * The boundaries of the fields in percent of CP: the draft, or the saved
@@ -67,257 +113,507 @@ const fieldText = (
 /** The name of the boundary between zone `index` and the zone above it, such as `Z1 to Z2`. */
 const boundaryName = (index: number): string => `Z${index + 1} to Z${index + 2}`;
 
-/** The other unit of a boundary, such as `206 W` beside a field in percent of CP. */
-const otherUnit = (pct: number | null, unit: BoundaryUnit, cpWatts: number | null): string => {
-  if (pct === null) {
+/** A percentage of CP with at most one decimal, such as `88` or `88.5`. */
+const pctText = (pct: number): string => String(Math.round(pct * 10) / 10);
+
+/**
+ * The range of a zone in the unit that the fields do not show: watts beside
+ * fields in percent of CP, and percent of CP beside fields in watts. The
+ * lower bound of the first zone is 0 and the top zone has no upper bound.
+ */
+const otherRangeText = (
+  lower: number | null,
+  upper: number | null | undefined,
+  unit: BoundaryUnit,
+  cpWatts: number | null,
+): string => {
+  const value = (pct: number): string | null => {
+    if (unit === "watts") {
+      return pctText(pct);
+    }
+    return cpWatts === null ? null : numberText((pct / 100) * cpWatts);
+  };
+  const suffix = unit === "watts" ? "% CP" : " W";
+  const low = lower === null ? null : value(lower);
+  if (upper === undefined) {
+    return low === null ? "-" : `> ${low}${suffix}`;
+  }
+  const high = upper === null ? null : value(upper);
+  if (high === null || low === null) {
     return "-";
   }
-  if (unit === "watts") {
-    return `${numberText(pct, 1)}% CP`;
-  }
-  return cpWatts === null ? "-" : `${numberText((pct / 100) * cpWatts)} W`;
+  return lower === 0 ? `< ${high}${suffix}` : `${low}–${high}${suffix}`;
 };
 
-/** One boundary field with its other unit and its problem. */
-const boundaryField = (
+/** The text of the lower bound of a zone in the unit of the fields. */
+const lowerText = (lower: number | null, unit: BoundaryUnit, cpWatts: number): string =>
+  lower === null ? "-" : lower === 0 ? "0" : boundaryText(lower, unit, cpWatts);
+
+/** The boundary field of a zone: the upper bound that the runner types. */
+const boundaryInput = (
   h: Html.H<ZonesMessage>,
   index: number,
   text: string,
-  pct: number | null,
   problem: string | null,
   unit: BoundaryUnit,
-  cpWatts: number | null,
 ) => {
   const id = `zone-boundary-${index}`;
-  return h.div
-    .key(String(index))
-    .class("rr-zone-field")
-    .children(
-      h.label.attr("for", id).children(boundaryName(index)),
-      h.div.class("rr-zone-input").children(
-        h.input
-          .class("rr-input")
-          .attrs({
-            id,
-            type: "number",
-            inputmode: "decimal",
-            min: "0",
-            step: unit === "pct" ? "0.5" : "1",
-            "aria-invalid": ariaFlag(problem !== null),
-            "aria-describedby": `${id}-unit${problem === null ? "" : ` ${id}-problem`}`,
-          })
-          .value(text)
-          .on("input", ({ value }) => ZonesMessage.EditedBoundary({ index, text: value })),
-        h.span.class("rr-zone-unit").children(unit === "pct" ? "% CP" : "W"),
-      ),
-      h.span
-        .class("rr-muted", "rr-zone-other")
-        .attr("id", `${id}-unit`)
-        .children(otherUnit(pct, unit, cpWatts)),
-      problem === null
-        ? null
-        : h.span.class("rr-alert", "rr-zone-problem").attr("id", `${id}-problem`).children(problem),
-    );
+  return [
+    h.label.class("rr-visually-hidden").attr("for", id).children(boundaryName(index)),
+    h.input
+      .class("rr-set-zone-input")
+      .attrs({
+        id,
+        type: "number",
+        inputmode: "decimal",
+        min: "0",
+        step: unit === "pct" ? "0.5" : "1",
+        "aria-invalid": ariaFlag(problem !== null),
+        "aria-describedby": problem === null ? undefined : `${id}-problem`,
+      })
+      .value(text)
+      .on("input", ({ value }) => ZonesMessage.EditedBoundary({ index, text: value })),
+  ];
 };
 
-/** The zone table of custom boundaries: each zone in percent of CP and in watts. */
-const zoneTable = (h: Html.H<ZonesMessage>, zones: ReadonlyArray<CustomZone>, hasCp: boolean) =>
+/** What one zone row shows. */
+interface ZoneRow {
+  readonly id: string;
+  readonly name: string;
+  readonly lower: number | null;
+  readonly upper: number | null | undefined;
+  readonly text: string | null;
+  readonly problem: string | null;
+}
+
+/**
+ * The rows of the zone table: the name of each zone, its range from the
+ * boundaries of the draft, the text of its field, and its problem. The top
+ * zone has no upper bound and no field.
+ */
+const zoneRows = (
+  saved: ReadonlyArray<number>,
+  values: ReadonlyArray<number | null>,
+  texts: ReadonlyArray<string | null>,
+  unit: BoundaryUnit,
+  cpWatts: number,
+): ReadonlyArray<ZoneRow> => {
+  const problems = boundaryProblems(values);
+  return Arr.map(customZones(saved, cpWatts), (zone, index) => {
+    const hasField = index < values.length;
+    return {
+      id: zone.id,
+      name: zone.name,
+      lower: index === 0 ? 0 : (values[index - 1] ?? null),
+      upper: hasField ? (values[index] ?? null) : undefined,
+      text: hasField ? fieldText(texts[index], values[index], unit, cpWatts) : null,
+      problem: problems[index] ?? null,
+    };
+  });
+};
+
+/** The zone table: one row per zone with its range fields and its range in the other unit. */
+const zoneTable = (
+  h: Html.H<ZonesMessage>,
+  rows: ReadonlyArray<ZoneRow>,
+  unit: BoundaryUnit,
+  cp: number | null,
+) =>
   h.div
     .class("rr-table-wrap")
     .attrs({ tabindex: "0", role: "region", "aria-label": "Power zones" })
     .children(
       h.table
-        .class("rr-table")
+        .class("rr-set-zone-table")
         .attr("aria-label", "Power zones")
         .children(
           h.thead(
             h.tr(
-              headCell(h, "Zone", false),
-              headCell(h, "Name", false),
-              headCell(h, "% CP", true),
-              headCell(h, "Watts", true),
+              h.th.attr("scope", "col").children("Zone"),
+              h.th.attr("scope", "col").children("Name"),
+              h.th.attr("scope", "col").children(unit === "pct" ? "% CP" : "W"),
+              h.th
+                .attr("scope", "col")
+                .class("rr-set-num")
+                .children(unit === "pct" ? "Watts" : "% CP"),
             ),
           ),
           h.tbody(
-            Arr.map(zones, (zone) =>
-              h.tr
-                .key(zone.id)
-                .children(
-                  h.td.class("rr-strong").children(zone.id),
-                  h.td(zone.name),
-                  numberCell(
-                    h,
-                    zone.maxPct === null
-                      ? `> ${numberText(zone.minPct, 1)}`
-                      : `${numberText(zone.minPct, 1)} to ${numberText(zone.maxPct, 1)}`,
-                  ),
-                  numberCell(
-                    h,
-                    !hasCp
-                      ? "-"
-                      : zone.maxWatts === null
-                        ? `> ${numberText(zone.minWatts)}`
-                        : `${numberText(zone.minWatts)} to ${numberText(zone.maxWatts)}`,
-                    true,
+            Arr.flatMap(rows, (row, index) => [
+              h.tr.key(row.id).children(
+                h.td.children(
+                  h.span.class("rr-set-zone-id").children(
+                    h.span
+                      .class("rr-set-zone-bar")
+                      .attr("aria-hidden", "true")
+                      .style({ background: ZONE_COLORS[index] ?? "var(--color-tick)" }),
+                    row.id,
                   ),
                 ),
-            ),
+                h.td.class("rr-set-zone-name").children(row.name),
+                h.td.children(
+                  h.span
+                    .class("rr-set-zone-range")
+                    .children(
+                      h.span
+                        .class("rr-set-zone-from")
+                        .children(lowerText(row.lower, unit, cp ?? 0)),
+                      h.span.class("rr-set-zone-to").children("to"),
+                      row.text === null
+                        ? h.span.class("rr-set-zone-from").children("max")
+                        : boundaryInput(h, index, row.text, row.problem, unit),
+                    ),
+                ),
+                h.td
+                  .class("rr-set-num", "rr-set-strong")
+                  .children(otherRangeText(row.lower, row.upper, unit, cp)),
+              ),
+              row.problem === null
+                ? null
+                : h.tr
+                    .key(`${row.id}-problem`)
+                    .class("rr-set-zone-problem")
+                    .children(
+                      h.td
+                        .attr("colspan", "4")
+                        .children(
+                          h.span
+                            .class("rr-alert")
+                            .attr("id", `zone-boundary-${index}-problem`)
+                            .children(row.problem),
+                        ),
+                    ),
+            ]),
           ),
         ),
     );
 
 /**
- * The power zones with an editor of the four boundaries between them. The
- * runner types each boundary in percent of CP or in watts and sees the
- * other unit beside it. The editor checks that the boundaries ascend and
- * that each zone is at least 5% CP wide. The draft keeps each boundary in
- * percent of CP, so a change of the unit changes no boundary. The API
- * stores no custom zones, so a save keeps the boundaries for the browser
- * session.
+ * The zone strip: one bar per zone, its width the width of the zone in
+ * percent of CP, from 0 to the top boundary plus a fixed top zone.
+ */
+const zoneStrip = <M>(h: Html.H<M>, boundaries: ReadonlyArray<number>) => {
+  const top = (boundaries[boundaries.length - 1] ?? 100) + STRIP_TOP_ZONE_PCT;
+  const edges = [0, ...boundaries, top];
+  return h.div
+    .class("rr-set-strip")
+    .attr("aria-hidden", "true")
+    .children(
+      h.div.class("rr-set-strip-bars").children(
+        Arr.map(ZONE_COLORS, (color, index) =>
+          h.span.key(String(index)).style({
+            background: color,
+            flexGrow: String(Math.max(0, (edges[index + 1] ?? 0) - (edges[index] ?? 0))),
+          }),
+        ),
+      ),
+      h.div.class("rr-set-strip-scale").children(h.span("0% CP"), h.span(`${pctText(top)}% CP`)),
+    );
+};
+
+/** The manual CP that the runner typed, as a patch, or `null` for text that is not a positive number. */
+const manualCpPatch = (text: string): UpdateSettingsRequest | null => {
+  const watts = Number(Str.trim(text));
+  return Str.trim(text) !== "" && Number.isFinite(watts) && watts > 0
+    ? { manualCpWatts: Math.round(watts) }
+    : null;
+};
+
+/**
+ * Whether the saved settings hold the typed manual CP. A save of another
+ * setting keeps a typed CP that the runner did not submit yet.
+ */
+const draftSaved = (draft: string | null, manualCpWatts: number | null): boolean => {
+  if (draft === null) {
+    return true;
+  }
+  const patch = manualCpPatch(draft);
+  return patch !== null && patch.manualCpWatts === manualCpWatts;
+};
+
+/** The props of the editor that give the CP. */
+interface CpProps {
+  readonly cpMode: CpMode;
+  readonly manualCpWatts: number | null;
+  readonly fittedCp: number | null;
+}
+
+/** The CP that the zones use, with a CP mode that is still on its way to the API. */
+const currentCp = (pendingMode: CpMode | null, props: CpProps): number | null =>
+  effectiveCp(
+    { cpMode: pendingMode ?? props.cpMode, manualCpWatts: props.manualCpWatts },
+    props.fittedCp,
+  )?.watts ?? null;
+
+/** The label of the CP readout: its source, or that there is no CP. */
+const cpSourceText = (source: "manual" | "fitted" | null): string => {
+  switch (source) {
+    case "manual":
+      return "CP · Manual";
+    case "fitted":
+      return "CP · Auto-fit";
+    case null:
+      return "CP · Not fitted";
+  }
+};
+
+/** The manual CP field and its save button. */
+const manualCpForm = (h: Html.H<ZonesMessage>, text: string) =>
+  h.form
+    .class("rr-set-manual")
+    .attrs({ "aria-label": "Manual CP", novalidate: "" })
+    .on("submit", () => ZonesMessage.SubmittedManualCp())
+    .children(
+      h.div.class("rr-set-field").children(
+        h.label.class("rr-set-field-name").attr("for", "zones-manual-cp").children("Manual CP (W)"),
+        h.span.class("rr-set-well").children(
+          h.input
+            .attrs({
+              id: "zones-manual-cp",
+              type: "number",
+              inputmode: "numeric",
+              min: "1",
+              step: "1",
+              name: "manualCp",
+            })
+            .value(text)
+            .on("input", ({ value }) => ZonesMessage.UpdatedManualCp({ text: value })),
+          h.span.attr("aria-hidden", "true").children("W"),
+        ),
+      ),
+      h.button.attr("type", "submit").class("rr-set-btn").children("Save CP"),
+    );
+
+/** The CP of the zones: the readout of the effective CP, the CP mode, and the manual CP form. */
+const cpPanel = (
+  h: Html.H<ZonesMessage>,
+  mode: CpMode,
+  effective: EffectiveCp | null,
+  manualText: string,
+) =>
+  h.div.class("rr-set-cp").children(
+    h.div
+      .class("rr-set-cp-readout")
+      .children(
+        h.span.class("rr-set-cp-label").children(cpSourceText(effective?.source ?? null)),
+        h.span
+          .class("rr-set-cp-value")
+          .children(h.b(effective === null ? "-" : numberText(effective.watts)), h.span("W")),
+      ),
+    h.div.class("rr-set-cp-controls").children(
+      segmented(
+        h,
+        "CP mode",
+        [
+          { label: "Auto-fit from CP", selected: mode === "auto", disabled: false },
+          { label: "Manual lock", selected: mode === "manual", disabled: false },
+        ],
+        (index) => ZonesMessage.ChoseCpMode({ mode: index === 0 ? "auto" : "manual" }),
+        "fit",
+      ),
+      mode === "manual" ? manualCpForm(h, manualText) : null,
+    ),
+  );
+
+/** The text of the manual CP field before the runner types: the saved manual CP, or empty. */
+const manualCpText = (watts: number | null): string => (watts === null ? "" : String(watts));
+
+/** A line under the CP or the zones: an alert for a failure, a status for a save. */
+const notice = (h: Html.H<ZonesMessage>, role: "alert" | "status", text: string | null) =>
+  text === null
+    ? null
+    : h.p
+        .attr("role", role)
+        .class(role === "alert" ? "rr-alert" : "rr-status", "rr-set-flush")
+        .children(text);
+
+/** The actions of the zone form: reset to the defaults, discard the draft, and save it. */
+const zoneActions = (h: Html.H<ZonesMessage>, changed: boolean, valid: boolean) =>
+  h.div.class("rr-set-actions").children(
+    h.button
+      .attr("type", "button")
+      .class("rr-set-textbtn")
+      .on("click", ZonesMessage.ResetDefaults())
+      .children("Reset to defaults"),
+    h.div.class("rr-set-actions-end").children(
+      h.button
+        .attr("type", "button")
+        .class("rr-set-btn")
+        .disabled(!changed)
+        .on("click", ZonesMessage.Discarded())
+        .children("Discard"),
+      h.button
+        .attr("type", "submit")
+        .class("rr-set-btn", "rr-set-btn-ink")
+        .disabled(!valid || !changed)
+        .children("Save zones"),
+    ),
+  );
+
+/**
+ * The power zones: the CP with its mode, and a table of the five zones in
+ * which the runner types the four boundaries between them in percent of CP
+ * or in watts. Each row shows the range in the other unit. The editor
+ * checks that the boundaries ascend and that each zone is at least 5% CP
+ * wide. The draft keeps each boundary in percent of CP, so a change of the
+ * unit changes no boundary. The API stores no custom zones, so a save keeps
+ * the boundaries for the browser session. The CP mode and the manual CP
+ * save at once with `PATCH /settings`.
  */
 export const ZonesEditor = Html.component({
   name: "ZonesEditor",
-  props: Schema.Struct({ userId: Schema.String, cpWatts: Schema.NullOr(Schema.Finite) }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    cpMode: CpMode,
+    manualCpWatts: Schema.NullOr(Schema.Finite),
+    fittedCp: Schema.NullOr(Schema.Finite),
+  }),
   model: Schema.Struct({
     draft: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.Finite))),
     texts: Schema.Array(Schema.NullOr(Schema.String)),
     unit: Unit,
     status: Schema.NullOr(Schema.String),
+    pendingMode: Schema.NullOr(CpMode),
+    manualCp: Schema.NullOr(Schema.String),
+    cpFailure: Schema.NullOr(Schema.String),
+    cpSaving: Schema.Int,
   }),
   message: ZonesMessage,
   reads: { saved: { owner: SavedZones, select: (_model, props) => props.userId } },
-}).make({
-  init: () => ({ draft: null, texts: NO_TEXTS, unit: "pct", status: null }),
-  update: {
-    ChoseUnit: ($, { unit }) => {
-      const cp = $.props.cpWatts ?? 0;
-      if (unit === $.model.unit || (unit === "watts" && cp <= 0)) {
-        return $.evolve({});
-      }
-      const values = draftBoundaries($.model.draft, $.reads.saved);
-      return $.evolve({
-        unit,
-        texts: Arr.map($.model.texts, (text, index) =>
-          values[index] === null || values[index] === undefined ? text : null,
-        ),
-      });
-    },
-    EditedBoundary: ($, { index, text }) => {
-      const pct = boundaryPct(text, $.model.unit, $.props.cpWatts ?? 0);
-      return $.evolve({
-        draft: Arr.map(draftBoundaries($.model.draft, $.reads.saved), (value, at) =>
-          at === index ? pct : value,
-        ),
-        texts: Arr.map($.model.texts, (value, at) => (at === index ? text : value)),
-        status: null,
-      });
-    },
-    ResetDefaults: ($) => $.evolve({ draft: DEFAULT_BOUNDARIES, texts: NO_TEXTS, status: null }),
-    Discarded: ($) => $.evolve({ draft: null, texts: NO_TEXTS, status: null }),
-    Saved: ($) => {
-      const boundaries = validBoundaries(draftBoundaries($.model.draft, $.reads.saved));
-      return boundaries === null
-        ? $.evolve({})
-        : $.evolve({
-            draft: null,
-            texts: NO_TEXTS,
-            status: "Zones saved for this session.",
-          }).run(SavedZones.set($.props.userId, boundaries));
-    },
-  },
-  view: (h, model) => {
-    const cp = h.props.cpWatts;
-    const cpWatts = cp ?? 0;
-    const saved = h.reads.saved;
-    const values = draftBoundaries(model.draft, saved);
-    const problems = boundaryProblems(values);
-    const valid = validBoundaries(values);
-    const changed = draftChanged(model.draft, saved);
-    const zones = customZones(valid ?? saved, cpWatts);
-    return h.section
-      .class("rr-card", "rr-card-pad")
-      .attr("aria-label", "Power zones")
-      .children(
-        h.div
-          .class("rr-card-head")
-          .children(
-            cardHeading(h, "Power zones"),
-            h.span.class("rr-muted").children(cp === null ? "No CP" : `CP ${numberText(cp)} W`),
+})
+  .make({
+    init: () => ({
+      draft: null,
+      texts: NO_TEXTS,
+      unit: "pct",
+      status: null,
+      pendingMode: null,
+      manualCp: null,
+      cpFailure: null,
+      cpSaving: 0,
+    }),
+    update: {
+      ChoseUnit: ($, { unit }) => {
+        const cp = currentCp($.model.pendingMode, $.props) ?? 0;
+        if (unit === $.model.unit || (unit === "watts" && cp <= 0)) {
+          return $.evolve({});
+        }
+        const values = draftBoundaries($.model.draft, $.reads.saved);
+        return $.evolve({
+          unit,
+          texts: Arr.map($.model.texts, (text, index) =>
+            values[index] === null || values[index] === undefined ? text : null,
           ),
-        zoneTable(h, zones, cp !== null),
-        h.form
-          .class("rr-zone-editor")
-          .attrs({ "aria-label": "Zone boundaries", novalidate: "" })
-          .on("submit", () => ZonesMessage.Saved())
-          .children(
-            h.div.class("rr-zone-head").children(
-              h.h3("Boundaries"),
-              h.div
-                .class("rr-tabs")
-                .attrs({ role: "group", "aria-label": "Boundary unit" })
-                .children(
-                  Arr.map(
-                    [
-                      ["pct", "% CP"],
-                      ["watts", "W"],
-                    ] as const,
-                    ([unit, label]) =>
-                      h.button
-                        .key(unit)
-                        .class("rr-tab")
-                        .attrs({ type: "button", "aria-pressed": ariaFlag(model.unit === unit) })
-                        .disabled(unit === "watts" && cp === null)
-                        .on("click", ZonesMessage.ChoseUnit({ unit }))
-                        .children(label),
-                  ),
-                ),
-            ),
-            h.div
-              .class("rr-zone-fields")
-              .children(
-                Arr.map(values, (pct, index) =>
-                  boundaryField(
-                    h,
-                    index,
-                    fieldText(model.texts[index], pct, model.unit, cpWatts),
-                    pct,
-                    problems[index] ?? null,
-                    model.unit,
-                    cp,
-                  ),
-                ),
-              ),
-            h.div.class("rr-form-actions").children(
-              h.button
-                .attr("type", "submit")
-                .class("rr-button")
-                .disabled(valid === null || !changed)
-                .children("Save"),
-              h.button
-                .attr("type", "button")
-                .class("rr-button", "rr-button-quiet")
-                .disabled(!changed)
-                .on("click", ZonesMessage.Discarded())
-                .children("Discard"),
-              h.button
-                .attr("type", "button")
-                .class("rr-button", "rr-button-quiet")
-                .on("click", ZonesMessage.ResetDefaults())
-                .children("Reset to defaults"),
-            ),
-            h.p
-              .class("rr-muted")
-              .attr("data-zone-policy", "")
-              .style({ margin: "0" })
-              .children("Applies to this session only. Past reviews keep their zones."),
-            model.status === null
-              ? null
-              : h.p
-                  .attr("role", "status")
-                  .class("rr-status")
-                  .style({ margin: "0" })
-                  .children(model.status),
+        });
+      },
+      EditedBoundary: ($, { index, text }) => {
+        const cp = currentCp($.model.pendingMode, $.props) ?? 0;
+        const pct = boundaryPct(text, $.model.unit, cp);
+        return $.evolve({
+          draft: Arr.map(draftBoundaries($.model.draft, $.reads.saved), (value, at) =>
+            at === index ? pct : value,
           ),
+          texts: Arr.map($.model.texts, (value, at) => (at === index ? text : value)),
+          status: null,
+        });
+      },
+      ResetDefaults: ($) => $.evolve({ draft: DEFAULT_BOUNDARIES, texts: NO_TEXTS, status: null }),
+      Discarded: ($) => $.evolve({ draft: null, texts: NO_TEXTS, status: null }),
+      Saved: ($) => {
+        const boundaries = validBoundaries(draftBoundaries($.model.draft, $.reads.saved));
+        return boundaries === null
+          ? $.evolve({})
+          : $.evolve({
+              draft: null,
+              texts: NO_TEXTS,
+              status: "Zones saved for this session.",
+            }).run(SavedZones.set($.props.userId, boundaries));
+      },
+      ChoseCpMode: ($, { mode }) =>
+        $.evolve({ pendingMode: mode, cpFailure: null, cpSaving: $.model.cpSaving + 1 }).run(
+          UpdateCpSettings.make({ userId: $.props.userId, patch: { cpMode: mode } }),
+        ),
+      UpdatedManualCp: ($, { text }) => $.evolve({ manualCp: text }),
+      SubmittedManualCp: ($) => {
+        if ($.model.manualCp === null) {
+          return $.evolve({});
+        }
+        const patch = manualCpPatch($.model.manualCp);
+        return patch === null
+          ? $.evolve({ cpFailure: "Manual CP must be a positive number of watts." })
+          : $.evolve({ cpFailure: null, cpSaving: $.model.cpSaving + 1 }).run(
+              UpdateCpSettings.make({ userId: $.props.userId, patch }),
+            );
+      },
+      SavedCp: ($, { document }) => {
+        const saving = Math.max(0, $.model.cpSaving - 1);
+        return $.evolve({
+          cpFailure: null,
+          cpSaving: saving,
+          pendingMode: saving === 0 ? null : $.model.pendingMode,
+          manualCp: draftSaved($.model.manualCp, document.settings.manualCpWatts)
+            ? null
+            : $.model.manualCp,
+        });
+      },
+      FailedCp: ($, { reason }) => {
+        const saving = Math.max(0, $.model.cpSaving - 1);
+        return $.evolve({
+          cpFailure: reason,
+          cpSaving: saving,
+          pendingMode: saving === 0 ? null : $.model.pendingMode,
+        });
+      },
+    },
+    view: (h, model) => {
+      const mode = model.pendingMode ?? h.props.cpMode;
+      const effective = effectiveCp(
+        { cpMode: mode, manualCpWatts: h.props.manualCpWatts },
+        h.props.fittedCp,
       );
-  },
-});
+      const cp = effective?.watts ?? null;
+      const saved = h.reads.saved;
+      const values = draftBoundaries(model.draft, saved);
+      const valid = validBoundaries(values);
+      const rows = zoneRows(saved, values, model.texts, model.unit, cp ?? 0);
+      const manualText = model.manualCp ?? manualCpText(h.props.manualCpWatts);
+      return h.section
+        .class("rr-set-card")
+        .attr("aria-label", "Power zones")
+        .children(
+          h.div.class("rr-set-card-head").children(
+            settingsTitle(h, "Power zones"),
+            segmented(
+              h,
+              "Boundary unit",
+              [
+                { label: "% CP", selected: model.unit === "pct", disabled: false },
+                { label: "W", selected: model.unit === "watts", disabled: cp === null },
+              ],
+              (index) => ZonesMessage.ChoseUnit({ unit: index === 0 ? "pct" : "watts" }),
+              "fit",
+            ),
+          ),
+          cpPanel(h, mode, effective, manualText),
+          notice(h, "alert", model.cpFailure),
+          h.form
+            .class("rr-set-zones")
+            .attrs({ "aria-label": "Zone boundaries", novalidate: "" })
+            .on("submit", () => ZonesMessage.Saved())
+            .children(
+              zoneTable(h, rows, model.unit, cp),
+              zoneStrip(h, valid ?? saved),
+              h.p
+                .class("rr-set-note")
+                .attr("data-zone-policy", "")
+                .children(
+                  clockGlyph(h),
+                  "Applies to this session only. Past reviews keep their zones.",
+                ),
+              notice(h, "status", model.status),
+              zoneActions(h, draftChanged(model.draft, saved), valid !== null),
+            ),
+        );
+    },
+  })
+  .pipe(Component.provide(UpdateCpSettings.layer));

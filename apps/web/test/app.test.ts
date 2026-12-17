@@ -247,7 +247,7 @@ describe("the app on the test host", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
-        yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" })).toExist();
         yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toBeAbsent();
         expect(urlsOf(posted(signOutApi))).toStrictEqual(["http://api.test/auth/logout"]);
       }),
@@ -270,7 +270,7 @@ describe("the app on the test host", () => {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toExist();
           yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
-          yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();
+          yield* play.expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" })).toExist();
           const router = yield* Router.Router;
           yield* router.navigate(AppRoute.Home.href());
           yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
@@ -300,9 +300,11 @@ describe("the app on the test host", () => {
           .toHaveText("Sign out failed. You are still signed in. Try again.");
         yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
         yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toExist();
-        yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toBeAbsent();
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" }))
+          .toBeAbsent();
         yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
-        yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" })).toExist();
         expect(urlsOf(posted(failedSignOutApi))).toStrictEqual([
           "http://api.test/auth/logout",
           "http://api.test/auth/logout",

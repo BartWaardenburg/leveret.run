@@ -356,7 +356,9 @@ describe("QA polish across web pages", () => {
       () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const tab = (name: string) => HtmlLocator.role("tab", { name });
           yield* play.expect(Locator.text("Over limit")).toExist();
+          yield* play.click(tab("Account"));
           yield* play.expect(Locator.attr("data-counts")).toHaveText(/1 shoe/u);
 
           yield* play.click(HtmlLocator.role("button", { name: "Delete account" }));
@@ -368,10 +370,13 @@ describe("QA polish across web pages", () => {
             )
             .toExist();
 
+          yield* play.click(tab("General & Units"));
           yield* play.click(HtmlLocator.role("button", { name: "Add shoe" }));
           yield* play.type(HtmlLocator.label("Brand"), "Nike");
           yield* play.type(HtmlLocator.label("Model"), "Pegasus 41");
-          yield* play.click(HtmlLocator.role("button", { name: "Save shoe" }));
+          const form = HtmlLocator.role("form", { name: "Add shoe" });
+          yield* play.click(Locator.inside(form, HtmlLocator.role("button", { name: "Add shoe" })));
+          yield* play.click(tab("Account"));
           yield* play.expect(Locator.attr("data-counts")).toHaveText(/2 shoes/u);
         }),
     );

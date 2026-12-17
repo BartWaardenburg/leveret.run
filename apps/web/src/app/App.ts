@@ -122,16 +122,19 @@ const protectedTitle = (route: AppRoute): string | null =>
 
 /**
  * The telemetry ribbon of a page that shows the data of one user, or
- * `null` on a public page and without a session. The plan page and the
- * review of a run have their own ribbons, and the Fitness page has the
- * fitness cells, as in the Paper design. The prepare page renders its own
- * ribbon, because its cells follow the chosen tab.
+ * `null` on a public page, without a session, and on the settings, whose
+ * head shows the CP instead. The plan page and the review of a run have
+ * their own ribbons, and the Fitness page has the fitness cells, as in the
+ * Paper design. The prepare page renders its own ribbon, because its cells
+ * follow the chosen tab.
  */
 const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
   if (userId === null || protectedTitle(route) === null || route._tag === "Prepare") {
     return null;
   }
   switch (route._tag) {
+    case "Settings":
+      return null;
     case "Plan":
       return PlanRibbon(h, { key: `plan-ribbon-${userId}`, props: { userId } });
     case "RunReview":

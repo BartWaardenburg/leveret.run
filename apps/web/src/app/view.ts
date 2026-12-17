@@ -68,19 +68,23 @@ export const headCell = <M>(h: Html.H<M>, label: string, numeric: boolean): Cell
 export const numberCell = <M>(h: Html.H<M>, text: string, strong = false): Cell<M, "td"> =>
   h.td.class("rr-num", strong && "rr-strong").children(text);
 
-/** The state of a page when the browser has no session. */
+/**
+ * The state of a page when the browser has no session: a neutral banner of
+ * the Paper state design with the sign-in link as its button.
+ */
 export const signInPrompt = <M>(h: Html.H<M>): Paragraph<M> =>
   h.p
     .attr("data-state", "signed-out")
-    .class("rr-muted")
-    .children(
-      "Signed out. ",
-      h.a.attr("href", AppRoute.SignIn.href()).style({ fontWeight: "500" }).children("Sign in"),
-    );
+    .class("rr-banner")
+    .children(h.b("Signed out. "), h.a.attr("href", AppRoute.SignIn.href()).children("Sign in"));
 
-/** The state of a page when the API does not answer. */
+/** The state of a page when the API does not answer: the offline banner of the Paper state design. */
 export const apiAlert = <M>(h: Html.H<M>): Paragraph<M> =>
-  h.p.attr("role", "alert").class("rr-alert").children("The API does not answer.");
+  h.p
+    .attr("role", "alert")
+    .attr("data-tone", "offline")
+    .class("rr-banner")
+    .children(h.b("The API does not answer."));
 
 /** The state of a page while its data loads. */
 export const loading = <M>(h: Html.H<M>): Paragraph<M> =>

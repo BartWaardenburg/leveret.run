@@ -497,13 +497,13 @@ describe("the settings depth", () => {
         const before = sent(api, "PATCH").length;
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const zones = HtmlLocator.role("table", { name: "Power zones" });
-        const save = HtmlLocator.role("button", { name: "Save" });
+        const save = HtmlLocator.role("button", { name: "Save zones" });
         yield* play.expect(save).toHaveAttribute("disabled", "");
         yield* play
           .expect(Locator.text("Applies to this session only. Past reviews keep their zones."))
           .toExist();
         const second = HtmlLocator.label("Z2 to Z3");
-        yield* play.expect(Locator.text("245 W")).toExist();
+        yield* play.expect(Locator.inside(zones, Locator.text("216–245 W"))).toExist();
 
         yield* play.type(second, "78");
         yield* play.expect(second).toHaveAttribute("aria-invalid", "true");
@@ -514,13 +514,13 @@ describe("the settings depth", () => {
         yield* play.expect(second).toHaveAttribute("aria-invalid", "false");
         yield* play.click(save);
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
-        yield* play.expect(Locator.inside(zones, Locator.text("75.0 to 88.0"))).toExist();
-        yield* play.expect(Locator.inside(zones, Locator.text("216 to 253"))).toExist();
+        yield* play.expect(Locator.inside(zones, Locator.text("216–253 W"))).toExist();
+        yield* play.expect(Locator.inside(zones, Locator.text("253–268 W"))).toExist();
 
         yield* play.click(HtmlLocator.role("button", { name: "W" }));
         expect(HtmlLocator.value(play.root.get(second))).toBe("253");
         // The field rounds 88% of 288 W to 253 W, and the boundary stays at 88% CP.
-        yield* play.expect(Locator.text("88.0% CP")).toExist();
+        yield* play.expect(Locator.inside(zones, Locator.text("75–88% CP"))).toExist();
         yield* play.expect(save).toHaveAttribute("disabled", "");
 
         yield* play.click(HtmlLocator.role("button", { name: "Reset to defaults" }));
@@ -536,7 +536,7 @@ describe("the settings depth", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const second = HtmlLocator.label("Z2 to Z3");
         yield* play.type(second, "88");
-        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save zones" }));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
 
         const router = yield* Router.Router;
@@ -549,33 +549,27 @@ describe("the settings depth", () => {
         yield* play.expect(second).toExist();
         expect(HtmlLocator.value(play.root.get(second))).toBe("88");
         const zones = HtmlLocator.role("table", { name: "Power zones" });
-        yield* play.expect(Locator.inside(zones, Locator.text("75.0 to 88.0"))).toExist();
+        yield* play.expect(Locator.inside(zones, Locator.text("216–253 W"))).toExist();
         yield* play
-          .expect(HtmlLocator.role("button", { name: "Save" }))
+          .expect(HtmlLocator.role("button", { name: "Save zones" }))
           .toHaveAttribute("disabled", "");
       }),
     );
 
-    it.effect("adds a shoe with a starting km, a limit preset and default families", () =>
+    it.effect("adds a shoe with a starting km, a retirement limit and default families", () =>
       Effect.gen(function* () {
         const before = sent(api, "POST").length;
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.click(HtmlLocator.role("button", { name: "Add shoe" }));
         expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Starting km")))).toBe("0");
-        const limit = HtmlLocator.role("group", { name: "Limit" });
-        yield* play
-          .expect(Locator.inside(limit, HtmlLocator.role("button", { name: "650 km" })))
-          .toHaveAttribute("aria-pressed", "true");
-        yield* play.expect(HtmlLocator.label("Limit km")).toBeAbsent();
+        const limit = HtmlLocator.label("Retirement limit");
+        expect(HtmlLocator.value(play.root.get(limit))).toBe("650");
 
         yield* play.type(HtmlLocator.label("Brand"), "Hoka");
         yield* play.type(HtmlLocator.label("Model"), "Mach 6");
         yield* play.type(HtmlLocator.label("Starting km"), "120");
-        yield* play.click(Locator.inside(limit, HtmlLocator.role("button", { name: "Custom" })));
-        yield* play.type(HtmlLocator.label("Limit km"), "720");
-        yield* play.click(Locator.inside(limit, HtmlLocator.role("button", { name: "800 km" })));
-        yield* play.expect(HtmlLocator.label("Limit km")).toBeAbsent();
-        const families = HtmlLocator.role("group", { name: "Default for" });
+        yield* play.type(limit, "800");
+        const families = HtmlLocator.role("group", { name: "Default for run family" });
         yield* play.click(Locator.inside(families, HtmlLocator.role("button", { name: "Long" })));
         yield* play.click(Locator.inside(families, HtmlLocator.role("button", { name: "Easy" })));
         yield* play.click(Locator.inside(families, HtmlLocator.role("button", { name: "Test" })));
@@ -583,8 +577,9 @@ describe("the settings depth", () => {
         yield* play
           .expect(Locator.inside(families, HtmlLocator.role("button", { name: "Easy" })))
           .toHaveAttribute("aria-pressed", "true");
-        yield* play.click(HtmlLocator.role("button", { name: "Save shoe" }));
-        yield* play.expect(HtmlLocator.role("form", { name: "Add shoe" })).toBeAbsent();
+        const form = HtmlLocator.role("form", { name: "Add shoe" });
+        yield* play.click(Locator.inside(form, HtmlLocator.role("button", { name: "Add shoe" })));
+        yield* play.expect(form).toBeAbsent();
         expect(yield* bodiesOf(Arr.drop(sent(api, "POST"), before))).toStrictEqual([
           {
             brand: "Hoka",
@@ -611,7 +606,7 @@ describe("the zones editor at a CP of 281 W", () => {
     it.effect("keeps the boundaries in % CP when the unit changes to W and back", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const save = HtmlLocator.role("button", { name: "Save" });
+        const save = HtmlLocator.role("button", { name: "Save zones" });
         const fields = Arr.map(["Z1 to Z2", "Z2 to Z3", "Z3 to Z4", "Z4 to Z5"], (name) =>
           HtmlLocator.label(name),
         );

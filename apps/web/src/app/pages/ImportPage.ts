@@ -186,45 +186,53 @@ export const ImportPage = Html.component({
     view: (h, model) =>
       h.section.class("rr-page").children(
         pageHeading(h, "Import runs"),
-        h.div
-          .class("rr-card", "rr-card-pad")
-          .style({ display: "grid", gap: "18px", maxWidth: "760px" })
-          .children(
-            h.label.class("rr-dropzone").children(
-              icon(h, "import", 24),
-              h.span.class("rr-dropzone-title").attr("id", "fit-files-name").children("FIT files"),
-              h.span
-                .class("rr-muted")
-                .attr("aria-hidden", "true")
-                .children("Drop .fit files or choose them · Up to 12 MB each"),
+        h.div.class("rr-imp-card").children(
+          h.label.class("rr-imp-drop").children(
+            h.span
+              .class("rr-imp-mark")
+              .attr("aria-hidden", "true")
+              .children(icon(h, "import", 24)),
+            h.span.class("rr-imp-title").attr("id", "fit-files-name").children("FIT files"),
+            h.span
+              .class("rr-imp-detail")
+              .attr("aria-hidden", "true")
+              .children("Drop .fit files or choose them · Up to 12 MB each"),
+            h.span.class("rr-imp-choose").attr("aria-hidden", "true").children("Choose files"),
+            h.input
+              .attrs({
+                type: "file",
+                accept: ".fit",
+                multiple: "",
+                "aria-labelledby": "fit-files-name",
+              })
+              .value("")
+              .on("change", ({ files }) => ImportMessage.ChoseFiles({ files })),
+          ),
+          h.div.class("rr-set-field", "rr-imp-cp").children(
+            h.label
+              .class("rr-set-field-name")
+              .attr("for", "import-stryd-cp")
+              .children("Stryd CP (W)"),
+            h.span.class("rr-set-well").children(
               h.input
                 .attrs({
-                  type: "file",
-                  accept: ".fit",
-                  multiple: "",
-                  "aria-labelledby": "fit-files-name",
+                  id: "import-stryd-cp",
+                  type: "number",
+                  min: "1",
+                  step: "1",
+                  inputmode: "numeric",
                 })
-                .value("")
-                .on("change", ({ files }) => ImportMessage.ChoseFiles({ files })),
+                .value(model.cp)
+                .on("input", ({ value }) => ImportMessage.UpdatedCp({ text: value })),
+              h.span.attr("aria-hidden", "true").children("W"),
             ),
-            h.label
-              .class("rr-field")
-              .style({ maxWidth: "240px" })
-              .children(
-                "Stryd CP (W)",
-                h.input
-                  .class("rr-input")
-                  .attrs({ type: "number", min: "1", step: "1", inputmode: "numeric" })
-                  .value(model.cp)
-                  .on("input", ({ value }) => ImportMessage.UpdatedCp({ text: value })),
-              ),
           ),
+        ),
         model.rows.length === 0
           ? null
           : h.div
-              .class("rr-card", "rr-card-pad", "rr-table-wrap")
+              .class("rr-imp-card", "rr-table-wrap")
               .attrs({ tabindex: "0", role: "region", "aria-label": "Import results" })
-              .style({ maxWidth: "760px" })
               .children(
                 h.table
                   .class("rr-table")
