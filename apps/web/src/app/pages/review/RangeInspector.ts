@@ -1,7 +1,7 @@
 /**
- * The range inspector of a run review: the messages of the selection, the
- * start and end controls below the chart, and the sticky strip with the
- * numbers of the selected range and the trim confirmation.
+ * The range inspector of a run review: the messages of the selection and
+ * the sticky strip with the numbers of the selected range and the trim
+ * confirmation.
  */
 import { RunDetailDocument } from "@leveret/contract/Runs";
 import { MIN_TRIM_DURATION_SEC } from "@leveret/models/Trim";
@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { clockText, kilometres, numberText } from "../../format.ts";
-import type { RangeSummary, TimeRange } from "../../rangeInspector.ts";
+import type { RangeSummary } from "../../rangeInspector.ts";
 
 /**
  * The messages of the run review: the selected range, the stretch sheet,
@@ -19,8 +19,6 @@ import type { RangeSummary, TimeRange } from "../../rangeInspector.ts";
 export const ReviewMessage = UiSchema.TaggedEnum({
   SelectedRange: { startSeconds: Schema.Finite, endSeconds: Schema.Finite },
   ClearedRange: {},
-  MovedStart: { text: Schema.String },
-  MovedEnd: { text: Schema.String },
   OpenedSheet: {},
   ClosedSheet: {},
   ExportedGpx: {},
@@ -49,70 +47,12 @@ interface TrimView {
 export const canTrim = (summary: RangeSummary): boolean =>
   summary.durationSec >= MIN_TRIM_DURATION_SEC;
 
-/** A div element of the inspector. */
-type Div = Html.Element<ReviewMessage, never, Html.Events, HTMLDivElement, "div">;
-
 /** A section element of the inspector. */
 type Section = Html.Element<ReviewMessage, never, Html.Events, HTMLElement, "section">;
-
-/** One range slider with its label and its clock value. */
-const slider = (
-  h: Html.H<ReviewMessage>,
-  id: string,
-  label: string,
-  value: number,
-  totalSec: number,
-  onInput: (text: string) => ReviewMessage,
-) =>
-  h.div.class("rr-range-field").children(
-    h.label.attr("for", id).children(label),
-    h.input
-      .class("rr-range")
-      .attrs({
-        id,
-        type: "range",
-        min: "0",
-        max: String(Math.round(totalSec)),
-        step: "1",
-        "aria-valuetext": clockText(value),
-      })
-      .value(String(value))
-      .on("input", ({ value: text }) => onInput(text)),
-    h.span.class("rr-range-value").attr("aria-hidden", "true").children(clockText(value)),
-  );
 
 /** The message of a key in the inspector: Escape clears the range. */
 const clearOnEscape = ({ key }: { readonly key: string }): ReviewMessage | undefined =>
   key === "Escape" ? ReviewMessage.ClearedRange() : undefined;
-
-/**
- * The start and end controls of the range: two sliders over the run time
- * and a clear button. They select a range without a pointer. Escape in the
- * controls clears the range.
- */
-export const rangeControls = (
-  h: Html.H<ReviewMessage>,
-  totalSec: number,
-  selection: TimeRange | null,
-): Div =>
-  h.div
-    .class("rr-range-controls")
-    .attrs({ role: "group", "aria-label": "Range" })
-    .on("keydown", (event) => (selection === null ? undefined : clearOnEscape(event)))
-    .children(
-      slider(h, "range-start", "Start", selection?.startSec ?? 0, totalSec, (text) =>
-        ReviewMessage.MovedStart({ text }),
-      ),
-      slider(h, "range-end", "End", selection?.endSec ?? Math.round(totalSec), totalSec, (text) =>
-        ReviewMessage.MovedEnd({ text }),
-      ),
-      h.button
-        .attr("type", "button")
-        .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .disabled(selection === null)
-        .on("click", ReviewMessage.ClearedRange())
-        .children("Clear"),
-    );
 
 /** The mean power over the mean heart rate of a range, or `null` without both. */
 const efficiencyOf = (summary: RangeSummary): number | null =>

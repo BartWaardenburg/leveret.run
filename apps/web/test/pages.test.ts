@@ -25,6 +25,7 @@ import {
   watchClaimed,
   watchCodeRateLimited,
   workoutRoutes,
+  workoutDetail,
   workoutRun,
 } from "./apiFake.ts";
 
@@ -190,7 +191,16 @@ describe("the server render", () => {
 
   it.effect("renders the workout strip, the step lines and the steps of a workout run", () =>
     Effect.gen(function* () {
-      const page = yield* send(`/runs/${workoutRun.id}`, apiRoutes(workoutRoutes).layer, {
+      // The newest earlier run of the family follows the same plan, so the readouts compare the reps.
+      const earlier = {
+        ...workoutDetail,
+        run: { ...workoutRun, id: "run_reps_1", startedAt: workoutRun.startedAt - 2 * 86_400_000 },
+      };
+      const routes = {
+        ...workoutRoutes,
+        "/runs/run_reps_1": { status: 200, body: earlier },
+      };
+      const page = yield* send(`/runs/${workoutRun.id}`, apiRoutes(routes).layer, {
         headers: { cookie: COOKIE },
       });
       expect(page.status).toBe(200);

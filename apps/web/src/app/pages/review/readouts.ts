@@ -5,7 +5,7 @@
  * the same plan. The numbers come from the run detail. The comparison reads
  * the detail of the earlier run with its own query.
  */
-import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
+import type { RunDetailDocument, RunStepResult, RunSummary } from "@leveret/contract/Runs";
 import { icon, type IconName } from "@leveret/ui/components/icons";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
@@ -24,22 +24,32 @@ import {
 } from "../../format.ts";
 import { GetRun } from "../../leveret.ts";
 import { AppRoute } from "../../routes.ts";
-import { sharedRange, stepAt, stepRange, targetShares, weightedMean } from "./steps.ts";
+import { reviewSteps, sharedRange, stepAt, stepRange, stepShares, weightedMean } from "./steps.ts";
 
 /** A planned power range, in watts. */
 const Range = Schema.Struct({ min: Schema.Finite, max: Schema.Finite });
 
 type Range = typeof Range.Type;
 
-/** The share of the work samples under, in and over the target, in percent. */
-const Shares = Schema.Struct({ under: Schema.Finite, in: Schema.Finite, over: Schema.Finite });
+/**
+ * The share of the work time under, in and over the target, in percent. The
+ * under and over shares are `null` when the power samples do not split the
+ * time off target.
+ */
+const Shares = Schema.Struct({
+  under: Schema.NullOr(Schema.Finite),
+  in: Schema.Finite,
+  over: Schema.NullOr(Schema.Finite),
+});
 
 type Shares = typeof Shares.Type;
 
-/** One work step: its name, its mean power and its planned range. */
+/** One work step: its name, its mean power, its planned duration or distance, and its planned range. */
 const Rep = Schema.Struct({
   name: Schema.String,
   powerW: Schema.NullOr(Schema.Finite),
+  plannedDurationSec: Schema.NullOr(Schema.Finite),
+  plannedDistanceM: Schema.NullOr(Schema.Finite),
   target: Schema.NullOr(Range),
 });
 
@@ -69,32 +79,67 @@ type Readouts = typeof Readouts.Type;
 const NP_WINDOW = 30;
 
 /**
- * The normalised power of a run: the fourth root of the mean fourth power
- * of the 30 second rolling mean of the power samples. `null` below 30
- * samples with power.
+ * The power of a run as runs of consecutive elapsed seconds, each second
+ * with its watts. A gap in the recording or a second without power starts
+ * a new run.
  */
-export const normalisedPower = (powerW: ReadonlyArray<number | null>): number | null => {
-  const values = Arr.flatMap(powerW, (value) => {
-    const watts = finite(value);
-    return watts === null ? [] : [watts];
-  });
-  if (values.length < NP_WINDOW) {
-    return null;
+const secondRuns = (
+  elapsedSec: ReadonlyArray<number>,
+  powerW: ReadonlyArray<number | null>,
+): ReadonlyArray<ReadonlyArray<number>> => {
+  const bySecond = new Map<number, number>();
+  for (const [index, second] of elapsedSec.entries()) {
+    const watts = finite(powerW[index] ?? null);
+    if (Number.isFinite(second) && watts !== null) {
+      bySecond.set(Math.round(second), watts);
+    }
   }
+  const seconds = Arr.sort([...bySecond.keys()], (a: number, b: number) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  const runs: Array<Array<number>> = [];
+  let previous: number | null = null;
+  for (const second of seconds) {
+    const watts = bySecond.get(second) ?? 0;
+    const last = runs[runs.length - 1];
+    if (last !== undefined && previous === second - 1) {
+      last.push(watts);
+    } else {
+      runs.push([watts]);
+    }
+    previous = second;
+  }
+  return runs;
+};
+
+/** The fourth power of each 30 second rolling mean of one run of consecutive seconds. */
+const windowPowers = (watts: ReadonlyArray<number>): ReadonlyArray<number> => {
+  const out: Array<number> = [];
   let sum = 0;
-  let total = 0;
-  let count = 0;
-  for (const [index, watts] of values.entries()) {
-    sum += watts;
-    if (index >= NP_WINDOW) {
-      sum -= values[index - NP_WINDOW] ?? 0;
-    }
+  for (const [index, value] of watts.entries()) {
+    sum += value - (index >= NP_WINDOW ? (watts[index - NP_WINDOW] ?? 0) : 0);
     if (index >= NP_WINDOW - 1) {
-      total += (sum / NP_WINDOW) ** 4;
-      count += 1;
+      out.push((sum / NP_WINDOW) ** 4);
     }
   }
-  return count === 0 ? null : (total / count) ** 0.25;
+  return out;
+};
+
+/**
+ * The normalised power of a run: the fourth root of the mean fourth power of
+ * the 30 second rolling mean of power. The windows run on the elapsed
+ * seconds, so a window counts only when each of its 30 seconds has a power
+ * sample. A gap in the recording or a second without power ends the window.
+ * `null` without one full window.
+ */
+export const normalisedPower = (
+  elapsedSec: ReadonlyArray<number>,
+  powerW: ReadonlyArray<number | null>,
+): number | null => {
+  const powers = Arr.flatMap(secondRuns(elapsedSec, powerW), windowPowers);
+  return powers.length === 0
+    ? null
+    : (Arr.reduce(powers, 0, (total, value) => total + value) / powers.length) ** 0.25;
 };
 
 /** The highest heart rate sample and the step that holds it, or `null` without heart rate. */
@@ -113,7 +158,11 @@ const peakHeartRate = (
   return best === null ? null : { bpm: best.bpm, step: stepAt(steps, best.second)?.name ?? null };
 };
 
-/** The numbers of the readouts row of a run, on the steps of its shown timeline. */
+/**
+ * The numbers of the readouts row of a run, on the steps of its shown
+ * timeline. The time in target is the stored share of each work step,
+ * weighted by its time, as the iPhone app reads it.
+ */
 export const reviewReadouts = (
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
@@ -122,11 +171,8 @@ export const reviewReadouts = (
   const work = Arr.filter(steps, (step) => step.kind === "work");
   const target = sharedRange(work);
   const peak = peakHeartRate(detail, steps);
-  const timed = Arr.filter(work, (step) => stepRange(step) !== null && step.actualDurationSec > 0);
-  const shares = targetShares(detail, work);
-  // The samples give the same share as the steps table. A run without power
-  // samples falls back to the share that the API reports.
-  const inTarget = shares?.in ?? weightedMean(timed, (step) => step.inTargetPct);
+  const split = stepShares(detail, work);
+  const shares = split.in === null ? null : { ...split, in: split.in };
   return {
     startedAt: run.startedAt,
     distanceKm: kilometres(run.distanceM),
@@ -136,8 +182,8 @@ export const reviewReadouts = (
     averageHeartRateBpm: finite(run.averageHeartRateBpm),
     workPowerW: weightedMean(work, (step) => step.averagePowerW),
     workHeartRateBpm: weightedMean(work, (step) => step.averageHeartRateBpm),
-    inTargetPct: inTarget,
-    normalisedPowerW: normalisedPower(detail.columns.powerW),
+    inTargetPct: split.in,
+    normalisedPowerW: normalisedPower(detail.columns.elapsedSec, detail.columns.powerW),
     peakHeartRateBpm: peak?.bpm ?? finite(run.maxHeartRateBpm),
     peakStep: peak?.step ?? null,
     target,
@@ -145,23 +191,59 @@ export const reviewReadouts = (
     reps: Arr.map(work, (step) => ({
       name: step.name,
       powerW: finite(step.averagePowerW),
+      plannedDurationSec: finite(step.plannedDurationSec),
+      plannedDistanceM: finite(step.plannedDistanceM),
       target: stepRange(step),
     })),
   };
 };
 
+/** The readouts of a run on the steps of its trim, as the review shows the run. */
+export const runReadouts = (detail: RunDetailDocument): Readouts =>
+  reviewReadouts(detail, reviewSteps(detail));
+
+/**
+ * The readouts of an earlier run from its row in the run list: the start,
+ * the distance, the pace, the time and the averages. The list has no steps
+ * and no samples, so the other readouts are `null`.
+ */
+export const summaryReadouts = (run: RunSummary): Readouts => ({
+  startedAt: run.startedAt,
+  distanceKm: kilometres(run.distanceM),
+  paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
+  durationSec: run.durationSec,
+  averagePowerW: finite(run.averagePowerW),
+  averageHeartRateBpm: finite(run.averageHeartRateBpm),
+  workPowerW: null,
+  workHeartRateBpm: null,
+  inTargetPct: null,
+  normalisedPowerW: null,
+  peakHeartRateBpm: finite(run.maxHeartRateBpm),
+  peakStep: null,
+  target: null,
+  shares: null,
+  reps: [],
+});
+
+/** `true` when two ranges are both absent or have the same ends. */
+const sameRange = (a: Range | null, b: Range | null): boolean =>
+  a === null || b === null ? a === b : a.min === b.min && a.max === b.max;
+
 /**
  * `true` when two runs follow the same plan: the same number of work steps,
- * each with the same planned range.
+ * each with the same planned duration, planned distance and planned range.
  */
 export const samePlan = (a: Readouts, b: Readouts): boolean =>
   a.reps.length > 0 &&
   a.reps.length === b.reps.length &&
   Arr.every(a.reps, (rep, index) => {
-    const other = b.reps[index]?.target ?? null;
-    return rep.target === null
-      ? other === null
-      : other !== null && other.min === rep.target.min && other.max === rep.target.max;
+    const other = b.reps[index];
+    return (
+      other !== undefined &&
+      rep.plannedDurationSec === other.plannedDurationSec &&
+      rep.plannedDistanceM === other.plannedDistanceM &&
+      sameRange(rep.target, other.target)
+    );
   });
 
 /** `15 Dec` in UTC, for the legend and the change line of the comparison. */
@@ -483,9 +565,9 @@ const gauge = <M>(h: Html.H<M>, readouts: Readouts, target: Range, power: number
               .class("rr-rv-shares-bar")
               .attr("aria-hidden", "true")
               .children(
-                h.span.attr("data-side", "under").style({ width: `${shares.under}%` }),
+                h.span.attr("data-side", "under").style({ width: `${shares.under ?? 0}%` }),
                 h.span.attr("data-side", "in").style({ width: `${shares.in}%` }),
-                h.span.attr("data-side", "over").style({ width: `${shares.over}%` }),
+                h.span.attr("data-side", "over").style({ width: `${shares.over ?? 0}%` }),
               ),
             h.dl.children(
               Arr.map(
@@ -495,7 +577,9 @@ const gauge = <M>(h: Html.H<M>, readouts: Readouts, target: Range, power: number
                   ["over", "Over", shares.over],
                 ] as const,
                 ([key, name, value]) =>
-                  h.div.key(key).children(h.dt(name), h.dd(`${Math.round(value)}%`)),
+                  h.div
+                    .key(key)
+                    .children(h.dt(name), h.dd(value === null ? "-" : `${Math.round(value)}%`)),
               ),
             ),
           ),
@@ -699,13 +783,9 @@ export const ReviewReadouts = Html.component({
         AsyncResult.isSuccess(h.queries.earlier)
           ? {
               runId: h.props.earlierRunId,
-              readouts: earlierReadouts(h.queries.earlier.value),
+              readouts: runReadouts(h.queries.earlier.value),
             }
           : null,
       ),
   })
   .pipe(Component.provide(Layer.mergeAll(GetRun.layer)));
-
-/** The readouts of an earlier run, on the timeline of its own steps. */
-const earlierReadouts = (detail: RunDetailDocument): Readouts =>
-  reviewReadouts(detail, detail.stepResults ?? []);

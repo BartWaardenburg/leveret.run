@@ -229,12 +229,15 @@ const PROFILE_TICKS = 6;
  * The elevation profile, as the Paper route card draws it: the area under
  * the altitude line on the well, a dotted line at the top of the range, the
  * altitude at the top and the foot, and a tick at each step of the distance.
- * `frame` is the plot; the drawing adds the axes around it.
+ * `frame` is the plot; the drawing adds the axes around it. The label names
+ * the low, the high and the `gainM` of the run, because the light stroke of
+ * the profile is below 3:1 on the card.
  */
 export const elevationChart = <M>(
   h: Html.H<M>,
   profile: ElevationProfile,
   frame: RouteFrame,
+  gainM: number | null,
 ): Svg<M> => {
   const width = ELEVATION_PLOT.left + frame.width + ELEVATION_PLOT.right;
   const height = ELEVATION_PLOT.top + frame.height + ELEVATION_PLOT.axis;
@@ -264,7 +267,9 @@ export const elevationChart = <M>(
       width: String(width),
       height: String(height),
       role: "img",
-      "aria-label": `Elevation: ${profile.minM} to ${profile.maxM} m over ${profile.totalKm} km`,
+      "aria-label": `Elevation: ${profile.minM} to ${profile.maxM} m over ${profile.totalKm} km${
+        gainM === null ? "" : `, gain ${Math.round(gainM)} m`
+      }`,
       "font-family": fontStack("sans"),
       "data-elevation": "",
     })

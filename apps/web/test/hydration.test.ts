@@ -44,7 +44,7 @@ const PAGES: ReadonlyArray<readonly [string, string, string, Parameters<typeof a
   [
     `/runs/${workoutRun.id}`,
     `/App/AppShell[]/[content]/RunReviewPage[user-1/runs/${workoutRun.id}]`,
-    "Earlier runs of this kind",
+    "Work total",
     workoutRoutes,
   ],
   ["/watch", "/App/AppShell[]/[content]/WatchPage[user-1/watch]", "Pairing code"],

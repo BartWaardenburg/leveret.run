@@ -303,6 +303,61 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
     }),
   );
 
+  it.effect("TimeSeriesChartView selects both ends of a range with the keyboard", () =>
+    Effect.gen(function* () {
+      const lanes = [{ kind: "power" as const, values: Arr.makeBy(11, (second) => 200 + second) }];
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, { title: "Keys", lanes });
+      const key = (name: string, shift: boolean) => ({
+        key: name,
+        code: name,
+        shift,
+        ctrl: false,
+        alt: false,
+        meta: false,
+        composing: false,
+        repeat: false,
+        editable: false,
+      });
+      const chart = HtmlLocator.role("img");
+      // Without Shift the keys only move the crosshair.
+      yield* play.fire(chart, "keydown", key("ArrowRight", false));
+      yield* play.fire(chart, "keydown", key("ArrowRight", false));
+      expect(play.root.emitted).toStrictEqual([]);
+      // Shift with a move key holds the crosshair slot as one end and moves the other end.
+      yield* play.fire(chart, "keydown", key("ArrowRight", true));
+      yield* play.fire(chart, "keydown", key("ArrowRight", true));
+      expect(play.root.emitted).toStrictEqual([
+        ChartEvents.SelectedRange({ startSeconds: 1, endSeconds: 2 }),
+        ChartEvents.SelectedRange({ startSeconds: 1, endSeconds: 3 }),
+      ]);
+      yield* play.fire(chart, "keydown", key("End", true));
+      expect(play.root.emitted[2]).toStrictEqual(
+        ChartEvents.SelectedRange({ startSeconds: 1, endSeconds: 10 }),
+      );
+      // A move without Shift ends the keyboard range: the next Shift move starts a new one.
+      yield* play.fire(chart, "keydown", key("Home", false));
+      yield* play.fire(chart, "keydown", key("ArrowRight", true));
+      expect(play.root.emitted[3]).toStrictEqual(
+        ChartEvents.SelectedRange({ startSeconds: 0, endSeconds: 1 }),
+      );
+      yield* play.fire(chart, "keydown", key("Escape", false));
+      expect(play.root.emitted[4]).toStrictEqual(ChartEvents.ClearedRange());
+    }),
+  );
+
+  it.effect("TimeSeriesChartView lets a pointer drag pass through the hover readout", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Readout",
+        lanes: [{ kind: "power", values: [200, 210, 220, 230] }],
+      });
+      const mouse = { button: 0, x: 0, y: 0, pointerId: 1, pointerType: "mouse" };
+      yield* play.fire(Locator.attr("data-slot", "1"), "pointerenter", mouse);
+      const readout = play.root.get(Locator.attr("data-readout"));
+      expect(attr(readout, "style")).toContain("pointer-events:none");
+    }),
+  );
+
   it.effect("TimeSeriesChartView keeps a tap as a hover and clears the range with Escape", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(TimeSeriesChartView, {

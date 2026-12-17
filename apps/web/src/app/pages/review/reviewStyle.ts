@@ -117,6 +117,7 @@ export const reviewStyle = `
 .rr-rv-route-stats b { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: var(--font-numeric); }
 .rr-rv-route-stats small { color: var(--color-label); font-size: 11px; font-weight: 500; }
 .rr-rv-route-side svg[data-elevation] { display: block; width: 100%; max-width: 360px; height: auto; }
+.rr-rv-elevation { display: flex; flex-direction: column; gap: 6px; }
 
 .rr-rv-streams { padding: 13px 16px 12px; }
 .rr-rv-streams-body { min-width: 720px; }
@@ -127,7 +128,6 @@ export const reviewStyle = `
 .rr-rv-streams .rr-readout:empty { display: none; }
 .rr-readout-tag { display: inline-flex; align-items: center; gap: 8px; padding: 5px 9px; border-radius: 6px; background: var(--color-ink); box-shadow: 0 4px 12px -4px #1F1D1A59; color: var(--color-surface); font-size: 10px; font-weight: 600; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase; white-space: nowrap; font-variant-numeric: var(--font-numeric); }
 .rr-readout-step { color: #BDB5A9; font-weight: 500; }
-.rr-rv-streams .rr-range-controls { margin-top: 10px; padding-top: 10px; }
 
 .rr-rv-steps { overflow: clip; }
 .rr-rv-table { width: 100%; border-collapse: collapse; }
@@ -153,9 +153,6 @@ export const reviewStyle = `
 .rr-rv-table tfoot .rr-rv-step-name, .rr-rv-table tfoot .rr-strong { font-weight: 600; }
 .rr-rv-table tfoot .rr-strong { color: var(--color-deep-olive); }
 
-.rr-rv-earlier { padding: 13px 16px 4px; }
-.rr-rv-earlier .rr-rv-table th:first-child, .rr-rv-earlier .rr-rv-table td:first-child { padding-left: 0; }
-.rr-rv-earlier .rr-rv-table th:last-child, .rr-rv-earlier .rr-rv-table td:last-child { padding-right: 0; }
 
 .rr-review .rr-selection { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px 20px; }
 .rr-review .rr-selection-cells { display: flex; flex-wrap: wrap; align-items: stretch; padding: 10px 14px; border-radius: 10px; background: var(--color-paper); box-shadow: inset 0 0 0 1px var(--color-line); }
@@ -191,5 +188,7 @@ export const reviewStyle = `
   .rr-rv-cell-value b { font-size: 22px; }
   .rr-review .rr-selection-cell { padding: 4px 10px; }
   .rr-review .rr-selection-cell:first-child { border-right: 0; }
+  .rr-rv-streams .rr-readout { position: sticky; left: 0 !important; right: auto !important; top: auto; display: block; width: max-content; min-height: 22px; margin: 6px 0 0; }
+  .rr-rv-streams .rr-readout:empty { display: block; }
 }
 `;

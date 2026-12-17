@@ -1,10 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { RunStepResult } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
+import type { RunDetailDocument } from "@leveret/contract/Runs";
 import {
   dayMonthText,
   normalisedPower,
   reviewReadouts,
+  runReadouts,
   samePlan,
 } from "../src/app/pages/review/readouts.ts";
 import { planText } from "../src/app/pages/review/RunRibbon.ts";
@@ -46,13 +48,87 @@ describe("the readouts of a run review", () => {
   });
 
   it("reads the normalised power over a 30 second rolling mean", () => {
-    expect(normalisedPower(Arr.makeBy(60, () => 250))).toBe(250);
-    expect(normalisedPower(Arr.makeBy(29, () => 250))).toBeNull();
-    // Samples without power do not count.
-    expect(normalisedPower([...Arr.makeBy(40, () => 250), null, Number.NaN])).toBe(250);
+    const seconds = (count: number, from = 0) => Arr.makeBy(count, (index) => from + index);
+    expect(
+      normalisedPower(
+        seconds(60),
+        Arr.makeBy(60, () => 250),
+      ),
+    ).toBe(250);
+    expect(
+      normalisedPower(
+        seconds(29),
+        Arr.makeBy(29, () => 250),
+      ),
+    ).toBeNull();
+    // A second without power is not part of any window.
+    expect(normalisedPower(seconds(42), [...Arr.makeBy(40, () => 250), null, Number.NaN])).toBe(
+      250,
+    );
     // A run that switches between 100 W and 300 W has a normalised power above its 200 W mean.
     const surges = Arr.makeBy(240, (second) => (Math.floor(second / 60) % 2 === 0 ? 100 : 300));
-    expect(normalisedPower(surges)).toBeGreaterThan(200);
+    expect(normalisedPower(seconds(240), surges)).toBeGreaterThan(200);
+  });
+
+  it("reads no normalised power without 30 seconds of power in a row on the clock", () => {
+    // 15 s at 200 W, a 90 s gap in the recording, and 15 s at 400 W: 30 samples, but no 30 s window.
+    const elapsed = [
+      ...Arr.makeBy(15, (index) => index),
+      ...Arr.makeBy(15, (index) => 105 + index),
+    ];
+    const power = [...Arr.makeBy(15, () => 200), ...Arr.makeBy(15, () => 400)];
+    expect(normalisedPower(elapsed, power)).toBeNull();
+    // A second with a sample but no power breaks the window too.
+    expect(
+      normalisedPower(
+        Arr.makeBy(40, (index) => index),
+        Arr.makeBy(40, (index) => (index === 20 ? null : 250)),
+      ),
+    ).toBeNull();
+  });
+
+  it("reads the time in target from the stored share of each step, weighted by its time", () => {
+    // The samples of the rep are all inside 290-310 W, but the API stored 60 %.
+    const stored = Arr.map(steps, (step) =>
+      step.kind === "work" ? { ...step, inTargetPct: 60 } : step,
+    );
+    const readouts = reviewReadouts({ ...workoutDetail, stepResults: stored }, stored);
+    expect(readouts.inTargetPct).toBe(60);
+    // Two reps of 240 s at 94 % and 120 s at 58 %: (94 x 240 + 58 x 120) / 360 = 82 %.
+    const reps = [
+      { ...rep(0, 240, 285, 300), inTargetPct: 94 },
+      { ...rep(1, 120, 285, 300), startedAtSec: 240, endedAtSec: 360, inTargetPct: 58 },
+    ];
+    expect(reviewReadouts({ ...workoutDetail, stepResults: reps }, reps).inTargetPct).toBe(82);
+    // The under and over shares fill the rest of the stored share, split as the samples split it.
+    expect(readouts.shares?.in).toBe(60);
+  });
+
+  it("keeps the stored share of a step that the recorder scored on heart rate or pace", () => {
+    // A rep without a power target still has the share that the recorder stored.
+    const scored = [{ ...rep(0, 240, null, null), inTargetPct: 75 }];
+    expect(reviewReadouts({ ...workoutDetail, stepResults: scored }, scored).inTargetPct).toBe(75);
+  });
+
+  it("reads the reps of an earlier run on the timeline of its trim", () => {
+    const reps = Arr.makeBy(3, (index) => rep(index, 100, 285, 300));
+    const trimmed: RunDetailDocument = {
+      ...workoutDetail,
+      columns: {
+        elapsedSec: Arr.makeBy(100, (index) => index),
+        powerW: Arr.makeBy(100, () => 290),
+        heartRateBpm: Arr.makeBy(100, () => 150),
+        speedMps: Arr.makeBy(100, () => 4),
+        cadenceSpm: Arr.makeBy(100, () => 180),
+        altitudeM: Arr.makeBy(100, () => null),
+        distanceM: Arr.makeBy(100, (index) => index * 4),
+        lat: Arr.makeBy(100, () => null),
+        lon: Arr.makeBy(100, () => null),
+      },
+      stepResults: reps,
+      trim: { startSec: 0, endSec: 100 },
+    };
+    expect(Arr.map(runReadouts(trimmed).reps, (one) => one.name)).toStrictEqual(["Rep 0"]);
   });
 
   it("reads the work power, the time in target and the peak heart rate of a workout", () => {
@@ -63,7 +139,13 @@ describe("the readouts of a run review", () => {
     expect(readouts.target).toStrictEqual({ min: 290, max: 310 });
     expect(readouts.shares).toStrictEqual({ under: 0, in: 100, over: 0 });
     expect(readouts.reps).toStrictEqual([
-      { name: "Rep 1", powerW: 300, target: { min: 290, max: 310 } },
+      {
+        name: "Rep 1",
+        powerW: 300,
+        plannedDurationSec: null,
+        plannedDistanceM: 1000,
+        target: { min: 290, max: 310 },
+      },
     ]);
     // The heart rate rises by 1 bpm each 20 s: 159 bpm at second 599, in the cool-down.
     expect(readouts.peakHeartRateBpm).toBe(159);
@@ -76,10 +158,29 @@ describe("the readouts of a run review", () => {
     expect(
       samePlan(now, {
         ...now,
-        reps: [{ name: "Rep 1", powerW: 300, target: { min: 280, max: 310 } }],
+        reps: [
+          {
+            name: "Rep 1",
+            powerW: 300,
+            plannedDurationSec: null,
+            plannedDistanceM: 1000,
+            target: { min: 280, max: 310 },
+          },
+        ],
       }),
     ).toBe(false);
     expect(samePlan(now, { ...now, reps: [] })).toBe(false);
+    // 5 x 4 min and 5 x 10 min at the same watts are not the same plan.
+    const fours = reviewReadouts(
+      workoutDetail,
+      Arr.makeBy(5, (index) => rep(index, 240, 285, 300)),
+    );
+    const tens = reviewReadouts(
+      workoutDetail,
+      Arr.makeBy(5, (index) => rep(index, 600, 285, 300)),
+    );
+    expect(samePlan(fours, fours)).toBe(true);
+    expect(samePlan(fours, tens)).toBe(false);
     expect(samePlan({ ...now, reps: [] }, { ...now, reps: [] })).toBe(false);
   });
 

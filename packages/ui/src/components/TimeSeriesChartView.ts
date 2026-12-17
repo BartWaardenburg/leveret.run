@@ -94,6 +94,7 @@ const TimeSeriesChartProps = Schema.Struct({
 const ChartModel = Schema.Struct({
   hover: Schema.NullOr(Schema.Int),
   anchor: Schema.NullOr(Schema.Int),
+  keyAnchor: Schema.NullOr(Schema.Int),
 });
 
 const ChartMessage = UiSchema.TaggedEnum({
@@ -101,7 +102,7 @@ const ChartMessage = UiSchema.TaggedEnum({
   Pressed: { slot: Schema.Int, touch: Schema.Boolean },
   Released: { slot: Schema.Int },
   Left: { touch: Schema.Boolean },
-  PressedKey: { key: Schema.String, slots: Schema.Int },
+  PressedKey: { key: Schema.String, shift: Schema.Boolean, slots: Schema.Int },
 });
 
 /**
@@ -905,7 +906,7 @@ const chartFoot = <M>(
       .key("readout")
       .class("rr-readout")
       .attrs({ "data-readout": "", "aria-live": "polite", "data-side": place.side })
-      .style(place.style)
+      .style({ ...place.style, pointerEvents: "none" })
       .children(
         hover === null
           ? null
@@ -940,6 +941,10 @@ const chartFoot = <M>(
  * A mouse or pen drag over the plot selects a time range and emits it to
  * the parent, which shades it through the `selection` prop. Escape on the
  * focused chart clears the hover and asks the parent to clear the range.
+ * Shift with the arrow keys, Home or End selects a range from the keyboard:
+ * the crosshair slot before the first Shift move is one end, and the
+ * crosshair is the other end. The readout lets the pointer pass through, so
+ * a drag over the readout still selects a range.
  */
 export const TimeSeriesChartView = Html.component({
   name: "TimeSeriesChartView",
@@ -948,25 +953,39 @@ export const TimeSeriesChartView = Html.component({
   message: ChartMessage,
   events: ChartEvents,
 }).make({
-  init: () => ({ hover: null, anchor: null }),
+  init: () => ({ hover: null, anchor: null, keyAnchor: null }),
   update: {
     Hovered: ($, { slot }) => {
       const range =
         $.model.anchor === null ? null : slotRange($.model.anchor, slot, chartFrame($.props));
-      const next = $.set({ hover: slot, anchor: $.model.anchor });
+      const next = $.set({ ...$.model, hover: slot });
       return range === null ? next : next.emit(ChartEvents.SelectedRange(range));
     },
-    Pressed: ($, { slot, touch }) => $.set({ hover: slot, anchor: touch ? null : slot }),
+    Pressed: ($, { slot, touch }) =>
+      $.set({ hover: slot, anchor: touch ? null : slot, keyAnchor: null }),
     Released: ($, { slot }) => {
       const range =
         $.model.anchor === null ? null : slotRange($.model.anchor, slot, chartFrame($.props));
-      const next = $.set({ hover: slot, anchor: null });
+      const next = $.set({ ...$.model, hover: slot, anchor: null });
       return range === null ? next : next.emit(ChartEvents.SelectedRange(range));
     },
-    Left: ($, { touch }) => $.set({ hover: touch ? $.model.hover : null, anchor: null }),
-    PressedKey: ($, { key, slots }) => {
-      const next = $.set({ hover: slotAfterKey($.model.hover, key, slots), anchor: null });
-      return key === "Escape" ? next.emit(ChartEvents.ClearedRange()) : next;
+    Left: ($, { touch }) =>
+      $.set({ hover: touch ? $.model.hover : null, anchor: null, keyAnchor: null }),
+    PressedKey: ($, { key, shift, slots }) => {
+      const hover = slotAfterKey($.model.hover, key, slots);
+      if (key === "Escape" || !shift || hover === null) {
+        const next = $.set({ hover, anchor: null, keyAnchor: null });
+        return key === "Escape" ? next.emit(ChartEvents.ClearedRange()) : next;
+      }
+      // Shift holds the slot before the first move as one end of the range.
+      const keyAnchor = $.model.keyAnchor ?? $.model.hover ?? hover;
+      const range = slotRange(keyAnchor, hover, chartFrame($.props));
+      const next = $.set({ hover, anchor: null, keyAnchor });
+      return range !== null
+        ? next.emit(ChartEvents.SelectedRange(range))
+        : $.model.keyAnchor === null
+          ? next
+          : next.emit(ChartEvents.ClearedRange());
     },
   },
   view: (h, model) => {
@@ -1006,20 +1025,24 @@ export const TimeSeriesChartView = Html.component({
           .attrs(
             frame.slots === 0
               ? {}
-              : { tabindex: "0", "aria-keyshortcuts": "ArrowLeft ArrowRight Home End Escape" },
+              : {
+                  tabindex: "0",
+                  "aria-keyshortcuts":
+                    "ArrowLeft ArrowRight Home End Shift+ArrowLeft Shift+ArrowRight Shift+Home Shift+End Escape",
+                },
           )
           .on("pointerleave", (pointer) =>
             ChartMessage.Left({ touch: pointer.pointerType === "touch" }),
           )
           .on(
             "keydown",
-            ({ key }) =>
+            ({ key, shift }) =>
               key === "ArrowLeft" ||
               key === "ArrowRight" ||
               key === "Home" ||
               key === "End" ||
               key === "Escape"
-                ? ChartMessage.PressedKey({ key, slots: frame.slots })
+                ? ChartMessage.PressedKey({ key, shift, slots: frame.slots })
                 : undefined,
             { preventDefault: true },
           )

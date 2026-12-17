@@ -17,6 +17,7 @@ import {
   bodiesOf,
   posted,
   sampleRun,
+  sent,
   shortWorkoutRoutes,
   shortWorkoutRun,
   signedInRoutes,
@@ -25,9 +26,19 @@ import {
   watchClaimed,
   watchCodeInvalid,
   watchCodeRateLimited,
+  workoutDetail,
   workoutRoutes,
   workoutRun,
 } from "./apiFake.ts";
+import { chart, chartKey } from "./chartInput.ts";
+
+/** The workout run with a cool-down that the recorder scored on heart rate: a share, no power range. */
+const scoredCoolDownDetail: RunDetailDocument = {
+  ...workoutDetail,
+  stepResults: Arr.map(workoutDetail.stepResults ?? [], (step) =>
+    step.kind === "coolDown" ? { ...step, inTargetPct: 70 } : step,
+  ),
+};
 
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
@@ -198,26 +209,64 @@ describe("the review of a workout run", () => {
         }),
       );
 
-      it.effect("links the five newest earlier runs of the same family", () =>
+      it.effect("selects a range on the chart, with no sliders and no list of earlier runs", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          // The Paper review has no start and end sliders under the chart and no earlier runs card.
+          yield* play.expect(HtmlLocator.role("slider")).toBeAbsent();
           yield* play
             .expect(HtmlLocator.role("heading", { name: "Earlier runs of this kind" }))
-            .toExist();
-          const table = play.root.get(
-            HtmlLocator.role("table", { name: "Earlier runs of this kind" }),
-          );
-          const links = Locator.all(table, HtmlLocator.role("link"));
-          expect(Arr.map(links, (link) => link.attrs?.["href"])).toStrictEqual([
-            "/runs/run_reps_1",
-            "/runs/run_reps_2",
-            "/runs/run_reps_3",
-            "/runs/run_reps_4",
-            "/runs/run_reps_5",
-          ]);
-          const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row));
-          expect(rows[0]).toBe("DateRunDistance · kmElapsedPower · WChange · W");
-          expect(rows[1]).toBe("13 Oct 2026Morning reps12.351:02:05272-2");
+            .toBeAbsent();
+          // Shift with the arrow keys on the focused chart selects a range.
+          yield* play.fire(chart, "keydown", chartKey("Home"));
+          yield* play.fire(chart, "keydown", chartKey("End", true));
+          yield* play.expect(HtmlLocator.role("button", { name: "Clear" })).toExist();
+          yield* play.fire(chart, "keydown", chartKey("Escape"));
+          yield* play.expect(HtmlLocator.role("button", { name: "Clear" })).toBeAbsent();
+        }),
+      );
+    },
+  );
+
+  layer(
+    appTest(
+      `/runs/${workoutRun.id}`,
+      apiRoutes({
+        ...workoutRoutes,
+        [`/runs/${workoutRun.id}`]: { status: 200, body: scoredCoolDownDetail },
+      }).layer,
+    ),
+    { buildPerTest: true },
+  )("/runs/:runId with a cool-down that the recorder scored on heart rate", (it) => {
+    it.effect("shows the stored share of the cool-down and infers no easy step", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const table = play.root.get(HtmlLocator.role("table", { name: "Steps" }));
+        const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row));
+        // The cool-down has a target that the API does not name: its share, no range bar and no `No target`.
+        expect(rows[3]).toBe("Cool-downOpen3:200.684:5422070%154");
+      }),
+    );
+  });
+
+  const plainApi = apiRoutes({
+    ...workoutRoutes,
+    [`/runs/${workoutRun.id}`]: { status: 200, body: { ...workoutDetail, stepResults: [] } },
+  });
+
+  layer(appTest(`/runs/${workoutRun.id}`, plainApi.layer), { buildPerTest: true })(
+    "/runs/:runId of a family run without steps",
+    (it) => {
+      it.effect("compares the averages of the run list and reads no earlier run detail", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          // The newest earlier run of the family, run_reps_1, has 272 W in the run list.
+          yield* play
+            .expect(HtmlLocator.role("group", { name: "Avg power" }))
+            .toHaveText(/vs 13 Oct$/u);
+          expect(
+            Arr.filter(urlsOf(sent(plainApi, "GET")), (url) => Str.includes("run_reps_1")(url)),
+          ).toStrictEqual([]);
         }),
       );
     },

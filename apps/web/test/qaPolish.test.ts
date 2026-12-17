@@ -12,7 +12,7 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
-import { reviewSteps } from "../src/app/pages/RunReviewPage.ts";
+import { reviewSteps } from "../src/app/pages/review/steps.ts";
 import { activeWeekNumber, parseGoalClock, starterWeeks } from "../src/app/plan.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { apiRoutes, sampleSettings, sampleShoe, workoutDetail, workoutRoutes } from "./apiFake.ts";

@@ -37,7 +37,6 @@ import {
   rowDayText,
   runTitle,
   shortDayText,
-  signedText,
   timeText,
 } from "../format.ts";
 import { gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
@@ -50,36 +49,25 @@ import {
   userQueryArgs,
   writeFailureText,
 } from "../leveret.ts";
-import {
-  clampRange,
-  MIN_RANGE_SEC,
-  type RangeSummary,
-  rangeSummary,
-  type TimeRange,
-} from "../rangeInspector.ts";
-import { AppRoute } from "../routes.ts";
+import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../rangeInspector.ts";
 import { RunControls } from "./RunControls.ts";
-import {
-  canTrim,
-  rangeControls,
-  ReviewMessage,
-  selectionStrip,
-  TrimState,
-} from "./review/RangeInspector.ts";
-import { readoutsRow, ReviewReadouts, reviewReadouts } from "./review/readouts.ts";
+import { canTrim, ReviewMessage, selectionStrip, TrimState } from "./review/RangeInspector.ts";
+import { readoutsRow, ReviewReadouts, reviewReadouts, summaryReadouts } from "./review/readouts.ts";
 import { SaveStretchSheet } from "./review/SaveStretchSheet.ts";
 import {
+  NO_SHARES,
   type PowerRange,
+  reviewSteps,
   sharedRange,
   stepAt,
   stepRange,
-  targetShares,
+  type StepShares,
+  stepShares,
   weightedMean,
 } from "./review/steps.ts";
 import {
   cardHeading,
   familyBadge,
-  headCell,
   loading,
   numberCell,
   pageHeading,
@@ -95,7 +83,7 @@ const PLOT_WIDTH = CHART_WIDTH - chartLayout.left - chartLayout.right;
 /** The height of the workout strip above the chart lanes, in pixels (Paper: 20). */
 const STRIP_HEIGHT = 20;
 
-/** The most earlier runs of the same family that the review lists. */
+/** The most earlier runs of the same family that `earlierRunsOfFamily` gives by default. */
 const EARLIER_RUNS = 5;
 
 /** The size of the range bar in the steps table, in pixels (Paper: 220 by 12). */
@@ -111,106 +99,6 @@ const KIND_NAMES: Readonly<Record<RunStepResult["kind"], string>> = {
 
 /** A share of the chart width as a CSS percentage. */
 const percent = (pixels: number): string => `${(pixels / CHART_WIDTH) * 100}%`;
-
-/** Share of finite power samples in `[from, to]` that fall inside `range`, in percent. */
-const clippedInTargetPct = (
-  powerW: ReadonlyArray<number | null>,
-  from: number,
-  to: number,
-  range: { readonly min: number; readonly max: number } | null,
-): number | null => {
-  if (range === null || from > to) {
-    return null;
-  }
-  let valid = 0;
-  let inside = 0;
-  for (let index = from; index <= to; index += 1) {
-    const watts = finite(powerW[index] ?? null);
-    if (watts !== null) {
-      valid += 1;
-      if (watts >= range.min && watts <= range.max) {
-        inside += 1;
-      }
-    }
-  }
-  return valid === 0 ? null : Math.round((inside / valid) * 100);
-};
-
-/** Recomputes metrics for a step that was cut to `[startSec, endSec]` on the trimmed timeline. */
-const clippedStepMetrics = (
-  detail: RunDetailDocument,
-  step: RunStepResult,
-  startSec: number,
-  endSec: number,
-): RunStepResult => {
-  const durationSec = Math.max(0, endSec - startSec);
-  const plannedDurationSec =
-    step.plannedDurationSec === null ? null : Math.min(step.plannedDurationSec, durationSec);
-  const base: RunStepResult = {
-    ...step,
-    startedAtSec: startSec,
-    endedAtSec: endSec,
-    actualDurationSec: durationSec,
-    plannedDurationSec,
-    actualDistanceM: 0,
-    averagePowerW: null,
-    averageHeartRateBpm: null,
-    averageSpeedMps: null,
-    inTargetPct: null,
-  };
-  const summary = durationSec >= MIN_RANGE_SEC ? rangeSummary(detail, { startSec, endSec }) : null;
-  if (summary === null) {
-    return base;
-  }
-  const distanceM = summary.distanceM ?? 0;
-  return {
-    ...base,
-    actualDistanceM: distanceM,
-    averagePowerW: summary.averagePowerW,
-    averageHeartRateBpm: summary.averageHeartRateBpm,
-    averageSpeedMps: distanceM > 0 && durationSec > 0 ? distanceM / durationSec : null,
-    inTargetPct: clippedInTargetPct(
-      detail.columns.powerW,
-      summary.from,
-      summary.to,
-      stepRange(step),
-    ),
-  };
-};
-
-/** Clips one step to `trim` and recomputes its metrics from the trimmed columns when cut. */
-const clippedStep = (
-  detail: RunDetailDocument,
-  step: RunStepResult,
-  trim: { readonly startSec: number; readonly endSec: number },
-): RunStepResult => {
-  const startSec = Math.max(step.startedAtSec, trim.startSec) - trim.startSec;
-  const endSec = Math.min(step.endedAtSec, trim.endSec) - trim.startSec;
-  const wasCut = step.startedAtSec < trim.startSec || step.endedAtSec > trim.endSec;
-  return wasCut
-    ? clippedStepMetrics(detail, step, startSec, endSec)
-    : { ...step, startedAtSec: startSec, endedAtSec: endSec };
-};
-
-/**
- * The steps of a run on the time axis of its columns. The API keeps the
- * steps on the original timeline, but the columns of a trimmed run start at
- * the trim start. Each step that overlaps the trim range is cut to the range
- * and moved back by the trim start, with clipped step metrics recomputed from
- * the trimmed columns so the structure summary, KPIs, and step totals agree.
- */
-export const reviewSteps = (detail: RunDetailDocument): ReadonlyArray<RunStepResult> => {
-  const steps = detail.stepResults ?? [];
-  const trim = detail.trim;
-  if (trim === null || trim === undefined) {
-    return steps;
-  }
-  return Arr.flatMap(steps, (step) =>
-    step.endedAtSec <= trim.startSec || step.startedAtSec >= trim.endSec
-      ? []
-      : [clippedStep(detail, step, trim)],
-  );
-};
 
 /**
  * The seconds that the time axis of the strip and the chart spans: up to the
@@ -502,45 +390,33 @@ const rangeBar = <M>(h: Html.H<M>, range: PowerRange, done: number | null) => {
     );
 };
 
-/** The plan of a step below its name, such as `4:00 @ 285–300 W` or `12:00 easy`. */
+/**
+ * `true` when a step has a target: a planned power range, or a share in
+ * target that the recorder stored for a heart rate or pace target.
+ */
+const hasTarget = (step: RunStepResult): boolean =>
+  stepRange(step) !== null || finite(step.inTargetPct) !== null;
+
+/**
+ * The plan of a step below its name, such as `4:00 @ 285–300 W`. A warm-up,
+ * recovery or cool-down without any target reads as easy (`12:00 easy`).
+ */
 const stepPlanText = (step: RunStepResult): string => {
   const planned = plannedText(step);
   const range = stepRange(step);
   if (range !== null) {
     return `${planned} @ ${rangeText(range)} W`;
   }
-  return planned === "Open" ? planned : `${planned} easy`;
+  return planned === "Open" || step.kind === "work" || hasTarget(step)
+    ? planned
+    : `${planned} easy`;
 };
 
 /** A share in percent as text, or an empty text without it. */
 const shareText = (value: number | null): string => (value === null ? "" : `${numberText(value)}%`);
 
-/**
- * The time in, over and under the target of a row, from the power samples.
- * A row without power samples shows the share in target that the API
- * reports, and no over and under shares.
- */
-interface RowShares {
-  readonly in: number | null;
-  readonly over: number | null;
-  readonly under: number | null;
-}
-
-/** The shares of a row without a target: three empty cells. */
-const NO_SHARES: RowShares = { in: null, over: null, under: null };
-
-/** The shares of the steps with a target, from the samples and the reported share. */
-const rowShares = (
-  detail: RunDetailDocument,
-  steps: ReadonlyArray<RunStepResult>,
-  reported: number | null,
-): RowShares => {
-  const samples = targetShares(detail, steps);
-  return samples === null ? { ...NO_SHARES, in: reported } : samples;
-};
-
 /** The In, Over and Under cells of a row. */
-const shareCells = <M>(h: Html.H<M>, shares: RowShares) => [
+const shareCells = <M>(h: Html.H<M>, shares: StepShares) => [
   h.td.class("rr-num", "rr-rv-in").children(shareText(shares.in)),
   h.td.class("rr-num", "rr-rv-off").children(shareText(shares.over)),
   h.td.class("rr-num", "rr-rv-off").children(shareText(shares.under)),
@@ -576,20 +452,30 @@ const stepNameCell = <M>(h: Html.H<M>, kind: RunStepResult["kind"], name: string
     ),
   );
 
-/** The target cell of a row: the range bar, or `No target` for a row without one. */
-const targetCell = <M>(h: Html.H<M>, range: PowerRange | null, power: number | null) =>
-  h.td
+/**
+ * The target cell of a row: the range bar of a power target, `No target`
+ * for a step without any target, and an empty cell for a heart rate or pace
+ * target that the API does not name.
+ */
+const targetCell = <M>(h: Html.H<M>, step: RunStepResult) => {
+  const range = stepRange(step);
+  return h.td
     .class("rr-rv-target")
     .children(
-      range === null
-        ? h.span.class("rr-rv-micro").children("No target")
-        : rangeBar(h, range, power),
+      range !== null
+        ? rangeBar(h, range, finite(step.averagePowerW))
+        : hasTarget(step)
+          ? null
+          : h.span.class("rr-rv-micro").children("No target"),
     );
+};
 
-/** One step of the steps table. A step without a target has no range bar and no shares. */
+/**
+ * One step of the steps table, with the share in target that the API
+ * stored for the step. A step without a target has no range bar and no shares.
+ */
 const stepRow = <M>(h: Html.H<M>, detail: RunDetailDocument, step: RunStepResult) => {
-  const shares =
-    stepRange(step) === null ? NO_SHARES : rowShares(detail, [step], finite(step.inTargetPct));
+  const shares = hasTarget(step) ? stepShares(detail, [step]) : NO_SHARES;
   return h.tr
     .key(String(step.stepIndex))
     .attr("data-kind", step.kind)
@@ -599,7 +485,7 @@ const stepRow = <M>(h: Html.H<M>, detail: RunDetailDocument, step: RunStepResult
       numberCell(h, numberText(kilometres(step.actualDistanceM), 2)),
       numberCell(h, clockText(paceSecPerKm(step.averageSpeedMps))),
       numberCell(h, numberText(step.averagePowerW), true),
-      targetCell(h, stepRange(step), finite(step.averagePowerW)),
+      targetCell(h, step),
       ...shareCells(h, shares),
       numberCell(h, numberText(step.averageHeartRateBpm)),
     );
@@ -634,17 +520,9 @@ const workTotalRow = <M>(
   }
   const seconds = Arr.reduce(work, 0, (total, step) => total + step.actualDurationSec);
   const metres = Arr.reduce(work, 0, (total, step) => total + stepMetres(step));
-  const timed = Arr.filter(work, (step) => stepRange(step) !== null);
   const power = weightedMean(work, (step) => step.averagePowerW);
-  const target = sharedRange(timed);
-  const shares =
-    timed.length === 0
-      ? NO_SHARES
-      : rowShares(
-          detail,
-          timed,
-          weightedMean(timed, (step) => step.inTargetPct),
-        );
+  const target = sharedRange(work);
+  const shares = stepShares(detail, work);
   return h.tfoot(
     h.tr
       .attr("data-total", "work")
@@ -654,7 +532,7 @@ const workTotalRow = <M>(
         numberCell(h, numberText(kilometres(metres), 2)),
         numberCell(h, clockText(paceOf(seconds, metres))),
         numberCell(h, numberText(power), true),
-        target === null ? h.td() : targetCell(h, target, power),
+        target === null ? h.td() : h.td.class("rr-rv-target").children(rangeBar(h, target, power)),
         ...shareCells(h, shares),
         numberCell(h, numberText(weightedMean(work, (step) => step.averageHeartRateBpm))),
       ),
@@ -702,65 +580,6 @@ const stepsTable = <M>(
   );
 };
 
-/** The column heads of the earlier runs table. */
-const EARLIER_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
-  ["Date", false],
-  ["Run", false],
-  ["Distance · km", true],
-  ["Elapsed", true],
-  ["Power · W", true],
-  ["Change · W", true],
-];
-
-/** The earlier runs of the same family, with the power of this run minus theirs. */
-const earlierRunsSection = <M>(h: Html.H<M>, run: RunSummary, earlier: ReadonlyArray<RunSummary>) =>
-  earlier.length === 0 || run.family === undefined
-    ? null
-    : h.section.class("rr-card", "rr-rv-earlier").children(
-        h.div
-          .class("rr-rv-card-head")
-          .children(cardHeading(h, "Earlier runs of this kind"), familyBadge(h, run.family)),
-        h.div
-          .class("rr-table-wrap")
-          .attrs({ tabindex: "0", role: "region", "aria-label": "Earlier runs of this kind" })
-          .children(
-            h.table
-              .class("rr-table", "rr-rv-table")
-              .attr("aria-label", "Earlier runs of this kind")
-              .children(
-                h.thead(
-                  h.tr(Arr.map(EARLIER_COLUMNS, ([label, numeric]) => headCell(h, label, numeric))),
-                ),
-                h.tbody(
-                  Arr.map(earlier, (other) =>
-                    h.tr
-                      .key(other.id)
-                      .children(
-                        h.td.class("rr-muted").children(shortDayText(other.startedAt)),
-                        h.td.children(
-                          h.a
-                            .attr("href", AppRoute.RunReview.href({ params: { runId: other.id } }))
-                            .children(runTitle(other)),
-                        ),
-                        numberCell(h, numberText(kilometres(other.distanceM), 2)),
-                        numberCell(h, clockText(other.durationSec)),
-                        numberCell(h, numberText(other.averagePowerW)),
-                        numberCell(
-                          h,
-                          signedText(
-                            run.averagePowerW === null || other.averagePowerW === null
-                              ? null
-                              : run.averagePowerW - other.averagePowerW,
-                          ),
-                          true,
-                        ),
-                      ),
-                  ),
-                ),
-              ),
-          ),
-      );
-
 /** The message of a range event of the chart. */
 const chartMessage = (event: ChartEvents): ReviewMessage =>
   event._tag === "SelectedRange"
@@ -773,8 +592,8 @@ const chartMessage = (event: ChartEvents): ReviewMessage =>
 /**
  * The streams card: the head with the legend, the workout strip above the
  * chart lanes with the target bands, or the chart alone for a run without
- * steps. A drag over the chart or the start and end controls below it
- * select a range.
+ * steps. A drag over the chart, or Shift with the arrow keys, Home and End
+ * on the focused chart, selects a range.
  */
 const streamsCard = (
   h: Html.H<ReviewMessage>,
@@ -826,7 +645,6 @@ const streamsCard = (
           }),
         ),
       ),
-    seconds >= MIN_RANGE_SEC ? rangeControls(h, seconds, selection) : null,
   );
 };
 
@@ -906,11 +724,16 @@ const routeLine = (distanceKm: number | null, gainM: number | null): string =>
     " · ",
   );
 
-/** The side of the route card: the distance, the elevation gain and the elevation profile. */
+/**
+ * The side of the route card: the distance, the elevation gain and the
+ * elevation profile. Beside the map, the profile has the `Elevation` micro
+ * label of the Paper review. Without a map, the card heading names it.
+ */
 const routeSide = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   profile: ReturnType<typeof elevationProfile>,
+  beside: "map" | "alone",
 ) =>
   h.div
     .class("rr-rv-route-side")
@@ -921,7 +744,19 @@ const routeSide = <M>(
           routeStat(h, "Distance", numberText(kilometres(detail.run.distanceM), 2), "km"),
           routeStat(h, "Elevation gain", numberText(finite(detail.run.elevationGainM)), "m"),
         ),
-      profile === null ? null : elevationChart(h, profile, ELEVATION_FRAME),
+      profile === null
+        ? null
+        : h.div
+            .class("rr-rv-elevation")
+            .children(
+              beside === "map"
+                ? h.span
+                    .class("rr-rv-micro")
+                    .attrs({ "data-elevation-label": "", "aria-hidden": "true" })
+                    .children("Elevation")
+                : null,
+              elevationChart(h, profile, ELEVATION_FRAME, finite(detail.run.elevationGainM)),
+            ),
     );
 
 /** The head of the route card: the heading, the distance and gain line, and the legend. */
@@ -969,7 +804,7 @@ const routeCard = <M>(
   if (geometry === null && profile === null) {
     return null;
   }
-  const side = routeSide(h, detail, profile);
+  const side = routeSide(h, detail, profile, geometry === null ? "alone" : "map");
   const distance = `Route: ${numberText(kilometres(detail.run.distanceM), 2)} km`;
   return h.section
     .class("rr-card", "rr-rv-route")
@@ -1162,17 +997,21 @@ const review = (
           onEmit: () => ReviewMessage.ExportedGpx(),
         }),
       ),
+    // Only a workout reads the detail of the earlier run: the plan check needs
+    // its steps, and the run list has no steps. A run without reps compares
+    // the averages of the run list.
     previous === undefined
       ? readoutsRow(h, readouts, null)
-      : ReviewReadouts(h, {
-          key: `readouts-${run.id}-${previous.id}`,
-          props: { userId, earlierRunId: previous.id, readouts },
-        }),
+      : readouts.reps.length === 0
+        ? readoutsRow(h, readouts, { runId: previous.id, readouts: summaryReadouts(previous) })
+        : ReviewReadouts(h, {
+            key: `readouts-${run.id}-${previous.id}`,
+            props: { userId, earlierRunId: previous.id, readouts },
+          }),
     inspectorSlot(h, userId, run, summary, model),
     routeCard(h, detail, steps, summary),
     streamsCard(h, detail, steps, model.selection),
     steps.length === 0 ? null : stepsTable(h, detail, steps),
-    earlierRunsSection(h, run, earlier),
   );
 };
 
@@ -1230,31 +1069,13 @@ const DownloadGpx = Command.make(
 const IDLE_TRIM = { trim: "idle", trimFailure: null } as const;
 
 /**
- * The range after a slider moved one edge to `text`. The moved edge stops
- * one second before the other edge, so the range keeps its direction.
- */
-const movedRange = (
-  current: TimeRange | null,
-  edge: "start" | "end",
-  text: string,
-  totalSec: number,
-): TimeRange | null => {
-  const value = Number(text);
-  const range = current ?? { startSec: 0, endSec: Math.round(totalSec) };
-  return edge === "start"
-    ? clampRange(Math.min(value, range.endSec - MIN_RANGE_SEC), range.endSec, totalSec)
-    : clampRange(range.startSec, Math.max(value, range.startSec + MIN_RANGE_SEC), totalSec);
-};
-
-/**
  * The review of one run, as the Paper review draws it: the header with the
  * family, the start, the title, the steady-section decoupling and the edit,
  * delete, export and restore controls; the readouts row; the strip of a
  * selected range with its Save as Stretch sheet and its trim confirmation;
  * the route map with the elevation profile and the selected part; the
  * workout strip above the 1 Hz chart lanes with the target bands and the
- * range controls; the planned and actual steps; and the earlier runs of the
- * same family.
+ * selected range; and the planned and actual steps.
  */
 export const RunReviewPage = Html.component({
   name: "RunReviewPage",
@@ -1281,22 +1102,6 @@ export const RunReviewPage = Html.component({
         });
       },
       ClearedRange: ($) => $.evolve({ selection: null, sheet: false, ...IDLE_TRIM }),
-      MovedStart: ($, { text }) => {
-        const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
-        return $.evolve({
-          selection: movedRange($.model.selection, "start", text, total),
-          sheet: false,
-          ...IDLE_TRIM,
-        });
-      },
-      MovedEnd: ($, { text }) => {
-        const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
-        return $.evolve({
-          selection: movedRange($.model.selection, "end", text, total),
-          sheet: false,
-          ...IDLE_TRIM,
-        });
-      },
       OpenedSheet: ($) => $.evolve({ sheet: $.model.selection !== null, ...IDLE_TRIM }),
       AskedTrim: ($) => {
         const summary =
@@ -1375,7 +1180,7 @@ export const RunReviewPage = Html.component({
             h.props.userId,
             value,
             AsyncResult.isSuccess(h.queries.runs)
-              ? earlierRunsOfFamily(value.run, h.queries.runs.value.runs)
+              ? earlierRunsOfFamily(value.run, h.queries.runs.value.runs, 1)
               : [],
             model,
           ),

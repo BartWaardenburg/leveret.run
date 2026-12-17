@@ -156,7 +156,15 @@ describe("the season on the test host", () => {
           yield* play
             .expect(HtmlLocator.role("img", { name: /^Route: \d+\.\d{2} km$/u }))
             .toExist();
-          yield* play.expect(HtmlLocator.role("img", { name: /^Elevation: / })).toExist();
+          // The profile keeps the Paper stroke colour, so its label names the low, the high and the gain.
+          yield* play
+            .expect(
+              HtmlLocator.role("img", {
+                name: /^Elevation: \d+ to \d+ m over [\d.]+ km, gain \d+ m$/u,
+              }),
+            )
+            .toExist();
+          yield* play.expect(Locator.attr("data-elevation-label")).toHaveText("Elevation");
           yield* play
             .expect(Locator.attr("data-steady"))
             .toHaveText(/^Steady repsDecoupling -?\d+\.\d% · \d+\.\d{2} W\/bpm$/u);
