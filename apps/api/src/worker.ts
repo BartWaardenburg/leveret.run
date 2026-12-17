@@ -288,6 +288,46 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
+      applyRunMetricsUpdate: (userId, runId, update) =>
+        userStores
+          .getByName(userId)
+          .applyRunMetricsUpdate(runId, update)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getPlan: (userId) =>
+        userStores
+          .getByName(userId)
+          .getPlan()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      putPlan: (userId, input, nowMs) =>
+        userStores
+          .getByName(userId)
+          .putPlan(input, nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getAccountDeletion: (userId) =>
+        userStores
+          .getByName(userId)
+          .getAccountDeletion()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      setAccountDeletion: (userId, scheduledForMs, nowMs) =>
+        userStores
+          .getByName(userId)
+          .setAccountDeletion(scheduledForMs, nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
     });
 
     const testBackendFor = (context: Context.Context<RuntimeContext>): UserStoreTestBackend => ({

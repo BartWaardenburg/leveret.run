@@ -27,6 +27,10 @@ const makeTestBackend = (
     createWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
     claimWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
     pollWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    listSessions: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    revokeSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    revokeNonCurrentSessionsForDeletion: () =>
+      Effect.fail(new InternalError({ message: "not implemented" })),
   },
   putRunObjectCreateOnly: () => Effect.fail(new InternalError({ message: "not implemented" })),
   getRunObject: () => Effect.fail(new InternalError({ message: "not implemented" })),
@@ -54,6 +58,11 @@ const makeTestBackend = (
   createStretch: () => Effect.fail(new InternalError({ message: "not implemented" })),
   getSettings: () => Effect.fail(new InternalError({ message: "not implemented" })),
   updateSettings: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  applyRunMetricsUpdate: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  getPlan: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  putPlan: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  getAccountDeletion: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  setAccountDeletion: () => Effect.fail(new InternalError({ message: "not implemented" })),
 });
 
 const PUBLIC_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
@@ -261,12 +270,14 @@ describe("ADR 0009 endpoint authentication coverage", () => {
         "POST /auth/watch/claim": '{"code":"ABCDEF"}',
         "POST /imports/fit": '{"filename":"run.fit","fitBase64":"AA=="}',
         "PATCH /runs/:runId": '{"title":"Tempo"}',
+        "POST /runs/:runId/trim": '{"startSec":10,"endSec":60}',
         "POST /shoes": '{"brand":"Nike","model":"Pegasus"}',
         "PATCH /shoes/:shoeId": '{"customName":"Daily"}',
         "POST /routes":
           '{"name":"Park Loop","distanceM":5000,"elevationGainM":20,"shape":"loop","polyline":"abc"}',
         "POST /stretches": '{"name":"Hill","distanceM":400,"elevationGainM":20,"avgGradePct":5}',
         "PATCH /settings": '{"distanceUnit":"mi"}',
+        "PUT /plan": '{"goalRace":null,"blockWeeks":[],"adaptations":[]}',
       };
 
       const forbiddenChecked: Array<string> = [];
@@ -301,6 +312,17 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       expect(forbiddenChecked).toContain("GET /runs/:runId");
       expect(forbiddenChecked).toContain("PATCH /runs/:runId");
       expect(forbiddenChecked).toContain("DELETE /runs/:runId");
+      expect(forbiddenChecked).toContain("POST /runs/:runId/trim");
+      expect(forbiddenChecked).toContain("POST /runs/:runId/restore");
+      expect(forbiddenChecked).toContain("GET /runs/:runId/export");
+      expect(forbiddenChecked).toContain("GET /plan");
+      expect(forbiddenChecked).toContain("PUT /plan");
+      expect(forbiddenChecked).toContain("GET /account/sessions");
+      expect(forbiddenChecked).toContain("DELETE /account/sessions/:sessionId");
+      expect(forbiddenChecked).toContain("GET /account/export");
+      expect(forbiddenChecked).toContain("GET /account/deletion");
+      expect(forbiddenChecked).toContain("POST /account/deletion");
+      expect(forbiddenChecked).toContain("DELETE /account/deletion");
       expect(forbiddenChecked).toContain("GET /fitness");
       expect(forbiddenChecked).toContain("GET /records");
       expect(forbiddenChecked).toContain("GET /shoes");

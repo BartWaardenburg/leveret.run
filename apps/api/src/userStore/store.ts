@@ -30,6 +30,7 @@ import {
   type StoredFitnessDaily,
   type StoredFitnessReport,
   type StoredRun,
+  type StoredRunMetricsUpdate,
   type StoredRunPatch,
   USER_STORE_MIGRATIONS,
   UserStoreError,
@@ -96,6 +97,9 @@ const RawRunRow = Schema.Struct({
   surface: Schema.NullOr(RunSurface),
   decoupling_pct: NullableFinite,
   efficiency_w_per_bpm: NullableFinite,
+  trim_start_sec: NullableFinite,
+  trim_end_sec: NullableFinite,
+  original_duration_sec: NullableFinite,
 });
 
 const RawRunCandidateRow = Schema.Struct({
@@ -375,7 +379,10 @@ const loadDatedPowerCurves = <R>(
 
 const resolveEffectiveCpForLoad = (
   leveretCpWatts: number | null,
-  input: RecordRunInput,
+  input: {
+    readonly strydCpWatts: number | null;
+    readonly averagePowerW: number | null;
+  },
 ): number | null => {
   if (leveretCpWatts !== null && leveretCpWatts > 0) {
     return leveretCpWatts;
@@ -389,7 +396,15 @@ const resolveEffectiveCpForLoad = (
   return null;
 };
 
-const computeStoredRunLoad = (input: RecordRunInput, leveretCpWatts: number | null): number => {
+const computeStoredRunLoad = (
+  input: {
+    readonly strydCpWatts: number | null;
+    readonly averagePowerW: number | null;
+    readonly powerW: ReadonlyArray<number | null>;
+    readonly durationSec: number;
+  },
+  leveretCpWatts: number | null,
+): number => {
   const effectiveCp = resolveEffectiveCpForLoad(leveretCpWatts, input);
   if (effectiveCp !== null && input.powerW.length > 0) {
     const result = computeRunLoad(input.powerW, effectiveCp);
@@ -740,6 +755,9 @@ const hydrateRun = (
       sampleSha256: raw.sample_sha256,
       originalObjectKey: raw.original_object_key,
       originalSha256: raw.original_sha256,
+      trimStartSec: raw.trim_start_sec,
+      trimEndSec: raw.trim_end_sec,
+      originalDurationSec: raw.original_duration_sec,
       changeSeq: raw.change_seq,
     }),
   );
@@ -948,6 +966,142 @@ export const deleteRun = <R>(
       yield* recomputeCpAndLoadFromDate(sql, deletedDate, changeSeq);
       yield* recomputeFitnessDaily(sql, changeSeq);
       return { deletedId: runId, changeSeq };
+    }),
+  );
+
+const replaceRunDerivedTables = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  update: StoredRunMetricsUpdate,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    yield* sql.exec("DELETE FROM run_best_powers WHERE run_id = ?", [runId]);
+    for (const bp of update.bestPowers) {
+      yield* sql.exec(
+        "INSERT OR REPLACE INTO run_best_powers (run_id, duration_sec, watts) VALUES (?, ?, ?)",
+        [runId, bp.durationSec, bp.watts],
+      );
+    }
+    yield* sql.exec("DELETE FROM best_efforts WHERE run_id = ?", [runId]);
+    for (const effort of update.bestEfforts) {
+      yield* sql.exec(
+        `INSERT OR REPLACE INTO best_efforts (
+          run_id, distance_m, elapsed_seconds, date, avg_power, avg_hr
+        ) VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          runId,
+          effort.distanceM,
+          effort.elapsedSeconds,
+          effort.date,
+          effort.avgPower,
+          effort.avgHr,
+        ],
+      );
+    }
+  });
+
+const resolveUpdatedRunLoad = (
+  existing: StoredRun,
+  update: StoredRunMetricsUpdate,
+  leveretCpWatts: number | null,
+): number =>
+  computeStoredRunLoad(
+    {
+      strydCpWatts: existing.strydCpWatts,
+      averagePowerW: update.averagePowerW,
+      powerW: update.powerW,
+      durationSec: update.durationSec,
+    },
+    leveretCpWatts,
+  );
+
+/**
+ * Applies recomputed run metrics from a non-destructive trim or restore,
+ * replaces `run_best_powers` and `best_efforts`, and recomputes CP, load,
+ * and `fitness_daily` while keeping the original recording references intact.
+ */
+export const applyRunMetricsUpdate = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  update: StoredRunMetricsUpdate,
+): Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      const existing = yield* getRun(sql, runId);
+      if (existing === null) {
+        return null;
+      }
+      const changeSeq = yield* incrementChangeSeq(sql);
+      const signatureJson = yield* Schema.encodeUnknownEffect(SignatureJsonSchema)(
+        update.signature64,
+      ).pipe(
+        Effect.mapError(
+          (error) =>
+            new UserStoreError({
+              operation: "applyRunMetricsUpdate.encodeSignature",
+              message: String(error),
+            }),
+        ),
+      );
+
+      yield* replaceRunDerivedTables(sql, runId, update);
+
+      const runDate = isoDateOf(existing.startedAt);
+      const curves = yield* loadDatedPowerCurves(sql);
+      const cpFit = fitCriticalPowerFromWindow(curves, runDate);
+      const leveretCpWatts = cpFit.status === "fitted" ? Math.round(cpFit.cpWatts * 10) / 10 : null;
+      const nextLoad = resolveUpdatedRunLoad(existing, update, leveretCpWatts);
+
+      yield* sql.exec(
+        `UPDATE runs
+         SET duration_sec = ?,
+             distance_m = ?,
+             average_power_w = ?,
+             max_power_w = ?,
+             average_heart_rate_bpm = ?,
+             max_heart_rate_bpm = ?,
+             average_speed_mps = ?,
+             average_cadence_spm = ?,
+             elevation_gain_m = ?,
+             load = ?,
+             signature_64 = ?,
+             decoupling_pct = ?,
+             efficiency_w_per_bpm = ?,
+             trim_start_sec = ?,
+             trim_end_sec = ?,
+             original_duration_sec = ?,
+             change_seq = ?
+         WHERE id = ?`,
+        [
+          update.durationSec,
+          update.distanceM,
+          update.averagePowerW,
+          update.maxPowerW,
+          update.averageHeartRateBpm,
+          update.maxHeartRateBpm,
+          update.averageSpeedMps,
+          update.averageCadenceSpm,
+          update.elevationGainM,
+          nextLoad,
+          signatureJson,
+          update.decouplingPct,
+          update.efficiencyWPerBpm,
+          update.trimStartSec,
+          update.trimEndSec,
+          update.originalDurationSec,
+          changeSeq,
+          runId,
+        ],
+      );
+
+      yield* sql.exec(
+        "UPDATE cp_history SET leveret_cp_watts = ?, change_seq = ? WHERE run_id = ?",
+        [leveretCpWatts, changeSeq, runId],
+      );
+      yield* recomputeCpAndLoadFromDate(sql, runDate, changeSeq);
+      yield* recomputeFitnessDaily(sql, changeSeq);
+
+      return yield* getRun(sql, runId);
     }),
   );
 

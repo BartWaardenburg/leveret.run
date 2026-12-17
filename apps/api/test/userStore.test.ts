@@ -190,7 +190,7 @@ describe("user store SQLite migrations and change counter", () => {
         });
 
         const upgradedLatest = yield* readSnapshot(sql, LATEST_SCHEMA_VERSION);
-        expect(upgradedLatest.schemaVersion).toBe(6);
+        expect(upgradedLatest.schemaVersion).toBe(7);
         expect(upgradedLatest.changeSeq).toBe(2);
         expect(upgradedLatest.workouts).toEqual(upgraded.workouts);
 
@@ -200,7 +200,7 @@ describe("user store SQLite migrations and change counter", () => {
           createdAt: 1_700_172_800_000,
           family: "reps",
         });
-        expect(thirdWrite).toEqual({ schemaVersion: 6, changeSeq: 3 });
+        expect(thirdWrite).toEqual({ schemaVersion: 7, changeSeq: 3 });
 
         const finalSnapshot = yield* readSnapshot(sql);
         expect(finalSnapshot.changeSeq).toBe(3);
@@ -234,8 +234,8 @@ describe("user store SQLite migrations and change counter", () => {
           createdAt: 1_700_000_000_000,
         });
 
-        expect(first).toEqual({ schemaVersion: 6, changeSeq: 1 });
-        expect(second).toEqual({ schemaVersion: 6, changeSeq: 2 });
+        expect(first).toEqual({ schemaVersion: 7, changeSeq: 1 });
+        expect(second).toEqual({ schemaVersion: 7, changeSeq: 2 });
 
         const snapshot = yield* readSnapshot(sql);
         expect(snapshot.workouts).toHaveLength(1);

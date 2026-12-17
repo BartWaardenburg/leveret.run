@@ -2,6 +2,12 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Test from "@alchemy.run/test/Vitest";
 import { expect } from "@effect/vitest";
 import {
+  AccountDeletionStatus,
+  AccountExportDocument,
+  AccountSessionsDocument,
+  RevokeSessionResponse,
+} from "../../packages/contract/src/Account.ts";
+import {
   AuthSessionResponse,
   LogoutResponse,
   PasskeyLoginOptionsResponse,
@@ -12,6 +18,7 @@ import {
   WatchCodeResponse,
   WatchPollResponse,
 } from "../../packages/contract/src/Auth.ts";
+import { TrainingPlanDocument } from "../../packages/contract/src/Plan.ts";
 import { PreparedRuns } from "../../packages/contract/src/PreparedRun.ts";
 import {
   RECORDING_FORMAT_VERSION,
@@ -463,7 +470,7 @@ test(
     );
     expect(upgraded.status).toBe(200);
     expect(upgraded.data).toEqual({
-      schemaVersion: 6,
+      schemaVersion: 7,
       changeSeq: 2,
       workouts: [
         {
@@ -495,7 +502,7 @@ test(
       WriteResult,
     );
     expect(write3.status).toBe(200);
-    expect(write3.data).toEqual({ schemaVersion: 6, changeSeq: 3 });
+    expect(write3.data).toEqual({ schemaVersion: 7, changeSeq: 3 });
 
     const otherUser = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userB}/snapshot`),
@@ -503,7 +510,7 @@ test(
     );
     expect(otherUser.status).toBe(200);
     expect(otherUser.data).toEqual({
-      schemaVersion: 6,
+      schemaVersion: 7,
       changeSeq: 0,
       workouts: [],
       plannedRuns: [],
@@ -1302,5 +1309,213 @@ test(
       Arr.findFirst(recordsAfter.data.distances, (d) => d.distanceM === 1000),
     );
     expect(oneKmAfter?.allTime).toHaveLength(0);
+  }),
+);
+
+test(
+  "supports Wave 3 run trim/restore/export, training plan persistence, and account lifecycle",
+  Effect.gen(function* () {
+    const { apiUrl } = yield* context;
+    const authenticator = yield* makeSoftwareAuthenticator;
+    const regOpts = yield* postJson(
+      `${apiUrl}/auth/passkey/register/options`,
+      { deviceLabel: "Wave3 Web" },
+      PasskeyRegisterOptionsResponse,
+    );
+    const attestation = yield* authenticator.register(
+      String(regOpts.data.options["challenge"]),
+      "localhost",
+      "http://localhost",
+    );
+    const regVerify = yield* postJson(
+      `${apiUrl}/auth/passkey/register/verify`,
+      {
+        challengeId: regOpts.data.challengeId,
+        deviceLabel: "Wave3 Web",
+        response: attestation,
+      },
+      AuthSessionResponse,
+    );
+    const headers = { authorization: `Bearer ${regVerify.data.sessionToken}` };
+
+    // Create a second full session via passkey login
+    const loginOpts = yield* postJson(
+      `${apiUrl}/auth/passkey/login/options`,
+      {},
+      PasskeyLoginOptionsResponse,
+    );
+    const assertion = yield* authenticator.authenticate(
+      String(loginOpts.data.options["challenge"]),
+      "localhost",
+      "http://localhost",
+    );
+    const loginVerify = yield* postJson(
+      `${apiUrl}/auth/passkey/login/verify`,
+      {
+        challengeId: loginOpts.data.challengeId,
+        deviceLabel: "Wave3 Phone",
+        response: assertion,
+      },
+      AuthSessionResponse,
+    );
+
+    // Pair a watch credential
+    const watchCode = yield* postJson(
+      `${apiUrl}/auth/watch/code`,
+      { deviceLabel: "Wave3 Watch" },
+      WatchCodeResponse,
+    );
+    const watchClaim = yield* postJson(
+      `${apiUrl}/auth/watch/claim`,
+      { code: watchCode.data.code, deviceLabel: "Wave3 Watch" },
+      WatchClaimResponse,
+      headers,
+    );
+    expect(watchClaim.status).toBe(200);
+    const watchPoll = yield* postJson(
+      `${apiUrl}/auth/watch/poll`,
+      { code: watchCode.data.code, pollSecret: watchCode.data.pollSecret },
+      WatchPollResponse,
+    );
+    expect(watchPoll.data.status).toBe("claimed");
+
+    // Import a synthetic FIT run (300s)
+    const fitBase64 = buildSyntheticFitBase64("2026-11-15T07:30:00.000Z", 300, () => 280);
+    const fitBytes = Buffer.from(fitBase64, "base64");
+    const imported = yield* postJson(
+      `${apiUrl}/imports/fit`,
+      {
+        filename: "wave3-tempo.fit",
+        fitBase64,
+      },
+      ImportFitResponse,
+      headers,
+    );
+    expect(imported.status).toBe(200);
+    const runId = imported.data.runId;
+
+    // Trim the run to [30, 240]
+    const trimmed = yield* postJson(
+      `${apiUrl}/runs/${runId}/trim`,
+      { startSec: 30, endSec: 240 },
+      RunDetailDocument,
+      headers,
+    );
+    expect(trimmed.status).toBe(200);
+    expect(trimmed.data.trim).toEqual({ startSec: 30, endSec: 240 });
+    expect(trimmed.data.canRestore).toBe(true);
+    expect(trimmed.data.run.durationSec).toBe(210);
+
+    // Export returns the original untrimmed FIT bytes
+    const client = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer));
+    const exportResponse = yield* client.execute(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.get(`${apiUrl}/runs/${runId}/export`),
+        headers,
+      ),
+    );
+    expect(exportResponse.status).toBe(200);
+    const exportedBytes = new Uint8Array(yield* exportResponse.arrayBuffer);
+    expect(exportedBytes.byteLength).toBe(fitBytes.byteLength);
+
+    // Restore returns original duration and clears trim
+    const restored = yield* postJson(
+      `${apiUrl}/runs/${runId}/restore`,
+      {},
+      RunDetailDocument,
+      headers,
+    );
+    expect(restored.status).toBe(200);
+    expect(restored.data.trim).toBeNull();
+    expect(restored.data.canRestore).toBe(false);
+    expect(restored.data.run.durationSec).toBe(300);
+
+    // Plan persistence round-trip
+    const initialPlan = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/plan`), headers),
+      TrainingPlanDocument,
+    );
+    expect(initialPlan.data.plan).toBeNull();
+
+    const savedPlan = yield* putJson(
+      `${apiUrl}/plan`,
+      {
+        goalRace: {
+          name: "Berlin Marathon",
+          date: "2027-09-26",
+          distanceKm: 42.195,
+          targetMinSec: 9900,
+          targetMaxSec: 10200,
+        },
+        blockWeeks: [
+          {
+            weekNumber: 1,
+            startDate: "2027-07-05",
+            phase: "base",
+            loadBudget: 340,
+            longRunKm: 22,
+            isDeload: false,
+            isBRace: false,
+          },
+        ],
+        adaptations: [
+          {
+            id: "a1",
+            kind: "b_race",
+            startDate: "2027-08-29",
+            endDate: "2027-08-29",
+            capacityPct: 80,
+          },
+        ],
+      },
+      TrainingPlanDocument,
+      headers,
+    );
+    expect(savedPlan.status).toBe(200);
+    expect(savedPlan.data.plan?.goalRace?.name).toBe("Berlin Marathon");
+
+    // Account sessions: list, revoke phone session, verify export
+    const sessionsDoc = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/account/sessions`), headers),
+      AccountSessionsDocument,
+    );
+    expect(sessionsDoc.data.sessions).toHaveLength(3);
+
+    const revoked = yield* sendJson(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.delete(`${apiUrl}/account/sessions/${loginVerify.data.deviceId}`),
+        headers,
+      ),
+      RevokeSessionResponse,
+    );
+    expect(revoked.status).toBe(200);
+    expect(revoked.data.revokedSessionId).toBe(loginVerify.data.deviceId);
+
+    const exportDoc = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/account/export`), headers),
+      AccountExportDocument,
+    );
+    expect(exportDoc.status).toBe(200);
+    expect(exportDoc.data.plan?.goalRace?.name).toBe("Berlin Marathon");
+    expect(exportDoc.data.runs).toHaveLength(1);
+
+    // Account deletion schedule (revokes watch) and cancel
+    const scheduled = yield* postJson(
+      `${apiUrl}/account/deletion`,
+      {},
+      AccountDeletionStatus,
+      headers,
+    );
+    expect(scheduled.status).toBe(200);
+    expect(scheduled.data.scheduledFor).not.toBeNull();
+    expect(scheduled.data.counts.runs).toBe(1);
+    expect(scheduled.data.counts.sessions).toBe(1);
+
+    const cancelled = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.delete(`${apiUrl}/account/deletion`), headers),
+      AccountDeletionStatus,
+    );
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.data.scheduledFor).toBeNull();
   }),
 );

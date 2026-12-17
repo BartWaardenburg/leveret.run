@@ -160,12 +160,30 @@ export const RunStepResult = Schema.Struct({
 
 export type RunStepResult = typeof RunStepResult.Type;
 
+/** Inclusive non-destructive trim range in seconds on the original run timeline. */
+export const RunTrimRange = Schema.Struct({
+  startSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  endSec: Schema.Int.check(Schema.isGreaterThan(0)),
+}).annotate({ identifier: "RunTrimRange" });
+
+export type RunTrimRange = typeof RunTrimRange.Type;
+
+/** Request payload for `POST /runs/:runId/trim`. */
+export const TrimRunRequest = Schema.Struct({
+  startSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  endSec: Schema.Int.check(Schema.isGreaterThan(0)),
+}).annotate({ identifier: "TrimRunRequest" });
+
+export type TrimRunRequest = typeof TrimRunRequest.Type;
+
 /** Full run summary paired with decoded 1 Hz sample columns from R2. */
 export const RunDetailDocument = Schema.Struct({
   version: Version,
   run: RunSummary,
   columns: RunSampleColumnsSchema,
   stepResults: Schema.optional(Schema.Array(RunStepResult)),
+  trim: Schema.optionalKey(Schema.NullOr(RunTrimRange)),
+  canRestore: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "RunDetailDocument" });
 
 export type RunDetailDocument = typeof RunDetailDocument.Type;

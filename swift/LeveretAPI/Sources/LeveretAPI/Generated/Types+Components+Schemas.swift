@@ -136,252 +136,801 @@ extension Components {
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded`.
-        public struct BadRequestErrorEncoded: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
-            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                case _commat_leveretContractBadRequestError = "@leveret/contract/BadRequestError"
-            }
-            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
-            public var _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload
-            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/message`.
-            public var message: Swift.String
-            /// Creates a new `BadRequestErrorEncoded`.
-            ///
-            /// - Parameters:
-            ///   - _tag:
-            ///   - message:
-            public init(
-                _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload,
-                message: Swift.String
-            ) {
-                self._tag = _tag
-                self.message = message
-            }
-            public enum CodingKeys: String, CodingKey {
-                case _tag
-                case message
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self._tag = try container.decode(
-                    Components.Schemas.BadRequestErrorEncoded._TagPayload.self,
-                    forKey: ._tag
-                )
-                self.message = try container.decode(
-                    Swift.String.self,
-                    forKey: .message
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "_tag",
-                    "message"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/SettingsDocument`.
-        public struct SettingsDocument: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/SettingsDocument/version`.
+        /// - Remark: Generated from `#/components/schemas/AccountDeletionStatus`.
+        public struct AccountDeletionStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AccountDeletionStatus/version`.
             @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
                 case _1 = 1
             }
-            /// - Remark: Generated from `#/components/schemas/SettingsDocument/version`.
-            public var version: Components.Schemas.SettingsDocument.VersionPayload
-            /// - Remark: Generated from `#/components/schemas/SettingsDocument/settings`.
-            public var settings: Components.Schemas.UserSettings
-            /// Creates a new `SettingsDocument`.
+            /// - Remark: Generated from `#/components/schemas/AccountDeletionStatus/version`.
+            public var version: Components.Schemas.AccountDeletionStatus.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/AccountDeletionStatus/counts`.
+            public var counts: Components.Schemas.AccountDeletionCounts
+            /// Creates a new `AccountDeletionStatus`.
             ///
             /// - Parameters:
             ///   - version:
-            ///   - settings:
+            ///   - counts:
             public init(
-                version: Components.Schemas.SettingsDocument.VersionPayload,
-                settings: Components.Schemas.UserSettings
+                version: Components.Schemas.AccountDeletionStatus.VersionPayload,
+                counts: Components.Schemas.AccountDeletionCounts
             ) {
                 self.version = version
-                self.settings = settings
+                self.counts = counts
             }
             public enum CodingKeys: String, CodingKey {
                 case version
-                case settings
+                case counts
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
                 self.version = try container.decode(
-                    Components.Schemas.SettingsDocument.VersionPayload.self,
+                    Components.Schemas.AccountDeletionStatus.VersionPayload.self,
                     forKey: .version
+                )
+                self.counts = try container.decode(
+                    Components.Schemas.AccountDeletionCounts.self,
+                    forKey: .counts
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "counts"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AccountDeletionCounts`.
+        public struct AccountDeletionCounts: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AccountDeletionCounts/runs`.
+            public var runs: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/AccountDeletionCounts/routes`.
+            public var routes: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/AccountDeletionCounts/stretches`.
+            public var stretches: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/AccountDeletionCounts/shoes`.
+            public var shoes: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/AccountDeletionCounts/sessions`.
+            public var sessions: Swift.Int
+            /// Creates a new `AccountDeletionCounts`.
+            ///
+            /// - Parameters:
+            ///   - runs:
+            ///   - routes:
+            ///   - stretches:
+            ///   - shoes:
+            ///   - sessions:
+            public init(
+                runs: Swift.Int,
+                routes: Swift.Int,
+                stretches: Swift.Int,
+                shoes: Swift.Int,
+                sessions: Swift.Int
+            ) {
+                self.runs = runs
+                self.routes = routes
+                self.stretches = stretches
+                self.shoes = shoes
+                self.sessions = sessions
+            }
+            public enum CodingKeys: String, CodingKey {
+                case runs
+                case routes
+                case stretches
+                case shoes
+                case sessions
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.runs = try container.decode(
+                    Swift.Int.self,
+                    forKey: .runs
+                )
+                self.routes = try container.decode(
+                    Swift.Int.self,
+                    forKey: .routes
+                )
+                self.stretches = try container.decode(
+                    Swift.Int.self,
+                    forKey: .stretches
+                )
+                self.shoes = try container.decode(
+                    Swift.Int.self,
+                    forKey: .shoes
+                )
+                self.sessions = try container.decode(
+                    Swift.Int.self,
+                    forKey: .sessions
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "runs",
+                    "routes",
+                    "stretches",
+                    "shoes",
+                    "sessions"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/IsoDateTime`.
+        public typealias IsoDateTime = Swift.String
+        /// - Remark: Generated from `#/components/schemas/AccountExportDocument`.
+        public struct AccountExportDocument: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AccountExportDocument/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/AccountExportDocument/version`.
+            public var version: Components.Schemas.AccountExportDocument.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/AccountExportDocument/exportedAt`.
+            public var exportedAt: Components.Schemas.IsoDateTime
+            /// - Remark: Generated from `#/components/schemas/AccountExportDocument/settings`.
+            public var settings: Components.Schemas.UserSettings
+            /// - Remark: Generated from `#/components/schemas/AccountExportDocument/shoes`.
+            public var shoes: [Components.Schemas.Shoe]
+            /// - Remark: Generated from `#/components/schemas/AccountExportDocument/routes`.
+            public var routes: [Components.Schemas.SavedRoute]
+            /// - Remark: Generated from `#/components/schemas/AccountExportDocument/stretches`.
+            public var stretches: [Components.Schemas.PersonalStretch]
+            /// - Remark: Generated from `#/components/schemas/AccountExportDocument/runs`.
+            public var runs: [Components.Schemas.RunSummary]
+            /// Creates a new `AccountExportDocument`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - exportedAt:
+            ///   - settings:
+            ///   - shoes:
+            ///   - routes:
+            ///   - stretches:
+            ///   - runs:
+            public init(
+                version: Components.Schemas.AccountExportDocument.VersionPayload,
+                exportedAt: Components.Schemas.IsoDateTime,
+                settings: Components.Schemas.UserSettings,
+                shoes: [Components.Schemas.Shoe],
+                routes: [Components.Schemas.SavedRoute],
+                stretches: [Components.Schemas.PersonalStretch],
+                runs: [Components.Schemas.RunSummary]
+            ) {
+                self.version = version
+                self.exportedAt = exportedAt
+                self.settings = settings
+                self.shoes = shoes
+                self.routes = routes
+                self.stretches = stretches
+                self.runs = runs
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case exportedAt
+                case settings
+                case shoes
+                case routes
+                case stretches
+                case runs
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.AccountExportDocument.VersionPayload.self,
+                    forKey: .version
+                )
+                self.exportedAt = try container.decode(
+                    Components.Schemas.IsoDateTime.self,
+                    forKey: .exportedAt
                 )
                 self.settings = try container.decode(
                     Components.Schemas.UserSettings.self,
                     forKey: .settings
                 )
+                self.shoes = try container.decode(
+                    [Components.Schemas.Shoe].self,
+                    forKey: .shoes
+                )
+                self.routes = try container.decode(
+                    [Components.Schemas.SavedRoute].self,
+                    forKey: .routes
+                )
+                self.stretches = try container.decode(
+                    [Components.Schemas.PersonalStretch].self,
+                    forKey: .stretches
+                )
+                self.runs = try container.decode(
+                    [Components.Schemas.RunSummary].self,
+                    forKey: .runs
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
-                    "settings"
+                    "exportedAt",
+                    "settings",
+                    "shoes",
+                    "routes",
+                    "stretches",
+                    "runs"
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/UserSettings`.
-        public struct UserSettings: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/UserSettings/distanceUnit`.
-            public var distanceUnit: Components.Schemas.DistanceUnit
-            /// - Remark: Generated from `#/components/schemas/UserSettings/powerDisplay`.
-            public var powerDisplay: Components.Schemas.PowerDisplay
-            /// - Remark: Generated from `#/components/schemas/UserSettings/tempUnit`.
-            public var tempUnit: Components.Schemas.TempUnit
-            /// - Remark: Generated from `#/components/schemas/UserSettings/powerSmoothingSec`.
-            public var powerSmoothingSec: Components.Schemas.PowerSmoothingSec
-            /// - Remark: Generated from `#/components/schemas/UserSettings/autoPauseEasy`.
-            public var autoPauseEasy: Swift.Bool
-            /// - Remark: Generated from `#/components/schemas/UserSettings/cpMode`.
-            public var cpMode: Components.Schemas.CpMode
-            /// - Remark: Generated from `#/components/schemas/UserSettings/changeSeq`.
+        /// - Remark: Generated from `#/components/schemas/RunSummary`.
+        public struct RunSummary: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RunSummary/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RunSummary/sourceId`.
+            public var sourceId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RunSummary/filename`.
+            public var filename: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RunSummary/startedAt`.
+            public var startedAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/RunSummary/durationSec`.
+            public var durationSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RunSummary/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RunSummary/load`.
+            public var load: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/family`.
+            public var family: Components.Schemas.WorkoutFamily?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/title`.
+            public var title: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/shoeId`.
+            public var shoeId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/effort`.
+            public var effort: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/note`.
+            public var note: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/surface`.
+            public var surface: Components.Schemas.RunSurface?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/decouplingPct`.
+            public var decouplingPct: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/efficiencyWPerBpm`.
+            public var efficiencyWPerBpm: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/signature64`.
+            public var signature64: Components.Schemas.RunSignature64
+            /// - Remark: Generated from `#/components/schemas/RunSummary/bestPowers`.
+            public var bestPowers: [Components.Schemas.BestPowerEntry]
+            /// - Remark: Generated from `#/components/schemas/RunSummary/changeSeq`.
             public var changeSeq: Swift.Int
-            /// Creates a new `UserSettings`.
+            /// Creates a new `RunSummary`.
             ///
             /// - Parameters:
-            ///   - distanceUnit:
-            ///   - powerDisplay:
-            ///   - tempUnit:
-            ///   - powerSmoothingSec:
-            ///   - autoPauseEasy:
-            ///   - cpMode:
+            ///   - id:
+            ///   - sourceId:
+            ///   - filename:
+            ///   - startedAt:
+            ///   - durationSec:
+            ///   - distanceM:
+            ///   - load:
+            ///   - family:
+            ///   - title:
+            ///   - shoeId:
+            ///   - effort:
+            ///   - note:
+            ///   - surface:
+            ///   - decouplingPct:
+            ///   - efficiencyWPerBpm:
+            ///   - signature64:
+            ///   - bestPowers:
             ///   - changeSeq:
             public init(
-                distanceUnit: Components.Schemas.DistanceUnit,
-                powerDisplay: Components.Schemas.PowerDisplay,
-                tempUnit: Components.Schemas.TempUnit,
-                powerSmoothingSec: Components.Schemas.PowerSmoothingSec,
-                autoPauseEasy: Swift.Bool,
-                cpMode: Components.Schemas.CpMode,
+                id: Swift.String,
+                sourceId: Swift.String,
+                filename: Swift.String,
+                startedAt: Swift.Int64,
+                durationSec: Swift.Int,
+                distanceM: Swift.Double,
+                load: Swift.Double? = nil,
+                family: Components.Schemas.WorkoutFamily? = nil,
+                title: Swift.String? = nil,
+                shoeId: Swift.String? = nil,
+                effort: Swift.Int? = nil,
+                note: Swift.String? = nil,
+                surface: Components.Schemas.RunSurface? = nil,
+                decouplingPct: Swift.Double? = nil,
+                efficiencyWPerBpm: Swift.Double? = nil,
+                signature64: Components.Schemas.RunSignature64,
+                bestPowers: [Components.Schemas.BestPowerEntry],
                 changeSeq: Swift.Int
             ) {
-                self.distanceUnit = distanceUnit
-                self.powerDisplay = powerDisplay
-                self.tempUnit = tempUnit
-                self.powerSmoothingSec = powerSmoothingSec
-                self.autoPauseEasy = autoPauseEasy
-                self.cpMode = cpMode
+                self.id = id
+                self.sourceId = sourceId
+                self.filename = filename
+                self.startedAt = startedAt
+                self.durationSec = durationSec
+                self.distanceM = distanceM
+                self.load = load
+                self.family = family
+                self.title = title
+                self.shoeId = shoeId
+                self.effort = effort
+                self.note = note
+                self.surface = surface
+                self.decouplingPct = decouplingPct
+                self.efficiencyWPerBpm = efficiencyWPerBpm
+                self.signature64 = signature64
+                self.bestPowers = bestPowers
                 self.changeSeq = changeSeq
             }
             public enum CodingKeys: String, CodingKey {
-                case distanceUnit
-                case powerDisplay
-                case tempUnit
-                case powerSmoothingSec
-                case autoPauseEasy
-                case cpMode
+                case id
+                case sourceId
+                case filename
+                case startedAt
+                case durationSec
+                case distanceM
+                case load
+                case family
+                case title
+                case shoeId
+                case effort
+                case note
+                case surface
+                case decouplingPct
+                case efficiencyWPerBpm
+                case signature64
+                case bestPowers
                 case changeSeq
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.distanceUnit = try container.decode(
-                    Components.Schemas.DistanceUnit.self,
-                    forKey: .distanceUnit
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
                 )
-                self.powerDisplay = try container.decode(
-                    Components.Schemas.PowerDisplay.self,
-                    forKey: .powerDisplay
+                self.sourceId = try container.decode(
+                    Swift.String.self,
+                    forKey: .sourceId
                 )
-                self.tempUnit = try container.decode(
-                    Components.Schemas.TempUnit.self,
-                    forKey: .tempUnit
+                self.filename = try container.decode(
+                    Swift.String.self,
+                    forKey: .filename
                 )
-                self.powerSmoothingSec = try container.decode(
-                    Components.Schemas.PowerSmoothingSec.self,
-                    forKey: .powerSmoothingSec
+                self.startedAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .startedAt
                 )
-                self.autoPauseEasy = try container.decode(
-                    Swift.Bool.self,
-                    forKey: .autoPauseEasy
+                self.durationSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .durationSec
                 )
-                self.cpMode = try container.decode(
-                    Components.Schemas.CpMode.self,
-                    forKey: .cpMode
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.load = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .load
+                )
+                self.family = try container.decodeIfPresent(
+                    Components.Schemas.WorkoutFamily.self,
+                    forKey: .family
+                )
+                self.title = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .title
+                )
+                self.shoeId = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .shoeId
+                )
+                self.effort = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .effort
+                )
+                self.note = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .note
+                )
+                self.surface = try container.decodeIfPresent(
+                    Components.Schemas.RunSurface.self,
+                    forKey: .surface
+                )
+                self.decouplingPct = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .decouplingPct
+                )
+                self.efficiencyWPerBpm = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .efficiencyWPerBpm
+                )
+                self.signature64 = try container.decode(
+                    Components.Schemas.RunSignature64.self,
+                    forKey: .signature64
+                )
+                self.bestPowers = try container.decode(
+                    [Components.Schemas.BestPowerEntry].self,
+                    forKey: .bestPowers
                 )
                 self.changeSeq = try container.decode(
                     Swift.Int.self,
                     forKey: .changeSeq
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "distanceUnit",
-                    "powerDisplay",
-                    "tempUnit",
-                    "powerSmoothingSec",
-                    "autoPauseEasy",
-                    "cpMode",
+                    "id",
+                    "sourceId",
+                    "filename",
+                    "startedAt",
+                    "durationSec",
+                    "distanceM",
+                    "load",
+                    "family",
+                    "title",
+                    "shoeId",
+                    "effort",
+                    "note",
+                    "surface",
+                    "decouplingPct",
+                    "efficiencyWPerBpm",
+                    "signature64",
+                    "bestPowers",
                     "changeSeq"
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/CpMode`.
-        @frozen public enum CpMode: String, Codable, Hashable, Sendable, CaseIterable {
-            case auto = "auto"
-            case manual = "manual"
+        /// - Remark: Generated from `#/components/schemas/BestPowerEntry`.
+        public struct BestPowerEntry: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BestPowerEntry/durationSec`.
+            public var durationSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/BestPowerEntry/watts`.
+            public var watts: Swift.Double
+            /// Creates a new `BestPowerEntry`.
+            ///
+            /// - Parameters:
+            ///   - durationSec:
+            ///   - watts:
+            public init(
+                durationSec: Swift.Int,
+                watts: Swift.Double
+            ) {
+                self.durationSec = durationSec
+                self.watts = watts
+            }
+            public enum CodingKeys: String, CodingKey {
+                case durationSec
+                case watts
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.durationSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .durationSec
+                )
+                self.watts = try container.decode(
+                    Swift.Double.self,
+                    forKey: .watts
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "durationSec",
+                    "watts"
+                ])
+            }
         }
-        /// - Remark: Generated from `#/components/schemas/PowerSmoothingSec`.
-        public typealias PowerSmoothingSec = Swift.Double
-        /// - Remark: Generated from `#/components/schemas/TempUnit`.
-        @frozen public enum TempUnit: String, Codable, Hashable, Sendable, CaseIterable {
-            case c = "c"
-            case f = "f"
-        }
-        /// - Remark: Generated from `#/components/schemas/PowerDisplay`.
-        @frozen public enum PowerDisplay: String, Codable, Hashable, Sendable, CaseIterable {
-            case watts = "watts"
-            case percentCp = "percent_cp"
-        }
-        /// - Remark: Generated from `#/components/schemas/DistanceUnit`.
-        @frozen public enum DistanceUnit: String, Codable, Hashable, Sendable, CaseIterable {
-            case km = "km"
-            case mi = "mi"
-        }
-        /// - Remark: Generated from `#/components/schemas/UpdateSettingsRequest`.
-        public struct UpdateSettingsRequest: Codable, Hashable, Sendable {
-            /// Creates a new `UpdateSettingsRequest`.
+        /// - Remark: Generated from `#/components/schemas/RunSignature64`.
+        public struct RunSignature64: Codable, Hashable, Sendable {
+            /// Creates a new `RunSignature64`.
             public init() {}
             public init(from decoder: any Swift.Decoder) throws {
                 try decoder.ensureNoAdditionalProperties(knownKeys: [])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/StretchResponse`.
-        public struct StretchResponse: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/StretchResponse/version`.
-            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
-                case _1 = 1
-            }
-            /// - Remark: Generated from `#/components/schemas/StretchResponse/version`.
-            public var version: Components.Schemas.StretchResponse.VersionPayload
-            /// - Remark: Generated from `#/components/schemas/StretchResponse/stretch`.
-            public var stretch: Components.Schemas.PersonalStretch
-            /// Creates a new `StretchResponse`.
+        /// - Remark: Generated from `#/components/schemas/RunSurface`.
+        @frozen public enum RunSurface: String, Codable, Hashable, Sendable, CaseIterable {
+            case road = "road"
+            case trail = "trail"
+            case track = "track"
+            case treadmill = "treadmill"
+            case mixed = "mixed"
+        }
+        /// - Remark: Generated from `#/components/schemas/WorkoutFamily`.
+        @frozen public enum WorkoutFamily: String, Codable, Hashable, Sendable, CaseIterable {
+            case easy = "easy"
+            case reps = "reps"
+            case long = "long"
+            case steadyHard = "steady_hard"
+            case test = "test"
+        }
+        /// - Remark: Generated from `#/components/schemas/TrainingPlan`.
+        public struct TrainingPlan: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TrainingPlan/blockWeeks`.
+            public var blockWeeks: [Components.Schemas.PlanBlockWeek]
+            /// - Remark: Generated from `#/components/schemas/TrainingPlan/adaptations`.
+            public var adaptations: [Components.Schemas.PlanAdaptation]
+            /// - Remark: Generated from `#/components/schemas/TrainingPlan/updatedAt`.
+            public var updatedAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/TrainingPlan/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// Creates a new `TrainingPlan`.
             ///
             /// - Parameters:
-            ///   - version:
-            ///   - stretch:
+            ///   - blockWeeks:
+            ///   - adaptations:
+            ///   - updatedAt:
+            ///   - changeSeq:
             public init(
-                version: Components.Schemas.StretchResponse.VersionPayload,
-                stretch: Components.Schemas.PersonalStretch
+                blockWeeks: [Components.Schemas.PlanBlockWeek],
+                adaptations: [Components.Schemas.PlanAdaptation],
+                updatedAt: Swift.Int64,
+                changeSeq: Swift.Int
             ) {
-                self.version = version
-                self.stretch = stretch
+                self.blockWeeks = blockWeeks
+                self.adaptations = adaptations
+                self.updatedAt = updatedAt
+                self.changeSeq = changeSeq
             }
             public enum CodingKeys: String, CodingKey {
-                case version
-                case stretch
+                case blockWeeks
+                case adaptations
+                case updatedAt
+                case changeSeq
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.version = try container.decode(
-                    Components.Schemas.StretchResponse.VersionPayload.self,
-                    forKey: .version
+                self.blockWeeks = try container.decode(
+                    [Components.Schemas.PlanBlockWeek].self,
+                    forKey: .blockWeeks
                 )
-                self.stretch = try container.decode(
-                    Components.Schemas.PersonalStretch.self,
-                    forKey: .stretch
+                self.adaptations = try container.decode(
+                    [Components.Schemas.PlanAdaptation].self,
+                    forKey: .adaptations
+                )
+                self.updatedAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .updatedAt
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "version",
-                    "stretch"
+                    "blockWeeks",
+                    "adaptations",
+                    "updatedAt",
+                    "changeSeq"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PlanAdaptation`.
+        public struct PlanAdaptation: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlanAdaptation/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PlanAdaptation/kind`.
+            public var kind: Components.Schemas.PlanAdaptationKind
+            /// - Remark: Generated from `#/components/schemas/PlanAdaptation/startDate`.
+            public var startDate: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PlanAdaptation/endDate`.
+            public var endDate: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PlanAdaptation/capacityPct`.
+            public var capacityPct: Swift.Double
+            /// Creates a new `PlanAdaptation`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - kind:
+            ///   - startDate:
+            ///   - endDate:
+            ///   - capacityPct:
+            public init(
+                id: Swift.String,
+                kind: Components.Schemas.PlanAdaptationKind,
+                startDate: Swift.String,
+                endDate: Swift.String,
+                capacityPct: Swift.Double
+            ) {
+                self.id = id
+                self.kind = kind
+                self.startDate = startDate
+                self.endDate = endDate
+                self.capacityPct = capacityPct
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case kind
+                case startDate
+                case endDate
+                case capacityPct
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
+                )
+                self.kind = try container.decode(
+                    Components.Schemas.PlanAdaptationKind.self,
+                    forKey: .kind
+                )
+                self.startDate = try container.decode(
+                    Swift.String.self,
+                    forKey: .startDate
+                )
+                self.endDate = try container.decode(
+                    Swift.String.self,
+                    forKey: .endDate
+                )
+                self.capacityPct = try container.decode(
+                    Swift.Double.self,
+                    forKey: .capacityPct
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
+                    "kind",
+                    "startDate",
+                    "endDate",
+                    "capacityPct"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PlanAdaptationKind`.
+        @frozen public enum PlanAdaptationKind: String, Codable, Hashable, Sendable, CaseIterable {
+            case vacation = "vacation"
+            case illness = "illness"
+            case missedWeek = "missed_week"
+            case bRace = "b_race"
+        }
+        /// - Remark: Generated from `#/components/schemas/PlanBlockWeek`.
+        public struct PlanBlockWeek: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlanBlockWeek/weekNumber`.
+            public var weekNumber: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/PlanBlockWeek/startDate`.
+            public var startDate: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PlanBlockWeek/phase`.
+            public var phase: Components.Schemas.PlanPhase
+            /// - Remark: Generated from `#/components/schemas/PlanBlockWeek/loadBudget`.
+            public var loadBudget: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanBlockWeek/longRunKm`.
+            public var longRunKm: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanBlockWeek/isDeload`.
+            public var isDeload: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/PlanBlockWeek/isBRace`.
+            public var isBRace: Swift.Bool
+            /// Creates a new `PlanBlockWeek`.
+            ///
+            /// - Parameters:
+            ///   - weekNumber:
+            ///   - startDate:
+            ///   - phase:
+            ///   - loadBudget:
+            ///   - longRunKm:
+            ///   - isDeload:
+            ///   - isBRace:
+            public init(
+                weekNumber: Swift.Int,
+                startDate: Swift.String,
+                phase: Components.Schemas.PlanPhase,
+                loadBudget: Swift.Double,
+                longRunKm: Swift.Double,
+                isDeload: Swift.Bool,
+                isBRace: Swift.Bool
+            ) {
+                self.weekNumber = weekNumber
+                self.startDate = startDate
+                self.phase = phase
+                self.loadBudget = loadBudget
+                self.longRunKm = longRunKm
+                self.isDeload = isDeload
+                self.isBRace = isBRace
+            }
+            public enum CodingKeys: String, CodingKey {
+                case weekNumber
+                case startDate
+                case phase
+                case loadBudget
+                case longRunKm
+                case isDeload
+                case isBRace
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.weekNumber = try container.decode(
+                    Swift.Int.self,
+                    forKey: .weekNumber
+                )
+                self.startDate = try container.decode(
+                    Swift.String.self,
+                    forKey: .startDate
+                )
+                self.phase = try container.decode(
+                    Components.Schemas.PlanPhase.self,
+                    forKey: .phase
+                )
+                self.loadBudget = try container.decode(
+                    Swift.Double.self,
+                    forKey: .loadBudget
+                )
+                self.longRunKm = try container.decode(
+                    Swift.Double.self,
+                    forKey: .longRunKm
+                )
+                self.isDeload = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .isDeload
+                )
+                self.isBRace = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .isBRace
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "weekNumber",
+                    "startDate",
+                    "phase",
+                    "loadBudget",
+                    "longRunKm",
+                    "isDeload",
+                    "isBRace"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PlanPhase`.
+        @frozen public enum PlanPhase: String, Codable, Hashable, Sendable, CaseIterable {
+            case base = "base"
+            case build = "build"
+            case peak = "peak"
+            case taper = "taper"
+            case race = "race"
+        }
+        /// - Remark: Generated from `#/components/schemas/GoalRace`.
+        public struct GoalRace: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/GoalRace/name`.
+            public var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/GoalRace/date`.
+            public var date: Swift.String
+            /// - Remark: Generated from `#/components/schemas/GoalRace/distanceKm`.
+            public var distanceKm: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/GoalRace/targetMinSec`.
+            public var targetMinSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/GoalRace/targetMaxSec`.
+            public var targetMaxSec: Swift.Int
+            /// Creates a new `GoalRace`.
+            ///
+            /// - Parameters:
+            ///   - name:
+            ///   - date:
+            ///   - distanceKm:
+            ///   - targetMinSec:
+            ///   - targetMaxSec:
+            public init(
+                name: Swift.String,
+                date: Swift.String,
+                distanceKm: Swift.Double,
+                targetMinSec: Swift.Int,
+                targetMaxSec: Swift.Int
+            ) {
+                self.name = name
+                self.date = date
+                self.distanceKm = distanceKm
+                self.targetMinSec = targetMinSec
+                self.targetMaxSec = targetMaxSec
+            }
+            public enum CodingKeys: String, CodingKey {
+                case name
+                case date
+                case distanceKm
+                case targetMinSec
+                case targetMaxSec
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.name = try container.decode(
+                    Swift.String.self,
+                    forKey: .name
+                )
+                self.date = try container.decode(
+                    Swift.String.self,
+                    forKey: .date
+                )
+                self.distanceKm = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceKm
+                )
+                self.targetMinSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .targetMinSec
+                )
+                self.targetMaxSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .targetMaxSec
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "name",
+                    "date",
+                    "distanceKm",
+                    "targetMinSec",
+                    "targetMaxSec"
                 ])
             }
         }
@@ -549,294 +1098,6 @@ extension Components {
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/CreateStretchRequest`.
-        public struct CreateStretchRequest: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/name`.
-            public var name: Swift.String
-            /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/distanceM`.
-            public var distanceM: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/elevationGainM`.
-            public var elevationGainM: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/avgGradePct`.
-            public var avgGradePct: Swift.Double
-            /// Creates a new `CreateStretchRequest`.
-            ///
-            /// - Parameters:
-            ///   - name:
-            ///   - distanceM:
-            ///   - elevationGainM:
-            ///   - avgGradePct:
-            public init(
-                name: Swift.String,
-                distanceM: Swift.Double,
-                elevationGainM: Swift.Double,
-                avgGradePct: Swift.Double
-            ) {
-                self.name = name
-                self.distanceM = distanceM
-                self.elevationGainM = elevationGainM
-                self.avgGradePct = avgGradePct
-            }
-            public enum CodingKeys: String, CodingKey {
-                case name
-                case distanceM
-                case elevationGainM
-                case avgGradePct
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.name = try container.decode(
-                    Swift.String.self,
-                    forKey: .name
-                )
-                self.distanceM = try container.decode(
-                    Swift.Double.self,
-                    forKey: .distanceM
-                )
-                self.elevationGainM = try container.decode(
-                    Swift.Double.self,
-                    forKey: .elevationGainM
-                )
-                self.avgGradePct = try container.decode(
-                    Swift.Double.self,
-                    forKey: .avgGradePct
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "name",
-                    "distanceM",
-                    "elevationGainM",
-                    "avgGradePct"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/CreateStretchAttemptInput`.
-        public struct CreateStretchAttemptInput: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/CreateStretchAttemptInput/runId`.
-            public var runId: Swift.String
-            /// - Remark: Generated from `#/components/schemas/CreateStretchAttemptInput/date`.
-            public var date: Swift.String
-            /// - Remark: Generated from `#/components/schemas/CreateStretchAttemptInput/elapsedSeconds`.
-            public var elapsedSeconds: Swift.Double
-            /// Creates a new `CreateStretchAttemptInput`.
-            ///
-            /// - Parameters:
-            ///   - runId:
-            ///   - date:
-            ///   - elapsedSeconds:
-            public init(
-                runId: Swift.String,
-                date: Swift.String,
-                elapsedSeconds: Swift.Double
-            ) {
-                self.runId = runId
-                self.date = date
-                self.elapsedSeconds = elapsedSeconds
-            }
-            public enum CodingKeys: String, CodingKey {
-                case runId
-                case date
-                case elapsedSeconds
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.runId = try container.decode(
-                    Swift.String.self,
-                    forKey: .runId
-                )
-                self.date = try container.decode(
-                    Swift.String.self,
-                    forKey: .date
-                )
-                self.elapsedSeconds = try container.decode(
-                    Swift.Double.self,
-                    forKey: .elapsedSeconds
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "runId",
-                    "date",
-                    "elapsedSeconds"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/StretchListDocument`.
-        public struct StretchListDocument: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/StretchListDocument/version`.
-            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
-                case _1 = 1
-            }
-            /// - Remark: Generated from `#/components/schemas/StretchListDocument/version`.
-            public var version: Components.Schemas.StretchListDocument.VersionPayload
-            /// - Remark: Generated from `#/components/schemas/StretchListDocument/stretches`.
-            public var stretches: [Components.Schemas.PersonalStretch]
-            /// Creates a new `StretchListDocument`.
-            ///
-            /// - Parameters:
-            ///   - version:
-            ///   - stretches:
-            public init(
-                version: Components.Schemas.StretchListDocument.VersionPayload,
-                stretches: [Components.Schemas.PersonalStretch]
-            ) {
-                self.version = version
-                self.stretches = stretches
-            }
-            public enum CodingKeys: String, CodingKey {
-                case version
-                case stretches
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.version = try container.decode(
-                    Components.Schemas.StretchListDocument.VersionPayload.self,
-                    forKey: .version
-                )
-                self.stretches = try container.decode(
-                    [Components.Schemas.PersonalStretch].self,
-                    forKey: .stretches
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "version",
-                    "stretches"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded`.
-        public struct NotFoundErrorEncoded: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/_tag`.
-            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                case _commat_leveretContractNotFoundError = "@leveret/contract/NotFoundError"
-            }
-            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/_tag`.
-            public var _tag: Components.Schemas.NotFoundErrorEncoded._TagPayload
-            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/message`.
-            public var message: Swift.String
-            /// Creates a new `NotFoundErrorEncoded`.
-            ///
-            /// - Parameters:
-            ///   - _tag:
-            ///   - message:
-            public init(
-                _tag: Components.Schemas.NotFoundErrorEncoded._TagPayload,
-                message: Swift.String
-            ) {
-                self._tag = _tag
-                self.message = message
-            }
-            public enum CodingKeys: String, CodingKey {
-                case _tag
-                case message
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self._tag = try container.decode(
-                    Components.Schemas.NotFoundErrorEncoded._TagPayload.self,
-                    forKey: ._tag
-                )
-                self.message = try container.decode(
-                    Swift.String.self,
-                    forKey: .message
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "_tag",
-                    "message"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse`.
-        public struct DeleteRouteResponse: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse/version`.
-            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
-                case _1 = 1
-            }
-            /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse/version`.
-            public var version: Components.Schemas.DeleteRouteResponse.VersionPayload
-            /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse/deletedRouteId`.
-            public var deletedRouteId: Swift.String
-            /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse/changeSeq`.
-            public var changeSeq: Swift.Int
-            /// Creates a new `DeleteRouteResponse`.
-            ///
-            /// - Parameters:
-            ///   - version:
-            ///   - deletedRouteId:
-            ///   - changeSeq:
-            public init(
-                version: Components.Schemas.DeleteRouteResponse.VersionPayload,
-                deletedRouteId: Swift.String,
-                changeSeq: Swift.Int
-            ) {
-                self.version = version
-                self.deletedRouteId = deletedRouteId
-                self.changeSeq = changeSeq
-            }
-            public enum CodingKeys: String, CodingKey {
-                case version
-                case deletedRouteId
-                case changeSeq
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.version = try container.decode(
-                    Components.Schemas.DeleteRouteResponse.VersionPayload.self,
-                    forKey: .version
-                )
-                self.deletedRouteId = try container.decode(
-                    Swift.String.self,
-                    forKey: .deletedRouteId
-                )
-                self.changeSeq = try container.decode(
-                    Swift.Int.self,
-                    forKey: .changeSeq
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "version",
-                    "deletedRouteId",
-                    "changeSeq"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/RouteResponse`.
-        public struct RouteResponse: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/RouteResponse/version`.
-            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
-                case _1 = 1
-            }
-            /// - Remark: Generated from `#/components/schemas/RouteResponse/version`.
-            public var version: Components.Schemas.RouteResponse.VersionPayload
-            /// - Remark: Generated from `#/components/schemas/RouteResponse/route`.
-            public var route: Components.Schemas.SavedRoute
-            /// Creates a new `RouteResponse`.
-            ///
-            /// - Parameters:
-            ///   - version:
-            ///   - route:
-            public init(
-                version: Components.Schemas.RouteResponse.VersionPayload,
-                route: Components.Schemas.SavedRoute
-            ) {
-                self.version = version
-                self.route = route
-            }
-            public enum CodingKeys: String, CodingKey {
-                case version
-                case route
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.version = try container.decode(
-                    Components.Schemas.RouteResponse.VersionPayload.self,
-                    forKey: .version
-                )
-                self.route = try container.decode(
-                    Components.Schemas.SavedRoute.self,
-                    forKey: .route
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "version",
-                    "route"
-                ])
-            }
-        }
         /// - Remark: Generated from `#/components/schemas/SavedRoute`.
         public struct SavedRoute: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/SavedRoute/id`.
@@ -996,6 +1257,874 @@ extension Components {
             case outAndBack = "out_and_back"
             case pointToPoint = "point_to_point"
         }
+        /// - Remark: Generated from `#/components/schemas/Shoe`.
+        public struct Shoe: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/Shoe/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Shoe/brand`.
+            public var brand: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Shoe/model`.
+            public var model: Swift.String
+            /// - Remark: Generated from `#/components/schemas/Shoe/startingKm`.
+            public var startingKm: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/Shoe/loggedKm`.
+            public var loggedKm: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/Shoe/defaultFamilies`.
+            public var defaultFamilies: [Components.Schemas.WorkoutFamily]
+            /// - Remark: Generated from `#/components/schemas/Shoe/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// Creates a new `Shoe`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - brand:
+            ///   - model:
+            ///   - startingKm:
+            ///   - loggedKm:
+            ///   - defaultFamilies:
+            ///   - changeSeq:
+            public init(
+                id: Swift.String,
+                brand: Swift.String,
+                model: Swift.String,
+                startingKm: Swift.Double,
+                loggedKm: Swift.Double,
+                defaultFamilies: [Components.Schemas.WorkoutFamily],
+                changeSeq: Swift.Int
+            ) {
+                self.id = id
+                self.brand = brand
+                self.model = model
+                self.startingKm = startingKm
+                self.loggedKm = loggedKm
+                self.defaultFamilies = defaultFamilies
+                self.changeSeq = changeSeq
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case brand
+                case model
+                case startingKm
+                case loggedKm
+                case defaultFamilies
+                case changeSeq
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
+                )
+                self.brand = try container.decode(
+                    Swift.String.self,
+                    forKey: .brand
+                )
+                self.model = try container.decode(
+                    Swift.String.self,
+                    forKey: .model
+                )
+                self.startingKm = try container.decode(
+                    Swift.Double.self,
+                    forKey: .startingKm
+                )
+                self.loggedKm = try container.decode(
+                    Swift.Double.self,
+                    forKey: .loggedKm
+                )
+                self.defaultFamilies = try container.decode(
+                    [Components.Schemas.WorkoutFamily].self,
+                    forKey: .defaultFamilies
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
+                    "brand",
+                    "model",
+                    "startingKm",
+                    "loggedKm",
+                    "defaultFamilies",
+                    "changeSeq"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UserSettings`.
+        public struct UserSettings: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/UserSettings/distanceUnit`.
+            public var distanceUnit: Components.Schemas.DistanceUnit
+            /// - Remark: Generated from `#/components/schemas/UserSettings/powerDisplay`.
+            public var powerDisplay: Components.Schemas.PowerDisplay
+            /// - Remark: Generated from `#/components/schemas/UserSettings/tempUnit`.
+            public var tempUnit: Components.Schemas.TempUnit
+            /// - Remark: Generated from `#/components/schemas/UserSettings/powerSmoothingSec`.
+            public var powerSmoothingSec: Components.Schemas.PowerSmoothingSec
+            /// - Remark: Generated from `#/components/schemas/UserSettings/autoPauseEasy`.
+            public var autoPauseEasy: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/UserSettings/cpMode`.
+            public var cpMode: Components.Schemas.CpMode
+            /// - Remark: Generated from `#/components/schemas/UserSettings/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// Creates a new `UserSettings`.
+            ///
+            /// - Parameters:
+            ///   - distanceUnit:
+            ///   - powerDisplay:
+            ///   - tempUnit:
+            ///   - powerSmoothingSec:
+            ///   - autoPauseEasy:
+            ///   - cpMode:
+            ///   - changeSeq:
+            public init(
+                distanceUnit: Components.Schemas.DistanceUnit,
+                powerDisplay: Components.Schemas.PowerDisplay,
+                tempUnit: Components.Schemas.TempUnit,
+                powerSmoothingSec: Components.Schemas.PowerSmoothingSec,
+                autoPauseEasy: Swift.Bool,
+                cpMode: Components.Schemas.CpMode,
+                changeSeq: Swift.Int
+            ) {
+                self.distanceUnit = distanceUnit
+                self.powerDisplay = powerDisplay
+                self.tempUnit = tempUnit
+                self.powerSmoothingSec = powerSmoothingSec
+                self.autoPauseEasy = autoPauseEasy
+                self.cpMode = cpMode
+                self.changeSeq = changeSeq
+            }
+            public enum CodingKeys: String, CodingKey {
+                case distanceUnit
+                case powerDisplay
+                case tempUnit
+                case powerSmoothingSec
+                case autoPauseEasy
+                case cpMode
+                case changeSeq
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.distanceUnit = try container.decode(
+                    Components.Schemas.DistanceUnit.self,
+                    forKey: .distanceUnit
+                )
+                self.powerDisplay = try container.decode(
+                    Components.Schemas.PowerDisplay.self,
+                    forKey: .powerDisplay
+                )
+                self.tempUnit = try container.decode(
+                    Components.Schemas.TempUnit.self,
+                    forKey: .tempUnit
+                )
+                self.powerSmoothingSec = try container.decode(
+                    Components.Schemas.PowerSmoothingSec.self,
+                    forKey: .powerSmoothingSec
+                )
+                self.autoPauseEasy = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .autoPauseEasy
+                )
+                self.cpMode = try container.decode(
+                    Components.Schemas.CpMode.self,
+                    forKey: .cpMode
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "distanceUnit",
+                    "powerDisplay",
+                    "tempUnit",
+                    "powerSmoothingSec",
+                    "autoPauseEasy",
+                    "cpMode",
+                    "changeSeq"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/CpMode`.
+        @frozen public enum CpMode: String, Codable, Hashable, Sendable, CaseIterable {
+            case auto = "auto"
+            case manual = "manual"
+        }
+        /// - Remark: Generated from `#/components/schemas/PowerSmoothingSec`.
+        public typealias PowerSmoothingSec = Swift.Double
+        /// - Remark: Generated from `#/components/schemas/TempUnit`.
+        @frozen public enum TempUnit: String, Codable, Hashable, Sendable, CaseIterable {
+            case c = "c"
+            case f = "f"
+        }
+        /// - Remark: Generated from `#/components/schemas/PowerDisplay`.
+        @frozen public enum PowerDisplay: String, Codable, Hashable, Sendable, CaseIterable {
+            case watts = "watts"
+            case percentCp = "percent_cp"
+        }
+        /// - Remark: Generated from `#/components/schemas/DistanceUnit`.
+        @frozen public enum DistanceUnit: String, Codable, Hashable, Sendable, CaseIterable {
+            case km = "km"
+            case mi = "mi"
+        }
+        /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded`.
+        public struct NotFoundErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractNotFoundError = "@leveret/contract/NotFoundError"
+            }
+            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.NotFoundErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `NotFoundErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.NotFoundErrorEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.NotFoundErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded`.
+        public struct BadRequestErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractBadRequestError = "@leveret/contract/BadRequestError"
+            }
+            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `BadRequestErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.BadRequestErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RevokeSessionResponse`.
+        public struct RevokeSessionResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RevokeSessionResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/RevokeSessionResponse/version`.
+            public var version: Components.Schemas.RevokeSessionResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/RevokeSessionResponse/revokedSessionId`.
+            public var revokedSessionId: Swift.String
+            /// Creates a new `RevokeSessionResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - revokedSessionId:
+            public init(
+                version: Components.Schemas.RevokeSessionResponse.VersionPayload,
+                revokedSessionId: Swift.String
+            ) {
+                self.version = version
+                self.revokedSessionId = revokedSessionId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case revokedSessionId
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.RevokeSessionResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.revokedSessionId = try container.decode(
+                    Swift.String.self,
+                    forKey: .revokedSessionId
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "revokedSessionId"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AccountSessionsDocument`.
+        public struct AccountSessionsDocument: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AccountSessionsDocument/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/AccountSessionsDocument/version`.
+            public var version: Components.Schemas.AccountSessionsDocument.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/AccountSessionsDocument/sessions`.
+            public var sessions: [Components.Schemas.AccountSession]
+            /// Creates a new `AccountSessionsDocument`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - sessions:
+            public init(
+                version: Components.Schemas.AccountSessionsDocument.VersionPayload,
+                sessions: [Components.Schemas.AccountSession]
+            ) {
+                self.version = version
+                self.sessions = sessions
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case sessions
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.AccountSessionsDocument.VersionPayload.self,
+                    forKey: .version
+                )
+                self.sessions = try container.decode(
+                    [Components.Schemas.AccountSession].self,
+                    forKey: .sessions
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "sessions"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AccountSession`.
+        public struct AccountSession: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AccountSession/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AccountSession/label`.
+            public var label: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AccountSession/scope`.
+            public var scope: Components.Schemas.SessionScope
+            /// - Remark: Generated from `#/components/schemas/AccountSession/createdAt`.
+            public var createdAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/AccountSession/lastSeenAt`.
+            public var lastSeenAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/AccountSession/current`.
+            public var current: Swift.Bool
+            /// Creates a new `AccountSession`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - label:
+            ///   - scope:
+            ///   - createdAt:
+            ///   - lastSeenAt:
+            ///   - current:
+            public init(
+                id: Swift.String,
+                label: Swift.String,
+                scope: Components.Schemas.SessionScope,
+                createdAt: Swift.Int64,
+                lastSeenAt: Swift.Int64,
+                current: Swift.Bool
+            ) {
+                self.id = id
+                self.label = label
+                self.scope = scope
+                self.createdAt = createdAt
+                self.lastSeenAt = lastSeenAt
+                self.current = current
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case label
+                case scope
+                case createdAt
+                case lastSeenAt
+                case current
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
+                )
+                self.label = try container.decode(
+                    Swift.String.self,
+                    forKey: .label
+                )
+                self.scope = try container.decode(
+                    Components.Schemas.SessionScope.self,
+                    forKey: .scope
+                )
+                self.createdAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .createdAt
+                )
+                self.lastSeenAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .lastSeenAt
+                )
+                self.current = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .current
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
+                    "label",
+                    "scope",
+                    "createdAt",
+                    "lastSeenAt",
+                    "current"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SessionScope`.
+        @frozen public enum SessionScope: String, Codable, Hashable, Sendable, CaseIterable {
+            case full = "full"
+            case watch = "watch"
+        }
+        /// - Remark: Generated from `#/components/schemas/TrainingPlanDocument`.
+        public struct TrainingPlanDocument: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TrainingPlanDocument/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/TrainingPlanDocument/version`.
+            public var version: Components.Schemas.TrainingPlanDocument.VersionPayload
+            /// Creates a new `TrainingPlanDocument`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            public init(version: Components.Schemas.TrainingPlanDocument.VersionPayload) {
+                self.version = version
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.TrainingPlanDocument.VersionPayload.self,
+                    forKey: .version
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PutTrainingPlanRequest`.
+        public struct PutTrainingPlanRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PutTrainingPlanRequest/blockWeeks`.
+            public var blockWeeks: [Components.Schemas.PlanBlockWeek]
+            /// - Remark: Generated from `#/components/schemas/PutTrainingPlanRequest/adaptations`.
+            public var adaptations: [Components.Schemas.PlanAdaptation]
+            /// Creates a new `PutTrainingPlanRequest`.
+            ///
+            /// - Parameters:
+            ///   - blockWeeks:
+            ///   - adaptations:
+            public init(
+                blockWeeks: [Components.Schemas.PlanBlockWeek],
+                adaptations: [Components.Schemas.PlanAdaptation]
+            ) {
+                self.blockWeeks = blockWeeks
+                self.adaptations = adaptations
+            }
+            public enum CodingKeys: String, CodingKey {
+                case blockWeeks
+                case adaptations
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.blockWeeks = try container.decode(
+                    [Components.Schemas.PlanBlockWeek].self,
+                    forKey: .blockWeeks
+                )
+                self.adaptations = try container.decode(
+                    [Components.Schemas.PlanAdaptation].self,
+                    forKey: .adaptations
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "blockWeeks",
+                    "adaptations"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SettingsDocument`.
+        public struct SettingsDocument: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SettingsDocument/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/SettingsDocument/version`.
+            public var version: Components.Schemas.SettingsDocument.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/SettingsDocument/settings`.
+            public var settings: Components.Schemas.UserSettings
+            /// Creates a new `SettingsDocument`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - settings:
+            public init(
+                version: Components.Schemas.SettingsDocument.VersionPayload,
+                settings: Components.Schemas.UserSettings
+            ) {
+                self.version = version
+                self.settings = settings
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case settings
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.SettingsDocument.VersionPayload.self,
+                    forKey: .version
+                )
+                self.settings = try container.decode(
+                    Components.Schemas.UserSettings.self,
+                    forKey: .settings
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "settings"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UpdateSettingsRequest`.
+        public struct UpdateSettingsRequest: Codable, Hashable, Sendable {
+            /// Creates a new `UpdateSettingsRequest`.
+            public init() {}
+            public init(from decoder: any Swift.Decoder) throws {
+                try decoder.ensureNoAdditionalProperties(knownKeys: [])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/StretchResponse`.
+        public struct StretchResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/StretchResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/StretchResponse/version`.
+            public var version: Components.Schemas.StretchResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/StretchResponse/stretch`.
+            public var stretch: Components.Schemas.PersonalStretch
+            /// Creates a new `StretchResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - stretch:
+            public init(
+                version: Components.Schemas.StretchResponse.VersionPayload,
+                stretch: Components.Schemas.PersonalStretch
+            ) {
+                self.version = version
+                self.stretch = stretch
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case stretch
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.StretchResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.stretch = try container.decode(
+                    Components.Schemas.PersonalStretch.self,
+                    forKey: .stretch
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "stretch"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/CreateStretchRequest`.
+        public struct CreateStretchRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/name`.
+            public var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/elevationGainM`.
+            public var elevationGainM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/CreateStretchRequest/avgGradePct`.
+            public var avgGradePct: Swift.Double
+            /// Creates a new `CreateStretchRequest`.
+            ///
+            /// - Parameters:
+            ///   - name:
+            ///   - distanceM:
+            ///   - elevationGainM:
+            ///   - avgGradePct:
+            public init(
+                name: Swift.String,
+                distanceM: Swift.Double,
+                elevationGainM: Swift.Double,
+                avgGradePct: Swift.Double
+            ) {
+                self.name = name
+                self.distanceM = distanceM
+                self.elevationGainM = elevationGainM
+                self.avgGradePct = avgGradePct
+            }
+            public enum CodingKeys: String, CodingKey {
+                case name
+                case distanceM
+                case elevationGainM
+                case avgGradePct
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.name = try container.decode(
+                    Swift.String.self,
+                    forKey: .name
+                )
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.elevationGainM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .elevationGainM
+                )
+                self.avgGradePct = try container.decode(
+                    Swift.Double.self,
+                    forKey: .avgGradePct
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "name",
+                    "distanceM",
+                    "elevationGainM",
+                    "avgGradePct"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/CreateStretchAttemptInput`.
+        public struct CreateStretchAttemptInput: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/CreateStretchAttemptInput/runId`.
+            public var runId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/CreateStretchAttemptInput/date`.
+            public var date: Swift.String
+            /// - Remark: Generated from `#/components/schemas/CreateStretchAttemptInput/elapsedSeconds`.
+            public var elapsedSeconds: Swift.Double
+            /// Creates a new `CreateStretchAttemptInput`.
+            ///
+            /// - Parameters:
+            ///   - runId:
+            ///   - date:
+            ///   - elapsedSeconds:
+            public init(
+                runId: Swift.String,
+                date: Swift.String,
+                elapsedSeconds: Swift.Double
+            ) {
+                self.runId = runId
+                self.date = date
+                self.elapsedSeconds = elapsedSeconds
+            }
+            public enum CodingKeys: String, CodingKey {
+                case runId
+                case date
+                case elapsedSeconds
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.runId = try container.decode(
+                    Swift.String.self,
+                    forKey: .runId
+                )
+                self.date = try container.decode(
+                    Swift.String.self,
+                    forKey: .date
+                )
+                self.elapsedSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .elapsedSeconds
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "runId",
+                    "date",
+                    "elapsedSeconds"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/StretchListDocument`.
+        public struct StretchListDocument: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/StretchListDocument/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/StretchListDocument/version`.
+            public var version: Components.Schemas.StretchListDocument.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/StretchListDocument/stretches`.
+            public var stretches: [Components.Schemas.PersonalStretch]
+            /// Creates a new `StretchListDocument`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - stretches:
+            public init(
+                version: Components.Schemas.StretchListDocument.VersionPayload,
+                stretches: [Components.Schemas.PersonalStretch]
+            ) {
+                self.version = version
+                self.stretches = stretches
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case stretches
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.StretchListDocument.VersionPayload.self,
+                    forKey: .version
+                )
+                self.stretches = try container.decode(
+                    [Components.Schemas.PersonalStretch].self,
+                    forKey: .stretches
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "stretches"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse`.
+        public struct DeleteRouteResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse/version`.
+            public var version: Components.Schemas.DeleteRouteResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse/deletedRouteId`.
+            public var deletedRouteId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// Creates a new `DeleteRouteResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - deletedRouteId:
+            ///   - changeSeq:
+            public init(
+                version: Components.Schemas.DeleteRouteResponse.VersionPayload,
+                deletedRouteId: Swift.String,
+                changeSeq: Swift.Int
+            ) {
+                self.version = version
+                self.deletedRouteId = deletedRouteId
+                self.changeSeq = changeSeq
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case deletedRouteId
+                case changeSeq
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.DeleteRouteResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.deletedRouteId = try container.decode(
+                    Swift.String.self,
+                    forKey: .deletedRouteId
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "deletedRouteId",
+                    "changeSeq"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RouteResponse`.
+        public struct RouteResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RouteResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/RouteResponse/version`.
+            public var version: Components.Schemas.RouteResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/RouteResponse/route`.
+            public var route: Components.Schemas.SavedRoute
+            /// Creates a new `RouteResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - route:
+            public init(
+                version: Components.Schemas.RouteResponse.VersionPayload,
+                route: Components.Schemas.SavedRoute
+            ) {
+                self.version = version
+                self.route = route
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case route
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.RouteResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.route = try container.decode(
+                    Components.Schemas.SavedRoute.self,
+                    forKey: .route
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "route"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/CreateRouteRequest`.
         public struct CreateRouteRequest: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/name`.
@@ -1150,107 +2279,6 @@ extension Components {
                     "shoe"
                 ])
             }
-        }
-        /// - Remark: Generated from `#/components/schemas/Shoe`.
-        public struct Shoe: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/Shoe/id`.
-            public var id: Swift.String
-            /// - Remark: Generated from `#/components/schemas/Shoe/brand`.
-            public var brand: Swift.String
-            /// - Remark: Generated from `#/components/schemas/Shoe/model`.
-            public var model: Swift.String
-            /// - Remark: Generated from `#/components/schemas/Shoe/startingKm`.
-            public var startingKm: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/Shoe/loggedKm`.
-            public var loggedKm: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/Shoe/defaultFamilies`.
-            public var defaultFamilies: [Components.Schemas.WorkoutFamily]
-            /// - Remark: Generated from `#/components/schemas/Shoe/changeSeq`.
-            public var changeSeq: Swift.Int
-            /// Creates a new `Shoe`.
-            ///
-            /// - Parameters:
-            ///   - id:
-            ///   - brand:
-            ///   - model:
-            ///   - startingKm:
-            ///   - loggedKm:
-            ///   - defaultFamilies:
-            ///   - changeSeq:
-            public init(
-                id: Swift.String,
-                brand: Swift.String,
-                model: Swift.String,
-                startingKm: Swift.Double,
-                loggedKm: Swift.Double,
-                defaultFamilies: [Components.Schemas.WorkoutFamily],
-                changeSeq: Swift.Int
-            ) {
-                self.id = id
-                self.brand = brand
-                self.model = model
-                self.startingKm = startingKm
-                self.loggedKm = loggedKm
-                self.defaultFamilies = defaultFamilies
-                self.changeSeq = changeSeq
-            }
-            public enum CodingKeys: String, CodingKey {
-                case id
-                case brand
-                case model
-                case startingKm
-                case loggedKm
-                case defaultFamilies
-                case changeSeq
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.id = try container.decode(
-                    Swift.String.self,
-                    forKey: .id
-                )
-                self.brand = try container.decode(
-                    Swift.String.self,
-                    forKey: .brand
-                )
-                self.model = try container.decode(
-                    Swift.String.self,
-                    forKey: .model
-                )
-                self.startingKm = try container.decode(
-                    Swift.Double.self,
-                    forKey: .startingKm
-                )
-                self.loggedKm = try container.decode(
-                    Swift.Double.self,
-                    forKey: .loggedKm
-                )
-                self.defaultFamilies = try container.decode(
-                    [Components.Schemas.WorkoutFamily].self,
-                    forKey: .defaultFamilies
-                )
-                self.changeSeq = try container.decode(
-                    Swift.Int.self,
-                    forKey: .changeSeq
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "id",
-                    "brand",
-                    "model",
-                    "startingKm",
-                    "loggedKm",
-                    "defaultFamilies",
-                    "changeSeq"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/WorkoutFamily`.
-        @frozen public enum WorkoutFamily: String, Codable, Hashable, Sendable, CaseIterable {
-            case easy = "easy"
-            case reps = "reps"
-            case long = "long"
-            case steadyHard = "steady_hard"
-            case test = "test"
         }
         /// - Remark: Generated from `#/components/schemas/UpdateShoeRequest`.
         public struct UpdateShoeRequest: Codable, Hashable, Sendable {
@@ -1664,377 +2692,6 @@ extension Components {
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/DeleteRunResponse`.
-        public struct DeleteRunResponse: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/DeleteRunResponse/version`.
-            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
-                case _1 = 1
-            }
-            /// - Remark: Generated from `#/components/schemas/DeleteRunResponse/version`.
-            public var version: Components.Schemas.DeleteRunResponse.VersionPayload
-            /// - Remark: Generated from `#/components/schemas/DeleteRunResponse/deletedRunId`.
-            public var deletedRunId: Swift.String
-            /// - Remark: Generated from `#/components/schemas/DeleteRunResponse/changeSeq`.
-            public var changeSeq: Swift.Int
-            /// Creates a new `DeleteRunResponse`.
-            ///
-            /// - Parameters:
-            ///   - version:
-            ///   - deletedRunId:
-            ///   - changeSeq:
-            public init(
-                version: Components.Schemas.DeleteRunResponse.VersionPayload,
-                deletedRunId: Swift.String,
-                changeSeq: Swift.Int
-            ) {
-                self.version = version
-                self.deletedRunId = deletedRunId
-                self.changeSeq = changeSeq
-            }
-            public enum CodingKeys: String, CodingKey {
-                case version
-                case deletedRunId
-                case changeSeq
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.version = try container.decode(
-                    Components.Schemas.DeleteRunResponse.VersionPayload.self,
-                    forKey: .version
-                )
-                self.deletedRunId = try container.decode(
-                    Swift.String.self,
-                    forKey: .deletedRunId
-                )
-                self.changeSeq = try container.decode(
-                    Swift.Int.self,
-                    forKey: .changeSeq
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "version",
-                    "deletedRunId",
-                    "changeSeq"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/UpdateRunResponse`.
-        public struct UpdateRunResponse: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/UpdateRunResponse/version`.
-            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
-                case _1 = 1
-            }
-            /// - Remark: Generated from `#/components/schemas/UpdateRunResponse/version`.
-            public var version: Components.Schemas.UpdateRunResponse.VersionPayload
-            /// - Remark: Generated from `#/components/schemas/UpdateRunResponse/run`.
-            public var run: Components.Schemas.RunSummary
-            /// Creates a new `UpdateRunResponse`.
-            ///
-            /// - Parameters:
-            ///   - version:
-            ///   - run:
-            public init(
-                version: Components.Schemas.UpdateRunResponse.VersionPayload,
-                run: Components.Schemas.RunSummary
-            ) {
-                self.version = version
-                self.run = run
-            }
-            public enum CodingKeys: String, CodingKey {
-                case version
-                case run
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.version = try container.decode(
-                    Components.Schemas.UpdateRunResponse.VersionPayload.self,
-                    forKey: .version
-                )
-                self.run = try container.decode(
-                    Components.Schemas.RunSummary.self,
-                    forKey: .run
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "version",
-                    "run"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/RunSummary`.
-        public struct RunSummary: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/RunSummary/id`.
-            public var id: Swift.String
-            /// - Remark: Generated from `#/components/schemas/RunSummary/sourceId`.
-            public var sourceId: Swift.String
-            /// - Remark: Generated from `#/components/schemas/RunSummary/filename`.
-            public var filename: Swift.String
-            /// - Remark: Generated from `#/components/schemas/RunSummary/startedAt`.
-            public var startedAt: Swift.Int64
-            /// - Remark: Generated from `#/components/schemas/RunSummary/durationSec`.
-            public var durationSec: Swift.Int
-            /// - Remark: Generated from `#/components/schemas/RunSummary/distanceM`.
-            public var distanceM: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/RunSummary/load`.
-            public var load: Swift.Double?
-            /// - Remark: Generated from `#/components/schemas/RunSummary/family`.
-            public var family: Components.Schemas.WorkoutFamily?
-            /// - Remark: Generated from `#/components/schemas/RunSummary/title`.
-            public var title: Swift.String?
-            /// - Remark: Generated from `#/components/schemas/RunSummary/shoeId`.
-            public var shoeId: Swift.String?
-            /// - Remark: Generated from `#/components/schemas/RunSummary/effort`.
-            public var effort: Swift.Int?
-            /// - Remark: Generated from `#/components/schemas/RunSummary/note`.
-            public var note: Swift.String?
-            /// - Remark: Generated from `#/components/schemas/RunSummary/surface`.
-            public var surface: Components.Schemas.RunSurface?
-            /// - Remark: Generated from `#/components/schemas/RunSummary/decouplingPct`.
-            public var decouplingPct: Swift.Double?
-            /// - Remark: Generated from `#/components/schemas/RunSummary/efficiencyWPerBpm`.
-            public var efficiencyWPerBpm: Swift.Double?
-            /// - Remark: Generated from `#/components/schemas/RunSummary/signature64`.
-            public var signature64: Components.Schemas.RunSignature64
-            /// - Remark: Generated from `#/components/schemas/RunSummary/bestPowers`.
-            public var bestPowers: [Components.Schemas.BestPowerEntry]
-            /// - Remark: Generated from `#/components/schemas/RunSummary/changeSeq`.
-            public var changeSeq: Swift.Int
-            /// Creates a new `RunSummary`.
-            ///
-            /// - Parameters:
-            ///   - id:
-            ///   - sourceId:
-            ///   - filename:
-            ///   - startedAt:
-            ///   - durationSec:
-            ///   - distanceM:
-            ///   - load:
-            ///   - family:
-            ///   - title:
-            ///   - shoeId:
-            ///   - effort:
-            ///   - note:
-            ///   - surface:
-            ///   - decouplingPct:
-            ///   - efficiencyWPerBpm:
-            ///   - signature64:
-            ///   - bestPowers:
-            ///   - changeSeq:
-            public init(
-                id: Swift.String,
-                sourceId: Swift.String,
-                filename: Swift.String,
-                startedAt: Swift.Int64,
-                durationSec: Swift.Int,
-                distanceM: Swift.Double,
-                load: Swift.Double? = nil,
-                family: Components.Schemas.WorkoutFamily? = nil,
-                title: Swift.String? = nil,
-                shoeId: Swift.String? = nil,
-                effort: Swift.Int? = nil,
-                note: Swift.String? = nil,
-                surface: Components.Schemas.RunSurface? = nil,
-                decouplingPct: Swift.Double? = nil,
-                efficiencyWPerBpm: Swift.Double? = nil,
-                signature64: Components.Schemas.RunSignature64,
-                bestPowers: [Components.Schemas.BestPowerEntry],
-                changeSeq: Swift.Int
-            ) {
-                self.id = id
-                self.sourceId = sourceId
-                self.filename = filename
-                self.startedAt = startedAt
-                self.durationSec = durationSec
-                self.distanceM = distanceM
-                self.load = load
-                self.family = family
-                self.title = title
-                self.shoeId = shoeId
-                self.effort = effort
-                self.note = note
-                self.surface = surface
-                self.decouplingPct = decouplingPct
-                self.efficiencyWPerBpm = efficiencyWPerBpm
-                self.signature64 = signature64
-                self.bestPowers = bestPowers
-                self.changeSeq = changeSeq
-            }
-            public enum CodingKeys: String, CodingKey {
-                case id
-                case sourceId
-                case filename
-                case startedAt
-                case durationSec
-                case distanceM
-                case load
-                case family
-                case title
-                case shoeId
-                case effort
-                case note
-                case surface
-                case decouplingPct
-                case efficiencyWPerBpm
-                case signature64
-                case bestPowers
-                case changeSeq
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.id = try container.decode(
-                    Swift.String.self,
-                    forKey: .id
-                )
-                self.sourceId = try container.decode(
-                    Swift.String.self,
-                    forKey: .sourceId
-                )
-                self.filename = try container.decode(
-                    Swift.String.self,
-                    forKey: .filename
-                )
-                self.startedAt = try container.decode(
-                    Swift.Int64.self,
-                    forKey: .startedAt
-                )
-                self.durationSec = try container.decode(
-                    Swift.Int.self,
-                    forKey: .durationSec
-                )
-                self.distanceM = try container.decode(
-                    Swift.Double.self,
-                    forKey: .distanceM
-                )
-                self.load = try container.decodeIfPresent(
-                    Swift.Double.self,
-                    forKey: .load
-                )
-                self.family = try container.decodeIfPresent(
-                    Components.Schemas.WorkoutFamily.self,
-                    forKey: .family
-                )
-                self.title = try container.decodeIfPresent(
-                    Swift.String.self,
-                    forKey: .title
-                )
-                self.shoeId = try container.decodeIfPresent(
-                    Swift.String.self,
-                    forKey: .shoeId
-                )
-                self.effort = try container.decodeIfPresent(
-                    Swift.Int.self,
-                    forKey: .effort
-                )
-                self.note = try container.decodeIfPresent(
-                    Swift.String.self,
-                    forKey: .note
-                )
-                self.surface = try container.decodeIfPresent(
-                    Components.Schemas.RunSurface.self,
-                    forKey: .surface
-                )
-                self.decouplingPct = try container.decodeIfPresent(
-                    Swift.Double.self,
-                    forKey: .decouplingPct
-                )
-                self.efficiencyWPerBpm = try container.decodeIfPresent(
-                    Swift.Double.self,
-                    forKey: .efficiencyWPerBpm
-                )
-                self.signature64 = try container.decode(
-                    Components.Schemas.RunSignature64.self,
-                    forKey: .signature64
-                )
-                self.bestPowers = try container.decode(
-                    [Components.Schemas.BestPowerEntry].self,
-                    forKey: .bestPowers
-                )
-                self.changeSeq = try container.decode(
-                    Swift.Int.self,
-                    forKey: .changeSeq
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "id",
-                    "sourceId",
-                    "filename",
-                    "startedAt",
-                    "durationSec",
-                    "distanceM",
-                    "load",
-                    "family",
-                    "title",
-                    "shoeId",
-                    "effort",
-                    "note",
-                    "surface",
-                    "decouplingPct",
-                    "efficiencyWPerBpm",
-                    "signature64",
-                    "bestPowers",
-                    "changeSeq"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/BestPowerEntry`.
-        public struct BestPowerEntry: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/BestPowerEntry/durationSec`.
-            public var durationSec: Swift.Int
-            /// - Remark: Generated from `#/components/schemas/BestPowerEntry/watts`.
-            public var watts: Swift.Double
-            /// Creates a new `BestPowerEntry`.
-            ///
-            /// - Parameters:
-            ///   - durationSec:
-            ///   - watts:
-            public init(
-                durationSec: Swift.Int,
-                watts: Swift.Double
-            ) {
-                self.durationSec = durationSec
-                self.watts = watts
-            }
-            public enum CodingKeys: String, CodingKey {
-                case durationSec
-                case watts
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.durationSec = try container.decode(
-                    Swift.Int.self,
-                    forKey: .durationSec
-                )
-                self.watts = try container.decode(
-                    Swift.Double.self,
-                    forKey: .watts
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "durationSec",
-                    "watts"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/RunSignature64`.
-        public struct RunSignature64: Codable, Hashable, Sendable {
-            /// Creates a new `RunSignature64`.
-            public init() {}
-            public init(from decoder: any Swift.Decoder) throws {
-                try decoder.ensureNoAdditionalProperties(knownKeys: [])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/RunSurface`.
-        @frozen public enum RunSurface: String, Codable, Hashable, Sendable, CaseIterable {
-            case road = "road"
-            case trail = "trail"
-            case track = "track"
-            case treadmill = "treadmill"
-            case mixed = "mixed"
-        }
-        /// - Remark: Generated from `#/components/schemas/UpdateRunRequest`.
-        public struct UpdateRunRequest: Codable, Hashable, Sendable {
-            /// Creates a new `UpdateRunRequest`.
-            public init() {}
-            public init(from decoder: any Swift.Decoder) throws {
-                try decoder.ensureNoAdditionalProperties(knownKeys: [])
-            }
-        }
         /// - Remark: Generated from `#/components/schemas/RunDetailDocument`.
         public struct RunDetailDocument: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/RunDetailDocument/version`.
@@ -2047,25 +2704,31 @@ extension Components {
             public var run: Components.Schemas.RunSummary
             /// - Remark: Generated from `#/components/schemas/RunDetailDocument/columns`.
             public var columns: Components.Schemas.RunSampleColumns
+            /// - Remark: Generated from `#/components/schemas/RunDetailDocument/canRestore`.
+            public var canRestore: Swift.Bool?
             /// Creates a new `RunDetailDocument`.
             ///
             /// - Parameters:
             ///   - version:
             ///   - run:
             ///   - columns:
+            ///   - canRestore:
             public init(
                 version: Components.Schemas.RunDetailDocument.VersionPayload,
                 run: Components.Schemas.RunSummary,
-                columns: Components.Schemas.RunSampleColumns
+                columns: Components.Schemas.RunSampleColumns,
+                canRestore: Swift.Bool? = nil
             ) {
                 self.version = version
                 self.run = run
                 self.columns = columns
+                self.canRestore = canRestore
             }
             public enum CodingKeys: String, CodingKey {
                 case version
                 case run
                 case columns
+                case canRestore
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -2081,10 +2744,53 @@ extension Components {
                     Components.Schemas.RunSampleColumns.self,
                     forKey: .columns
                 )
+                self.canRestore = try container.decodeIfPresent(
+                    Swift.Bool.self,
+                    forKey: .canRestore
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "run",
-                    "columns"
+                    "columns",
+                    "canRestore"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RunTrimRange`.
+        public struct RunTrimRange: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RunTrimRange/startSec`.
+            public var startSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RunTrimRange/endSec`.
+            public var endSec: Swift.Int
+            /// Creates a new `RunTrimRange`.
+            ///
+            /// - Parameters:
+            ///   - startSec:
+            ///   - endSec:
+            public init(
+                startSec: Swift.Int,
+                endSec: Swift.Int
+            ) {
+                self.startSec = startSec
+                self.endSec = endSec
+            }
+            public enum CodingKeys: String, CodingKey {
+                case startSec
+                case endSec
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.startSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .startSec
+                )
+                self.endSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .endSec
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "startSec",
+                    "endSec"
                 ])
             }
         }
@@ -2211,6 +2917,147 @@ extension Components {
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "elapsedSec"
                 ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TrimRunRequest`.
+        public struct TrimRunRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TrimRunRequest/startSec`.
+            public var startSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/TrimRunRequest/endSec`.
+            public var endSec: Swift.Int
+            /// Creates a new `TrimRunRequest`.
+            ///
+            /// - Parameters:
+            ///   - startSec:
+            ///   - endSec:
+            public init(
+                startSec: Swift.Int,
+                endSec: Swift.Int
+            ) {
+                self.startSec = startSec
+                self.endSec = endSec
+            }
+            public enum CodingKeys: String, CodingKey {
+                case startSec
+                case endSec
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.startSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .startSec
+                )
+                self.endSec = try container.decode(
+                    Swift.Int.self,
+                    forKey: .endSec
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "startSec",
+                    "endSec"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/DeleteRunResponse`.
+        public struct DeleteRunResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/DeleteRunResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/DeleteRunResponse/version`.
+            public var version: Components.Schemas.DeleteRunResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/DeleteRunResponse/deletedRunId`.
+            public var deletedRunId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/DeleteRunResponse/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// Creates a new `DeleteRunResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - deletedRunId:
+            ///   - changeSeq:
+            public init(
+                version: Components.Schemas.DeleteRunResponse.VersionPayload,
+                deletedRunId: Swift.String,
+                changeSeq: Swift.Int
+            ) {
+                self.version = version
+                self.deletedRunId = deletedRunId
+                self.changeSeq = changeSeq
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case deletedRunId
+                case changeSeq
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.DeleteRunResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.deletedRunId = try container.decode(
+                    Swift.String.self,
+                    forKey: .deletedRunId
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "deletedRunId",
+                    "changeSeq"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UpdateRunResponse`.
+        public struct UpdateRunResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/UpdateRunResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/UpdateRunResponse/version`.
+            public var version: Components.Schemas.UpdateRunResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/UpdateRunResponse/run`.
+            public var run: Components.Schemas.RunSummary
+            /// Creates a new `UpdateRunResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - run:
+            public init(
+                version: Components.Schemas.UpdateRunResponse.VersionPayload,
+                run: Components.Schemas.RunSummary
+            ) {
+                self.version = version
+                self.run = run
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case run
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.UpdateRunResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.run = try container.decode(
+                    Components.Schemas.RunSummary.self,
+                    forKey: .run
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "run"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/UpdateRunRequest`.
+        public struct UpdateRunRequest: Codable, Hashable, Sendable {
+            /// Creates a new `UpdateRunRequest`.
+            public init() {}
+            public init(from decoder: any Swift.Decoder) throws {
+                try decoder.ensureNoAdditionalProperties(knownKeys: [])
             }
         }
         /// - Remark: Generated from `#/components/schemas/RunListDocument`.

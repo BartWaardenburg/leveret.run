@@ -2,6 +2,7 @@
  * Domain schemas, errors, and versioned SQLite migrations for the per-user
  * Durable Object store (docs/architecture/decisions/0015-phone-first.md).
  */
+import type { PutTrainingPlanRequest, TrainingPlan } from "@leveret/contract/Plan";
 import type { BestEffortRecord, DistanceRecords } from "@leveret/contract/Records";
 import type { CreateRouteRequest, SavedRoute } from "@leveret/contract/Routes";
 import type {
@@ -210,7 +211,46 @@ export interface StoredRun {
   readonly sampleSha256: string;
   readonly originalObjectKey: string;
   readonly originalSha256: string;
+  readonly trimStartSec: number | null;
+  readonly trimEndSec: number | null;
+  readonly originalDurationSec: number | null;
   readonly changeSeq: number;
+}
+
+export interface StoredRunMetricsUpdate {
+  readonly durationSec: number;
+  readonly distanceM: number;
+  readonly averagePowerW: number | null;
+  readonly maxPowerW: number | null;
+  readonly averageHeartRateBpm: number | null;
+  readonly maxHeartRateBpm: number | null;
+  readonly averageSpeedMps: number | null;
+  readonly averageCadenceSpm: number | null;
+  readonly elevationGainM: number | null;
+  readonly signature64: RunSignature64;
+  readonly bestPowers: ReadonlyArray<BestPowerInput>;
+  readonly bestEfforts: ReadonlyArray<BestEffortRecord>;
+  readonly decouplingPct: number | null;
+  readonly efficiencyWPerBpm: number | null;
+  readonly powerW: ReadonlyArray<number | null>;
+  readonly trimStartSec: number | null;
+  readonly trimEndSec: number | null;
+  readonly originalDurationSec: number;
+}
+
+export type StoredPlan = TrainingPlan;
+export type StoredPutPlanInput = PutTrainingPlanRequest;
+
+export interface StoredAccountCounts {
+  readonly runs: number;
+  readonly routes: number;
+  readonly stretches: number;
+  readonly shoes: number;
+}
+
+export interface StoredAccountDeletionState {
+  readonly scheduledForMs: number | null;
+  readonly counts: StoredAccountCounts;
 }
 
 export interface DeleteEntityResult {
@@ -260,7 +300,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 6;
+export const LATEST_SCHEMA_VERSION = 7;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -271,6 +311,7 @@ export const LATEST_SCHEMA_VERSION = 6;
  * Version 5 adds the nullable `family` column to `runs` for comparisons within one run family.
  * Version 6 adds `shoes`, `routes`, `stretches`, `stretch_attempts`, `user_settings`,
  * `best_efforts`, and editable metadata/efficiency columns on `runs`.
+ * Version 7 adds non-destructive trim columns on `runs`, `training_plan`, and `account_deletion`.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -453,6 +494,28 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       `ALTER TABLE runs ADD COLUMN surface TEXT`,
       `ALTER TABLE runs ADD COLUMN decoupling_pct REAL`,
       `ALTER TABLE runs ADD COLUMN efficiency_w_per_bpm REAL`,
+    ],
+  },
+  {
+    version: 7,
+    statements: [
+      `ALTER TABLE runs ADD COLUMN trim_start_sec INTEGER`,
+      `ALTER TABLE runs ADD COLUMN trim_end_sec INTEGER`,
+      `ALTER TABLE runs ADD COLUMN original_duration_sec INTEGER`,
+      `CREATE TABLE IF NOT EXISTS training_plan (
+        id INTEGER PRIMARY KEY NOT NULL,
+        goal_race TEXT,
+        block_weeks TEXT NOT NULL DEFAULT '[]',
+        adaptations TEXT NOT NULL DEFAULT '[]',
+        updated_at INTEGER NOT NULL,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE TABLE IF NOT EXISTS account_deletion (
+        id INTEGER PRIMARY KEY NOT NULL,
+        scheduled_for INTEGER,
+        updated_at INTEGER NOT NULL,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
     ],
   },
 ];

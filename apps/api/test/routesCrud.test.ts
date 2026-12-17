@@ -20,11 +20,15 @@ import {
   createShoe,
   createStretch,
   deleteRoute,
+  getAccountDeletion,
+  getPlan,
   getRecords,
   getSettings,
   listRoutes,
   listShoes,
   listStretches,
+  putPlan,
+  setAccountDeletion,
   updateSettings,
   updateShoe,
 } from "../src/userStore/entities.ts";
@@ -35,6 +39,7 @@ import {
   type UserStoreSql,
 } from "../src/userStore/schema.ts";
 import {
+  applyRunMetricsUpdate,
   deleteRun,
   getFitnessReport,
   getRun,
@@ -140,6 +145,9 @@ const makeSqliteBackend = (sql: UserStoreSql, deletedKeys?: Array<string>): ApiB
     createWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
     claimWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
     pollWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    listSessions: () => Effect.succeed([]),
+    revokeSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
+    revokeNonCurrentSessionsForDeletion: () => Effect.void,
   },
   putRunObjectCreateOnly: () => Effect.void,
   getRunObject: () => Effect.succeed(null),
@@ -165,6 +173,13 @@ const makeSqliteBackend = (sql: UserStoreSql, deletedKeys?: Array<string>): ApiB
   createStretch: (_userId, id, input) => mapStoreError(createStretch(sql, id, input)),
   getSettings: () => mapStoreError(getSettings(sql)),
   updateSettings: (_userId, patch) => mapStoreError(updateSettings(sql, patch)),
+  applyRunMetricsUpdate: (_userId, runId, update) =>
+    mapStoreError(applyRunMetricsUpdate(sql, runId, update)),
+  getPlan: () => mapStoreError(getPlan(sql)),
+  putPlan: (_userId, input, nowMs) => mapStoreError(putPlan(sql, input, nowMs)),
+  getAccountDeletion: () => mapStoreError(getAccountDeletion(sql)),
+  setAccountDeletion: (_userId, scheduledForMs, nowMs) =>
+    mapStoreError(setAccountDeletion(sql, scheduledForMs, nowMs)),
 });
 
 const authHeaders = {
