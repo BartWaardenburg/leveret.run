@@ -286,20 +286,18 @@ describe("the fitness page with records and a manual CP", () => {
         const strip = HtmlLocator.role("region", { name: "Best efforts" });
         const km = Locator.inside(strip, HtmlLocator.role("group", { name: "Best 1 km" }));
         yield* play.expect(Locator.inside(km, Locator.text("3:21"))).toExist();
-        yield* play
-          .expect(Locator.inside(km, Locator.text("3:21 /km · 360 W · 172 bpm")))
-          .toExist();
+        yield* play.expect(Locator.inside(km, Locator.text("1K"))).toExist();
         const run = play.root.get(
-          Locator.inside(km, HtmlLocator.role("link", { name: "2025-06-01" })),
+          Locator.inside(km, HtmlLocator.role("link", { name: "Sun 1 Jun" })),
         );
         expect(run.attrs?.["href"]).toBe("/runs/run_fast_km");
         const five = Locator.inside(strip, HtmlLocator.role("group", { name: "Best 5 km" }));
-        yield* play.expect(Locator.inside(five, Locator.text("3:54 /km"))).toExist();
+        yield* play.expect(Locator.inside(five, Locator.text("5K"))).toExist();
         yield* play
           .expect(Locator.inside(strip, HtmlLocator.role("group", { name: "Best Half marathon" })))
           .toExist();
 
-        const year = HtmlLocator.role("button", { name: "This year" });
+        const year = HtmlLocator.role("button", { name: "2026" });
         yield* play.click(year);
         yield* play.expect(year).toHaveAttribute("aria-pressed", "true");
         yield* play.expect(Locator.inside(km, Locator.text("3:34"))).toExist();
@@ -311,7 +309,9 @@ describe("the fitness page with records and a manual CP", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const card = HtmlLocator.role("region", { name: "CP update" });
-        yield* play.expect(Locator.inside(card, Locator.text("New CP 288 W (+7 W)"))).toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("New CP candidate"))).toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("+7 W"))).toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("281 W"))).toExist();
         // The loaded runs give no fit of 288 W, so the card names no efforts and no fit error.
         yield* play
           .expect(Locator.inside(card, Locator.text("Fitness report · 90 days")))
@@ -354,9 +354,14 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
         expect(fit).toMatchObject({ cpWatts: 300, effortCount: 8 });
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const card = HtmlLocator.role("region", { name: "CP update" });
-        yield* play.expect(Locator.inside(card, Locator.text("New CP 301 W (+26 W)"))).toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("+26 W"))).toExist();
         yield* play
-          .expect(Locator.inside(card, Locator.text("8 efforts · 90 days · fit error 0.0%")))
+          .expect(
+            Locator.inside(
+              card,
+              Locator.text("Contributing efforts · 8 in 90 days · fit error 0.0%"),
+            ),
+          )
           .toExist();
       }),
     );

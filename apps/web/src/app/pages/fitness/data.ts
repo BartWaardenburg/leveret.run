@@ -1,0 +1,374 @@
+/**
+ * Pure values of the Fitness page: the chart window, the change of a value
+ * in seven days, the points of a hero sparkline, the CP in effect on each
+ * day, and the fit and the efforts behind each critical power.
+ */
+import type { CpHistoryEntry, FitnessDailyPoint, RunSummary } from "@leveret/contract/Runs";
+import { type CpProvenanceEffort, computeCpProvenance } from "@leveret/models/cpProvenance";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import { CP_CHANGE_MIN_W } from "../../criticalPower.ts";
+import { finite, rowDayText } from "../../format.ts";
+import { BEST_DURATIONS, type CpProvenance, criticalPowerFit, isoDate } from "../../runStats.ts";
+
+/** The window of the training load chart and the hero sparklines. */
+export const ChartRange = Schema.Literals(["6w", "3m", "1y"]);
+
+export type ChartRange = typeof ChartRange.Type;
+
+/** The name and the days of each chart window, in the order of the range control. */
+export const CHART_RANGES: ReadonlyArray<{
+  readonly key: ChartRange;
+  readonly name: string;
+  readonly days: number;
+}> = [
+  { key: "6w", name: "6 weeks", days: 42 },
+  { key: "3m", name: "3 months", days: 91 },
+  { key: "1y", name: "1 year", days: 365 },
+];
+
+/** The number of days of a chart window. */
+const rangeDays = (range: ChartRange): number =>
+  Option.match(
+    Arr.findFirst(CHART_RANGES, (entry) => entry.key === range),
+    { onNone: () => 42, onSome: (entry) => entry.days },
+  );
+
+/** The days of the series in a chart window: the newest `days` days. */
+export const windowDays = (
+  series: ReadonlyArray<FitnessDailyPoint>,
+  range: ChartRange,
+): ReadonlyArray<FitnessDailyPoint> => Arr.takeRight(series, rangeDays(range));
+
+/** The days that the change of a hero spans. */
+const CHANGE_DAYS = 7;
+
+/**
+ * The change of a daily value over the last seven days of the series, or
+ * `null` when the series is shorter than eight days.
+ */
+export const sevenDayChange = (
+  series: ReadonlyArray<FitnessDailyPoint>,
+  pick: (point: FitnessDailyPoint) => number,
+): number | null => {
+  const last = Arr.last(series);
+  const before = Arr.get(series, series.length - 1 - CHANGE_DAYS);
+  if (Option.isNone(last) || Option.isNone(before)) {
+    return null;
+  }
+  const now = finite(pick(last.value));
+  const then = finite(pick(before.value));
+  return now === null || then === null ? null : now - then;
+};
+
+/** The minus sign of the Paper design, U+2212. */
+const MINUS = "\u2212";
+
+/** A rounded whole number with a true minus sign, such as `−7`, or `-` when missing. */
+export const wholeText = (value: number | null): string => {
+  if (value === null) {
+    return "-";
+  }
+  const whole = Math.round(value);
+  return whole < 0 ? `${MINUS}${Math.abs(whole)}` : String(whole);
+};
+
+/** A rounded change with its sign, such as `+2` or `−4`. */
+export const changeText = (value: number): string => {
+  const whole = Math.round(value);
+  return whole > 0 ? `+${whole}` : whole < 0 ? `${MINUS}${Math.abs(whole)}` : "0";
+};
+
+/** The start of an ISO day `YYYY-MM-DD` in epoch milliseconds, UTC. */
+export const isoDayMs = (iso: string): number => Date.parse(`${iso}T00:00:00.000Z`);
+
+/** An ISO day as `5 Nov`. */
+export const dayMonthText = (iso: string): string =>
+  Arr.join(Arr.drop(Str.split(" ")(rowDayText(isoDayMs(iso))), 1), " ");
+
+/** An ISO day as `Thu 3 Dec`. */
+export const weekdayText = (iso: string): string => rowDayText(isoDayMs(iso));
+
+/** An ISO day as `Thu 3 Dec 2026`. */
+export const historyDateText = (iso: string): string =>
+  `${weekdayText(iso)} ${Str.slice(0, 4)(iso)}`;
+
+/** One point of a sparkline. */
+export interface SparkPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The size of a hero sparkline, in pixels. */
+export const SPARK = { width: 112, height: 30, pad: 3 };
+
+const round1 = (value: number): number => Math.round(value * 10) / 10;
+
+/**
+ * The y of each value in a sparkline: the lowest value at the bottom and
+ * the highest at the top. A flat series sits in the middle.
+ */
+const sparkY = (values: ReadonlyArray<number>): ((value: number) => number) => {
+  const low = values.length === 0 ? 0 : Math.min(...values);
+  const high = values.length === 0 ? 0 : Math.max(...values);
+  const span = SPARK.height - SPARK.pad * 2;
+  return (value) =>
+    high === low
+      ? SPARK.height / 2
+      : round1(SPARK.pad + span - ((value - low) / (high - low)) * span);
+};
+
+/** The points of a sparkline of daily values, spread over the width. */
+export const sparkPoints = (values: ReadonlyArray<number>): ReadonlyArray<SparkPoint> => {
+  const y = sparkY(values);
+  const step = values.length > 1 ? SPARK.width / (values.length - 1) : 0;
+  return Arr.map(values, (value, index) => ({
+    x: values.length > 1 ? round1(index * step) : SPARK.width,
+    y: y(value),
+  }));
+};
+
+/**
+ * The Leveret CP in effect on each day of the window: the newest CP of the
+ * history on or before the day, or `null` before the first CP.
+ */
+export const cpByDay = (
+  days: ReadonlyArray<FitnessDailyPoint>,
+  history: ReadonlyArray<CpHistoryEntry>,
+): ReadonlyArray<number | null> => {
+  const fitted = Arr.filter(history, (entry) => finite(entry.leveretCpWatts) !== null);
+  return Arr.map(days, (day) =>
+    Option.match(
+      Arr.findLast(fitted, (entry) => entry.date <= day.date),
+      { onNone: () => null, onSome: (entry) => finite(entry.leveretCpWatts) },
+    ),
+  );
+};
+
+/**
+ * The points of the CP sparkline: a step line that holds each CP until the
+ * next one. Days before the first CP have no point.
+ */
+export const cpSparkPoints = (values: ReadonlyArray<number | null>): ReadonlyArray<SparkPoint> => {
+  const known = Arr.filter(values, (value): value is number => value !== null);
+  const y = sparkY(known);
+  const step = values.length > 1 ? SPARK.width / (values.length - 1) : 0;
+  return Arr.flatMap(values, (value, index) => {
+    if (value === null) {
+      return [];
+    }
+    const x = values.length > 1 ? round1(index * step) : SPARK.width;
+    const previous = index === 0 ? null : (values[index - 1] ?? null);
+    return previous === null || previous === value
+      ? [{ x, y: y(value) }]
+      : [
+          { x, y: y(previous) },
+          { x, y: y(value) },
+        ];
+  });
+};
+
+/** A two-parameter CP fit: the CP, W′, the fit error, and the number of efforts. */
+export interface CpFit {
+  readonly cpWatts: number;
+  readonly wPrimeKj: number;
+  readonly standardErrorPct: number;
+  readonly effortCount: number;
+}
+
+/** The fit of the loaded runs up to and with one ISO day. */
+const fitOn = (runs: ReadonlyArray<RunSummary>, iso: string): CpFit | null =>
+  criticalPowerFit(
+    Arr.filter(runs, (run) => {
+      const day = isoDate(run.startedAt);
+      return day !== null && day <= iso;
+    }),
+  );
+
+/**
+ * The fit when it gives `cpWatts` within `CP_CHANGE_MIN_W`, else `null`. The
+ * W′ and the error of another fit do not describe this CP.
+ */
+const matchingFit = (fit: CpFit | null, cpWatts: number | null): CpFit | null =>
+  fit === null || cpWatts === null || Math.abs(fit.cpWatts - cpWatts) >= CP_CHANGE_MIN_W
+    ? null
+    : fit;
+
+/** One row of the CP history with the fit that gives its CP. */
+export interface CpRow {
+  readonly provenance: CpProvenance;
+  readonly fit: CpFit | null;
+  /** The day of the CP before this one, or `null` for the first CP. */
+  readonly previousDate: string | null;
+}
+
+/** The rows of the CP history, newest first, each with its fit and the day of the CP before it. */
+export const cpRows = (
+  rows: ReadonlyArray<CpProvenance>,
+  runs: ReadonlyArray<RunSummary>,
+): ReadonlyArray<CpRow> =>
+  Arr.map(rows, (provenance, index) => {
+    const cp = finite(provenance.entry.leveretCpWatts);
+    const previous = Arr.findFirst(
+      Arr.drop(rows, index + 1),
+      (row) => finite(row.entry.leveretCpWatts) !== null,
+    );
+    return {
+      provenance,
+      fit:
+        cp === null || runs.length === 0
+          ? null
+          : matchingFit(fitOn(runs, provenance.entry.date), cp),
+      previousDate: Option.match(previous, {
+        onNone: () => null,
+        onSome: (row) => row.entry.date,
+      }),
+    };
+  });
+
+/** The durations of the efforts that the provenance names: the standard durations of the fit. */
+const EFFORT_SECONDS = new Set(Arr.map(BEST_DURATIONS, (duration) => duration.seconds));
+
+/** One effort behind a CP: its duration, power, day, run and role against the CP before. */
+export interface CpEffort extends CpProvenanceEffort {
+  readonly test: boolean;
+}
+
+/**
+ * The efforts at the standard durations behind the CP of `asOf`, with their
+ * role against the window of `previousAsOf`: new, maintained, or dropped.
+ */
+export const cpEfforts = (
+  runs: ReadonlyArray<RunSummary>,
+  asOf: string,
+  previousAsOf: string | null,
+): ReadonlyArray<CpEffort> => {
+  const curves = Arr.flatMap(runs, (run) => {
+    const date = isoDate(run.startedAt);
+    return date === null
+      ? []
+      : [
+          {
+            date,
+            runId: run.id,
+            points: Arr.map(run.bestPowers, (best) => ({
+              durationSeconds: best.durationSec,
+              watts: best.watts,
+            })),
+          },
+        ];
+  });
+  const families = new Map(
+    Arr.map(runs, (run): readonly [string, boolean] => [run.id, run.family === "test"]),
+  );
+  const result = computeCpProvenance(
+    curves,
+    asOf,
+    previousAsOf === null ? {} : { previousAsOfDate: previousAsOf },
+  );
+  return Arr.map(
+    Arr.filter(result.contributingEfforts, (effort) => EFFORT_SECONDS.has(effort.durationSeconds)),
+    (effort) => ({
+      ...effort,
+      test: effort.runId !== null && families.get(effort.runId) === true,
+    }),
+  );
+};
+
+/** The day of each test run, for the CP test marks of the load chart. */
+export const testDays = (runs: ReadonlyArray<RunSummary>): ReadonlySet<string> =>
+  new Set(
+    Arr.flatMap(runs, (run) => {
+      const day = run.family === "test" ? isoDate(run.startedAt) : null;
+      return day === null ? [] : [day];
+    }),
+  );
+
+/** The bounds of the CP range bar of the history: the CPs, widened to whole tens. */
+export const cpRange = (
+  rows: ReadonlyArray<CpRow>,
+): { readonly low: number; readonly high: number } | null => {
+  const values = Arr.filter(
+    Arr.map(rows, (row) => finite(row.provenance.entry.leveretCpWatts)),
+    (value): value is number => value !== null,
+  );
+  if (values.length === 0) {
+    return null;
+  }
+  const low = Math.floor(Math.min(...values) / 10) * 10;
+  const high = Math.ceil(Math.max(...values) / 10) * 10;
+  return high === low ? { low: low - 10, high: high + 10 } : { low, high };
+};
+
+/** The newest row of the history with a Leveret CP, or `null`. */
+export const newestFitted = (rows: ReadonlyArray<CpRow>): CpRow | null =>
+  Option.getOrNull(
+    Arr.findFirst(rows, (row) => finite(row.provenance.entry.leveretCpWatts) !== null),
+  );
+
+/** W′ of a fit as `W′ 18.6 kJ`, or `null` without a fit. */
+const wPrimeText = (fit: CpFit | null): string | null =>
+  fit === null ? null : `W\u2032 ${fit.wPrimeKj.toFixed(1)} kJ`;
+
+/** The change of the newest CP since the CP before it, such as `+4 W since 5 Nov`, or `null`. */
+const changeSince = (newest: CpRow | null): string | null =>
+  newest === null || newest.provenance.change === null || newest.previousDate === null
+    ? null
+    : `${changeText(newest.provenance.change)} W since ${dayMonthText(newest.previousDate)}`;
+
+/**
+ * The detail line of the CP hero. A fitted CP shows its change since the CP
+ * before it and W′. A manual CP shows `Manual` and W′. `rising` is `true`
+ * for a fitted CP that rose.
+ */
+export const cpDetailText = (
+  source: "manual" | "fitted",
+  newest: CpRow | null,
+): { readonly text: string; readonly rising: boolean } | null => {
+  const parts = Arr.filter(
+    [source === "manual" ? "Manual" : changeSince(newest), wPrimeText(newest?.fit ?? null)],
+    (part): part is string => part !== null,
+  );
+  const change = newest?.provenance.change ?? null;
+  return parts.length === 0
+    ? null
+    : {
+        text: Arr.join(parts, " · "),
+        rising: source === "fitted" && change !== null && Math.round(change) > 0,
+      };
+};
+
+/**
+ * The points of the CP history, newest first: each CP that differs from the
+ * CP before it. The history holds one entry per run, so most entries repeat
+ * the CP. A history without a Leveret CP keeps every entry with a Stryd CP.
+ */
+export const cpPoints = (rows: ReadonlyArray<CpProvenance>): ReadonlyArray<CpProvenance> =>
+  Arr.some(rows, (row) => finite(row.entry.leveretCpWatts) !== null)
+    ? Arr.filter(
+        rows,
+        (row) =>
+          finite(row.entry.leveretCpWatts) !== null &&
+          (row.change === null || Math.round(row.change) !== 0),
+      )
+    : Arr.filter(rows, (row) => finite(row.entry.strydCpWatts) !== null);
+
+/**
+ * The rows with the fit of all loaded runs on the newest CP, when that fit
+ * gives the CP of the report. The CP of the report holds up to the newest
+ * run, so the newest fit describes it better than the fit on the day the CP
+ * changed.
+ */
+export const withCurrentFit = (
+  rows: ReadonlyArray<CpRow>,
+  runs: ReadonlyArray<RunSummary>,
+  cpWatts: number | null,
+): ReadonlyArray<CpRow> => {
+  const current = runs.length === 0 ? null : matchingFit(criticalPowerFit(runs), cpWatts);
+  const newest = newestFitted(rows);
+  return current === null || newest === null
+    ? rows
+    : Arr.map(rows, (row) => (row === newest ? { ...row, fit: current } : row));
+};

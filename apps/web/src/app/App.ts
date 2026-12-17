@@ -122,7 +122,7 @@ const protectedTitle = (route: AppRoute): string | null =>
 /**
  * The telemetry ribbon of a page that shows the data of one user, or
  * `null` on a public page and without a session. The plan page has its own
- * ribbon, as in the Paper design.
+ * ribbon, and the Fitness page has the fitness cells, as in the Paper design.
  */
 const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
   if (userId === null || protectedTitle(route) === null) {
@@ -130,7 +130,10 @@ const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
   }
   return route._tag === "Plan"
     ? PlanRibbon(h, { key: `plan-ribbon-${userId}`, props: { userId } })
-    : TelemetryRibbon(h, { key: `ribbon-${userId}`, props: { userId } });
+    : TelemetryRibbon(h, {
+        key: `ribbon-${userId}`,
+        props: route._tag === "Fitness" ? { userId, variant: "fitness" } : { userId },
+      });
 };
 
 /** The session of the browser as the `session` query holds it. */

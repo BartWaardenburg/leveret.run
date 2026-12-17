@@ -158,8 +158,8 @@ describe("QA polish across web pages", () => {
             .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
             .toHaveText(/CP298 W/u);
           yield* play
-            .expect(Locator.className("rr-hero-grid"))
-            .toHaveText(/Critical power298 WManual/u);
+            .expect(HtmlLocator.role("group", { name: "Critical power" }))
+            .toHaveText(/Critical power298WManual/u);
           yield* play.click(HtmlLocator.role("button", { name: "Keep 298 W" }));
           yield* play
             .expect(HtmlLocator.role("status"))

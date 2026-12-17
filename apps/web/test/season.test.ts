@@ -31,7 +31,7 @@ const strydOnlyFitness = {
 
 /** The text of each type badge of a CP history table. */
 const cpTypes = (table: Locator.Node): ReadonlyArray<string> =>
-  Arr.map(Locator.all(table, Locator.className("rr-type")), (badge) => Locator.textOf(badge));
+  Arr.map(Locator.all(table, Locator.className("rr-fit-type")), (badge) => Locator.textOf(badge));
 
 /** The locator of the CP history table. */
 const CP_TABLE = HtmlLocator.role("table", { name: "Critical power" });
@@ -192,17 +192,13 @@ describe("the season on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(HtmlLocator.role("group", { name: "Best 20 min" }))
-            .toHaveText("20 min315W3 Dec 2026");
-          yield* play
-            .expect(HtmlLocator.role("group", { name: "Best 60 min" }))
-            .toHaveText("60 min250W12 Dec 2026");
+            .expect(HtmlLocator.role("region", { name: "Power duration" }))
+            .toHaveText(/CP 301 W/u);
           const history = play.root.get(HtmlLocator.role("table", { name: "Critical power" }));
-          const types = Arr.map(Locator.all(history, Locator.className("rr-type")), (badge) =>
+          const types = Arr.map(Locator.all(history, Locator.className("rr-fit-type")), (badge) =>
             Locator.textOf(badge),
           );
-          expect(Arr.filter(types, (type) => type === "Test")).toHaveLength(1);
-          expect(types).toHaveLength(11);
+          expect(types).toStrictEqual(["Test", "Auto"]);
         }),
       );
     },
@@ -216,7 +212,7 @@ describe("the season on the test host", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.expect(CP_TABLE).toExist();
         const types = cpTypes(play.root.get(CP_TABLE));
-        expect(types).toHaveLength(11);
+        expect(types).toHaveLength(2);
         expect(Arr.filter(types, (type) => type !== "Unknown")).toStrictEqual([]);
       }),
     );
@@ -248,10 +244,10 @@ describe("the season on the test host", () => {
           .toExist();
         yield* play
           .expect(HtmlLocator.role("group", { name: "Efforts in 90 days" }))
-          .toHaveText(/3 min.*12 min.*20 min/u);
+          .toHaveText(/3m.*12m.*20m/u);
         yield* play
           .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
-          .toHaveText(/CPNot fittedRuns/u);
+          .toHaveText("CPNot fittedLast 7 days0.0 kmRuns0Last testThu 3 DecLast run16 Dec 2026");
       }),
     );
   });
