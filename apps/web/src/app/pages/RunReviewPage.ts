@@ -5,6 +5,7 @@ import { MetricStatView } from "@leveret/ui/components/MetricStatView";
 import { elevationChart, ROUTE_TONE_COLORS, routeMap } from "@leveret/ui/components/RouteMapView";
 import { RunSignatureView } from "@leveret/ui/components/RunSignatureView";
 import {
+  type ChartEvents,
   chartLayout,
   seriesOpacities,
   TimeSeriesChartView,
@@ -14,6 +15,7 @@ import {
   elevationProfile,
   type RouteFrame,
   routeGeometry,
+  routePart,
   type RouteTone,
 } from "@leveret/ui/geometry/route";
 import { computeAerobicDecoupling } from "@leveret/models/Load";
@@ -22,8 +24,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Head } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Command, Component, Head } from "effect/ui";
+import { Html, HtmlFiles } from "effect/ui/html";
 import {
   clockText,
   dayText,
@@ -39,9 +41,19 @@ import {
   structureText,
   timeText,
 } from "../format.ts";
+import { gpxFilename, gpxFromRun } from "../gpx.ts";
 import { GetRun, ListRuns, userQueryArgs } from "../leveret.ts";
+import {
+  clampRange,
+  MIN_RANGE_SEC,
+  type RangeSummary,
+  rangeSummary,
+  type TimeRange,
+} from "../rangeInspector.ts";
 import { AppRoute } from "../routes.ts";
 import { RunControls } from "./RunControls.ts";
+import { rangeControls, ReviewMessage, selectionStrip } from "./review/RangeInspector.ts";
+import { SaveStretchSheet } from "./review/SaveStretchSheet.ts";
 import {
   cardHeading,
   familyBadge,
@@ -767,15 +779,26 @@ const sharedTarget = (
   });
 };
 
+/** The message of a range event of the chart. */
+const chartMessage = (event: ChartEvents): ReviewMessage =>
+  event._tag === "SelectedRange"
+    ? ReviewMessage.SelectedRange({
+        startSeconds: event.startSeconds,
+        endSeconds: event.endSeconds,
+      })
+    : ReviewMessage.ClearedRange();
+
 /**
  * The workout card: the strip above the chart lanes with the target bands,
  * the legend and the hover readout below them, or the chart alone for a run
- * without steps.
+ * without steps. A drag over the chart or the start and end controls below
+ * it select a range.
  */
-const chartSection = <M>(
-  h: Html.H<M>,
+const chartSection = (
+  h: Html.H<ReviewMessage>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
+  selection: TimeRange | null,
 ) => {
   const seconds = reviewSeconds(detail);
   const targets = stepTargets(steps);
@@ -796,6 +819,10 @@ const chartSection = <M>(
             sampleSeconds: 1,
             durationSeconds: seconds,
             width: CHART_WIDTH,
+            selection:
+              selection === null
+                ? null
+                : { startSeconds: selection.startSec, endSeconds: selection.endSec },
             ...boundaries,
             ...(targets.length === 0 ? {} : { targets, legend: workoutLegend(target) }),
             ...(steps.length === 0
@@ -808,9 +835,11 @@ const chartSection = <M>(
                   })),
                 }),
           },
+          onEmit: chartMessage,
         }),
       ),
     ),
+    seconds >= MIN_RANGE_SEC ? rangeControls(h, seconds, selection) : null,
   );
 };
 
@@ -895,6 +924,7 @@ const routeCard = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
+  summary: RangeSummary | null,
 ) => {
   const tones = sampleTones(detail, steps);
   const geometry = routeGeometry(detail.columns, tones, MAP_FRAME);
@@ -956,6 +986,9 @@ const routeCard = <M>(
                     geometry,
                     MAP_FRAME,
                     `Route: ${numberText(kilometres(detail.run.distanceM), 2)} km`,
+                    summary === null
+                      ? null
+                      : routePart(detail.columns, MAP_FRAME, summary.from, summary.to),
                   ),
                 ),
               side,
@@ -1018,13 +1051,67 @@ const steadyLine = <M>(
         );
 };
 
-const review = <M>(
-  h: Html.H<M>,
+/** `true` for a run with at least two GPS positions, which a GPX file can hold. */
+const hasTrack = (detail: RunDetailDocument): boolean => {
+  let found = 0;
+  for (const [index, lat] of detail.columns.lat.entries()) {
+    if (finite(lat) !== null && finite(detail.columns.lon[index]) !== null) {
+      found += 1;
+      if (found >= 2) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+/** The model of the review: the selected range and whether its stretch sheet is open. */
+const ReviewModel = Schema.Struct({
+  selection: Schema.NullOr(Schema.Struct({ startSec: Schema.Finite, endSec: Schema.Finite })),
+  sheet: Schema.Boolean,
+});
+
+type ReviewModel = typeof ReviewModel.Type;
+
+/** The sticky strip of the selected range and its Save as Stretch sheet. */
+const inspectorStrip = (
+  h: Html.H<ReviewMessage>,
+  userId: string,
+  run: RunSummary,
+  summary: RangeSummary | null,
+  sheet: boolean,
+) =>
+  summary === null
+    ? null
+    : [
+        selectionStrip(h, summary, sheet),
+        sheet
+          ? SaveStretchSheet(h, {
+              key: `sheet-${userId}-${summary.range.startSec}-${summary.range.endSec}`,
+              props: {
+                runId: run.id,
+                startedAt: run.startedAt,
+                durationSec: summary.durationSec,
+                distanceM: summary.distanceM,
+                elevationGainM: summary.elevationGainM,
+                avgGradePct: summary.avgGradePct,
+                averagePowerW: summary.averagePowerW,
+                averageHeartRateBpm: summary.averageHeartRateBpm,
+              },
+              onEmit: () => ReviewMessage.ClosedSheet(),
+            })
+          : null,
+      ];
+
+const review = (
+  h: Html.H<ReviewMessage>,
   userId: string,
   detail: RunDetailDocument,
   earlier: ReadonlyArray<RunSummary>,
+  model: ReviewModel,
 ) => {
   const run = detail.run;
+  const summary = model.selection === null ? null : rangeSummary(detail, model.selection);
   const bars = signatureBars(run.signature64);
   const steps = detail.stepResults ?? [];
   const iso = isoText(run.startedAt);
@@ -1073,27 +1160,58 @@ const review = <M>(
         ),
         headerReadouts(h, run, steps, earlier[0]),
       ),
-    RunControls(h, { key: `controls-${run.id}`, props: { userId, run } }),
-    routeCard(h, detail, steps),
-    chartSection(h, detail, steps),
+    RunControls(h, {
+      key: `controls-${run.id}`,
+      props: { userId, run, gpx: hasTrack(detail) },
+      onEmit: () => ReviewMessage.ExportedGpx(),
+    }),
+    inspectorStrip(h, userId, run, summary, model.sheet),
+    routeCard(h, detail, steps, summary),
+    chartSection(h, detail, steps, model.selection),
     steps.length === 0 ? null : stepsTable(h, steps),
     earlierRunsSection(h, run, earlier),
   );
 };
 
+/** Asks the browser to save a GPX file that the review built. */
+const DownloadGpx = Command.make(
+  "leveret/DownloadGpx",
+  { args: { filename: Schema.String, text: Schema.String } },
+  ({ filename, text }) =>
+    HtmlFiles.download(new File([text], filename, { type: "application/gpx+xml" })),
+);
+
+/**
+ * The range after a slider moved one edge to `text`. The moved edge stops
+ * one second before the other edge, so the range keeps its direction.
+ */
+const movedRange = (
+  current: TimeRange | null,
+  edge: "start" | "end",
+  text: string,
+  totalSec: number,
+): TimeRange | null => {
+  const value = Number(text);
+  const range = current ?? { startSec: 0, endSec: Math.round(totalSec) };
+  return edge === "start"
+    ? clampRange(Math.min(value, range.endSec - MIN_RANGE_SEC), range.endSec, totalSec)
+    : clampRange(range.startSec, Math.max(value, range.startSec + MIN_RANGE_SEC), totalSec);
+};
+
 /**
  * The review of one run: the tinted header card with the readouts and the
- * steady-section decoupling, the edit and delete controls, the route map
- * with the elevation profile, the workout strip above the 1 Hz chart lanes
- * with the target bands, the
+ * steady-section decoupling, the edit, delete and GPX export controls, the
+ * strip of a selected range with its Save as Stretch sheet, the route map
+ * with the elevation profile and the selected part, the workout strip above
+ * the 1 Hz chart lanes with the target bands and the range controls, the
  * planned and actual steps with their target lanes, and the earlier runs of
  * the same family.
  */
 export const RunReviewPage = Html.component({
   name: "RunReviewPage",
   props: Schema.Struct({ userId: Schema.String, runId: Schema.String }),
-  model: Schema.Null,
-  message: Schema.Never,
+  model: ReviewModel,
+  message: ReviewMessage,
   queries: {
     run: {
       query: GetRun,
@@ -1103,12 +1221,50 @@ export const RunReviewPage = Html.component({
   },
 })
   .make({
-    init: () => null,
-    update: ($) => $.model,
+    init: () => ({ selection: null, sheet: false }),
+    update: {
+      SelectedRange: ($, { startSeconds, endSeconds }) => {
+        const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
+        return $.evolve({ selection: clampRange(startSeconds, endSeconds, total), sheet: false });
+      },
+      ClearedRange: ($) => $.evolve({ selection: null, sheet: false }),
+      MovedStart: ($, { text }) => {
+        const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
+        return $.evolve({ selection: movedRange($.model.selection, "start", text, total) });
+      },
+      MovedEnd: ($, { text }) => {
+        const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
+        return $.evolve({ selection: movedRange($.model.selection, "end", text, total) });
+      },
+      OpenedSheet: ($) => $.evolve({ sheet: $.model.selection !== null }),
+      ClosedSheet: ($) => $.evolve({ sheet: false }),
+      ExportedGpx: ($) => {
+        if (!AsyncResult.isSuccess($.queries.run)) {
+          return $.evolve({});
+        }
+        const detail = $.queries.run.value;
+        const name = runTitle(detail.run);
+        const text = gpxFromRun({
+          startedAt: detail.run.startedAt,
+          name,
+          elapsedSec: detail.columns.elapsedSec,
+          lat: detail.columns.lat,
+          lon: detail.columns.lon,
+          altitudeM: detail.columns.altitudeM,
+        });
+        return text === null
+          ? $.evolve({})
+          : $.run(
+              DownloadGpx.make({ filename: gpxFilename(name, detail.run.startedAt), text }).pipe(
+                Command.asNoop,
+              ),
+            );
+      },
+    },
     head: ({ queries }) => [
       Head.title(AsyncResult.isSuccess(queries.run) ? runTitle(queries.run.value.run) : "Run"),
     ],
-    view: (h) =>
+    view: (h, model) =>
       AsyncResult.match(h.queries.run, {
         onInitial: () => h.section.class("rr-page").children(pageHeading(h, "Run"), loading(h)),
         onFailure: (failure) => {
@@ -1130,6 +1286,7 @@ export const RunReviewPage = Html.component({
             AsyncResult.isSuccess(h.queries.runs)
               ? earlierRunsOfFamily(value.run, h.queries.runs.value.runs)
               : [],
+            model,
           ),
       }),
   })

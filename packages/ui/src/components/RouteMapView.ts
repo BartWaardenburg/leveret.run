@@ -30,16 +30,22 @@ const SHARED_LABEL_PX = 16;
 /** The radius of a kilometre mark, in pixels. */
 const KM_MARK_RADIUS = 3;
 
+/** The width of the halo under a highlighted part of the trace, in pixels. */
+const HIGHLIGHT_WIDTH = 10;
+
 /**
  * The map of a run: the trace on a paper ground with the start, the finish
  * and the kilometre marks. A work step over its target is deep heather, and
- * under it is a dashed ochre line (DESIGN.md).
+ * under it is a dashed ochre line (DESIGN.md). A `highlight` path, such as
+ * the part of a selected time range, gets a wide heather halo under the
+ * trace.
  */
 export const routeMap = <M>(
   h: Html.H<M>,
   geometry: RouteGeometry,
   frame: RouteFrame,
   label: string,
+  highlight: string | null = null,
 ): Svg<M> =>
   h.svg
     .attrs({
@@ -60,6 +66,18 @@ export const routeMap = <M>(
         rx: "10",
         fill: palette.paper,
       }),
+      highlight === null
+        ? null
+        : h.path.attrs({
+            d: highlight,
+            fill: "none",
+            stroke: palette.heather,
+            "stroke-width": String(HIGHLIGHT_WIDTH),
+            "stroke-opacity": "0.75",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            "data-highlight": "",
+          }),
       h.g.attrs({ fill: "none", "stroke-linecap": "round", "stroke-linejoin": "round" }).children(
         Arr.map(geometry.segments, (segment, index) =>
           h.path.key(`segment-${index}`).attrs({

@@ -1,0 +1,369 @@
+import { describe, expect, layer } from "@effect/vitest";
+import * as Arr from "effect/Array";
+import * as Str from "effect/String";
+import * as Effect from "effect/Effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as Layer from "effect/Layer";
+import { Router } from "effect/ui";
+import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { App } from "../src/app/App.ts";
+import { AppRoute } from "../src/app/routes.ts";
+import {
+  apiRoutes,
+  bodiesOf,
+  gpsRoutes,
+  gpsRun,
+  prepareRoutes,
+  sampleRecords,
+  sampleSettings,
+  sent,
+  urlsOf,
+} from "./apiFake.ts";
+
+/** What the entry module provides, and a fake of the browser downloads. */
+const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api, TestFiles.layer).pipe(
+    Layer.provideMerge(TestHost.layer()),
+  );
+
+const mouse = { button: 0, x: 0, y: 0, pointerId: 1, pointerType: "mouse" };
+
+const keydown = (key: string) => ({
+  key,
+  code: key,
+  shift: false,
+  ctrl: false,
+  alt: false,
+  meta: false,
+  composing: false,
+  repeat: false,
+  editable: false,
+});
+
+describe("the range inspector of a run review", () => {
+  const api = apiRoutes({ ...prepareRoutes, ...gpsRoutes });
+
+  layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {
+    it.effect("selects a range with a drag and shows its numbers and its part of the route", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const strip = HtmlLocator.role("region", { name: "Selected range" });
+        yield* play.expect(strip).toBeAbsent();
+        expect(play.root.all(Locator.attr("data-highlight"))).toHaveLength(0);
+
+        // 300 samples give 160 slots: slot 10 reads second 19 and slot 50 second 94.
+        yield* play.fire(Locator.attr("data-slot", "10"), "pointerdown", mouse);
+        yield* play.fire(Locator.attr("data-slot", "50"), "pointerenter", mouse);
+        yield* play.fire(Locator.attr("data-slot", "50"), "pointerup", mouse);
+
+        yield* play.expect(strip).toHaveAttribute("data-range", "19-94");
+        const cell = (name: string) =>
+          Locator.inside(strip, Locator.inside(Locator.tag("div"), Locator.text(name)));
+        yield* play.expect(cell("Duration")).toExist();
+        yield* play.expect(Locator.inside(strip, Locator.text("0:19 to 1:34"))).toExist();
+        yield* play.expect(Locator.inside(strip, Locator.text("1:15"))).toExist();
+        yield* play.expect(Locator.inside(strip, Locator.text("0.25"))).toExist();
+        yield* play.expect(Locator.inside(strip, Locator.text("254"))).toExist();
+        yield* play.expect(Locator.inside(strip, Locator.text("140"))).toExist();
+        yield* play.expect(Locator.inside(strip, Locator.text("5:00"))).toExist();
+        yield* play.expect(Locator.inside(strip, Locator.text("180"))).toExist();
+        yield* play.expect(Locator.attr("data-selection", "19-94")).toExist();
+        yield* play.expect(Locator.attr("data-highlight")).toExist();
+        yield* play
+          .expect(HtmlLocator.role("slider", { name: "Start" }))
+          .toHaveAttribute("aria-valuetext", "0:19");
+
+        yield* play.fire(strip, "keydown", keydown("Escape"));
+        yield* play.expect(strip).toBeAbsent();
+        expect(play.root.all(Locator.attr("data-highlight"))).toHaveLength(0);
+      }),
+    );
+
+    it.effect("selects a range with the start and end sliders and clears it", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const strip = HtmlLocator.role("region", { name: "Selected range" });
+        const clear = Locator.inside(
+          HtmlLocator.role("group", { name: "Range" }),
+          HtmlLocator.role("button", { name: "Clear" }),
+        );
+        yield* play.expect(clear).toHaveAttribute("disabled", "");
+        yield* play.type(HtmlLocator.label("Start"), "60");
+        yield* play.expect(strip).toHaveAttribute("data-range", "60-299");
+        yield* play.type(HtmlLocator.label("End"), "30");
+        yield* play.expect(strip).toHaveAttribute("data-range", "60-61");
+        yield* play.type(HtmlLocator.label("End"), "120");
+        yield* play.expect(strip).toHaveAttribute("data-range", "60-120");
+        yield* play.click(clear);
+        yield* play.expect(strip).toBeAbsent();
+      }),
+    );
+
+    it.effect("saves a range as a stretch with its distance, climb and first attempt", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(HtmlLocator.label("Start"), "19");
+        yield* play.type(HtmlLocator.label("End"), "94");
+        yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
+        const sheet = HtmlLocator.role("region", { name: "Save as stretch" });
+        yield* play.expect(sheet).toExist();
+        expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Distance (m)")))).toBe("250");
+        expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Gain (m)")))).toBe("6");
+
+        yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
+        yield* play.expect(HtmlLocator.role("alert")).toHaveText("Enter a name.");
+        expect(Arr.drop(sent(api, "POST"), before)).toStrictEqual([]);
+
+        yield* play.type(HtmlLocator.label("Name"), "Dike climb");
+        yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved: Water tower climb");
+        const link = play.root.get(HtmlLocator.role("link", { name: "Open Stretches in Prepare" }));
+        expect(link.attrs?.["href"]).toBe("/prepare");
+        const posts = Arr.drop(sent(api, "POST"), before);
+        expect(urlsOf(posts)).toStrictEqual(["http://api.test/stretches"]);
+        expect(yield* bodiesOf(posts)).toStrictEqual([
+          {
+            name: "Dike climb",
+            distanceM: 250,
+            elevationGainM: 6,
+            avgGradePct: 3,
+            attempts: [
+              {
+                runId: gpsRun.id,
+                date: "2026-10-15",
+                elapsedSeconds: 75,
+                averagePowerW: 254,
+                averageHeartRateBpm: 140,
+              },
+            ],
+          },
+        ]);
+        yield* play.click(HtmlLocator.role("button", { name: "Close" }));
+        yield* play.expect(sheet).toBeAbsent();
+      }),
+    );
+
+    it.effect("downloads the GPS track of the run as a GPX file", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Export GPX" }));
+        yield* TestHost.settle;
+        const files = yield* TestFiles.downloads;
+        expect(Arr.map(files, (file) => file.name)).toStrictEqual(["2026-10-15-dike-tower.gpx"]);
+        const [file] = files;
+        const text = file === undefined ? "" : yield* Effect.promise(() => file.text());
+        expect(text).toContain("<name>Dike &amp; tower</name>");
+        expect(Str.split("<trkpt ")(text).length - 1).toBe(300);
+      }),
+    );
+  });
+});
+
+describe("the fitness page with records and a manual CP", () => {
+  const manual = { ...sampleSettings, cpMode: "manual" as const, manualCpWatts: 281 };
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "/records": { status: 200, body: sampleRecords },
+    "/settings": { status: 200, body: { version: 1, settings: manual } },
+    "PATCH /settings": {
+      status: 200,
+      body: { version: 1, settings: { ...manual, manualCpWatts: 288, changeSeq: 7 } },
+    },
+  });
+
+  layer(appTest("/fitness", api.layer), { buildPerTest: true })("/fitness", (it) => {
+    it.effect("shows the Best Efforts of all time and of this year with their runs", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const strip = HtmlLocator.role("region", { name: "Best efforts" });
+        const km = Locator.inside(strip, HtmlLocator.role("group", { name: "Best 1 km" }));
+        yield* play.expect(Locator.inside(km, Locator.text("3:21"))).toExist();
+        yield* play
+          .expect(Locator.inside(km, Locator.text("3:21 /km · 360 W · 172 bpm")))
+          .toExist();
+        const run = play.root.get(
+          Locator.inside(km, HtmlLocator.role("link", { name: "2025-06-01" })),
+        );
+        expect(run.attrs?.["href"]).toBe("/runs/run_fast_km");
+        const five = Locator.inside(strip, HtmlLocator.role("group", { name: "Best 5 km" }));
+        yield* play.expect(Locator.inside(five, Locator.text("3:54 /km"))).toExist();
+        yield* play
+          .expect(Locator.inside(strip, HtmlLocator.role("group", { name: "Best Half marathon" })))
+          .toExist();
+
+        const year = HtmlLocator.role("button", { name: "This year" });
+        yield* play.click(year);
+        yield* play.expect(year).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(Locator.inside(km, Locator.text("3:34"))).toExist();
+        yield* play.expect(Locator.inside(five, Locator.text("No effort"))).toExist();
+      }),
+    );
+
+    it.effect("offers the fitted CP and keeps the manual CP for the visit", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const card = HtmlLocator.role("region", { name: "CP update" });
+        yield* play.expect(Locator.inside(card, Locator.text("New CP 288 W (+7 W)"))).toExist();
+        yield* play
+          .expect(Locator.inside(card, Locator.text("· 90 days · fit error", { exact: false })))
+          .toExist();
+        const before = sent(api, "PATCH").length;
+        yield* play.click(HtmlLocator.role("button", { name: "Keep 281 W" }));
+        yield* play.expect(card).toBeAbsent();
+        expect(Arr.drop(sent(api, "PATCH"), before)).toStrictEqual([]);
+      }),
+    );
+
+    it.effect("accepts the fitted CP as the manual CP with a PATCH", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "PATCH").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Accept 288 W" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Manual CP set to 288 W.");
+        yield* play.expect(HtmlLocator.role("region", { name: "CP update" })).toBeAbsent();
+        const patches = Arr.drop(sent(api, "PATCH"), before);
+        expect(urlsOf(patches)).toStrictEqual(["http://api.test/settings"]);
+        expect(yield* bodiesOf(patches)).toStrictEqual([{ manualCpWatts: 288 }]);
+      }),
+    );
+  });
+});
+
+describe("the settings depth", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "PATCH /settings": [
+      { status: 200, body: { version: 1, settings: { ...sampleSettings, distanceUnit: "mi" } } },
+    ],
+    "POST /shoes": {
+      status: 200,
+      body: {
+        version: 1,
+        shoe: {
+          id: "shoe_new",
+          brand: "Hoka",
+          model: "Mach 6",
+          customName: null,
+          startingKm: 120,
+          limitKm: 800,
+          loggedKm: 0,
+          defaultFamilies: ["easy", "long"],
+          retiredAt: null,
+          changeSeq: 9,
+        },
+      },
+    },
+  });
+
+  layer(appTest("/settings", api.layer), { buildPerTest: true })("/settings", (it) => {
+    it.effect("updates the units sample at once when a unit changes", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const sample = Locator.attr("data-units-sample");
+        yield* play.expect(sample).toHaveText("5:12 /km · 18 °C · 242 W · 84% CP");
+        const distance = HtmlLocator.role("group", { name: "Distance" });
+        yield* play.click(Locator.inside(distance, HtmlLocator.role("button", { name: "mi" })));
+        yield* play.expect(sample).toHaveText("8:22 /mi · 18 °C · 242 W · 84% CP");
+      }),
+    );
+
+    it.effect("checks the zone boundaries, saves them for the session, and resets them", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "PATCH").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const zones = HtmlLocator.role("table", { name: "Power zones" });
+        const save = HtmlLocator.role("button", { name: "Save" });
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+        yield* play
+          .expect(Locator.text("Applies to this session only. Past reviews keep their zones."))
+          .toExist();
+        const second = HtmlLocator.label("Z2 to Z3");
+        yield* play.expect(Locator.text("245 W")).toExist();
+
+        yield* play.type(second, "78");
+        yield* play.expect(second).toHaveAttribute("aria-invalid", "true");
+        yield* play.expect(Locator.text("Zone must be at least 5% CP wide.")).toExist();
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+
+        yield* play.type(second, "88");
+        yield* play.expect(second).toHaveAttribute("aria-invalid", "false");
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
+        yield* play.expect(Locator.inside(zones, Locator.text("75.0 to 88.0"))).toExist();
+        yield* play.expect(Locator.inside(zones, Locator.text("216 to 253"))).toExist();
+
+        yield* play.click(HtmlLocator.role("button", { name: "W" }));
+        expect(HtmlLocator.value(play.root.get(second))).toBe("253");
+        // 253 W of a CP of 288 W reads 87.8% CP, and the unit change alone changes nothing.
+        yield* play.expect(Locator.text("87.8% CP")).toExist();
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+
+        yield* play.click(HtmlLocator.role("button", { name: "Reset to defaults" }));
+        expect(HtmlLocator.value(play.root.get(second))).toBe("245");
+        yield* play.click(HtmlLocator.role("button", { name: "Discard" }));
+        expect(HtmlLocator.value(play.root.get(second))).toBe("253");
+        expect(Arr.drop(sent(api, "PATCH"), before)).toStrictEqual([]);
+      }),
+    );
+
+    it.effect("adds a shoe with a starting km, a limit preset and default families", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Add shoe" }));
+        expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Starting km")))).toBe("0");
+        const limit = HtmlLocator.role("group", { name: "Limit" });
+        yield* play
+          .expect(Locator.inside(limit, HtmlLocator.role("button", { name: "650 km" })))
+          .toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(HtmlLocator.label("Limit km")).toBeAbsent();
+
+        yield* play.type(HtmlLocator.label("Brand"), "Hoka");
+        yield* play.type(HtmlLocator.label("Model"), "Mach 6");
+        yield* play.type(HtmlLocator.label("Starting km"), "120");
+        yield* play.click(Locator.inside(limit, HtmlLocator.role("button", { name: "Custom" })));
+        yield* play.type(HtmlLocator.label("Limit km"), "720");
+        yield* play.click(Locator.inside(limit, HtmlLocator.role("button", { name: "800 km" })));
+        yield* play.expect(HtmlLocator.label("Limit km")).toBeAbsent();
+        const families = HtmlLocator.role("group", { name: "Default for" });
+        yield* play.click(Locator.inside(families, HtmlLocator.role("button", { name: "Long" })));
+        yield* play.click(Locator.inside(families, HtmlLocator.role("button", { name: "Easy" })));
+        yield* play.click(Locator.inside(families, HtmlLocator.role("button", { name: "Test" })));
+        yield* play.click(Locator.inside(families, HtmlLocator.role("button", { name: "Test" })));
+        yield* play
+          .expect(Locator.inside(families, HtmlLocator.role("button", { name: "Easy" })))
+          .toHaveAttribute("aria-pressed", "true");
+        yield* play.click(HtmlLocator.role("button", { name: "Save shoe" }));
+        yield* play.expect(HtmlLocator.role("form", { name: "Add shoe" })).toBeAbsent();
+        expect(yield* bodiesOf(Arr.drop(sent(api, "POST"), before))).toStrictEqual([
+          {
+            brand: "Hoka",
+            model: "Mach 6",
+            customName: null,
+            startingKm: 120,
+            limitKm: 800,
+            defaultFamilies: ["easy", "long"],
+          },
+        ]);
+      }),
+    );
+  });
+});
+
+describe("the import page", () => {
+  const api = apiRoutes(prepareRoutes);
+
+  layer(appTest("/import", api.layer), { buildPerTest: true })("/import", (it) => {
+    it.effect("names the FIT input by its visible title, without an aria-label", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const input = play.root.get(HtmlLocator.label("FIT files"));
+        expect(input.tag).toBe("input");
+        expect(input.attrs?.["aria-label"]).toBeUndefined();
+        expect(input.attrs?.["aria-labelledby"]).toBe("fit-files-name");
+      }),
+    );
+  });
+});

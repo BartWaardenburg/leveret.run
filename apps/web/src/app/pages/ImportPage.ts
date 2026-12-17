@@ -190,18 +190,20 @@ export const ImportPage = Html.component({
           .class("rr-card", "rr-card-pad")
           .style({ display: "grid", gap: "18px", maxWidth: "760px" })
           .children(
-            h.div.class("rr-dropzone").children(
+            h.label.class("rr-dropzone").children(
               icon(h, "import", 24),
-              h.span
-                .class("rr-dropzone-title")
-                .attr("aria-hidden", "true")
-                .children("Drop .fit files or choose them"),
+              h.span.class("rr-dropzone-title").attr("id", "fit-files-name").children("FIT files"),
               h.span
                 .class("rr-muted")
                 .attr("aria-hidden", "true")
-                .children("Up to 12 MB each · Watch runs arrive on their own"),
+                .children("Drop .fit files or choose them · Up to 12 MB each"),
               h.input
-                .attrs({ type: "file", accept: ".fit", multiple: "", "aria-label": "FIT files" })
+                .attrs({
+                  type: "file",
+                  accept: ".fit",
+                  multiple: "",
+                  "aria-labelledby": "fit-files-name",
+                })
                 .value("")
                 .on("change", ({ files }) => ImportMessage.ChoseFiles({ files })),
             ),

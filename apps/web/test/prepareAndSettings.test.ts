@@ -278,14 +278,34 @@ describe("the settings page", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Save shoe" }));
         yield* play.expect(HtmlLocator.role("form", { name: "Add shoe" })).toBeAbsent();
         expect(yield* bodiesOf(Arr.drop(sent(api, "POST"), posts))).toStrictEqual([
-          { brand: "Hoka", model: "Clifton 9", customName: null, startingKm: 0, limitKm: 700 },
+          {
+            brand: "Hoka",
+            model: "Clifton 9",
+            customName: null,
+            startingKm: 0,
+            limitKm: 650,
+            defaultFamilies: [],
+          },
         ]);
 
-        yield* play.click(HtmlLocator.role("button", { name: "Retire Tempo pair" }));
+        const retire = HtmlLocator.role("button", { name: "Retire Tempo pair" });
+        yield* play.click(retire);
+        const confirm = HtmlLocator.role("group", { name: "Retire Tempo pair" });
+        yield* play.expect(Locator.inside(confirm, Locator.text("512 km · 0 runs"))).toExist();
+        yield* play.click(
+          Locator.inside(confirm, HtmlLocator.role("button", { name: "Keep shoe" })),
+        );
+        yield* play.expect(confirm).toBeAbsent();
+        expect(Arr.drop(sent(api, "PATCH"), patches)).toStrictEqual([]);
+
+        yield* play.click(retire);
+        yield* play.click(
+          Locator.inside(confirm, HtmlLocator.role("button", { name: "Retire shoe" })),
+        );
         yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
-        const retire = Arr.drop(sent(api, "PATCH"), patches);
-        expect(urlsOf(retire)).toStrictEqual(["http://api.test/shoes/shoe_endorphin"]);
-        const [body] = yield* bodiesOf(retire);
+        const retired = Arr.drop(sent(api, "PATCH"), patches);
+        expect(urlsOf(retired)).toStrictEqual(["http://api.test/shoes/shoe_endorphin"]);
+        const [body] = yield* bodiesOf(retired);
         expect(body).toStrictEqual({ retiredAt: expect.any(Number) });
       }),
     );
@@ -459,10 +479,29 @@ describe("the form requests", () => {
   });
 
   it("checks a new shoe: brand and model, a starting km of 0 or more, and a positive limit", () => {
-    const form = { brand: "Hoka", model: "Mach 6", customName: "", startingKm: "", limitKm: "" };
+    const form = {
+      brand: "Hoka",
+      model: "Mach 6",
+      customName: "",
+      startingKm: "",
+      limitKm: "",
+      customLimit: true,
+      families: [],
+    };
     expect(shoeRequest(form)).toStrictEqual({
       ok: true,
-      request: { brand: "Hoka", model: "Mach 6", customName: null, startingKm: 0, limitKm: null },
+      request: {
+        brand: "Hoka",
+        model: "Mach 6",
+        customName: null,
+        startingKm: 0,
+        limitKm: null,
+        defaultFamilies: [],
+      },
+    });
+    expect(shoeRequest({ ...form, families: ["test", "easy"] })).toMatchObject({
+      ok: true,
+      request: { defaultFamilies: ["easy", "test"] },
     });
     expect(shoeRequest({ ...form, brand: " " })).toStrictEqual({
       ok: false,

@@ -11,7 +11,12 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { AppShell } from "../src/components/AppShell.ts";
 import { MetricStatView, MISSING_VALUE } from "../src/components/MetricStatView.ts";
 import { RunSignatureView } from "../src/components/RunSignatureView.ts";
-import { slotAfterKey, TimeSeriesChartView } from "../src/components/TimeSeriesChartView.ts";
+import {
+  ChartEvents,
+  slotAfterKey,
+  slotRange,
+  TimeSeriesChartView,
+} from "../src/components/TimeSeriesChartView.ts";
 import { blockLines, WorkoutStripView } from "../src/components/WorkoutStripView.ts";
 
 /** The attribute values of every element under a node, flattened. */
@@ -267,6 +272,62 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
     }),
   );
 
+  it.effect("TimeSeriesChartView emits the range of a mouse drag and shades the selection", () =>
+    Effect.gen(function* () {
+      const lanes = [{ kind: "power" as const, values: Arr.makeBy(11, (second) => 200 + second) }];
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, { title: "Drag", lanes });
+      const mouse = { button: 0, x: 0, y: 0, pointerId: 1, pointerType: "mouse" };
+      yield* play.fire(Locator.attr("data-slot", "8"), "pointerdown", mouse);
+      expect(play.root.emitted).toStrictEqual([]);
+      yield* play.fire(Locator.attr("data-slot", "3"), "pointerenter", mouse);
+      yield* play.fire(Locator.attr("data-slot", "3"), "pointerup", mouse);
+      expect(play.root.emitted).toStrictEqual([
+        ChartEvents.SelectedRange({ startSeconds: 3, endSeconds: 8 }),
+        ChartEvents.SelectedRange({ startSeconds: 3, endSeconds: 8 }),
+      ]);
+      // A drag ends at the press release: a later hover selects nothing.
+      yield* play.fire(Locator.attr("data-slot", "6"), "pointerenter", mouse);
+      expect(play.root.emitted).toHaveLength(2);
+      expect(play.root.all(Locator.attr("data-selection"))).toHaveLength(0);
+
+      play.root.setProps({
+        title: "Drag",
+        lanes,
+        selection: { startSeconds: 3, endSeconds: 8 },
+      });
+      yield* TestHost.settle;
+      const shade = play.root.get(Locator.attr("data-selection"));
+      expect(attr(shade, "data-selection")).toBe("3-8");
+      expect(Locator.all(shade, Locator.tag("line"))).toHaveLength(2);
+    }),
+  );
+
+  it.effect("TimeSeriesChartView keeps a tap as a hover and clears the range with Escape", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Tap",
+        lanes: [{ kind: "power", values: [200, 210, 220, 230] }],
+      });
+      const touch = { button: 0, x: 0, y: 0, pointerId: 2, pointerType: "touch" };
+      yield* play.fire(Locator.attr("data-slot", "0"), "pointerdown", touch);
+      yield* play.fire(Locator.attr("data-slot", "2"), "pointerenter", touch);
+      yield* play.fire(Locator.attr("data-slot", "2"), "pointerup", touch);
+      expect(play.root.emitted).toStrictEqual([]);
+      yield* play.fire(HtmlLocator.role("img"), "keydown", {
+        key: "Escape",
+        code: "Escape",
+        shift: false,
+        ctrl: false,
+        alt: false,
+        meta: false,
+        composing: false,
+        repeat: false,
+        editable: false,
+      });
+      expect(play.root.emitted).toStrictEqual([ChartEvents.ClearedRange()]);
+    }),
+  );
+
   it.effect("TimeSeriesChartView reaches the first and last sample of a long run", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(TimeSeriesChartView, {
@@ -420,6 +481,22 @@ describe("the server render of the views", () => {
       }
     }),
   );
+});
+
+describe("the time range of a chart drag", () => {
+  const frame = { slots: 5, duration: 40, sampleSeconds: 1, samples: 41 };
+
+  it("reads the samples of the two slots in either direction", () => {
+    expect(slotRange(1, 3, frame)).toStrictEqual({ startSeconds: 10, endSeconds: 30 });
+    expect(slotRange(3, 1, frame)).toStrictEqual({ startSeconds: 10, endSeconds: 30 });
+    expect(slotRange(0, 4, frame)).toStrictEqual({ startSeconds: 0, endSeconds: 40 });
+  });
+
+  it("gives no range for one slot or a slot outside the plot", () => {
+    expect(slotRange(2, 2, frame)).toBeNull();
+    expect(slotRange(2, 9, frame)).toBeNull();
+    expect(slotRange(0, 1, { ...frame, samples: 0 })).toBeNull();
+  });
 });
 
 describe("the slot after a key on the chart", () => {

@@ -366,12 +366,12 @@ export const matchesFilter = (
  * of other runs, or `unknown` when the run of the critical power is not
  * loaded.
  */
-export type CpSource = "test" | "auto" | "unknown";
+export type CpRunSource = "test" | "auto" | "unknown";
 
 /** One row of the critical power history, with the efforts behind it. */
 export interface CpProvenance {
   readonly entry: CpHistoryEntry;
-  readonly source: CpSource;
+  readonly source: CpRunSource;
   readonly efforts: ReadonlyArray<{ readonly seconds: number; readonly watts: number | null }>;
   readonly change: number | null;
 }
@@ -433,12 +433,17 @@ export const effortEligibility = (
 
 /**
  * The two-parameter critical power fit over the power curves of the loaded
- * runs in the 90 days up to the newest run: the CP in watts and W′ in
- * kilojoules. `null` when the efforts do not give a fit.
+ * runs in the 90 days up to the newest run: the CP in watts, W′ in
+ * kilojoules, and the standard error of the CP in percent. `null` when the
+ * efforts do not give a fit.
  */
 export const criticalPowerFit = (
   runs: ReadonlyArray<RunSummary>,
-): { readonly cpWatts: number; readonly wPrimeKj: number } | null => {
+): {
+  readonly cpWatts: number;
+  readonly wPrimeKj: number;
+  readonly standardErrorPct: number;
+} | null => {
   const newest = Arr.reduce(runs, Number.NEGATIVE_INFINITY, (high, run) =>
     Math.max(high, run.startedAt),
   );
@@ -465,6 +470,7 @@ export const criticalPowerFit = (
     ? {
         cpWatts: Math.round(fit.cpWatts),
         wPrimeKj: Math.round(fit.wPrimeJoules / 100) / 10,
+        standardErrorPct: Math.round(fit.standardErrorPct * 10) / 10,
       }
     : null;
 };
