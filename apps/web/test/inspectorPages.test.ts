@@ -443,7 +443,7 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.type(HtmlLocator.label("Z3 to Z4"), "95");
-        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Save zones" }));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
         const router = yield* Router.Router;
         yield* router.navigate(AppRoute.Plan.href());
