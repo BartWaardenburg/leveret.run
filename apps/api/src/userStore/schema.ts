@@ -180,6 +180,20 @@ export type RecordWatchRecordingResult =
       readonly existingSha256: string;
     };
 
+export interface OriginalRunSummary {
+  readonly durationSec: number;
+  readonly distanceM: number;
+  readonly averagePowerW: number | null;
+  readonly maxPowerW: number | null;
+  readonly averageHeartRateBpm: number | null;
+  readonly maxHeartRateBpm: number | null;
+  readonly averageSpeedMps: number | null;
+  readonly averageCadenceSpm: number | null;
+  readonly elevationGainM: number | null;
+  readonly decouplingPct: number | null;
+  readonly efficiencyWPerBpm: number | null;
+}
+
 export interface StoredRun {
   readonly id: string;
   readonly sourceId: string;
@@ -214,6 +228,7 @@ export interface StoredRun {
   readonly trimStartSec: number | null;
   readonly trimEndSec: number | null;
   readonly originalDurationSec: number | null;
+  readonly originalSummary: OriginalRunSummary | null;
   readonly changeSeq: number;
 }
 
@@ -502,6 +517,7 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       `ALTER TABLE runs ADD COLUMN trim_start_sec INTEGER`,
       `ALTER TABLE runs ADD COLUMN trim_end_sec INTEGER`,
       `ALTER TABLE runs ADD COLUMN original_duration_sec INTEGER`,
+      `ALTER TABLE runs ADD COLUMN original_summary_json TEXT`,
       `CREATE TABLE IF NOT EXISTS training_plan (
         id INTEGER PRIMARY KEY NOT NULL,
         goal_race TEXT,

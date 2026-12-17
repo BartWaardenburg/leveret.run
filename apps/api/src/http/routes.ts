@@ -54,6 +54,7 @@ import { decodeBase64Bytes, randomToken, sha256HexString } from "../auth/crypto.
 import type { PasskeyAuthService } from "../auth/service.ts";
 import type {
   DeleteEntityResult,
+  OriginalRunSummary,
   RecordRunInput,
   RecordRunResult,
   RecordWatchRecordingResult,
@@ -202,6 +203,11 @@ const exportContentTypeForKey = (objectKey: string, filename: string): string =>
   }
   return "application/octet-stream";
 };
+
+const pickRestoredSummary = (
+  saved: OriginalRunSummary | null,
+  fallback: OriginalRunSummary,
+): OriginalRunSummary => saved ?? fallback;
 
 const sanitizeDispositionFilename = (filename: string): string => {
   const cleaned = Str.replace(/[^A-Za-z0-9._-]/gu, "_")(Str.trim(filename));
@@ -823,6 +829,16 @@ export const makeApiRoutes = (
           const originalColumns = yield* decodeSampleColumns(bytes).pipe(
             Effect.mapError((error) => new InternalError({ message: error.message })),
           );
+          if (existing.trimStartSec === null && existing.trimEndSec === null) {
+            return {
+              version: RUN_DOCUMENT_VERSION,
+              run: toRunSummary(existing),
+              columns: originalColumns,
+              stepResults: Arr.fromIterable(existing.stepResults),
+              trim: null,
+              canRestore: false,
+            };
+          }
           const lastElapsed =
             originalColumns.elapsedSec.length > 0
               ? (originalColumns.elapsedSec[originalColumns.elapsedSec.length - 1] ?? 0)
@@ -832,6 +848,7 @@ export const makeApiRoutes = (
           const restored = summarizeRunColumns(originalColumns, {
             durationSec: originalDurationSec,
           });
+          const summary = pickRestoredSummary(existing.originalSummary, restored);
           const runDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(existing.startedAt));
           const bestEfforts = extractRunBestEfforts({
             runId: existing.id,
@@ -843,23 +860,23 @@ export const makeApiRoutes = (
           });
 
           const updated = yield* backend.applyRunMetricsUpdate(session.userId, existing.id, {
-            durationSec: restored.durationSec,
-            distanceM: restored.distanceM,
-            averagePowerW: restored.averagePowerW,
-            maxPowerW: restored.maxPowerW,
-            averageHeartRateBpm: restored.averageHeartRateBpm,
-            maxHeartRateBpm: restored.maxHeartRateBpm,
-            averageSpeedMps: restored.averageSpeedMps,
-            averageCadenceSpm: restored.averageCadenceSpm,
-            elevationGainM: restored.elevationGainM,
+            durationSec: summary.durationSec,
+            distanceM: summary.distanceM,
+            averagePowerW: summary.averagePowerW,
+            maxPowerW: summary.maxPowerW,
+            averageHeartRateBpm: summary.averageHeartRateBpm,
+            maxHeartRateBpm: summary.maxHeartRateBpm,
+            averageSpeedMps: summary.averageSpeedMps,
+            averageCadenceSpm: summary.averageCadenceSpm,
+            elevationGainM: summary.elevationGainM,
             signature64: {
               paceSecPerKm: Arr.fromIterable(restored.signature64.paceSecPerKm),
               heartRateBpm: Arr.fromIterable(restored.signature64.heartRateBpm),
             },
             bestPowers: restored.bestPowers,
             bestEfforts,
-            decouplingPct: restored.decouplingPct,
-            efficiencyWPerBpm: restored.efficiencyWPerBpm,
+            decouplingPct: summary.decouplingPct,
+            efficiencyWPerBpm: summary.efficiencyWPerBpm,
             powerW: originalColumns.powerW,
             trimStartSec: null,
             trimEndSec: null,
@@ -1198,14 +1215,12 @@ export const makeApiRoutes = (
           const session = yield* requireFullSession;
           const nowMs = yield* Clock.currentTimeMillis;
           const scheduledForMs = nowMs + DELETION_GRACE_PERIOD_MS;
+          const state = yield* backend.setAccountDeletion(session.userId, scheduledForMs, nowMs);
           yield* backend.auth.revokeNonCurrentSessionsForDeletion(
             session.userId,
             session.tokenHash,
           );
-          const [state, sessions] = yield* Effect.all([
-            backend.setAccountDeletion(session.userId, scheduledForMs, nowMs),
-            backend.auth.listSessions(session.userId, session.tokenHash),
-          ]);
+          const sessions = yield* backend.auth.listSessions(session.userId, session.tokenHash);
           return {
             version: ACCOUNT_DOCUMENT_VERSION,
             scheduledFor:

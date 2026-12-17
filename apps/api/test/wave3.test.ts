@@ -249,15 +249,15 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         sourceId: "fit:trim:1",
         filename: "morning tempo.fit",
         startedAt: Date.parse("2026-12-10T07:00:00.000Z"),
-        durationSec: initialSummary.durationSec,
+        durationSec: 330,
         distanceM: initialSummary.distanceM,
-        averagePowerW: initialSummary.averagePowerW,
+        averagePowerW: 280,
         maxPowerW: initialSummary.maxPowerW,
         averageHeartRateBpm: initialSummary.averageHeartRateBpm,
         maxHeartRateBpm: initialSummary.maxHeartRateBpm,
-        averageSpeedMps: initialSummary.averageSpeedMps,
+        averageSpeedMps: 3.9,
         averageCadenceSpm: initialSummary.averageCadenceSpm,
-        elevationGainM: initialSummary.elevationGainM,
+        elevationGainM: 6,
         strydCpWatts: 290,
         signature64: {
           paceSecPerKm: Arr.fromIterable(initialSummary.signature64.paceSecPerKm),
@@ -358,6 +358,24 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
       const initialLoad = initialDetail.run.load ?? 0;
       expect(initialLoad).toBeGreaterThan(0);
 
+      // Restoring an untrimmed run is a no-op and preserves exact imported totals
+      const noopRestoreRes = yield* Effect.promise(() =>
+        app.handler(
+          new Request("http://localhost/runs/run-trim-1/restore", {
+            method: "POST",
+            headers: authHeaders,
+          }),
+        ),
+      );
+      expect(noopRestoreRes.status).toBe(200);
+      const noopRestoredDetail = yield* Schema.decodeUnknownEffect(RunDetailDocument)(
+        yield* Effect.promise(() => noopRestoreRes.json()),
+      );
+      expect(noopRestoredDetail.run.durationSec).toBe(330);
+      expect(noopRestoredDetail.run.averagePowerW).toBe(280);
+      expect(noopRestoredDetail.run.elevationGainM).toBe(6);
+      expect(noopRestoredDetail.run.averageSpeedMps).toBe(3.9);
+
       // Invalid trim range (< 10s kept) -> 400
       const shortBody = yield* toJson({ startSec: 100, endSec: 105 });
       const shortRes = yield* Effect.promise(() =>
@@ -436,7 +454,10 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
       );
       expect(restoredDetail.trim).toBeNull();
       expect(restoredDetail.canRestore).toBe(false);
-      expect(restoredDetail.run.durationSec).toBe(360);
+      expect(restoredDetail.run.durationSec).toBe(330);
+      expect(restoredDetail.run.averagePowerW).toBe(280);
+      expect(restoredDetail.run.elevationGainM).toBe(6);
+      expect(restoredDetail.run.averageSpeedMps).toBe(3.9);
       expect(restoredDetail.run.load).toBeCloseTo(initialLoad, 1);
     }).pipe(Effect.scoped),
   );

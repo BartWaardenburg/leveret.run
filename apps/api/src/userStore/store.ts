@@ -100,6 +100,7 @@ const RawRunRow = Schema.Struct({
   trim_start_sec: NullableFinite,
   trim_end_sec: NullableFinite,
   original_duration_sec: NullableFinite,
+  original_summary_json: Schema.NullOr(Schema.String),
 });
 
 const RawRunCandidateRow = Schema.Struct({
@@ -157,6 +158,22 @@ const RawCpHistoryRow = Schema.Struct({
 });
 
 const SignatureJsonSchema = Schema.fromJsonString(RunSignature64);
+
+const OriginalRunSummaryJsonSchema = Schema.fromJsonString(
+  Schema.Struct({
+    durationSec: Schema.Finite,
+    distanceM: Schema.Finite,
+    averagePowerW: NullableFinite,
+    maxPowerW: NullableFinite,
+    averageHeartRateBpm: NullableFinite,
+    maxHeartRateBpm: NullableFinite,
+    averageSpeedMps: NullableFinite,
+    averageCadenceSpm: NullableFinite,
+    elevationGainM: NullableFinite,
+    decouplingPct: NullableFinite,
+    efficiencyWPerBpm: NullableFinite,
+  }),
+);
 
 export const decodeRow = <S extends Schema.Top>(
   schema: S,
@@ -722,9 +739,21 @@ const hydrateRun = (
   bestPowers: ReadonlyArray<BestPowerInput>,
   stepResults: ReadonlyArray<RunStepResult>,
 ): Effect.Effect<StoredRun, UserStoreError> =>
-  Effect.map(
-    decodeRow(SignatureJsonSchema, "hydrateRun.signature64", raw.signature_64),
-    (signature64): StoredRun => ({
+  Effect.gen(function* () {
+    const signature64 = yield* decodeRow(
+      SignatureJsonSchema,
+      "hydrateRun.signature64",
+      raw.signature_64,
+    );
+    const originalSummary =
+      raw.original_summary_json === null
+        ? null
+        : yield* decodeRow(
+            OriginalRunSummaryJsonSchema,
+            "hydrateRun.originalSummary",
+            raw.original_summary_json,
+          );
+    return {
       id: raw.id,
       sourceId: raw.source_id,
       filename: raw.filename,
@@ -758,9 +787,10 @@ const hydrateRun = (
       trimStartSec: raw.trim_start_sec,
       trimEndSec: raw.trim_end_sec,
       originalDurationSec: raw.original_duration_sec,
+      originalSummary,
       changeSeq: raw.change_seq,
-    }),
-  );
+    };
+  });
 
 /** Lists all runs for the user, newest first, with their 64-point signature and best powers. */
 export const listRuns = <R>(
@@ -1052,6 +1082,37 @@ export const applyRunMetricsUpdate = <R>(
       const leveretCpWatts = cpFit.status === "fitted" ? Math.round(cpFit.cpWatts * 10) / 10 : null;
       const nextLoad = resolveUpdatedRunLoad(existing, update, leveretCpWatts);
 
+      const nextOriginalSummary =
+        update.trimStartSec === null
+          ? null
+          : (existing.originalSummary ?? {
+              durationSec: existing.durationSec,
+              distanceM: existing.distanceM,
+              averagePowerW: existing.averagePowerW,
+              maxPowerW: existing.maxPowerW,
+              averageHeartRateBpm: existing.averageHeartRateBpm,
+              maxHeartRateBpm: existing.maxHeartRateBpm,
+              averageSpeedMps: existing.averageSpeedMps,
+              averageCadenceSpm: existing.averageCadenceSpm,
+              elevationGainM: existing.elevationGainM,
+              decouplingPct: existing.decouplingPct,
+              efficiencyWPerBpm: existing.efficiencyWPerBpm,
+            });
+      const originalSummaryJson =
+        nextOriginalSummary === null
+          ? null
+          : yield* Schema.encodeUnknownEffect(OriginalRunSummaryJsonSchema)(
+              nextOriginalSummary,
+            ).pipe(
+              Effect.mapError(
+                (error) =>
+                  new UserStoreError({
+                    operation: "applyRunMetricsUpdate.encodeOriginalSummary",
+                    message: String(error),
+                  }),
+              ),
+            );
+
       yield* sql.exec(
         `UPDATE runs
          SET duration_sec = ?,
@@ -1070,6 +1131,7 @@ export const applyRunMetricsUpdate = <R>(
              trim_start_sec = ?,
              trim_end_sec = ?,
              original_duration_sec = ?,
+             original_summary_json = ?,
              change_seq = ?
          WHERE id = ?`,
         [
@@ -1089,6 +1151,7 @@ export const applyRunMetricsUpdate = <R>(
           update.trimStartSec,
           update.trimEndSec,
           update.originalDurationSec,
+          originalSummaryJson,
           changeSeq,
           runId,
         ],
