@@ -812,6 +812,22 @@ export const getRun = <R>(
     return yield* hydrateRun(decoded, bestPowers, stepResults);
   });
 
+const assertShoeExists = <R>(
+  sql: UserStoreSql<R>,
+  shoeId: string | null,
+): Effect.Effect<void, UserStoreError, R> =>
+  shoeId === null
+    ? Effect.void
+    : Effect.gen(function* () {
+        const shoeRows = yield* sql.exec("SELECT id FROM shoes WHERE id = ?", [shoeId]);
+        if (shoeRows.length === 0) {
+          return yield* new UserStoreError({
+            operation: "updateRun.shoeCheck",
+            message: `Shoe ${shoeId} does not exist.`,
+          });
+        }
+      });
+
 /** Updates editable metadata fields on a run and advances `change_seq`. */
 export const updateRun = <R>(
   sql: UserStoreSql<R>,
@@ -825,34 +841,90 @@ export const updateRun = <R>(
         return null;
       }
       const changeSeq = yield* incrementChangeSeq(sql);
-      const nextTitle = patch.title !== undefined ? patch.title : existing.title;
-      const nextFamily = patch.family !== undefined ? patch.family : existing.family;
-      const nextShoeId = patch.shoeId !== undefined ? patch.shoeId : existing.shoeId;
-      const nextEffort = patch.effort !== undefined ? patch.effort : existing.effort;
-      const nextNote = patch.note !== undefined ? patch.note : existing.note;
-      const nextSurface = patch.surface !== undefined ? patch.surface : existing.surface;
+      const next: StoredRun = {
+        ...existing,
+        title: patch.title ?? existing.title,
+        family: patch.family ?? existing.family,
+        shoeId: patch.shoeId !== undefined ? patch.shoeId : existing.shoeId,
+        effort: patch.effort !== undefined ? patch.effort : existing.effort,
+        note: patch.note !== undefined ? patch.note : existing.note,
+        surface: patch.surface !== undefined ? patch.surface : existing.surface,
+        changeSeq,
+      };
+      yield* assertShoeExists(sql, next.shoeId);
 
       yield* sql.exec(
         `UPDATE runs
          SET title = ?, family = ?, shoe_id = ?, effort = ?, note = ?, surface = ?, change_seq = ?
          WHERE id = ?`,
-        [nextTitle, nextFamily, nextShoeId, nextEffort, nextNote, nextSurface, changeSeq, runId],
+        [
+          next.title,
+          next.family,
+          next.shoeId,
+          next.effort,
+          next.note,
+          next.surface,
+          changeSeq,
+          runId,
+        ],
       );
 
-      return {
-        ...existing,
-        title: nextTitle,
-        family: nextFamily,
-        shoeId: nextShoeId,
-        effort: nextEffort,
-        note: nextNote,
-        surface: nextSurface,
-        changeSeq,
-      };
+      return next;
     }),
   );
 
-/** Deletes a run and its derived rows, recomputes fitness_daily, and advances `change_seq`. */
+const RunCpRecomputeRow = Schema.Struct({
+  id: Schema.String,
+  started_at: Schema.Finite,
+  load: Schema.Finite,
+  leveret_cp_watts: Schema.NullOr(Schema.Finite),
+});
+
+const recomputeCpAndLoadFromDate = <R>(
+  sql: UserStoreSql<R>,
+  fromDate: string,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const curves = yield* loadDatedPowerCurves(sql);
+    const runRows = yield* sql.exec(
+      `SELECT r.id, r.started_at, r.load, c.leveret_cp_watts
+       FROM runs r
+       LEFT JOIN cp_history c ON c.run_id = r.id
+       ORDER BY r.started_at ASC`,
+    );
+
+    for (const raw of runRows) {
+      const row = yield* decodeRow(RunCpRecomputeRow, "deleteRun.recomputeCp", raw);
+      const runDate = isoDateOf(row.started_at);
+      if (runDate < fromDate) {
+        continue;
+      }
+      const cpFit = fitCriticalPowerFromWindow(curves, runDate);
+      const nextCp = cpFit.status === "fitted" ? Math.round(cpFit.cpWatts * 10) / 10 : null;
+      yield* sql.exec(
+        "UPDATE cp_history SET leveret_cp_watts = ?, change_seq = ? WHERE run_id = ?",
+        [nextCp, changeSeq, row.id],
+      );
+      if (
+        row.leveret_cp_watts !== null &&
+        row.leveret_cp_watts > 0 &&
+        nextCp !== null &&
+        nextCp > 0 &&
+        row.leveret_cp_watts !== nextCp
+      ) {
+        const ratio = row.leveret_cp_watts / nextCp;
+        const nextLoad = Math.round(row.load * ratio * ratio * 10) / 10;
+        yield* sql.exec("UPDATE runs SET load = ?, change_seq = ? WHERE id = ?", [
+          nextLoad,
+          changeSeq,
+          row.id,
+        ]);
+      }
+    }
+  });
+
+/** Deletes a run and its derived rows, recomputes CP, load, and fitness_daily, and advances `change_seq`. */
 export const deleteRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
@@ -860,16 +932,20 @@ export const deleteRun = <R>(
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-      const existingRows = yield* sql.exec("SELECT id FROM runs WHERE id = ?", [runId]);
+      const existingRows = yield* sql.exec("SELECT id, started_at FROM runs WHERE id = ?", [runId]);
       if (existingRows.length === 0) {
         return null;
       }
+      const deletedRow = yield* decodeRow(RunDateRow, "deleteRun.existing", existingRows[0]);
+      const deletedDate = isoDateOf(deletedRow.started_at);
       const changeSeq = yield* incrementChangeSeq(sql);
+      yield* sql.exec("DELETE FROM stretch_attempts WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM best_efforts WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM run_best_powers WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM run_step_results WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM cp_history WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM runs WHERE id = ?", [runId]);
+      yield* recomputeCpAndLoadFromDate(sql, deletedDate, changeSeq);
       yield* recomputeFitnessDaily(sql, changeSeq);
       return { deletedId: runId, changeSeq };
     }),

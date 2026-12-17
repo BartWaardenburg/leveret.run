@@ -139,6 +139,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
           Effect.mapError((error) => new InternalError({ message: String(error) })),
           Effect.provideContext(context),
         ),
+      deleteRunObject: (key) =>
+        runSamples.delete(key).pipe(
+          Effect.mapError((error) => new InternalError({ message: String(error) })),
+          Effect.provideContext(context),
+        ),
       recordRun: (userId, input) =>
         userStores
           .getByName(userId)

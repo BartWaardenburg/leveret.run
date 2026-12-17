@@ -30,6 +30,7 @@ const makeTestBackend = (
   },
   putRunObjectCreateOnly: () => Effect.fail(new InternalError({ message: "not implemented" })),
   getRunObject: () => Effect.fail(new InternalError({ message: "not implemented" })),
+  deleteRunObject: () => Effect.fail(new InternalError({ message: "not implemented" })),
   recordRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
   recordWatchRecording: () => Effect.fail(new InternalError({ message: "not implemented" })),
   listRuns: () => Effect.fail(new InternalError({ message: "not implemented" })),

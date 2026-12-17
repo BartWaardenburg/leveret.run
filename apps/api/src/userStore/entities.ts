@@ -447,6 +447,10 @@ export const deleteRoute = <R>(
         return null;
       }
       const changeSeq = yield* incrementChangeSeq(sql);
+      yield* sql.exec("UPDATE stretches SET route_id = NULL, change_seq = ? WHERE route_id = ?", [
+        changeSeq,
+        routeId,
+      ]);
       yield* sql.exec("DELETE FROM routes WHERE id = ?", [routeId]);
       return { deletedId: routeId, changeSeq };
     }),
@@ -496,6 +500,78 @@ export const listStretches = <R>(
     );
   });
 
+const validateStretchRefs = <R>(
+  sql: UserStoreSql<R>,
+  routeId: string | null,
+  attempts: ReadonlyArray<NonNullable<StoredCreateStretchInput["attempts"]>[number]>,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (routeId !== null) {
+      const routeRows = yield* sql.exec("SELECT id FROM routes WHERE id = ?", [routeId]);
+      if (routeRows.length === 0) {
+        return yield* new UserStoreError({
+          operation: "createStretch.routeCheck",
+          message: `Route ${routeId} does not exist.`,
+        });
+      }
+    }
+    for (const attempt of attempts) {
+      const runRows = yield* sql.exec("SELECT id FROM runs WHERE id = ?", [attempt.runId]);
+      if (runRows.length === 0) {
+        return yield* new UserStoreError({
+          operation: "createStretch.runCheck",
+          message: `Run ${attempt.runId} does not exist.`,
+        });
+      }
+    }
+  });
+
+const insertStretchAttempt = <R>(
+  sql: UserStoreSql<R>,
+  stretchId: string,
+  index: number,
+  attempt: NonNullable<StoredCreateStretchInput["attempts"]>[number],
+  changeSeq: number,
+): Effect.Effect<StretchAttempt, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const attemptId = `${stretchId}_att_${index + 1}`;
+    const rawEfficiency =
+      attempt.averagePowerW !== null && attempt.averageHeartRateBpm !== null
+        ? computeEfficiency(attempt.averagePowerW, attempt.averageHeartRateBpm)
+        : null;
+    const efficiencyWPerBpm =
+      rawEfficiency !== null ? Math.round(rawEfficiency * 1000) / 1000 : null;
+
+    yield* sql.exec(
+      `INSERT INTO stretch_attempts (
+        id, stretch_id, run_id, date, elapsed_seconds,
+        average_power_w, average_heart_rate_bpm, efficiency_w_per_bpm, change_seq
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        attemptId,
+        stretchId,
+        attempt.runId,
+        attempt.date,
+        attempt.elapsedSeconds,
+        attempt.averagePowerW,
+        attempt.averageHeartRateBpm,
+        efficiencyWPerBpm,
+        changeSeq,
+      ],
+    );
+
+    return {
+      id: attemptId,
+      stretchId,
+      runId: attempt.runId,
+      date: attempt.date,
+      elapsedSeconds: attempt.elapsedSeconds,
+      averagePowerW: attempt.averagePowerW,
+      averageHeartRateBpm: attempt.averageHeartRateBpm,
+      efficiencyWPerBpm,
+    };
+  });
+
 /** Creates a Personal Stretch along with optional initial attempts and W/bpm efficiency. */
 export const createStretch = <R>(
   sql: UserStoreSql<R>,
@@ -507,6 +583,8 @@ export const createStretch = <R>(
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
       const changeSeq = yield* incrementChangeSeq(sql);
       const routeId = input.routeId ?? null;
+      const inputAttempts = input.attempts ?? [];
+      yield* validateStretchRefs(sql, routeId, inputAttempts);
 
       yield* sql.exec(
         `INSERT INTO stretches (
@@ -523,50 +601,9 @@ export const createStretch = <R>(
         ],
       );
 
-      const attempts: Array<StretchAttempt> = [];
-      const inputAttempts = input.attempts ?? [];
-      for (let i = 0; i < inputAttempts.length; i += 1) {
-        const attempt = inputAttempts[i];
-        if (attempt === undefined) {
-          continue;
-        }
-        const attemptId = `${id}_att_${i + 1}`;
-        const rawEfficiency =
-          attempt.averagePowerW !== null && attempt.averageHeartRateBpm !== null
-            ? computeEfficiency(attempt.averagePowerW, attempt.averageHeartRateBpm)
-            : null;
-        const efficiencyWPerBpm =
-          rawEfficiency !== null ? Math.round(rawEfficiency * 1000) / 1000 : null;
-
-        yield* sql.exec(
-          `INSERT INTO stretch_attempts (
-            id, stretch_id, run_id, date, elapsed_seconds,
-            average_power_w, average_heart_rate_bpm, efficiency_w_per_bpm, change_seq
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            attemptId,
-            id,
-            attempt.runId,
-            attempt.date,
-            attempt.elapsedSeconds,
-            attempt.averagePowerW,
-            attempt.averageHeartRateBpm,
-            efficiencyWPerBpm,
-            changeSeq,
-          ],
-        );
-
-        attempts.push({
-          id: attemptId,
-          stretchId: id,
-          runId: attempt.runId,
-          date: attempt.date,
-          elapsedSeconds: attempt.elapsedSeconds,
-          averagePowerW: attempt.averagePowerW,
-          averageHeartRateBpm: attempt.averageHeartRateBpm,
-          efficiencyWPerBpm,
-        });
-      }
+      const attempts = yield* Effect.forEach(inputAttempts, (attempt, index) =>
+        insertStretchAttempt(sql, id, index, attempt, changeSeq),
+      );
 
       return {
         id,

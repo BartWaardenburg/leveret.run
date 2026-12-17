@@ -633,6 +633,33 @@ describe("user store SQLite migrations and change counter", () => {
       expect(route.shape).toBe("loop");
       expect(yield* listRoutes(sql)).toHaveLength(1);
 
+      yield* recordRun(sql, {
+        id: "run-v6",
+        sourceId: "fit:v6:stretch",
+        filename: "stretch.fit",
+        startedAt: Date.parse("2026-11-01T08:00:00.000Z"),
+        durationSec: 1500,
+        distanceM: 5200,
+        averagePowerW: 300,
+        maxPowerW: 340,
+        averageHeartRateBpm: 160,
+        maxHeartRateBpm: 175,
+        averageSpeedMps: 3.5,
+        averageCadenceSpm: 180,
+        elevationGainM: 30,
+        strydCpWatts: null,
+        signature64: {
+          paceSecPerKm: Array.from({ length: 64 }, () => 285),
+          heartRateBpm: Array.from({ length: 64 }, () => 160),
+        },
+        bestPowers: [{ durationSec: 300, watts: 310 }],
+        powerW: Array.from({ length: 1500 }, () => 300),
+        sampleObjectKey: "u1/runs/run-v6/s.bin",
+        sampleSha256: "s",
+        originalObjectKey: "u1/runs/run-v6/o.fit",
+        originalSha256: "o",
+      });
+
       const stretch = yield* createStretch(sql, "stretch-1", {
         name: "Bridge climb",
         routeId: "route-1",

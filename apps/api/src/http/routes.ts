@@ -67,6 +67,7 @@ export interface ApiBackend {
     contentType: string,
   ) => Effect.Effect<void, InternalError>;
   readonly getRunObject: (key: string) => Effect.Effect<Uint8Array | null, InternalError>;
+  readonly deleteRunObject: (key: string) => Effect.Effect<void, InternalError>;
   readonly recordRun: (
     userId: string,
     input: RecordRunInput,
@@ -596,6 +597,14 @@ export const makeApiRoutes = (
       .handle("update", ({ params, payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
+          if (payload.shoeId !== undefined && payload.shoeId !== null) {
+            const shoes = yield* backend.listShoes(session.userId);
+            if (!Arr.some(shoes, (s) => s.id === payload.shoeId)) {
+              return yield* new BadRequestError({
+                message: `Shoe ${payload.shoeId} does not exist.`,
+              });
+            }
+          }
           const updated = yield* backend.updateRun(session.userId, params.runId, payload);
           if (updated === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
@@ -609,9 +618,17 @@ export const makeApiRoutes = (
       .handle("remove", ({ params }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
+          const existing = yield* backend.getRun(session.userId, params.runId);
+          if (existing === null) {
+            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
+          }
           const deleted = yield* backend.deleteRun(session.userId, params.runId);
           if (deleted === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
+          }
+          yield* backend.deleteRunObject(existing.sampleObjectKey);
+          if (existing.originalObjectKey !== existing.sampleObjectKey) {
+            yield* backend.deleteRunObject(existing.originalObjectKey);
           }
           return {
             version: RUN_DOCUMENT_VERSION,
@@ -745,6 +762,25 @@ export const makeApiRoutes = (
       .handle("create", ({ payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
+          if (payload.routeId !== undefined && payload.routeId !== null) {
+            const routes = yield* backend.listRoutes(session.userId);
+            if (!Arr.some(routes, (r) => r.id === payload.routeId)) {
+              return yield* new BadRequestError({
+                message: `Route ${payload.routeId} does not exist.`,
+              });
+            }
+          }
+          if (payload.attempts !== undefined && payload.attempts.length > 0) {
+            const runs = yield* backend.listRuns(session.userId);
+            const runIds = new Set(Arr.map(runs, (r) => r.id));
+            for (const attempt of payload.attempts) {
+              if (!runIds.has(attempt.runId)) {
+                return yield* new BadRequestError({
+                  message: `Run ${attempt.runId} does not exist.`,
+                });
+              }
+            }
+          }
           const id = yield* Effect.sync(() => `stretch_${randomToken(12)}`);
           const stretch = yield* backend.createStretch(session.userId, id, payload);
           return {
@@ -820,6 +856,8 @@ const unauthenticatedBackend: ApiBackend = {
   putRunObjectCreateOnly: () =>
     Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
   getRunObject: () =>
+    Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
+  deleteRunObject: () =>
     Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
   recordRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   recordWatchRecording: () =>

@@ -119,7 +119,7 @@ const makeMemorySql = (db: DatabaseSync): UserStoreSql => {
 const mapStoreError = <A, E>(eff: Effect.Effect<A, E>): Effect.Effect<A, InternalError> =>
   eff.pipe(Effect.mapError((error) => new InternalError({ message: String(error) })));
 
-const makeSqliteBackend = (sql: UserStoreSql): ApiBackend => ({
+const makeSqliteBackend = (sql: UserStoreSql, deletedKeys?: Array<string>): ApiBackend => ({
   auth: {
     secureCookie: false,
     beginRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
@@ -143,6 +143,10 @@ const makeSqliteBackend = (sql: UserStoreSql): ApiBackend => ({
   },
   putRunObjectCreateOnly: () => Effect.void,
   getRunObject: () => Effect.succeed(null),
+  deleteRunObject: (key) =>
+    Effect.sync(() => {
+      deletedKeys?.push(key);
+    }),
   recordRun: (_userId, input) => mapStoreError(recordRun(sql, input)),
   recordWatchRecording: (_userId, input) => mapStoreError(recordWatchRecording(sql, input)),
   listRuns: () => mapStoreError(listRuns(sql)),
@@ -451,6 +455,220 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
           ),
         );
         expect(missingDeleteRes.status).toBe(404);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "enforces referential integrity, deletes R2 objects, and recomputes CP on run delete",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Effect.acquireRelease(
+          Effect.sync(() => new DatabaseSync(":memory:")),
+          (opened) =>
+            Effect.sync(() => {
+              opened.close();
+            }),
+        );
+        const sql = makeMemorySql(db);
+        const deletedKeys: Array<string> = [];
+        const baseTs = Date.UTC(2026, 11, 10, 8, 0, 0);
+        const makeRun = (
+          id: string,
+          startedAt: number,
+          bestPowers: ReadonlyArray<{ readonly durationSec: number; readonly watts: number }>,
+        ) => ({
+          id,
+          sourceId: `fit:${id}`,
+          filename: `${id}.fit`,
+          startedAt,
+          durationSec: 1500,
+          distanceM: 5200,
+          averagePowerW: 300,
+          maxPowerW: 360,
+          averageHeartRateBpm: 155,
+          maxHeartRateBpm: 170,
+          averageSpeedMps: 3.46,
+          averageCadenceSpm: 178,
+          elevationGainM: 25,
+          strydCpWatts: null,
+          signature64: {
+            paceSecPerKm: Array.from({ length: 64 }, () => 289),
+            heartRateBpm: Array.from({ length: 64 }, () => 155),
+          },
+          bestPowers,
+          bestEfforts: [],
+          powerW: Array.from({ length: 1500 }, () => 300),
+          sampleObjectKey: `u1/runs/${id}/samples.bin`,
+          sampleSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          originalObjectKey: `u1/runs/${id}/original.fit`,
+          originalSha256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        });
+
+        yield* recordRun(
+          sql,
+          makeRun("run-high-cp", baseTs, [
+            { durationSec: 120, watts: 450 + 15_000 / 120 },
+            { durationSec: 300, watts: 450 + 15_000 / 300 },
+            { durationSec: 600, watts: 450 + 15_000 / 600 },
+            { durationSec: 900, watts: 450 + 15_000 / 900 },
+          ]),
+        );
+        yield* recordRun(
+          sql,
+          makeRun("run-low-cp", baseTs + 86_400_000, [
+            { durationSec: 120, watts: 270 + 15_000 / 120 },
+            { durationSec: 300, watts: 270 + 15_000 / 300 },
+            { durationSec: 600, watts: 270 + 15_000 / 600 },
+            { durationSec: 900, watts: 270 + 15_000 / 900 },
+          ]),
+        );
+
+        const beforeFitness = yield* getFitnessReport(sql);
+        expect(beforeFitness.latestCpWatts).toBeGreaterThan(400);
+
+        const app = HttpRouter.toWebHandler(
+          makeApiRoutes(makeSqliteBackend(sql, deletedKeys)).pipe(
+            Layer.provide(HttpServer.layerServices),
+          ),
+          { disableLogger: true },
+        );
+        yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+
+        const badShoeBody = yield* toJson({ shoeId: "missing-shoe" });
+        const badShoeRes = yield* Effect.promise(() =>
+          app.handler(
+            new Request("http://localhost/runs/run-high-cp", {
+              method: "PATCH",
+              headers: authHeaders,
+              body: badShoeBody,
+            }),
+          ),
+        );
+        expect(badShoeRes.status).toBe(400);
+
+        const badStretchRouteBody = yield* toJson({
+          name: "Bad Route Stretch",
+          routeId: "missing-route",
+          distanceM: 1000,
+          elevationGainM: 10,
+          avgGradePct: 1,
+        });
+        const badStretchRouteRes = yield* Effect.promise(() =>
+          app.handler(
+            new Request("http://localhost/stretches", {
+              method: "POST",
+              headers: authHeaders,
+              body: badStretchRouteBody,
+            }),
+          ),
+        );
+        expect(badStretchRouteRes.status).toBe(400);
+
+        const badStretchRunBody = yield* toJson({
+          name: "Bad Run Stretch",
+          distanceM: 1000,
+          elevationGainM: 10,
+          avgGradePct: 1,
+          attempts: [
+            {
+              runId: "missing-run",
+              date: "2026-12-10",
+              elapsedSeconds: 240,
+              averagePowerW: 300,
+              averageHeartRateBpm: 165,
+            },
+          ],
+        });
+        const badStretchRunRes = yield* Effect.promise(() =>
+          app.handler(
+            new Request("http://localhost/stretches", {
+              method: "POST",
+              headers: authHeaders,
+              body: badStretchRunBody,
+            }),
+          ),
+        );
+        expect(badStretchRunRes.status).toBe(400);
+
+        const routeBody = yield* toJson({
+          name: "Amstel Loop",
+          distanceM: 10000,
+          elevationGainM: 20,
+          shape: "loop",
+          surfaceBreakdown: [{ label: "Asphalt", pct: 100 }],
+          waytypeBreakdown: [{ label: "Path", pct: 100 }],
+          polyline: "52.35,4.90;52.36,4.91",
+        });
+        const routeRes = yield* Effect.promise(() =>
+          app.handler(
+            new Request("http://localhost/routes", {
+              method: "POST",
+              headers: authHeaders,
+              body: routeBody,
+            }),
+          ),
+        );
+        const createdRoute = yield* Schema.decodeUnknownEffect(RouteResponse)(
+          yield* Effect.promise(() => routeRes.json()),
+        );
+
+        const stretchBody = yield* toJson({
+          name: "Bridge Climb",
+          routeId: createdRoute.route.id,
+          distanceM: 1200,
+          elevationGainM: 30,
+          avgGradePct: 2.5,
+          attempts: [
+            {
+              runId: "run-high-cp",
+              date: "2026-12-10",
+              elapsedSeconds: 268,
+              averagePowerW: 300,
+              averageHeartRateBpm: 168,
+            },
+          ],
+        });
+        const stretchRes = yield* Effect.promise(() =>
+          app.handler(
+            new Request("http://localhost/stretches", {
+              method: "POST",
+              headers: authHeaders,
+              body: stretchBody,
+            }),
+          ),
+        );
+        expect(stretchRes.status).toBe(200);
+
+        const delRouteRes = yield* Effect.promise(() =>
+          app.handler(
+            new Request(`http://localhost/routes/${createdRoute.route.id}`, {
+              method: "DELETE",
+              headers: authHeaders,
+            }),
+          ),
+        );
+        expect(delRouteRes.status).toBe(200);
+
+        const delRunRes = yield* Effect.promise(() =>
+          app.handler(
+            new Request("http://localhost/runs/run-high-cp", {
+              method: "DELETE",
+              headers: authHeaders,
+            }),
+          ),
+        );
+        expect(delRunRes.status).toBe(200);
+        expect(deletedKeys).toEqual([
+          "u1/runs/run-high-cp/samples.bin",
+          "u1/runs/run-high-cp/original.fit",
+        ]);
+
+        const stretchesAfter = yield* listStretches(sql);
+        expect(stretchesAfter[0]?.routeId).toBeNull();
+        expect(stretchesAfter[0]?.attempts).toHaveLength(0);
+
+        const afterFitness = yield* getFitnessReport(sql);
+        expect(afterFitness.latestCpWatts).toBeLessThan(300);
       }).pipe(Effect.scoped),
   );
 });
