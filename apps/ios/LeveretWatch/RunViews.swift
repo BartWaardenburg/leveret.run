@@ -30,6 +30,13 @@ struct ActiveRunView: View {
                             LiveRunView(session: session)
                         }
                     }
+                    .overlay(alignment: .bottom) {
+                        if session.battery.offersSaveNow {
+                            SaveNowPill(battery: session.battery) {
+                                Task { await session.end() }
+                            }
+                        }
+                    }
                     .tag(1)
                 }
                 .tabViewStyle(.page)
@@ -102,11 +109,21 @@ private struct ReadyView: View {
                     SensorPill(name: "GPS", check: session.gpsCheck)
                     SensorPill(name: "HR", check: session.heartRateCheck)
                 }
+                Text(session.plannedPowerSource.lockLine(smoothing: session.settings.powerSmoothing))
+                    .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(session.plannedPowerSource == .pod ? Tokens.Watch.inTarget : Tokens.Watch.label)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 MicroLabel(
                     "Auto-pause \(session.autoPauseEnabled ? "on" : "off") · Water lock \(session.settings.waterLockAtStart ? "on" : "off")",
                     size: 11
                 )
                 .frame(maxWidth: .infinity)
+                if let lowPower = session.battery.lowPowerText {
+                    Text(lowPower)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.Watch.under)
+                        .frame(maxWidth: .infinity)
+                }
                 Button {
                     Task { await session.start() }
                 } label: {
@@ -121,20 +138,15 @@ private struct ReadyView: View {
                         Spacer(minLength: 0)
                     }
                 }
-                .buttonStyle(WatchButtonStyle(.action, minHeight: 56))
+                .buttonStyle(WatchButtonStyle(.action))
                 .disabled(!session.allLocked)
                 .opacity(session.allLocked ? 1 : 0.45)
                 .accessibilityLabel("Instant start")
                 if !session.allLocked {
                     Button {
-                        Task { await session.start(watchPower: session.podCheck != .locked) }
+                        Task { await session.start() }
                     } label: {
-                        HStack(spacing: 6) {
-                            Text("Start anyway")
-                            if session.podCheck != .locked {
-                                MicroLabel("Watch power", size: 11)
-                            }
-                        }
+                        Text("Start anyway")
                     }
                     .buttonStyle(WatchButtonStyle(.outline))
                 }
@@ -243,11 +255,13 @@ private struct LiveRunView: View {
             HStack(spacing: 6) {
                 Text(statusText)
                     .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(zoneColour(zone).dimmed(isDimmed))
+                    .foregroundStyle(statusColour.dimmed(isDimmed))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 2)
-                if case let .power(minWatts, maxWatts)? = session.activeStep?.target {
+                if let chip = session.battery.chipText {
+                    BatteryChip(text: chip)
+                } else if case let .power(minWatts, maxWatts)? = session.activeStep?.target {
                     TargetLane(minimum: minWatts, maximum: maxWatts, value: session.livePower)
                         .frame(width: 54, height: 8)
                 }
@@ -329,8 +343,16 @@ private struct LiveRunView: View {
         }
     }
 
-    /// The zone and the target of the active step, such as `✓ In 285-300 W`.
+    /// The colour of the status line. A lost pod has no zone, so the line stays neutral.
+    private var statusColour: Color {
+        session.podGapSeconds == nil ? zoneColour(zone) : Tokens.Watch.label
+    }
+
+    /// The zone and the target of the active step, such as `✓ In 285-300 W`, or the gap of a lost pod.
     private var statusText: String {
+        if let gap = session.podGapSeconds {
+            return "Pod lost \(WatchFormat.clock(gap))"
+        }
         guard let step = session.activeStep else {
             return session.plan.kind == .free ? "Avg \(WatchFormat.whole(session.averagePower)) W" : ""
         }
@@ -562,11 +584,15 @@ private struct RaceLiveView: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Projected finish")
             HStack(spacing: 6) {
-                Text("✓ Goal \(WatchFormat.clock(session.race?.goalSec ?? 0))")
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Tokens.Watch.label.dimmed(isDimmed))
-                    .lineLimit(1)
-                    .fixedSize()
+                if let chip = session.battery.chipText {
+                    BatteryChip(text: chip)
+                } else {
+                    Text("✓ Goal \(WatchFormat.clock(session.race?.goalSec ?? 0))")
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Tokens.Watch.label.dimmed(isDimmed))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
                 if let race = session.race {
                     CourseBar(race: race, progress: projection?.progress ?? 0)
                         .frame(height: 10)
@@ -605,6 +631,7 @@ private struct RaceLiveView: View {
     }
 
     private var powerLabel: String {
+        if let gap = session.podGapSeconds { return "Pod lost \(WatchFormat.clock(gap))" }
         guard let cap = session.race?.powerCapW else { return "Power" }
         return "Power ≤\(Int(cap.rounded()))"
     }
@@ -734,9 +761,64 @@ private struct ControlsPage: View {
                 }
                 .buttonStyle(WatchButtonStyle(.secondary))
                 .padding(.top, 8)
+                if let lowPower = session.battery.lowPowerText {
+                    Text(lowPower)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.Watch.under)
+                }
             }
             .padding(.horizontal, 4)
         }
+    }
+}
+
+/// The battery chip of the live screens, such as `Watch 15%`.
+private struct BatteryChip: View {
+    let text: String
+    @Environment(\.isLuminanceReduced) private var isDimmed
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "battery.25percent")
+                .font(.system(size: 11, weight: .semibold))
+            Text(text)
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+        }
+        .foregroundStyle(Tokens.Watch.under.dimmed(isDimmed))
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The offer to save the run now at a low battery. It does not block the live screen: the run goes on
+/// until the runner taps it. A tap ends the run and saves it, the same as Finish.
+private struct SaveNowPill: View {
+    let battery: WatchBatteryStatus
+    let save: () -> Void
+
+    var body: some View {
+        Button(action: save) {
+            HStack(spacing: 6) {
+                Image(systemName: "battery.0percent")
+                    .font(.system(size: 14, weight: .bold))
+                Text("Save now")
+                    .font(.system(size: 16, weight: .bold))
+                if let percent = battery.percent {
+                    Text("\(percent)%")
+                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                }
+            }
+            .foregroundStyle(Tokens.Watch.ground)
+            .padding(.horizontal, 16)
+            .frame(minHeight: Tokens.Watch.touchTarget)
+            .background(Capsule().fill(Tokens.Watch.under))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, 2)
+        .accessibilityLabel("Save the run now")
+        .accessibilityHint("The watch battery is low.")
     }
 }
 
@@ -789,7 +871,7 @@ private struct PausedView: View {
                 } label: {
                     Label("Resume", systemImage: "play.fill")
                 }
-                .buttonStyle(WatchButtonStyle(.primary, minHeight: 52))
+                .buttonStyle(WatchButtonStyle(.primary))
                 .padding(.top, 6)
                 HStack(spacing: 10) {
                     Button {
@@ -797,9 +879,9 @@ private struct PausedView: View {
                     } label: {
                         Label("Finish", systemImage: "stop.fill")
                     }
-                    .buttonStyle(WatchButtonStyle(.secondary, minHeight: 48))
+                    .buttonStyle(WatchButtonStyle(.secondary))
                     Button("Discard", action: discard)
-                        .buttonStyle(WatchButtonStyle(.outline, minHeight: 48))
+                        .buttonStyle(WatchButtonStyle(.outline))
                 }
                 .padding(.top, 18)
             }
@@ -832,11 +914,8 @@ private struct ReasonBadge: View {
 /// The confirmation of a discard. The runner holds the button for 2 seconds while the ring fills.
 /// A release before the end resets the ring. Keep run goes back to the paused screen.
 private struct HoldToDiscardView: View {
-    static let holdSeconds = 2.0
-
     let session: RunSession
     let keep: () -> Void
-    @State private var progress = 0.0
 
     var body: some View {
         ScrollView {
@@ -864,39 +943,16 @@ private struct HoldToDiscardView: View {
                 Text("Cannot be undone")
                     .font(.system(size: 14))
                     .foregroundStyle(Tokens.Watch.label)
-                HStack(spacing: 10) {
-                    ZStack {
-                        Circle().stroke(Color.white.opacity(0.3), lineWidth: 3)
-                        Circle().trim(from: 0, to: progress)
-                            .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
-                    .frame(width: 24, height: 24)
-                    Text("Hold 2 s to discard")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                }
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Capsule().fill(Tokens.Watch.discard))
-                .contentShape(Capsule())
-                .onLongPressGesture(minimumDuration: Self.holdSeconds) {
+                HoldToConfirmButton(
+                    title: "Hold 2 s to discard",
+                    fill: Tokens.Watch.discard,
+                    accessibilityHint: "Hold for 2 seconds. This cannot be undone."
+                ) {
                     session.discard()
-                } onPressingChanged: { pressing in
-                    if pressing {
-                        withAnimation(.linear(duration: Self.holdSeconds)) { progress = 1 }
-                    } else {
-                        withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
-                    }
                 }
                 .padding(.top, 8)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Discard run")
-                .accessibilityHint("Hold for 2 seconds. This cannot be undone.")
-                .accessibilityAction { session.discard() }
                 Button("Keep run", action: keep)
-                    .buttonStyle(WatchButtonStyle(.keep, minHeight: 52))
+                    .buttonStyle(WatchButtonStyle(.keep))
                     .padding(.top, 24)
             }
             .padding(.horizontal, 4)
@@ -964,6 +1020,11 @@ private struct RunSavedView: View {
                     }
                     Spacer(minLength: 0)
                 }
+                if session.totalPowerGapSeconds > 0 {
+                    Text("Power gap \(WatchFormat.clock(session.totalPowerGapSeconds))")
+                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Tokens.Watch.label)
+                }
                 if !reps.isEmpty {
                     Button {
                         showLaps.toggle()
@@ -989,7 +1050,7 @@ private struct RunSavedView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(queued && healthSaved ? Tokens.Watch.label : Tokens.Watch.over)
                 Button("Done", action: close)
-                    .buttonStyle(WatchButtonStyle(.primary, minHeight: 52))
+                    .buttonStyle(WatchButtonStyle(.primary))
                     .padding(.top, 6)
             }
             .padding(.horizontal, 4)

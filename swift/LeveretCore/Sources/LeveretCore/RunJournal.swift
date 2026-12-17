@@ -67,13 +67,33 @@ public struct ResumedRun {
     public let splitter: KilometerSplitter
     /// The last course marker offset in the journal in meters, or 0 without a marker.
     public let courseOffsetM: Double
+    /// The distance source that the run locked at its start, or `nil` for a journal of an older build.
+    public let distanceSource: DistanceSourceLock?
+    /// The closed power gaps in the journal, in order.
+    public let powerGaps: [PowerGap]
+    /// The start of the power gap that was open at the interruption, or `nil` without an open gap.
+    public let openPowerGapStart: Double?
+
+    /// The moving seconds at which the run continues: one second after the last sample, or 0 without a sample.
+    public var movingSeconds: Double {
+        lastSample.map { $0.elapsedSec.rounded(.down) + 1 } ?? 0
+    }
+
+    /// Returns the power gap tracker of the run after the interruption.
+    ///
+    /// The tracker keeps the closed gaps of the journal. A gap that was open at the interruption stays
+    /// open, so it continues to grow until the next reading. Without an open gap, the last reading is
+    /// at ``movingSeconds``: the time before the interruption is then not a gap.
+    public func powerGapTracker(limit: Double = 3) -> PowerGapTracker {
+        PowerGapTracker(limit: limit, gaps: powerGaps, lastReading: openPowerGapStart ?? movingSeconds)
+    }
 }
 
 /// A journal on disk of one run in progress, so a crash of the application loses no sample.
 ///
-/// The journal is a file of JSON lines in ``directory``: the first line holds the identity and
-/// the steps of the run. Each next line holds one ``WatchRunSample``, or the course marker offset
-/// of a race after a marker snap. ``recover(in:into:)`` replays the samples through a new
+/// The journal is a file of JSON lines in ``directory``: the first line holds the identity, the
+/// steps and the distance source of the run. Each next line holds one ``WatchRunSample``, the course
+/// marker offset of a race after a marker snap, or a power gap of the locked pod. ``recover(in:into:)`` replays the samples through a new
 /// ``WatchRunRecorder``. The recorder is deterministic, so the replay gives the same recording as
 /// the run. A line that does not decode, such as a line that a crash cut short, is skipped.
 public final class RunJournal {
@@ -92,6 +112,8 @@ public final class RunJournal {
         let steps: [PreparedStep]
         /// The name of the run. A journal of an older build has no name.
         let name: String?
+        /// The distance source that the run locked. A journal of an older build has no distance source.
+        let distanceSource: DistanceSourceLock?
     }
 
     /// The line of a course marker snap: the offset between the course and the measured distance.
@@ -99,10 +121,17 @@ public final class RunJournal {
         let courseOffsetM: Double
     }
 
+    /// The line of a power gap of the locked pod. An open gap has no end.
+    private struct PowerGapLine: Codable {
+        let powerGapStartSec: Double
+        let powerGapEndSec: Double?
+    }
+
     /// One line after the header, in the order of the file.
     private enum Entry {
         case sample(WatchRunSample)
         case courseOffset(Double)
+        case powerGap(start: Double, end: Double?)
     }
 
     private struct Contents {
@@ -131,11 +160,13 @@ public final class RunJournal {
         directory: URL,
         identity: WatchRunIdentity,
         steps: [PreparedStep],
-        name: String? = nil
+        name: String? = nil,
+        distanceSource: DistanceSourceLock? = nil
     ) throws(RunJournalError) -> RunJournal {
         guard UploadQueue.isSafe(runId: identity.runId) else { throw .invalidRunId(identity.runId) }
         let url = directory.appendingPathComponent("\(identity.runId).\(fileExtension)", isDirectory: false)
-        let line = try encodeLine(Header(version: 1, identity: identity, steps: steps, name: name))
+        let header = Header(version: 1, identity: identity, steps: steps, name: name, distanceSource: distanceSource)
+        let line = try encodeLine(header)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try line.write(to: url, options: .atomic)
@@ -172,6 +203,21 @@ public final class RunJournal {
             unsyncedLines = 0
         } catch {
             throw .storage(operation: "appendCourseOffset", message: error.localizedDescription)
+        }
+    }
+
+    /// Appends a power gap of the locked pod in moving seconds, so a resume restores it.
+    ///
+    /// The run appends the gap without an end when the gap opens, and again with its end when the
+    /// next reading closes it.
+    public func appendPowerGap(start: Double, end: Double?) throws(RunJournalError) {
+        let line = try Self.encodeLine(PowerGapLine(powerGapStartSec: start, powerGapEndSec: end))
+        do {
+            try handle.write(contentsOf: line)
+            try handle.synchronize()
+            unsyncedLines = 0
+        } catch {
+            throw .storage(operation: "appendPowerGap", message: error.localizedDescription)
         }
     }
 
@@ -263,6 +309,8 @@ public final class RunJournal {
         var recorder = WatchRunRecorder(identity: contents.header.identity, steps: contents.header.steps)
         var splitter = KilometerSplitter()
         var courseOffsetM = 0.0
+        var powerGaps: [PowerGap] = []
+        var openPowerGapStart: Double?
         for entry in contents.entries {
             switch entry {
             case let .sample(sample):
@@ -274,6 +322,11 @@ public final class RunJournal {
                 )
             case let .courseOffset(offset):
                 courseOffsetM = offset
+            case let .powerGap(start, end?):
+                powerGaps.append(PowerGap(start: start, length: end - start))
+                if openPowerGapStart == start { openPowerGapStart = nil }
+            case let .powerGap(start, nil):
+                openPowerGapStart = start
             }
         }
         return ResumedRun(
@@ -281,7 +334,10 @@ public final class RunJournal {
             recorder: recorder,
             lastSample: contents.samples.last,
             splitter: splitter,
-            courseOffsetM: courseOffsetM
+            courseOffsetM: courseOffsetM,
+            distanceSource: contents.header.distanceSource,
+            powerGaps: powerGaps,
+            openPowerGapStart: openPowerGapStart
         )
     }
 
@@ -317,6 +373,11 @@ public final class RunJournal {
         }
         if let offset = try? decoder.decode(CourseOffsetLine.self, from: line), offset.courseOffsetM.isFinite {
             return .courseOffset(offset.courseOffsetM)
+        }
+        if let gap = try? decoder.decode(PowerGapLine.self, from: line), gap.powerGapStartSec.isFinite {
+            let end = gap.powerGapEndSec.flatMap { $0.isFinite && $0 >= gap.powerGapStartSec ? $0 : nil }
+            if gap.powerGapEndSec != nil, end == nil { return nil }
+            return .powerGap(start: gap.powerGapStartSec, end: end)
         }
         return nil
     }

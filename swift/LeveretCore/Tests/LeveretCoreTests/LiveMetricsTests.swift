@@ -51,11 +51,11 @@ func theRollingAverageCoversTheSecondsOfItsWindow(window: PowerSmoothingWindow, 
 }
 
 @Test func thePodCalibrationStaysInItsRange() {
-    #expect(PodCalibration.clamp(1.23456) == 1.1)
-    #expect(PodCalibration.clamp(0.5) == 0.9)
-    #expect(PodCalibration.clamp(1.0124) == 1.012)
-    #expect(PodCalibration.clamp(.nan) == 1)
-    #expect(PodDistanceIntegrator(calibration: 2).calibration == 1.1)
+    #expect(CalibrationFactor.clamp(1.23456) == 1.2)
+    #expect(CalibrationFactor.clamp(0.5) == 0.8)
+    #expect(CalibrationFactor.clamp(1.0124) == 1.012)
+    #expect(CalibrationFactor.clamp(.nan) == 1)
+    #expect(PodDistanceIntegrator(calibration: 2).calibration == 1.2)
 }
 
 @Test func autoPausePausesAfterFourSlowSecondsAndResumesAfterTwoFastSeconds() {
@@ -127,7 +127,7 @@ func autoPauseAppliesToTheFamiliesAndStructureOfItsMode(
     let json = #"{"powerSmoothing":10,"podCalibration":1.5,"autoPause":"sometimes"}"#
     let settings = try JSONDecoder().decode(WatchRunSettings.self, from: Data(json.utf8))
     #expect(settings.powerSmoothing == .tenSeconds)
-    #expect(settings.podCalibration == 1.1)
+    #expect(settings.podCalibration == 1.2)
     #expect(settings.autoPause == WatchRunSettings.standard.autoPause)
     #expect(settings.distanceSource == .pod)
     #expect(settings.waterLockAtStart)
@@ -137,5 +137,5 @@ func autoPauseAppliesToTheFamiliesAndStructureOfItsMode(
     let decoded = try JSONDecoder().decode(WatchRunSettings.self, from: JSONEncoder().encode(changed))
     #expect(decoded == changed)
     changed.podCalibration = 3
-    #expect(changed.podCalibration == 1.1)
+    #expect(changed.podCalibration == 1.2)
 }

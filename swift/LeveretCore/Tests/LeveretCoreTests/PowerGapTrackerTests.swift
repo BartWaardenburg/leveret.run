@@ -97,3 +97,65 @@ import Testing
     #expect(tracker.gaps == [PowerGap(start: 1, length: 9)])
     #expect(tracker.maximumGap == 9)
 }
+
+@Test func theOpenGapShowsOnlyAfterTheLimit() {
+    var tracker = PowerGapTracker(limit: 3, startingAt: 9)
+    tracker.record(at: 10)
+    #expect(tracker.openGap(at: 12) == nil)
+    #expect(tracker.openGap(at: 13) == nil)
+    #expect(tracker.openGap(at: 24) == 14)
+    #expect(tracker.gaps.isEmpty)
+}
+
+@Test func theTotalAddsTheClosedGapsAndTheOpenGap() {
+    var tracker = PowerGapTracker(limit: 3)
+    tracker.record(at: 1)
+    tracker.record(at: 2)
+    tracker.record(at: 30)
+    tracker.record(at: 31)
+    tracker.record(at: 32)
+    tracker.record(at: 46)
+    #expect(tracker.totalGapSeconds == 42)
+    #expect(tracker.totalGapSeconds(at: 47) == 42)
+    #expect(tracker.totalGapSeconds(at: 56) == 52)
+}
+
+@Test func shortDropsDoNotCountInTheTotal() {
+    var tracker = PowerGapTracker(limit: 3)
+    for time in [1.0, 3.0, 6.0, 8.0, 11.0] {
+        tracker.record(at: time)
+    }
+    #expect(tracker.totalGapSeconds == 0)
+}
+
+@Test func aResumedRunStartsAtItsMovingTime() {
+    var tracker = PowerGapTracker(limit: 3, startingAt: 1200)
+    #expect(tracker.openGap(at: 1202) == nil)
+    #expect(tracker.record(at: 1201) == nil)
+    #expect(tracker.totalGapSeconds == 0)
+    #expect(PowerGapTracker(startingAt: -4).lastReading == 0)
+    #expect(PowerGapTracker(startingAt: .nan).lastReading == 0)
+}
+
+@Test func theFinishClosesTheOpenGapIntoTheTotal() {
+    var tracker = PowerGapTracker(limit: 3, startingAt: 99)
+    tracker.record(at: 100)
+    tracker.finish(at: 114)
+    #expect(tracker.totalGapSeconds == 14)
+    #expect(tracker.openGap(at: 200) == nil)
+    #expect(tracker.totalGapSeconds(at: 200) == 14)
+}
+
+@Test func aRestoredTrackerKeepsTheGapsAndTheLastReading() {
+    var tracker = PowerGapTracker(
+        limit: 3,
+        gaps: [PowerGap(start: 40, length: 10), PowerGap(start: 5, length: 2), PowerGap(start: 12, length: .nan)],
+        lastReading: 30
+    )
+    #expect(tracker.gaps == [PowerGap(start: 40, length: 10)])
+    #expect(tracker.lastReading == 50)
+    #expect(tracker.maximumGap == 10)
+    #expect(tracker.totalGapSeconds(at: 52) == 10)
+    #expect(tracker.record(at: 58) == PowerGap(start: 50, length: 8))
+    #expect(tracker.totalGapSeconds == 18)
+}

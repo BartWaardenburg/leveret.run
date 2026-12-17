@@ -22,7 +22,9 @@ struct RaceSettings: Codable, Hashable, Sendable {
     }
 }
 
-/// Keeps the run settings and the race goal of the watch in the user defaults.
+/// Keeps the run settings, the race goal and the paired pod of the watch in the user defaults.
+///
+/// The run settings hold the power source preference and the pod calibration factor.
 ///
 /// A stored value that does not decode gives the standard settings, so a damaged value never blocks a run.
 @MainActor
@@ -30,6 +32,7 @@ struct RaceSettings: Codable, Hashable, Sendable {
 final class WatchSettingsStore {
     private static let settingsKey = "run.leveret.watch.settings"
     private static let raceKey = "run.leveret.watch.race"
+    private static let podKey = "run.leveret.watch.pairedPod"
 
     var settings: WatchRunSettings {
         didSet { Self.store(settings, key: Self.settingsKey, in: defaults) }
@@ -39,12 +42,24 @@ final class WatchSettingsStore {
         didSet { Self.store(race, key: Self.raceKey, in: defaults) }
     }
 
+    /// The pod that the runner paired on the pairing screen, or `nil` without a pod.
+    var pairedPod: PairedPod? {
+        didSet {
+            if let pairedPod {
+                Self.store(pairedPod, key: Self.podKey, in: defaults)
+            } else {
+                defaults.removeObject(forKey: Self.podKey)
+            }
+        }
+    }
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         settings = Self.load(WatchRunSettings.self, key: Self.settingsKey, from: defaults) ?? .standard
         race = Self.load(RaceSettings.self, key: Self.raceKey, from: defaults) ?? .standard
+        pairedPod = Self.load(PairedPod.self, key: Self.podKey, from: defaults)
     }
 
     private static func load<Value: Decodable>(_ type: Value.Type, key: String, from defaults: UserDefaults) -> Value? {

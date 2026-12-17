@@ -55,7 +55,8 @@ public struct UploadQueueEntry: Codable, Hashable, Sendable {
 public struct UploadQueue: Sendable {
     public let directory: URL
 
-    private static let dataExtension = "lvrr"
+    /// The file extension of a recording in the queue.
+    static let dataExtension = "lvrr"
     private static let entryExtension = "json"
     private static let maxRunIdLength = 128
 
@@ -273,6 +274,17 @@ public struct UploadQueue: Sendable {
         guard fileName.hasSuffix(".\(fileExtension)") else { return nil }
         let runId = String(fileName.dropLast(fileExtension.count + 1))
         return isSafe(runId: runId) ? runId : nil
+    }
+
+    /// Returns the size of the recording of `entry` on disk in bytes.
+    ///
+    /// When the file system gives no size, the result is the ``UploadQueueEntry/byteCount`` of the entry.
+    public func storedByteCount(of entry: UploadQueueEntry) -> Int {
+        guard Self.isSafe(runId: entry.runId),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: dataURL(entry.runId).path),
+              let size = attributes[.size] as? NSNumber
+        else { return entry.byteCount }
+        return size.intValue
     }
 
     private func dataURL(_ runId: String) -> URL {

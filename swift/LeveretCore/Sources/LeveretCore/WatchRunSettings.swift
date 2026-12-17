@@ -39,31 +39,15 @@ public enum DistanceSourceLock: String, Codable, CaseIterable, Hashable, Sendabl
     case watch
 }
 
-/// The calibration factor of the pod. The watch multiplies the pod speed with the factor.
-public enum PodCalibration {
-    /// The lowest factor that the runner can set.
-    public static let minimum = 0.9
-    /// The highest factor that the runner can set.
-    public static let maximum = 1.1
-    /// The factor of a pod that the runner did not calibrate.
-    public static let neutral = 1.0
-
-    /// Returns `value` in the range ``minimum`` to ``maximum``, rounded to 3 decimals.
-    ///
-    /// A value that is not finite gives ``neutral``.
-    public static func clamp(_ value: Double) -> Double {
-        guard value.isFinite else { return neutral }
-        let bounded = min(max(value, minimum), maximum)
-        return (bounded * 1000).rounded() / 1000
-    }
-}
-
 /// The run settings that the runner changes on the watch.
 public struct WatchRunSettings: Codable, Hashable, Sendable {
+    /// The rolling window of the power that the watch shows during a run.
     public var powerSmoothing: PowerSmoothingWindow
-    /// The pod calibration factor. The setter keeps the value in the range of ``PodCalibration``.
+    /// The source of the power that the runner prefers. A run locks one source at its start.
+    public var powerSource: PowerSourcePreference
+    /// The pod calibration factor. The setter keeps the value in the range of ``CalibrationFactor``.
     public var podCalibration: Double {
-        didSet { podCalibration = PodCalibration.clamp(podCalibration) }
+        didSet { podCalibration = CalibrationFactor.clamp(podCalibration) }
     }
     public var distanceSource: DistanceSourceLock
     public var autoPause: AutoPauseMode
@@ -72,8 +56,9 @@ public struct WatchRunSettings: Codable, Hashable, Sendable {
 
     /// The settings of a new watch.
     public static let standard = WatchRunSettings(
-        powerSmoothing: .threeSeconds,
-        podCalibration: PodCalibration.neutral,
+        powerSmoothing: .tenSeconds,
+        powerSource: .auto,
+        podCalibration: CalibrationFactor.neutral,
         distanceSource: .pod,
         autoPause: .easyRuns,
         waterLockAtStart: true
@@ -81,20 +66,22 @@ public struct WatchRunSettings: Codable, Hashable, Sendable {
 
     public init(
         powerSmoothing: PowerSmoothingWindow,
+        powerSource: PowerSourcePreference = .auto,
         podCalibration: Double,
         distanceSource: DistanceSourceLock,
         autoPause: AutoPauseMode,
         waterLockAtStart: Bool
     ) {
         self.powerSmoothing = powerSmoothing
-        self.podCalibration = PodCalibration.clamp(podCalibration)
+        self.powerSource = powerSource
+        self.podCalibration = CalibrationFactor.clamp(podCalibration)
         self.distanceSource = distanceSource
         self.autoPause = autoPause
         self.waterLockAtStart = waterLockAtStart
     }
 
     private enum CodingKeys: String, CodingKey {
-        case powerSmoothing, podCalibration, distanceSource, autoPause, waterLockAtStart
+        case powerSmoothing, powerSource, podCalibration, distanceSource, autoPause, waterLockAtStart
     }
 
     /// Decodes stored settings. A missing or unknown value takes the value of ``standard``.
@@ -103,7 +90,8 @@ public struct WatchRunSettings: Codable, Hashable, Sendable {
         let standard = Self.standard
         powerSmoothing = (try? container.decode(PowerSmoothingWindow.self, forKey: .powerSmoothing))
             ?? standard.powerSmoothing
-        podCalibration = PodCalibration.clamp(
+        powerSource = (try? container.decode(PowerSourcePreference.self, forKey: .powerSource)) ?? standard.powerSource
+        podCalibration = CalibrationFactor.clamp(
             (try? container.decode(Double.self, forKey: .podCalibration)) ?? standard.podCalibration
         )
         distanceSource = (try? container.decode(DistanceSourceLock.self, forKey: .distanceSource))
@@ -112,9 +100,13 @@ public struct WatchRunSettings: Codable, Hashable, Sendable {
         waterLockAtStart = (try? container.decode(Bool.self, forKey: .waterLockAtStart)) ?? standard.waterLockAtStart
     }
 
+    /// The calibration factor of the pod.
+    public var calibration: CalibrationFactor { CalibrationFactor(podCalibration) }
+
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(powerSmoothing, forKey: .powerSmoothing)
+        try container.encode(powerSource, forKey: .powerSource)
         try container.encode(podCalibration, forKey: .podCalibration)
         try container.encode(distanceSource, forKey: .distanceSource)
         try container.encode(autoPause, forKey: .autoPause)

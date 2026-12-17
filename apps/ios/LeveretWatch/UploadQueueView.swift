@@ -1,0 +1,106 @@
+import LeveretCore
+import SwiftUI
+
+/// The upload queue of the paired account: the number of waiting runs, their size, the last try,
+/// the state of each run, and Retry all.
+///
+/// Runs that another account recorded on this watch stay in the queue of that account. The screen
+/// counts them, because only a pairing with that account can send them.
+struct UploadQueueView: View {
+    let model: WatchModel
+
+    var body: some View {
+        let summary = model.uploadSummary
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(summary.header())
+                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(summary.isSynced ? Tokens.Watch.inTarget : .white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                if let account = summary.accountText {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(account)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Tokens.Watch.under)
+                        Text("Pair the watch with the account that recorded them.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Tokens.Watch.label)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                ForEach(model.uploads, id: \.runId) { entry in
+                    UploadQueueRow(entry: entry, state: model.uploadStates[entry.runId] ?? .waiting)
+                }
+                if !model.uploads.isEmpty {
+                    Button("Retry all") {
+                        Task { await model.retryAll() }
+                    }
+                    .buttonStyle(WatchButtonStyle(.primary))
+                    .disabled(isUploading)
+                    .padding(.top, 4)
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .navigationTitle("Uploads")
+    }
+
+    private var isUploading: Bool {
+        model.uploadStates.values.contains(.uploading)
+    }
+}
+
+/// One queued run: its state, its size, and the reason of a refusal.
+private struct UploadQueueRow: View {
+    let entry: UploadQueueEntry
+    let state: WatchModel.UploadState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(colour)
+                Spacer(minLength: 4)
+                Text(UploadQueueSummary.megabytes(entry.byteCount))
+                    .font(Tokens.Font.watchNumber(size: 14))
+                    .foregroundStyle(Tokens.Watch.label)
+            }
+            Text(detail)
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(Tokens.Watch.label)
+                .lineLimit(2)
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: Tokens.Watch.touchTarget, alignment: .leading)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var title: String {
+        switch state {
+        case .waiting: return "Waiting"
+        case .uploading: return "Uploading"
+        case .failed: return "No connection"
+        case .refused: return "Refused"
+        }
+    }
+
+    /// The reason of a refusal, or the start of the run identifier.
+    private var detail: String {
+        if case let .refused(message) = state { return message }
+        return "Run \(entry.runId.prefix(8))"
+    }
+
+    private var colour: Color {
+        switch state {
+        case .waiting: return .white
+        case .uploading: return Tokens.Watch.inTarget
+        case .failed: return Tokens.Watch.under
+        case .refused: return Tokens.Watch.over
+        }
+    }
+}

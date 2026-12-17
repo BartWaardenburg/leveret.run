@@ -187,14 +187,22 @@ enum WatchButtonRole {
     case keep
 }
 
-/// A full-width capsule button on the black ground, at least 44 points high.
+/// A capsule button on the black ground.
+///
+/// A primary, action or keep button is at least 56 points high, because it is a full-width main action.
+/// Another button is at least 48 points high, so two buttons side by side stay easy to hit in motion.
 struct WatchButtonStyle: ButtonStyle {
     let role: WatchButtonRole
-    var minHeight: CGFloat = Tokens.Watch.touchTarget
+    let minHeight: CGFloat
 
-    init(_ role: WatchButtonRole, minHeight: CGFloat = Tokens.Watch.touchTarget) {
+    init(_ role: WatchButtonRole, minHeight: CGFloat? = nil) {
         self.role = role
-        self.minHeight = max(minHeight, Tokens.Watch.touchTarget)
+        let standard: CGFloat
+        switch role {
+        case .primary, .action, .keep: standard = Tokens.Watch.primaryTarget
+        case .secondary, .outline: standard = Tokens.Watch.touchTarget
+        }
+        self.minHeight = max(minHeight ?? standard, Tokens.Watch.touchTarget)
     }
 
     func makeBody(configuration: Configuration) -> some View {
@@ -231,6 +239,54 @@ struct WatchButtonStyle: ButtonStyle {
 
     private var stroke: Color {
         role == .outline ? Tokens.Watch.label.opacity(0.35) : .clear
+    }
+}
+
+/// A full-width button that acts only after the runner holds it for ``holdSeconds``.
+///
+/// A ring fills during the hold. A release before the end resets the ring. Use it for an action that
+/// cannot be undone, so a tap in motion never starts it. VoiceOver offers the action directly.
+struct HoldToConfirmButton: View {
+    static let holdSeconds = 2.0
+
+    let title: String
+    let fill: Color
+    let accessibilityHint: String
+    let action: () -> Void
+    @State private var progress = 0.0
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.3), lineWidth: 3)
+                Circle().trim(from: 0, to: progress)
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 24, height: 24)
+            Text(title)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, minHeight: Tokens.Watch.primaryTarget)
+        .background(Capsule().fill(fill))
+        .contentShape(Capsule())
+        .onLongPressGesture(minimumDuration: Self.holdSeconds) {
+            action()
+        } onPressingChanged: { pressing in
+            if pressing {
+                withAnimation(.linear(duration: Self.holdSeconds)) { progress = 1 }
+            } else {
+                withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityHint(accessibilityHint)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { action() }
     }
 }
 
@@ -393,7 +449,7 @@ struct PairingView: View {
 }
 
 /// The home launcher: the plan of today, the other prepared runs, a free run, the half marathon
-/// race, the settings, and the recordings that wait for upload.
+/// race, the settings, and a row to the upload queue while runs wait for upload.
 struct HomeView: View {
     let model: WatchModel
     let settings: WatchSettingsStore
@@ -440,7 +496,7 @@ struct HomeView: View {
                         )
                     }
                     NavigationLink {
-                        SettingsView(store: settings)
+                        SettingsView(store: settings, model: model)
                     } label: {
                         LauncherRow(title: "Settings", detail: nil, trailing: nil)
                     }
@@ -454,16 +510,17 @@ struct HomeView: View {
                         MicroLabel("Offline · cached runs", size: 11, colour: Tokens.Watch.under)
                     }
                 }
-                if !model.uploads.isEmpty {
+                if !model.uploads.isEmpty || model.otherAccountRecordings > 0 {
                     Section {
-                        ForEach(model.uploads, id: \.runId) { entry in
-                            UploadRow(entry: entry, state: model.uploadStates[entry.runId] ?? .waiting) {
-                                model.retry(runId: entry.runId)
-                                Task { await model.uploadPending() }
-                            }
+                        NavigationLink {
+                            UploadQueueView(model: model)
+                        } label: {
+                            LauncherRow(
+                                title: "Uploads",
+                                detail: model.uploadSummary.isSynced ? model.uploadSummary.accountText : nil,
+                                trailing: model.uploadSummary.isSynced ? nil : model.uploadSummary.settingsValue
+                            )
                         }
-                    } header: {
-                        MicroLabel("Uploads", size: 12)
                     }
                 }
             }
@@ -531,50 +588,6 @@ private struct LauncherRow: View {
             }
         }
         .frame(minHeight: Tokens.Watch.touchTarget)
-    }
-}
-
-/// One queued recording with its state and a retry button.
-private struct UploadRow: View {
-    let entry: UploadQueueEntry
-    let state: WatchModel.UploadState
-    let retry: () -> Void
-
-    var body: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(String(entry.runId.prefix(8)))
-                    .font(Tokens.Font.watchMicro(size: 13))
-                    .foregroundStyle(Tokens.Watch.label)
-                Text(label)
-                    .font(.system(size: 12))
-                    .foregroundStyle(isProblem ? Tokens.Watch.over : Tokens.Watch.label.opacity(0.7))
-            }
-            Spacer()
-            if state != .uploading {
-                Button("Retry", action: retry)
-                    .buttonStyle(.bordered)
-                    .tint(Tokens.Watch.inTarget)
-                    .frame(minHeight: Tokens.Watch.touchTarget)
-            }
-        }
-        .frame(minHeight: Tokens.Watch.touchTarget)
-    }
-
-    private var label: String {
-        switch state {
-        case .waiting: return "Waiting"
-        case .uploading: return "Uploading"
-        case .failed: return "No connection"
-        case let .refused(message): return message
-        }
-    }
-
-    private var isProblem: Bool {
-        switch state {
-        case .waiting, .uploading: return false
-        case .failed, .refused: return true
-        }
     }
 }
 

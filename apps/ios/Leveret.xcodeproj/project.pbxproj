@@ -31,7 +31,9 @@
 		6DED3AA1B1BC34BC6E83D079 /* LeveretDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 60791F6B162AC58B7C378201 /* LeveretDevice */; };
 		6F14A47FBCA2E53D6C5C37B0 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E015528B2A9F0D8889A8E6B /* SettingsView.swift */; };
 		7162F2ADB0B2DE19C7951017 /* CheckInSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2DC615A465DE49C7DE0337E /* CheckInSheet.swift */; };
+		7D19BCBD9C9ED71A5E4C3622 /* SensorSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A741E1EEF418E2F2BEFD8880 /* SensorSettingsView.swift */; };
 		7FF9792A08BC99195F31806A /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B67C9538E15E5754D14CAA5 /* SettingsView.swift */; };
+		9A621BB2DEFF52DE83FAA8B0 /* UploadQueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EACA0139564E0ED5D3BA1FAE /* UploadQueueView.swift */; };
 		9C958E93AC02B85B444C3E34 /* WorkoutCatalogue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71D8C59EB7953ED7C05E58A4 /* WorkoutCatalogue.swift */; };
 		A99B586584C55599F6DB1B74 /* LocationTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B6193A83EFF81F99C348E93 /* LocationTracker.swift */; };
 		A9BE47138F2F2963A2967BE9 /* PhoneStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD358FAA7CCEDC29919D001B /* PhoneStyle.swift */; };
@@ -42,6 +44,7 @@
 		D15AD18B9F20D5B4D1B7E1E6 /* LeveretWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 380490EA5FB1DB1AF700F874 /* LeveretWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D54C6E1F1B21BF9DC361EAB8 /* LeveretWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */; };
 		D55C0C7751EC65B096C65BAA /* PlanAndSendSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 972F58563C58A8DB88831881 /* PlanAndSendSheet.swift */; };
+		D6493EF4D37E2CBBD391FBE7 /* PodPairingScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACE173D42FE40A72DBFAA242 /* PodPairingScanner.swift */; };
 		D91663EFED430F00FAFDB40F /* LeveretDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 669BED0E20222897ADE4AF54 /* LeveretDevice */; };
 		E2410960299495AF3CF28CB4 /* SpikeLogFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0257545DC5ECDB70861BF4BB /* SpikeLogFile.swift */; };
 		E281E21371F2D7D17FAA033D /* RunsListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12F181D76B5559A0C0F60DD5 /* RunsListView.swift */; };
@@ -105,7 +108,9 @@
 		9E015528B2A9F0D8889A8E6B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		9E452C7955941BE3D458A8C9 /* DemoSeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSeed.swift; sourceTree = "<group>"; };
 		A24F494D9DBBDB4C484391C0 /* LeveretAPI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretAPI; path = ../../swift/LeveretAPI; sourceTree = SOURCE_ROOT; };
+		A741E1EEF418E2F2BEFD8880 /* SensorSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorSettingsView.swift; sourceTree = "<group>"; };
 		ABEAC6665477CE0EF6B57B5A /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
+		ACE173D42FE40A72DBFAA242 /* PodPairingScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodPairingScanner.swift; sourceTree = "<group>"; };
 		B1971A7D2C4A8E743FF75540 /* RunIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunIntents.swift; sourceTree = "<group>"; };
 		B5137F86F2C27CA5D754CEF4 /* LeveretCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretCore; path = ../../swift/LeveretCore; sourceTree = SOURCE_ROOT; };
 		BB34068B69039C910A128E8E /* WatchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchModel.swift; sourceTree = "<group>"; };
@@ -120,6 +125,7 @@
 		E4ABB3CA9848A099588699BF /* WorkoutSessionBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSessionBridge.swift; sourceTree = "<group>"; };
 		E746D2A1F6F6E11841C6A07E /* PhoneAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAPI.swift; sourceTree = "<group>"; };
 		E7816615D9F157BD6CF8AB05 /* FitnessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FitnessView.swift; sourceTree = "<group>"; };
+		EACA0139564E0ED5D3BA1FAE /* UploadQueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadQueueView.swift; sourceTree = "<group>"; };
 		F1CEE3BCA80EFEC885D16491 /* InterruptedRunView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterruptedRunView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -236,14 +242,17 @@
 				155A9DEE397CA1ADC1E754BE /* LeveretWatch.entitlements */,
 				C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */,
 				9B6193A83EFF81F99C348E93 /* LocationTracker.swift */,
+				ACE173D42FE40A72DBFAA242 /* PodPairingScanner.swift */,
 				B1971A7D2C4A8E743FF75540 /* RunIntents.swift */,
 				286DD2FC2650A24E56E324B2 /* RunPlan.swift */,
 				5023DB66B14C577E382B3390 /* RunSession.swift */,
 				DED01A1277178A0C50AC9944 /* RunViews.swift */,
+				A741E1EEF418E2F2BEFD8880 /* SensorSettingsView.swift */,
 				1B67C9538E15E5754D14CAA5 /* SettingsView.swift */,
 				0257545DC5ECDB70861BF4BB /* SpikeLogFile.swift */,
 				4558D59D719E60C550B78032 /* SpikeSession.swift */,
 				8EBF33A1AC875270D6526003 /* SpikeView.swift */,
+				EACA0139564E0ED5D3BA1FAE /* UploadQueueView.swift */,
 				BB34068B69039C910A128E8E /* WatchModel.swift */,
 				1716E7AEA168786C84CCEE1A /* WatchSettingsStore.swift */,
 				60C10E1C2C04271CE7322BF0 /* WatchStorage.swift */,
@@ -383,15 +392,18 @@
 				C9D79AE85C42E9A27F9524ED /* InterruptedRunView.swift in Sources */,
 				D54C6E1F1B21BF9DC361EAB8 /* LeveretWatchApp.swift in Sources */,
 				A99B586584C55599F6DB1B74 /* LocationTracker.swift in Sources */,
+				D6493EF4D37E2CBBD391FBE7 /* PodPairingScanner.swift in Sources */,
 				F5E8DFCEF90E90213D76512F /* RunIntents.swift in Sources */,
 				0B773485C81F09B5AB645179 /* RunPlan.swift in Sources */,
 				1EE2FDE9EC719E55947561D1 /* RunSession.swift in Sources */,
 				219055C7F5C7B2D4A3F8C8AE /* RunViews.swift in Sources */,
+				7D19BCBD9C9ED71A5E4C3622 /* SensorSettingsView.swift in Sources */,
 				7FF9792A08BC99195F31806A /* SettingsView.swift in Sources */,
 				E2410960299495AF3CF28CB4 /* SpikeLogFile.swift in Sources */,
 				026767755B70315AF31791FA /* SpikeSession.swift in Sources */,
 				F442DA39C2BCB2AF332870E1 /* SpikeView.swift in Sources */,
 				2A895F2DCAADF74B0866C667 /* Tokens.swift in Sources */,
+				9A621BB2DEFF52DE83FAA8B0 /* UploadQueueView.swift in Sources */,
 				510C6455853D434FD34B3DAB /* WatchModel.swift in Sources */,
 				021302C1976863A571F0EDBD /* WatchSettingsStore.swift in Sources */,
 				4C4FB85AC211CFDE728210EB /* WatchStorage.swift in Sources */,

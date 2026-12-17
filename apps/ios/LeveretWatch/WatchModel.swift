@@ -57,6 +57,26 @@ final class WatchModel {
     private(set) var interrupted: InterruptedRun?
     /// `true` when the last save as is of ``interrupted`` failed. The journal then stays on disk.
     private(set) var interruptedSaveFailed = false
+    /// The start of the last upload pass, or `nil` before the first pass since the launch.
+    private(set) var lastUploadAttempt: Date?
+    /// The number of recordings in the queues of other accounts on this watch.
+    private(set) var otherAccountRecordings = 0
+
+    /// The queue of the paired account as the upload screen shows it, from the files on disk.
+    var uploadSummary: UploadQueueSummary {
+        guard let queue else {
+            return UploadQueueSummary(entries: uploads, lastAttempt: lastUploadAttempt, otherAccountCount: otherAccountRecordings)
+        }
+        return UploadQueueSummary(
+            entries: uploads,
+            in: queue,
+            lastAttempt: lastUploadAttempt,
+            otherAccountCount: otherAccountRecordings
+        )
+    }
+
+    /// `true` when the paired account owns this watch: the screens can show its pairing state.
+    var isPaired: Bool { pairing == .paired }
 
     private let serverURL: URL?
     private let service: WatchService?
@@ -157,6 +177,7 @@ final class WatchModel {
         isUploading = true
         defer { isUploading = false }
         reloadUploads()
+        if !uploads.isEmpty { lastUploadAttempt = Date() }
         for entry in uploads {
             guard self.owner == owner else { return }
             if case .refused = uploadStates[entry.runId] { continue }
@@ -227,6 +248,12 @@ final class WatchModel {
     /// Clears a refused state, so the next upload tries the entry again.
     func retry(runId: String) {
         uploadStates[runId] = nil
+    }
+
+    /// Clears every refused and failed state, and starts an upload pass of the full queue.
+    func retryAll() async {
+        uploadStates = uploadStates.filter { $0.value == .uploading }
+        await uploadPending()
     }
 
     private func poll(_ code: WatchPairingCode, service: WatchService, attempt: Int) async {
@@ -317,6 +344,9 @@ final class WatchModel {
 
     private func reloadUploads() {
         uploads = (try? queue?.pending()) ?? []
+        otherAccountRecordings = WatchFiles.uploadRoot().map {
+            UploadQueue.otherAccountRecordingCount(root: $0, excludingOwner: owner)
+        } ?? 0
     }
 
     private static func message(_ error: any Error) -> String {
