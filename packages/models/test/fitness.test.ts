@@ -7,6 +7,7 @@ import {
   FITNESS_DAYS,
   FITNESS_MODEL_VERSION,
   nextAverage,
+  restFitness,
 } from "../src/Fitness.ts";
 
 describe("the fitness update", () => {
@@ -89,5 +90,23 @@ describe("the fitness update", () => {
     expect(sanitized[0]?.load).toBe(0);
     expect(sanitized[1]?.load).toBe(0);
     expect(Number.isFinite(sanitized[1]?.fitness)).toBe(true);
+  });
+});
+
+describe("the fitness after rest days", () => {
+  it("decays fitness and fatigue with no load", () => {
+    const rested = restFitness({ fitness: 40, fatigue: 50 }, 7);
+    expect(rested.fitness).toBeCloseTo(40 * decayFactor(FITNESS_DAYS) ** 7, 10);
+    expect(rested.fatigue).toBeCloseTo(50 * decayFactor(FATIGUE_DAYS) ** 7, 10);
+    expect(rested.form).toBeCloseTo(rested.fitness - rested.fatigue, 10);
+  });
+
+  it("keeps the point for zero or invalid rest days", () => {
+    expect(restFitness({ fitness: 40, fatigue: 50 }, 0)).toStrictEqual({
+      fitness: 40,
+      fatigue: 50,
+      form: -10,
+    });
+    expect(restFitness({ fitness: 40, fatigue: 50 }, Number.NaN).form).toBe(-10);
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
+import { restFitness } from "@leveret/models/Fitness";
 import { ribbonReadouts } from "../src/app/TelemetryRibbon.ts";
 import { relativeWeekName } from "../src/app/runStats.ts";
 import { seasonRuns } from "./seasonFake.ts";
@@ -15,12 +16,19 @@ const runAt = (
   daysAgo: number,
   distanceM: number,
   durationSec: number,
+  load?: number,
 ): RunSummary => {
   const base = seasonRuns[index];
   if (base === undefined) {
     return expect.unreachable("the season has this run");
   }
-  return { ...base, startedAt: NOW - daysAgo * DAY_MS, distanceM, durationSec };
+  return {
+    ...base,
+    startedAt: NOW - daysAgo * DAY_MS,
+    distanceM,
+    durationSec,
+    ...(load === undefined ? {} : { load }),
+  };
 };
 
 const point = (date: string, load: number): FitnessReportDocument["series"][number] => ({
@@ -46,9 +54,9 @@ const fitness: FitnessReportDocument = {
 describe("the telemetry ribbon", () => {
   it("sums the runs and the load of the seven days up to now", () => {
     const runs = [
-      runAt(0, 1, 10_000, 3600),
-      runAt(1, 6.9, 5_000, 1800),
-      runAt(2, 7.1, 20_000, 7200),
+      runAt(0, 1, 10_000, 3600, 30),
+      runAt(1, 6.9, 5_000, 1800, 32),
+      runAt(2, 7.1, 20_000, 7200, 90),
     ];
     expect(ribbonReadouts(runs, fitness, null, NOW)).toStrictEqual({
       weekKm: "15.0 km",
@@ -59,6 +67,21 @@ describe("the telemetry ribbon", () => {
       form: "\u22127",
       lastRun: "16 Dec 2026",
     });
+  });
+
+  it("counts the load of a run in the same window as its distance", () => {
+    const readouts = ribbonReadouts([runAt(0, 6.75, 10_000, 3600, 90)], fitness, null, NOW);
+    expect([readouts.weekKm, readouts.weekLoad]).toStrictEqual(["10.0 km", "90"]);
+  });
+
+  it("decays the form of the newest day to today after rest days", () => {
+    const rested: FitnessReportDocument = {
+      ...fitness,
+      series: [{ date: "2026-12-10", load: 0, fitness: 40, fatigue: 50, form: -10 }],
+    };
+    const expected = restFitness({ fitness: 40, fatigue: 50 }, 7).form;
+    expect(Math.round(expected)).toBe(15);
+    expect(ribbonReadouts([], rested, null, NOW).form).toBe("15");
   });
 
   it("shows no week readouts before the clock is read", () => {

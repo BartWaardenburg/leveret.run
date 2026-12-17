@@ -84,12 +84,7 @@ describe("the contrast of the controls (WCAG 2.2 AA, 1.4.11)", () => {
     expect(contrast(placeholder ?? "", palette.paper)).toBeGreaterThanOrEqual(3);
   });
 
-  it("draws empty load pips with 3:1 outline on white and 3:1 fill contrast", () => {
-    const pipOutline = /box-shadow: inset 0 0 0 1px ([^;]+);/u.exec(declarations(".rr-pip"));
-    const pipBorder = opaqueColor(pipOutline?.[1] ?? "");
-    expect(pipBorder).not.toBeNull();
-    expect(contrast(pipBorder ?? "", palette.surface)).toBeGreaterThanOrEqual(3);
-
+  it("keeps a filled load pip at 3:1 against an empty pip", () => {
     const pipBg = /background: ([^;]+);/u.exec(declarations(".rr-pip"));
     const pipWell = opaqueColor(pipBg?.[1] ?? "");
     expect(pipWell).not.toBeNull();
@@ -97,12 +92,7 @@ describe("the contrast of the controls (WCAG 2.2 AA, 1.4.11)", () => {
     expect(contrast(palette.deepHeather, pipWell ?? "")).toBeGreaterThanOrEqual(3);
   });
 
-  it("draws empty HR micro-bar tracks with 3:1 outline on white and 3:1 fill contrast", () => {
-    const hrOutline = /box-shadow: 0 0 0 1px ([^;]+);/u.exec(declarations(".rr-hr-bar"));
-    const hrBorder = opaqueColor(hrOutline?.[1] ?? "");
-    expect(hrBorder).not.toBeNull();
-    expect(contrast(hrBorder ?? "", palette.surface)).toBeGreaterThanOrEqual(3);
-
+  it("keeps the HR micro-bar fill at 3:1 against its track", () => {
     const hrBg = /background: ([^;]+);/u.exec(declarations(".rr-hr-bar"));
     const hrWell = opaqueColor(hrBg?.[1] ?? "");
     expect(hrWell).not.toBeNull();

@@ -32,6 +32,7 @@ import {
   signatureBars,
   timeText,
 } from "../format.ts";
+import { clockSubscription } from "../clock.ts";
 import { GetFitness, ListRuns, ListShoes } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
 import {
@@ -622,6 +623,7 @@ export const RunsPage = Html.component({
       ClearedFilters: ($) => $.evolve(NO_FILTER),
       ReadClock: ($, { now }) => $.evolve({ now }),
     },
+    subscriptions: () => [clockSubscription((now) => RunsMessage.ReadClock({ now }))],
     head: () => [Head.title("Runs")],
     view: (h, model) => {
       const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;

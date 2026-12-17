@@ -26,12 +26,14 @@ const OLIVE_TINT = "rgba(86, 99, 63, 0.09)";
 /** The background of a hovered item of a list of the prepare page. */
 const HOVER = "rgba(31, 29, 26, 0.04)";
 
+/** The faint inset edge of an empty load pip, as in the Paper run row. */
+const TRACK_EDGE = "rgba(31, 29, 26, 0.08)";
+
 /**
- * The edge of an empty pip, a heart rate track and an unchecked switch. The
- * Paper design draws these edges fainter. This warm grey keeps them at 3:1
- * on white, as WCAG 2.2 (1.4.11) asks of a graphic that carries a value.
+ * The edge of an unchecked switch. A switch is a control, so WCAG 2.2
+ * (1.4.11) asks for 3:1 on the surface. Paper draws no switch edge.
  */
-const TRACK_EDGE = "#8E8578";
+const SWITCH_EDGE = "#8E8578";
 
 /** The tint of a selected or hovered row of a card, from the selected run row of the Paper design. */
 const ROW_TINT = "#F7F5F0";
@@ -179,7 +181,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-select-field .rr-select { min-height: 32px; padding-left: 8px; background-color: transparent; box-shadow: none; field-sizing: content; }
 .rr-select-field .rr-select:focus-visible { box-shadow: none; }
 .rr-toggle { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; white-space: nowrap; box-shadow: var(--shadow-control); cursor: pointer; }
-.rr-toggle input { position: relative; flex: none; width: 26px; height: 16px; margin: 0; border-radius: var(--radius-full); background: var(--color-well); box-shadow: inset 0 0 0 1px ${TRACK_EDGE}; appearance: none; cursor: pointer; transition: background-color 120ms ease; }
+.rr-toggle input { position: relative; flex: none; width: 26px; height: 16px; margin: 0; border-radius: var(--radius-full); background: var(--color-well); box-shadow: inset 0 0 0 1px ${SWITCH_EDGE}; appearance: none; cursor: pointer; transition: background-color 120ms ease; }
 .rr-toggle input::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--color-surface); box-shadow: var(--shadow-knob); transition: transform 120ms ease; }
 .rr-toggle input:checked { background: var(--color-olive); box-shadow: none; }
 .rr-toggle input:checked::after { transform: translateX(10px); }
@@ -208,6 +210,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-cell-date { display: grid; gap: 3px; }
 .rr-cell-date b { display: block; font-size: 13px; font-weight: 600; line-height: 16px; white-space: nowrap; }
 .rr-cell-date time { color: var(--color-label); font-size: 11px; line-height: 13px; }
+.rr-run-row:hover .rr-cell-date time, .rr-run-row:focus-within .rr-cell-date time { color: var(--color-muted); }
 .rr-cell[data-col="run"] { display: grid; gap: 3px; padding-right: 16px; }
 .rr-run-name { margin: 0; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }
 .rr-run-name a { color: var(--color-ink); text-decoration: none; }
@@ -222,9 +225,9 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-label-sm { display: none; }
 
 .rr-pips { display: inline-flex; gap: 2px; }
-.rr-pip { width: 6px; height: 6px; border-radius: 1.5px; background: var(--color-well); box-shadow: inset 0 0 0 1px ${TRACK_EDGE}; }
+.rr-pip { width: 6px; height: 6px; border-radius: 1.5px; background: var(--color-well); box-shadow: inset 0 0 0 0.5px ${TRACK_EDGE}; }
 .rr-pip[data-on="true"] { box-shadow: none; }
-.rr-hr-bar { display: flex; width: 24px; height: 2px; border-radius: 1px; background: var(--color-well); box-shadow: 0 0 0 1px ${TRACK_EDGE}; overflow: hidden; }
+.rr-hr-bar { display: flex; width: 24px; height: 2px; border-radius: 1px; background: var(--color-well); overflow: hidden; }
 .rr-hr-bar > span { display: block; height: 2px; border-radius: 1px; }
 .rr-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 11px; font-weight: 500; letter-spacing: 0.02em; line-height: 16px; white-space: nowrap; }
 .rr-pill b { font-size: 12px; font-weight: 700; letter-spacing: 0; font-variant-numeric: var(--font-numeric); }

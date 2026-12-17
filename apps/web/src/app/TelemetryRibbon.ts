@@ -1,5 +1,6 @@
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
+import { restFitness } from "@leveret/models/Fitness";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -12,7 +13,8 @@ import { Html } from "effect/ui/html";
 import { effectiveCp } from "./criticalPower.ts";
 import { finite, kilometres, numberText, shortDayText } from "./format.ts";
 import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "./leveret.ts";
-import { hoursText, isoDate } from "./runStats.ts";
+import { clockSubscription } from "./clock.ts";
+import { hoursText } from "./runStats.ts";
 
 /** The state of the sync of the runs, as the dot of the sync cell shows it. */
 type SyncState = "synced" | "waiting" | "offline";
@@ -53,11 +55,23 @@ const wholeText = (value: number | null): string =>
       ? `\u2212${Math.abs(Math.round(value))}`
       : numberText(value);
 
-/** The form of the newest day of a fitness report, or `null`. */
-const latestForm = (fitness: FitnessReportDocument): number | null =>
+/** The length of one day, in milliseconds. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The form of today, or `null`. The newest point of the series is the day of
+ * the newest run, so the form decays through the rest days up to `now`.
+ */
+const todayForm = (fitness: FitnessReportDocument, now: number | null): number | null =>
   Option.match(Arr.last(fitness.series), {
     onNone: () => null,
-    onSome: (point) => finite(point.form),
+    onSome: (point) => {
+      const pointDay = Date.parse(`${point.date}T00:00:00Z`) / DAY_MS;
+      const today = now === null ? null : Math.floor(now / DAY_MS);
+      return today === null || !Number.isFinite(pointDay) || today <= pointDay
+        ? finite(point.form)
+        : finite(restFitness(point, today - pointDay).form);
+    },
   });
 
 /** The day of the newest run as `16 Dec 2026`, or `null` without runs. */
@@ -69,20 +83,6 @@ const lastRunText = (runs: ReadonlyArray<RunSummary>): string | null =>
           Math.max(latest, run.startedAt),
         ),
       );
-
-/**
- * The load of the seven days of a fitness report up to and with the day of
- * `now`, or `null` for a clock outside the dates of the report.
- */
-const windowLoad = (fitness: FitnessReportDocument, now: number): number | null => {
-  const before = isoDate(now - WINDOW_MS);
-  const last = isoDate(now);
-  return before === null || last === null
-    ? null
-    : Arr.reduce(fitness.series, 0, (sum, point) =>
-        point.date > before && point.date <= last ? sum + (finite(point.load) ?? 0) : sum,
-      );
-};
 
 /**
  * The readouts of the loaded runs, fitness report, and settings. The first
@@ -120,8 +120,11 @@ export const ribbonReadouts = (
           : "Not fitted"
         : `${numberText(activeCp.watts)} W`,
     weekRuns: recent === null ? MISSING : String(recent.length),
-    weekLoad: fitness === null || now === null ? MISSING : numberText(windowLoad(fitness, now)),
-    form: fitness === null ? MISSING : wholeText(latestForm(fitness)),
+    weekLoad:
+      recent === null
+        ? MISSING
+        : numberText(Arr.reduce(recent, 0, (sum, run) => sum + (finite(run.load) ?? 0))),
+    form: fitness === null ? MISSING : wholeText(todayForm(fitness, now)),
     lastRun: runs === null ? null : lastRunText(runs),
   };
 };
@@ -157,6 +160,7 @@ export const TelemetryRibbon = Html.component({
     update: {
       ReadClock: ($, { now }) => $.set({ now }),
     },
+    subscriptions: () => [clockSubscription((now) => RibbonMessage.ReadClock({ now }))],
     view: (h, model) => {
       const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
       const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
