@@ -34,24 +34,6 @@ type Cell<M, Tag extends "td" | "th"> = Html.Element<
 /** A span element of a view. */
 type Span<M> = Html.Element<M, never, Html.Events, HTMLSpanElement, "span">;
 
-/** The share of the family colour at the top of the header card of a run. */
-const FIELD_TINT = "9%";
-
-/** A faint heather glow in the top right corner of the header card. */
-const HEATHER_GLOW =
-  "radial-gradient(120% 90% at 100% 0%, rgba(201, 169, 192, 0.12), transparent 55%)";
-
-/**
- * The background of the header card of a run: white, with a wash of the
- * family colour that fades out from the top and a faint heather glow in the
- * corner, so ink text reads on all of it. A run without a family gets an
- * olive wash.
- */
-export const familyFieldBackground = (family: WorkoutFamily | undefined): string => {
-  const tint = colorValue(family === undefined ? "olive" : runFamilyColors[family].field);
-  return `${HEATHER_GLOW}, linear-gradient(180deg, color-mix(in srgb, ${tint} ${FIELD_TINT}, transparent), transparent 62%), ${colorValue("surface")}`;
-};
-
 /** The badge of a run family: the name on the solid family colour. */
 export const familyBadge = <M>(h: Html.H<M>, family: WorkoutFamily): Span<M> =>
   h.span

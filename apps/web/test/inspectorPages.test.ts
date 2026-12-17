@@ -23,6 +23,7 @@ import {
   sent,
   urlsOf,
 } from "./apiFake.ts";
+import { chart, chartKey, dragSlots, mouse } from "./chartInput.ts";
 import { seasonRoutes, seasonRuns } from "./seasonFake.ts";
 
 /** What the entry module provides, and a fake of the browser downloads. */
@@ -30,20 +31,6 @@ const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api, TestFiles.layer).pipe(
     Layer.provideMerge(TestHost.layer()),
   );
-
-const mouse = { button: 0, x: 0, y: 0, pointerId: 1, pointerType: "mouse" };
-
-const keydown = (key: string) => ({
-  key,
-  code: key,
-  shift: false,
-  ctrl: false,
-  alt: false,
-  meta: false,
-  composing: false,
-  repeat: false,
-  editable: false,
-});
 
 describe("the range inspector of a run review", () => {
   const api = apiRoutes({ ...prepareRoutes, ...gpsRoutes });
@@ -64,7 +51,9 @@ describe("the range inspector of a run review", () => {
         yield* play.expect(strip).toHaveAttribute("data-range", "19-94");
         const cell = (name: string) =>
           Locator.inside(strip, Locator.inside(Locator.tag("div"), Locator.text(name)));
-        yield* play.expect(cell("Duration")).toExist();
+        yield* play.expect(cell("Time")).toExist();
+        yield* play.expect(cell("Efficiency")).toExist();
+        yield* play.expect(Locator.inside(strip, Locator.text("1.82"))).toExist();
         yield* play.expect(Locator.inside(strip, Locator.text("0:19 to 1:34"))).toExist();
         yield* play.expect(Locator.inside(strip, Locator.text("1:15"))).toExist();
         yield* play.expect(Locator.inside(strip, Locator.text("0.25"))).toExist();
@@ -85,53 +74,44 @@ describe("the range inspector of a run review", () => {
           undefined,
           undefined,
         ]);
-        yield* play
-          .expect(HtmlLocator.role("slider", { name: "Start" }))
-          .toHaveAttribute("aria-valuetext", "0:19");
-
-        yield* play.fire(strip, "keydown", keydown("Escape"));
+        yield* play.fire(strip, "keydown", chartKey("Escape"));
         yield* play.expect(strip).toBeAbsent();
         expect(play.root.all(Locator.attr("data-highlight"))).toHaveLength(0);
       }),
     );
 
-    it.effect("selects a range with the start and end sliders and clears it", () =>
+    it.effect("selects both ends of a range with the keys of the chart and clears it", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const strip = HtmlLocator.role("region", { name: "Selected range" });
-        const clear = Locator.inside(
-          HtmlLocator.role("group", { name: "Range" }),
-          HtmlLocator.role("button", { name: "Clear" }),
-        );
-        yield* play.expect(clear).toHaveAttribute("disabled", "");
-        yield* play.type(HtmlLocator.label("Start"), "60");
-        yield* play.expect(strip).toHaveAttribute("data-range", "60-299");
-        yield* play.type(HtmlLocator.label("End"), "30");
-        yield* play.expect(strip).toHaveAttribute("data-range", "60-61");
-        yield* play.type(HtmlLocator.label("End"), "120");
-        yield* play.expect(strip).toHaveAttribute("data-range", "60-120");
-        yield* play.click(clear);
+        yield* play.fire(chart, "keydown", chartKey("Home"));
+        yield* play.expect(strip).toBeAbsent();
+        yield* play.fire(chart, "keydown", chartKey("End", true));
+        yield* play.expect(strip).toHaveAttribute("data-range", "0-299");
+        yield* play.fire(chart, "keydown", chartKey("ArrowLeft", true));
+        yield* play.expect(strip).toHaveAttribute("data-range", "0-297");
+        yield* play.click(Locator.inside(strip, HtmlLocator.role("button", { name: "Clear" })));
         yield* play.expect(strip).toBeAbsent();
       }),
     );
 
-    it.effect("keeps the chart and the focused slider in place when a range appears", () =>
+    it.effect("keeps the chart and its focus in place when a keyboard range appears", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const strip = HtmlLocator.role("region", { name: "Selected range" });
-        const start = HtmlLocator.label("Start");
-        const chart = play.root.get(Locator.attr("data-slot", "10"));
-        const slider = play.root.get(start);
-        yield* play.focus(start);
-        yield* play.type(start, "60");
-        yield* play.expect(strip).toHaveAttribute("data-range", "60-299");
-        yield* play.expect(start).toBeFocused();
-        expect(play.root.get(start)).toBe(slider);
-        expect(play.root.get(Locator.attr("data-slot", "10"))).toBe(chart);
+        const slots = play.root.get(Locator.attr("data-slot", "10"));
+        const svg = play.root.get(chart);
+        yield* play.focus(chart);
+        yield* play.fire(chart, "keydown", chartKey("Home"));
+        yield* play.fire(chart, "keydown", chartKey("End", true));
+        yield* play.expect(strip).toHaveAttribute("data-range", "0-299");
+        yield* play.expect(chart).toBeFocused();
+        expect(play.root.get(chart)).toBe(svg);
+        expect(play.root.get(Locator.attr("data-slot", "10"))).toBe(slots);
 
         yield* play.press("Escape");
         yield* play.expect(strip).toBeAbsent();
-        yield* play.expect(start).toBeFocused();
+        yield* play.expect(chart).toBeFocused();
 
         const slot = play.root.get(Locator.attr("data-slot", "20"));
         yield* play.fire(Locator.attr("data-slot", "10"), "pointerenter", mouse);
@@ -143,8 +123,7 @@ describe("the range inspector of a run review", () => {
     it.effect("opens the stretch sheet with the focus in its name field", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        yield* play.type(HtmlLocator.label("Start"), "19");
-        yield* play.type(HtmlLocator.label("End"), "94");
+        yield* dragSlots(play, 10, 50);
         yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
         yield* play.expect(HtmlLocator.role("region", { name: "Save as stretch" })).toExist();
         yield* play.expect(HtmlLocator.label("Name")).toBeFocused();
@@ -158,8 +137,7 @@ describe("the range inspector of a run review", () => {
       Effect.gen(function* () {
         const before = sent(api, "POST").length;
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        yield* play.type(HtmlLocator.label("Start"), "19");
-        yield* play.type(HtmlLocator.label("End"), "94");
+        yield* dragSlots(play, 10, 50);
         yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
         const sheet = HtmlLocator.role("region", { name: "Save as stretch" });
         yield* play.expect(sheet).toExist();
@@ -240,23 +218,22 @@ describe("the review of a run with a zero track and a late distance", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const strip = HtmlLocator.role("region", { name: "Selected range" });
         yield* play.expect(HtmlLocator.role("button", { name: "Export GPX" })).toBeAbsent();
-        yield* play.type(HtmlLocator.label("End"), "60");
+        yield* dragSlots(play, 0, 32);
         yield* play.expect(strip).toHaveAttribute("data-range", "0-60");
         yield* play
           .expect(HtmlLocator.role("button", { name: "Save as stretch" }))
           .toHaveAttribute("disabled", "");
         yield* play.expect(Locator.inside(strip, Locator.attr("data-no-distance"))).toExist();
 
-        yield* play.type(HtmlLocator.label("Start"), "30");
+        yield* dragSlots(play, 16, 32);
         yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
         const sheet = HtmlLocator.role("region", { name: "Save as stretch" });
         yield* play.expect(sheet).toExist();
-        yield* play.focus(HtmlLocator.label("Start"));
-        yield* play.type(HtmlLocator.label("Start"), "10");
+        // A new range closes the sheet.
+        yield* dragSlots(play, 5, 32);
         yield* play.expect(sheet).toBeAbsent();
-        yield* play.type(HtmlLocator.label("Start"), "30");
+        yield* dragSlots(play, 16, 32);
         yield* play.expect(sheet).toBeAbsent();
-        yield* play.expect(HtmlLocator.label("Start")).toBeFocused();
         yield* play.expect(strip).toHaveAttribute("data-range", "30-60");
         yield* play
           .expect(HtmlLocator.role("button", { name: "Save as stretch" }))

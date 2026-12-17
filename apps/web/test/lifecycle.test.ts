@@ -29,6 +29,7 @@ import {
   withoutAdaptation,
 } from "../src/app/plan.ts";
 import { AppRoute } from "../src/app/routes.ts";
+import { dragSlots } from "./chartInput.ts";
 import {
   apiRoutes,
   bodiesOf,
@@ -119,12 +120,11 @@ describe("the trim, restore and export of a run review", () => {
         const confirm = HtmlLocator.role("group", { name: "Trim run" });
         const badge = Locator.className("rr-trim-badge");
         yield* play.expect(badge).toBeAbsent();
-        yield* play.type(HtmlLocator.label("Start"), "100");
-        yield* play.type(HtmlLocator.label("End"), "400");
-        yield* play.expect(strip).toHaveAttribute("data-range", "100-400");
+        yield* dragSlots(play, 27, 106);
+        yield* play.expect(strip).toHaveAttribute("data-range", "102-400");
 
         yield* play.click(HtmlLocator.role("button", { name: "Trim to selection" }));
-        yield* play.expect(confirm).toHaveText(/^Duration 1:02:05 → to 5:00/u);
+        yield* play.expect(confirm).toHaveText(/^Duration 1:02:05 → to 4:58/u);
         yield* play
           .expect(Locator.inside(confirm, Locator.text("Original recording is kept.")))
           .toExist();
@@ -135,7 +135,7 @@ describe("the trim, restore and export of a run review", () => {
         yield* play.expect(strip).toBeAbsent();
         const trims = sent(api, "POST");
         expect(urlsOf(trims)).toStrictEqual([`http://api.test${detailPath}/trim`]);
-        expect(yield* bodiesOf(trims)).toStrictEqual([{ startSec: 100, endSec: 400 }]);
+        expect(yield* bodiesOf(trims)).toStrictEqual([{ startSec: 102, endSec: 400 }]);
 
         yield* play.click(HtmlLocator.role("button", { name: "Restore original" }));
         yield* play.expect(badge).toBeAbsent();
@@ -155,17 +155,16 @@ describe("the trim, restore and export of a run review", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const trim = HtmlLocator.role("button", { name: "Trim to selection" });
         const confirm = HtmlLocator.role("group", { name: "Trim run" });
-        yield* play.type(HtmlLocator.label("Start"), "100");
-        yield* play.type(HtmlLocator.label("End"), "400");
+        yield* dragSlots(play, 27, 106);
         yield* play.click(trim);
         yield* play.expect(confirm).toExist();
         yield* play.click(Locator.inside(confirm, HtmlLocator.role("button", { name: "Cancel" })));
         yield* play.expect(confirm).toBeAbsent();
 
-        yield* play.type(HtmlLocator.label("End"), "109");
+        yield* dragSlots(play, 27, 28);
         yield* play
           .expect(HtmlLocator.role("region", { name: "Selected range" }))
-          .toHaveAttribute("data-range", "100-109");
+          .toHaveAttribute("data-range", "102-106");
         yield* play.expect(trim).toHaveAttribute("disabled", "");
         expect(sent(cancelApi, "POST")).toHaveLength(0);
       }),
@@ -188,8 +187,7 @@ describe("the trim, restore and export of a run review", () => {
     it.effect("keeps the confirmation open and shows the reason of a refused trim", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        yield* play.type(HtmlLocator.label("Start"), "100");
-        yield* play.type(HtmlLocator.label("End"), "400");
+        yield* dragSlots(play, 27, 106);
         yield* play.click(HtmlLocator.role("button", { name: "Trim to selection" }));
         yield* play.click(HtmlLocator.role("button", { name: "Apply trim" }));
         yield* play
@@ -216,15 +214,15 @@ describe("the trim, restore and export of a run review", () => {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           const strip = HtmlLocator.role("region", { name: "Selected range" });
           yield* play.expect(Locator.className("rr-trim-badge")).toHaveText("Trimmed (1:40–6:40)");
-          yield* play.expect(HtmlLocator.label("End")).toHaveAttribute("max", "300");
-          yield* play.type(HtmlLocator.label("Start"), "20");
-          yield* play.expect(strip).toHaveAttribute("data-range", "20-300");
+          // The last time slot of the chart reads the last trimmed second.
+          yield* dragSlots(play, 11, 159);
+          yield* play.expect(strip).toHaveAttribute("data-range", "21-300");
 
           yield* play.click(HtmlLocator.role("button", { name: "Trim to selection" }));
           yield* play.click(HtmlLocator.role("button", { name: "Apply trim" }));
           yield* play.expect(strip).toBeAbsent();
           expect(yield* bodiesOf(sent(retrimApi, "POST"))).toStrictEqual([
-            { startSec: 120, endSec: 400 },
+            { startSec: 121, endSec: 400 },
           ]);
         }),
     );

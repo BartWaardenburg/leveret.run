@@ -225,10 +225,11 @@ const editForm = (
   saving: boolean,
 ) =>
   h.form
-    .class("rr-form")
+    .class("rr-card", "rr-form", "rr-rv-edit")
     .attrs({ "aria-label": "Edit run", novalidate: "" })
     .on("submit", () => ControlsMessage.SubmittedEdit())
     .children(
+      h.h2.class("rr-rv-edit-title").children("Edit run"),
       h.label
         .class("rr-field")
         .style({ gridColumn: "1 / -1" })
@@ -279,15 +280,15 @@ const editForm = (
         ),
       h.div.class("rr-form-actions").children(
         h.button
-          .attr("type", "submit")
-          .class("rr-button")
-          .disabled(saving)
-          .children(saving ? "Saving" : "Save run"),
-        h.button
           .attr("type", "button")
           .class("rr-button", "rr-button-quiet")
           .on("click", ControlsMessage.ClosedPanel())
           .children("Cancel"),
+        h.button
+          .attr("type", "submit")
+          .class("rr-button")
+          .disabled(saving)
+          .children(saving ? "Saving" : "Save changes"),
       ),
     );
 
@@ -353,44 +354,35 @@ const trimRow = (h: Html.H<ControlsMessage>, trim: RunTrimRange | null, restorin
  * GPS has no GPX export. Every run has the export of its original recording.
  */
 const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadView) =>
-  h.div
-    .class("rr-card-head")
-    .style({ margin: "0" })
-    .children(
-      h.div.class("rr-actions").children(
-        h.button
-          .attrs({ type: "button", "aria-expanded": ariaFlag(isEditing(panel)) })
-          .class("rr-button", "rr-button-quiet", "rr-button-sm")
-          .on(
-            "click",
-            panel === "Editing" ? ControlsMessage.ClosedPanel() : ControlsMessage.OpenedEditor(),
-          )
-          .children(icon(h, "edit", 14), "Edit run"),
-        h.button
-          .attr("type", "button")
-          .class("rr-button", "rr-button-quiet", "rr-button-sm")
-          .on("click", ControlsMessage.AskedDelete())
-          .children(icon(h, "trash", 14), "Delete run"),
-        view.gpx
-          ? h.button
-              .attr("type", "button")
-              .class("rr-button", "rr-button-quiet", "rr-button-sm")
-              .on("click", ControlsMessage.ClickedExport())
-              .children(icon(h, "route", 14), "Export GPX")
-          : null,
-        h.a
-          .attrs({ href: runExportHref(view.runId), download: "" })
-          .class("rr-button", "rr-button-quiet", "rr-button-sm")
-          .children(icon(h, "download", 14), "Export original"),
-      ),
-      view.saved
-        ? h.p
-            .attr("role", "status")
-            .class("rr-status")
-            .style({ margin: "0" })
-            .children("Run saved.")
+  h.div.class("rr-rv-actions").children(
+    h.div.class("rr-actions").children(
+      h.button
+        .attrs({ type: "button", "aria-expanded": ariaFlag(isEditing(panel)) })
+        .class("rr-button", "rr-button-quiet", "rr-button-sm")
+        .on(
+          "click",
+          panel === "Editing" ? ControlsMessage.ClosedPanel() : ControlsMessage.OpenedEditor(),
+        )
+        .children(icon(h, "edit", 14), "Edit run"),
+      h.button
+        .attr("type", "button")
+        .class("rr-button", "rr-button-quiet", "rr-button-sm")
+        .on("click", ControlsMessage.AskedDelete())
+        .children(icon(h, "trash", 14), "Delete run"),
+      view.gpx
+        ? h.button
+            .attr("type", "button")
+            .class("rr-button", "rr-button-quiet", "rr-button-sm")
+            .on("click", ControlsMessage.ClickedExport())
+            .children(icon(h, "route", 14), "Export GPX")
         : null,
-    );
+      h.a
+        .attrs({ href: runExportHref(view.runId), download: "" })
+        .class("rr-button", "rr-button-quiet", "rr-button-sm")
+        .children(icon(h, "download", 14), "Export original"),
+    ),
+    view.saved ? h.p.attr("role", "status").class("rr-status").children("Run saved.") : null,
+  );
 
 /** The open part of the controls: the edit form, the delete confirmation, or nothing. */
 const panelBody = (
@@ -489,7 +481,7 @@ export const RunControls = Html.component({
     view: (h, model) => {
       const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
       return h.section
-        .class("rr-card", "rr-card-pad", "rr-run-controls")
+        .class("rr-run-controls")
         .attr("aria-label", "Run controls")
         .children(
           controlsHead(h, model.panel._tag, {
@@ -501,11 +493,7 @@ export const RunControls = Html.component({
           panelBody(h, model.panel._tag, model.form, shoes),
           model.failure === null
             ? null
-            : h.p
-                .attr("role", "alert")
-                .class("rr-alert")
-                .style({ margin: "0" })
-                .children(model.failure),
+            : h.p.attr("role", "alert").class("rr-alert").children(model.failure),
         );
     },
   })

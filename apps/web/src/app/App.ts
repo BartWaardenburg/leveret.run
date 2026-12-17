@@ -13,6 +13,7 @@ import { ImportPage } from "./pages/ImportPage.ts";
 import { PlanPage } from "./pages/PlanPage.ts";
 import { PreparePage } from "./pages/PreparePage.ts";
 import { RunReviewPage } from "./pages/RunReviewPage.ts";
+import { RunRibbon } from "./pages/review/RunRibbon.ts";
 import { RunsPage } from "./pages/RunsPage.ts";
 import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
@@ -121,19 +122,30 @@ const protectedTitle = (route: AppRoute): string | null =>
 
 /**
  * The telemetry ribbon of a page that shows the data of one user, or
- * `null` on a public page and without a session. The plan page has its own
- * ribbon, and the Fitness page has the fitness cells, as in the Paper design.
+ * `null` on a public page and without a session. The plan page and the
+ * review of a run have their own ribbons, and the Fitness page has the
+ * fitness cells, as in the Paper design.
  */
 const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
   if (userId === null || protectedTitle(route) === null) {
     return null;
   }
-  return route._tag === "Plan"
-    ? PlanRibbon(h, { key: `plan-ribbon-${userId}`, props: { userId } })
-    : TelemetryRibbon(h, {
-        key: `ribbon-${userId}`,
-        props: route._tag === "Fitness" ? { userId, variant: "fitness" } : { userId },
+  switch (route._tag) {
+    case "Plan":
+      return PlanRibbon(h, { key: `plan-ribbon-${userId}`, props: { userId } });
+    case "RunReview":
+      return RunRibbon(h, {
+        key: `ribbon-${userId}-${route.params.runId}`,
+        props: { userId, runId: route.params.runId },
       });
+    case "Fitness":
+      return TelemetryRibbon(h, {
+        key: `ribbon-${userId}`,
+        props: { userId, variant: "fitness" },
+      });
+    default:
+      return TelemetryRibbon(h, { key: `ribbon-${userId}`, props: { userId } });
+  }
 };
 
 /** The session of the browser as the `session` query holds it. */

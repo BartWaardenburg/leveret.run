@@ -17,6 +17,7 @@ import {
   bodiesOf,
   posted,
   sampleRun,
+  sent,
   shortWorkoutRoutes,
   shortWorkoutRun,
   signedInRoutes,
@@ -25,9 +26,19 @@ import {
   watchClaimed,
   watchCodeInvalid,
   watchCodeRateLimited,
+  workoutDetail,
   workoutRoutes,
   workoutRun,
 } from "./apiFake.ts";
+import { chart, chartKey } from "./chartInput.ts";
+
+/** The workout run with a cool-down that the recorder scored on heart rate: a share, no power range. */
+const scoredCoolDownDetail: RunDetailDocument = {
+  ...workoutDetail,
+  stepResults: Arr.map(workoutDetail.stepResults ?? [], (step) =>
+    step.kind === "coolDown" ? { ...step, inTargetPct: 70 } : step,
+  ),
+};
 
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
@@ -153,19 +164,19 @@ describe("the review of a workout run", () => {
           expect(
             Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row)),
           ).toStrictEqual([
-            "StepPlanTimekmPace /kmPower WTarget WLaneIn %Gap WHR bpm",
-            "Warm-up3:203:200.684:54220---134",
-            "Rep 11.00 km3:200.684:54300290-3101000145",
-            "Cool-downOpen3:200.684:54220---154",
-            "Work total 1 rep3:200.684:54300100145",
+            "StepTimeKmPace /kmPower WTarget 290–310 WInOverUnderHR bpm",
+            "Warm-up3:20 easy3:200.684:54220No target134",
+            "Rep 11.00 km @ 290–310 W3:200.684:54300100%0%0%145",
+            "Cool-downOpen3:200.684:54220No target154",
+            "Work total1 x 3:203:200.684:54300100%0%0%145",
           ]);
-          // Only the rep has a target, and its 300 W average is inside 290-310.
+          // Only the rep and the work total have a target and a range bar: 300 W is inside 290-310.
           expect(
             Arr.flatMap(Locator.all(table, Locator.tag("svg")), (svg) => {
               const side = svg.attrs?.["data-side"];
               return side === undefined ? [] : [side];
             }),
-          ).toStrictEqual(["none", "in", "none"]);
+          ).toStrictEqual(["in", "in"]);
         }),
       );
 
@@ -174,7 +185,8 @@ describe("the review of a workout run", () => {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           const header = play.root.get(Locator.tag("header"));
           expect(header.attrs?.["data-family"]).toBe("reps");
-          expect(header.attrs?.["style"]).toContain("color-mix(in srgb, var(--color-deep-heather");
+          // The Paper header has no card and no family wash.
+          expect(header.attrs?.["style"]).toBeUndefined();
           yield* play
             .expect(HtmlLocator.role("group", { name: "In target" }))
             .toHaveText("In target100 %");
@@ -184,7 +196,7 @@ describe("the review of a workout run", () => {
           );
           expect(
             Arr.map(Locator.all(strip, Locator.tag("text")), (text) => Locator.textOf(text)),
-          ).toStrictEqual(["Warm-up220 W", "Rep 1300 W", "Cool-down220 W"]);
+          ).toStrictEqual(["WARM-UP 3:20", "1", "COOL-DOWN 3:20"]);
           const chart = play.root.get(
             HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }),
           );
@@ -197,26 +209,64 @@ describe("the review of a workout run", () => {
         }),
       );
 
-      it.effect("links the five newest earlier runs of the same family", () =>
+      it.effect("selects a range on the chart, with no sliders and no list of earlier runs", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          // The Paper review has no start and end sliders under the chart and no earlier runs card.
+          yield* play.expect(HtmlLocator.role("slider")).toBeAbsent();
           yield* play
             .expect(HtmlLocator.role("heading", { name: "Earlier runs of this kind" }))
-            .toExist();
-          const table = play.root.get(
-            HtmlLocator.role("table", { name: "Earlier runs of this kind" }),
-          );
-          const links = Locator.all(table, HtmlLocator.role("link"));
-          expect(Arr.map(links, (link) => link.attrs?.["href"])).toStrictEqual([
-            "/runs/run_reps_1",
-            "/runs/run_reps_2",
-            "/runs/run_reps_3",
-            "/runs/run_reps_4",
-            "/runs/run_reps_5",
-          ]);
-          const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row));
-          expect(rows[0]).toBe("DateRunDistance · kmElapsedPower · WChange · W");
-          expect(rows[1]).toBe("13 Oct 2026Morning reps12.351:02:05272-2");
+            .toBeAbsent();
+          // Shift with the arrow keys on the focused chart selects a range.
+          yield* play.fire(chart, "keydown", chartKey("Home"));
+          yield* play.fire(chart, "keydown", chartKey("End", true));
+          yield* play.expect(HtmlLocator.role("button", { name: "Clear" })).toExist();
+          yield* play.fire(chart, "keydown", chartKey("Escape"));
+          yield* play.expect(HtmlLocator.role("button", { name: "Clear" })).toBeAbsent();
+        }),
+      );
+    },
+  );
+
+  layer(
+    appTest(
+      `/runs/${workoutRun.id}`,
+      apiRoutes({
+        ...workoutRoutes,
+        [`/runs/${workoutRun.id}`]: { status: 200, body: scoredCoolDownDetail },
+      }).layer,
+    ),
+    { buildPerTest: true },
+  )("/runs/:runId with a cool-down that the recorder scored on heart rate", (it) => {
+    it.effect("shows the stored share of the cool-down and infers no easy step", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const table = play.root.get(HtmlLocator.role("table", { name: "Steps" }));
+        const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row));
+        // The cool-down has a target that the API does not name: its share, no range bar and no `No target`.
+        expect(rows[3]).toBe("Cool-downOpen3:200.684:5422070%154");
+      }),
+    );
+  });
+
+  const plainApi = apiRoutes({
+    ...workoutRoutes,
+    [`/runs/${workoutRun.id}`]: { status: 200, body: { ...workoutDetail, stepResults: [] } },
+  });
+
+  layer(appTest(`/runs/${workoutRun.id}`, plainApi.layer), { buildPerTest: true })(
+    "/runs/:runId of a family run without steps",
+    (it) => {
+      it.effect("compares the averages of the run list and reads no earlier run detail", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          // The newest earlier run of the family, run_reps_1, has 272 W in the run list.
+          yield* play
+            .expect(HtmlLocator.role("group", { name: "Avg power" }))
+            .toHaveText(/vs 13 Oct$/u);
+          expect(
+            Arr.filter(urlsOf(sent(plainApi, "GET")), (url) => Str.includes("run_reps_1")(url)),
+          ).toStrictEqual([]);
         }),
       );
     },
@@ -235,7 +285,7 @@ describe("the review of a workout run", () => {
           const value = div.attrs?.["data-strip-offset"];
           return value === undefined ? [] : [Number(value)];
         });
-        expect(offsets).toStrictEqual([48]);
+        expect(offsets).toStrictEqual([60]);
         const [first, second] = Arr.map(Locator.all(strip, Locator.tag("rect")), (rect) => ({
           x: Number(rect.attrs?.["x"]),
           width: Number(rect.attrs?.["width"]),
@@ -254,7 +304,7 @@ describe("the review of a workout run", () => {
         );
         expect(Arr.map(lines, (line) => line.attrs?.["data-boundary"])).toStrictEqual(["2"]);
         const chartX = Number(lines[0]?.attrs?.["x1"]);
-        expect(chartX).toBe(458);
+        expect(chartX).toBe(674);
         expect(stripEdge).toBeCloseTo(chartX, 6);
       }),
     );
@@ -352,6 +402,6 @@ describe("the steady section of a run", () => {
 
   it("reads the decoupling of 600 seconds of work", () => {
     const steps = [step(0, "work", 0, 600), step(1, "coolDown", 600, 900)];
-    expect(steadySection(detail(900), steps)?.name).toBe("Work steps");
+    expect(steadySection(detail(900), steps)?.name).toBe("Steady reps");
   });
 });

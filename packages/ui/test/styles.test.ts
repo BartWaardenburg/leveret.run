@@ -71,8 +71,8 @@ describe("the contrast of the controls (WCAG 2.2 AA, 1.4.11)", () => {
     expect(contrast(ring ?? "", palette.paper)).toBeGreaterThanOrEqual(3);
   });
 
-  it("draws the edge of a highlighted route part at 3:1 on the paper of the map", () => {
-    expect(ROUTE_HIGHLIGHT.ground).toBe(palette.paper);
+  it("draws the edge of a highlighted route part at 3:1 on the well of the map", () => {
+    expect(ROUTE_HIGHLIGHT.ground).toBe(palette.railActive);
     expect(contrast(ROUTE_HIGHLIGHT.edge, ROUTE_HIGHLIGHT.ground)).toBeGreaterThanOrEqual(3);
     expect(ROUTE_HIGHLIGHT.edgeWidth - ROUTE_HIGHLIGHT.coreWidth).toBeGreaterThanOrEqual(4);
   });

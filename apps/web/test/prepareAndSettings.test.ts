@@ -415,7 +415,7 @@ describe("the run controls of a run review", () => {
           yield* play.change(HtmlLocator.label("Effort"), "4");
           yield* play.change(HtmlLocator.label("Shoe"), sampleShoe.id);
           yield* play.change(HtmlLocator.label("Surface"), "trail");
-          yield* play.click(HtmlLocator.role("button", { name: "Save run" }));
+          yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Run saved.");
           const patches = sent(api, "PATCH");
           expect(urlsOf(patches)).toStrictEqual([`http://api.test/runs/${sampleRun.id}`]);

@@ -2,6 +2,7 @@ import { fontStack, palette, stepKindColors, stepKindTextColors } from "@leveret
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { Html } from "effect/ui/html";
 import { coordinate } from "../geometry/number.ts";
 import { clockLabel } from "../geometry/timeSeries.ts";
@@ -29,7 +30,19 @@ const WorkoutStripProps = Schema.Struct({
   steps: Schema.Array(StripStep),
   width: Schema.optional(Schema.Finite),
   height: Schema.optional(Schema.Finite),
+  /**
+   * `blocks` draws rounded blocks with a name and a detail line. `flush`
+   * draws the strip of the Paper run review: square blocks with a 1 px gap
+   * and one line of small upper-case text.
+   */
+  variant: Schema.optional(Schema.Literals(["blocks", "flush"])),
 });
+
+/** The look of a strip. */
+type StripVariant = "blocks" | "flush";
+
+/** The text of a block of the flush strip (Paper: 8.5 px, 600, 0.08 em tracking). */
+const FLUSH_LABEL = { size: 8.5, characterWidth: 6.2, tracking: "0.08em" } as const;
 
 /** The font size of a block label, in pixels. */
 const LABEL_SIZE = 11;
@@ -65,6 +78,35 @@ export const blockLines = (
     ? [label, detail]
     : [label];
 };
+
+/** The one line of a block of the flush strip, or `null` when it does not fit. */
+const flushLine = (step: Pick<StripStep, "label" | "detail">, width: number): string | null => {
+  const text = Str.toUpperCase(
+    step.detail === undefined || step.detail === ""
+      ? (step.label ?? "")
+      : `${step.label ?? ""} ${step.detail}`,
+  );
+  return text !== "" && text.length * FLUSH_LABEL.characterWidth + 2 * LABEL_PADDING <= width
+    ? text
+    : null;
+};
+
+/** The label of a block of the flush strip, centred in the block. */
+const flushText = <M>(h: Html.H<M>, block: StripBlock, line: string, height: number) =>
+  h.svgText
+    .key(`label-${block.step}`)
+    .attrs({
+      x: String(coordinate(block.x + block.width / 2)),
+      y: String(coordinate(height / 2 + FLUSH_LABEL.size / 3)),
+      "text-anchor": "middle",
+      fill: palette[stepKindTextColors[block.kind]],
+      "font-size": String(FLUSH_LABEL.size),
+      "font-weight": "600",
+      "letter-spacing": FLUSH_LABEL.tracking,
+      "font-family": fontStack("sans"),
+      "aria-hidden": "true",
+    })
+    .children(line);
 
 const blockText = <M>(
   h: Html.H<M>,
@@ -115,15 +157,26 @@ export const WorkoutStripView = Html.component({
   init: () => null,
   update: ($) => $.model,
   view: (h) => {
+    const variant: StripVariant = h.props.variant ?? "blocks";
+    const flush = variant === "flush";
     const geometry = workoutStrip(h.props.steps, {
-      ...defaultStripFrame,
       width: h.props.width ?? defaultStripFrame.width,
       height: h.props.height ?? defaultStripFrame.height,
+      gap: flush ? 1 : defaultStripFrame.gap,
     });
+    const radius = flush ? 0 : BLOCK_RADIUS;
     const labels = Arr.flatMap(geometry.blocks, (block) => {
-      const lines = Option.match(Arr.get(h.props.steps, block.step), {
+      const step = Arr.get(h.props.steps, block.step);
+      if (flush) {
+        const line = Option.match(step, {
+          onNone: () => null,
+          onSome: (found) => flushLine(found, block.width),
+        });
+        return line === null ? [] : [flushText(h, block, line, geometry.height)];
+      }
+      const lines = Option.match(step, {
         onNone: () => [],
-        onSome: (step) => blockLines(step, block.width, geometry.height),
+        onSome: (found) => blockLines(found, block.width, geometry.height),
       });
       return lines.length === 0 ? [] : [blockText(h, block, lines, geometry.height)];
     });
@@ -142,7 +195,7 @@ export const WorkoutStripView = Html.component({
               y: "0",
               width: String(geometry.width),
               height: String(geometry.height),
-              rx: String(BLOCK_RADIUS),
+              rx: String(radius),
               fill: "none",
               stroke: palette.line,
               "stroke-width": "1",
@@ -153,7 +206,7 @@ export const WorkoutStripView = Html.component({
                 y: "0",
                 width: String(block.width),
                 height: String(geometry.height),
-                rx: String(Math.min(BLOCK_RADIUS, block.width / 2)),
+                rx: String(Math.min(radius, block.width / 2)),
                 fill: palette[stepKindColors[block.kind]],
                 "data-kind": block.kind,
               }),
