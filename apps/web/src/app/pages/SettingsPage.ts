@@ -1,3 +1,4 @@
+import type { RunListDocument } from "@leveret/contract/Runs";
 import {
   SettingsDocument,
   UpdateSettingsRequest,
@@ -8,30 +9,58 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
-import { unitsSample } from "../format.ts";
+import { finite, numberText, unitsSample } from "../format.ts";
 import {
   GetFitness,
   GetSettings,
   LeveretClient,
+  ListRuns,
   writeFailureText,
   userQueryArgs,
   SettingsTag,
 } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
-import { ariaFlag, cardHeading, loading, pageHeading, readFailure } from "../view.ts";
+import { criticalPowerFit } from "../runStats.ts";
+import { ariaFlag, loading, readFailure } from "../view.ts";
 import { AccountCard } from "./settings/AccountCard.ts";
+import { segmented, settingsTitle } from "./settings/settingsView.ts";
 import { ShoesCard } from "./settings/ShoesCard.ts";
 import { ZonesEditor } from "./settings/ZonesEditor.ts";
 
+/** The tabs of the settings page. */
+const SettingsTab = Schema.Literals(["general", "zones", "shoes", "sync", "account"]);
+
+type SettingsTab = typeof SettingsTab.Type;
+
+/** The name of each tab. */
+const TAB_NAMES: Readonly<Record<SettingsTab, string>> = {
+  general: "General & Units",
+  zones: "Zones",
+  shoes: "Shoes",
+  sync: "Sync",
+  account: "Account",
+};
+
+/** The button of each tab, so an arrow key can move the focus to it. */
+const TAB_REFS = {
+  general: Html.ref("SettingsTabGeneral", "button"),
+  zones: Html.ref("SettingsTabZones", "button"),
+  shoes: Html.ref("SettingsTabShoes", "button"),
+  sync: Html.ref("SettingsTabSync", "button"),
+  account: Html.ref("SettingsTabAccount", "button"),
+} satisfies Record<SettingsTab, unknown>;
+
+/** The id of the one panel of the tabs. */
+const PANEL_ID = "settings-panel";
+
 const SettingsMessage = UiSchema.TaggedEnum({
+  ChoseTab: { tab: SettingsTab },
+  MovedToTab: { tab: SettingsTab },
   ChoseSetting: { patch: UpdateSettingsRequest },
-  UpdatedManualCp: { text: Schema.String },
-  SubmittedManualCp: {},
   SavedSettings: { document: SettingsDocument },
   FailedSettings: { reason: Schema.String },
 });
@@ -62,226 +91,222 @@ class UpdateSettings extends Command.Service<UpdateSettings>()("leveret/UpdateSe
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** One option of a segmented setting: the label and the patch that it sends. */
-interface SettingOption {
-  readonly label: string;
-  readonly selected: boolean;
-  readonly patch: UpdateSettingsRequest;
-}
+/**
+ * The tab that a key moves to from `tab`: the next or previous tab with the
+ * arrow keys, around the ends, and the first or last tab with Home and End.
+ * Another key gives `undefined`.
+ */
+const tabForKey = (tab: SettingsTab, key: string): SettingsTab | undefined => {
+  const tabs = SettingsTab.literals;
+  const index = tabs.indexOf(tab);
+  switch (key) {
+    case "ArrowRight":
+      return tabs[(index + 1) % tabs.length];
+    case "ArrowLeft":
+      return tabs[(index - 1 + tabs.length) % tabs.length];
+    case "Home":
+      return tabs[0];
+    case "End":
+      return tabs[tabs.length - 1];
+    default:
+      return undefined;
+  }
+};
 
-/** One segmented setting: the name and its options. */
-const segmented = (
+/** The tab list: a line of tab names under the page title, the current tab underlined. */
+const tabList = (h: Html.H<SettingsMessage>, current: SettingsTab) =>
+  h.div
+    .class("rr-set-tabs")
+    .attrs({ role: "tablist", "aria-label": "Settings" })
+    .children(
+      Arr.map(SettingsTab.literals, (tab) =>
+        h.button
+          .key(tab)
+          .ref(TAB_REFS[tab])
+          .attrs({
+            type: "button",
+            role: "tab",
+            id: `settings-tab-${tab}`,
+            tabindex: tab === current ? "0" : "-1",
+            "aria-selected": ariaFlag(tab === current),
+            "aria-controls": tab === current ? PANEL_ID : undefined,
+          })
+          .on("click", SettingsMessage.ChoseTab({ tab }))
+          .on(
+            "keydown",
+            ({ key }) => {
+              const next = tabForKey(tab, key);
+              return next === undefined ? undefined : SettingsMessage.MovedToTab({ tab: next });
+            },
+            { preventDefault: true },
+          )
+          .children(TAB_NAMES[tab]),
+      ),
+    );
+
+/** One segmented setting row: the name, a detail line, and the options. */
+const segmentedRow = (
   h: Html.H<SettingsMessage>,
   name: string,
-  options: ReadonlyArray<SettingOption>,
+  detail: string | null,
+  options: ReadonlyArray<{
+    readonly label: string;
+    readonly selected: boolean;
+    readonly patch: UpdateSettingsRequest;
+  }>,
 ) =>
-  h.div.class("rr-setting").children(
-    h.span.class("rr-setting-name").children(name),
-    h.div
-      .class("rr-tabs")
-      .attrs({ role: "group", "aria-label": name })
-      .children(
-        Arr.map(options, (option) =>
-          h.button
-            .key(option.label)
-            .class("rr-tab")
-            .attrs({ type: "button", "aria-pressed": ariaFlag(option.selected) })
-            .on("click", SettingsMessage.ChoseSetting({ patch: option.patch }))
-            .children(option.label),
+  h.div
+    .key(name)
+    .class("rr-set-row")
+    .children(
+      h.div
+        .class("rr-set-row-text")
+        .children(
+          h.span.class("rr-set-row-name").children(name),
+          detail === null ? null : h.span.class("rr-set-row-detail").children(detail),
         ),
+      segmented(
+        h,
+        name,
+        Arr.map(options, (option) => ({
+          label: option.label,
+          selected: option.selected,
+          disabled: false,
+        })),
+        (index) => SettingsMessage.ChoseSetting({ patch: options[index]?.patch ?? {} }),
+        "row",
       ),
-  );
-
-/** The segmented settings of units and display. */
-const unitSettings = (h: Html.H<SettingsMessage>, settings: UserSettings) => [
-  segmented(h, "Distance", [
-    { label: "km", selected: settings.distanceUnit === "km", patch: { distanceUnit: "km" } },
-    { label: "mi", selected: settings.distanceUnit === "mi", patch: { distanceUnit: "mi" } },
-  ]),
-  segmented(h, "Power", [
-    {
-      label: "Watts",
-      selected: settings.powerDisplay === "watts",
-      patch: { powerDisplay: "watts" },
-    },
-    {
-      label: "% CP",
-      selected: settings.powerDisplay === "percent_cp",
-      patch: { powerDisplay: "percent_cp" },
-    },
-  ]),
-  segmented(h, "Temperature", [
-    { label: "°C", selected: settings.tempUnit === "c", patch: { tempUnit: "c" } },
-    { label: "°F", selected: settings.tempUnit === "f", patch: { tempUnit: "f" } },
-  ]),
-  segmented(
-    h,
-    "Watch power smoothing",
-    Arr.map([3, 10, 30] as const, (seconds) => ({
-      label: `${seconds} s`,
-      selected: settings.powerSmoothingSec === seconds,
-      patch: { powerSmoothingSec: seconds },
-    })),
-  ),
-];
+    );
 
 /** The id of the auto-pause name, which names the switch. */
 const AUTO_PAUSE_NAME_ID = "setting-auto-pause";
 
-/** The auto-pause switch and the CP mode with the manual CP field. */
-const runSettings = (h: Html.H<SettingsMessage>, settings: UserSettings, manualCp: string) => [
-  h.div.class("rr-setting").children(
-    h.span
-      .class("rr-setting-name")
-      .attr("id", AUTO_PAUSE_NAME_ID)
-      .children("Auto-pause on easy runs"),
-    h.label.class("rr-toggle").children(
+/** The auto-pause row: the name, where it applies, and a switch. */
+const autoPauseRow = (h: Html.H<SettingsMessage>, on: boolean) =>
+  h.div
+    .key("auto-pause")
+    .class("rr-set-row")
+    .children(
+      h.div
+        .class("rr-set-row-text")
+        .children(
+          h.span
+            .class("rr-set-row-name")
+            .attr("id", AUTO_PAUSE_NAME_ID)
+            .children("Auto-pause on easy runs"),
+          h.span.class("rr-set-row-detail").children("On Watch"),
+        ),
       h.input
+        .class("rr-set-switch")
         .attrs({ type: "checkbox", role: "switch", "aria-labelledby": AUTO_PAUSE_NAME_ID })
-        .checked(settings.autoPauseEasy)
+        .checked(on)
         .on("change", ({ checked }) =>
           SettingsMessage.ChoseSetting({ patch: { autoPauseEasy: checked } }),
         ),
-      settings.autoPauseEasy ? "On" : "Off",
-    ),
-  ),
-  segmented(h, "CP mode", [
-    { label: "Auto", selected: settings.cpMode === "auto", patch: { cpMode: "auto" } },
-    { label: "Manual", selected: settings.cpMode === "manual", patch: { cpMode: "manual" } },
-  ]),
-  settings.cpMode === "manual"
-    ? h.form
-        .class("rr-setting")
-        .attrs({ "aria-label": "Manual CP", novalidate: "" })
-        .on("submit", () => SettingsMessage.SubmittedManualCp())
-        .children(
-          h.label.class("rr-field").children(
-            "Manual CP (W)",
-            h.input
-              .class("rr-input")
-              .attrs({
-                type: "number",
-                inputmode: "numeric",
-                min: "1",
-                step: "1",
-                name: "manualCp",
-              })
-              .style({ maxWidth: "160px" })
-              .value(manualCp)
-              .on("input", ({ value }) => SettingsMessage.UpdatedManualCp({ text: value })),
-          ),
-          h.button.attr("type", "submit").class("rr-button", "rr-button-sm").children("Save CP"),
-        )
-    : null,
-];
-
-/** The account card: the watch pairing, the FIT import, and the MCP agent. */
-const accountCard = <M>(h: Html.H<M>) =>
-  h.section
-    .class("rr-card", "rr-card-pad")
-    .attr("aria-label", "Account and sync")
-    .children(
-      h.div.class("rr-card-head").children(cardHeading(h, "Account and sync")),
-      h.div
-        .class("rr-link-row")
-        .children(
-          h.a
-            .attr("href", AppRoute.Watch.href())
-            .children(icon(h, "watch", 16), "Pair Apple Watch"),
-          h.span.class("rr-muted").children("Runs sync on their own"),
-        ),
-      h.div
-        .class("rr-link-row")
-        .children(
-          h.a
-            .attr("href", AppRoute.Import.href())
-            .children(icon(h, "import", 16), "Import FIT files"),
-          h.span.class("rr-muted").children("Stryd .fit, up to 12 MB"),
-        ),
-      h.div
-        .class("rr-link-row")
-        .style({ borderBottom: "0" })
-        .children(
-          h.span.class("rr-setting-name").children("MCP agent"),
-          h.span.class("rr-muted").attr("data-mcp", "unavailable").children("Not available"),
-        ),
     );
 
-/**
- * The live sample of the units: one pace, temperature and power in the
- * chosen units, so a change of a unit shows its effect at once.
- */
-const unitsSampleRow = (
+/** The units and display card, live from `GET /settings`. */
+const unitsCard = (
   h: Html.H<SettingsMessage>,
   settings: UserSettings,
-  cpWatts: number | null,
-) =>
-  h.div
-    .class("rr-setting", "rr-units-sample")
-    .attrs({ role: "group", "aria-label": "Units sample" })
-    .children(
-      h.span.class("rr-setting-name").children("Sample"),
-      h.p
-        .attrs({
-          "aria-live": "polite",
-          "data-units-sample": "",
-        })
-        .style({ margin: "0" })
-        .children(unitsSample(settings, cpWatts)),
-    );
-
-/** The units, display and run settings card, live from `GET /settings`. */
-const settingsCard = (
-  h: Html.H<SettingsMessage>,
-  settings: UserSettings,
-  manualCp: string,
   failure: string | null,
   cpWatts: number | null,
 ) =>
   h.section
-    .class("rr-card", "rr-card-pad")
-    .attr("aria-label", "Units and display")
+    .class("rr-set-card")
+    .attr("aria-label", "Units & display")
     .children(
-      h.div.class("rr-card-head").children(cardHeading(h, "Units and display")),
+      h.div.class("rr-set-card-head").children(settingsTitle(h, "Units & display")),
+      segmentedRow(h, "Distance", null, [
+        { label: "km", selected: settings.distanceUnit === "km", patch: { distanceUnit: "km" } },
+        { label: "mi", selected: settings.distanceUnit === "mi", patch: { distanceUnit: "mi" } },
+      ]),
+      segmentedRow(h, "Power display", null, [
+        {
+          label: "Watts",
+          selected: settings.powerDisplay === "watts",
+          patch: { powerDisplay: "watts" },
+        },
+        {
+          label: "% CP",
+          selected: settings.powerDisplay === "percent_cp",
+          patch: { powerDisplay: "percent_cp" },
+        },
+      ]),
+      segmentedRow(h, "Temperature", null, [
+        { label: "°C", selected: settings.tempUnit === "c", patch: { tempUnit: "c" } },
+        { label: "°F", selected: settings.tempUnit === "f", patch: { tempUnit: "f" } },
+      ]),
+      segmentedRow(
+        h,
+        "Power smoothing",
+        "On Watch",
+        Arr.map([3, 10, 30] as const, (seconds) => ({
+          label: `${seconds}s`,
+          selected: settings.powerSmoothingSec === seconds,
+          patch: { powerSmoothingSec: seconds },
+        })),
+      ),
+      autoPauseRow(h, settings.autoPauseEasy),
       h.div
-        .class("rr-settings")
+        .class("rr-set-preview")
+        .attrs({ role: "group", "aria-label": "Units preview" })
         .children(
-          unitSettings(h, settings),
-          unitsSampleRow(h, settings, cpWatts),
-          runSettings(h, settings, manualCp),
+          h.span("Preview"),
+          h.b
+            .attrs({ "aria-live": "polite", "data-units-sample": "" })
+            .children(unitsSample(settings, cpWatts)),
         ),
       failure === null
         ? null
-        : h.p
-            .attr("role", "alert")
-            .class("rr-alert")
-            .style({ margin: "12px 0 0" })
-            .children(failure),
+        : h.p.attr("role", "alert").class("rr-alert", "rr-set-flush").children(failure),
     );
 
-/** The manual CP that the runner typed, as a patch, or `null` for text that is not a positive number. */
-const manualCpPatch = (text: string): UpdateSettingsRequest | null => {
-  const watts = Number(Str.trim(text));
-  return Str.trim(text) !== "" && Number.isFinite(watts) && watts > 0
-    ? { manualCpWatts: Math.round(watts) }
-    : null;
-};
+/** One row of the sync card: a glyph, the name and detail, and a link. */
+const syncRow = <M>(
+  h: Html.H<M>,
+  glyph: "watch" | "import",
+  name: string,
+  detail: string,
+  link: { readonly href: string; readonly label: string },
+) =>
+  h.div
+    .key(name)
+    .class("rr-set-item")
+    .children(
+      h.span
+        .class("rr-set-item-glyph")
+        .attr("aria-hidden", "true")
+        .children(icon(h, glyph, 16)),
+      h.div
+        .class("rr-set-row-text")
+        .children(
+          h.span.class("rr-set-row-name").children(name),
+          h.span.class("rr-set-row-detail").children(detail),
+        ),
+      h.a.class("rr-set-btn").attr("href", link.href).children(link.label),
+    );
 
-/**
- * Whether the saved settings hold the typed manual CP. A save of another
- * setting keeps a typed CP that the runner did not submit yet.
- */
-const draftSaved = (draft: string | null, settings: UserSettings): boolean => {
-  if (draft === null) {
-    return true;
-  }
-  const patch = manualCpPatch(draft);
-  return patch !== null && patch.manualCpWatts === settings.manualCpWatts;
-};
+/** The sync card: the pairing of the Watch and the import of FIT files. */
+const syncCard = <M>(h: Html.H<M>) =>
+  h.section
+    .class("rr-set-card")
+    .attr("aria-label", "Devices & import")
+    .children(
+      h.div.class("rr-set-card-head").children(settingsTitle(h, "Devices & import")),
+      syncRow(h, "watch", "Apple Watch", "Runs sync on their own", {
+        href: AppRoute.Watch.href(),
+        label: "Pair Apple Watch",
+      }),
+      syncRow(h, "import", "FIT files", "Stryd .fit, up to 12 MB", {
+        href: AppRoute.Import.href(),
+        label: "Import FIT files",
+      }),
+    );
 
 /**
  * The settings with the choices that are still on their way to the API, so
- * a chosen option and the units sample change at once.
+ * a chosen option and the units preview change at once.
  */
 const withPending = (settings: UserSettings, pending: UpdateSettingsRequest): UserSettings => ({
   ...settings,
@@ -292,21 +317,52 @@ const withPending = (settings: UserSettings, pending: UpdateSettingsRequest): Us
     ? {}
     : { powerSmoothingSec: pending.powerSmoothingSec }),
   ...(pending.autoPauseEasy === undefined ? {} : { autoPauseEasy: pending.autoPauseEasy }),
-  ...(pending.cpMode === undefined ? {} : { cpMode: pending.cpMode }),
 });
 
+/** The tabs that show each part of the panel. */
+const PART_TABS: Readonly<
+  Record<"units" | "zones" | "shoes" | "sync" | "account", ReadonlyArray<SettingsTab>>
+> = {
+  units: ["general"],
+  zones: ["general", "zones"],
+  shoes: ["general", "shoes"],
+  sync: ["sync"],
+  account: ["account"],
+};
+
 /**
- * The settings of the runner: units and display with a live sample, watch
- * power smoothing, auto-pause, the CP mode with the power zones editor, the
- * shoes, the account links, and the sessions, data export and deletion of
- * the account. Each change saves at once with
- * `PATCH /settings`.
+ * The W′ of the fit that the Fitness page uses: the fit of the loaded runs
+ * when the fitness report has a fitted CP. `null` while the runs load or
+ * when the runs give no fit.
+ */
+const fittedWPrimeKj = (
+  fittedCp: number | null,
+  runs: AsyncResult.AsyncResult<RunListDocument, unknown>,
+): number | null => {
+  if (finite(fittedCp) === null || !AsyncResult.isSuccess(runs)) return null;
+  return criticalPowerFit(runs.value.runs)?.wPrimeKj ?? null;
+};
+
+/** The CP of the header, with the W′ of the fit when there is one. */
+const cpStatusText = (cpWatts: number, wPrimeKj: number | null): string =>
+  wPrimeKj === null
+    ? `CP ${numberText(cpWatts)} W`
+    : `CP ${numberText(cpWatts)} W · W′ ${numberText(wPrimeKj, 1)} kJ`;
+
+/**
+ * The settings of the runner in five tabs. General & Units shows the units
+ * and display with a live preview, the power zones with the CP mode, and
+ * the shoes. Zones and Shoes show one of these. Sync links to the pairing
+ * of the Watch and the FIT import. Account shows the sessions, the data
+ * export and the deletion of the account. Each change of a unit saves at
+ * once with `PATCH /settings`. All parts stay mounted, and a tab hides the
+ * parts that it does not show, so a draft survives a change of tab.
  */
 export const SettingsPage = Html.component({
   name: "SettingsPage",
   props: Schema.Struct({ userId: Schema.String }),
   model: Schema.Struct({
-    manualCp: Schema.NullOr(Schema.String),
+    tab: SettingsTab,
     failure: Schema.NullOr(Schema.String),
     pending: UpdateSettingsRequest,
     saving: Schema.Int,
@@ -315,37 +371,24 @@ export const SettingsPage = Html.component({
   queries: {
     settings: { query: GetSettings, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
+    runs: { query: ListRuns, args: userQueryArgs },
   },
 })
   .make({
-    init: () => ({ manualCp: null, failure: null, pending: {}, saving: 0 }),
+    init: () => ({ tab: "general" as const, failure: null, pending: {}, saving: 0 }),
     update: {
+      ChoseTab: ($, { tab }) => $.evolve({ tab }),
+      MovedToTab: ($, { tab }) =>
+        $.evolve({ tab }).run(HtmlCommand.focus(TAB_REFS[tab], () => Component.noop)),
       ChoseSetting: ($, { patch }) =>
         $.evolve({
           failure: null,
           pending: { ...$.model.pending, ...patch },
           saving: $.model.saving + 1,
         }).run(UpdateSettings.make({ userId: $.props.userId, patch })),
-      UpdatedManualCp: ($, { text }) => $.evolve({ manualCp: text }),
-      SubmittedManualCp: ($) => {
-        if ($.model.manualCp === null) {
-          return $.evolve({});
-        }
-        const patch = manualCpPatch($.model.manualCp);
-        return patch === null
-          ? $.evolve({ failure: "Manual CP must be a positive number of watts." })
-          : $.evolve({ failure: null, saving: $.model.saving + 1 }).run(
-              UpdateSettings.make({ userId: $.props.userId, patch }),
-            );
-      },
-      SavedSettings: ($, { document }) => {
+      SavedSettings: ($) => {
         const saving = Math.max(0, $.model.saving - 1);
-        return $.evolve({
-          failure: null,
-          manualCp: draftSaved($.model.manualCp, document.settings) ? null : $.model.manualCp,
-          saving,
-          pending: saving === 0 ? {} : $.model.pending,
-        });
+        return $.evolve({ failure: null, saving, pending: saving === 0 ? {} : $.model.pending });
       },
       FailedSettings: ($, { reason }) => {
         const saving = Math.max(0, $.model.saving - 1);
@@ -357,42 +400,77 @@ export const SettingsPage = Html.component({
       const fittedCp = AsyncResult.isSuccess(h.queries.fitness)
         ? h.queries.fitness.value.latestCpWatts
         : null;
-      return h.section.class("rr-page").children(
-        pageHeading(h, "Settings"),
+      const settingsValue = AsyncResult.isSuccess(h.queries.settings)
+        ? withPending(h.queries.settings.value.settings, model.pending)
+        : null;
+      const cpWatts =
+        settingsValue === null ? null : (effectiveCp(settingsValue, fittedCp)?.watts ?? null);
+      const wPrimeKj = fittedWPrimeKj(fittedCp, h.queries.runs);
+      const userId = h.props.userId;
+      const part = (name: keyof typeof PART_TABS) =>
+        h.div
+          .key(name)
+          .class("rr-set-part")
+          .attrs({
+            "data-part": name,
+            hidden: Arr.contains(PART_TABS[name], model.tab) ? undefined : "",
+          });
+      return h.section.class("rr-page", "rr-set-page").children(
+        h.div
+          .class("rr-set-head")
+          .children(
+            h.div
+              .class("rr-set-heading")
+              .children(
+                h.h1.class("rr-set-h1").children("Settings"),
+                h.span.class("rr-set-sub").children(TAB_NAMES[model.tab]),
+              ),
+            cpWatts === null
+              ? null
+              : h.p
+                  .class("rr-set-status")
+                  .children(h.span.attr("aria-hidden", "true"), cpStatusText(cpWatts, wPrimeKj)),
+          ),
+        tabList(h, model.tab),
         AsyncResult.match(h.queries.settings, {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) => {
             const settings = withPending(value.settings, model.pending);
-            const manualCp =
-              model.manualCp ??
-              (settings.manualCpWatts === null ? "" : String(settings.manualCpWatts));
-            const cpWatts = effectiveCp(settings, fittedCp)?.watts ?? null;
-            return h.div.class("rr-grid2").children(
-              h.div.class("rr-stack").children(
-                settingsCard(h, settings, manualCp, model.failure, cpWatts),
-                ZonesEditor(h, {
-                  key: `zones-${h.props.userId}`,
-                  props: { userId: h.props.userId, cpWatts },
-                }),
-              ),
-              h.div.class("rr-stack").children(
-                ShoesCard(h, {
-                  key: `shoes-${h.props.userId}`,
-                  props: { userId: h.props.userId },
-                }),
-                accountCard(h),
-                AccountCard(h, {
-                  key: `account-${h.props.userId}`,
-                  props: { userId: h.props.userId },
-                }),
-              ),
-            );
+            return h.div
+              .class("rr-set-cols")
+              .attrs({
+                role: "tabpanel",
+                id: PANEL_ID,
+                "aria-labelledby": `settings-tab-${model.tab}`,
+                "data-tab": model.tab,
+              })
+              .children(
+                part("units").children(unitsCard(h, settings, model.failure, cpWatts)),
+                part("zones").children(
+                  ZonesEditor(h, {
+                    key: `zones-${userId}`,
+                    props: {
+                      userId,
+                      cpMode: value.settings.cpMode,
+                      manualCpWatts: value.settings.manualCpWatts,
+                      fittedCp,
+                    },
+                  }),
+                ),
+                part("shoes").children(ShoesCard(h, { key: `shoes-${userId}`, props: { userId } })),
+                part("sync").children(syncCard(h)),
+                part("account").children(
+                  AccountCard(h, { key: `account-${userId}`, props: { userId } }),
+                ),
+              );
           },
         }),
       );
     },
   })
   .pipe(
-    Component.provide(Layer.mergeAll(GetSettings.layer, GetFitness.layer, UpdateSettings.layer)),
+    Component.provide(
+      Layer.mergeAll(GetSettings.layer, GetFitness.layer, ListRuns.layer, UpdateSettings.layer),
+    ),
   );

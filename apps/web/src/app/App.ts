@@ -1,11 +1,12 @@
 import { Unauthorized } from "@leveret/contract/Errors";
 import { AppShell } from "@leveret/ui/components/AppShell";
 import { icon, type RailIconName } from "@leveret/ui/components/icons";
+import { leveretMark } from "@leveret/ui/components/LeveretMark";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
-import { Command, Component, Head, Router, UiSchema } from "effect/ui";
+import { Command, Component, Head, Router, UiSchema, type View } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
 import { GetSession, LeveretClient, RunsTag, SessionTag } from "./leveret.ts";
 import { FitnessPage } from "./pages/FitnessPage.ts";
@@ -122,16 +123,19 @@ const protectedTitle = (route: AppRoute): string | null =>
 
 /**
  * The telemetry ribbon of a page that shows the data of one user, or
- * `null` on a public page and without a session. The plan page and the
- * review of a run have their own ribbons, and the Fitness page has the
- * fitness cells, as in the Paper design. The prepare page renders its own
- * ribbon, because its cells follow the chosen tab.
+ * `null` on a public page, without a session, and on the settings, whose
+ * head shows the CP instead. The plan page and the review of a run have
+ * their own ribbons, and the Fitness page has the fitness cells, as in the
+ * Paper design. The prepare page renders its own ribbon, because its cells
+ * follow the chosen tab.
  */
 const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
   if (userId === null || protectedTitle(route) === null || route._tag === "Prepare") {
     return null;
   }
   switch (route._tag) {
+    case "Settings":
+      return null;
     case "Plan":
       return PlanRibbon(h, { key: `plan-ribbon-${userId}`, props: { userId } });
     case "RunReview":
@@ -172,12 +176,59 @@ const signedInPage = <M, A>(
 ) =>
   AsyncResult.match(session, {
     onInitial: () => h.div.class("rr-page").children(pageHeading(h, title), loading(h)),
-    onFailure: () => h.div.class("rr-page").children(pageHeading(h, title), apiAlert(h)),
+    onFailure: () => h.div.class("rr-page").children(apiAlert(h), pageHeading(h, title)),
     onSuccess: ({ value }) =>
       value === null
-        ? h.div.class("rr-page").children(pageHeading(h, title), signInPrompt(h))
+        ? h.div.class("rr-page").children(signInPrompt(h), pageHeading(h, title))
         : page(value.userId),
   });
+
+/**
+ * The sign-out action: the button, and the alert of a failed sign-out. The
+ * rail shows it as an icon with a tooltip, the onboarding top bar as text.
+ */
+const signOutAction = (
+  h: Html.H<typeof AppMessage.Type>,
+  signOut: typeof SignOutState.Type,
+  variant: "rr-rail-action" | "rr-onb-signout",
+) =>
+  h.div.style({ position: "relative" }).children(
+    h.button
+      .attr("type", "button")
+      .class(variant)
+      .disabled(signOut._tag === "Working")
+      .on("click", AppMessage.ClickedSignOut())
+      .children(
+        variant === "rr-rail-action" ? icon(h, "signOut", 18) : null,
+        variant === "rr-rail-action"
+          ? h.span.class("rr-rail-tip").children("Sign out")
+          : "Sign out",
+      ),
+    signOut._tag === "Failed"
+      ? h.p
+          .attr("role", "alert")
+          .class("rr-rail-alert")
+          .children("Sign out failed. You are still signed in. Try again.")
+      : null,
+  );
+
+/**
+ * The top bar of the onboarding as in the Paper design: the Leveret lockup,
+ * and the sign-out of a signed-in user. The onboarding has no rail.
+ */
+const onboardingBar = (
+  h: Html.H<typeof AppMessage.Type>,
+  action: View.Content<typeof AppMessage.Type> | null,
+) =>
+  h.header
+    .class("rr-onb-bar")
+    .children(
+      h.a
+        .attr("href", AppRoute.Home.href())
+        .class("rr-onb-lockup")
+        .children(leveretMark(h, 28), h.span("Leveret")),
+      action,
+    );
 
 /**
  * The root of the web application: the icon rail shell around the page of
@@ -220,6 +271,17 @@ export const App = Html.component({
     view: (h, { route, signOut }) => {
       const session = h.queries.session;
       const key = (userId: string, page: AppRoute) => `${userId}${AppRoute.printPath(page)}`;
+      if (route._tag === "SignIn") {
+        return h.div
+          .class("rr-onb-frame")
+          .children(
+            onboardingBar(
+              h,
+              activeUserId(session) === null ? null : signOutAction(h, signOut, "rr-onb-signout"),
+            ),
+            h.main.class("rr-onb-main").children(SignInPage(h, { key: AppRoute.printPath(route) })),
+          );
+      }
       return AppShell(h, {
         props: { links: NAV_LINKS, footLinks: FOOT_LINKS, current: currentLink(route) },
         slots: {
@@ -233,23 +295,7 @@ export const App = Html.component({
                   })
                   .class("rr-rail-action")
                   .children(icon(h, "signIn", 18), h.span.class("rr-rail-tip").children("Sign in"))
-              : h.div.style({ position: "relative" }).children(
-                  h.button
-                    .attr("type", "button")
-                    .class("rr-rail-action")
-                    .disabled(signOut._tag === "Working")
-                    .on("click", AppMessage.ClickedSignOut())
-                    .children(
-                      icon(h, "signOut", 18),
-                      h.span.class("rr-rail-tip").children("Sign out"),
-                    ),
-                  signOut._tag === "Failed"
-                    ? h.p
-                        .attr("role", "alert")
-                        .class("rr-rail-alert")
-                        .children("Sign out failed. You are still signed in. Try again.")
-                    : null,
-                ),
+              : signOutAction(h, signOut, "rr-rail-action"),
           ribbon: ribbonFor(h, activeUserId(session), route),
           content: h.div(
             AppRoute.match(route, {

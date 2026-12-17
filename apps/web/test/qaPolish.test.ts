@@ -15,6 +15,7 @@ import { App } from "../src/app/App.ts";
 import { reviewSteps } from "../src/app/pages/review/steps.ts";
 import { activeWeekNumber, parseGoalClock, starterWeeks } from "../src/app/plan.ts";
 import { AppRoute } from "../src/app/routes.ts";
+import { setupStyle } from "../src/app/setupStyle.ts";
 import { apiRoutes, sampleSettings, sampleShoe, workoutDetail, workoutRoutes } from "./apiFake.ts";
 import { seasonRoutes } from "./seasonFake.ts";
 
@@ -356,7 +357,9 @@ describe("QA polish across web pages", () => {
       () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const tab = (name: string) => HtmlLocator.role("tab", { name });
           yield* play.expect(Locator.text("Over limit")).toExist();
+          yield* play.click(tab("Account"));
           yield* play.expect(Locator.attr("data-counts")).toHaveText(/1 shoe/u);
 
           yield* play.click(HtmlLocator.role("button", { name: "Delete account" }));
@@ -368,12 +371,34 @@ describe("QA polish across web pages", () => {
             )
             .toExist();
 
+          yield* play.click(tab("General & Units"));
           yield* play.click(HtmlLocator.role("button", { name: "Add shoe" }));
           yield* play.type(HtmlLocator.label("Brand"), "Nike");
           yield* play.type(HtmlLocator.label("Model"), "Pegasus 41");
-          yield* play.click(HtmlLocator.role("button", { name: "Save shoe" }));
+          const form = HtmlLocator.role("form", { name: "Add shoe" });
+          yield* play.click(Locator.inside(form, HtmlLocator.role("button", { name: "Add shoe" })));
+          yield* play.click(tab("Account"));
           yield* play.expect(Locator.attr("data-counts")).toHaveText(/2 shoes/u);
         }),
     );
+  });
+});
+
+describe("the setup stylesheet", () => {
+  it("keeps the zone names for screen readers on a narrow screen", () => {
+    const rules = Arr.filter(Str.split(setupStyle, "}"), (rule) =>
+      Str.includes("rr-set-zone-name")(rule),
+    );
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) {
+      expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden/u);
+    }
+  });
+
+  it("lays out the Account tab in two columns with no empty column", () => {
+    expect(setupStyle).toContain(
+      ".rr-set-account { display: grid; grid-template-columns: 404px minmax(0, 1fr); align-items: start; gap: 16px; }",
+    );
+    expect(setupStyle).not.toMatch(/\.rr-set-account > [^{]*\{[^}]*grid-column/u);
   });
 });

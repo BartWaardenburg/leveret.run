@@ -1,5 +1,3 @@
-import { icon } from "@leveret/ui/components/icons";
-import * as Arr from "effect/Array";
 import { BadRequestError, TooManyRequestsError, Unauthorized } from "@leveret/contract/Errors";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -9,6 +7,7 @@ import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { LeveretClient } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
+import { stepCard, watchEmblem } from "./onboardingView.ts";
 
 /** The length of a watch pairing code. */
 const WATCH_CODE_LENGTH = 6;
@@ -23,13 +22,6 @@ const WATCH_CODE_PATTERN = /^[2-9A-HJKMNP-Z]{6}$/u;
  */
 export const normalizeWatchCode = (text: string): string =>
   Str.slice(0, WATCH_CODE_LENGTH)(Str.toUpperCase(Str.replace(/[\s-]+/gu, "")(text)));
-
-/** The three steps of the pairing, each with a short detail. */
-const PAIRING_STEPS: ReadonlyArray<readonly [string, string]> = [
-  ["Open Leveret on your Apple Watch", "The Watch shows a six-character code"],
-  ["Enter the code here", "The code works for a few minutes"],
-  ["Run", "Your runs come here on their own"],
-];
 
 /** The state of the pairing form. */
 const PairingState = UiSchema.TaggedEnum({
@@ -138,67 +130,56 @@ export const WatchPage = Html.component({
     view: (h, model) => {
       const alert = alertText(model.state);
       const claiming = model.state._tag === "Claiming";
-      return h.section.class("rr-page", "rr-center").children(
-        h.div.class("rr-card", "rr-auth-card").children(
-          h.span.style({ color: "var(--color-olive)" }).children(icon(h, "watch", 36)),
-          h.h1("Pair your Watch"),
-          h.ol
-            .class("rr-checklist")
-            .attr("aria-label", "Pairing steps")
-            .style({ width: "100%", textAlign: "left" })
-            .children(
-              Arr.map(PAIRING_STEPS, ([title, detail], index) =>
-                h.li
-                  .key(title)
-                  .attr("data-done", model.state._tag === "Paired" ? "true" : "false")
-                  .children(
-                    h.span.attr("aria-hidden", "true").children(String(index + 1)),
-                    h.b(title),
-                    h.small(detail),
-                  ),
+      const paired = model.state._tag === "Paired" ? model.state.deviceLabel : null;
+      return h.section.class("rr-page", "rr-onb", "rr-onb-single").children(
+        stepCard(h, {
+          step: 3,
+          heading: "h1",
+          state: paired === null ? "todo" : "done",
+          emblem: watchEmblem(h),
+          title: "Pair your Watch",
+          sentence: "Open Leveret on your Apple Watch and enter the code it shows.",
+          body: [
+            h.form
+              .class("rr-onb-code")
+              .attrs({ "aria-label": "Pair watch", novalidate: "" })
+              .on("submit", () => WatchMessage.SubmittedCode())
+              .children(
+                h.label.class("rr-onb-code-panel").children(
+                  h.span.class("rr-onb-code-label").children("Pairing code"),
+                  h.input
+                    .class("rr-onb-code-input")
+                    .attrs({
+                      type: "text",
+                      name: "code",
+                      autocomplete: "off",
+                      autocapitalize: "characters",
+                      spellcheck: "false",
+                      placeholder: "482973",
+                      "aria-invalid": `${alert !== null && model.state._tag !== "SignedOut"}`,
+                    })
+                    .value(model.code)
+                    .on("input", ({ value }) => WatchMessage.UpdatedCode({ text: value })),
+                  paired === null
+                    ? null
+                    : h.span
+                        .attr("role", "status")
+                        .class("rr-onb-paired")
+                        .children(h.i.attr("aria-hidden", "true"), `Paired: ${paired}`),
+                ),
+                h.button
+                  .attr("type", "submit")
+                  .class("rr-onb-primary")
+                  .disabled(claiming)
+                  .children(claiming ? "Pairing" : "Pair watch"),
               ),
-            ),
-          h.form
-            .class("rr-auth-actions")
-            .attrs({ "aria-label": "Pair watch", novalidate: "" })
-            .on("submit", () => WatchMessage.SubmittedCode())
-            .children(
-              h.label.class("rr-field").children(
-                "Pairing code",
-                h.input
-                  .class("rr-code-input")
-                  .attrs({
-                    type: "text",
-                    name: "code",
-                    autocomplete: "off",
-                    autocapitalize: "characters",
-                    spellcheck: "false",
-                    placeholder: "482973",
-                    "aria-invalid": `${alert !== null && model.state._tag !== "SignedOut"}`,
-                  })
-                  .value(model.code)
-                  .on("input", ({ value }) => WatchMessage.UpdatedCode({ text: value })),
-              ),
-              h.button
-                .attr("type", "submit")
-                .class("rr-button")
-                .disabled(claiming)
-                .children(claiming ? "Pairing" : "Pair watch"),
-            ),
-          model.state._tag === "Paired"
-            ? h.p
-                .attr("role", "status")
-                .class("rr-status")
-                .style({ margin: "0" })
-                .children(`Paired: ${model.state.deviceLabel}`)
-            : null,
-          model.state._tag === "Paired"
-            ? h.a.attr("href", AppRoute.Runs.href()).children("Go to runs")
-            : null,
-          alert === null
-            ? null
-            : h.p.attr("role", "alert").class("rr-alert").style({ margin: "0" }).children(alert),
-        ),
+            alert === null ? null : h.p.attr("role", "alert").class("rr-onb-alert").children(alert),
+          ],
+          foot:
+            paired === null
+              ? "The code works for a few minutes. The Watch makes a new one."
+              : h.a.attr("href", AppRoute.Runs.href()).children("Go to runs"),
+        }),
       );
     },
   })

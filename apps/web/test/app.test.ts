@@ -61,6 +61,31 @@ describe("the app on the test host", () => {
     },
   );
 
+  const flakyApi = apiRoutes({
+    ...signedInRoutes,
+    "/auth/session": [{ status: 500, body: { message: "Down." } }, session],
+  });
+
+  layer(appTest("/runs", flakyApi.layer), { buildPerTest: true })(
+    "the runs page when the API does not answer",
+    (it) => {
+      it.effect("shows the banner above the heading and retries the reads", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const banner = HtmlLocator.role("alert");
+          yield* play.expect(banner).toHaveText(/The API does not answer\./u);
+          const page = play.root.get(Locator.className("rr-page"));
+          expect(Locator.textOf(page)).toMatch(/^The API does not answer\..*Runs$/u);
+          yield* play.click(
+            Locator.inside(banner, HtmlLocator.role("button", { name: "Try again" })),
+          );
+          yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toExist();
+          yield* play.expect(banner).toBeAbsent();
+        }),
+      );
+    },
+  );
+
   layer(appTest(`/runs/${sampleRun.id}`, signedIn.layer), { buildPerTest: true })(
     "the run review",
     (it) => {
@@ -219,6 +244,26 @@ describe("the app on the test host", () => {
   });
 
   layer(appTest("/signin", signInApi.layer), { buildPerTest: true })("the sign-in page", (it) => {
+    it.effect(
+      "shows the onboarding without the rail and without controls that need a session",
+      () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play
+            .expect(
+              HtmlLocator.role("heading", { name: "Three short steps, then you run.", level: 1 }),
+            )
+            .toExist();
+          yield* play.expect(HtmlLocator.role("navigation", { name: "Main" })).toBeAbsent();
+          yield* play.expect(HtmlLocator.role("link", { name: "Leveret" })).toExist();
+          yield* play.expect(HtmlLocator.role("link", { name: "Upload .fit files" })).toBeAbsent();
+          yield* play
+            .expect(HtmlLocator.role("link", { name: "Enter the Watch code" }))
+            .toBeAbsent();
+          yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toBeAbsent();
+        }),
+    );
+
     it.effect("asks the API for options and reports a browser without passkeys", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
@@ -247,7 +292,7 @@ describe("the app on the test host", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
-        yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" })).toExist();
         yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toBeAbsent();
         expect(urlsOf(posted(signOutApi))).toStrictEqual(["http://api.test/auth/logout"]);
       }),
@@ -270,7 +315,7 @@ describe("the app on the test host", () => {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toExist();
           yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
-          yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();
+          yield* play.expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" })).toExist();
           const router = yield* Router.Router;
           yield* router.navigate(AppRoute.Home.href());
           yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
@@ -300,9 +345,11 @@ describe("the app on the test host", () => {
           .toHaveText("Sign out failed. You are still signed in. Try again.");
         yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
         yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toExist();
-        yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toBeAbsent();
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" }))
+          .toBeAbsent();
         yield* play.click(HtmlLocator.role("button", { name: "Sign out" }));
-        yield* play.expect(HtmlLocator.role("heading", { name: "Sign in" })).toExist();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" })).toExist();
         expect(urlsOf(posted(failedSignOutApi))).toStrictEqual([
           "http://api.test/auth/logout",
           "http://api.test/auth/logout",
@@ -325,6 +372,10 @@ describe("the app on the test host", () => {
             .expect(HtmlLocator.role("button", { name: "Sign in with passkey" }))
             .toBeAbsent();
           yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toExist();
+          const upload = play.root.get(HtmlLocator.role("link", { name: "Upload .fit files" }));
+          expect(upload.attrs?.["href"]).toBe("/import");
+          const pair = play.root.get(HtmlLocator.role("link", { name: "Enter the Watch code" }));
+          expect(pair.attrs?.["href"]).toBe("/watch");
         }),
       );
     },

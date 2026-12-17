@@ -10,7 +10,7 @@ import * as Str from "effect/String";
 export type BoundaryUnit = "pct" | "watts";
 
 /** The names of the five zones, from easy to above CP. */
-const ZONE_NAMES: ReadonlyArray<string> = ["Easy", "Aerobic", "Tempo", "Threshold", "Above CP"];
+const ZONE_NAMES: ReadonlyArray<string> = ["Easy", "Steady", "Tempo", "Threshold", "VO2 max"];
 
 /** The default boundaries between the zones, in percent of CP: Z1/Z2 to Z4/Z5. */
 export const DEFAULT_BOUNDARIES: ReadonlyArray<number> = [75, 85, 93, 100];
@@ -107,7 +107,7 @@ export const boundaryProblems = (
   });
 
 /** One zone of a custom table: the id, the name, and the range in percent of CP and watts. */
-export interface CustomZone {
+interface CustomZone {
   readonly id: string;
   readonly name: string;
   readonly minPct: number;

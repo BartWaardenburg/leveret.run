@@ -6,7 +6,9 @@
 import type { WorkoutFamily } from "@leveret/contract/Workout";
 import { colorValue, runFamilyColors } from "@leveret/tokens/tokens";
 import * as Option from "effect/Option";
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import { OfflineBanner } from "./OfflineBanner.ts";
 import { AppRoute } from "./routes.ts";
 import { FAMILY_NAMES } from "./runStats.ts";
 
@@ -68,19 +70,21 @@ export const headCell = <M>(h: Html.H<M>, label: string, numeric: boolean): Cell
 export const numberCell = <M>(h: Html.H<M>, text: string, strong = false): Cell<M, "td"> =>
   h.td.class("rr-num", strong && "rr-strong").children(text);
 
-/** The state of a page when the browser has no session. */
+/**
+ * The state of a page when the browser has no session: a neutral banner of
+ * the Paper state design with the sign-in link as its button.
+ */
 export const signInPrompt = <M>(h: Html.H<M>): Paragraph<M> =>
   h.p
     .attr("data-state", "signed-out")
-    .class("rr-muted")
-    .children(
-      "Signed out. ",
-      h.a.attr("href", AppRoute.SignIn.href()).style({ fontWeight: "500" }).children("Sign in"),
-    );
+    .class("rr-banner")
+    .children(h.b("Signed out. "), h.a.attr("href", AppRoute.SignIn.href()).children("Sign in"));
 
-/** The state of a page when the API does not answer. */
-export const apiAlert = <M>(h: Html.H<M>): Paragraph<M> =>
-  h.p.attr("role", "alert").class("rr-alert").children("The API does not answer.");
+/**
+ * The state of a page when the API does not answer: the offline banner of
+ * the Paper state design, with a button that reads the data again.
+ */
+export const apiAlert = <M>(h: Html.H<M>): View.Content<M> => OfflineBanner(h, { key: "offline" });
 
 /** The state of a page while its data loads. */
 export const loading = <M>(h: Html.H<M>): Paragraph<M> =>
@@ -90,7 +94,7 @@ export const loading = <M>(h: Html.H<M>): Paragraph<M> =>
 export const readFailure = <M>(
   h: Html.H<M>,
   error: Option.Option<{ readonly _tag: string }>,
-): Paragraph<M> =>
+): View.Content<M> =>
   Option.exists(error, (value) => value._tag === "@leveret/web/SignedOut")
     ? signInPrompt(h)
     : apiAlert(h);

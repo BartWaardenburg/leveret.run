@@ -687,28 +687,32 @@ describe("the account card of the settings", () => {
     it.effect("lists the sessions with this device first and revokes another device", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const revokePhone = HtmlLocator.role("button", { name: "Revoke iPhone" });
+        yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+        const revokePhone = HtmlLocator.role("button", { name: "Sign out iPhone" });
         yield* play.expect(revokePhone).toExist();
-        expect(textsOf(play.root.all(Locator.className("rr-session")))).toStrictEqual([
-          "Web browserFullThis deviceAdded 3 Oct 2026",
-          "iPhoneFullAdded 21 Sep 2026Revoke",
-          "Apple WatchWatchAdded 10 Sep 2026Revoke",
+        expect(textsOf(play.root.all(Locator.className("rr-set-session")))).toStrictEqual([
+          "Web browserThis deviceFull access · Added 3 Oct 2026Current",
+          "iPhoneFull access · Added 21 Sep 2026Sign out",
+          "Apple WatchWatch access · Added 10 Sep 2026Unpair",
         ]);
-        yield* play.expect(HtmlLocator.role("button", { name: "Revoke Web browser" })).toBeAbsent();
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Sign out Web browser" }))
+          .toBeAbsent();
 
         yield* play.click(revokePhone);
         yield* play.expect(revokePhone).toBeAbsent();
         expect(urlsOf(sent(sessionsApi, "DELETE"))).toStrictEqual([
           "http://api.test/account/sessions/session_phone",
         ]);
-        expect(textsOf(play.root.all(Locator.className("rr-session")))).toHaveLength(2);
+        expect(textsOf(play.root.all(Locator.className("rr-set-session")))).toHaveLength(2);
       }),
     );
 
     it.effect("downloads all data as a JSON archive", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        for (const name of ["Export all data", "Export first"]) {
+        yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+        for (const name of ["Export all data", "Download"]) {
           const link = HtmlLocator.role("link", { name });
           yield* play.expect(link).toHaveAttribute("href", "/api/account/export");
           yield* play.expect(link).toHaveAttribute("download", "leveret-export.json");
@@ -733,6 +737,7 @@ describe("the account card of the settings", () => {
     it.effect("schedules the deletion after two steps and cancels it", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
         const ask = HtmlLocator.role("button", { name: "Delete account" });
         const confirm = HtmlLocator.role("group", { name: "Delete account" });
         yield* play
@@ -746,7 +751,7 @@ describe("the account card of the settings", () => {
         expect(sent(deletionApi, "POST")).toHaveLength(0);
 
         yield* play.click(ask);
-        yield* play.click(HtmlLocator.role("button", { name: "Schedule deletion (14-day grace)" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Schedule deletion" }));
         yield* play
           .expect(Locator.text("Deletion scheduled for 31 Dec 2026"))
           .toHaveAttribute("role", "status");
