@@ -542,3 +542,116 @@ export const pollWatchLinkCode = (
     }
     return null;
   });
+
+const ActiveUserSessionRow = Schema.Struct({
+  token_hash: Schema.String,
+  device_id: Schema.String,
+  label: Schema.String,
+  scope: SessionScope,
+  created_at: Schema.Finite,
+  expires_at: Schema.Finite,
+});
+
+interface ActiveUserSession {
+  readonly tokenHash: string;
+  readonly deviceId: string;
+  readonly label: string;
+  readonly scope: SessionScope;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+}
+
+const RevokedDeviceRow = Schema.Struct({
+  device_id: Schema.String,
+});
+
+/** Lists all active (unrevoked, unexpired) sessions and watch credentials for a user. */
+export const listActiveSessionsForUser = (
+  sql: AccountsSql,
+  userId: string,
+  nowMs: number,
+): Effect.Effect<ReadonlyArray<ActiveUserSession>, AccountsStoreError> =>
+  Effect.gen(function* () {
+    const rows = yield* sql.query(
+      `SELECT s.token_hash, s.device_id, d.label, s.scope, s.created_at, s.expires_at
+       FROM sessions s
+       JOIN devices d ON d.id = s.device_id
+       WHERE s.user_id = ? AND s.revoked_at IS NULL AND s.expires_at > ?
+       ORDER BY s.created_at DESC`,
+      [userId, nowMs],
+    );
+    return yield* Effect.forEach(rows, (raw) =>
+      Effect.map(decodeOne(ActiveUserSessionRow, "listActiveSessionsForUser", raw), (row) => ({
+        tokenHash: row.token_hash,
+        deviceId: row.device_id,
+        label: row.label,
+        scope: row.scope,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+      })),
+    );
+  });
+
+/** Revokes a single active session identified by `deviceId` for `userId`. Returns whether a row was revoked. */
+export const revokeUserSessionByDeviceId = (
+  sql: AccountsSql,
+  input: {
+    readonly userId: string;
+    readonly deviceId: string;
+    readonly securityEventId: string;
+    readonly nowMs: number;
+  },
+): Effect.Effect<boolean, AccountsStoreError> =>
+  Effect.gen(function* () {
+    const rows = yield* sql.query(
+      `UPDATE sessions
+       SET revoked_at = ?
+       WHERE user_id = ? AND device_id = ? AND revoked_at IS NULL AND expires_at > ?
+       RETURNING device_id`,
+      [input.nowMs, input.userId, input.deviceId, input.nowMs],
+    );
+    const first = Arr.head(rows);
+    if (Option.isNone(first)) {
+      return false;
+    }
+    yield* decodeOne(RevokedDeviceRow, "revokeUserSessionByDeviceId", first.value);
+    yield* sql.execute(
+      `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+       VALUES (?, ?, 'session_revoked', ?, ?)`,
+      [input.securityEventId, input.userId, input.nowMs, input.deviceId],
+    );
+    return true;
+  });
+
+/**
+ * Revokes all watch credentials and all non-current sessions for `userId`,
+ * deletes pending watch link codes, and records an audit event.
+ */
+export const revokeNonCurrentAndWatchSessions = (
+  sql: AccountsSql,
+  input: {
+    readonly userId: string;
+    readonly currentTokenHash: string;
+    readonly securityEventId: string;
+    readonly nowMs: number;
+  },
+): Effect.Effect<void, AccountsStoreError> =>
+  sql.batch([
+    {
+      sql: `UPDATE sessions
+            SET revoked_at = ?
+            WHERE user_id = ?
+              AND revoked_at IS NULL
+              AND (token_hash != ? OR scope = 'watch')`,
+      params: [input.nowMs, input.userId, input.currentTokenHash],
+    },
+    {
+      sql: "DELETE FROM watch_link_codes WHERE user_id = ?",
+      params: [input.userId],
+    },
+    {
+      sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+            VALUES (?, ?, 'account_deletion_scheduled', ?, 'revoked_non_current_and_watch')`,
+      params: [input.securityEventId, input.userId, input.nowMs],
+    },
+  ]);

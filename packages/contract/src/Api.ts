@@ -6,8 +6,15 @@
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
+import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
+import {
+  AccountDeletionStatus,
+  AccountExportDocument,
+  AccountSessionsDocument,
+  RevokeSessionResponse,
+} from "./Account.ts";
 import {
   AuthSessionResponse,
   LogoutResponse,
@@ -34,6 +41,7 @@ import {
   TooManyRequestsError,
   Unauthorized,
 } from "./Errors.ts";
+import { PutTrainingPlanRequest, TrainingPlanDocument } from "./Plan.ts";
 import { PreparedRuns } from "./PreparedRun.ts";
 import { UploadRecordingReceipt, UploadRecordingRequest } from "./Recording.ts";
 import { RecordsDocument } from "./Records.ts";
@@ -50,6 +58,7 @@ import {
   ImportFitResponse,
   RunDetailDocument,
   RunListDocument,
+  TrimRunRequest,
   UpdateRunRequest,
   UpdateRunResponse,
 } from "./Runs.ts";
@@ -183,6 +192,30 @@ export class RunsGroup extends HttpApiGroup.make("runs")
       error: [ForbiddenError, NotFoundError, InternalError],
     }),
   )
+  .add(
+    HttpApiEndpoint.post("trim", "/runs/:runId/trim", {
+      params: { runId: Schema.NonEmptyString },
+      payload: TrimRunRequest,
+      success: RunDetailDocument,
+      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("restore", "/runs/:runId/restore", {
+      params: { runId: Schema.NonEmptyString },
+      success: RunDetailDocument,
+      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("export", "/runs/:runId/export", {
+      params: { runId: Schema.NonEmptyString },
+      success: Schema.Uint8Array.pipe(
+        HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
+      ),
+      error: [ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
   .middleware(SessionAuth) {}
 
 /** Critical power and fitness/fatigue/form report endpoints. */
@@ -288,6 +321,64 @@ export class SettingsGroup extends HttpApiGroup.make("settings")
   )
   .middleware(SessionAuth) {}
 
+/** Server-side training plan persistence endpoints. */
+export class PlanGroup extends HttpApiGroup.make("plan")
+  .add(
+    HttpApiEndpoint.get("get", "/plan", {
+      success: TrainingPlanDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put("put", "/plan", {
+      payload: PutTrainingPlanRequest,
+      success: TrainingPlanDocument,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
+/** Account lifecycle endpoints: active sessions, data export, and scheduled deletion. */
+export class AccountGroup extends HttpApiGroup.make("account")
+  .add(
+    HttpApiEndpoint.get("sessions", "/account/sessions", {
+      success: AccountSessionsDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("revokeSession", "/account/sessions/:sessionId", {
+      params: { sessionId: Schema.NonEmptyString },
+      success: RevokeSessionResponse,
+      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("exportData", "/account/export", {
+      success: AccountExportDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("getDeletion", "/account/deletion", {
+      success: AccountDeletionStatus,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("scheduleDeletion", "/account/deletion", {
+      success: AccountDeletionStatus,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("cancelDeletion", "/account/deletion", {
+      success: AccountDeletionStatus,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
 export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(HealthGroup)
   .add(AuthGroup)
@@ -299,4 +390,6 @@ export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(RoutesGroup)
   .add(StretchesGroup)
   .add(SettingsGroup)
+  .add(PlanGroup)
+  .add(AccountGroup)
   .annotateMerge(OpenApi.annotations({ title: "Leveret API", version: "0.1.0" })) {}

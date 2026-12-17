@@ -7,11 +7,15 @@ import {
   createShoe,
   createStretch,
   deleteRoute,
+  getAccountDeletion,
+  getPlan,
   getRecords,
   getSettings,
   listRoutes,
   listShoes,
   listStretches,
+  putPlan,
+  setAccountDeletion,
   updateSettings,
   updateShoe,
 } from "./userStore/entities.ts";
@@ -24,13 +28,17 @@ import {
   type RecordRunResult,
   type RecordWatchRecordingResult,
   type SqlParam,
+  type StoredAccountDeletionState,
   type StoredCreateRouteInput,
   type StoredCreateShoeInput,
   type StoredCreateStretchInput,
   type StoredFitnessReport,
+  type StoredPlan,
+  type StoredPutPlanInput,
   type StoredRecordsReport,
   type StoredRoute,
   type StoredRun,
+  type StoredRunMetricsUpdate,
   type StoredRunPatch,
   type StoredSettings,
   type StoredShoe,
@@ -44,6 +52,7 @@ import {
   type WriteResult,
 } from "./userStore/schema.ts";
 import {
+  applyRunMetricsUpdate,
   deleteRun,
   getFitnessReport,
   getRun,
@@ -154,6 +163,32 @@ interface UserStoreShape {
   readonly updateSettings: (
     patch: StoredUpdateSettingsInput,
   ) => Effect.Effect<StoredSettings, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly applyRunMetricsUpdate: (
+    runId: string,
+    update: StoredRunMetricsUpdate,
+  ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getPlan: () => Effect.Effect<
+    StoredPlan | null,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly putPlan: (
+    input: StoredPutPlanInput,
+    nowMs: number,
+  ) => Effect.Effect<StoredPlan, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getAccountDeletion: () => Effect.Effect<
+    StoredAccountDeletionState,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly setAccountDeletion: (
+    scheduledForMs: number | null,
+    nowMs: number,
+  ) => Effect.Effect<
+    StoredAccountDeletionState,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
 }
 
 /**
@@ -221,6 +256,12 @@ export const UserStoreLive = UserStore.make(
         createStretch: (id, input) => createStretch(sql, id, input),
         getSettings: () => getSettings(sql),
         updateSettings: (patch) => updateSettings(sql, patch),
+        applyRunMetricsUpdate: (runId, update) => applyRunMetricsUpdate(sql, runId, update),
+        getPlan: () => getPlan(sql),
+        putPlan: (input, nowMs) => putPlan(sql, input, nowMs),
+        getAccountDeletion: () => getAccountDeletion(sql),
+        setAccountDeletion: (scheduledForMs, nowMs) =>
+          setAccountDeletion(sql, scheduledForMs, nowMs),
       };
     }),
   ),

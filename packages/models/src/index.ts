@@ -105,6 +105,21 @@ export {
 } from "./efficiency.ts";
 
 export {
+  MIN_TRIM_DURATION_SEC,
+  sliceSampleColumns,
+  summarizeRunColumns,
+  TRIM_MODEL_VERSION,
+  trimRunSamples,
+  validateTrimRange,
+  type RunTrimRange,
+  type RunTrimSampleColumns,
+  type RunTrimValidationResult,
+  type TrimmedBestPower,
+  type TrimmedRunMetrics,
+  type TrimmedRunSignature64,
+} from "./Trim.ts";
+
+export {
   classifyPowerZone,
   computePowerZones,
   computeTimeInZones,

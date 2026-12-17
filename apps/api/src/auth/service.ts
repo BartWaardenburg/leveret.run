@@ -2,10 +2,12 @@
  * Passkey registration, passkey sign-in, and opaque session verification
  * backed by `@simplewebauthn/server` and the D1 accounts store (ADR 0009).
  */
+import type { AccountSession } from "@leveret/contract/Account";
 import { type SessionScope, WebAuthnJsonObject } from "@leveret/contract/Auth";
 import {
   BadRequestError,
   InternalError,
+  NotFoundError,
   TooManyRequestsError,
   Unauthorized,
 } from "@leveret/contract/Errors";
@@ -41,9 +43,12 @@ import {
   findPasskeyById,
   insertChallenge,
   insertWatchLinkCode,
+  listActiveSessionsForUser,
   pollWatchLinkCode,
   pruneExpiredWatchLinkCodes,
+  revokeNonCurrentAndWatchSessions,
   revokeSessionBatch,
+  revokeUserSessionByDeviceId,
 } from "./store.ts";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -214,6 +219,19 @@ export interface PasskeyAuthService {
     | { readonly status: "claimed"; readonly sessionToken: string; readonly userId: string },
     BadRequestError | Unauthorized | InternalError
   >;
+  readonly listSessions: (
+    userId: string,
+    currentTokenHash: string,
+  ) => Effect.Effect<ReadonlyArray<AccountSession>, InternalError>;
+  readonly revokeSession: (input: {
+    readonly userId: string;
+    readonly sessionId: string;
+    readonly currentDeviceId: string;
+  }) => Effect.Effect<void, BadRequestError | NotFoundError | InternalError>;
+  readonly revokeNonCurrentSessionsForDeletion: (
+    userId: string,
+    currentTokenHash: string,
+  ) => Effect.Effect<void, InternalError>;
 }
 
 const mapStoreError = (error: unknown): InternalError =>
@@ -638,6 +656,54 @@ export const makePasskeyAuthService = (
           });
         }
         return result;
+      }),
+
+    listSessions: (userId, currentTokenHash) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const rows = yield* listActiveSessionsForUser(sql, userId, nowMs).pipe(
+          Effect.mapError(mapStoreError),
+        );
+        return Arr.map(rows, (row) => ({
+          id: row.deviceId,
+          label: row.label,
+          scope: row.scope,
+          createdAt: row.createdAt,
+          lastSeenAt: row.createdAt,
+          current: row.tokenHash === currentTokenHash,
+        }));
+      }),
+
+    revokeSession: (input) =>
+      Effect.gen(function* () {
+        if (input.sessionId === input.currentDeviceId) {
+          return yield* new BadRequestError({
+            message: "Cannot revoke the current session. Use logout instead.",
+          });
+        }
+        const nowMs = yield* Clock.currentTimeMillis;
+        const revoked = yield* revokeUserSessionByDeviceId(sql, {
+          userId: input.userId,
+          deviceId: input.sessionId,
+          securityEventId: randomId(),
+          nowMs,
+        }).pipe(Effect.mapError(mapStoreError));
+        if (!revoked) {
+          return yield* new NotFoundError({
+            message: `Session ${input.sessionId} not found.`,
+          });
+        }
+      }),
+
+    revokeNonCurrentSessionsForDeletion: (userId, currentTokenHash) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* revokeNonCurrentAndWatchSessions(sql, {
+          userId,
+          currentTokenHash,
+          securityEventId: randomId(),
+          nowMs,
+        }).pipe(Effect.mapError(mapStoreError));
       }),
   };
 };
