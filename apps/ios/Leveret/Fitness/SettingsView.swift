@@ -1,0 +1,403 @@
+import LeveretCore
+import SwiftUI
+
+/// Settings, shoes, watch pairing, and the sync and data center.
+struct SettingsView: View {
+    @Environment(LeveretPhoneModel.self) private var model
+    @State private var draft = SettingsRecord.defaults
+    @State private var manualCp = ""
+
+    var body: some View {
+        Form {
+            if let warning = model.storageWarning {
+                Section { StorageWarningRow(text: warning) }
+            }
+            Section("Units and display") {
+                Picker("Distance", selection: $draft.distanceUnit) {
+                    Text("Kilometers").tag(DistanceUnitChoice.km)
+                    Text("Miles").tag(DistanceUnitChoice.mi)
+                }
+                Picker("Power", selection: $draft.powerDisplay) {
+                    Text("Watts").tag(SettingsRecord.PowerDisplay.watts)
+                    Text("% of CP").tag(SettingsRecord.PowerDisplay.percentCp)
+                }
+                Picker("Temperature", selection: $draft.tempUnit) {
+                    Text("Celsius").tag(SettingsRecord.TempUnit.c)
+                    Text("Fahrenheit").tag(SettingsRecord.TempUnit.f)
+                }
+                Picker("Power smoothing", selection: $draft.powerSmoothingSec) {
+                    ForEach(SettingsRecord.powerSmoothingChoices, id: \.self) { seconds in
+                        Text("\(Int(seconds)) s").tag(seconds)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Auto pause on easy runs", isOn: $draft.autoPauseEasy)
+            }
+            Section("Critical power") {
+                Picker("Source", selection: $draft.cpMode) {
+                    Text("From runs").tag(SettingsRecord.CpMode.auto)
+                    Text("Manual").tag(SettingsRecord.CpMode.manual)
+                }
+                .pickerStyle(.segmented)
+                if draft.cpMode == .manual {
+                    HStack {
+                        Text("CP")
+                        TextField("280", text: $manualCp)
+                            .keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing)
+                        Text("W").foregroundStyle(Tokens.Colour.muted)
+                    }
+                }
+            }
+            if draft != model.settings || manualChanged {
+                Section {
+                    Button("Save settings") {
+                        var changed = draft
+                        changed.manualCpWatts = Double(manualCp)
+                        Task { await model.saveSettings(changed) }
+                    }
+                    .disabled(draft.cpMode == .manual && (Double(manualCp) ?? 0) <= 0)
+                }
+            }
+            Section("Gear") {
+                NavigationLink {
+                    ShoesView()
+                } label: {
+                    LabeledContent("Shoes", value: "\(model.activeShoes.count) active")
+                }
+            }
+            Section("Watch") {
+                NavigationLink {
+                    WatchPairingView()
+                } label: {
+                    LabeledContent("Pairing", value: model.watch?.deviceLabel ?? "Not paired")
+                }
+            }
+            Section("Data") {
+                NavigationLink {
+                    SyncCenterView()
+                } label: {
+                    LabeledContent("Sync and data", value: model.mode == .demo ? "Demo" : "Account")
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Tokens.Colour.canvas.ignoresSafeArea())
+        .navigationTitle("Settings")
+        .onAppear {
+            draft = model.settings
+            manualCp = model.settings.manualCpWatts.map { "\(Int($0))" } ?? ""
+        }
+        .onChange(of: model.settings) { _, saved in
+            draft = saved
+            manualCp = saved.manualCpWatts.map { "\(Int($0))" } ?? ""
+        }
+    }
+
+    private var manualChanged: Bool {
+        draft.cpMode == .manual && Double(manualCp) != model.settings.manualCpWatts
+    }
+}
+
+/// The shoes with their kilometers against the limit, and the add and retire actions.
+struct ShoesView: View {
+    @Environment(LeveretPhoneModel.self) private var model
+    @State private var adding = false
+
+    var body: some View {
+        List {
+            Section("Active") {
+                ForEach(model.activeShoes) { shoe in
+                    ShoeRow(shoe: shoe)
+                        .swipeActions {
+                            Button("Retire") {
+                                Task { await model.updateShoe(id: shoe.id, patch: ShoePatch(retiredAt: Int64(Date().timeIntervalSince1970 * 1000))) }
+                            }
+                            .tint(Tokens.Colour.ochre)
+                        }
+                }
+            }
+            let retired = model.shoes.filter(\.isRetired)
+            if !retired.isEmpty {
+                Section("Retired") {
+                    ForEach(retired) { ShoeRow(shoe: $0) }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Tokens.Colour.canvas.ignoresSafeArea())
+        .navigationTitle("Shoes")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { adding = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add a shoe")
+            }
+        }
+        .sheet(isPresented: $adding) { AddShoeSheet() }
+    }
+}
+
+private struct ShoeRow: View {
+    let shoe: ShoeRecord
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ShoeSilhouette(shoe: shoe).frame(width: 64, height: 28)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(shoe.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Tokens.Colour.ink)
+                    Spacer()
+                    Text(shoe.limitKm.map { "\(Int(shoe.totalKm)) / \(Int($0)) km" } ?? "\(Int(shoe.totalKm)) km")
+                        .font(.system(size: 14).monospacedDigit())
+                        .foregroundStyle(Tokens.Colour.muted)
+                }
+                if let wear = shoe.wear {
+                    HairlineBar(fraction: wear, colour: wear >= 0.9 ? Tokens.Colour.deepHeather : Tokens.Colour.olive)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .opacity(shoe.isRetired ? 0.6 : 1)
+    }
+}
+
+/// Adds a shoe with `POST /shoes`.
+private struct AddShoeSheet: View {
+    @Environment(LeveretPhoneModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var brand = ""
+    @State private var modelName = ""
+    @State private var limit = "600"
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Brand", text: $brand)
+                TextField("Model", text: $modelName)
+                HStack {
+                    TextField("Limit", text: $limit).keyboardType(.numberPad)
+                    Text("km").foregroundStyle(Tokens.Colour.muted)
+                }
+            }
+            .navigationTitle("Add shoe")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        Task {
+                            if await model.addShoe(brand: brand, model: modelName, limitKm: Double(limit).flatMap { $0 > 0 ? $0 : nil }) { dismiss() }
+                        }
+                    }
+                    .disabled(brand.trimmingCharacters(in: .whitespaces).isEmpty || modelName.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+/// Pairs the watch: the runner enters the 6-digit code that the watch shows, and the phone claims it.
+struct WatchPairingView: View {
+    @Environment(LeveretPhoneModel.self) private var model
+    @State private var code = ""
+    @State private var message: String?
+    @State private var isClaiming = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                if let watch = model.watch {
+                    VStack(spacing: 8) {
+                        Image(systemName: "applewatch.radiowaves.left.and.right").font(.system(size: 40)).foregroundStyle(Tokens.Colour.olive)
+                        Text(watch.deviceLabel).font(Tokens.Font.display(size: 24)).foregroundStyle(Tokens.Colour.ink)
+                        Text("Paired until \(Date(timeIntervalSince1970: Double(watch.expiresAt) / 1000).formatted(date: .abbreviated, time: .omitted))")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Tokens.Colour.muted)
+                    }
+                    .leveretCard()
+                }
+                VStack(spacing: 16) {
+                    Text("Code on the watch").font(.system(size: 17, weight: .semibold)).foregroundStyle(Tokens.Colour.ink)
+                    ZStack {
+                        TextField("", text: $code)
+                            .keyboardType(.numberPad)
+                            .textContentType(.oneTimeCode)
+                            .focused($focused)
+                            .opacity(0.02)
+                            .onChange(of: code) { _, value in code = String(value.filter(\.isNumber).prefix(6)) }
+                        HStack(spacing: 8) {
+                            ForEach(0..<6, id: \.self) { index in
+                                let characters = Array(code)
+                                Text(index < characters.count ? String(characters[index]) : " ")
+                                    .font(.system(size: 28, weight: .semibold).monospacedDigit())
+                                    .frame(width: 44, height: 56)
+                                    .background(RoundedRectangle(cornerRadius: 10).fill(Tokens.Colour.surface))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .strokeBorder(index == characters.count && focused ? Tokens.Colour.olive : Tokens.Colour.line, lineWidth: index == characters.count && focused ? 2 : 1)
+                                    )
+                            }
+                        }
+                        .allowsHitTesting(false)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused = true }
+                    .accessibilityElement()
+                    .accessibilityLabel("Pairing code, \(code.count) of 6 digits")
+                    if let message {
+                        Text(message).font(.system(size: 14)).foregroundStyle(Tokens.Colour.deepHeather)
+                    }
+                    GlassPill(isClaiming ? "Pairing" : "Pair", systemImage: "link", prominent: true) {
+                        Task {
+                            isClaiming = true
+                            message = await model.claimWatch(code: code)
+                            if message == nil { code = "" }
+                            isClaiming = false
+                        }
+                    }
+                    .disabled(code.count != 6 || isClaiming)
+                }
+                .leveretCard()
+            }
+            .padding(PhoneLayout.gutter)
+        }
+        .leveretScreen()
+        .navigationTitle("Watch")
+        .onAppear { focused = model.watch == nil }
+    }
+}
+
+/// The account connection, Apple Health, the sync log and the exports.
+struct SyncCenterView: View {
+    @Environment(LeveretPhoneModel.self) private var model
+    @State private var server = ""
+    @State private var token = ""
+    @State private var isConnecting = false
+
+    var body: some View {
+        Form {
+            if let warning = model.storageWarning {
+                Section {
+                    StorageWarningRow(text: warning)
+                    ForEach(model.storageFailures.sorted { $0.key < $1.key }, id: \.key) { key, reason in
+                        LabeledContent(key, value: reason).font(.system(size: 13))
+                    }
+                }
+            }
+            Section("Account") {
+                if model.mode == .live {
+                    LabeledContent("Server", value: PhoneCredentials.serverURL?.host() ?? "-")
+                    Button("Sync now") { Task { await model.refresh() } }
+                        .disabled(model.isSyncing)
+                    Button("Sign out", role: .destructive) { model.disconnect() }
+                } else {
+                    TextField("Server address", text: $server)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("Session token", text: $token)
+                    Button(isConnecting ? "Connecting" : "Connect") {
+                        Task {
+                            isConnecting = true
+                            if await model.connect(server: server, token: token) { token = "" }
+                            isConnecting = false
+                        }
+                    }
+                    .disabled(isConnecting || PhoneCredentials.validURL(server) == nil || token.isEmpty)
+                }
+            }
+            Section("Apple Health") {
+                LabeledContent("Status", value: "Not connected")
+                LabeledContent("Workouts", value: "Watch uploads")
+            }
+            Section("Export") {
+                if let csv = runsCSV() {
+                    ShareLink(item: csv) { Label("Runs as CSV", systemImage: "tablecells") }
+                }
+                Text("Route GPX: open a route in Plan")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Tokens.Colour.muted)
+            }
+            Section("Sync log") {
+                if model.syncLog.isEmpty {
+                    Text("No entries").foregroundStyle(Tokens.Colour.muted)
+                }
+                ForEach(model.syncLog) { event in
+                    HStack(alignment: .firstTextBaseline) {
+                        Image(systemName: icon(event.kind)).foregroundStyle(colour(event.kind)).frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(event.text).font(.system(size: 15))
+                            Text("\(label(event.kind)) · \(event.at.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Tokens.Colour.muted)
+                        }
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Tokens.Colour.canvas.ignoresSafeArea())
+        .navigationTitle("Sync and data")
+    }
+
+    private func runsCSV() -> URL? {
+        var lines = ["date,title,family,distance_m,duration_s,avg_power_w,avg_heart_rate_bpm"]
+        for run in model.runs {
+            let title = run.displayTitle.replacingOccurrences(of: "\"", with: "\"\"")
+            lines.append([
+                run.day, "\"\(title)\"", run.family?.rawValue ?? "", "\(Int(run.distanceM))", "\(run.durationSec)",
+                run.averagePowerW.map { "\(Int($0))" } ?? "", run.averageHeartRateBpm.map { "\(Int($0))" } ?? "",
+            ].joined(separator: ","))
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("leveret-runs.csv")
+        do {
+            try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    private func icon(_ kind: SyncEvent.Kind) -> String {
+        switch kind {
+        case .refreshed: "arrow.triangle.2.circlepath"
+        case .imported: "square.and.arrow.down"
+        case .duplicate: "doc.on.doc"
+        case .failed: "exclamationmark.triangle"
+        case .edited: "pencil"
+        case .deleted: "trash"
+        }
+    }
+
+    private func label(_ kind: SyncEvent.Kind) -> String {
+        switch kind {
+        case .refreshed: "Synced"
+        case .imported: "Imported"
+        case .duplicate: "Duplicate skipped"
+        case .failed: "Failed"
+        case .edited: "Saved"
+        case .deleted: "Deleted"
+        }
+    }
+
+    private func colour(_ kind: SyncEvent.Kind) -> Color {
+        switch kind {
+        case .failed: Tokens.Colour.deepHeather
+        case .duplicate: Tokens.Colour.ochre
+        default: Tokens.Colour.olive
+        }
+    }
+}
+
+/// The warning when this iPhone failed to store or remove data.
+struct StorageWarningRow: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "externaldrive.badge.exclamationmark")
+            .font(.system(size: 15))
+            .foregroundStyle(Tokens.Colour.deepHeather)
+    }
+}

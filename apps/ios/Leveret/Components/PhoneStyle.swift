@@ -1,0 +1,258 @@
+import LeveretCore
+import SwiftUI
+
+/// The layout values of the phone screens.
+enum PhoneLayout {
+    static let gutter: CGFloat = 16
+    static let cardRadius: CGFloat = 14
+    static let cardPadding: CGFloat = 16
+    static let familyPillWidth: CGFloat = 92
+    static let statusDot: CGFloat = 8
+}
+
+extension View {
+    /// A white card on the canvas: a 14 pt radius, a hairline edge and a soft layered shadow.
+    ///
+    /// `wash` fades a colour out from the top of the card, as the header card of a run takes the colour of its family.
+    func leveretCard(padding: CGFloat = PhoneLayout.cardPadding, wash: Color? = nil) -> some View {
+        self
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                ZStack(alignment: .top) {
+                    RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
+                        .fill(Tokens.Colour.surface)
+                        .shadow(color: Tokens.Colour.ink.opacity(0.04), radius: 1, y: 1)
+                        .shadow(color: Tokens.Colour.ink.opacity(0.06), radius: 12, y: 6)
+                    if let wash {
+                        RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
+                            .fill(LinearGradient(colors: [wash.opacity(0.2), wash.opacity(0)], startPoint: .top, endPoint: .center))
+                    }
+                }
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
+                    .strokeBorder(Tokens.Colour.line.opacity(0.7), lineWidth: 0.5)
+            )
+    }
+
+    /// The warm canvas ground behind a screen.
+    func leveretScreen() -> some View {
+        self
+            .scrollContentBackground(.hidden)
+            .background(Tokens.Colour.canvas.ignoresSafeArea())
+    }
+}
+
+/// A capsule action on Liquid Glass.
+struct GlassPill: View {
+    let title: String
+    let systemImage: String?
+    var prominent = false
+    let action: () -> Void
+
+    init(_ title: String, systemImage: String? = nil, prominent: Bool = false, action: @escaping () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.prominent = prominent
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if let systemImage {
+                    Label(title, systemImage: systemImage)
+                } else {
+                    Text(title)
+                }
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .padding(.horizontal, 4)
+        }
+        .buttonStyle(.glass)
+        .tint(prominent ? Tokens.Colour.olive : Tokens.Colour.ink)
+    }
+}
+
+/// The title of a section, in sentence case, with an optional trailing value.
+struct SectionTitle: View {
+    let title: String
+    var trailing: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Tokens.Colour.ink)
+            Spacer()
+            if let trailing {
+                Text(trailing)
+                    .font(.system(size: 14).monospacedDigit())
+                    .foregroundStyle(Tokens.Colour.muted)
+            }
+        }
+    }
+}
+
+/// A number with its unit and a plain label under it.
+struct Readout: View {
+    let value: String
+    var unit: String?
+    let label: String
+    var alignment: HorizontalAlignment = .leading
+    var size: CGFloat = 22
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value)
+                    .font(.system(size: size, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Tokens.Colour.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if let unit {
+                    Text(unit)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Tokens.Colour.muted)
+                }
+            }
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundStyle(Tokens.Colour.muted)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The badge of a run family in its full colour, at a fixed width so a column of badges lines up.
+struct FamilyPill: View {
+    let family: RecordingFamily?
+
+    var body: some View {
+        Text(family?.title ?? "Run")
+            .font(.system(size: 12, weight: .semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(family?.textColour ?? Tokens.Colour.ink)
+            .padding(.vertical, 4)
+            .frame(width: PhoneLayout.familyPillWidth)
+            .background(Capsule().fill(family?.colour ?? Tokens.Colour.line))
+    }
+}
+
+/// One 8 pt dot or ring for the state of a plan day.
+struct StatusDot: View {
+    let status: PlanDayStatus
+
+    var body: some View {
+        ZStack {
+            switch status {
+            case .done:
+                Circle().fill(Tokens.Colour.olive)
+            case .today:
+                Circle().strokeBorder(Tokens.Colour.olive, lineWidth: 2)
+            case .planned:
+                Circle().strokeBorder(Tokens.Colour.muted.opacity(0.6), lineWidth: 1.5)
+            case .missed:
+                Circle().strokeBorder(Tokens.Colour.ochre, lineWidth: 1.5)
+            case .skipped:
+                Circle().fill(Tokens.Colour.line)
+            case .rest:
+                Circle().fill(Tokens.Colour.line.opacity(0.6)).frame(width: 4, height: 4)
+            }
+        }
+        .frame(width: PhoneLayout.statusDot, height: PhoneLayout.statusDot)
+        .accessibilityLabel(status.rawValue)
+    }
+}
+
+/// A thin horizontal bar with a filled share.
+struct HairlineBar: View {
+    let fraction: Double
+    var colour: Color = Tokens.Colour.olive
+    var height: CGFloat = 4
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Tokens.Colour.line.opacity(0.6))
+                Capsule().fill(colour).frame(width: proxy.size.width * min(1, max(0, fraction)))
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+extension RecordingFamily {
+    var colour: Color {
+        switch self {
+        case .easy: Color(hex: DesignTokens.FamilyField.easy)
+        case .reps: Color(hex: DesignTokens.FamilyField.reps)
+        case .long: Color(hex: DesignTokens.FamilyField.long)
+        case .steadyHard: Color(hex: DesignTokens.FamilyField.steadyHard)
+        case .test: Color(hex: DesignTokens.FamilyField.test)
+        }
+    }
+
+    var textColour: Color {
+        switch self {
+        case .easy: Color(hex: DesignTokens.FamilyText.easy)
+        case .reps: Color(hex: DesignTokens.FamilyText.reps)
+        case .long: Color(hex: DesignTokens.FamilyText.long)
+        case .steadyHard: Color(hex: DesignTokens.FamilyText.steadyHard)
+        case .test: Color(hex: DesignTokens.FamilyText.test)
+        }
+    }
+}
+
+extension PreparedStepKind {
+    var colour: Color {
+        switch self {
+        case .warmUp: Color(hex: DesignTokens.StepKind.warmUp)
+        case .work: Color(hex: DesignTokens.StepKind.work)
+        case .recovery: Color(hex: DesignTokens.StepKind.recovery)
+        case .coolDown: Color(hex: DesignTokens.StepKind.coolDown)
+        }
+    }
+}
+
+extension PreparedStepTarget {
+    /// The target as text, for example `330-350 W` or `4:05-4:15 /km`, or `nil` without a target.
+    var text: String? {
+        switch self {
+        case let .power(low, high): "\(Int(low))-\(Int(high)) W"
+        case let .pace(low, high): "\(RunFormat.pace(secondsPerKm: low))-\(RunFormat.pace(secondsPerKm: high)) /km"
+        case let .heartRate(low, high): "\(Int(low))-\(Int(high)) bpm"
+        case .none: nil
+        }
+    }
+}
+
+/// Short date texts for the phone.
+enum DayText {
+    /// `Today`, `Tomorrow`, `Yesterday`, or the weekday and the day, for example `Sat 20 Dec`.
+    static func relative(_ date: String, today: String) -> String {
+        guard let day = IsoDay.epochDay(date), let now = IsoDay.epochDay(today) else { return date }
+        switch day - now {
+        case 0: return "Today"
+        case 1: return "Tomorrow"
+        case -1: return "Yesterday"
+        default: return short(date)
+        }
+    }
+
+    /// The weekday, the day and the month, for example `Sat 20 Dec`.
+    static func short(_ date: String) -> String {
+        guard let day = IsoDay.epochDay(date) else { return date }
+        let parts = date.split(separator: "-")
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        let month = Int(parts[1]).map { months[max(0, min(11, $0 - 1))] } ?? ""
+        return "\(weekday(day)) \(Int(parts[2]) ?? 0) \(month)"
+    }
+
+    /// The short weekday of a day number, for example `Mon`.
+    static func weekday(_ epochDay: Int) -> String {
+        ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][IsoDay.mondayIndex(epochDay: epochDay)]
+    }
+}

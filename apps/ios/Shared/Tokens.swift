@@ -23,6 +23,16 @@ enum Tokens {
         static let line = Color(hex: 0xE3D6C1)
         /// Ochre, `#B08A3E`. Accents on a light ground.
         static let ochre = Color(hex: 0xB08A3E)
+        /// Canvas, `#F5F2EB`. The warm ground of the phone screens.
+        static let canvas = Color(hex: DesignTokens.Palette.canvas)
+        /// Surface, `#FFFFFF`. The raised cards on the canvas.
+        static let surface = Color(hex: DesignTokens.Palette.surface)
+        /// Deep olive, `#37422A`. Work blocks and strong olive text.
+        static let deepOlive = Color(hex: DesignTokens.Palette.deepOlive)
+        /// Deep heather, `#7D4470`. Heart rate lines and power over the target.
+        static let deepHeather = Color(hex: DesignTokens.Palette.deepHeather)
+        /// Wheat, `#D4A857`. Warm-up blocks.
+        static let wheat = Color(hex: DesignTokens.Palette.wheat)
     }
 
     /// The luminous watch colours on the black ground, from `DesignTokens.Watch`.
