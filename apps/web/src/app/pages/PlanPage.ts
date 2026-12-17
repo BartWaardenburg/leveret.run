@@ -6,21 +6,21 @@ import {
   TrainingPlan,
   TrainingPlanDocument,
 } from "@leveret/contract/Plan";
-import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
+import type { FitnessReportDocument } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import { icon } from "@leveret/ui/components/icons";
-import { rangeBar } from "@leveret/ui/components/InstrumentMarks";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
-import { clockText, numberText, paceSecPerKm } from "../format.ts";
+import { clockText, numberText, paceSecPerKm, shortDayText } from "../format.ts";
 import {
   GetFitness,
   GetPlan,
@@ -34,8 +34,12 @@ import {
 import {
   activeWeekNumber,
   ADAPTATION_NAMES,
+  addDays,
+  dateMillis,
+  daysBetween,
   firstNewAdaptation,
   firstWeekStart,
+  goalCpWatts,
   goalRaceWith,
   isoDateOf,
   mondayOf,
@@ -53,7 +57,6 @@ import {
   type RacePrediction,
   raceSplits,
   seasonOf,
-  type SeasonPhase,
   type SeasonWeek,
   starterWeeks,
   weekOfDate,
@@ -61,15 +64,8 @@ import {
   withAdaptation,
   withoutAdaptation,
 } from "../plan.ts";
-import {
-  ariaFlag,
-  cardHeading,
-  headCell,
-  loading,
-  numberCell,
-  pageHeading,
-  readFailure,
-} from "../view.ts";
+import { PlanSave } from "../planSave.ts";
+import { ariaFlag, loading, pageHeading, readFailure } from "../view.ts";
 
 const RaceDistanceSchema = Schema.Literals(["5k", "10k", "half", "marathon"]);
 const AdaptationSchema = PlanAdaptationKind;
@@ -92,13 +88,15 @@ const PlanBlockSchema = Schema.Struct({
  * follows the fitness until the first save. `history` holds the block before
  * each adaptation of this visit, so Remove and Undo restore the weeks.
  * `startDate` is the Monday of week 1. It is `null` until the clock gives
- * the start of a starter season.
+ * the start of a starter season. `editingGoal` shows the goal fields in
+ * the page head.
  */
 const PlanModel = Schema.Struct({
   distance: RaceDistanceSchema,
   goal: Schema.String,
   goalRace: Schema.NullOr(GoalRace),
   goalInvalid: Schema.Boolean,
+  editingGoal: Schema.Boolean,
   startDate: Schema.NullOr(Schema.String),
   todayDate: Schema.NullOr(Schema.String),
   block: Schema.NullOr(PlanBlockSchema),
@@ -118,6 +116,7 @@ const PlanMessage = UiSchema.TaggedEnum({
   ChoseDistance: { value: Schema.String },
   UpdatedGoal: { text: Schema.String },
   CommittedGoal: {},
+  ToggledGoalEditor: {},
   ChoseChangeKind: { value: Schema.String },
   ChoseChangeWeek: { value: Schema.String },
   PreviewedChange: {},
@@ -229,6 +228,24 @@ const savingFields = (model: PlanModel): Pick<PlanModel, "saving" | "saveFailure
 const saveOf = (userId: string, goalRace: GoalRace | null, block: PlanBlock) =>
   PutPlan.make({ userId, goalRace, block });
 
+/** Tells the plan ribbon that a save of `goalRace` is on its way. */
+const savingOf = (userId: string, goalRace: GoalRace | null) =>
+  PlanSave.set(userId, { kind: "saving", goalRace });
+
+/**
+ * Tells the plan ribbon the save state after one save ends: saving while
+ * more saves are on their way, else the result of the last save.
+ */
+const settledOf = (
+  userId: string,
+  model: Pick<PlanModel, "saving" | "goalRace">,
+  result: "saved" | "failed",
+) =>
+  PlanSave.set(userId, {
+    kind: model.saving > 1 ? "saving" : result,
+    goalRace: model.goalRace,
+  });
+
 /** The default goal time of each race distance, in seconds. */
 const DEFAULT_GOAL_SEC: Readonly<Record<RaceDistance, number>> = {
   "5k": 1320,
@@ -287,6 +304,7 @@ const blockFields = (
 const initialModel = (saved: TrainingPlan | null): PlanModel => ({
   ...goalFields(saved?.goalRace ?? null),
   ...blockFields(saved),
+  editingGoal: false,
   todayDate: null,
   history: [],
   changeKind: "vacation",
@@ -309,7 +327,7 @@ const proposalOf = (model: PlanModel, block: PlanBlock): PlanAdaptation | null =
 };
 
 /** The tallest bar of the season strip, in pixels. */
-const SEASON_BAR_HEIGHT = 64;
+const SEASON_BAR_HEIGHT = 128;
 
 const isRaceDistance = Schema.is(RaceDistanceSchema);
 const isAdaptation = Schema.is(AdaptationSchema);
@@ -317,134 +335,392 @@ const isAdaptation = Schema.is(AdaptationSchema);
 /** The pace of a speed per km as `m:ss`, or `-`. */
 const paceText = (speedMps: number | null): string => clockText(paceSecPerKm(speedMps));
 
-/** The prediction for the model and the data, or `null`. */
-const predictionOf = (
-  model: PlanModel,
+/** Formats a distance in km without a trailing `.0`. */
+const kmEdge = (km: number): string => numberText(km, km % 1 === 0 ? 0 : 1);
+
+/** The CP that the plan uses: the manual CP or the fitted CP, or `null`. */
+const cpOf = (
   fitness: FitnessReportDocument | null,
   settings: UserSettings | null,
-  runs: ReadonlyArray<RunSummary>,
-): RacePrediction | null =>
-  predictRace(
-    model.distance,
-    effectiveCp(settings, fitness?.latestCpWatts ?? null)?.watts ?? null,
-    runs,
-  );
+): number | null => effectiveCp(settings, fitness?.latestCpWatts ?? null)?.watts ?? null;
 
-/** The scale of the range bar: the prediction range and the goal, with a margin. */
-const rangeScale = (prediction: RacePrediction, goal: number | null) => {
-  const low = Math.min(prediction.lowSeconds, goal ?? prediction.lowSeconds);
-  const high = Math.max(prediction.highSeconds, goal ?? prediction.highSeconds);
-  const margin = Math.max(60, (high - low) * 0.25);
-  return { min: low - margin, max: high + margin };
+/** The goal time of the editor: the typed time, else the goal that the plan keeps, in seconds. */
+const activeGoalOf = (model: PlanModel): number | null =>
+  parseGoalClock(model.goal, model.distance) ?? model.goalRace?.targetMinSec ?? null;
+
+/** A `YYYY-MM-DD` date as `14 Feb 2027`. A text that does not parse stays as it is. */
+const dateText = (date: string): string => {
+  const millis = dateMillis(date);
+  return millis === null ? date : shortDayText(millis);
+};
+
+/** The day and the month of a `YYYY-MM-DD` date, such as `14 Feb`. */
+const dayMonthText = (date: string): string =>
+  Arr.join(Arr.take(Str.split(" ")(dateText(date)), 2), " ");
+
+/** Two dates as `18 to 24 Jan`, `29 Jan to 4 Feb`, or one date when they are the same day. */
+const rangeText = (from: string, to: string): string => {
+  if (from === to) {
+    return dayMonthText(from);
+  }
+  const [fromDay, fromMonth] = Str.split(" ")(dayMonthText(from));
+  const end = dayMonthText(to);
+  return fromMonth !== undefined && Str.endsWith(` ${fromMonth}`)(end)
+    ? `${fromDay ?? ""} to ${end}`
+    : `${dayMonthText(from)} to ${end}`;
+};
+
+/** A whole number with thousands separators, such as `3,867`. */
+const groupedText = (value: number): string => Math.round(value).toLocaleString("en-US");
+
+/** A signed whole number with a true minus sign, such as `+3` or `−26`. */
+const signedWhole = (value: number): string => {
+  const whole = Math.round(value);
+  if (whole === 0) {
+    return "0";
+  }
+  return whole > 0 ? `+${whole}` : `\u2212${Math.abs(whole)}`;
+};
+
+/** A signed time difference: seconds below a minute, such as `+7 s`, else `+1:07`. */
+const signedSecondsText = (seconds: number): string => {
+  const whole = Math.round(seconds);
+  const sign = whole < 0 ? "\u2212" : "+";
+  const size = Math.abs(whole);
+  return size < 60 ? `${sign}${size} s` : `${sign}${clockText(size)}`;
 };
 
 /** The problem text of a goal time that does not parse. */
 const GOAL_PROBLEM =
   "Enter the goal time as H:MM:SS (for example 1:29:00). The plan keeps the last valid goal.";
 
-/**
- * The race goal card: the distance, the goal time and the predicted range
- * bar. A goal time that does not parse shows a problem, and the bar shows
- * the goal that the plan keeps.
- */
-const goalCard = (h: Html.H<PlanMessage>, model: PlanModel, prediction: RacePrediction | null) => {
+/** The goal controls of the page head: the race distance and the goal time. */
+const goalControls = (h: Html.H<PlanMessage>, model: PlanModel) => {
   const typed = parseGoalClock(model.goal, model.distance);
-  const goal = typed ?? model.goalRace?.targetMinSec ?? null;
   const problem = model.goalInvalid && typed === null;
-  return h.section
-    .class("rr-card", "rr-card-pad", "rr-goal")
-    .attr("aria-label", "Race goal")
-    .children(
-      h.div
-        .class("rr-stack")
-        .style({ gap: "12px" })
-        .children(
-          h.h2(RACE_NAMES[model.distance]),
-          h.div.class("rr-form").children(
-            h.label.class("rr-field").children(
-              "Distance",
-              h.select
-                .class("rr-select")
-                .on("change", ({ value }) => PlanMessage.ChoseDistance({ value }))
-                .children(
-                  Arr.map(RaceDistanceSchema.literals, (distance) =>
-                    h.option
-                      .key(distance)
-                      .attr("value", distance)
-                      .selected(distance === model.distance)
-                      .children(RACE_NAMES[distance]),
-                  ),
-                ),
-            ),
-            h.label.class("rr-field").children(
-              "Goal time",
-              h.input
-                .class("rr-input")
-                .attrs({
-                  type: "text",
-                  inputmode: "numeric",
-                  placeholder: "1:45:00",
-                  "aria-invalid": ariaFlag(typed === null),
-                  "aria-describedby": problem ? "plan-goal-problem" : undefined,
-                })
-                .value(model.goal)
-                .on("input", ({ value }) => PlanMessage.UpdatedGoal({ text: value }))
-                .on("change", () => PlanMessage.CommittedGoal()),
+  return [
+    h.label
+      .key("distance")
+      .class("rr-select-field")
+      .children(
+        "Distance",
+        h.select
+          .class("rr-select")
+          .on("change", ({ value }) => PlanMessage.ChoseDistance({ value }))
+          .children(
+            Arr.map(RaceDistanceSchema.literals, (distance) =>
+              h.option
+                .key(distance)
+                .attr("value", distance)
+                .selected(distance === model.distance)
+                .children(RACE_NAMES[distance]),
             ),
           ),
-          problem
-            ? h.p
-                .class("rr-alert")
-                .attrs({ id: "plan-goal-problem", role: "alert" })
-                .style({ margin: "0" })
-                .children(GOAL_PROBLEM)
-            : null,
+      ),
+    h.label
+      .key("goal")
+      .class("rr-select-field", "rr-plan-goal-field")
+      .children(
+        "Goal time",
+        h.input
+          .class("rr-plan-goal-input")
+          .attrs({
+            type: "text",
+            inputmode: "numeric",
+            placeholder: "1:45:00",
+            "aria-invalid": ariaFlag(typed === null),
+            "aria-describedby": problem ? "plan-goal-problem" : undefined,
+          })
+          .value(model.goal)
+          .on("input", ({ value }) => PlanMessage.UpdatedGoal({ text: value }))
+          .on("change", () => PlanMessage.CommittedGoal()),
+      ),
+  ];
+};
+
+/**
+ * The Edit goal button of the page head and the goal fields that it shows.
+ * The fields stay open while the goal time does not parse, so the runner
+ * can fix it.
+ */
+const goalEditor = (h: Html.H<PlanMessage>, model: PlanModel, problem: boolean) => {
+  const open = model.editingGoal || problem;
+  return [
+    h.button
+      .key("edit-goal")
+      .class("rr-button", "rr-button-quiet")
+      .attrs({
+        type: "button",
+        "aria-expanded": ariaFlag(open),
+        "aria-controls": open ? "plan-goal-fields" : undefined,
+      })
+      .on("click", PlanMessage.ToggledGoalEditor())
+      .children("Edit goal"),
+    open
+      ? h.div
+          .key("goal-fields")
+          .class("rr-plan-goal-fields")
+          .attrs({ id: "plan-goal-fields", role: "group", "aria-label": "Goal" })
+          .children(goalControls(h, model))
+      : null,
+  ];
+};
+
+/** The tick intervals of the range track, in seconds: 1, 2, 5, 10, 15, 20 and 30 minutes, and 1 hour. */
+const TICK_STEPS: ReadonlyArray<number> = [60, 120, 300, 600, 900, 1200, 1800, 3600];
+
+/** The most intervals between ticks on the range track. */
+const MAX_TICK_INTERVALS = 12;
+
+/** The most intervals between labelled ticks, for a narrow range track. */
+const MAX_MAJOR_INTERVALS = 5;
+
+/** The scale of the range track, in seconds. A major tick keeps its label on a narrow track. */
+interface RangeScale {
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly major: number;
+}
+
+/** The intervals of a step between `low` and `high`, on whole steps. */
+const intervalsOf = (low: number, high: number, step: number): number =>
+  Math.ceil(high / step) - Math.floor(low / step);
+
+/** The first step whose intervals between `low` and `high` stay within `most`, or the longest step. */
+const stepFor = (low: number, high: number, most: number, steps: ReadonlyArray<number>): number =>
+  Option.getOrElse(
+    Arr.findFirst(steps, (step) => intervalsOf(low, high, step) <= most),
+    () => Option.getOrElse(Arr.last(steps), () => 3600),
+  );
+
+/**
+ * The scale of the range track: whole steps around the range and the goal.
+ * The step keeps the ticks to 13 or less. The major step is a multiple of
+ * the step and keeps the labelled ticks of a narrow track to 6 or less.
+ */
+const rangeScale = (prediction: RacePrediction, goal: number | null): RangeScale => {
+  const low = Math.min(prediction.lowSeconds, goal ?? prediction.lowSeconds) - 60;
+  const high = Math.max(prediction.highSeconds, goal ?? prediction.highSeconds) + 60;
+  const step = stepFor(low, high, MAX_TICK_INTERVALS, TICK_STEPS);
+  const major = stepFor(
+    low,
+    high,
+    MAX_MAJOR_INTERVALS,
+    Arr.filter(TICK_STEPS, (candidate) => candidate % step === 0),
+  );
+  return { min: Math.floor(low / step) * step, max: Math.ceil(high / step) * step, step, major };
+};
+
+/** The ticks of a range scale, in seconds. */
+const scaleTicks = (scale: RangeScale): ReadonlyArray<number> =>
+  Arr.makeBy(
+    Math.round((scale.max - scale.min) / scale.step) + 1,
+    (index) => scale.min + index * scale.step,
+  );
+
+/** A tick label of the range track: whole minutes as `1:24` or `24`. */
+const tickText = (seconds: number): string => {
+  const minutes = Math.round(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours > 0 ? `${hours}:${Str.padStart(2, "0")(String(rest))}` : String(rest);
+};
+
+/**
+ * The predicted finish range on a time axis: bounded ticks, the range as
+ * a band with olive ends, the likely time inside it, and the goal as an ink
+ * line with its label.
+ */
+const rangeTrack = <M>(h: Html.H<M>, prediction: RacePrediction, goal: number | null) => {
+  const scale = rangeScale(prediction, goal);
+  const at = (seconds: number): string =>
+    `${(((seconds - scale.min) / (scale.max - scale.min)) * 100).toFixed(2)}%`;
+  const low = prediction.lowSeconds;
+  const high = prediction.highSeconds;
+  return h.div
+    .class("rr-plan-range")
+    .attrs({
+      role: "img",
+      "aria-label": `Predicted ${clockText(low)} to ${clockText(high)}, goal ${clockText(goal)}`,
+    })
+    .children(
+      h.div.class("rr-plan-range-axis").children(
+        h.span.class("rr-plan-range-base"),
+        Arr.map(scaleTicks(scale), (tick) =>
+          h.span
+            .key(String(tick))
+            .class("rr-plan-range-tick")
+            .attr("data-major", String(tick % scale.major === 0))
+            .style({ left: at(tick) })
+            .children(h.small(tickText(tick))),
         ),
-      predictionPanel(h, prediction, goal),
+        h.span
+          .class("rr-plan-range-band")
+          .style({ left: at(low), width: `calc(${at(high)} - ${at(low)})` }),
+        h.span.class("rr-plan-range-end").style({ left: at(low) }),
+        h.span.class("rr-plan-range-end").style({ left: at(high) }),
+        h.span.class("rr-plan-range-mid").style({ left: at(prediction.seconds) }),
+        goal === null
+          ? null
+          : h.span
+              .class("rr-plan-range-goal")
+              .style({ left: at(goal) })
+              .children(h.small(h.span("Goal"), clockText(goal))),
+      ),
     );
 };
 
-/** The predicted range of the race against the goal, or the reason that there is none. */
-const predictionPanel = <M>(
-  h: Html.H<M>,
-  prediction: RacePrediction | null,
-  goal: number | null,
-) => {
-  if (prediction === null) {
-    return h.p
-      .class("rr-muted")
-      .style({ margin: "0" })
-      .children("No prediction: needs a CP and 3 runs with power.");
-  }
-  const scale = rangeScale(prediction, goal);
-  return h.div.class("rr-prediction").children(
-    h.dl
-      .class("rr-stat-line")
-      .children(
-        h.div(h.dt("Predicted"), h.dd(clockText(prediction.seconds))),
-        h.div(
-          h.dt("Range"),
-          h.dd(`${clockText(prediction.lowSeconds)} to ${clockText(prediction.highSeconds)}`),
-        ),
-        h.div(h.dt("Goal"), h.dd(clockText(goal))),
-        h.div(h.dt("Race power"), h.dd(`${numberText(prediction.powerWatts)} W`)),
-      ),
-    rangeBar(
-      h,
-      {
-        min: scale.min,
-        max: scale.max,
-        low: prediction.lowSeconds,
-        high: prediction.highSeconds,
-        goal,
-      },
-      `Predicted ${clockText(prediction.lowSeconds)} to ${clockText(prediction.highSeconds)}, goal ${clockText(goal)}`,
-    ),
+/** The lightning glyph of the target CP line, as the Paper design draws it. */
+const powerGlyph = <M>(h: Html.H<M>) =>
+  h.svg
+    .attrs({ viewBox: "0 0 20 20", width: "14", height: "14", "aria-hidden": "true" })
+    .style({ flex: "none" })
+    .children(
+      h.path.attrs({
+        d: "M11 2.5L4.5 11h5l-1 6.5L15 9h-5z",
+        fill: "none",
+        stroke: "var(--color-olive)",
+        "stroke-width": "1.6",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+      }),
+    );
+
+/** The days left until a race, or `null` without a race, a clock, or after the race. */
+const daysLeftOf = (race: GoalRace | null, today: string | null): number | null => {
+  const days = race === null || today === null ? null : daysBetween(today, race.date);
+  return days === null || days < 0 ? null : days;
+};
+
+/** The head of the goal card: the race tag, the days to go, the race and its date. */
+const goalHead = <M>(h: Html.H<M>, model: PlanModel) => {
+  const race = model.goalRace;
+  const daysLeft = daysLeftOf(race, model.todayDate);
+  return [
     h.div
-      .class("rr-range-scale")
-      .attr("aria-hidden", "true")
-      .children(h.span(clockText(scale.min)), h.span(clockText(scale.max))),
-  );
+      .key("tags")
+      .class("rr-plan-goal-tags")
+      .children(
+        h.span.class("rr-plan-tag").children("A race"),
+        daysLeft === null
+          ? null
+          : h.span
+              .class("rr-micro")
+              .children(`${daysLeft} ${daysLeft === 1 ? "day" : "days"} to go`),
+      ),
+    h.div
+      .key("name")
+      .class("rr-plan-goal-name")
+      .children(
+        h.h2(race?.name ?? RACE_NAMES[model.distance]),
+        race === null ? null : h.span(`· ${dateText(race.date)}`),
+      ),
+  ];
+};
+
+/** The note below the predicted range: the midpoint against the goal, or why there is no prediction. */
+const rangeNote = (prediction: RacePrediction | null, goal: number | null): string => {
+  if (prediction === null) {
+    return "No prediction: needs a CP and 3 runs with power.";
+  }
+  const mid = (prediction.lowSeconds + prediction.highSeconds) / 2;
+  return goal === null
+    ? `Midpoint ${clockText(mid)}`
+    : `Midpoint ${clockText(mid)} · ${signedSecondsText(mid - goal)} vs target`;
+};
+
+/** Whether a goal time lies inside the predicted range. */
+const goalInRange = (prediction: RacePrediction | null, goal: number | null): boolean =>
+  prediction !== null &&
+  goal !== null &&
+  goal >= prediction.lowSeconds &&
+  goal <= prediction.highSeconds;
+
+/** The readouts of the goal card: the target, the predicted range and the CP. */
+const goalStats = <M>(
+  h: Html.H<M>,
+  distance: RaceDistance,
+  goal: number | null,
+  prediction: RacePrediction | null,
+  cpWatts: number | null,
+) =>
+  h.dl
+    .class("rr-plan-goal-stats")
+    .children(
+      h.div.children(
+        h.dt("Target"),
+        h.dd.class("rr-plan-goal-value").children(clockText(goal)),
+        h.dd.children(
+          `${clockText(goal === null ? null : goal / (RACE_METRES[distance] / 1000))} /km`,
+        ),
+      ),
+      h.div.children(
+        h.dt("Predicted range"),
+        h.dd
+          .class("rr-plan-goal-value")
+          .children(
+            prediction === null
+              ? "-"
+              : [
+                  clockText(prediction.lowSeconds),
+                  h.small(" to "),
+                  clockText(prediction.highSeconds),
+                ],
+          ),
+        h.dd
+          .attr("data-tone", goalInRange(prediction, goal) ? "in" : undefined)
+          .children(rangeNote(prediction, goal)),
+      ),
+      h.div.children(
+        h.dt("Critical power now"),
+        h.dd
+          .class("rr-plan-goal-value")
+          .children(
+            numberText(cpWatts),
+            cpWatts === null ? null : h.small.class("rr-plan-unit").children("W"),
+          ),
+      ),
+    );
+
+/** The CP that the goal needs, with the gap to the CP now. */
+const targetCpLine = <M>(h: Html.H<M>, targetCp: number, cpWatts: number | null) =>
+  h.div
+    .class("rr-plan-goal-foot")
+    .children(
+      powerGlyph(h),
+      h.p.children(
+        "Target CP: ",
+        h.b(`${numberText(targetCp)} W`),
+        cpWatts === null ? null : h.span.children(` (${signedWhole(targetCp - cpWatts)} W)`),
+      ),
+    );
+
+/**
+ * The race goal card: the race and its date, the target with its pace, the
+ * predicted range with its midpoint, the CP, the range on a time axis, and
+ * the CP that the goal needs.
+ */
+const goalCard = (
+  h: Html.H<PlanMessage>,
+  model: PlanModel,
+  prediction: RacePrediction | null,
+  cpWatts: number | null,
+) => {
+  const goal = activeGoalOf(model);
+  const targetCp =
+    prediction === null || goal === null
+      ? null
+      : goalCpWatts(model.distance, goal, prediction.economy);
+  return h.section
+    .class("rr-card", "rr-plan-goal")
+    .attr("aria-label", "Race goal")
+    .children(
+      goalHead(h, model),
+      goalStats(h, model.distance, goal, prediction, cpWatts),
+      prediction === null ? null : rangeTrack(h, prediction, goal),
+      targetCp === null ? null : targetCpLine(h, targetCp, cpWatts),
+    );
 };
 
 /** Accessible label of one week in the season strip. */
@@ -454,143 +730,338 @@ const weekAriaLabel = (week: SeasonWeek): string => {
   return `Week ${week.week}, ${PHASE_NAMES[week.phase]}${suffix}, load ${week.load}`;
 };
 
-/** The season strip: a bar per week, its height the planned load, its colour the phase. */
-const seasonStrip = <M>(
-  h: Html.H<M>,
-  weeks: ReadonlyArray<SeasonWeek>,
-  changed: ReadonlyArray<number>,
-  currentWeek: number,
-) => {
-  const peak = Arr.reduce(weeks, 1, (high, week) => Math.max(high, week.load));
+/** The short name of each change in the tag of a changed week. */
+const CHANGE_TAGS: Readonly<Record<PlanAdaptationKind, string>> = {
+  vacation: "vacation",
+  illness: "illness",
+  missed_week: "missed week",
+  b_race: "B-race",
+};
+
+/** The weeks of a block that an adaptation covers, first and last, or `null`. */
+const coveredWeeks = (
+  weeks: ReadonlyArray<PlanBlockWeek>,
+  adaptation: PlanAdaptation | null,
+): readonly [number, number] | null => {
+  if (adaptation === null) {
+    return null;
+  }
+  const first = weekOfDate(weeks, adaptation.startDate);
+  const last = weekOfDate(weeks, adaptation.endDate);
+  return first === null || last === null ? null : [first, last];
+};
+
+/** A phase of the season. */
+type Phase = SeasonWeek["phase"];
+
+/**
+ * The phase that the band of each week shows. With `joinRace`, a race week
+ * joins the band of the week before it, because the race column after the
+ * strip marks the race. The week keeps its stored phase.
+ */
+const bandPhases = (weeks: ReadonlyArray<SeasonWeek>, joinRace: boolean): ReadonlyArray<Phase> => {
+  let previous: Phase | null = null;
+  return Arr.map(weeks, (week) => {
+    const phase = joinRace && week.phase === "race" && previous !== null ? previous : week.phase;
+    previous = phase;
+    return phase;
+  });
+};
+
+/** The weeks from `index` on that share the band phase of the week at `index`. */
+const phaseRun = (phases: ReadonlyArray<Phase>, index: number): number => {
+  const phase = phases[index];
+  let count = 0;
+  while (phases[index + count] === phase && phase !== undefined) {
+    count += 1;
+  }
+  return count;
+};
+
+/** The tag below a week: its number, with the change, the B-race or the deload. */
+const weekTag = (
+  week: SeasonWeek,
+  change: string | null,
+): { readonly text: string; readonly tone: string | undefined } => {
+  if (change !== null) {
+    return { text: `W${week.week} · ${change}`, tone: "changed" };
+  }
+  if (week.isBRace) {
+    return { text: `W${week.week} · B-race`, tone: "b-race" };
+  }
+  return { text: week.isDeload ? `W${week.week} · deload` : `W${week.week}`, tone: undefined };
+};
+
+/** The inputs of one column of the season strip. */
+interface WeekColumn {
+  readonly week: SeasonWeek;
+  readonly band: Phase;
+  readonly before: SeasonWeek | null;
+  readonly change: string | null;
+  readonly first: boolean;
+  readonly last: boolean;
+  readonly run: number;
+  readonly current: boolean;
+  readonly longRun: number | null;
+}
+
+/** The height of a bar for a load, in pixels. */
+const barHeight = (load: number, peak: number): string =>
+  `${Math.max(2, Math.round((load / peak) * SEASON_BAR_HEIGHT))}px`;
+
+/** One week of the season strip: the phase band, the load bar, the load and the tag. */
+const weekColumn = <M>(h: Html.H<M>, column: WeekColumn, peak: number) => {
+  const { week, before } = column;
+  const tag = weekTag(week, column.change);
   return h.div
-    .class("rr-chart-scroll")
-    .attrs({ tabindex: "0", role: "region", "aria-label": "12-week season strip" })
+    .key(String(week.week))
+    .class("rr-plan-week")
+    .attrs({
+      role: "listitem",
+      "data-phase": column.band,
+      "data-first": String(column.first),
+      "data-last": String(column.last),
+      "data-changed": String(before !== null),
+      "data-deload": String(week.isDeload),
+      "data-b-race": String(week.isBRace),
+      "aria-current": column.current ? "true" : undefined,
+      "aria-label": weekAriaLabel(week),
+    })
     .children(
       h.div
-        .class("rr-season")
-        .attrs({ role: "list", "aria-label": "12-week season" })
+        .class("rr-plan-phase")
+        .attr("aria-hidden", "true")
         .children(
-          Arr.map(weeks, (week) =>
-            h.div
-              .key(String(week.week))
-              .class("rr-season-week")
-              .attrs({
-                role: "listitem",
-                "data-phase": week.phase,
-                "data-changed": String(Arr.contains(changed, week.week)),
-                "aria-current": week.week === currentWeek ? "true" : undefined,
-                "aria-label": weekAriaLabel(week),
-              })
-              .children(
-                h.span.style({ height: `${Math.round((week.load / peak) * SEASON_BAR_HEIGHT)}px` }),
-                h.small(String(week.load)),
-                h.small(`W${week.week}`),
-                week.isDeload
-                  ? h.span.class("rr-week-tag").attr("data-tag", "deload").children("Deload")
-                  : null,
-                week.isBRace
-                  ? h.span.class("rr-week-tag").attr("data-tag", "b-race").children("B-race")
-                  : null,
-              ),
-          ),
+          column.first ? h.span(PHASE_NAMES[column.band], " ", h.small(`${column.run} wk`)) : null,
+        ),
+      h.div
+        .class("rr-plan-week-body")
+        .children(
+          h.div
+            .class("rr-plan-bar-area")
+            .children(
+              h.span.class("rr-plan-bar").style({ height: barHeight(week.load, peak) }),
+              before === null
+                ? null
+                : h.span
+                    .class("rr-plan-bar-before")
+                    .style({ height: barHeight(before.load, peak) }),
+              column.current ? h.span.class("rr-plan-now").children("Now") : null,
+            ),
+          h.span
+            .class("rr-plan-week-load")
+            .children(before === null ? null : [h.s(String(before.load)), " "], `${week.load} RSS`),
+          column.longRun === null
+            ? null
+            : h.span
+                .class("rr-plan-week-sub")
+                .children(column.longRun > 0 ? `Long ${kmEdge(column.longRun)} km` : ""),
+          h.span.class("rr-plan-week-tag").attr("data-tone", tag.tone).children(tag.text),
         ),
     );
 };
 
-const PHASE_ORDER: ReadonlyArray<SeasonPhase> = ["base", "build", "peak", "taper", "race"];
+/** The flag of the race column, as the Paper design draws it. */
+const raceFlag = <M>(h: Html.H<M>) =>
+  h.svg.attrs({ viewBox: "0 0 34 60", width: "34", height: "60", "aria-hidden": "true" }).children(
+    h.path.attrs({
+      d: "M9 58V4",
+      stroke: "var(--color-ink)",
+      "stroke-width": "2",
+      "stroke-linecap": "round",
+    }),
+    h.path.attrs({ d: "M10 5h18l-5 7 5 7H10z", fill: "var(--color-ink)" }),
+  );
 
-/** The legend of the season phases. */
-const phaseLegend = <M>(h: Html.H<M>) =>
+/** The race at the end of the season strip: its date, distance, goal time and name. */
+const raceColumn = <M>(h: Html.H<M>, race: GoalRace) =>
+  h.div
+    .class("rr-plan-race")
+    .attrs({ role: "group", "aria-label": `Race, ${race.name}, ${dateText(race.date)}` })
+    .children(
+      h.div
+        .class("rr-plan-phase")
+        .attr("data-phase", "race")
+        .children(h.span("Race ", h.small(dayMonthText(race.date)))),
+      h.div
+        .class("rr-plan-week-body")
+        .children(
+          h.div.class("rr-plan-bar-area").children(raceFlag(h)),
+          h.span.class("rr-plan-week-load").children(`${numberText(race.distanceKm, 1)} km`),
+          h.span.class("rr-plan-week-sub").children(clockText(race.targetMinSec)),
+          h.span.class("rr-plan-week-tag").attr("data-tone", "race").children(race.name),
+        ),
+    );
+
+/** The legend of the season strip. The change marks show only while a change is previewed. */
+const seasonLegend = <M>(h: Html.H<M>, previewing: boolean) =>
   h.div
     .class("rr-legend")
     .children(
-      Arr.map(PHASE_ORDER, (phase) =>
-        h.span
-          .key(phase)
-          .children(
-            h.i.class("rr-swatch").style({ background: `var(--color-${PHASE_COLORS[phase]})` }),
-            PHASE_NAMES[phase],
-          ),
-      ),
+      h.span
+        .key("planned")
+        .children(h.i.class("rr-swatch").attr("data-mark", "planned"), "Planned load"),
+      previewing
+        ? [
+            h.span
+              .key("after")
+              .children(h.i.class("rr-swatch").attr("data-mark", "after"), "After change"),
+            h.span
+              .key("before")
+              .children(h.i.class("rr-swatch").attr("data-mark", "before"), "Before change"),
+          ]
+        : null,
     );
 
-/** The colour variable of each phase, as the season strip draws it. */
-const PHASE_COLORS: Readonly<Record<SeasonPhase, string>> = {
-  base: "wheat",
-  build: "olive",
-  peak: "deep-olive",
-  taper: "heather",
-  race: "deep-heather",
+/** The season of a block, the change that the editor previews, and the season after it. */
+const seasonPreview = (model: PlanModel, block: PlanBlock) => {
+  const applied = seasonOf(block.weeks);
+  const proposal = model.previewing ? proposalOf(model, block) : null;
+  const after = proposal === null ? null : withAdaptation(block, proposal);
+  return {
+    applied,
+    proposal,
+    preview: after === null ? applied : seasonOf(after.weeks),
+    weeks: after === null ? block.weeks : after.weeks,
+  };
 };
 
-/** The before and after table of a plan change. */
-const diffTable = <M>(
-  h: Html.H<M>,
-  before: ReadonlyArray<SeasonWeek>,
-  after: ReadonlyArray<SeasonWeek>,
-) =>
-  h.div
-    .class("rr-table-wrap")
-    .attrs({ tabindex: "0", role: "region", "aria-label": "Plan change" })
-    .children(
-      h.table
-        .class("rr-table")
-        .attr("aria-label", "Plan change")
-        .children(
-          h.thead(
-            h.tr(
-              headCell(h, "Week", false),
-              headCell(h, "Phase", false),
-              headCell(h, "Load before", true),
-              headCell(h, "Load after", true),
-              headCell(h, "Change", true),
-            ),
+/**
+ * The season card: a phase band over the 12 weeks, a load bar per week, and
+ * the race at the end. A previewed change shows the new load in wheat over
+ * a dashed outline of the old load. The strip shows the block weeks as they
+ * are: each adaptation is already in them.
+ */
+const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) => {
+  const { applied, proposal, preview, weeks: shownWeeks } = seasonPreview(model, block);
+  const changed = Arr.map(planDiff(applied, preview), (row) => row.week);
+  const covered = coveredWeeks(block.weeks, proposal);
+  const currentWeek = activeWeekNumber(block.weeks, model.todayDate);
+  const peak = Arr.reduce([...applied, ...preview], 1, (high, week) => Math.max(high, week.load));
+  const loadOf = (weeks: ReadonlyArray<SeasonWeek>) =>
+    Arr.reduce(weeks, 0, (sum, week) => sum + week.load);
+  const bands = bandPhases(preview, model.goalRace !== null);
+  const longRuns = Arr.some(shownWeeks, (week) => week.longRunKm > 0);
+  const longRunOf = (week: number): number | null =>
+    longRuns
+      ? Option.getOrElse(
+          Option.map(
+            Arr.findFirst(shownWeeks, (item) => item.weekNumber === week),
+            (item) => item.longRunKm,
           ),
-          h.tbody(
-            Arr.map(planDiff(before, after), (row) => {
-              const change = Math.round(((row.after - row.before) / row.before) * 100);
-              return h.tr.key(String(row.week)).children(
-                h.td(`Week ${row.week}`),
-                h.td(PHASE_NAMES[row.phase]),
-                numberCell(h, String(row.before)),
-                numberCell(h, String(row.after), true),
-                h.td.class("rr-num").children(
-                  h.span
-                    .class("rr-delta")
-                    .attr("data-tone", change < 0 ? "down" : "up")
-                    .children(`${change > 0 ? "+" : ""}${change}%`),
+          () => 0,
+        )
+      : null;
+  const changeOf = (week: number): string | null => {
+    if (proposal === null || !Arr.contains(changed, week)) {
+      return null;
+    }
+    return covered !== null && week >= covered[0] && week <= covered[1]
+      ? CHANGE_TAGS[proposal.kind]
+      : "return";
+  };
+  return h.section
+    .class("rr-card", "rr-plan-season")
+    .attr("aria-label", "Season")
+    .children(
+      h.div
+        .class("rr-plan-card-head")
+        .children(
+          h.div
+            .class("rr-plan-card-name")
+            .children(
+              h.h2("12-week season"),
+              h.span(
+                proposal === null
+                  ? `${groupedText(loadOf(applied))} RSS`
+                  : `${groupedText(loadOf(applied))} \u2192 ${groupedText(loadOf(preview))} RSS`,
+              ),
+            ),
+          seasonLegend(h, proposal !== null),
+        ),
+      h.div
+        .class("rr-chart-scroll")
+        .attrs({ tabindex: "0", role: "region", "aria-label": "12-week season strip" })
+        .children(
+          h.div.class("rr-plan-strip").children(
+            h.div
+              .class("rr-plan-weeks")
+              .attrs({ role: "list", "aria-label": "12-week season" })
+              .children(
+                Arr.map(preview, (week, index) =>
+                  weekColumn(
+                    h,
+                    {
+                      week,
+                      band: bands[index] ?? week.phase,
+                      before: Arr.contains(changed, week.week) ? (applied[index] ?? null) : null,
+                      change: changeOf(week.week),
+                      first: bands[index - 1] !== bands[index],
+                      last: bands[index + 1] !== bands[index],
+                      run: phaseRun(bands, index),
+                      current: week.week === currentWeek,
+                      longRun: longRunOf(week.week),
+                    },
+                    peak,
+                  ),
                 ),
-              );
-            }),
+              ),
+            model.goalRace === null ? null : raceColumn(h, model.goalRace),
           ),
         ),
     );
+};
 
-/** The controls of a plan change: the kind, the week, and preview or apply. */
-const changeControls = (
+/** The kinds of a plan change in the order of the Paper design, with their segment names. */
+const CHANGE_KINDS: ReadonlyArray<readonly [PlanAdaptationKind, string]> = [
+  ["illness", "Illness"],
+  ["vacation", "Vacation"],
+  ["b_race", "Add B-Race"],
+  ["missed_week", "Missed week"],
+];
+
+/** The calendar glyph of a plan change, as the Paper design draws it. */
+const calendarGlyph = <M>(h: Html.H<M>) =>
+  h.svg
+    .attrs({
+      viewBox: "0 0 20 20",
+      width: "18",
+      height: "18",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.5",
+      "stroke-linecap": "round",
+      "aria-hidden": "true",
+    })
+    .style({ flex: "none" })
+    .children(
+      h.rect.attrs({ x: "3", y: "4.5", width: "14", height: "12", rx: "2.5" }),
+      h.path.attrs({ d: "M3 8.5h14M7 2.8v3M13 2.8v3" }),
+    );
+
+/**
+ * The change that the editor holds: its kind, its days, its dates and its
+ * first week. The dates wait for the clock: before it, a starter season has
+ * draft dates only.
+ */
+const changeTrigger = (
   h: Html.H<PlanMessage>,
   model: PlanModel,
+  block: PlanBlock,
   weeks: ReadonlyArray<number>,
-  newChanges: number,
-) =>
-  h.div.class("rr-form").children(
-    h.label.class("rr-field").children(
-      "Change",
-      h.select
-        .class("rr-select")
-        .on("change", ({ value }) => PlanMessage.ChoseChangeKind({ value }))
-        .children(
-          Arr.map(AdaptationSchema.literals, (kind) =>
-            h.option
-              .key(kind)
-              .attr("value", kind)
-              .selected(kind === model.changeKind)
-              .children(ADAPTATION_NAMES[kind]),
-          ),
-        ),
+) => {
+  const proposal = proposalOf(model, block);
+  const days = proposal === null ? null : daysBetween(proposal.startDate, proposal.endDate);
+  const dated = proposal !== null && model.startDate !== null;
+  return h.div.class("rr-plan-trigger").children(
+    calendarGlyph(h),
+    h.p.children(
+      ADAPTATION_NAMES[model.changeKind],
+      days === null ? null : ` · ${days + 1} ${days === 0 ? "day" : "days"}`,
+      dated ? [" ", h.span(`(${rangeText(proposal.startDate, proposal.endDate)})`)] : null,
     ),
-    h.label.class("rr-field").children(
-      "From week",
+    h.label.class("rr-select-field").children(
+      "From",
       h.select
         .class("rr-select")
         .on("change", ({ value }) => PlanMessage.ChoseChangeWeek({ value }))
@@ -604,36 +1075,59 @@ const changeControls = (
           ),
         ),
     ),
-    h.div.class("rr-form-actions").children(
-      model.previewing
-        ? [
-            h.button
-              .key("apply")
-              .attr("type", "button")
-              .class("rr-button")
-              .on("click", PlanMessage.AppliedChange())
-              .children("Apply change"),
-            h.button
-              .key("discard")
-              .attr("type", "button")
-              .class("rr-button", "rr-button-quiet")
-              .on("click", PlanMessage.DiscardedChange())
-              .children("Keep plan"),
-          ]
-        : h.button
-            .attr("type", "button")
-            .class("rr-button", "rr-button-quiet")
-            .on("click", PlanMessage.PreviewedChange())
-            .children("Preview change"),
-      newChanges === 0
-        ? null
-        : h.button
-            .attr("type", "button")
-            .class("rr-button", "rr-button-quiet", "rr-button-sm")
-            .on("click", PlanMessage.UndidChanges())
-            .children(`Undo ${newChanges} ${newChanges === 1 ? "change" : "changes"}`),
-    ),
   );
+};
+
+/** The before and after table of a plan change: a row per changed week, with its dates when `dated`. */
+const diffTable = <M>(
+  h: Html.H<M>,
+  block: PlanBlock,
+  dated: boolean,
+  before: ReadonlyArray<SeasonWeek>,
+  after: ReadonlyArray<SeasonWeek>,
+) =>
+  h.div
+    .class("rr-table-wrap")
+    .attrs({ tabindex: "0", role: "region", "aria-label": "Plan change" })
+    .children(
+      h.table
+        .class("rr-plan-diff")
+        .attr("aria-label", "Plan change")
+        .children(
+          h.thead(
+            h.tr(
+              h.th.attr("scope", "col").children("Item"),
+              h.th.attr("scope", "col").children("Before"),
+              h.td.attr("aria-hidden", "true"),
+              h.th.attr("scope", "col").children("After"),
+              h.th.attr("scope", "col").class("rr-num").children("Change"),
+            ),
+          ),
+          h.tbody(
+            Arr.map(planDiff(before, after), (row) => {
+              const start = dated ? weekStart(block.weeks, row.week) : null;
+              return h.tr
+                .key(String(row.week))
+                .children(
+                  h.td(
+                    `Week ${row.week}`,
+                    start === null ? null : h.span(` · ${rangeText(start, addDays(start, 6))}`),
+                  ),
+                  h.td(`${row.before} RSS`),
+                  h.td.attr("aria-hidden", "true").children("\u2192"),
+                  h.td(`${row.after} RSS`),
+                  h.td
+                    .class("rr-num")
+                    .children(
+                      h.span
+                        .class("rr-plan-chip")
+                        .children(`${signedWhole(row.after - row.before)} RSS`),
+                    ),
+                );
+            }),
+          ),
+        ),
+    );
 
 /**
  * The adaptations of the plan. Each adaptation of this visit has a Remove
@@ -641,10 +1135,9 @@ const changeControls = (
  * weeks, and the editor has no block from before it, so it has no button.
  */
 const changeList = (h: Html.H<PlanMessage>, block: PlanBlock, firstNew: number) =>
-  h.ul
-    .class("rr-plan-changes")
-    .attr("aria-label", "Applied changes")
-    .children(
+  h.div.class("rr-plan-changes").children(
+    h.p.attr("aria-hidden", "true").children("Applied changes"),
+    h.ul.attr("aria-label", "Applied changes").children(
       Arr.map(block.adaptations, (adaptation, index) => {
         const week = weekOfDate(block.weeks, adaptation.startDate);
         const name = `${ADAPTATION_NAMES[adaptation.kind]}, ${week === null ? adaptation.startDate : `week ${week}`}`;
@@ -654,12 +1147,270 @@ const changeList = (h: Html.H<PlanMessage>, block: PlanBlock, firstNew: number) 
             ? null
             : h.button
                 .attrs({ type: "button", "aria-label": `Remove ${name}` })
-                .class("rr-button", "rr-button-quiet", "rr-button-sm")
+                .class("rr-button", "rr-button-quiet")
                 .on("click", PlanMessage.RemovedChange({ index }))
                 .children("Remove"),
         );
       }),
+    ),
+  );
+
+/** The segmented control of the kind of a plan change. */
+const changeKindTabs = (h: Html.H<PlanMessage>, model: PlanModel) =>
+  h.div
+    .class("rr-tabs")
+    .attrs({ role: "group", "aria-label": "Change" })
+    .children(
+      Arr.map(CHANGE_KINDS, ([kind, label]) =>
+        h.button
+          .key(kind)
+          .class("rr-tab")
+          .attrs({ type: "button", "aria-pressed": ariaFlag(kind === model.changeKind) })
+          .on("click", PlanMessage.ChoseChangeKind({ value: kind }))
+          .children(label),
+      ),
     );
+
+/** The actions of a plan change: undo, and preview, or cancel and apply while it shows. */
+const adaptActions = (h: Html.H<PlanMessage>, model: PlanModel) => {
+  const undo = model.history.length;
+  const action = (key: string, quiet: boolean, message: PlanMessage, text: string) =>
+    h.button
+      .key(key)
+      .attr("type", "button")
+      .class("rr-button", quiet && "rr-button-quiet")
+      .on("click", message)
+      .children(text);
+  return h.div
+    .class("rr-plan-adapt-actions")
+    .children(
+      undo === 0
+        ? null
+        : action(
+            "undo",
+            true,
+            PlanMessage.UndidChanges(),
+            `Undo ${undo} ${undo === 1 ? "change" : "changes"}`,
+          ),
+      model.previewing
+        ? [
+            action("discard", true, PlanMessage.DiscardedChange(), "Cancel"),
+            action("apply", false, PlanMessage.AppliedChange(), "Apply plan change"),
+          ]
+        : action("preview", false, PlanMessage.PreviewedChange(), "Preview change"),
+    );
+};
+
+/**
+ * The adapt plan card: the kind of a change, its days and its first week,
+ * the preview of the changed weeks, the applied changes, and the actions.
+ * A change applies only after its preview.
+ */
+const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) => {
+  const { applied, proposal, preview } = seasonPreview(model, block);
+  const rows = planDiff(applied, preview);
+  const delta = Arr.reduce(rows, 0, (sum, row) => sum + row.after - row.before);
+  return h.section
+    .class("rr-card", "rr-plan-adapt")
+    .attr("aria-label", "Adapt plan")
+    .children(
+      h.div
+        .class("rr-plan-card-head")
+        .children(h.h2.class("rr-plan-card-name").children("Adapt plan"), changeKindTabs(h, model)),
+      changeTrigger(h, model, block, changeWeeks(applied)),
+      proposal === null ? null : diffTable(h, block, model.startDate !== null, applied, preview),
+      block.adaptations.length === 0
+        ? null
+        : changeList(h, block, firstNewAdaptation({ block, history: model.history })),
+      h.div
+        .class("rr-plan-adapt-foot")
+        .children(
+          h.p.children(
+            proposal === null
+              ? null
+              : `${rows.length} ${rows.length === 1 ? "week" : "weeks"} · ${signedWhole(delta)} RSS`,
+          ),
+          adaptActions(h, model),
+        ),
+    );
+};
+
+/** Computes the split duration, speed, and target watts for one race split. */
+const splitMetrics = (
+  metres: number,
+  share: number,
+  targetSec: number | null,
+  weightedMetres: number,
+  economy: number | null,
+): {
+  readonly seconds: number | null;
+  readonly speed: number | null;
+  readonly watts: number | null;
+} => {
+  if (targetSec === null || weightedMetres <= 0) {
+    return { seconds: null, speed: null, watts: null };
+  }
+  const seconds = (metres / share / weightedMetres) * targetSec;
+  const speed = seconds > 0 ? metres / seconds : null;
+  const watts = speed !== null && economy !== null && economy > 0 ? speed / economy : null;
+  return { seconds, speed, watts };
+};
+
+/** The share of the CP of a power, in percent, or `null`. */
+const cpShare = (watts: number | null, cpWatts: number | null): number | null =>
+  watts === null || cpWatts === null || cpWatts <= 0 ? null : (watts / cpWatts) * 100;
+
+/** The column heads of the split targets, with the numeric columns aligned to the right. */
+const SPLIT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
+  ["Segment", false],
+  ["Fuel", false],
+  ["Target W", true],
+  ["% CP", true],
+  ["Est. pace", true],
+  ["Split", true],
+  ["Cumulative", true],
+];
+
+/** A share of the CP as `94%`, or `-`. */
+const shareText = (share: number | null): string =>
+  share === null ? "-" : `${numberText(share)}%`;
+
+/** One row of the split targets, with the texts that the table shows. */
+interface SplitRow {
+  readonly label: string;
+  readonly gels: ReadonlyArray<string>;
+  readonly watts: number | null;
+  readonly share: number | null;
+  readonly speed: number | null;
+  readonly seconds: number | null;
+  readonly cumulative: number | null;
+}
+
+/** The split rows of a race at a goal time, with the gels numbered along the race. */
+const splitRows = (
+  distance: RaceDistance,
+  targetSec: number | null,
+  economy: number | null,
+  cpWatts: number | null,
+): ReadonlyArray<SplitRow> => {
+  const splits = raceSplits(distance);
+  const weightedMetres = Arr.reduce(
+    splits,
+    0,
+    (sum, split) => sum + ((split.toKm - split.fromKm) * 1000) / split.share,
+  );
+  const gels = Arr.flatMap(splits, (split) => split.fuelKm);
+  let running: number | null = 0;
+  return Arr.map(splits, (split, index) => {
+    const metrics = splitMetrics(
+      (split.toKm - split.fromKm) * 1000,
+      split.share,
+      targetSec,
+      weightedMetres,
+      economy,
+    );
+    running = running === null || metrics.seconds === null ? null : running + metrics.seconds;
+    return {
+      label:
+        index > 0 && index === splits.length - 1
+          ? `${kmEdge(split.fromKm)} km to Finish`
+          : `${kmEdge(split.fromKm)} to ${kmEdge(split.toKm)} km`,
+      gels: Arr.map(split.fuelKm, (km) => `Gel ${gels.indexOf(km) + 1} · ${kmEdge(km)} km`),
+      watts: metrics.watts,
+      share: cpShare(metrics.watts, cpWatts),
+      speed: metrics.speed,
+      seconds: metrics.seconds,
+      cumulative: running,
+    };
+  });
+};
+
+/** One row of the split targets. A split above the CP shows in deep heather. */
+const splitRow = <M>(h: Html.H<M>, row: SplitRow, index: number) =>
+  h.tr
+    .key(String(index))
+    .attr("data-over", row.share !== null && row.share > 100 ? "true" : undefined)
+    .children(
+      h.th.attr("scope", "row").children(row.label),
+      h.td.children(Arr.map(row.gels, (gel) => h.span.key(gel).class("rr-plan-gel").children(gel))),
+      h.td.class("rr-num", "rr-plan-power").children(numberText(row.watts)),
+      h.td.class("rr-num", "rr-plan-share").children(shareText(row.share)),
+      h.td.class("rr-num").children(`${paceText(row.speed)} /km`),
+      h.td.class("rr-num").children(clockText(row.seconds)),
+      h.td.class("rr-num", "rr-plan-power").children(clockText(row.cumulative)),
+    );
+
+/** The total row of the split targets: the distance, the gels, the mean power, the pace and the time. */
+const splitTotal = <M>(
+  h: Html.H<M>,
+  distance: RaceDistance,
+  rows: ReadonlyArray<SplitRow>,
+  targetSec: number | null,
+  cpWatts: number | null,
+) => {
+  const gels = Arr.reduce(rows, 0, (sum, row) => sum + row.gels.length);
+  const work = Arr.reduce(rows, 0, (sum, row) => sum + (row.watts ?? 0) * (row.seconds ?? 0));
+  const known = Arr.every(rows, (row) => row.watts !== null && row.seconds !== null);
+  const averageWatts = known && targetSec !== null && targetSec > 0 ? work / targetSec : null;
+  const km = RACE_METRES[distance] / 1000;
+  const gelText = gels === 0 ? "" : ` · ${gels} ${gels === 1 ? "gel" : "gels"}`;
+  return h.tr(
+    h.th.attr("scope", "row").children("Race total"),
+    h.td(`${kmEdge(Math.round(km * 10) / 10)} km${gelText}`),
+    h.td
+      .class("rr-num", "rr-plan-power")
+      .children(averageWatts === null ? "-" : `${numberText(averageWatts)} avg`),
+    h.td.class("rr-num", "rr-plan-share").children(shareText(cpShare(averageWatts, cpWatts))),
+    h.td.class("rr-num").children(`${clockText(targetSec === null ? null : targetSec / km)} /km`),
+    h.td,
+    h.td.class("rr-num", "rr-plan-total").children(clockText(targetSec)),
+  );
+};
+
+/**
+ * The split targets of the race: a row per split with its target power,
+ * its share of the CP, the pace, the split time, the time so far and the
+ * gels, and a total row.
+ */
+const powerPlanCard = <M>(
+  h: Html.H<M>,
+  distance: RaceDistance,
+  goalSec: number | null,
+  prediction: RacePrediction | null,
+  cpWatts: number | null,
+) => {
+  const targetSec = goalSec ?? prediction?.seconds ?? null;
+  const rows = splitRows(distance, targetSec, prediction?.economy ?? null, cpWatts);
+  return h.section
+    .class("rr-card", "rr-plan-splits")
+    .attr("aria-label", "Race power plan")
+    .children(
+      h.div.class("rr-plan-splits-head").children(h.h2("Split targets")),
+      h.div
+        .class("rr-table-wrap")
+        .attrs({ tabindex: "0", role: "region", "aria-label": "Race power plan table" })
+        .children(
+          h.table
+            .class("rr-plan-split-table")
+            .attr("aria-label", "Race power plan")
+            .children(
+              h.thead(
+                h.tr(
+                  Arr.map(SPLIT_COLUMNS, ([label, numeric]) =>
+                    h.th
+                      .key(label)
+                      .attr("scope", "col")
+                      .class(numeric && "rr-num")
+                      .children(label),
+                  ),
+                ),
+              ),
+              h.tbody(Arr.map(rows, (row, index) => splitRow(h, row, index))),
+              h.tfoot(splitTotal(h, distance, rows, targetSec, cpWatts)),
+            ),
+        ),
+    );
+};
 
 /** What the save status shows: a save on its way, a saved plan, the starter plan, invalid goal, or a failure. */
 type SaveView = "saving" | "saved" | "starter" | "invalid" | "failed";
@@ -730,140 +1481,6 @@ const saveStatus = (
 };
 
 /**
- * The season card: the strip, the legend, and the plan change with its
- * preview. The strip shows the block weeks as they are: each adaptation is
- * already in them.
- */
-const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) => {
-  const applied = seasonOf(block.weeks);
-  const proposal = model.previewing ? proposalOf(model, block) : null;
-  const preview = proposal === null ? applied : seasonOf(withAdaptation(block, proposal).weeks);
-  const changed = Arr.map(planDiff(applied, preview), (row) => row.week);
-  const currentWeek = activeWeekNumber(block.weeks, model.todayDate);
-  return h.section
-    .class("rr-card", "rr-card-pad", "rr-stack")
-    .attr("aria-label", "Season")
-    .children(
-      h.div
-        .class("rr-card-head")
-        .style({ margin: "0" })
-        .children(cardHeading(h, "12-week season"), phaseLegend(h)),
-      seasonStrip(h, preview, changed, currentWeek),
-      changeControls(h, model, changeWeeks(applied), model.history.length),
-      proposal === null ? null : diffTable(h, applied, preview),
-      block.adaptations.length === 0
-        ? null
-        : changeList(h, block, firstNewAdaptation({ block, history: model.history })),
-    );
-};
-
-const SPLIT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
-  ["Split", false],
-  ["km", true],
-  ["Target", true],
-  ["Power W", true],
-  ["Pace /km", true],
-  ["Split time", true],
-  ["Fuel", false],
-];
-
-/** Formats a split distance edge without trailing `.0`. */
-const kmEdge = (km: number): string => numberText(km, km % 1 === 0 ? 0 : 1);
-
-/** Computes the split duration, speed, and target watts for one race split. */
-const splitMetrics = (
-  metres: number,
-  share: number,
-  targetSec: number | null,
-  weightedMetres: number,
-  economy: number | null,
-): {
-  readonly seconds: number | null;
-  readonly speed: number | null;
-  readonly watts: number | null;
-} => {
-  if (targetSec === null || weightedMetres <= 0) {
-    return { seconds: null, speed: null, watts: null };
-  }
-  const seconds = (metres / share / weightedMetres) * targetSec;
-  const speed = seconds > 0 ? metres / seconds : null;
-  const watts = speed !== null && economy !== null && economy > 0 ? speed / economy : null;
-  return { seconds, speed, watts };
-};
-
-/** The race power plan: a row per split with its target, pace, time and fuel marks. */
-const powerPlanCard = <M>(
-  h: Html.H<M>,
-  distance: RaceDistance,
-  goalSec: number | null,
-  prediction: RacePrediction | null,
-) => {
-  const splits = raceSplits(distance);
-  const targetSec = goalSec ?? prediction?.seconds ?? null;
-  const economy = prediction?.economy ?? null;
-  const weightedMetres = Arr.reduce(
-    splits,
-    0,
-    (sum, split) => sum + ((split.toKm - split.fromKm) * 1000) / split.share,
-  );
-  return h.section
-    .class("rr-card", "rr-card-pad")
-    .attr("aria-label", "Race power plan")
-    .children(
-      h.div
-        .class("rr-card-head")
-        .children(
-          cardHeading(h, "Race power plan"),
-          h.span
-            .class("rr-muted")
-            .children(
-              `${numberText(RACE_METRES[distance] / 1000, 1)} km${targetSec === null ? "" : ` · ${clockText(targetSec)}`}`,
-            ),
-        ),
-      h.div
-        .class("rr-table-wrap")
-        .attrs({ tabindex: "0", role: "region", "aria-label": "Race power plan table" })
-        .children(
-          h.table
-            .class("rr-table")
-            .attr("aria-label", "Race power plan")
-            .children(
-              h.thead(
-                h.tr(Arr.map(SPLIT_COLUMNS, ([label, numeric]) => headCell(h, label, numeric))),
-              ),
-              h.tbody(
-                Arr.map(splits, (split, index) => {
-                  const metres = (split.toKm - split.fromKm) * 1000;
-                  const metrics = splitMetrics(
-                    metres,
-                    split.share,
-                    targetSec,
-                    weightedMetres,
-                    economy,
-                  );
-                  return h.tr
-                    .key(String(index))
-                    .children(
-                      h.td(`${kmEdge(split.fromKm)} to ${kmEdge(split.toKm)}`),
-                      numberCell(h, numberText(metres / 1000, 1)),
-                      numberCell(h, `${numberText(split.share * 100)}%`),
-                      numberCell(h, numberText(metrics.watts), true),
-                      numberCell(h, paceText(metrics.speed)),
-                      numberCell(h, clockText(metrics.seconds)),
-                      h.td.children(
-                        Arr.map(split.fuelKm, (km) =>
-                          h.span.key(String(km)).class("rr-fuel").children(`Fuel ${km} km`),
-                        ),
-                      ),
-                    );
-                }),
-              ),
-            ),
-        ),
-    );
-};
-
-/**
  * The editor of a loaded plan: the race goal with the predicted range, the
  * 12-week season with its phases and weekly load, a plan change for a
  * vacation, an illness, a missed week or a B-race that the runner previews
@@ -889,7 +1506,11 @@ const PlanEditor = Html.component({
   },
 })
   .make({
-    init: ($) => $.set(initialModel($.props.saved)).run(StartSeason.make({})),
+    init: ($) =>
+      $.set(initialModel($.props.saved)).run(
+        StartSeason.make({}),
+        PlanSave.set($.props.userId, null),
+      ),
     update: {
       StartedSeason: ($, { startDate, todayDate }) => {
         if ($.model.startDate !== null) {
@@ -921,7 +1542,7 @@ const PlanEditor = Html.component({
           goalRace,
           block,
           ...savingFields($.model),
-        }).run(saveOf($.props.userId, goalRace, block));
+        }).run(saveOf($.props.userId, goalRace, block), savingOf($.props.userId, goalRace));
       },
       UpdatedGoal: ($, { text }) =>
         $.evolve({
@@ -947,8 +1568,10 @@ const PlanEditor = Html.component({
           ? $.evolve({ goalInvalid: false })
           : $.evolve({ goalInvalid: false, goalRace, block, ...savingFields($.model) }).run(
               saveOf($.props.userId, goalRace, block),
+              savingOf($.props.userId, goalRace),
             );
       },
+      ToggledGoalEditor: ($) => $.evolve({ editingGoal: !$.model.editingGoal }),
       ChoseChangeKind: ($, { value }) =>
         $.evolve(isAdaptation(value) ? { changeKind: value, previewing: false } : {}),
       ChoseChangeWeek: ($, { value }) => {
@@ -968,7 +1591,10 @@ const PlanEditor = Html.component({
           block: next,
           history: [...$.model.history, block],
           ...savingFields($.model),
-        }).run(saveOf($.props.userId, $.model.goalRace, next));
+        }).run(
+          saveOf($.props.userId, $.model.goalRace, next),
+          savingOf($.props.userId, $.model.goalRace),
+        );
       },
       DiscardedChange: ($) => $.evolve({ previewing: false }),
       RemovedChange: ($, { index }) => {
@@ -980,6 +1606,7 @@ const PlanEditor = Html.component({
           ? $.evolve({})
           : $.evolve({ ...edit, previewing: false, ...savingFields($.model) }).run(
               saveOf($.props.userId, $.model.goalRace, edit.block),
+              savingOf($.props.userId, $.model.goalRace),
             );
       },
       UndidChanges: ($) => {
@@ -991,7 +1618,10 @@ const PlanEditor = Html.component({
               history: [],
               previewing: false,
               ...savingFields($.model),
-            }).run(saveOf($.props.userId, $.model.goalRace, before));
+            }).run(
+              saveOf($.props.userId, $.model.goalRace, before),
+              savingOf($.props.userId, $.model.goalRace),
+            );
       },
       RetriedSave: ($) => {
         const block = currentBlock($.model, fitnessOf($.queries.fitness));
@@ -999,6 +1629,7 @@ const PlanEditor = Html.component({
           ? $.evolve({})
           : $.evolve({ block, ...savingFields($.model) }).run(
               saveOf($.props.userId, $.model.goalRace, block),
+              savingOf($.props.userId, $.model.goalRace),
             );
       },
       SavedPlan: ($, { document }) =>
@@ -1006,13 +1637,16 @@ const PlanEditor = Html.component({
           saving: Math.max(0, $.model.saving - 1),
           saveState: "saved",
           saveFailure: null,
-        }).run(StorePlan.make({ userId: $.props.userId, document })),
+        }).run(
+          StorePlan.make({ userId: $.props.userId, document }),
+          settledOf($.props.userId, $.model, "saved"),
+        ),
       FailedPlan: ($, { reason }) =>
         $.evolve({
           saving: Math.max(0, $.model.saving - 1),
           saveState: "failed",
           saveFailure: reason,
-        }),
+        }).run(settledOf($.props.userId, $.model, "failed")),
     },
     view: (h, model) => {
       const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
@@ -1021,16 +1655,33 @@ const PlanEditor = Html.component({
         ? h.queries.settings.value.settings
         : null;
       const block = shownBlock(model, latestFitness(fitness));
-      const prediction = predictionOf(model, fitness, settings, runs);
-      const activeGoalSec =
-        parseGoalClock(model.goal, model.distance) ?? model.goalRace?.targetMinSec ?? null;
+      const cpWatts = cpOf(fitness, settings);
+      const prediction = predictRace(model.distance, cpWatts, runs);
+      const problem = model.goalInvalid && parseGoalClock(model.goal, model.distance) === null;
       return h.div
-        .class("rr-stack")
+        .class("rr-plan")
         .children(
-          saveStatus(h, model, h.props.saved !== null),
-          goalCard(h, model, prediction),
+          h.div
+            .class("rr-page-head")
+            .children(
+              pageHeading(h, "Training plan"),
+              h.div
+                .class("rr-plan-actions")
+                .children(
+                  saveStatus(h, model, h.props.saved !== null),
+                  goalEditor(h, model, problem),
+                ),
+            ),
+          problem
+            ? h.p
+                .class("rr-alert", "rr-plan-problem")
+                .attrs({ id: "plan-goal-problem", role: "alert" })
+                .children(GOAL_PROBLEM)
+            : null,
+          goalCard(h, model, prediction, cpWatts),
           seasonCard(h, model, block),
-          powerPlanCard(h, model.distance, activeGoalSec, prediction),
+          adaptCard(h, model, block),
+          powerPlanCard(h, model.distance, activeGoalOf(model), prediction, cpWatts),
         );
     },
   })
@@ -1065,19 +1716,20 @@ export const PlanPage = Html.component({
     head: () => [Head.title("Plan")],
     view: (h) =>
       h.section.class("rr-page").children(
-        pageHeading(h, "Plan"),
         Option.match(AsyncResult.value(h.queries.plan), {
           onSome: (document) =>
             PlanEditor(h, {
               key: `plan-${h.props.userId}`,
               props: { userId: h.props.userId, saved: document.plan },
             }),
-          onNone: () =>
+          onNone: () => [
+            pageHeading(h, "Training plan"),
             AsyncResult.match(h.queries.plan, {
               onInitial: () => loading(h),
               onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
               onSuccess: () => loading(h),
             }),
+          ],
         }),
       ),
   })

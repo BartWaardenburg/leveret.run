@@ -194,8 +194,8 @@ describe("the plan page", () => {
           .expect(Locator.inside(season, Locator.attr("aria-label", /^Week 13,/u)))
           .toBeAbsent();
         const plan = HtmlLocator.role("table", { name: "Race power plan" });
-        yield* play.expect(Locator.inside(plan, Locator.text("Fuel 7 km"))).toExist();
-        yield* play.expect(Locator.inside(plan, Locator.text("Fuel 14 km"))).toExist();
+        yield* play.expect(Locator.inside(plan, Locator.text("Gel 1 · 7 km"))).toExist();
+        yield* play.expect(Locator.inside(plan, Locator.text("Gel 2 · 14 km"))).toExist();
       }),
     );
 
@@ -206,12 +206,12 @@ describe("the plan page", () => {
         yield* play.expect(diff).toBeAbsent();
         yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
         yield* play.expect(diff).toExist();
-        yield* play.click(HtmlLocator.role("button", { name: "Keep plan" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
         yield* play.expect(diff).toBeAbsent();
         yield* play.expect(HtmlLocator.role("button", { name: "Undo 1 change" })).toBeAbsent();
 
         yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
-        yield* play.click(HtmlLocator.role("button", { name: "Apply change" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
         yield* play.expect(diff).toBeAbsent();
         yield* play.click(HtmlLocator.role("button", { name: "Undo 1 change" }));
         yield* play.expect(HtmlLocator.role("button", { name: "Undo 1 change" })).toBeAbsent();
@@ -347,11 +347,28 @@ describe("the pages with a manual CP", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const goal = HtmlLocator.role("region", { name: "Race goal" });
-        const power = Locator.inside(goal, Locator.text(" W"));
-        yield* play.expect(power).toExist();
-        const watts = Number.parseInt(Locator.textOf(play.root.get(power)), 10);
+        yield* play.expect(Locator.inside(goal, Locator.text("220W", { exact: true }))).toExist();
+        yield* play.expect(Locator.inside(goal, Locator.text("288"))).toBeAbsent();
+        yield* play
+          .expect(
+            Locator.inside(
+              goal,
+              HtmlLocator.role("img", { name: /^Predicted 2:22:28 to 2:26:05,/u }),
+            ),
+          )
+          .toExist();
+        const plan = HtmlLocator.role("table", { name: "Race power plan" });
+        const avg = Locator.inside(plan, Locator.text(" avg"));
+        yield* play.expect(avg).toExist();
+        const watts = Number.parseInt(Locator.textOf(play.root.get(avg)), 10);
         expect(watts).toBeGreaterThan(0);
-        expect(watts).toBeLessThanOrEqual(220);
+        const shares = play.root.all(Locator.inside(plan, Locator.className("rr-plan-share")));
+        const totalShare = shares[shares.length - 1];
+        if (totalShare === undefined) {
+          return expect.unreachable("the total row has a share of the CP");
+        }
+        const share = Number.parseInt(Locator.textOf(totalShare), 10);
+        expect(Math.abs(share - (watts / 220) * 100)).toBeLessThanOrEqual(1);
       }),
     );
   });

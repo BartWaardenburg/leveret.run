@@ -136,6 +136,20 @@ export const predictRace = (
   };
 };
 
+/**
+ * The critical power that gives a race time of `goalSec` at a speed per
+ * watt: the inverse of the race time of `predictRace`. For a goal or an
+ * economy that is not positive, `null`.
+ */
+export const goalCpWatts = (
+  distance: RaceDistance,
+  goalSec: number,
+  economy: number,
+): number | null =>
+  goalSec > 0 && economy > 0
+    ? RACE_METRES[distance] / (economy * racePowerShare(goalSec) * goalSec)
+    : null;
+
 /** Parses `h:mm:ss` or `mm:ss` into seconds, or `null` for other text. */
 export const parseClock = (text: string): number | null => {
   const match = /^\s*(?:(\d+):)?([0-5]?\d):([0-5]\d)\s*$/u.exec(text);
@@ -164,7 +178,7 @@ export const parseGoalClock = (text: string, distance: RaceDistance): number | n
 };
 
 /** The phases of a season. */
-export type SeasonPhase = "base" | "build" | "peak" | "taper" | "race";
+type SeasonPhase = "base" | "build" | "peak" | "taper" | "race";
 
 /** The name of each phase. */
 export const PHASE_NAMES: Readonly<Record<SeasonPhase, string>> = {
@@ -301,7 +315,7 @@ const DELOAD_WEEKS: ReadonlyArray<number> = [4, 8];
 const DAY_MS = 86_400_000;
 
 /** The epoch milliseconds of a `YYYY-MM-DD` date at 00:00 UTC, or `null` for other text. */
-const dateMillis = (date: string): number | null =>
+export const dateMillis = (date: string): number | null =>
   Option.match(DateTime.make(`${date}T00:00:00.000Z`), {
     onNone: () => null,
     onSome: DateTime.toEpochMillis,
@@ -313,12 +327,19 @@ const epochDay = (date: string): number | null => {
   return millis === null ? null : Math.round(millis / DAY_MS);
 };
 
+/** The whole days from the `YYYY-MM-DD` date `from` to the date `to`, or `null` for other text. */
+export const daysBetween = (from: string, to: string): number | null => {
+  const start = epochDay(from);
+  const end = epochDay(to);
+  return start === null || end === null ? null : end - start;
+};
+
 /** The `YYYY-MM-DD` date of epoch milliseconds in UTC. */
 export const isoDateOf = (epochMs: number): string =>
   DateTime.formatIsoDateUtc(DateTime.makeUnsafe(epochMs));
 
 /** The date `days` days after a `YYYY-MM-DD` date. */
-const addDays = (date: string, days: number): string =>
+export const addDays = (date: string, days: number): string =>
   isoDateOf((dateMillis(date) ?? 0) + days * DAY_MS);
 
 /** The Monday of the UTC week of an instant: the start of week 1 of a new plan. */
