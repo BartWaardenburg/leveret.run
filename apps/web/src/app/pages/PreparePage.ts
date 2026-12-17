@@ -91,8 +91,8 @@ const tabList = (h: Html.H<typeof PrepareMessage.Type>, current: PrepareTab) =>
     );
 
 /**
- * The prepare workspace: the saved routes with their waytype and surface
- * breakdowns and a GPX import, the Personal Stretches with their attempts,
+ * The prepare workspace: the saved routes with their surface breakdown
+ * and a GPX import, the Personal Stretches with their attempts,
  * and the workout catalogue with the W' builder. The page title and the
  * telemetry ribbon above the page follow the chosen tab, as the separate
  * screens of the Paper design show them.

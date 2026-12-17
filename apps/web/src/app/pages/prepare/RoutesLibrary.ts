@@ -28,6 +28,9 @@ import {
 } from "../../leveret.ts";
 import { ariaFlag, loading, readFailure } from "../../view.ts";
 
+/** The box of a route map: a `div` around the map drawing. */
+type MapBox<M> = Html.Element<M, never, Html.Events, HTMLDivElement, "div">;
+
 /** The largest GPX file that the page reads: 5 MB. */
 const MAX_GPX_BYTES = 5 * 1024 * 1024;
 
@@ -294,7 +297,7 @@ const finishMark = <M>(h: Html.H<M>, point: RoutePoint) =>
  * route in deep olive on a white edge, a tick at each kilometre, the start
  * mark, and a finish mark for a route that does not end at its start.
  */
-const routeMap = <M>(h: Html.H<M>, route: SavedRoute) => {
+export const routeMap = <M>(h: Html.H<M>, route: SavedRoute): MapBox<M> => {
   const points = decodePolyline(route.polyline);
   const projected = projectRoute(
     Arr.map(points, (point) => point.lat),
@@ -546,8 +549,8 @@ const cardFoot = (
 
 /**
  * One saved route: the map, the name and shape, the distance with its
- * Personal Stretches and the climb, the surface and waytype breakdowns,
- * and the delete action.
+ * Personal Stretches and the climb, the surface breakdown, and the
+ * delete action.
  */
 const routeCard = (
   h: Html.H<RoutesMessage>,
@@ -585,7 +588,6 @@ const routeCard = (
               fact(h, "Climb", `+${numberText(route.elevationGainM)}`, "m", null),
             ),
           breakdownRow(h, "Surface", route.surfaceBreakdown),
-          breakdownRow(h, "Waytype", route.waytypeBreakdown),
           cardFoot(h, route, confirming, deleting, focusRouteId),
         ),
     );
@@ -603,23 +605,19 @@ const noticeLine = <M>(h: Html.H<M>, notice: Notice) => {
   }
 };
 
-/** The hidden file input of a GPX import control. */
-const gpxInput = (h: Html.H<RoutesMessage>) =>
-  h.input
-    .attrs({ type: "file", accept: ".gpx,application/gpx+xml" })
-    .value("")
-    .on("change", ({ files }) => RoutesMessage.ChoseGpx({ files }));
+/** The id of the GPX file input, so the visible line of the drop zone can name it. */
+const GPX_INPUT_ID = "rr-prep-gpx-input";
 
 /**
  * The GPX import bar: a dashed drop zone with a hidden file input over its
  * whole area, so a click opens the file picker and a dropped file reaches
- * the input, and the solid `Import GPX` button. The last import of this
- * visit shows at the end of the drop zone.
+ * the input. The line `Drop .gpx file or browse` is the label of the
+ * input. The last import of this visit shows at the end of the drop zone.
  */
 const gpxImport = (h: Html.H<RoutesMessage>, importing: boolean, notice: Notice) =>
   h.div.class("rr-prep-import").children(
     h.div.class("rr-prep-drop").children(
-      h.label
+      h.div
         .class("rr-prep-drop-zone")
         .attr("aria-busy", ariaFlag(importing))
         .children(
@@ -627,13 +625,18 @@ const gpxImport = (h: Html.H<RoutesMessage>, importing: boolean, notice: Notice)
           h.span
             .class("rr-prep-drop-text")
             .children(
-              h.b(
-                importing ? "Importing" : "Drop .gpx file or ",
-                importing ? null : h.span.class("rr-prep-link").children("browse"),
-              ),
+              h.label
+                .attr("for", GPX_INPUT_ID)
+                .children(
+                  importing ? "Importing" : "Drop .gpx file or ",
+                  importing ? null : h.span.class("rr-prep-link").children("browse"),
+                ),
               h.small("GPX 1.1 tracks and routes."),
             ),
-          gpxInput(h),
+          h.input
+            .attrs({ id: GPX_INPUT_ID, type: "file", accept: ".gpx,application/gpx+xml" })
+            .value("")
+            .on("change", ({ files }) => RoutesMessage.ChoseGpx({ files })),
         ),
       notice._tag === "Saved"
         ? h.div
@@ -644,10 +647,6 @@ const gpxImport = (h: Html.H<RoutesMessage>, importing: boolean, notice: Notice)
             )
         : null,
     ),
-    h.label
-      .class("rr-button", "rr-file-button")
-      .attr("aria-busy", ariaFlag(importing))
-      .children(icon(h, "plus", 14), importing ? "Importing" : "Import GPX", gpxInput(h)),
   );
 
 /** The number of Personal Stretches on each route, by route id. */
@@ -666,7 +665,7 @@ const stretchCounts = (
 /**
  * The route library: a GPX import bar, and a card per saved route with its
  * map, shape, distance, the number of Personal Stretches on it, climb, the
- * surface and waytype breakdowns, and a delete with a confirmation.
+ * surface breakdown, and a delete with a confirmation.
  */
 export const RoutesLibrary = Html.component({
   name: "RoutesLibrary",

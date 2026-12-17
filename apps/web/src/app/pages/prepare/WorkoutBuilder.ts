@@ -18,12 +18,16 @@ import {
   DEFAULT_CP_WATTS,
   DEFAULT_W_PRIME_J,
   editsOf,
+  firstRecovery,
   hasRepeat,
   lowestBalance,
   type Physiology,
   type PlannedBlock,
   plannedBlocks,
   STARTER_CATALOGUE,
+  STRESS_OVER_WATTS,
+  stressCase,
+  stressWatts,
   structureLine,
   workBandHalfWidth,
   workoutSeconds,
@@ -45,11 +49,20 @@ const W_PRIME_LABELS: Readonly<Record<"fitted" | "default", string>> = {
   default: "W' (default)",
 };
 
-/** The limits of the builder inputs: repeat count, work minutes and work intensity. */
+/** A lower and an upper limit of a typed value. */
+interface Limit {
+  readonly min: number;
+  readonly max: number;
+}
+
+/**
+ * The limits of the builder inputs: the repeat count, the work minutes, and
+ * each edge of the work band in percent of CP.
+ */
 const LIMITS = {
-  reps: { min: 1, max: 20, step: 1 },
-  workMinutes: { min: 0.5, max: 60, step: 0.5 },
-  workPct: { min: 50, max: 150, step: 1 },
+  reps: { min: 1, max: 20 },
+  workMinutes: { min: 0.5, max: 60 },
+  workEdge: { min: 50, max: 150 },
 } as const;
 
 /**
@@ -60,18 +73,24 @@ const BuilderField = Schema.Literals(["reps", "workMinutes", "workLowPct", "work
 
 type BuilderField = typeof BuilderField.Type;
 
+/** The text of a field while the runner types, before the change is committed. */
+const Draft = Schema.Struct({ field: BuilderField, text: Schema.String });
+
 const BuilderModel = Schema.Struct({
   workoutId: Schema.String,
   reps: Schema.Finite,
   workMinutes: Schema.Finite,
   workPct: Schema.Finite,
+  draft: Schema.NullOr(Draft),
 });
 
 type BuilderModel = typeof BuilderModel.Type;
 
 const BuilderMessage = UiSchema.TaggedEnum({
   ChoseWorkout: { workoutId: Schema.String },
-  UpdatedField: { field: BuilderField, text: Schema.String },
+  TypedField: { field: BuilderField, text: Schema.String },
+  CommittedField: { field: BuilderField, text: Schema.String },
+  CommittedDraft: { field: BuilderField },
   ResetWorkout: {},
 });
 
@@ -101,6 +120,7 @@ const modelOf = (base: Workout): BuilderModel => {
     reps: edits.reps,
     workMinutes: edits.workSeconds / 60,
     workPct: edits.workPct,
+    draft: null,
   };
 };
 
@@ -112,23 +132,50 @@ const builtWorkout = (model: BuilderModel): Workout =>
     workPct: model.workPct,
   });
 
-/** The limits of an input field. */
-const limitOf = (field: BuilderField): { readonly min: number; readonly max: number } =>
-  field === "reps" ? LIMITS.reps : field === "workMinutes" ? LIMITS.workMinutes : LIMITS.workPct;
+/**
+ * The limits of an input field. Each edge of the work band stays inside
+ * 50 to 150 % of CP, and the other edge follows at the width of the band.
+ * So the low edge can go down to 50 % minus the band width, and the high
+ * edge up to 150 % plus the band width.
+ */
+const limitOf = (field: BuilderField, half: number): Limit => {
+  switch (field) {
+    case "reps":
+      return LIMITS.reps;
+    case "workMinutes":
+      return LIMITS.workMinutes;
+    case "workLowPct":
+      return { min: LIMITS.workEdge.min - 2 * half, max: LIMITS.workEdge.max };
+    case "workHighPct":
+      return { min: LIMITS.workEdge.min, max: LIMITS.workEdge.max + 2 * half };
+  }
+};
 
 /** A typed number inside the limits of a field, or `null` for text that is not a number. */
-const fieldValue = (field: BuilderField, text: string): number | null => {
+const fieldValue = (field: BuilderField, text: string, half: number): number | null => {
   const value = Number(text);
-  if (text === "" || !Number.isFinite(value)) {
+  if (Str.trim(text) === "" || !Number.isFinite(value)) {
     return null;
   }
-  const limit = limitOf(field);
+  const limit = limitOf(field, half);
   return Math.min(limit.max, Math.max(limit.min, field === "reps" ? Math.round(value) : value));
 };
 
-/** The model after one typed value: a low or high target moves the middle of the band. */
-const withField = (model: BuilderModel, field: BuilderField, value: number): BuilderModel => {
+/** The model after a committed text: the value inside its limits, and no draft for that field. */
+const committed = (model: BuilderModel, field: BuilderField, text: string): BuilderModel => {
   const half = workBandHalfWidth(workoutById(model.workoutId));
+  const value = fieldValue(field, text, half);
+  const draft = model.draft?.field === field ? null : model.draft;
+  return value === null ? { ...model, draft } : { ...withField(model, field, value, half), draft };
+};
+
+/** The model after one typed value: a low or high target moves the middle of the band. */
+const withField = (
+  model: BuilderModel,
+  field: BuilderField,
+  value: number,
+  half: number,
+): BuilderModel => {
   switch (field) {
     case "reps":
       return { ...model, reps: value };
@@ -515,15 +562,26 @@ const stepChart = <M>(h: Html.H<M>, built: Workout, cpWatts: number) => {
     );
 };
 
-/** A number field of the step table: the input and its unit inside one 28 px box. */
+/** What the fields of the step table share: the draft of the runner and the half width of the work band. */
+interface FieldContext {
+  readonly draft: BuilderModel["draft"];
+  readonly half: number;
+}
+
+/**
+ * A number field of the step table: the input and its unit inside one
+ * 28 px box. The field shows the draft while the runner types, and
+ * commits it on blur or Enter.
+ */
 const numberField = (
   h: Html.H<BuilderMessage>,
+  context: FieldContext,
   field: BuilderField,
   label: string,
   value: number,
   unit: string | null,
 ) => {
-  const limit = limitOf(field);
+  const limit = limitOf(field, context.half);
   return h.span
     .class("rr-prep-field")
     .attr("data-field", field)
@@ -538,8 +596,16 @@ const numberField = (
           max: String(limit.max),
           step: field === "reps" ? "1" : field === "workMinutes" ? "0.5" : "0.1",
         })
-        .value(numberText(value, Number.isInteger(value) ? 0 : 1))
-        .on("change", ({ value: text }) => BuilderMessage.UpdatedField({ field, text })),
+        .value(
+          context.draft?.field === field
+            ? context.draft.text
+            : numberText(value, Number.isInteger(value) ? 0 : 1),
+        )
+        .on("input", ({ value: text }) => BuilderMessage.TypedField({ field, text }))
+        .on("change", ({ value: text }) => BuilderMessage.CommittedField({ field, text }))
+        .on("keydown", ({ key }) =>
+          key === "Enter" ? BuilderMessage.CommittedDraft({ field }) : undefined,
+        ),
       unit === null ? null : h.span.attr("aria-hidden", "true").children(unit),
     );
 };
@@ -595,6 +661,7 @@ const targetCell = <M>(h: Html.H<M>, item: WorkoutStep) =>
  */
 const stepRow = (
   h: Html.H<BuilderMessage>,
+  context: FieldContext,
   key: string,
   item: WorkoutStep,
   edited: boolean,
@@ -609,6 +676,7 @@ const stepRow = (
         edited
           ? numberField(
               h,
+              context,
               "workMinutes",
               "Work (min)",
               item.end.type === "seconds" ? item.end.seconds / 60 : 0,
@@ -626,9 +694,16 @@ const stepRow = (
           ? h.span
               .class("rr-prep-target")
               .children(
-                numberField(h, "workLowPct", "Work (% CP)", item.target.lowPct, null),
+                numberField(h, context, "workLowPct", "Work (% CP)", item.target.lowPct, null),
                 h.span.children("to"),
-                numberField(h, "workHighPct", "Work up to (% CP)", item.target.highPct, "%"),
+                numberField(
+                  h,
+                  context,
+                  "workHighPct",
+                  "Work up to (% CP)",
+                  item.target.highPct,
+                  "%",
+                ),
               )
           : targetCell(h, item),
       ),
@@ -647,6 +722,7 @@ const repeatSeconds = (steps: ReadonlyArray<WorkoutStep>, count: number): number
  */
 const stepTable = (
   h: Html.H<BuilderMessage>,
+  context: FieldContext,
   built: Workout,
   editsRepeat: boolean,
   cpWatts: number,
@@ -677,7 +753,7 @@ const stepTable = (
         if (element.type === "step") {
           return h.tbody
             .key(`e${index}`)
-            .children(stepRow(h, `s${index}`, element, isEdited(element), cpWatts));
+            .children(stepRow(h, context, `s${index}`, element, isEdited(element), cpWatts));
         }
         const editable = editsRepeat && !repeatSeen;
         repeatSeen = true;
@@ -694,7 +770,9 @@ const stepTable = (
                     h.span
                       .class("rr-prep-repeat-chip")
                       .children(editable ? "Repeat" : `Repeat ${element.count}x`),
-                    editable ? numberField(h, "reps", "Repeats", element.count, "x") : null,
+                    editable
+                      ? numberField(h, context, "reps", "Repeats", element.count, "x")
+                      : null,
                     h.span
                       .class("rr-muted")
                       .children(
@@ -703,7 +781,7 @@ const stepTable = (
                   ),
               ),
             ...Arr.map(element.steps, (item, inner) =>
-              stepRow(h, `s${index}-${inner}`, item, isEdited(item), cpWatts),
+              stepRow(h, context, `s${index}-${inner}`, item, isEdited(item), cpWatts),
             ),
           );
       }),
@@ -760,14 +838,20 @@ const floorMoment = (blocks: ReadonlyArray<PlannedBlock>, seconds: number): stri
 };
 
 /**
- * The W' chart: the balance in percent of W' over the workout, the work
- * steps shaded and named, the safety band under 25 %, and the floor with
- * its tag.
+ * The W' chart: the balance of the stress case in percent of W' over the
+ * workout, the work steps shaded and named, the safety band under 25 %,
+ * and the floor with its tag. The plot stretches to its box, so the line
+ * meets the percent labels at every width. A balance under zero shows as
+ * zero, as in the readouts.
  */
-const balanceChart = <M>(h: Html.H<M>, built: Workout, physiology: Physiology) => {
+const balanceChart = <M>(
+  h: Html.H<M>,
+  built: Workout,
+  trace: ReadonlyArray<BalancePoint>,
+  physiology: Physiology,
+) => {
   const blocks = plannedBlocks(built);
   const total = Arr.reduce(blocks, 0, (sum, block) => sum + block.seconds);
-  const trace = wPrimeTrace(built, physiology);
   const paths = balancePaths(trace, total, physiology);
   const floor = floorPoint(trace, physiology);
   const x = (seconds: number): number => (total > 0 ? (seconds / total) * BALANCE.width : 0);
@@ -788,6 +872,7 @@ const balanceChart = <M>(h: Html.H<M>, built: Workout, physiology: Physiology) =
             viewBox: `0 0 ${BALANCE.width} ${BALANCE.height}`,
             width: String(BALANCE.width),
             height: String(BALANCE.height),
+            preserveAspectRatio: "none",
             role: "img",
             "aria-label": "W' balance over the workout",
           })
@@ -844,16 +929,17 @@ const balanceChart = <M>(h: Html.H<M>, built: Workout, physiology: Physiology) =
                     stroke: palette.ink,
                     "stroke-dasharray": "2 2",
                   }),
-                  h.circle.key("floor-dot").attrs({
-                    cx: x(floor.seconds).toFixed(1),
-                    cy: shareY(floorShare).toFixed(1),
-                    r: "4",
-                    fill: palette.surface,
-                    stroke: palette.ink,
-                    "stroke-width": "1.8",
-                  }),
                 ]),
           ),
+        floor === null
+          ? null
+          : h.span
+              .class("rr-prep-balance-dot")
+              .attr("aria-hidden", "true")
+              .style({
+                left: leftPct(x(floor.seconds), BALANCE.width),
+                top: `${shareY(floorShare).toFixed(1)}px`,
+              }),
         ...Arr.flatMap(work, (block, index) =>
           x(block.startSeconds + block.seconds) - x(block.startSeconds) < 30
             ? []
@@ -873,7 +959,7 @@ const balanceChart = <M>(h: Html.H<M>, built: Workout, physiology: Physiology) =
           : h.span
               .class("rr-prep-balance-floor")
               .children(
-                `Floor ${pctText(floorShare)} \u00b7 ${numberText(floor.joules / 1000, 1)} kJ${floorMoment(blocks, floor.seconds)}`,
+                `Floor ${pctText(floorShare)} \u00b7 ${numberText(Math.max(0, floor.joules) / 1000, 1)} kJ${floorMoment(blocks, floor.seconds)}`,
               ),
         h.span
           .class("rr-prep-balance-safety")
@@ -890,8 +976,22 @@ const readout = <M>(h: Html.H<M>, label: string, value: string) =>
   h.div.key(label).children(h.dt(label), h.dd(value));
 
 /**
- * The W' card: the verdict of `validateWorkout`, the CP and W' that the
- * check uses, the floor and the finish of the balance, and the W' chart.
+ * The line under the title of the W' card: how work drains W', and the
+ * share of the gap that the first recovery step gives back.
+ */
+const balanceNote = (built: Workout, physiology: Physiology): string => {
+  const recovery = firstRecovery(built, physiology);
+  const minutes = recovery === null ? 0 : recovery.seconds / 60;
+  return recovery === null
+    ? "Work drains W\u2032 only above CP."
+    : `Work drains W\u2032 only above CP. Each ${numberText(minutes, Number.isInteger(minutes) ? 0 : 1)} min recovery gives back ${pctText(recovery.share)} of the gap.`;
+};
+
+/**
+ * The W' card. The verdict pill checks the planned targets with
+ * `validateWorkout`. The stress case readout, the finish and the chart use
+ * the stress case: each work step at the upper edge of its band plus
+ * `STRESS_OVER_WATTS`.
  */
 const balanceCard = <M>(
   h: Html.H<M>,
@@ -901,19 +1001,21 @@ const balanceCard = <M>(
   wPrimeSource: "fitted" | "default",
 ) => {
   const verdict = workoutVerdict(built, physiology);
-  const trace = wPrimeTrace(built, physiology);
-  const lowest = Math.max(0, lowestBalance(trace));
+  const trace = wPrimeTrace(stressCase(built, physiology.cpWatts), physiology);
+  const stress = stressWatts(built, physiology.cpWatts);
   const finish = Option.match(Arr.last(trace), {
     onNone: () => 1,
     onSome: (point) => balanceShare(point.joules, physiology),
   });
-  const floorShare = balanceShare(lowest, physiology);
   return h.section
     .class("rr-card", "rr-prep-balance-card")
     .attr("aria-label", "W' balance")
     .children(
       h.div.class("rr-prep-balance-head").children(
-        h.h3("Live W\u2032 balance"),
+        h.div(
+          h.h3("Live W\u2032 balance stress test"),
+          h.p.class("rr-prep-balance-note").children(balanceNote(built, physiology)),
+        ),
         h.span
           .class("rr-prep-verdict")
           .attr("data-ok", String(verdict.ok))
@@ -926,7 +1028,7 @@ const balanceCard = <M>(
                   ? "Feasible"
                   : `Not feasible${verdict.stepName === null ? "" : ` at ${verdict.stepName}`}`,
               ),
-            verdict.ok ? ` \u00b7 W\u2032 floor ${pctText(floorShare)}` : null,
+            " \u00b7 plan targets",
           ),
       ),
       h.dl
@@ -938,7 +1040,13 @@ const balanceCard = <M>(
             W_PRIME_LABELS[wPrimeSource],
             `${numberText(physiology.wPrimeJoules / 1000, wPrimeSource === "fitted" ? 1 : 0)} kJ`,
           ),
-          readout(h, "Floor", `${pctText(floorShare)} \u00b7 ${numberText(lowest / 1000, 1)} kJ`),
+          stress === null
+            ? null
+            : readout(
+                h,
+                "Stress case",
+                `${numberText(stress)} W per rep, ${STRESS_OVER_WATTS} W over the band`,
+              ),
           readout(h, "Finish", pctText(finish)),
         ),
       verdict.ok
@@ -951,7 +1059,7 @@ const balanceCard = <M>(
       h.div
         .class("rr-prep-chart-scroll")
         .attrs({ tabindex: "0", role: "region", "aria-label": "W' balance chart" })
-        .children(balanceChart(h, built, physiology)),
+        .children(balanceChart(h, built, trace, physiology)),
     );
 };
 
@@ -979,7 +1087,15 @@ const builderCard = (h: Html.H<BuilderMessage>, model: BuilderModel, physiology:
         .children(stepChart(h, built, physiology.cpWatts)),
       h.div
         .class("rr-prep-step-table-wrap")
-        .children(stepTable(h, built, hasRepeat(base), physiology.cpWatts)),
+        .children(
+          stepTable(
+            h,
+            { draft: model.draft, half: workBandHalfWidth(base) },
+            built,
+            hasRepeat(base),
+            physiology.cpWatts,
+          ),
+        ),
     );
 };
 
@@ -987,9 +1103,9 @@ const builderCard = (h: Html.H<BuilderMessage>, model: BuilderModel, physiology:
  * The workout catalogue and the W' builder: the starter workouts as cards
  * with their W' check, and the chosen workout as a step chart and a step
  * table, where the runner edits the repeat count and the duration and the
- * target of the work step. The W' card checks the workout with
- * `validateWorkout` and draws the W' balance for the critical power and
- * fitted W' of the runner.
+ * target of the work step. The W' card checks the planned targets with
+ * `validateWorkout`, and draws the W' balance of the stress case for the
+ * critical power and fitted W' of the runner.
  */
 export const WorkoutBuilder = Html.component({
   name: "WorkoutBuilder",
@@ -1006,10 +1122,12 @@ export const WorkoutBuilder = Html.component({
     init: () => modelOf(FIRST_WORKOUT),
     update: {
       ChoseWorkout: ($, { workoutId }) => $.set(modelOf(workoutById(workoutId))),
-      UpdatedField: ($, { field, text }) => {
-        const value = fieldValue(field, text);
-        return value === null ? $.evolve({}) : $.set(withField($.model, field, value));
-      },
+      TypedField: ($, { field, text }) => $.evolve({ draft: () => ({ field, text }) }),
+      CommittedField: ($, { field, text }) => $.set(committed($.model, field, text)),
+      CommittedDraft: ($, { field }) =>
+        $.model.draft?.field === field
+          ? $.set(committed($.model, field, $.model.draft.text))
+          : $.evolve({}),
       ResetWorkout: ($) => $.set(modelOf(workoutById($.model.workoutId))),
     },
     view: (h, model) => {

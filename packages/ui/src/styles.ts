@@ -661,7 +661,7 @@ textarea.rr-input { padding: 8px 12px; }
   .rr-nav { flex: 1 1 auto; min-width: 0; }
   .rr-nav ul { display: flex; justify-content: center; gap: 4px; }
   .rr-brand, .rr-nav a, .rr-rail-action { width: 44px; height: 40px; }
-  .rr-rail-tip { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; opacity: 1; transform: none; box-shadow: none; }
+  .rr-rail-tip { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; opacity: 1; transform: none; box-shadow: none; }
   .rr-brand { margin-bottom: 0; }
   .rr-rail-foot { display: flex; align-items: center; gap: 4px; margin: 0; }
   .rr-rail-foot .rr-nav { flex: none; }
