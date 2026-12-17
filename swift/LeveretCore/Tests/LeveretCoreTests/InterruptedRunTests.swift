@@ -168,3 +168,120 @@ private func sample(_ second: Int) -> WatchRunSample {
     #expect(run.sampleCount == 1)
     #expect(run.distanceM == 12)
 }
+
+@Test func aResumeKeepsACompleteLastSampleThatLostOnlyItsNewline() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let queue = try UploadQueue(directory: root.appendingPathComponent("queue"))
+    let journalDirectory = root.appendingPathComponent("journal")
+    let runIdentity = identity("run-newline", startedAt: 8_000)
+
+    var reference = WatchRunRecorder(identity: runIdentity, steps: steps)
+    for second in 0..<3 {
+        reference.record(sample(second))
+    }
+    let expected = try reference.finish()
+
+    var journal: RunJournal? = try RunJournal.start(directory: journalDirectory, identity: runIdentity, steps: steps)
+    try journal?.append(sample(0))
+    try journal?.append(sample(1))
+    let url = try #require(journal?.url)
+    journal = nil
+    // The crash comes after the JSON of sample 1 and before its newline.
+    let handle = try FileHandle(forWritingTo: url)
+    let size = try handle.seekToEnd()
+    try handle.truncate(atOffset: size - 1)
+    try handle.close()
+
+    let run = try #require(RunJournal.interrupted(in: journalDirectory).first)
+    #expect(run.sampleCount == 2)
+    let resumed = try RunJournal.resume(run)
+    #expect(resumed.lastSample == sample(1))
+    try resumed.journal.append(sample(2))
+
+    #expect(RunJournal.interrupted(in: journalDirectory).first?.sampleCount == 3)
+    #expect(RunJournal.save(run, into: queue) == .queued(runId: runIdentity.runId))
+    #expect(try queue.recording(runId: runIdentity.runId) == expected.data)
+}
+
+@Test func aJournalOfARunThatIsAlreadyQueuedIsRemovedInsteadOfOffered() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let queue = try UploadQueue(directory: root.appendingPathComponent("queue"))
+    let queuedIdentity = identity("run-queued", startedAt: 10_000)
+
+    var reference = WatchRunRecorder(identity: queuedIdentity, steps: steps)
+    var finishedJournal: RunJournal? = try RunJournal.start(
+        directory: queue.journalDirectory,
+        identity: queuedIdentity,
+        steps: steps
+    )
+    for second in 0..<5 {
+        reference.record(sample(second))
+        try finishedJournal?.append(sample(second))
+    }
+    let expected = try reference.finish()
+    try queue.enqueue(runId: queuedIdentity.runId, sha256: expected.sha256, recording: expected.data)
+    // The application stops after the enqueue and before the removal of the journal.
+    finishedJournal = nil
+
+    let open = try RunJournal.start(
+        directory: queue.journalDirectory,
+        identity: identity("run-open", startedAt: 11_000),
+        steps: steps
+    )
+    try open.append(sample(0))
+
+    #expect(RunJournal.removeQueued(in: queue.journalDirectory, queue: queue) == [queuedIdentity.runId])
+    #expect(RunJournal.interrupted(in: queue.journalDirectory).map(\.identity.runId) == ["run-open"])
+    #expect(try queue.pending().map(\.sha256) == [expected.sha256])
+}
+
+private func raceSample(_ second: Int) -> WatchRunSample {
+    WatchRunSample(
+        elapsedSec: Double(second),
+        distanceM: Double(second) * 4,
+        powerW: 250,
+        heartRateBpm: nil,
+        speedMps: 4,
+        cadenceSpm: nil,
+        buttonPressed: false
+    )
+}
+
+@Test func aResumedRaceClosesTheNextKilometerOnTheMovingTimeOfTheFullKilometer() throws {
+    let root = makeDirectory()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let raceIdentity = WatchRunIdentity(
+        runId: "run-race",
+        preparedRunId: nil,
+        family: nil,
+        powerSource: .watch,
+        device: "Apple Watch",
+        startedAt: 12_000
+    )
+    var journal: RunJournal? = try RunJournal.start(directory: root, identity: raceIdentity, steps: [], name: "Half Marathon")
+    for second in 0...990 {
+        try journal?.append(raceSample(second))
+    }
+    // The runner snaps to the 4 km marker at 3,960 m measured.
+    try journal?.appendCourseOffset(40)
+    for second in 991...1200 {
+        try journal?.append(raceSample(second))
+    }
+    // The application stops at 4,800 m measured after 1,200 seconds.
+    journal = nil
+
+    let resumed = try RunJournal.resume(try #require(RunJournal.interrupted(in: root).first))
+    #expect(resumed.courseOffsetM == 40)
+    var splitter = resumed.splitter
+    #expect(splitter.splits.map(\.kilometer) == [1, 2, 3, 4])
+    let fourth = 990 + 40.0 / 44.0
+    for second in 1201...1260 {
+        splitter.record(elapsedSec: Double(second), distanceM: Double(second) * 4 + 40, powerW: 250)
+    }
+    let split = try #require(splitter.lastSplit)
+    #expect(split.kilometer == 5)
+    #expect(abs(split.durationSec - (1240 - fourth)) < 1e-9)
+    #expect(split.averagePowerW == 250)
+}

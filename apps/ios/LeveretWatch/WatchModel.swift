@@ -55,6 +55,8 @@ final class WatchModel {
     private(set) var queue: UploadQueue?
     /// The newest run that stopped without a finish, until the runner resumes it or saves it as is.
     private(set) var interrupted: InterruptedRun?
+    /// `true` when the last save as is of ``interrupted`` failed. The journal then stays on disk.
+    private(set) var interruptedSaveFailed = false
 
     private let serverURL: URL?
     private let service: WatchService?
@@ -194,18 +196,32 @@ final class WatchModel {
     }
 
     /// Saves the interrupted run as is: its journal becomes a queued recording.
-    func saveInterrupted() {
-        guard let run = interrupted else { return }
-        interrupted = nil
-        if let queue {
-            RunJournal.save(run, into: queue)
+    ///
+    /// Returns `true` when the queue accepted the recording, or the journal had no sample. Only then
+    /// the model forgets the interrupted run. After a failure the run stays, so the runner can try again.
+    @discardableResult
+    func saveInterrupted() -> Bool {
+        guard let run = interrupted else { return false }
+        guard let queue else {
+            interruptedSaveFailed = true
+            return false
         }
-        recordingQueued()
+        switch RunJournal.save(run, into: queue) {
+        case .queued, .empty:
+            interrupted = nil
+            interruptedSaveFailed = false
+            recordingQueued()
+            return true
+        case .failed:
+            interruptedSaveFailed = true
+            return false
+        }
     }
 
     /// Forgets the interrupted run after a resume took over its journal.
     func clearInterrupted() {
         interrupted = nil
+        interruptedSaveFailed = false
     }
 
     /// Clears a refused state, so the next upload tries the entry again.
@@ -258,13 +274,17 @@ final class WatchModel {
 
     /// Opens the queue of `owner` and looks for runs that stopped without a finish.
     ///
-    /// The newest interrupted run waits for the choice of the runner: resume or save as is.
-    /// The model saves each older interrupted run as is, and removes each journal without a sample.
+    /// The model first removes each journal whose run is already in the queue: that run finished,
+    /// and a resume would give a second recording for the same run. The newest interrupted run
+    /// waits for the choice of the runner: resume or save as is. The model saves each older
+    /// interrupted run as is, and removes each journal without a sample.
     private func activate(owner: String) {
         self.owner = owner
         queue = WatchFiles.uploadRoot().flatMap { try? UploadQueue.forOwner(owner, root: $0) }
         interrupted = nil
+        interruptedSaveFailed = false
         if let queue {
+            RunJournal.removeQueued(in: queue.journalDirectory, queue: queue)
             for run in RunJournal.interrupted(in: queue.journalDirectory) {
                 if run.sampleCount > 0, interrupted == nil {
                     interrupted = run
@@ -287,6 +307,7 @@ final class WatchModel {
         owner = nil
         queue = nil
         interrupted = nil
+        interruptedSaveFailed = false
         runs = []
         uploads = []
         uploadStates = [:]

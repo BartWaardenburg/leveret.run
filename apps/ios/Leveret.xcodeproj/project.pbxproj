@@ -32,6 +32,7 @@
 		E2410960299495AF3CF28CB4 /* SpikeLogFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0257545DC5ECDB70861BF4BB /* SpikeLogFile.swift */; };
 		E9F16A476FD987A574B98834 /* LeveretApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C75F1C39826FC25CDE376A2 /* LeveretApp.swift */; };
 		F442DA39C2BCB2AF332870E1 /* SpikeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EBF33A1AC875270D6526003 /* SpikeView.swift */; };
+		F5E8DFCEF90E90213D76512F /* RunIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1971A7D2C4A8E743FF75540 /* RunIntents.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -75,6 +76,7 @@
 		9B6193A83EFF81F99C348E93 /* LocationTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationTracker.swift; sourceTree = "<group>"; };
 		9C75F1C39826FC25CDE376A2 /* LeveretApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretApp.swift; sourceTree = "<group>"; };
 		A24F494D9DBBDB4C484391C0 /* LeveretAPI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretAPI; path = ../../swift/LeveretAPI; sourceTree = SOURCE_ROOT; };
+		B1971A7D2C4A8E743FF75540 /* RunIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunIntents.swift; sourceTree = "<group>"; };
 		B5137F86F2C27CA5D754CEF4 /* LeveretCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretCore; path = ../../swift/LeveretCore; sourceTree = SOURCE_ROOT; };
 		BB34068B69039C910A128E8E /* WatchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchModel.swift; sourceTree = "<group>"; };
 		C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretWatchApp.swift; sourceTree = "<group>"; };
@@ -154,6 +156,7 @@
 				155A9DEE397CA1ADC1E754BE /* LeveretWatch.entitlements */,
 				C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */,
 				9B6193A83EFF81F99C348E93 /* LocationTracker.swift */,
+				B1971A7D2C4A8E743FF75540 /* RunIntents.swift */,
 				286DD2FC2650A24E56E324B2 /* RunPlan.swift */,
 				5023DB66B14C577E382B3390 /* RunSession.swift */,
 				DED01A1277178A0C50AC9944 /* RunViews.swift */,
@@ -278,6 +281,7 @@
 				C9D79AE85C42E9A27F9524ED /* InterruptedRunView.swift in Sources */,
 				D54C6E1F1B21BF9DC361EAB8 /* LeveretWatchApp.swift in Sources */,
 				A99B586584C55599F6DB1B74 /* LocationTracker.swift in Sources */,
+				F5E8DFCEF90E90213D76512F /* RunIntents.swift in Sources */,
 				0B773485C81F09B5AB645179 /* RunPlan.swift in Sources */,
 				1EE2FDE9EC719E55947561D1 /* RunSession.swift in Sources */,
 				219055C7F5C7B2D4A3F8C8AE /* RunViews.swift in Sources */,

@@ -63,15 +63,19 @@ public struct ResumedRun {
     public let recorder: WatchRunRecorder
     /// The last sample in the journal, or `nil` for a journal without a sample.
     public let lastSample: WatchRunSample?
+    /// The kilometer splitter after the replay of the samples in the journal, on the course distance.
+    public let splitter: KilometerSplitter
+    /// The last course marker offset in the journal in meters, or 0 without a marker.
+    public let courseOffsetM: Double
 }
 
 /// A journal on disk of one run in progress, so a crash of the application loses no sample.
 ///
 /// The journal is a file of JSON lines in ``directory``: the first line holds the identity and
-/// the steps of the run, and each next line holds one ``WatchRunSample``. ``recover(in:into:)``
-/// replays the samples through a new ``WatchRunRecorder``. The recorder is deterministic, so
-/// the replay gives the same recording as the run. A line that does not decode, such as a
-/// line that a crash cut short, is skipped.
+/// the steps of the run. Each next line holds one ``WatchRunSample``, or the course marker offset
+/// of a race after a marker snap. ``recover(in:into:)`` replays the samples through a new
+/// ``WatchRunRecorder``. The recorder is deterministic, so the replay gives the same recording as
+/// the run. A line that does not decode, such as a line that a crash cut short, is skipped.
 public final class RunJournal {
     /// The file extension of a journal.
     public static let fileExtension = "journal"
@@ -90,9 +94,27 @@ public final class RunJournal {
         let name: String?
     }
 
+    /// The line of a course marker snap: the offset between the course and the measured distance.
+    private struct CourseOffsetLine: Codable {
+        let courseOffsetM: Double
+    }
+
+    /// One line after the header, in the order of the file.
+    private enum Entry {
+        case sample(WatchRunSample)
+        case courseOffset(Double)
+    }
+
     private struct Contents {
         let header: Header
-        let samples: [WatchRunSample]
+        let entries: [Entry]
+
+        var samples: [WatchRunSample] {
+            entries.compactMap { entry in
+                if case let .sample(sample) = entry { return sample }
+                return nil
+            }
+        }
     }
 
     private init(url: URL, handle: FileHandle) {
@@ -141,6 +163,18 @@ public final class RunJournal {
         }
     }
 
+    /// Appends the course marker offset of a race after a marker snap, so a resume restores it.
+    public func appendCourseOffset(_ offsetM: Double) throws(RunJournalError) {
+        let line = try Self.encodeLine(CourseOffsetLine(courseOffsetM: offsetM))
+        do {
+            try handle.write(contentsOf: line)
+            try handle.synchronize()
+            unsyncedLines = 0
+        } catch {
+            throw .storage(operation: "appendCourseOffset", message: error.localizedDescription)
+        }
+    }
+
     /// Closes and removes the journal, after the recording is safe in the upload queue.
     public func discard() {
         try? handle.close()
@@ -176,16 +210,33 @@ public final class RunJournal {
             .sorted { $0.identity.startedAt > $1.identity.startedAt }
     }
 
+    /// Removes each journal in `directory` whose run is already in `queue`, and returns the run identifiers.
+    ///
+    /// A crash after the enqueue of a finished run and before the removal of its journal leaves both.
+    /// A resume of that journal would record more samples under the same run identifier, so the
+    /// queue would refuse the new recording as a conflict. The queued recording is the run.
+    @discardableResult
+    public static func removeQueued(in directory: URL, queue: UploadQueue) -> [String] {
+        guard let queued = try? Set(queue.pending().map(\.runId)) else { return [] }
+        return journalURLs(in: directory).compactMap { url -> String? in
+            guard let runId = readHeader(url)?.identity.runId, queued.contains(runId) else { return nil }
+            guard (try? FileManager.default.removeItem(at: url)) != nil else { return nil }
+            return runId
+        }
+    }
+
     /// Turns the journal of `run` into a recording in `queue` and removes the journal.
     @discardableResult
     public static func save(_ run: InterruptedRun, into queue: UploadQueue) -> RunJournalRecovery {
         recoverFile(run.url, into: queue)
     }
 
-    /// Opens the journal of `run` again for the next samples, and replays its samples into a new recorder.
+    /// Opens the journal of `run` again for the next samples, and replays its samples into a new
+    /// recorder and a new kilometer splitter.
     ///
-    /// A crash can cut the last line short. The resume removes that line first, so the next sample
-    /// starts on a new line.
+    /// A crash can stop the write of the last line. When the last line is complete and only its
+    /// newline is missing, the resume adds the newline and keeps the line. When the last line is
+    /// cut short, the resume removes it. The next sample then starts on a new line.
     public static func resume(_ run: InterruptedRun) throws(RunJournalError) -> ResumedRun {
         guard let contents = read(run.url) else {
             throw .storage(operation: "resume", message: "The journal has no header.")
@@ -193,22 +244,44 @@ public final class RunJournal {
         let handle: FileHandle
         do {
             let data = try Data(contentsOf: run.url)
-            let keep = data.lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? 0
+            let tailStart = data.lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? data.startIndex
+            let tail = data[tailStart...]
             handle = try FileHandle(forWritingTo: run.url)
-            try handle.truncate(atOffset: UInt64(keep))
-            try handle.seekToEnd()
+            if tail.isEmpty || isCompleteLine(Data(tail)) {
+                try handle.seekToEnd()
+                if !tail.isEmpty {
+                    try handle.write(contentsOf: Data([UInt8(ascii: "\n")]))
+                }
+            } else {
+                try handle.truncate(atOffset: UInt64(tailStart - data.startIndex))
+                try handle.seekToEnd()
+            }
             try handle.synchronize()
         } catch {
             throw .storage(operation: "resume", message: error.localizedDescription)
         }
         var recorder = WatchRunRecorder(identity: contents.header.identity, steps: contents.header.steps)
-        for sample in contents.samples {
-            recorder.record(sample)
+        var splitter = KilometerSplitter()
+        var courseOffsetM = 0.0
+        for entry in contents.entries {
+            switch entry {
+            case let .sample(sample):
+                recorder.record(sample)
+                splitter.record(
+                    elapsedSec: sample.elapsedSec,
+                    distanceM: max(sample.distanceM + courseOffsetM, 0),
+                    powerW: sample.powerW
+                )
+            case let .courseOffset(offset):
+                courseOffsetM = offset
+            }
         }
         return ResumedRun(
             journal: RunJournal(url: run.url, handle: handle),
             recorder: recorder,
-            lastSample: contents.samples.last
+            lastSample: contents.samples.last,
+            splitter: splitter,
+            courseOffsetM: courseOffsetM
         )
     }
 
@@ -219,7 +292,7 @@ public final class RunJournal {
             .map { directory.appendingPathComponent($0, isDirectory: false) }
     }
 
-    /// Reads the header and the samples of a journal. A sample line that does not decode is skipped.
+    /// Reads the header and the entries of a journal. A line that does not decode is skipped.
     private static func read(_ url: URL) -> Contents? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true)
@@ -227,8 +300,31 @@ public final class RunJournal {
         guard let first = lines.first, let header = try? decoder.decode(Header.self, from: Data(first)) else {
             return nil
         }
-        let samples = lines.dropFirst().compactMap { try? decoder.decode(WatchRunSample.self, from: Data($0)) }
-        return Contents(header: header, samples: samples)
+        let entries = lines.dropFirst().compactMap { decodeEntry(Data($0), decoder: decoder) }
+        return Contents(header: header, entries: entries)
+    }
+
+    /// Reads only the header of a journal.
+    private static func readHeader(_ url: URL) -> Header? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let first = data.split(separator: UInt8(ascii: "\n"), maxSplits: 1, omittingEmptySubsequences: true).first
+        return first.flatMap { try? makeDecoder().decode(Header.self, from: Data($0)) }
+    }
+
+    private static func decodeEntry(_ line: Data, decoder: JSONDecoder) -> Entry? {
+        if let sample = try? decoder.decode(WatchRunSample.self, from: line) {
+            return .sample(sample)
+        }
+        if let offset = try? decoder.decode(CourseOffsetLine.self, from: line), offset.courseOffsetM.isFinite {
+            return .courseOffset(offset.courseOffsetM)
+        }
+        return nil
+    }
+
+    /// Returns `true` when `line` decodes as a header or an entry, so no byte of it is missing.
+    private static func isCompleteLine(_ line: Data) -> Bool {
+        let decoder = makeDecoder()
+        return decodeEntry(line, decoder: decoder) != nil || (try? decoder.decode(Header.self, from: line)) != nil
     }
 
     private static func recoverFile(_ url: URL, into queue: UploadQueue) -> RunJournalRecovery {

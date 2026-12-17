@@ -19,20 +19,13 @@ struct RootView: View {
                         InterruptedRunView(
                             run: interrupted,
                             queuedCount: model.uploads.count,
+                            saveFailed: model.interruptedSaveFailed,
                             resume: { resume(interrupted) },
-                            save: {
-                                model.saveInterrupted()
-                                Task { await WorkoutRecovery.finishRecoveredSession() }
-                            }
+                            save: saveInterrupted
                         )
                     } else {
                         HomeView(model: model, settings: settings) { plan in
-                            run = RunSession(
-                                plan: plan,
-                                model: model,
-                                settings: settings.settings,
-                                race: settings.race.goal
-                            )
+                            run = makeSession(plan)
                         }
                     }
                 default:
@@ -41,9 +34,19 @@ struct RootView: View {
             }
         }
         .background(Tokens.Watch.ground)
+        .onAppear {
+            RunCommandRouter.shared.connect { handle($0) }
+        }
     }
 
-    /// Continues the interrupted run with its journal. When the journal does not open, the run is saved as is.
+    private func makeSession(_ plan: RunPlan) -> RunSession {
+        RunSession(plan: plan, model: model, settings: settings.settings, race: settings.race.goal)
+    }
+
+    /// Continues the interrupted run with its journal.
+    ///
+    /// When the journal does not open, the run is saved as is. No run then owns the recovered
+    /// workout session, so the watch ends it.
     private func resume(_ interrupted: InterruptedRun) {
         do {
             let session = try RunSession(
@@ -57,6 +60,50 @@ struct RootView: View {
             Task { await session.resumeInterrupted() }
         } catch {
             model.saveInterrupted()
+            Task { await WorkoutRecovery.finishRecoveredSession() }
+        }
+    }
+
+    /// Saves the interrupted run as is. The screen stays until the queue accepted the recording.
+    ///
+    /// After a failed save, the recovered workout session stays, so the runner can still resume.
+    private func saveInterrupted() {
+        guard model.saveInterrupted() else { return }
+        Task { await WorkoutRecovery.finishRecoveredSession() }
+    }
+
+    /// Acts on a command of the Action button or the side buttons.
+    ///
+    /// Without a run, a start command starts a run of its style at once. On the pre-run screen it
+    /// starts the armed run. During a run it is the primary action of the run. An interrupted run
+    /// waits for the choice of the runner, so a command does nothing then.
+    private func handle(_ command: RunCommand) {
+        switch command {
+        case let .start(style):
+            if let run {
+                switch run.phase {
+                case .ready: Task { await run.start() }
+                case .running: run.primaryAction()
+                default: break
+                }
+                return
+            }
+            guard model.pairing == .paired, model.interrupted == nil else { return }
+            let session = makeSession(plan(for: style))
+            run = session
+            Task { await session.start() }
+        case .pause:
+            run?.pause()
+        case .resume:
+            run?.resume()
+        }
+    }
+
+    private func plan(for style: LeveretWorkoutStyle) -> RunPlan {
+        switch style {
+        case .nextRun: return model.runs.first ?? .unstructured
+        case .freeRun: return .unstructured
+        case .halfMarathon: return .halfMarathon
         }
     }
 }

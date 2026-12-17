@@ -114,7 +114,7 @@ private struct ReadyView: View {
                         Image(systemName: "arrow.left")
                             .font(.system(size: 18, weight: .bold))
                         VStack(alignment: .leading, spacing: 0) {
-                            MicroLabel("Action button", size: 10, colour: .white)
+                            MicroLabel("Tap or Action button", size: 10, colour: .white)
                             Text("Instant Start")
                                 .font(.system(size: 19, weight: .heavy))
                         }
@@ -668,7 +668,7 @@ private struct MarkerFlashCard: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            MicroLabel("Action button · marker", size: 11, colour: Tokens.Watch.action)
+            MicroLabel("Action button or double tap", size: 11, colour: Tokens.Watch.action)
             Text(text)
                 .font(Tokens.Font.watchHero(size: 30))
                 .foregroundStyle(.white)

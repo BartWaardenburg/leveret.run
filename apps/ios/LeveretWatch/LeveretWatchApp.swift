@@ -1,4 +1,5 @@
 import SwiftUI
+import WatchKit
 
 /// The entry point of the watch application.
 ///
@@ -6,6 +7,8 @@ import SwiftUI
 /// The pod spike of ADR 0005 stays available from the run list.
 @main
 struct LeveretWatchApp: App {
+    @WKApplicationDelegateAdaptor private var delegate: WatchAppDelegate
+
     var body: some Scene {
         WindowGroup {
             RootView()

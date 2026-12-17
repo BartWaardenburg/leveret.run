@@ -161,7 +161,7 @@ final class RunSession {
         phase = .ready
         smoothing = RollingPowerAverage(window: settings.powerSmoothing)
         podDistance = PodDistanceIntegrator(calibration: settings.podCalibration)
-        autoPauseEnabled = plan.kind != .race && settings.autoPause.applies(to: plan.family)
+        autoPauseEnabled = Self.autoPauses(plan, settings: settings)
         recorder = WatchRunRecorder(
             identity: WatchRunIdentity(
                 runId: UUID().uuidString.lowercased(),
@@ -194,7 +194,7 @@ final class RunSession {
         phase = .starting
         smoothing = RollingPowerAverage(window: settings.powerSmoothing)
         podDistance = PodDistanceIntegrator(calibration: settings.podCalibration)
-        autoPauseEnabled = plan.kind != .race && settings.autoPause.applies(to: plan.family)
+        autoPauseEnabled = Self.autoPauses(plan, settings: settings)
         recorder = resumed.recorder
         journal = resumed.journal
         if let last = resumed.lastSample {
@@ -202,9 +202,17 @@ final class RunSession {
             elapsed = movingBase
             distanceBase = last.distanceM
             distance = last.distanceM
-            splitter = KilometerSplitter(elapsedSec: movingBase, distanceM: last.distanceM)
         }
+        splitter = resumed.splitter
+        courseOffsetM = self.race == nil ? 0 : resumed.courseOffsetM
         listenToPod()
+    }
+
+    /// Returns `true` when the run pauses by itself when the runner stands still.
+    ///
+    /// A race never pauses. A structured workout pauses only with ``AutoPauseMode/always``.
+    private static func autoPauses(_ plan: RunPlan, settings: WatchRunSettings) -> Bool {
+        plan.kind != .race && settings.autoPause.applies(to: plan.family, stepCount: plan.steps.count)
     }
 
     /// The active step, or `nil` in a run without steps and after the last step.
@@ -340,7 +348,7 @@ final class RunSession {
             return
         }
         let now = Date()
-        if let recovered = try? await healthStore.recoverActiveWorkoutSession() {
+        if let recovered = await WorkoutRecovery.take() {
             attach(recovered)
             lastWatchDistance = nil
             if recovered.state == .paused {
@@ -389,12 +397,25 @@ final class RunSession {
         guard race != nil, phase == .running else { return }
         if let offset = CourseMarkerSnap.snap(measuredM: distance, offsetM: courseOffsetM) {
             courseOffsetM = offset
+            try? journal?.appendCourseOffset(offset)
             let kilometer = Int((courseDistance / CourseMarkerSnap.markerSpacingM).rounded())
             haptics.play(.stepChange)
             flash(.snapped(kilometer: kilometer))
         } else {
             haptics.play(.failure)
             flash(.noMarker)
+        }
+    }
+
+    /// The primary action of a running run, for the Action button and the double tap.
+    ///
+    /// In race mode it snaps to a course marker. In a run with steps it ends the active step.
+    func primaryAction() {
+        guard phase == .running else { return }
+        if race != nil {
+            snapMarker()
+        } else if !plan.steps.isEmpty {
+            lap()
         }
     }
 
@@ -733,13 +754,33 @@ final class RunSession {
     }
 }
 
-/// Ends the workout session that the system kept after a crash, when the runner saves the run as is.
+/// The workout session that the system kept after a crash of the application.
+///
+/// watchOS calls ``WatchAppDelegate/handleActiveWorkoutRecovery()`` at the launch after the crash.
+/// The delegate starts the recovery at once, so the session keeps its data until the runner
+/// chooses. A resume takes the session over, and a save as is ends it.
+@MainActor
 enum WorkoutRecovery {
+    private static let healthStore = HKHealthStore()
+    private static var recovery: Task<HKWorkoutSession?, Never>?
+
+    /// Starts the recovery of the kept workout session. A second call does nothing.
+    static func recover() {
+        guard recovery == nil else { return }
+        recovery = Task { try? await healthStore.recoverActiveWorkoutSession() }
+    }
+
+    /// Returns the recovered workout session once, or `nil` when the system kept no session.
+    static func take() async -> HKWorkoutSession? {
+        recover()
+        let task = recovery
+        recovery = nil
+        return await task?.value
+    }
+
     /// Ends the recovered session and saves its workout to Apple Health. Without a recovered session it does nothing.
-    @MainActor
     static func finishRecoveredSession() async {
-        let store = HKHealthStore()
-        guard let session = try? await store.recoverActiveWorkoutSession() else { return }
+        guard let session = await take() else { return }
         let builder = session.associatedWorkoutBuilder()
         session.end()
         _ = try? await builder.endCollection(at: Date())

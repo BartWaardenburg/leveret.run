@@ -78,14 +78,22 @@ func theRollingAverageCoversTheSecondsOfItsWindow(window: PowerSmoothingWindow, 
 }
 
 @Test(arguments: [
-    (AutoPauseMode.off, RecordingFamily?.some(.easy), false),
-    (AutoPauseMode.easyRuns, RecordingFamily?.some(.easy), true),
-    (AutoPauseMode.easyRuns, RecordingFamily?.some(.reps), false),
-    (AutoPauseMode.easyRuns, RecordingFamily?.none, false),
-    (AutoPauseMode.always, RecordingFamily?.none, true),
+    (AutoPauseMode.off, RecordingFamily?.some(.easy), 1, false),
+    (AutoPauseMode.easyRuns, RecordingFamily?.some(.easy), 1, true),
+    (AutoPauseMode.easyRuns, RecordingFamily?.some(.easy), 0, true),
+    (AutoPauseMode.easyRuns, RecordingFamily?.some(.easy), 3, false),
+    (AutoPauseMode.easyRuns, RecordingFamily?.some(.reps), 1, false),
+    (AutoPauseMode.easyRuns, RecordingFamily?.none, 0, false),
+    (AutoPauseMode.always, RecordingFamily?.some(.easy), 3, true),
+    (AutoPauseMode.always, RecordingFamily?.none, 0, true),
 ])
-func autoPauseAppliesToTheFamiliesOfItsMode(mode: AutoPauseMode, family: RecordingFamily?, expected: Bool) {
-    #expect(mode.applies(to: family) == expected)
+func autoPauseAppliesToTheFamiliesAndStructureOfItsMode(
+    mode: AutoPauseMode,
+    family: RecordingFamily?,
+    stepCount: Int,
+    expected: Bool
+) {
+    #expect(mode.applies(to: family, stepCount: stepCount) == expected)
 }
 
 @Test func theSplitterClosesEachKilometerAtTheInterpolatedCrossing() throws {
@@ -113,20 +121,6 @@ func autoPauseAppliesToTheFamiliesOfItsMode(mode: AutoPauseMode, family: Recordi
     #expect(splitter.lapPaceSecPerKm == nil)
     splitter.record(elapsedSec: 15, distanceM: 60, powerW: nil)
     #expect(splitter.lapPaceSecPerKm == 250)
-}
-
-@Test func aSplitterAfterAnInterruptionStartsAtTheLastSample() throws {
-    var splitter = KilometerSplitter(elapsedSec: 1200, distanceM: 4800)
-    splitter.record(elapsedSec: 1201, distanceM: 4804, powerW: 250)
-    #expect(splitter.splits.isEmpty)
-    #expect(splitter.lapPaceSecPerKm == nil)
-    splitter.record(elapsedSec: 1260, distanceM: 5040, powerW: 250)
-    let split = try #require(splitter.lastSplit)
-    #expect(split.kilometer == 5)
-    #expect(abs(split.durationSec - 50) < 1e-9)
-    splitter.record(elapsedSec: 1265, distanceM: 5060, powerW: 250)
-    let lapPace = try #require(splitter.lapPaceSecPerKm)
-    #expect(abs(lapPace - 250) < 1e-9)
 }
 
 @Test func storedSettingsWithAMissingOrUnknownValueTakeTheStandardValue() throws {

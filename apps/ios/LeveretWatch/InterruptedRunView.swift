@@ -8,6 +8,8 @@ import SwiftUI
 struct InterruptedRunView: View {
     let run: InterruptedRun
     let queuedCount: Int
+    /// `true` when the last save as is failed.
+    let saveFailed: Bool
     let resume: () -> Void
     let save: () -> Void
 
@@ -55,6 +57,12 @@ struct InterruptedRunView: View {
                 }
                 .buttonStyle(WatchButtonStyle(.secondary, minHeight: 52))
                 .padding(.top, 6)
+                if saveFailed {
+                    Text("Save failed. Try again.")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.Watch.under)
+                        .frame(maxWidth: .infinity)
+                }
                 if queuedCount > 0 {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.up")

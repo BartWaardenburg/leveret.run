@@ -151,26 +151,18 @@ public struct KilometerSplitter: Hashable, Sendable {
     public static let minimumLapMeters = 50.0
 
     public private(set) var splits: [KilometerSplit] = []
-    /// The number of whole kilometers before the first sample of this splitter.
-    private let kilometersBefore: Int
-    private var splitStartSec: Double
-    private var splitStartDistanceM: Double
+    private var splitStartSec: Double = 0
+    private var splitStartDistanceM: Double = 0
     private var lastElapsedSec: Double?
-    private var lastDistanceM: Double
+    private var lastDistanceM: Double = 0
     private var powerSum: Double = 0
     private var powerCount = 0
 
-    /// Creates a splitter for a run that starts at `elapsedSec` and `distanceM`.
+    /// Creates a splitter for a run from its start.
     ///
-    /// A run that continues after an interruption starts at its last sample. The open split then
-    /// starts at that sample, and the numbers of the next splits continue from that distance.
-    public init(elapsedSec: Double = 0, distanceM: Double = 0) {
-        let distance = distanceM.isFinite ? max(distanceM, 0) : 0
-        kilometersBefore = Int((distance / Self.splitMeters).rounded(.down))
-        splitStartSec = elapsedSec.isFinite ? elapsedSec : 0
-        splitStartDistanceM = distance
-        lastDistanceM = distance
-    }
+    /// A run that continues after an interruption replays its samples first, so each split has
+    /// the moving time of the full kilometer. ``RunJournal/resume(_:)`` does that replay.
+    public init() {}
 
     /// The last closed split, or `nil` before the first kilometer.
     public var lastSplit: KilometerSplit? { splits.last }
@@ -186,12 +178,12 @@ public struct KilometerSplitter: Hashable, Sendable {
             powerSum += powerW
             powerCount += 1
         }
-        var nextMark = Double(kilometersBefore + splits.count + 1) * Self.splitMeters
+        var nextMark = Double(splits.count + 1) * Self.splitMeters
         while distance >= nextMark {
             let share = distance > previousDistance ? (nextMark - previousDistance) / (distance - previousDistance) : 1
             let crossing = previousElapsed + (elapsedSec - previousElapsed) * min(max(share, 0), 1)
             splits.append(KilometerSplit(
-                kilometer: kilometersBefore + splits.count + 1,
+                kilometer: splits.count + 1,
                 durationSec: crossing - splitStartSec,
                 averagePowerW: powerCount > 0 ? powerSum / Double(powerCount) : nil
             ))
@@ -199,7 +191,7 @@ public struct KilometerSplitter: Hashable, Sendable {
             splitStartDistanceM = nextMark
             powerSum = 0
             powerCount = 0
-            nextMark = Double(kilometersBefore + splits.count + 1) * Self.splitMeters
+            nextMark = Double(splits.count + 1) * Self.splitMeters
         }
         lastElapsedSec = elapsedSec
         lastDistanceM = distance

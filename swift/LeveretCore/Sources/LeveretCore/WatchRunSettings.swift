@@ -13,17 +13,19 @@ public enum PowerSmoothingWindow: Int, Codable, CaseIterable, Hashable, Sendable
 /// The runs on which the watch pauses the run by itself when the runner stands still.
 public enum AutoPauseMode: String, Codable, CaseIterable, Hashable, Sendable {
     case off
-    /// Only runs of the easy family. A run with steps or a race keeps counting.
+    /// Only easy runs without structure. A structured workout or a race keeps counting.
     case easyRuns
     case always
 
-    /// Returns `true` when auto-pause works for a run of `family`.
+    /// Returns `true` when auto-pause works for a run of `family` with `stepCount` steps.
     ///
-    /// A free run and a race have no family, so only ``always`` pauses them.
-    public func applies(to family: RecordingFamily?) -> Bool {
+    /// A run with more than one step is a structured workout. With ``easyRuns`` it keeps counting,
+    /// so a standing recovery does not stop the clock of a time step. A free run and a race have
+    /// no family, so only ``always`` pauses them.
+    public func applies(to family: RecordingFamily?, stepCount: Int) -> Bool {
         switch self {
         case .off: return false
-        case .easyRuns: return family == .easy
+        case .easyRuns: return family == .easy && stepCount <= 1
         case .always: return true
         }
     }
