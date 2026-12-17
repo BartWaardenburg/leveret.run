@@ -63,6 +63,9 @@ export const familyBadge = <M>(h: Html.H<M>, family: WorkoutFamily): Span<M> =>
     })
     .children(FAMILY_NAMES[family]);
 
+/** A boolean as the value of an ARIA state such as `aria-pressed`. */
+export const ariaFlag = (on: boolean): "true" | "false" => (on ? "true" : "false");
+
 /** The heading of a page: the name in Source Serif 4. */
 export const pageHeading = <M>(h: Html.H<M>, title: string): Heading<M, "h1"> =>
   h.h1.class("rr-page-title").children(title);

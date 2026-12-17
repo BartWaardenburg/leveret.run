@@ -11,7 +11,11 @@ import {
   SessionInfoResponse,
 } from "@leveret/contract/Auth";
 import { BadRequestError, NotFoundError, Unauthorized } from "@leveret/contract/Errors";
+import { RouteListDocument } from "@leveret/contract/Routes";
 import { FitnessReportDocument, RunDetailDocument, RunListDocument } from "@leveret/contract/Runs";
+import { SettingsDocument } from "@leveret/contract/Settings";
+import { ShoeListDocument } from "@leveret/contract/Shoes";
+import { StretchListDocument } from "@leveret/contract/Stretches";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as HttpBody from "effect/http/HttpBody";
@@ -22,6 +26,7 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Query } from "effect/ui";
+import { HtmlFiles } from "effect/ui/html";
 
 /** The typed client of `LeveretApi`. */
 export class LeveretClient extends Context.Service<
@@ -58,6 +63,18 @@ export const SessionTag = Query.Tag("leveret/session");
 /** The queries that show runs, fitness or critical power. An import makes them stale. */
 export const RunsTag = Query.Tag("leveret/runs");
 
+/** The queries that show the shoes of the user. A run edit changes the mileage. */
+export const ShoesTag = Query.Tag("leveret/shoes");
+
+/** The queries that show the saved routes. */
+export const RoutesTag = Query.Tag("leveret/routes");
+
+/** The queries that show the Personal Stretches. */
+export const StretchesTag = Query.Tag("leveret/stretches");
+
+/** The queries that show the settings of the user. */
+export const SettingsTag = Query.Tag("leveret/settings");
+
 /** The session of the browser, or `null` when the user is signed out. */
 export class GetSession extends Query.Service<GetSession>()("leveret/GetSession", {
   success: Schema.NullOr(SessionInfoResponse),
@@ -88,6 +105,13 @@ export class GetSession extends Query.Service<GetSession>()("leveret/GetSession"
  * a page never shows the data of the previous user of the browser.
  */
 const UserArgs = { userId: Schema.String };
+
+/** The query arguments of a component whose props hold the user. */
+export const userQueryArgs = ({
+  props,
+}: {
+  readonly props: { readonly userId: string };
+}): { readonly userId: string } => ({ userId: props.userId });
 
 /** The runs of the user, newest first. */
 export class ListRuns extends Query.Service<ListRuns>()("leveret/ListRuns", {
@@ -143,6 +167,91 @@ export class GetFitness extends Query.Service<GetFitness>()("leveret/GetFitness"
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
+
+/** The shoes of the user, retired shoes included. */
+export class ListShoes extends Query.Service<ListShoes>()("leveret/ListShoes", {
+  args: UserArgs,
+  success: ShoeListDocument,
+  error: ReadError,
+  staleTime: "1 minute",
+  tags: [ShoesTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.shoes.list().pipe(Effect.mapError(readError));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The saved routes of the user. */
+export class ListRoutes extends Query.Service<ListRoutes>()("leveret/ListRoutes", {
+  args: UserArgs,
+  success: RouteListDocument,
+  error: ReadError,
+  staleTime: "1 minute",
+  tags: [RoutesTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.routes.list().pipe(Effect.mapError(readError));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The Personal Stretches of the user with their attempts. */
+export class ListStretches extends Query.Service<ListStretches>()("leveret/ListStretches", {
+  args: UserArgs,
+  success: StretchListDocument,
+  error: ReadError,
+  staleTime: "1 minute",
+  tags: [StretchesTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.stretches.list().pipe(Effect.mapError(readError));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The settings of the user: units, power smoothing, auto-pause and the CP mode. */
+export class GetSettings extends Query.Service<GetSettings>()("leveret/GetSettings", {
+  args: UserArgs,
+  success: SettingsDocument,
+  error: ReadError,
+  staleTime: "5 minutes",
+  tags: [SettingsTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.settings.get().pipe(Effect.mapError(readError));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/**
+ * The text of a failed write: the message of a 400 answer, a signed-out
+ * note, a missing record, a file that the browser could not read, or the
+ * API alert.
+ */
+export const writeFailureText = (error: unknown): string => {
+  if (Schema.is(BadRequestError)(error)) {
+    return error.message;
+  }
+  if (Schema.is(Unauthorized)(error)) {
+    return "Signed out.";
+  }
+  if (Schema.is(NotFoundError)(error)) {
+    return "Not found.";
+  }
+  if (error instanceof HtmlFiles.FileReadError) {
+    return "The file could not be read.";
+  }
+  return "The API does not answer.";
+};
 
 /** The body of a passkey check: the challenge and the credential JSON of the browser. */
 type VerifyPayload = typeof PasskeyRegisterVerifyRequest.Type;

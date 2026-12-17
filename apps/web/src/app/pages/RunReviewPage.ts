@@ -39,8 +39,9 @@ import {
   structureText,
   timeText,
 } from "../format.ts";
-import { GetRun, ListRuns } from "../leveret.ts";
+import { GetRun, ListRuns, userQueryArgs } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
+import { RunControls } from "./RunControls.ts";
 import {
   cardHeading,
   familyBadge,
@@ -1017,7 +1018,12 @@ const steadyLine = <M>(
         );
 };
 
-const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArray<RunSummary>) => {
+const review = <M>(
+  h: Html.H<M>,
+  userId: string,
+  detail: RunDetailDocument,
+  earlier: ReadonlyArray<RunSummary>,
+) => {
   const run = detail.run;
   const bars = signatureBars(run.signature64);
   const steps = detail.stepResults ?? [];
@@ -1029,7 +1035,7 @@ const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArr
       .class("rr-crumbs")
       .attr("aria-label", "Breadcrumb")
       .children(
-        h.a.attr("href", AppRoute.Home.href()).children("Runs"),
+        h.a.attr("href", AppRoute.Runs.href()).children("Runs"),
         h.span.attr("aria-hidden", "true").children("/"),
         h.span.attr("aria-current", "page").children(title),
       ),
@@ -1067,6 +1073,7 @@ const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArr
         ),
         headerReadouts(h, run, steps, earlier[0]),
       ),
+    RunControls(h, { key: `controls-${run.id}`, props: { userId, run } }),
     routeCard(h, detail, steps),
     chartSection(h, detail, steps),
     steps.length === 0 ? null : stepsTable(h, steps),
@@ -1076,8 +1083,9 @@ const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArr
 
 /**
  * The review of one run: the tinted header card with the readouts and the
- * steady-section decoupling, the route map with the elevation profile, the
- * workout strip above the 1 Hz chart lanes with the target bands, the
+ * steady-section decoupling, the edit and delete controls, the route map
+ * with the elevation profile, the workout strip above the 1 Hz chart lanes
+ * with the target bands, the
  * planned and actual steps with their target lanes, and the earlier runs of
  * the same family.
  */
@@ -1091,7 +1099,7 @@ export const RunReviewPage = Html.component({
       query: GetRun,
       args: ({ props }) => ({ userId: props.userId, runId: props.runId }),
     },
-    runs: { query: ListRuns, args: ({ props }) => ({ userId: props.userId }) },
+    runs: { query: ListRuns, args: userQueryArgs },
   },
 })
   .make({
@@ -1117,6 +1125,7 @@ export const RunReviewPage = Html.component({
         onSuccess: ({ value }) =>
           review(
             h,
+            h.props.userId,
             value,
             AsyncResult.isSuccess(h.queries.runs)
               ? earlierRunsOfFamily(value.run, h.queries.runs.value.runs)

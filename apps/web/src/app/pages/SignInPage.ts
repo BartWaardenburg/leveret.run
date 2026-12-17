@@ -173,7 +173,7 @@ export const SignInPage = Html.component({
           RunPasskeyCeremony.make({ action: "signIn" }),
         ),
       SucceededPasskey: ($) =>
-        $.set(SignInModel.Idle()).run(AppNavigation.Home.push().pipe(Command.asNoop)),
+        $.set(SignInModel.Idle()).run(AppNavigation.Runs.push().pipe(Command.asNoop)),
       FailedPasskey: ($, { message }) => $.set(SignInModel.Failed({ message })),
     },
     head: () => [Head.title("Sign in")],
@@ -218,7 +218,7 @@ export const SignInPage = Html.component({
                       .children(
                         h.span.class("rr-done").children(icon(h, "check", 15), "Signed in. "),
                         h.a
-                          .attr("href", AppRoute.Home.href())
+                          .attr("href", AppRoute.Runs.href())
                           .style({ fontWeight: "500" })
                           .children("Go to runs"),
                         ". Use Sign out to change account.",

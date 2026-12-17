@@ -193,7 +193,7 @@ export const WatchPage = Html.component({
                 .children(`Paired: ${model.state.deviceLabel}`)
             : null,
           model.state._tag === "Paired"
-            ? h.a.attr("href", AppRoute.Home.href()).children("Go to runs")
+            ? h.a.attr("href", AppRoute.Runs.href()).children("Go to runs")
             : null,
           alert === null
             ? null

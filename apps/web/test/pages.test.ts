@@ -16,6 +16,7 @@ import { handleWebRequest } from "../src/app/webRoutes.ts";
 import {
   type ApiFake,
   apiRoutes,
+  prepareRoutes,
   sampleRun,
   signedInRoutes,
   signedOutRoutes,
@@ -51,6 +52,10 @@ const signedIn = (): ApiFake => apiRoutes(signedInRoutes);
 /** Every page path of the application, with a word that its server render shows. */
 const PAGES: ReadonlyArray<readonly [string, string]> = [
   ["/", "tempo.fit"],
+  ["/runs", "tempo.fit"],
+  ["/prepare", "River loop"],
+  ["/plan", "Race power plan"],
+  ["/settings", "Power zones"],
   ["/signin", "Go to runs"],
   ["/import", "FIT files"],
   ["/fitness", "Critical power"],
@@ -73,7 +78,9 @@ const unreachableApi = Layer.succeed(
 describe("the server render", () => {
   it.effect.each(PAGES)("renders %s in Reed Rhythm with no NaN", ([path, text]) =>
     Effect.gen(function* () {
-      const page = yield* send(path, signedIn().layer, { headers: { cookie: COOKIE } });
+      const page = yield* send(path, apiRoutes(prepareRoutes).layer, {
+        headers: { cookie: COOKIE },
+      });
       expect(page.status).toBe(200);
       expect(page.contentType).toContain("text/html");
       expect(page.body).toContain(text);
@@ -403,6 +410,68 @@ describe("the API proxy", () => {
       expect(response.status).toBe(403);
       expect(api.requests).toStrictEqual([]);
     }),
+  );
+
+  it.effect("forwards a PATCH from a page on the same origin with its body", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({
+        "PATCH /runs/run-1": { status: 200, body: { version: 1, run: sampleRun } },
+      });
+      const payload = '{"title":"Hill reps","effort":4}';
+      const response = yield* send("/api/runs/run-1", api.layer, {
+        method: "PATCH",
+        headers: {
+          origin: "http://localhost",
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+          cookie: COOKIE,
+        },
+        body: payload,
+      });
+      expect(response.status).toBe(200);
+      const [request] = api.requests;
+      expect(request?.method).toBe("PATCH");
+      expect(request?.url).toBe("http://api.test/runs/run-1");
+      expect(request?.headers["content-type"]).toBe("application/json");
+      expect(request?.headers["cookie"]).toBe(COOKIE);
+      expect(request?.body).toBe(payload);
+    }),
+  );
+
+  it.effect("forwards a DELETE from a page on the same origin without a body", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({
+        "DELETE /routes/route-1": {
+          status: 200,
+          body: { version: 1, deletedRouteId: "route-1", changeSeq: 4 },
+        },
+      });
+      const response = yield* send("/api/routes/route-1", api.layer, {
+        method: "DELETE",
+        headers: { origin: "http://localhost", "sec-fetch-site": "same-origin", cookie: COOKIE },
+      });
+      expect(response.status).toBe(200);
+      expect(response.body).toContain("route-1");
+      const [request] = api.requests;
+      expect(request?.method).toBe("DELETE");
+      expect(request?.url).toBe("http://api.test/routes/route-1");
+      expect(request?.headers["content-type"]).toBeUndefined();
+      expect(request?.body).toBe("");
+    }),
+  );
+
+  it.effect.each(["PATCH", "DELETE"])(
+    "refuses a %s from another origin with 403 and does not call the API",
+    (method) =>
+      Effect.gen(function* () {
+        const api = apiRoutes({ "/runs/run-1": { status: 200, body: {} } });
+        const response = yield* send("/api/runs/run-1", api.layer, {
+          method,
+          headers: { origin: "https://attacker.example", cookie: COOKIE },
+        });
+        expect(response.status).toBe(403);
+        expect(api.requests).toStrictEqual([]);
+      }),
   );
 
   it.effect("forwards a POST without a body", () =>

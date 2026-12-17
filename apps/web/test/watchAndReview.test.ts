@@ -44,12 +44,13 @@ describe("the watch pairing page", () => {
   });
 
   layer(appTest("/watch", claimApi.layer), { buildPerTest: true })("/watch", (it) => {
-    it.effect("is in the sidebar and posts the code in capitals", () =>
+    it.effect("marks Settings in the sidebar and posts the code in capitals", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         assert.strictEqual(play.root.head().title, "Watch · Leveret");
-        const nav = play.root.get(HtmlLocator.role("link", { name: "Watch" }));
-        expect(nav.attrs?.["href"]).toBe("/watch");
+        // The watch pairing belongs to the settings, so the rail marks Settings.
+        const nav = play.root.get(HtmlLocator.role("link", { name: "Settings" }));
+        expect(nav.attrs?.["href"]).toBe("/settings");
         expect(nav.attrs?.["aria-current"]).toBe("page");
 
         // A pasted code with spaces is longer than six characters before normalization,

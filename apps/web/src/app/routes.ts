@@ -4,9 +4,13 @@ import { Route } from "effect/ui";
 /** The routes of the web application. `/*` is the catch-all. */
 export const AppRoute = Route.union({
   Home: Route.make("/"),
+  Runs: Route.make("/runs"),
   RunReview: Route.make("/runs/:runId", { params: { runId: Schema.NonEmptyString } }),
   Import: Route.make("/import"),
   Fitness: Route.make("/fitness"),
+  Prepare: Route.make("/prepare"),
+  Plan: Route.make("/plan"),
+  Settings: Route.make("/settings"),
   Watch: Route.make("/watch"),
   SignIn: Route.make("/signin"),
   NotFound: Route.make("/*"),
