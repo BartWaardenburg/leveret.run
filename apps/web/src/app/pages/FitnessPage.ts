@@ -1,17 +1,30 @@
+import type { DistanceRecords, RecordsDocument } from "@leveret/contract/Records";
 import type { FitnessDailyPoint, FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
+import { SettingsDocument, type UserSettings } from "@leveret/contract/Settings";
 import { fontStack, palette } from "@leveret/tokens/tokens";
 import type { IconName } from "@leveret/ui/components/icons";
 import { MetricStatView } from "@leveret/ui/components/MetricStatView";
 import { icon } from "@leveret/ui/components/icons";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Head } from "effect/ui";
+import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { finite, numberText, shortDayText, signedText } from "../format.ts";
-import { GetFitness, ListRuns } from "../leveret.ts";
+import { CP_CHANGE_MIN_W, type CpChange, cpChange } from "../criticalPower.ts";
+import { clockText, finite, numberText, shortDayText, signedText } from "../format.ts";
+import {
+  GetFitness,
+  GetRecords,
+  GetSettings,
+  LeveretClient,
+  ListRuns,
+  SettingsTag,
+  userQueryArgs,
+  writeFailureText,
+} from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
 import {
   bestEfforts,
@@ -21,7 +34,219 @@ import {
   criticalPowerFit,
   effortEligibility,
 } from "../runStats.ts";
-import { cardHeading, headCell, loading, numberCell, pageHeading, readFailure } from "../view.ts";
+import {
+  ariaFlag,
+  cardHeading,
+  headCell,
+  loading,
+  numberCell,
+  pageHeading,
+  readFailure,
+} from "../view.ts";
+
+/** The record list that the Best Efforts strip shows. */
+const RecordScope = Schema.Literals(["allTime", "currentYear"]);
+
+type RecordScope = typeof RecordScope.Type;
+
+const FitnessMessage = UiSchema.TaggedEnum({
+  ChoseScope: { scope: RecordScope },
+  AcceptedCp: { watts: Schema.Finite },
+  KeptCp: { watts: Schema.Finite },
+  SavedCp: { document: SettingsDocument },
+  FailedCp: { reason: Schema.String },
+});
+
+type FitnessMessage = typeof FitnessMessage.Type;
+
+/** Sets the manual CP to the fitted CP with `PATCH /settings` and writes the answer into the cache. */
+class AcceptFittedCp extends Command.Service<AcceptFittedCp>()("leveret/AcceptFittedCp", {
+  args: { userId: Schema.String, watts: Schema.Finite },
+  success: FitnessMessage,
+  invalidates: () => [SettingsTag],
+  writes: (message, { userId }) =>
+    message._tag === "SavedCp" ? [GetSettings.set({ userId }, message.document)] : [],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ watts }) =>
+        client.settings.update({ payload: { manualCpWatts: watts } }).pipe(
+          Effect.match({
+            onSuccess: (document) => FitnessMessage.SavedCp({ document }),
+            onFailure: (error) => FitnessMessage.FailedCp({ reason: writeFailureText(error) }),
+          }),
+        );
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The name of each standard distance of the records. */
+const DISTANCE_NAMES: Readonly<Record<number, string>> = {
+  400: "400 m",
+  1000: "1 km",
+  5000: "5 km",
+  10000: "10 km",
+  15000: "15 km",
+  21097: "Half marathon",
+  42195: "Marathon",
+};
+
+/** The name of a standard distance, such as `5 km`. */
+const distanceName = (distanceM: number): string =>
+  DISTANCE_NAMES[distanceM] ??
+  (distanceM < 1000 ? `${distanceM} m` : `${numberText(distanceM / 1000, 1)} km`);
+
+/** The best record of one distance in a scope, or `null` without one. */
+const bestRecord = (distance: DistanceRecords, scope: RecordScope) =>
+  Option.getOrNull(Arr.head(scope === "allTime" ? distance.allTime : distance.currentYear));
+
+/** The pace of a record in seconds per km. */
+const recordPace = (elapsedSeconds: number, distanceM: number): number | null =>
+  distanceM > 0 && elapsedSeconds > 0 ? elapsedSeconds / (distanceM / 1000) : null;
+
+/** One distance cell of the Best Efforts strip. */
+const recordCell = (h: Html.H<FitnessMessage>, distance: DistanceRecords, scope: RecordScope) => {
+  const record = bestRecord(distance, scope);
+  const name = distanceName(distance.distanceM);
+  return h.div
+    .key(String(distance.distanceM))
+    .attrs({ role: "group", "aria-label": `Best ${name}` })
+    .attr("data-distance", String(distance.distanceM))
+    .children(
+      h.span.class("rr-best-label").children(name),
+      h.span
+        .class("rr-best-value")
+        .children(record === null ? "-" : clockText(record.elapsedSeconds)),
+      record === null
+        ? h.span.class("rr-best-run").children("No effort")
+        : h.span
+            .class("rr-best-meta")
+            .children(
+              `${clockText(recordPace(record.elapsedSeconds, distance.distanceM))} /km`,
+              record.avgPower === null ? null : ` · ${numberText(record.avgPower)} W`,
+              record.avgHr === null ? null : ` · ${numberText(record.avgHr)} bpm`,
+            ),
+      record === null
+        ? null
+        : h.span
+            .class("rr-best-run")
+            .children(
+              h.a
+                .attr("href", AppRoute.RunReview.href({ params: { runId: record.runId } }))
+                .children(record.date),
+            ),
+    );
+};
+
+/** The scope toggle of the Best Efforts strip: all-time or this year. */
+const scopeToggle = (h: Html.H<FitnessMessage>, scope: RecordScope, year: number) =>
+  h.div
+    .class("rr-tabs")
+    .attrs({ role: "group", "aria-label": "Records period" })
+    .children(
+      Arr.map(
+        [
+          ["allTime", "All-time"],
+          ["currentYear", `This year`],
+        ] as const,
+        ([value, label]) =>
+          h.button
+            .key(value)
+            .class("rr-tab")
+            .attrs({
+              type: "button",
+              "aria-pressed": ariaFlag(scope === value),
+              title: value === "currentYear" ? String(year) : undefined,
+            })
+            .on("click", FitnessMessage.ChoseScope({ scope: value }))
+            .children(label),
+      ),
+    );
+
+/**
+ * The Best Efforts strip of `GET /records`: the fastest time at each
+ * standard distance, all-time or this year, with its pace, power, heart
+ * rate, date and run.
+ */
+const recordsStrip = (h: Html.H<FitnessMessage>, records: RecordsDocument, scope: RecordScope) =>
+  h.section
+    .class("rr-card", "rr-card-pad")
+    .attr("aria-label", "Best efforts")
+    .children(
+      h.div
+        .class("rr-card-head")
+        .children(cardHeading(h, "Best efforts"), scopeToggle(h, scope, records.year)),
+      records.distances.length === 0
+        ? h.p.class("rr-muted").style({ margin: "0" }).children("No efforts yet.")
+        : h.div
+            .class("rr-records")
+            .children(Arr.map(records.distances, (distance) => recordCell(h, distance, scope))),
+    );
+
+/** The evidence of a CP fit: the efforts that the fit used and its standard error. */
+interface FitEvidence {
+  readonly cpWatts: number;
+  readonly effortCount: number;
+  readonly standardErrorPct: number;
+}
+
+/**
+ * The fit of the loaded runs when it gives the CP of the fitness report,
+ * within `CP_CHANGE_MIN_W`, else `null`. The efforts and the error of
+ * another fit do not describe the CP of the report.
+ */
+const reportFit = (fit: FitEvidence | null, reportCpWatts: number | null): FitEvidence | null =>
+  fit === null || reportCpWatts === null || Math.abs(fit.cpWatts - reportCpWatts) >= CP_CHANGE_MIN_W
+    ? null
+    : fit;
+
+/**
+ * The provenance of a fitted CP: the efforts that the fit used, the window,
+ * and the fit error. Without a fit that gives the CP, only the window.
+ */
+const cpProvenanceLine = (fit: FitEvidence | null): string =>
+  fit === null
+    ? "Fitness report · 90 days"
+    : `${fit.effortCount} ${fit.effortCount === 1 ? "effort" : "efforts"} · 90 days · fit error ${numberText(fit.standardErrorPct, 1)}%`;
+
+/**
+ * The consent card of a new fitted CP: the new value and its change, where
+ * it comes from, and two equal choices: accept it as the manual CP, or keep
+ * the current CP for this visit.
+ */
+const cpConsentCard = (
+  h: Html.H<FitnessMessage>,
+  change: CpChange,
+  provenance: string,
+  saving: boolean,
+) =>
+  h.section
+    .class("rr-card", "rr-card-pad", "rr-consent")
+    .attr("aria-label", "CP update")
+    .children(
+      h.div.children(
+        h.h2(
+          `New CP ${change.fittedWatts} W `,
+          h.span.class("rr-muted").children(`(${signedText(change.deltaWatts)} W)`),
+        ),
+        h.p.class("rr-muted").children(provenance),
+      ),
+      h.div.class("rr-actions").children(
+        h.button
+          .attr("type", "button")
+          .class("rr-button", "rr-button-quiet")
+          .disabled(saving)
+          .on("click", FitnessMessage.AcceptedCp({ watts: change.fittedWatts }))
+          .children(saving ? "Saving" : `Accept ${change.fittedWatts} W`),
+        h.button
+          .attr("type", "button")
+          .class("rr-button", "rr-button-quiet")
+          .disabled(saving)
+          .on("click", FitnessMessage.KeptCp({ watts: change.fittedWatts }))
+          .children(`Keep ${change.currentWatts} W`),
+      ),
+    );
 
 /** The number of recent days in the fitness table. */
 const RECENT_DAYS = 14;
@@ -187,9 +412,9 @@ const bestsStrip = <M>(h: Html.H<M>, runs: ReadonlyArray<RunSummary>) => {
     ? null
     : h.section
         .class("rr-card", "rr-card-pad", "rr-bests")
-        .attr("aria-label", "Best efforts")
+        .attr("aria-label", "Power bests")
         .children(
-          h.h2("Best efforts", h.small("Power, all runs")),
+          h.h2("Power bests", h.small("All runs")),
           Arr.map(bests, (best) =>
             h.div
               .key(String(best.seconds))
@@ -426,7 +651,48 @@ const cpHistoryCard = <M>(
     );
 };
 
-const report = <M>(h: Html.H<M>, value: FitnessReportDocument, runs: ReadonlyArray<RunSummary>) => {
+/** The state of the page around the report: the records scope and the CP consent. */
+interface FitnessState {
+  readonly scope: RecordScope;
+  readonly records: RecordsDocument | null;
+  readonly settings: UserSettings | null;
+  readonly kept: number | null;
+  readonly saving: boolean;
+  readonly accepted: number | null;
+  readonly failure: string | null;
+}
+
+/** The CP consent card, the status after an accept, or the failure of the accept. */
+const cpConsent = (
+  h: Html.H<FitnessMessage>,
+  state: FitnessState,
+  cp: number | null,
+  provenance: string,
+) => {
+  const change = cpChange(state.settings, cp);
+  return [
+    change === null || change.fittedWatts === state.kept
+      ? null
+      : cpConsentCard(h, change, provenance, state.saving),
+    state.accepted === null
+      ? null
+      : h.p
+          .attr("role", "status")
+          .class("rr-status")
+          .style({ margin: "0" })
+          .children(`Manual CP set to ${state.accepted} W.`),
+    state.failure === null
+      ? null
+      : h.p.attr("role", "alert").class("rr-alert").style({ margin: "0" }).children(state.failure),
+  ];
+};
+
+const report = (
+  h: Html.H<FitnessMessage>,
+  value: FitnessReportDocument,
+  runs: ReadonlyArray<RunSummary>,
+  state: FitnessState,
+) => {
   const rows = cpProvenance(value.cpHistory, runs);
   const cp = finite(value.latestCpWatts);
   const fit = cp === null ? null : criticalPowerFit(runs);
@@ -439,6 +705,7 @@ const report = <M>(h: Html.H<M>, value: FitnessReportDocument, runs: ReadonlyArr
   return h.div
     .style({ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "16px" })
     .children(
+      cpConsent(h, state, cp, cpProvenanceLine(reportFit(fit, cp))),
       h.div.class("rr-hero-grid").children(
         hero(
           h,
@@ -486,6 +753,7 @@ const report = <M>(h: Html.H<M>, value: FitnessReportDocument, runs: ReadonlyArr
               h.div.class("rr-card-head").children(cardHeading(h, "Load")),
               loadChart(h, value.series),
             ),
+      state.records === null ? null : recordsStrip(h, state.records, state.scope),
       cpHistoryCard(h, cp, rows, checks, runs.length > 0),
       bestsStrip(h, runs),
       h.section.class("rr-card", "rr-card-pad").children(
@@ -518,24 +786,45 @@ const report = <M>(h: Html.H<M>, value: FitnessReportDocument, runs: ReadonlyArr
 };
 
 /**
- * The critical power with its provenance, the bests at standard durations,
- * and the fitness, fatigue and form of the user.
+ * The critical power with its provenance and the consent card of a new
+ * fitted CP, the Best Efforts at standard distances, the power bests at
+ * standard durations, and the fitness, fatigue and form of the user.
  */
 export const FitnessPage = Html.component({
   name: "FitnessPage",
   props: Schema.Struct({ userId: Schema.String }),
-  model: Schema.Null,
-  message: Schema.Never,
+  model: Schema.Struct({
+    scope: RecordScope,
+    kept: Schema.NullOr(Schema.Finite),
+    saving: Schema.Boolean,
+    accepted: Schema.NullOr(Schema.Finite),
+    failure: Schema.NullOr(Schema.String),
+  }),
+  message: FitnessMessage,
   queries: {
-    fitness: { query: GetFitness, args: ({ props }) => ({ userId: props.userId }) },
-    runs: { query: ListRuns, args: ({ props }) => ({ userId: props.userId }) },
+    fitness: { query: GetFitness, args: userQueryArgs },
+    runs: { query: ListRuns, args: userQueryArgs },
+    records: { query: GetRecords, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
   },
 })
   .make({
-    init: () => null,
-    update: ($) => $.model,
+    init: () => ({ scope: "allTime", kept: null, saving: false, accepted: null, failure: null }),
+    update: {
+      ChoseScope: ($, { scope }) => $.evolve({ scope }),
+      AcceptedCp: ($, { watts }) =>
+        $.model.saving
+          ? $.evolve({})
+          : $.evolve({ saving: true, accepted: null, failure: null }).run(
+              AcceptFittedCp.make({ userId: $.props.userId, watts }),
+            ),
+      KeptCp: ($, { watts }) => $.evolve({ kept: watts, accepted: null, failure: null }),
+      SavedCp: ($, { document }) =>
+        $.evolve({ saving: false, accepted: document.settings.manualCpWatts }),
+      FailedCp: ($, { reason }) => $.evolve({ saving: false, failure: reason }),
+    },
     head: () => [Head.title("Fitness")],
-    view: (h) =>
+    view: (h, model) =>
       h.section.class("rr-page").children(
         pageHeading(h, "Fitness and critical power"),
         AsyncResult.match(h.queries.fitness, {
@@ -546,8 +835,25 @@ export const FitnessPage = Html.component({
               h,
               value,
               AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : [],
+              {
+                ...model,
+                records: AsyncResult.isSuccess(h.queries.records) ? h.queries.records.value : null,
+                settings: AsyncResult.isSuccess(h.queries.settings)
+                  ? h.queries.settings.value.settings
+                  : null,
+              },
             ),
         }),
       ),
   })
-  .pipe(Component.provide(Layer.mergeAll(GetFitness.layer, ListRuns.layer)));
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(
+        GetFitness.layer,
+        ListRuns.layer,
+        GetRecords.layer,
+        GetSettings.layer,
+        AcceptFittedCp.layer,
+      ),
+    ),
+  );

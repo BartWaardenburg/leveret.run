@@ -228,6 +228,33 @@ export const kilometreMarks = (
 };
 
 /**
+ * The path data of the samples from index `from` to index `to`, both
+ * included, on the same projection as the whole route, so the part lies on
+ * the trace of the map. `null` when the part has fewer than two positions.
+ */
+export const routePart = (
+  columns: {
+    readonly lat: ReadonlyArray<number | null>;
+    readonly lon: ReadonlyArray<number | null>;
+  },
+  frame: RouteFrame,
+  from: number,
+  to: number,
+): string | null => {
+  const points = projectRoute(columns.lat, columns.lon, frame);
+  if (points === null) {
+    return null;
+  }
+  const low = Math.max(0, Math.min(from, to));
+  const high = Math.min(points.length - 1, Math.max(from, to));
+  const part = Arr.filter(
+    points.slice(low, high + 1),
+    (point): point is RoutePoint => point !== null,
+  );
+  return part.length < MIN_ROUTE_POINTS ? null : strokePath(part);
+};
+
+/**
  * The route of a run on a map of `frame`, with each sample in its tone.
  * `null` for a run without a GPS trace, such as an indoor run.
  */

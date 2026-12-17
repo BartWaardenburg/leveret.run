@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as RegExpEscape from "effect/RegExp";
 import * as Str from "effect/String";
+import { ROUTE_HIGHLIGHT } from "../src/components/RouteMapView.ts";
 import { reedRhythmStyle } from "../src/styles.ts";
 
 /** The relative luminance of a `#RRGGBB` colour (WCAG 2.2). */
@@ -68,6 +69,12 @@ describe("the contrast of the controls (WCAG 2.2 AA, 1.4.11)", () => {
     const ring = opaqueColor(outline?.[1] ?? "");
     expect(ring).not.toBeNull();
     expect(contrast(ring ?? "", palette.paper)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("draws the edge of a highlighted route part at 3:1 on the paper of the map", () => {
+    expect(ROUTE_HIGHLIGHT.ground).toBe(palette.paper);
+    expect(contrast(ROUTE_HIGHLIGHT.edge, ROUTE_HIGHLIGHT.ground)).toBeGreaterThanOrEqual(3);
+    expect(ROUTE_HIGHLIGHT.edgeWidth - ROUTE_HIGHLIGHT.coreWidth).toBeGreaterThanOrEqual(4);
   });
 
   it("draws the placeholder of the pairing code at 3:1 on paper", () => {

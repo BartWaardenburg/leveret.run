@@ -7,6 +7,7 @@ import {
   MIN_ROUTE_POINTS,
   projectRoute,
   routeGeometry,
+  routePart,
   routeSegments,
 } from "../src/geometry/route.ts";
 
@@ -98,5 +99,27 @@ describe("the elevation profile of a run", () => {
     expect(profile?.maxM).toBe(4);
     expect(profile?.totalKm).toBe(1);
     expect(profile?.line).toBe("M10 50L100 50L190 50");
+  });
+});
+
+describe("the part of a route in a selected range", () => {
+  const columns = {
+    lat: [52, 52.001, null, 52.003, 52.004],
+    lon: [5, 5, null, 5.001, 5.001],
+  };
+
+  it("draws the samples of the range on the projection of the whole route", () => {
+    const points = projectRoute(columns.lat, columns.lon, FRAME);
+    const part = routePart(columns, FRAME, 3, 1);
+    const second = points?.[1];
+    const fourth = points?.[3];
+    expect(second).toBeDefined();
+    expect(fourth).toBeDefined();
+    expect(part).toBe(`M${second?.x} ${second?.y}L${fourth?.x} ${fourth?.y}`);
+  });
+
+  it("gives no part with fewer than two positions or without a route", () => {
+    expect(routePart(columns, FRAME, 1, 2)).toBeNull();
+    expect(routePart({ lat: [null, null], lon: [null, null] }, FRAME, 0, 1)).toBeNull();
   });
 });
