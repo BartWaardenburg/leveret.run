@@ -238,16 +238,19 @@ const editForm = (
     .attrs({ "aria-label": "Edit run", novalidate: "" })
     .on("submit", () => ControlsMessage.SubmittedEdit())
     .children(
-      h.label.class("rr-field").children(
-        "Title",
-        h.input
-          .class("rr-input")
-          .attrs({ type: "text", name: "title", autocomplete: "off" })
-          .value(form.title)
-          .on("input", ({ value }) =>
-            ControlsMessage.UpdatedField({ field: "title", text: value }),
-          ),
-      ),
+      h.label
+        .class("rr-field")
+        .style({ gridColumn: "1 / -1" })
+        .children(
+          "Title",
+          h.input
+            .class("rr-input")
+            .attrs({ type: "text", name: "title", autocomplete: "off" })
+            .value(form.title)
+            .on("input", ({ value }) =>
+              ControlsMessage.UpdatedField({ field: "title", text: value }),
+            ),
+        ),
       selectField(
         h,
         "family",

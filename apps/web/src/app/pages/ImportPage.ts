@@ -223,6 +223,7 @@ export const ImportPage = Html.component({
           ? null
           : h.div
               .class("rr-card", "rr-card-pad", "rr-table-wrap")
+              .attrs({ tabindex: "0", role: "region", "aria-label": "Import results" })
               .style({ maxWidth: "760px" })
               .children(
                 h.table

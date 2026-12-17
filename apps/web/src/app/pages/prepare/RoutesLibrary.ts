@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html, HtmlFiles } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { decodePolyline, routeFromGpx } from "../../gpx.ts";
 import {
@@ -152,12 +152,19 @@ const routeOutline = <M>(h: Html.H<M>, route: SavedRoute) => {
   );
 };
 
+/** The Keep button inside the active delete confirmation. */
+const KEEP_ROUTE_BUTTON = Html.ref("RouteDeleteKeep", "button");
+
+/** The Delete button of the route whose confirmation was just cancelled. */
+const DELETE_ROUTE_BUTTON = Html.ref("RouteDeleteTrigger", "button");
+
 /** The delete action of a route card: a quiet button, or the confirmation. */
 const deleteControl = (
   h: Html.H<RoutesMessage>,
   route: SavedRoute,
   confirming: string | null,
   deleting: string | null,
+  focusRouteId: string | null,
 ) =>
   confirming === route.id
     ? h.div
@@ -173,12 +180,13 @@ const deleteControl = (
             .on("click", RoutesMessage.ConfirmedDelete({ routeId: route.id }))
             .children(deleting === route.id ? "Deleting" : "Delete route"),
           h.button
+            .ref(KEEP_ROUTE_BUTTON)
             .attr("type", "button")
             .class("rr-button", "rr-button-quiet", "rr-button-sm")
             .on("click", RoutesMessage.CancelledDelete())
             .children("Keep"),
         )
-    : h.button
+    : (focusRouteId === route.id ? h.button.ref(DELETE_ROUTE_BUTTON) : h.button)
         .attrs({ type: "button", "aria-label": `Delete ${route.name}` })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
         .on("click", RoutesMessage.AskedDelete({ routeId: route.id }))
@@ -190,6 +198,7 @@ const routeCard = (
   route: SavedRoute,
   confirming: string | null,
   deleting: string | null,
+  focusRouteId: string | null,
 ) =>
   h.article
     .key(route.id)
@@ -215,7 +224,9 @@ const routeCard = (
           breakdownBar(h, "Waytype", route.waytypeBreakdown),
           breakdownBar(h, "Surface", route.surfaceBreakdown),
         ),
-      h.div.class("rr-card-actions").children(deleteControl(h, route, confirming, deleting)),
+      h.div
+        .class("rr-card-actions")
+        .children(deleteControl(h, route, confirming, deleting, focusRouteId)),
     );
 
 /** The outcome line of the last write, or `null`. */
@@ -262,13 +273,20 @@ export const RoutesLibrary = Html.component({
     importing: Schema.Boolean,
     confirming: Schema.NullOr(Schema.String),
     deleting: Schema.NullOr(Schema.String),
+    focusRouteId: Schema.NullOr(Schema.String),
     notice: Notice,
   }),
   message: RoutesMessage,
   queries: { routes: { query: ListRoutes, args: userQueryArgs } },
 })
   .make({
-    init: () => ({ importing: false, confirming: null, deleting: null, notice: Notice.None() }),
+    init: () => ({
+      importing: false,
+      confirming: null,
+      deleting: null,
+      focusRouteId: null,
+      notice: Notice.None(),
+    }),
     update: {
       ChoseGpx: ($, { files }) => {
         const file = files[0];
@@ -283,13 +301,25 @@ export const RoutesLibrary = Html.component({
       SavedRoute: ($, { name }) => $.evolve({ importing: false, notice: Notice.Saved({ name }) }),
       FailedRoute: ($, { reason }) =>
         $.evolve({ importing: false, notice: Notice.Failed({ reason }) }),
-      AskedDelete: ($, { routeId }) => $.evolve({ confirming: routeId, notice: Notice.None() }),
-      CancelledDelete: ($) => $.evolve({ confirming: null }),
+      AskedDelete: ($, { routeId }) =>
+        $.evolve({ confirming: routeId, focusRouteId: routeId, notice: Notice.None() }).run(
+          HtmlCommand.focus(KEEP_ROUTE_BUTTON, () => Component.noop),
+        ),
+      CancelledDelete: ($) =>
+        $.evolve({ confirming: null }).run(
+          HtmlCommand.focus(DELETE_ROUTE_BUTTON, () => Component.noop),
+        ),
       ConfirmedDelete: ($, { routeId }) =>
         $.model.deleting === null
           ? $.evolve({ deleting: routeId }).run(DeleteRoute.make({ routeId }))
           : $.evolve({}),
-      DeletedRoute: ($) => $.evolve({ deleting: null, confirming: null, notice: Notice.Deleted() }),
+      DeletedRoute: ($) =>
+        $.evolve({
+          deleting: null,
+          confirming: null,
+          focusRouteId: null,
+          notice: Notice.Deleted(),
+        }),
       FailedDelete: ($, { reason }) =>
         $.evolve({ deleting: null, notice: Notice.Failed({ reason }) }),
     },
@@ -316,7 +346,7 @@ export const RoutesLibrary = Html.component({
                     .class("rr-route-list")
                     .children(
                       Arr.map(value.routes, (route) =>
-                        routeCard(h, route, model.confirming, model.deleting),
+                        routeCard(h, route, model.confirming, model.deleting, model.focusRouteId),
                       ),
                     ),
           }),

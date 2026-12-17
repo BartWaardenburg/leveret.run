@@ -876,7 +876,18 @@ export const TimeSeriesChartView = Html.component({
           .on("pointerleave", (pointer) =>
             ChartMessage.Left({ touch: pointer.pointerType === "touch" }),
           )
-          .on("keydown", ({ key }) => ChartMessage.PressedKey({ key, slots: frame.slots }))
+          .on(
+            "keydown",
+            ({ key }) =>
+              key === "ArrowLeft" ||
+              key === "ArrowRight" ||
+              key === "Home" ||
+              key === "End" ||
+              key === "Escape"
+                ? ChartMessage.PressedKey({ key, slots: frame.slots })
+                : undefined,
+            { preventDefault: true },
+          )
           .on("blur", ChartMessage.Left({ touch: false }))
           .children(
             powerFill(h),

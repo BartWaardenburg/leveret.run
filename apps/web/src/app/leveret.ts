@@ -311,7 +311,7 @@ export class GetAccountDeletion extends Query.Service<GetAccountDeletion>()(
     success: AccountDeletionStatus,
     error: ReadError,
     staleTime: "30 seconds",
-    tags: [AccountTag, SessionTag],
+    tags: [AccountTag, RunsTag, ShoesTag, RoutesTag, StretchesTag, PlanTag, SessionTag],
   },
 ) {
   static readonly layer = this.toLayer(

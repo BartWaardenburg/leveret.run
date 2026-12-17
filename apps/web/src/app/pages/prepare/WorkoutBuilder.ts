@@ -10,8 +10,9 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { type CpSource, type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
-import { clockText, numberText } from "../../format.ts";
-import { GetFitness, GetSettings, userQueryArgs } from "../../leveret.ts";
+import { clockText, finite, numberText } from "../../format.ts";
+import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "../../leveret.ts";
+import { criticalPowerFit } from "../../runStats.ts";
 import {
   applyEdits,
   type BalancePoint,
@@ -214,12 +215,19 @@ const catalogueList = (h: Html.H<BuilderMessage>, chosen: string) =>
       ),
   );
 
+/** The label of W' in the readout, by whether it comes from the runner's CP fit or the default. */
+const W_PRIME_LABELS: Readonly<Record<"fitted" | "default", string>> = {
+  fitted: "W' (fitted)",
+  default: "W' (default)",
+};
+
 /** The W' readout: the verdict of `validateWorkout`, the lowest balance and the inputs used. */
 const wPrimeReadout = <M>(
   h: Html.H<M>,
   built: Workout,
   physiology: Physiology,
   cpSource: CpSource | "default",
+  wPrimeSource: "fitted" | "default",
 ) => {
   const verdict = workoutVerdict(built, physiology);
   const trace = wPrimeTrace(built, physiology);
@@ -250,7 +258,12 @@ const wPrimeReadout = <M>(
                 h.dd(`${numberText((lowest / physiology.wPrimeJoules) * 100)}%`),
               ),
               h.div(h.dt(CP_LABELS[cpSource]), h.dd(`${numberText(physiology.cpWatts)} W`)),
-              h.div(h.dt("W' (default)"), h.dd(`${numberText(physiology.wPrimeJoules / 1000)} kJ`)),
+              h.div(
+                h.dt(W_PRIME_LABELS[wPrimeSource]),
+                h.dd(
+                  `${numberText(physiology.wPrimeJoules / 1000, wPrimeSource === "fitted" ? 1 : 0)} kJ`,
+                ),
+              ),
             ),
         ),
       verdict.ok
@@ -265,12 +278,18 @@ const wPrimeReadout = <M>(
 };
 
 /** The builder card: the strip, the structure line, the inputs and the W' readout. */
-const builderCard = (h: Html.H<BuilderMessage>, model: BuilderModel, cp: EffectiveCp | null) => {
+const builderCard = (
+  h: Html.H<BuilderMessage>,
+  model: BuilderModel,
+  cp: EffectiveCp | null,
+  fittedWPrimeJ: number | null,
+) => {
   const base = workoutById(model.workoutId);
   const built = builtWorkout(model);
+  const wPrimeSource: "fitted" | "default" = fittedWPrimeJ === null ? "default" : "fitted";
   const physiology: Physiology = {
     cpWatts: cp?.watts ?? DEFAULT_CP_WATTS,
-    wPrimeJoules: DEFAULT_W_PRIME_J,
+    wPrimeJoules: fittedWPrimeJ ?? DEFAULT_W_PRIME_J,
   };
   return h.div.class("rr-card", "rr-card-pad", "rr-stack").children(
     h.div
@@ -280,12 +299,15 @@ const builderCard = (h: Html.H<BuilderMessage>, model: BuilderModel, cp: Effecti
         cardHeading(h, built.name),
         h.span.class("rr-muted").children(clockText(workoutSeconds(built))),
       ),
-    h.div.class("rr-strip-wrap").children(
-      WorkoutStripView(h, {
-        key: "strip",
-        props: { steps: stripSteps(built), width: CHART.width, height: 36 },
-      }),
-    ),
+    h.div
+      .class("rr-strip-wrap")
+      .attrs({ tabindex: "0", role: "region", "aria-label": "Workout structure" })
+      .children(
+        WorkoutStripView(h, {
+          key: "strip",
+          props: { steps: stripSteps(built), width: CHART.width, height: 42 },
+        }),
+      ),
     h.p.class("rr-muted").style({ margin: "0" }).children(structureLine(built)),
     h.div
       .class("rr-form")
@@ -303,7 +325,7 @@ const builderCard = (h: Html.H<BuilderMessage>, model: BuilderModel, cp: Effecti
               .children("Reset"),
           ),
       ),
-    wPrimeReadout(h, built, physiology, cp?.source ?? "default"),
+    wPrimeReadout(h, built, physiology, cp?.source ?? "default", wPrimeSource),
   );
 };
 
@@ -311,7 +333,7 @@ const builderCard = (h: Html.H<BuilderMessage>, model: BuilderModel, cp: Effecti
  * The workout catalogue and the W' builder: the starter workouts, and the
  * chosen workout as a strip with its repeat count, work duration and work
  * intensity. The readout checks the workout with `validateWorkout` and
- * draws the W' balance for the critical power of the runner.
+ * draws the W' balance for the critical power and fitted W' of the runner.
  */
 export const WorkoutBuilder = Html.component({
   name: "WorkoutBuilder",
@@ -319,6 +341,7 @@ export const WorkoutBuilder = Html.component({
   model: BuilderModel,
   message: BuilderMessage,
   queries: {
+    runs: { query: ListRuns, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
     settings: { query: GetSettings, args: userQueryArgs },
   },
@@ -334,19 +357,25 @@ export const WorkoutBuilder = Html.component({
       ResetWorkout: ($) => $.set(modelOf(workoutById($.model.workoutId))),
     },
     view: (h, model) => {
+      const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
       const fittedCp = AsyncResult.isSuccess(h.queries.fitness)
-        ? h.queries.fitness.value.latestCpWatts
+        ? finite(h.queries.fitness.value.latestCpWatts)
         : null;
       const settings = AsyncResult.isSuccess(h.queries.settings)
         ? h.queries.settings.value.settings
         : null;
+      const fit = runs === null || fittedCp === null ? null : criticalPowerFit(runs);
+      const fittedWPrimeJ =
+        fit !== null && Number.isFinite(fit.wPrimeKj) && fit.wPrimeKj > 0
+          ? Math.round(fit.wPrimeKj * 1000)
+          : null;
       return h.section
         .class("rr-grid2", "rr-builder")
         .attr("aria-label", "Workouts")
         .children(
           catalogueList(h, model.workoutId),
-          builderCard(h, model, effectiveCp(settings, fittedCp)),
+          builderCard(h, model, effectiveCp(settings, fittedCp), fittedWPrimeJ),
         );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(GetFitness.layer, GetSettings.layer)));
+  .pipe(Component.provide(Layer.mergeAll(ListRuns.layer, GetFitness.layer, GetSettings.layer)));

@@ -484,7 +484,7 @@ describe("the persisted plan", () => {
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
           expect(HtmlLocator.value(play.root.get(goal))).toBe("2:50:00");
           yield* play.expect(seasonWeek("Week 1, Base, load 320")).toExist();
-          yield* play.expect(seasonWeek("Week 12, Taper, load 180")).toExist();
+          yield* play.expect(seasonWeek("Week 12, Race, load 180")).toExist();
           expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 3"]);
 
           yield* play.type(goal, "2:48:00");
@@ -530,10 +530,11 @@ describe("the persisted plan", () => {
         yield* play.change(goal, "xx");
         yield* play.expect(Locator.attr("id", "plan-goal-problem")).toExist();
         yield* play.expect(goal).toHaveAttribute("aria-invalid", "true");
+        yield* play.expect(status).toHaveText("Fix goal time to save");
         expect(yield* putBodies(invalidGoalApi)).toHaveLength(1);
 
         yield* play.click(HtmlLocator.role("button", { name: "Remove Vacation, week 5" }));
-        yield* play.expect(status).toHaveText("Saved");
+        yield* play.expect(status).toHaveText("Fix goal time to save");
         const bodies = yield* putBodies(invalidGoalApi);
         expect(bodies).toHaveLength(2);
         expect(bodies[1]).toStrictEqual({

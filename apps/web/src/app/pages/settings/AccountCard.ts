@@ -198,6 +198,12 @@ const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep) =>
     .attrs({ role: "group", "aria-label": "Delete account" })
     .children(
       h.b("Delete the account and all its data after 14 days?"),
+      h.p
+        .class("rr-muted")
+        .style({ margin: "0", flexBasis: "100%" })
+        .children(
+          "Watch and other device sessions are signed out immediately and are not restored if deletion is cancelled.",
+        ),
       h.button
         .attr("type", "button")
         .class("rr-button", "rr-button-danger", "rr-button-sm")

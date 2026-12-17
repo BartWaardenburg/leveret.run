@@ -146,8 +146,25 @@ export const parseClock = (text: string): number | null => {
   return seconds > 0 ? seconds : null;
 };
 
+/** The shortest realistic goal time for any race distance, in seconds (10 minutes). */
+const MIN_GOAL_SECONDS = 600;
+
+/**
+ * Parses a race goal time for `distance`. Half marathon and marathon require
+ * three-part `H:MM:SS` so ambiguous shorthand such as `1:29` is rejected.
+ * Any distance rejects times under 10 minutes.
+ */
+export const parseGoalClock = (text: string, distance: RaceDistance): number | null => {
+  const needsHours = distance === "half" || distance === "marathon";
+  if (needsHours && !/^\s*\d+:[0-5]\d:[0-5]\d\s*$/u.test(text)) {
+    return null;
+  }
+  const seconds = parseClock(text);
+  return seconds !== null && seconds >= MIN_GOAL_SECONDS ? seconds : null;
+};
+
 /** The phases of a season. */
-export type SeasonPhase = "base" | "build" | "peak" | "taper";
+export type SeasonPhase = "base" | "build" | "peak" | "taper" | "race";
 
 /** The name of each phase. */
 export const PHASE_NAMES: Readonly<Record<SeasonPhase, string>> = {
@@ -155,13 +172,16 @@ export const PHASE_NAMES: Readonly<Record<SeasonPhase, string>> = {
   build: "Build",
   peak: "Peak",
   taper: "Taper",
+  race: "Race",
 };
 
-/** One week of the season: the phase and the planned load. */
+/** One week of the season: the phase, the planned load, and its deload/B-race flags. */
 export interface SeasonWeek {
   readonly week: number;
   readonly phase: SeasonPhase;
   readonly load: number;
+  readonly isDeload: boolean;
+  readonly isBRace: boolean;
 }
 
 /** The phase and the load factor of each of the 12 weeks, with a lighter fourth week. */
@@ -193,6 +213,8 @@ export const seasonWeeks = (fitness: number | null): ReadonlyArray<SeasonWeek> =
     week: index + 1,
     phase,
     load: Math.round(base * factor),
+    isDeload: Arr.contains(DELOAD_WEEKS, index + 1),
+    isBRace: false,
   }));
 };
 
@@ -292,7 +314,7 @@ const epochDay = (date: string): number | null => {
 };
 
 /** The `YYYY-MM-DD` date of epoch milliseconds in UTC. */
-const isoDateOf = (epochMs: number): string =>
+export const isoDateOf = (epochMs: number): string =>
   DateTime.formatIsoDateUtc(DateTime.makeUnsafe(epochMs));
 
 /** The date `days` days after a `YYYY-MM-DD` date. */
@@ -309,17 +331,30 @@ export const mondayOf = (epochMs: number): string => {
 const byWeekNumber = Order.mapInput(Order.Number, (week: PlanBlockWeek) => week.weekNumber);
 const byStartDate = Order.mapInput(Order.String, (week: PlanBlockWeek) => week.startDate);
 
-/** The phase of a block week as the season strip shows it: the race week is a taper week. */
-const seasonPhase = (phase: PlanBlockWeek["phase"]): SeasonPhase =>
-  phase === "race" ? "taper" : phase;
-
 /** The block weeks in order of week number, as the season strip shows them. */
 export const seasonOf = (weeks: ReadonlyArray<PlanBlockWeek>): ReadonlyArray<SeasonWeek> =>
   Arr.map(Arr.sort(weeks, byWeekNumber), (week) => ({
     week: week.weekNumber,
-    phase: seasonPhase(week.phase),
+    phase: week.phase,
     load: Math.round(week.loadBudget),
+    isDeload: week.isDeload,
+    isBRace: week.isBRace,
   }));
+
+/**
+ * The active week number of `weeks` for `todayDate`. Falls back to week 1
+ * when `todayDate` is missing, before the block starts, or after it ends.
+ */
+export const activeWeekNumber = (
+  weeks: ReadonlyArray<PlanBlockWeek>,
+  todayDate: string | null,
+): number => {
+  if (todayDate === null || weeks.length === 0) {
+    return 1;
+  }
+  const week = weekOfDate(weeks, todayDate);
+  return week !== null && Arr.some(weeks, (item) => item.weekNumber === week) ? week : 1;
+};
 
 /**
  * The block weeks of the starter season that begins on `startDate`. Week 1

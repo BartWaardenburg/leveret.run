@@ -23,7 +23,7 @@ const DraftField = Schema.Literals(["name", "distanceM", "elevationGainM"]);
 const SheetState = UiSchema.TaggedEnum({
   Open: {},
   Saving: {},
-  Failed: { reason: Schema.String },
+  Failed: { field: Schema.NullOr(DraftField), reason: Schema.String },
   Saved: { name: Schema.String },
 });
 
@@ -40,8 +40,22 @@ type SheetMessage = typeof SheetMessage.Type;
 /** What the sheet tells the review: the runner closed it. */
 const SheetEvents = UiSchema.TaggedEnum({ Closed: {} });
 
-/** The name field, which takes the focus when the sheet opens. */
+/** The input refs, so validation focuses the specific field that failed. */
 const NAME_FIELD = Html.ref("StretchSheetName", "input");
+const DISTANCE_FIELD = Html.ref("StretchSheetDistance", "input");
+const GAIN_FIELD = Html.ref("StretchSheetGain", "input");
+
+const fieldRef = (field: typeof DraftField.Type) =>
+  field === "name" ? NAME_FIELD : field === "distanceM" ? DISTANCE_FIELD : GAIN_FIELD;
+
+const fieldValidation = (
+  state: typeof SheetState.Type,
+  field: typeof DraftField.Type,
+): { readonly describedBy: string } | undefined =>
+  state._tag === "Failed" && state.field === field ? { describedBy: SHEET_ERROR_ID } : undefined;
+
+/** The id of the validation error linked to the failing field. */
+const SHEET_ERROR_ID = "stretch-sheet-error";
 
 /** Saves a Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRangeStretch", {
@@ -137,10 +151,13 @@ export const SaveStretchSheet = Html.component({
         });
         return checked.ok
           ? $.evolve({ state: SheetState.Saving() }).run(CreateStretch.make(checked.request))
-          : $.evolve({ state: SheetState.Failed({ reason: checked.reason }) });
+          : $.evolve({
+              state: SheetState.Failed({ field: checked.field, reason: checked.reason }),
+            }).run(HtmlCommand.focus(fieldRef(checked.field), () => Component.noop));
       },
       SavedStretch: ($, { name }) => $.evolve({ state: SheetState.Saved({ name }) }),
-      FailedStretch: ($, { reason }) => $.evolve({ state: SheetState.Failed({ reason }) }),
+      FailedStretch: ($, { reason }) =>
+        $.evolve({ state: SheetState.Failed({ field: null, reason }) }),
       Closed: ($) => $.evolve({}).emit(SheetEvents.Closed()),
     },
     view: (h, model) =>
@@ -164,18 +181,23 @@ export const SaveStretchSheet = Html.component({
                     model.draft.name,
                     (text) => SheetMessage.UpdatedField({ field: "name", text }),
                     NAME_FIELD,
+                    fieldValidation(model.state, "name"),
                   ),
                   formInput(
                     h,
                     { name: "distanceM", label: "Distance (m)", numeric: true },
                     model.draft.distanceM,
                     (text) => SheetMessage.UpdatedField({ field: "distanceM", text }),
+                    DISTANCE_FIELD,
+                    fieldValidation(model.state, "distanceM"),
                   ),
                   formInput(
                     h,
                     { name: "elevationGainM", label: "Gain (m)", numeric: true },
                     model.draft.elevationGainM,
                     (text) => SheetMessage.UpdatedField({ field: "elevationGainM", text }),
+                    GAIN_FIELD,
+                    fieldValidation(model.state, "elevationGainM"),
                   ),
                   attemptLine(h, h.props),
                   h.div.class("rr-form-actions").children(
@@ -190,7 +212,10 @@ export const SaveStretchSheet = Html.component({
                       .on("click", SheetMessage.Closed())
                       .children("Cancel"),
                     model.state._tag === "Failed"
-                      ? h.p.attr("role", "alert").class("rr-alert").children(model.state.reason)
+                      ? h.p
+                          .attrs({ id: SHEET_ERROR_ID, role: "alert" })
+                          .class("rr-alert")
+                          .children(model.state.reason)
                       : null,
                   ),
                 ),

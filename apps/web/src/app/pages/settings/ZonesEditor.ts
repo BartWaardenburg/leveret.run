@@ -136,46 +136,49 @@ const boundaryField = (
 
 /** The zone table of custom boundaries: each zone in percent of CP and in watts. */
 const zoneTable = (h: Html.H<ZonesMessage>, zones: ReadonlyArray<CustomZone>, hasCp: boolean) =>
-  h.div.class("rr-table-wrap").children(
-    h.table
-      .class("rr-table")
-      .attr("aria-label", "Power zones")
-      .children(
-        h.thead(
-          h.tr(
-            headCell(h, "Zone", false),
-            headCell(h, "Name", false),
-            headCell(h, "% CP", true),
-            headCell(h, "Watts", true),
+  h.div
+    .class("rr-table-wrap")
+    .attrs({ tabindex: "0", role: "region", "aria-label": "Power zones" })
+    .children(
+      h.table
+        .class("rr-table")
+        .attr("aria-label", "Power zones")
+        .children(
+          h.thead(
+            h.tr(
+              headCell(h, "Zone", false),
+              headCell(h, "Name", false),
+              headCell(h, "% CP", true),
+              headCell(h, "Watts", true),
+            ),
+          ),
+          h.tbody(
+            Arr.map(zones, (zone) =>
+              h.tr
+                .key(zone.id)
+                .children(
+                  h.td.class("rr-strong").children(zone.id),
+                  h.td(zone.name),
+                  numberCell(
+                    h,
+                    zone.maxPct === null
+                      ? `> ${numberText(zone.minPct, 1)}`
+                      : `${numberText(zone.minPct, 1)} to ${numberText(zone.maxPct, 1)}`,
+                  ),
+                  numberCell(
+                    h,
+                    !hasCp
+                      ? "-"
+                      : zone.maxWatts === null
+                        ? `> ${numberText(zone.minWatts)}`
+                        : `${numberText(zone.minWatts)} to ${numberText(zone.maxWatts)}`,
+                    true,
+                  ),
+                ),
+            ),
           ),
         ),
-        h.tbody(
-          Arr.map(zones, (zone) =>
-            h.tr
-              .key(zone.id)
-              .children(
-                h.td.class("rr-strong").children(zone.id),
-                h.td(zone.name),
-                numberCell(
-                  h,
-                  zone.maxPct === null
-                    ? `> ${numberText(zone.minPct, 1)}`
-                    : `${numberText(zone.minPct, 1)} to ${numberText(zone.maxPct, 1)}`,
-                ),
-                numberCell(
-                  h,
-                  !hasCp
-                    ? "-"
-                    : zone.maxWatts === null
-                      ? `> ${numberText(zone.minWatts)}`
-                      : `${numberText(zone.minWatts)} to ${numberText(zone.maxWatts)}`,
-                  true,
-                ),
-              ),
-          ),
-        ),
-      ),
-  );
+    );
 
 /**
  * The power zones with an editor of the four boundaries between them. The

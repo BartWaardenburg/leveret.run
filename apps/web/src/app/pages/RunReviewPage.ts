@@ -106,14 +106,94 @@ const KIND_NAMES: Readonly<Record<RunStepResult["kind"], string>> = {
 /** A share of the chart width as a CSS percentage. */
 const percent = (pixels: number): string => `${(pixels / CHART_WIDTH) * 100}%`;
 
+/** Share of finite power samples in `[from, to]` that fall inside `range`, in percent. */
+const clippedInTargetPct = (
+  powerW: ReadonlyArray<number | null>,
+  from: number,
+  to: number,
+  range: { readonly min: number; readonly max: number } | null,
+): number | null => {
+  if (range === null || from > to) {
+    return null;
+  }
+  let valid = 0;
+  let inside = 0;
+  for (let index = from; index <= to; index += 1) {
+    const watts = finite(powerW[index] ?? null);
+    if (watts !== null) {
+      valid += 1;
+      if (watts >= range.min && watts <= range.max) {
+        inside += 1;
+      }
+    }
+  }
+  return valid === 0 ? null : Math.round((inside / valid) * 100);
+};
+
+/** Recomputes metrics for a step that was cut to `[startSec, endSec]` on the trimmed timeline. */
+const clippedStepMetrics = (
+  detail: RunDetailDocument,
+  step: RunStepResult,
+  startSec: number,
+  endSec: number,
+): RunStepResult => {
+  const durationSec = Math.max(0, endSec - startSec);
+  const plannedDurationSec =
+    step.plannedDurationSec === null ? null : Math.min(step.plannedDurationSec, durationSec);
+  const base: RunStepResult = {
+    ...step,
+    startedAtSec: startSec,
+    endedAtSec: endSec,
+    actualDurationSec: durationSec,
+    plannedDurationSec,
+    actualDistanceM: 0,
+    averagePowerW: null,
+    averageHeartRateBpm: null,
+    averageSpeedMps: null,
+    inTargetPct: null,
+  };
+  const summary = durationSec >= MIN_RANGE_SEC ? rangeSummary(detail, { startSec, endSec }) : null;
+  if (summary === null) {
+    return base;
+  }
+  const distanceM = summary.distanceM ?? 0;
+  return {
+    ...base,
+    actualDistanceM: distanceM,
+    averagePowerW: summary.averagePowerW,
+    averageHeartRateBpm: summary.averageHeartRateBpm,
+    averageSpeedMps: distanceM > 0 && durationSec > 0 ? distanceM / durationSec : null,
+    inTargetPct: clippedInTargetPct(
+      detail.columns.powerW,
+      summary.from,
+      summary.to,
+      validTargetRange(step),
+    ),
+  };
+};
+
+/** Clips one step to `trim` and recomputes its metrics from the trimmed columns when cut. */
+const clippedStep = (
+  detail: RunDetailDocument,
+  step: RunStepResult,
+  trim: { readonly startSec: number; readonly endSec: number },
+): RunStepResult => {
+  const startSec = Math.max(step.startedAtSec, trim.startSec) - trim.startSec;
+  const endSec = Math.min(step.endedAtSec, trim.endSec) - trim.startSec;
+  const wasCut = step.startedAtSec < trim.startSec || step.endedAtSec > trim.endSec;
+  return wasCut
+    ? clippedStepMetrics(detail, step, startSec, endSec)
+    : { ...step, startedAtSec: startSec, endedAtSec: endSec };
+};
+
 /**
  * The steps of a run on the time axis of its columns. The API keeps the
  * steps on the original timeline, but the columns of a trimmed run start at
  * the trim start. Each step that overlaps the trim range is cut to the range
- * and moved back by the trim start. A step outside the range drops out. The
- * step values stay as the API gave them for the whole step.
+ * and moved back by the trim start, with clipped step metrics recomputed from
+ * the trimmed columns so the structure summary, KPIs, and step totals agree.
  */
-const reviewSteps = (detail: RunDetailDocument): ReadonlyArray<RunStepResult> => {
+export const reviewSteps = (detail: RunDetailDocument): ReadonlyArray<RunStepResult> => {
   const steps = detail.stepResults ?? [];
   const trim = detail.trim;
   if (trim === null || trim === undefined) {
@@ -122,13 +202,7 @@ const reviewSteps = (detail: RunDetailDocument): ReadonlyArray<RunStepResult> =>
   return Arr.flatMap(steps, (step) =>
     step.endedAtSec <= trim.startSec || step.startedAtSec >= trim.endSec
       ? []
-      : [
-          {
-            ...step,
-            startedAtSec: Math.max(step.startedAtSec, trim.startSec) - trim.startSec,
-            endedAtSec: Math.min(step.endedAtSec, trim.endSec) - trim.startSec,
-          },
-        ],
+      : [clippedStep(detail, step, trim)],
   );
 };
 
@@ -535,53 +609,56 @@ const stepsTable = <M>(h: Html.H<M>, steps: ReadonlyArray<RunStepResult>) => {
   const domain = rangeDomain(steps);
   return h.section.class("rr-card", "rr-card-pad").children(
     h.div.class("rr-card-head").children(cardHeading(h, "Planned and actual")),
-    h.div.class("rr-table-wrap").children(
-      h.table
-        .class("rr-table")
-        .attr("aria-label", "Steps")
-        .children(
-          h.thead(h.tr(Arr.map(STEP_COLUMNS, ([label, numeric]) => headCell(h, label, numeric)))),
-          h.tbody(
-            Arr.map(steps, (step) => {
-              const side = targetSide(step);
-              return h.tr
-                .key(String(step.stepIndex))
-                .attr("data-kind", step.kind)
-                .children(
-                  h.td.children(
-                    h.span.class("rr-step-name").children(
-                      h.span
-                        .class("rr-swatch")
-                        .attrs({ title: KIND_NAMES[step.kind], "aria-hidden": "true" })
-                        .style({ background: colorValue(stepKindColors[step.kind]) }),
-                      step.name,
+    h.div
+      .class("rr-table-wrap")
+      .attrs({ tabindex: "0", role: "region", "aria-label": "Planned and actual steps" })
+      .children(
+        h.table
+          .class("rr-table")
+          .attr("aria-label", "Steps")
+          .children(
+            h.thead(h.tr(Arr.map(STEP_COLUMNS, ([label, numeric]) => headCell(h, label, numeric)))),
+            h.tbody(
+              Arr.map(steps, (step) => {
+                const side = targetSide(step);
+                return h.tr
+                  .key(String(step.stepIndex))
+                  .attr("data-kind", step.kind)
+                  .children(
+                    h.td.children(
+                      h.span.class("rr-step-name").children(
+                        h.span
+                          .class("rr-swatch")
+                          .attrs({ title: KIND_NAMES[step.kind], "aria-hidden": "true" })
+                          .style({ background: colorValue(stepKindColors[step.kind]) }),
+                        step.name,
+                      ),
                     ),
-                  ),
-                  numberCell(h, plannedText(step)),
-                  numberCell(h, clockText(step.actualDurationSec)),
-                  numberCell(h, numberText(kilometres(step.actualDistanceM), 2)),
-                  numberCell(h, clockText(paceSecPerKm(step.averageSpeedMps))),
-                  numberCell(h, numberText(step.averagePowerW), true),
-                  numberCell(h, targetText(step)),
-                  h.td.children(domain === null ? null : rangeBar(h, step, domain)),
-                  h.td
-                    .class("rr-num", finite(step.inTargetPct) !== null && "rr-in")
-                    .children(numberText(step.inTargetPct)),
-                  h.td
-                    .class("rr-num")
-                    .style(
-                      side === "over" || side === "under"
-                        ? { color: GAP_COLORS[side], fontWeight: "500" }
-                        : {},
-                    )
-                    .children(signedText(powerGap(step))),
-                  numberCell(h, numberText(step.averageHeartRateBpm)),
-                );
-            }),
+                    numberCell(h, plannedText(step)),
+                    numberCell(h, clockText(step.actualDurationSec)),
+                    numberCell(h, numberText(kilometres(step.actualDistanceM), 2)),
+                    numberCell(h, clockText(paceSecPerKm(step.averageSpeedMps))),
+                    numberCell(h, numberText(step.averagePowerW), true),
+                    numberCell(h, targetText(step)),
+                    h.td.children(domain === null ? null : rangeBar(h, step, domain)),
+                    h.td
+                      .class("rr-num", finite(step.inTargetPct) !== null && "rr-in")
+                      .children(numberText(step.inTargetPct)),
+                    h.td
+                      .class("rr-num")
+                      .style(
+                        side === "over" || side === "under"
+                          ? { color: GAP_COLORS[side], fontWeight: "500" }
+                          : {},
+                      )
+                      .children(signedText(powerGap(step))),
+                    numberCell(h, numberText(step.averageHeartRateBpm)),
+                  );
+              }),
+            ),
+            workTotalRow(h, steps),
           ),
-          workTotalRow(h, steps),
-        ),
-    ),
+      ),
   );
 };
 
@@ -603,42 +680,45 @@ const earlierRunsSection = <M>(h: Html.H<M>, run: RunSummary, earlier: ReadonlyA
         h.div
           .class("rr-card-head")
           .children(cardHeading(h, "Earlier runs of this kind"), familyBadge(h, run.family)),
-        h.div.class("rr-table-wrap").children(
-          h.table
-            .class("rr-table")
-            .attr("aria-label", "Earlier runs of this kind")
-            .children(
-              h.thead(
-                h.tr(Arr.map(EARLIER_COLUMNS, ([label, numeric]) => headCell(h, label, numeric))),
-              ),
-              h.tbody(
-                Arr.map(earlier, (other) =>
-                  h.tr
-                    .key(other.id)
-                    .children(
-                      h.td.class("rr-muted").children(shortDayText(other.startedAt)),
-                      h.td.children(
-                        h.a
-                          .attr("href", AppRoute.RunReview.href({ params: { runId: other.id } }))
-                          .children(runTitle(other)),
-                      ),
-                      numberCell(h, numberText(kilometres(other.distanceM), 2)),
-                      numberCell(h, clockText(other.durationSec)),
-                      numberCell(h, numberText(other.averagePowerW)),
-                      numberCell(
-                        h,
-                        signedText(
-                          run.averagePowerW === null || other.averagePowerW === null
-                            ? null
-                            : run.averagePowerW - other.averagePowerW,
+        h.div
+          .class("rr-table-wrap")
+          .attrs({ tabindex: "0", role: "region", "aria-label": "Earlier runs of this kind" })
+          .children(
+            h.table
+              .class("rr-table")
+              .attr("aria-label", "Earlier runs of this kind")
+              .children(
+                h.thead(
+                  h.tr(Arr.map(EARLIER_COLUMNS, ([label, numeric]) => headCell(h, label, numeric))),
+                ),
+                h.tbody(
+                  Arr.map(earlier, (other) =>
+                    h.tr
+                      .key(other.id)
+                      .children(
+                        h.td.class("rr-muted").children(shortDayText(other.startedAt)),
+                        h.td.children(
+                          h.a
+                            .attr("href", AppRoute.RunReview.href({ params: { runId: other.id } }))
+                            .children(runTitle(other)),
                         ),
-                        true,
+                        numberCell(h, numberText(kilometres(other.distanceM), 2)),
+                        numberCell(h, clockText(other.durationSec)),
+                        numberCell(h, numberText(other.averagePowerW)),
+                        numberCell(
+                          h,
+                          signedText(
+                            run.averagePowerW === null || other.averagePowerW === null
+                              ? null
+                              : run.averagePowerW - other.averagePowerW,
+                          ),
+                          true,
+                        ),
                       ),
-                    ),
+                  ),
                 ),
               ),
-            ),
-        ),
+          ),
       );
 
 /**
@@ -850,37 +930,40 @@ const chartSection = (
     h.div
       .class("rr-card-head")
       .children(cardHeading(h, steps.length === 0 ? "Samples" : "Workout")),
-    h.div.class("rr-chart-scroll").children(
-      h.div.style({ minWidth: "640px" }).children(
-        steps.length === 0 ? null : alignedStrip(h, steps, seconds),
-        TimeSeriesChartView(h, {
-          key: "chart",
-          props: {
-            title: "Samples",
-            lanes: reviewLanes(detail),
-            sampleSeconds: 1,
-            durationSeconds: seconds,
-            width: CHART_WIDTH,
-            selection:
-              selection === null
-                ? null
-                : { startSeconds: selection.startSec, endSeconds: selection.endSec },
-            ...boundaries,
-            ...(targets.length === 0 ? {} : { targets, legend: workoutLegend(target) }),
-            ...(steps.length === 0
-              ? {}
-              : {
-                  steps: Arr.map(steps, (step) => ({
-                    name: step.name,
-                    startSeconds: step.startedAtSec,
-                    endSeconds: step.endedAtSec,
-                  })),
-                }),
-          },
-          onEmit: chartMessage,
-        }),
+    h.div
+      .class("rr-chart-scroll")
+      .attrs({ tabindex: "0", role: "region", "aria-label": "Run streams" })
+      .children(
+        h.div.style({ minWidth: "640px" }).children(
+          steps.length === 0 ? null : alignedStrip(h, steps, seconds),
+          TimeSeriesChartView(h, {
+            key: "chart",
+            props: {
+              title: "Samples",
+              lanes: reviewLanes(detail),
+              sampleSeconds: 1,
+              durationSeconds: seconds,
+              width: CHART_WIDTH,
+              selection:
+                selection === null
+                  ? null
+                  : { startSeconds: selection.startSec, endSeconds: selection.endSec },
+              ...boundaries,
+              ...(targets.length === 0 ? {} : { targets, legend: workoutLegend(target) }),
+              ...(steps.length === 0
+                ? {}
+                : {
+                    steps: Arr.map(steps, (step) => ({
+                      name: step.name,
+                      startSeconds: step.startedAtSec,
+                      endSeconds: step.endedAtSec,
+                    })),
+                  }),
+            },
+            onEmit: chartMessage,
+          }),
+        ),
       ),
-    ),
     seconds >= MIN_RANGE_SEC ? rangeControls(h, seconds, selection) : null,
   );
 };

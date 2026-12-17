@@ -199,14 +199,19 @@ describe("the range inspector", () => {
     expect(draft).toStrictEqual({ name: "", distanceM: "250", elevationGainM: "6" });
     expect(stretchFromRange(draft, summary, detail.run)).toStrictEqual({
       ok: false,
+      field: "name",
       reason: "Enter a name.",
     });
     expect(
       stretchFromRange({ ...draft, name: "Dike", distanceM: "0" }, summary, detail.run),
-    ).toStrictEqual({ ok: false, reason: "Distance must be a positive number of metres." });
+    ).toStrictEqual({
+      ok: false,
+      field: "distanceM",
+      reason: "Distance must be a positive number of metres.",
+    });
     expect(
       stretchFromRange({ ...draft, name: "Dike", elevationGainM: "-1" }, summary, detail.run),
-    ).toStrictEqual({ ok: false, reason: "Gain cannot be negative." });
+    ).toStrictEqual({ ok: false, field: "elevationGainM", reason: "Gain cannot be negative." });
     expect(stretchFromRange({ ...draft, name: " Dike " }, summary, detail.run)).toStrictEqual({
       ok: true,
       request: {
@@ -275,13 +280,19 @@ describe("the zones editor", () => {
 
   it("asks for ascending boundaries with zones at least 5% CP wide", () => {
     expect(boundaryProblems([75, 72, 93, 100])).toStrictEqual([
-      null,
-      "Must be above the boundary below.",
+      "Must be below Z2 to Z3 (72% CP).",
+      "Must be above Z1 to Z2 (75% CP).",
       null,
       null,
     ]);
-    expect(boundaryProblems([75, 78, 93, 100])).toStrictEqual([
+    expect(boundaryProblems([75, 96, 93, 100])).toStrictEqual([
       null,
+      "Must be below Z3 to Z4 (93% CP).",
+      "Must be above Z2 to Z3 (96% CP).",
+      null,
+    ]);
+    expect(boundaryProblems([75, 78, 93, 100])).toStrictEqual([
+      "Zone must be at least 5% CP wide.",
       "Zone must be at least 5% CP wide.",
       null,
       null,

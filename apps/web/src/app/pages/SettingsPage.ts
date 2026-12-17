@@ -216,17 +216,19 @@ const unitsSampleRow = (
   settings: UserSettings,
   cpWatts: number | null,
 ) =>
-  h.div.class("rr-setting", "rr-units-sample").children(
-    h.span.class("rr-setting-name").attr("id", "units-sample-name").children("Sample"),
-    h.p
-      .attrs({
-        "aria-labelledby": "units-sample-name",
-        "aria-live": "polite",
-        "data-units-sample": "",
-      })
-      .style({ margin: "0" })
-      .children(unitsSample(settings, cpWatts)),
-  );
+  h.div
+    .class("rr-setting", "rr-units-sample")
+    .attrs({ role: "group", "aria-label": "Units sample" })
+    .children(
+      h.span.class("rr-setting-name").children("Sample"),
+      h.p
+        .attrs({
+          "aria-live": "polite",
+          "data-units-sample": "",
+        })
+        .style({ margin: "0" })
+        .children(unitsSample(settings, cpWatts)),
+    );
 
 /** The units, display and run settings card, live from `GET /settings`. */
 const settingsCard = (

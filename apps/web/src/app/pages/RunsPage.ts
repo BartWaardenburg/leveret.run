@@ -8,6 +8,7 @@ import { effortLevel, heartRateBar } from "@leveret/ui/geometry/effort";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -53,6 +54,7 @@ const RunsMessage = UiSchema.TaggedEnum({
   UpdatedQuery: { text: Schema.String },
   ChoseFamily: { value: Schema.String },
   ToggledBests: { on: Schema.Boolean },
+  ClearedFilters: {},
 });
 
 type RunsMessage = typeof RunsMessage.Type;
@@ -141,7 +143,11 @@ const numberCell = <M>(
 const narrowStat = <M>(h: Html.H<M>, key: string, name: string, value: string, unit: string) =>
   h.span
     .key(key)
-    .children(h.span.class("rr-visually-hidden").children(`${name} `), value, h.small(unit));
+    .children(
+      h.span.class("rr-visually-hidden").children(`${name} `),
+      value,
+      unit === "" ? null : h.small(unit),
+    );
 
 /**
  * The text of a load. An estimated load starts with `~`, and assistive
@@ -167,8 +173,10 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
   const heartRate = heartRateBar(run.averageHeartRateBpm, context.highestHeartRate);
   const distance = numberText(kilometres(run.distanceM), 2);
   const duration = clockText(run.durationSec);
+  const pace = clockText(paceSecPerKm(run.averageSpeedMps));
   const power = numberText(run.averagePowerW);
   const bpm = numberText(run.averageHeartRateBpm);
+  const title = runTitle(run);
   return h.li
     .key(run.id)
     .class("rr-run-row", "rr-runs-grid")
@@ -187,13 +195,14 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
         .class("rr-cell")
         .attr("data-col", "run")
         .children(
-          h.h3
-            .class("rr-run-name")
-            .children(
-              h.a
-                .attr("href", AppRoute.RunReview.href({ params: { runId: run.id } }))
-                .children(runTitle(run)),
-            ),
+          h.h3.class("rr-run-name").children(
+            h.a
+              .attrs({
+                href: AppRoute.RunReview.href({ params: { runId: run.id } }),
+                title,
+              })
+              .children(title),
+          ),
         ),
       h.div
         .class("rr-cell")
@@ -214,7 +223,7 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
         ),
       numberCell(h, "km", "Distance", distance, "km", true),
       numberCell(h, "time", "Time", duration, ""),
-      numberCell(h, "pace", "Pace", clockText(paceSecPerKm(run.averageSpeedMps)), "per km"),
+      numberCell(h, "pace", "Pace", pace, "per km"),
       numberCell(h, "power", "Power", power, "W"),
       h.div
         .class("rr-cell", "rr-cell-num", "rr-cell-hr")
@@ -238,7 +247,8 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
         .class("rr-run-stats")
         .children(
           narrowStat(h, "km", "Distance", distance, "km"),
-          narrowStat(h, "time", "Time", duration, "time"),
+          narrowStat(h, "time", "Time", duration, ""),
+          narrowStat(h, "pace", "Pace", pace, "/km"),
           narrowStat(h, "power", "Power", power, "W"),
           narrowStat(h, "hr", "Heart rate", bpm, "bpm"),
         ),
@@ -355,18 +365,28 @@ const toolbar = (h: Html.H<RunsMessage>, filter: RunFilter) =>
       ),
     );
 
+/** `true` when any filter narrows the runs list. */
+const hasActiveFilter = (filter: RunFilter): boolean =>
+  Str.trim(filter.query) !== "" || filter.family !== ALL_FAMILIES || filter.bestsOnly;
+
+/** The count text of the runs header, showing filtered count when a filter is active. */
+const countLabel = (total: number, shown: number, filtered: boolean): string => {
+  const unit = total === 1 ? "run" : "runs";
+  return filtered ? `${shown} of ${total} ${unit}` : `${total} ${unit}`;
+};
+
 /** The head of the runs page: the title, the number of runs and the import link. */
-const runsHead = <M>(h: Html.H<M>, count: number | null) =>
+const runsHead = <M>(h: Html.H<M>, total: number | null, shown: number | null, filtered: boolean) =>
   h.div.class("rr-page-head").children(
     h.div
       .style({ display: "flex", alignItems: "baseline", gap: "12px" })
       .children(
         pageHeading(h, "Runs"),
-        count === null || count === 0
+        total === null || total === 0
           ? null
-          : h.span.class("rr-page-count").children(`${count} ${count === 1 ? "run" : "runs"}`),
+          : h.span.class("rr-page-count").children(countLabel(total, shown ?? total, filtered)),
       ),
-    count === null || count === 0
+    total === null || total === 0
       ? null
       : h.a
           .class("rr-button", "rr-button-quiet")
@@ -420,20 +440,24 @@ const emptyState = <M>(h: Html.H<M>) =>
 /** The runs list: the toolbar, the shared column heads and a card per week. */
 const runsList = (
   h: Html.H<RunsMessage>,
-  runs: ReadonlyArray<RunSummary>,
-  fitness: FitnessReportDocument | null,
+  shown: ReadonlyArray<RunSummary>,
+  context: ListContext,
   filter: RunFilter,
-) => {
-  const context = listContext(runs, fitness);
-  const shown = Arr.filter(runs, (run) => matchesFilter(run, filter, context.bests));
-  return h.div.class("rr-runs").children(
+) =>
+  h.div.class("rr-runs").children(
     toolbar(h, filter),
     shown.length === 0
-      ? h.p
-          .class("rr-card", "rr-card-pad", "rr-muted")
+      ? h.div
+          .class("rr-card", "rr-card-pad")
           .attr("data-state", "no-match")
-          .style({ margin: "0" })
-          .children("No matching runs.")
+          .children(
+            h.p.class("rr-muted").style({ margin: "0 0 12px" }).children("No matching runs."),
+            h.button
+              .attr("type", "button")
+              .class("rr-button", "rr-button-quiet", "rr-button-sm")
+              .on("click", RunsMessage.ClearedFilters())
+              .children("Clear filters"),
+          )
       : h.div
           .class("rr-runs")
           .attr("aria-label", "Runs")
@@ -443,7 +467,6 @@ const runsList = (
             Arr.map(groupByWeek(shown), (week) => weekCard(h, week, context)),
           ),
   );
-};
 
 /**
  * The runs of the user, newest first, in a card per week with one shared
@@ -470,27 +493,33 @@ export const RunsPage = Html.component({
       UpdatedQuery: ($, { text }) => $.evolve({ query: text }),
       ChoseFamily: ($, { value }) => $.evolve({ family: familyChoice(value) }),
       ToggledBests: ($, { on }) => $.evolve({ bestsOnly: on }),
+      ClearedFilters: ($) => $.set({ query: "", family: ALL_FAMILIES, bestsOnly: false }),
     },
     head: () => [Head.title("Runs")],
-    view: (h, model) =>
-      h.section.class("rr-page").children(
+    view: (h, model) => {
+      const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
+      const loaded = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
+      const context = loaded === null ? null : listContext(loaded, fitness);
+      const shown =
+        loaded === null || context === null
+          ? null
+          : Arr.filter(loaded, (run) => matchesFilter(run, model, context.bests));
+      return h.section.class("rr-page").children(
         runsHead(
           h,
-          AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs.length : null,
+          loaded === null ? null : loaded.length,
+          shown === null ? null : shown.length,
+          hasActiveFilter(model),
         ),
         AsyncResult.match(h.queries.runs, {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) =>
-            value.runs.length === 0
+            value.runs.length === 0 || context === null || shown === null
               ? emptyState(h)
-              : runsList(
-                  h,
-                  value.runs,
-                  AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null,
-                  model,
-                ),
+              : runsList(h, shown, context, model),
         }),
-      ),
+      );
+    },
   })
   .pipe(Component.provide(Layer.mergeAll(ListRuns.layer, GetFitness.layer)));

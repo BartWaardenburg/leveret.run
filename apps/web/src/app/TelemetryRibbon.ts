@@ -1,4 +1,5 @@
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
+import type { UserSettings } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -6,8 +7,9 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { effectiveCp } from "./criticalPower.ts";
 import { finite, numberText, shortDayText } from "./format.ts";
-import { GetFitness, ListRuns } from "./leveret.ts";
+import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "./leveret.ts";
 import { criticalPowerFit } from "./runStats.ts";
 
 /** The state of the sync of the runs, as the dot of the sync cell shows it. */
@@ -65,27 +67,35 @@ const NO_READOUTS: Readouts = {
   lastRun: null,
 };
 
+/** Formats W′ from a fit over the loaded runs when a fitted CP exists. */
+const wPrimeText = (runs: ReadonlyArray<RunSummary> | null, fittedCp: number | null): string => {
+  const fit = runs === null || fittedCp === null ? null : criticalPowerFit(runs);
+  return fit === null ? "-" : numberText(fit.wPrimeKj, 1);
+};
+
 /**
- * The readouts of the loaded runs and fitness report. W′ comes from a fit
- * over the efforts of the runs, and shows only next to a fitted CP.
+ * The readouts of the loaded runs, fitness report, and settings. CP uses the
+ * shared effective CP rule so manual CP matches the other pages. W′ comes
+ * from a fit over the efforts of the runs when a fitted CP exists.
  */
 const readouts = (
   runs: ReadonlyArray<RunSummary> | null,
   fitness: FitnessReportDocument | null,
+  settings: UserSettings | null,
 ): Readouts => {
   const runCells = runs === null ? {} : { runs: String(runs.length), lastRun: lastRunText(runs) };
-  if (fitness === null) {
+  const fittedCp = fitness === null ? null : finite(fitness.latestCpWatts);
+  const activeCp = effectiveCp(settings, fittedCp);
+  if (fitness === null && activeCp === null) {
     return { ...NO_READOUTS, ...runCells };
   }
-  const cp = finite(fitness.latestCpWatts);
-  const form = latestForm(fitness);
-  const fit = runs === null || cp === null ? null : criticalPowerFit(runs);
+  const form = fitness === null ? null : latestForm(fitness);
   return {
     ...NO_READOUTS,
     ...runCells,
-    cp: cp === null ? "Not fitted" : numberText(cp),
-    cpFitted: cp !== null,
-    wPrime: fit === null ? "-" : numberText(fit.wPrimeKj, 1),
+    cp: activeCp === null ? "Not fitted" : numberText(activeCp.watts),
+    cpFitted: activeCp !== null,
+    wPrime: wPrimeText(runs, fittedCp),
     form: form === null ? "-" : numberText(form, 0),
   };
 };
@@ -101,8 +111,9 @@ export const TelemetryRibbon = Html.component({
   model: Schema.Null,
   message: Schema.Never,
   queries: {
-    runs: { query: ListRuns, args: ({ props }) => ({ userId: props.userId }) },
-    fitness: { query: GetFitness, args: ({ props }) => ({ userId: props.userId }) },
+    runs: { query: ListRuns, args: userQueryArgs },
+    fitness: { query: GetFitness, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
   },
 })
   .make({
@@ -111,7 +122,10 @@ export const TelemetryRibbon = Html.component({
     view: (h) => {
       const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
       const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
-      const values = readouts(runs, fitness);
+      const settings = AsyncResult.isSuccess(h.queries.settings)
+        ? h.queries.settings.value.settings
+        : null;
+      const values = readouts(runs, fitness, settings);
       const sync: SyncState = AsyncResult.isSuccess(h.queries.runs)
         ? "synced"
         : AsyncResult.isFailure(h.queries.runs)
@@ -119,7 +133,7 @@ export const TelemetryRibbon = Html.component({
           : "waiting";
       return h.div
         .class("rr-ribbon")
-        .attrs({ role: "region", "aria-label": "Telemetry" })
+        .attrs({ role: "region", "aria-label": "Training telemetry", tabindex: "0" })
         .children(
           h.dl(
             h.div
@@ -152,4 +166,4 @@ export const TelemetryRibbon = Html.component({
         );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(ListRuns.layer, GetFitness.layer)));
+  .pipe(Component.provide(Layer.mergeAll(ListRuns.layer, GetFitness.layer, GetSettings.layer)));

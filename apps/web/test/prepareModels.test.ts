@@ -154,7 +154,15 @@ describe("the training plan", () => {
   it("builds 12 weeks of base, build, peak and taper from the fitness", () => {
     const weeks = seasonWeeks(50);
     expect(weeks).toHaveLength(12);
-    expect(weeks[0]).toStrictEqual({ week: 1, phase: "base", load: 350 });
+    expect(weeks[0]).toStrictEqual({
+      week: 1,
+      phase: "base",
+      load: 350,
+      isDeload: false,
+      isBRace: false,
+    });
+    expect(weeks[3]?.isDeload).toBe(true);
+    expect(weeks[7]?.isDeload).toBe(true);
     expect(Arr.dedupe(Arr.map(weeks, (week) => week.phase))).toStrictEqual([
       "base",
       "build",

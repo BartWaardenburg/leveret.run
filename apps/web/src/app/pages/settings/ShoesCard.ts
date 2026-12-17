@@ -261,6 +261,7 @@ const shoeAction = (h: Html.H<ShoesMessage>, shoe: Shoe, retired: boolean, confi
 /** One shoe row: the glyph, the name and the mileage, and the retire action. */
 const shoeRow = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean, runs: number | null) => {
   const retired = shoe.retiredAt !== null;
+  const overLimit = !retired && shoe.limitKm !== null && totalKm(shoe) >= shoe.limitKm;
   return h.li
     .key(shoe.id)
     .class("rr-shoe")
@@ -270,7 +271,14 @@ const shoeRow = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean, runs:
       h.div
         .style({ minWidth: "0" })
         .children(
-          h.p.class("rr-shoe-name").children(shoeName(shoe)),
+          h.div
+            .class("rr-shoe-head")
+            .children(
+              h.p.class("rr-shoe-name").children(shoeName(shoe)),
+              overLimit
+                ? h.span.class("rr-pill").attr("data-tone", "over").children("Over limit")
+                : null,
+            ),
           h.div.class("rr-run-detail").children(shoeDetail(shoe, retired)),
           mileage(h, shoe),
         ),

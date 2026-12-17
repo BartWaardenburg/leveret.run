@@ -38,10 +38,60 @@ export const boundaryPct = (text: string, unit: BoundaryUnit, cpWatts: number): 
 export const boundaryText = (pct: number, unit: BoundaryUnit, cpWatts: number): string =>
   unit === "pct" ? String(Math.round(pct * 10) / 10) : String(Math.round((pct / 100) * cpWatts));
 
+/** The name of the boundary between zone `index` and the zone above it, such as `Z1 to Z2`. */
+const boundaryLabel = (index: number): string => `Z${index + 1} to Z${index + 2}`;
+
+/** Formats a boundary percentage cleanly for a validation message. */
+const pctLabel = (value: number): string => `${Math.round(value * 10) / 10}% CP`;
+
+/** Checks a boundary against the lower boundary (or 0% CP for the first). */
+const lowerProblem = (
+  value: number,
+  index: number,
+  boundaries: ReadonlyArray<number | null>,
+): string | null => {
+  if (index === 0) {
+    if (value <= 0) {
+      return "Must be above 0% CP.";
+    }
+    return value < MIN_ZONE_WIDTH_PCT
+      ? `Zone must be at least ${MIN_ZONE_WIDTH_PCT}% CP wide.`
+      : null;
+  }
+  const below = boundaries[index - 1];
+  if (below === null || below === undefined) {
+    return null;
+  }
+  if (value <= below) {
+    return `Must be above ${boundaryLabel(index - 1)} (${pctLabel(below)}).`;
+  }
+  return value - below < MIN_ZONE_WIDTH_PCT
+    ? `Zone must be at least ${MIN_ZONE_WIDTH_PCT}% CP wide.`
+    : null;
+};
+
+/** Checks a boundary against the upper boundary when one exists. */
+const upperProblem = (
+  value: number,
+  index: number,
+  boundaries: ReadonlyArray<number | null>,
+): string | null => {
+  const above = boundaries[index + 1];
+  if (above === null || above === undefined) {
+    return null;
+  }
+  if (value >= above) {
+    return `Must be below ${boundaryLabel(index + 1)} (${pctLabel(above)}).`;
+  }
+  return above - value < MIN_ZONE_WIDTH_PCT
+    ? `Zone must be at least ${MIN_ZONE_WIDTH_PCT}% CP wide.`
+    : null;
+};
+
 /**
  * The problem of each boundary, or `null` when it is valid: a number, at
- * most 200% CP, and at least `MIN_ZONE_WIDTH_PCT` above the boundary below
- * it (0 for the first), so the zones ascend without overlap.
+ * most 200% CP, and separated by at least `MIN_ZONE_WIDTH_PCT` from its
+ * neighboring boundaries so the zones ascend without overlap.
  */
 export const boundaryProblems = (
   boundaries: ReadonlyArray<number | null>,
@@ -53,16 +103,7 @@ export const boundaryProblems = (
     if (value > MAX_BOUNDARY_PCT) {
       return `At most ${MAX_BOUNDARY_PCT}% CP.`;
     }
-    const below = index === 0 ? 0 : boundaries[index - 1];
-    if (below === null || below === undefined) {
-      return null;
-    }
-    if (value <= below) {
-      return "Must be above the boundary below.";
-    }
-    return value - below < MIN_ZONE_WIDTH_PCT
-      ? `Zone must be at least ${MIN_ZONE_WIDTH_PCT}% CP wide.`
-      : null;
+    return lowerProblem(value, index, boundaries) ?? upperProblem(value, index, boundaries);
   });
 
 /** One zone of a custom table: the id, the name, and the range in percent of CP and watts. */
