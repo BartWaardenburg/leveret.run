@@ -18,6 +18,53 @@ public enum RunJournalRecovery: Equatable, Sendable {
     case failed(fileName: String, reason: String)
 }
 
+/// A run that stopped without a finish, for example after a crash of the application.
+///
+/// The watch shows it at the next launch. The runner resumes it with ``RunJournal/resume(_:)``,
+/// or saves it as is with ``RunJournal/save(_:into:)``.
+public struct InterruptedRun: Hashable, Sendable {
+    /// The journal file of the run.
+    public let url: URL
+    public let identity: WatchRunIdentity
+    public let steps: [PreparedStep]
+    /// The name of the run, or `nil` for a journal without a name.
+    public let name: String?
+    /// The number of samples that the journal holds.
+    public let sampleCount: Int
+    /// The moving seconds of the last sample.
+    public let elapsedSec: Double
+    /// The distance of the last sample, in meters.
+    public let distanceM: Double
+
+    public init(
+        url: URL,
+        identity: WatchRunIdentity,
+        steps: [PreparedStep],
+        name: String?,
+        sampleCount: Int,
+        elapsedSec: Double,
+        distanceM: Double
+    ) {
+        self.url = url
+        self.identity = identity
+        self.steps = steps
+        self.name = name
+        self.sampleCount = sampleCount
+        self.elapsedSec = elapsedSec
+        self.distanceM = distanceM
+    }
+}
+
+/// A journal that is open again for a run that continues after an interruption.
+public struct ResumedRun {
+    /// The journal, open for the next samples.
+    public let journal: RunJournal
+    /// The recorder after the replay of the samples in the journal.
+    public let recorder: WatchRunRecorder
+    /// The last sample in the journal, or `nil` for a journal without a sample.
+    public let lastSample: WatchRunSample?
+}
+
 /// A journal on disk of one run in progress, so a crash of the application loses no sample.
 ///
 /// The journal is a file of JSON lines in ``directory``: the first line holds the identity and
@@ -39,6 +86,13 @@ public final class RunJournal {
         let version: Int
         let identity: WatchRunIdentity
         let steps: [PreparedStep]
+        /// The name of the run. A journal of an older build has no name.
+        let name: String?
+    }
+
+    private struct Contents {
+        let header: Header
+        let samples: [WatchRunSample]
     }
 
     private init(url: URL, handle: FileHandle) {
@@ -54,11 +108,12 @@ public final class RunJournal {
     public static func start(
         directory: URL,
         identity: WatchRunIdentity,
-        steps: [PreparedStep]
+        steps: [PreparedStep],
+        name: String? = nil
     ) throws(RunJournalError) -> RunJournal {
         guard UploadQueue.isSafe(runId: identity.runId) else { throw .invalidRunId(identity.runId) }
         let url = directory.appendingPathComponent("\(identity.runId).\(fileExtension)", isDirectory: false)
-        let line = try encodeLine(Header(version: 1, identity: identity, steps: steps))
+        let line = try encodeLine(Header(version: 1, identity: identity, steps: steps, name: name))
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try line.write(to: url, options: .atomic)
@@ -93,33 +148,102 @@ public final class RunJournal {
     }
 
     /// Turns each journal in `directory` into a recording in `queue`, and removes each journal
-    /// that the queue accepted. Call it at launch, before a new run starts.
+    /// that the queue accepted.
     @discardableResult
     public static func recover(in directory: URL, into queue: UploadQueue) -> [RunJournalRecovery] {
-        let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
+        journalURLs(in: directory).map { recoverFile($0, into: queue) }
+    }
+
+    /// Lists the runs in `directory` that stopped without a finish, the most recent start first.
+    ///
+    /// The list skips a journal without a readable header. A journal without a sample is in the
+    /// list with a ``InterruptedRun/sampleCount`` of 0, so the caller can remove it.
+    public static func interrupted(in directory: URL) -> [InterruptedRun] {
+        journalURLs(in: directory)
+            .compactMap { url -> InterruptedRun? in
+                guard let contents = read(url) else { return nil }
+                let last = contents.samples.last
+                return InterruptedRun(
+                    url: url,
+                    identity: contents.header.identity,
+                    steps: contents.header.steps,
+                    name: contents.header.name,
+                    sampleCount: contents.samples.count,
+                    elapsedSec: last?.elapsedSec ?? 0,
+                    distanceM: last?.distanceM ?? 0
+                )
+            }
+            .sorted { $0.identity.startedAt > $1.identity.startedAt }
+    }
+
+    /// Turns the journal of `run` into a recording in `queue` and removes the journal.
+    @discardableResult
+    public static func save(_ run: InterruptedRun, into queue: UploadQueue) -> RunJournalRecovery {
+        recoverFile(run.url, into: queue)
+    }
+
+    /// Opens the journal of `run` again for the next samples, and replays its samples into a new recorder.
+    ///
+    /// A crash can cut the last line short. The resume removes that line first, so the next sample
+    /// starts on a new line.
+    public static func resume(_ run: InterruptedRun) throws(RunJournalError) -> ResumedRun {
+        guard let contents = read(run.url) else {
+            throw .storage(operation: "resume", message: "The journal has no header.")
+        }
+        let handle: FileHandle
+        do {
+            let data = try Data(contentsOf: run.url)
+            let keep = data.lastIndex(of: UInt8(ascii: "\n")).map { $0 + 1 } ?? 0
+            handle = try FileHandle(forWritingTo: run.url)
+            try handle.truncate(atOffset: UInt64(keep))
+            try handle.seekToEnd()
+            try handle.synchronize()
+        } catch {
+            throw .storage(operation: "resume", message: error.localizedDescription)
+        }
+        var recorder = WatchRunRecorder(identity: contents.header.identity, steps: contents.header.steps)
+        for sample in contents.samples {
+            recorder.record(sample)
+        }
+        return ResumedRun(
+            journal: RunJournal(url: run.url, handle: handle),
+            recorder: recorder,
+            lastSample: contents.samples.last
+        )
+    }
+
+    private static func journalURLs(in directory: URL) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
             .filter { $0.hasSuffix(".\(fileExtension)") }
             .sorted()
-        return names.map { name in
-            recoverFile(directory.appendingPathComponent(name, isDirectory: false), into: queue)
+            .map { directory.appendingPathComponent($0, isDirectory: false) }
+    }
+
+    /// Reads the header and the samples of a journal. A sample line that does not decode is skipped.
+    private static func read(_ url: URL) -> Contents? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true)
+        let decoder = makeDecoder()
+        guard let first = lines.first, let header = try? decoder.decode(Header.self, from: Data(first)) else {
+            return nil
         }
+        let samples = lines.dropFirst().compactMap { try? decoder.decode(WatchRunSample.self, from: Data($0)) }
+        return Contents(header: header, samples: samples)
     }
 
     private static func recoverFile(_ url: URL, into queue: UploadQueue) -> RunJournalRecovery {
         let name = url.lastPathComponent
-        guard let data = try? Data(contentsOf: url) else {
+        guard FileManager.default.isReadableFile(atPath: url.path) else {
             return .failed(fileName: name, reason: "The journal is not readable.")
         }
-        let lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true)
-        let decoder = makeDecoder()
-        guard let first = lines.first, let header = try? decoder.decode(Header.self, from: Data(first)) else {
+        guard let contents = read(url) else {
             return .failed(fileName: name, reason: "The journal has no header.")
         }
-        var recorder = WatchRunRecorder(identity: header.identity, steps: header.steps)
-        for line in lines.dropFirst() {
-            guard let sample = try? decoder.decode(WatchRunSample.self, from: Data(line)) else { continue }
+        var recorder = WatchRunRecorder(identity: contents.header.identity, steps: contents.header.steps)
+        for sample in contents.samples {
             recorder.record(sample)
         }
-        let runId = header.identity.runId
+        let runId = contents.header.identity.runId
         guard recorder.sampleCount > 0 else {
             try? FileManager.default.removeItem(at: url)
             return .empty(runId: runId)

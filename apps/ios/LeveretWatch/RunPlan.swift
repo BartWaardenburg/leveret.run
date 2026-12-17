@@ -2,30 +2,83 @@ import Foundation
 import LeveretAPI
 import LeveretCore
 
-/// The run that the runner starts: a prepared run from the server, or a run without steps.
+/// The run that the runner starts: a prepared run from the server, a free run, or a race.
 struct RunPlan: Identifiable, Hashable, Sendable {
+    /// The kind of run. It sets the layout of the live screen.
+    enum Kind: Hashable, Sendable {
+        /// A prepared run with steps from the server.
+        case prepared
+        /// A run without steps.
+        case free
+        /// A half marathon against a goal time. The live screen shows the race projection.
+        case race
+    }
+
     let id: String
     let name: String
+    let kind: Kind
     /// The identifier of the prepared run, or `nil` for a run without steps.
     let preparedRunId: String?
     let family: RecordingFamily?
     let steps: [PreparedStep]
 
     /// A run without steps. The recording has no step events.
-    static let unstructured = RunPlan(id: "unstructured", name: "Run", preparedRunId: nil, family: nil, steps: [])
+    static let unstructured = RunPlan(id: "unstructured", name: "Free Run", kind: .free, preparedRunId: nil, family: nil, steps: [])
+
+    /// A half marathon race without steps. The recording has no step events.
+    static let halfMarathon = RunPlan(
+        id: "half-marathon",
+        name: "Half Marathon",
+        kind: .race,
+        preparedRunId: nil,
+        family: nil,
+        steps: []
+    )
 
     /// Converts a prepared run of the API into the types of LeveretCore.
     init(_ run: Components.Schemas.PreparedRun) {
         id = run.id
         name = run.name
+        kind = .prepared
         preparedRunId = run.id
         family = run.family.flatMap { RecordingFamily(rawValue: $0.rawValue) }
         steps = run.steps.map(Self.step)
     }
 
-    private init(id: String, name: String, preparedRunId: String?, family: RecordingFamily?, steps: [PreparedStep]) {
+    /// The plan of a run that stopped without a finish, from the header of its journal.
+    ///
+    /// A journal of an older build has no name. It takes the name of a free run.
+    init(interrupted run: InterruptedRun) {
+        let name = run.name ?? Self.unstructured.name
+        let kind: Kind
+        if !run.steps.isEmpty || run.identity.preparedRunId != nil {
+            kind = .prepared
+        } else if name == Self.halfMarathon.name {
+            kind = .race
+        } else {
+            kind = .free
+        }
+        self.init(
+            id: run.identity.runId,
+            name: name,
+            kind: kind,
+            preparedRunId: run.identity.preparedRunId,
+            family: run.identity.family,
+            steps: run.steps
+        )
+    }
+
+    private init(
+        id: String,
+        name: String,
+        kind: Kind,
+        preparedRunId: String?,
+        family: RecordingFamily?,
+        steps: [PreparedStep]
+    ) {
         self.id = id
         self.name = name
+        self.kind = kind
         self.preparedRunId = preparedRunId
         self.family = family
         self.steps = steps
@@ -42,6 +95,11 @@ struct RunPlan: Identifiable, Hashable, Sendable {
             case .button: return 60
             }
         }
+    }
+
+    /// The planned seconds of the full workout, or `nil` for a run without steps.
+    var plannedSeconds: Double? {
+        steps.isEmpty ? nil : stripSeconds.reduce(0, +)
     }
 
     private static func step(_ step: Components.Schemas.PreparedStep) -> PreparedStep {

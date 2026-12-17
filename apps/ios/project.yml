@@ -91,6 +91,7 @@ targets:
         INFOPLIST_KEY_NSHealthShareUsageDescription: Leveret reads your heart rate and running power during a run.
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: Leveret starts a running workout to record the run.
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: Leveret reads power, speed and cadence from your running pod.
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Leveret checks the GPS lock before a run and records the route of the run.
 
 schemes:
   Leveret:

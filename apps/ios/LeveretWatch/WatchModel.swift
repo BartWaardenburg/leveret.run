@@ -53,6 +53,8 @@ final class WatchModel {
     private(set) var uploadStates: [String: UploadState] = [:]
     /// The upload queue of the paired account, or `nil` without a pairing or an application folder.
     private(set) var queue: UploadQueue?
+    /// The newest run that stopped without a finish, until the runner resumes it or saves it as is.
+    private(set) var interrupted: InterruptedRun?
 
     private let serverURL: URL?
     private let service: WatchService?
@@ -191,6 +193,21 @@ final class WatchModel {
         reloadUploads()
     }
 
+    /// Saves the interrupted run as is: its journal becomes a queued recording.
+    func saveInterrupted() {
+        guard let run = interrupted else { return }
+        interrupted = nil
+        if let queue {
+            RunJournal.save(run, into: queue)
+        }
+        recordingQueued()
+    }
+
+    /// Forgets the interrupted run after a resume took over its journal.
+    func clearInterrupted() {
+        interrupted = nil
+    }
+
     /// Clears a refused state, so the next upload tries the entry again.
     func retry(runId: String) {
         uploadStates[runId] = nil
@@ -239,12 +256,22 @@ final class WatchModel {
         !Task.isCancelled && attempt == pairingAttempt
     }
 
-    /// Opens the queue of `owner` and turns the journals of interrupted runs into queued recordings.
+    /// Opens the queue of `owner` and looks for runs that stopped without a finish.
+    ///
+    /// The newest interrupted run waits for the choice of the runner: resume or save as is.
+    /// The model saves each older interrupted run as is, and removes each journal without a sample.
     private func activate(owner: String) {
         self.owner = owner
         queue = WatchFiles.uploadRoot().flatMap { try? UploadQueue.forOwner(owner, root: $0) }
+        interrupted = nil
         if let queue {
-            RunJournal.recover(in: queue.journalDirectory, into: queue)
+            for run in RunJournal.interrupted(in: queue.journalDirectory) {
+                if run.sampleCount > 0, interrupted == nil {
+                    interrupted = run
+                } else {
+                    RunJournal.save(run, into: queue)
+                }
+            }
         }
         uploadStates = [:]
         reloadUploads()
@@ -259,6 +286,7 @@ final class WatchModel {
         PreparedRunCache.clear()
         owner = nil
         queue = nil
+        interrupted = nil
         runs = []
         uploads = []
         uploadStates = [:]

@@ -39,6 +39,14 @@ enum Tokens {
         static let label = Color(hex: DesignTokens.Watch.label)
         /// The ground of a list row or a secondary button.
         static let raised = Color(white: 0.14)
+        /// The hairline between rows and around cards, `#1F2421`.
+        static let hairline = Color(hex: 0x1F2421)
+        /// The Action Button orange, `#F0641E`. Only for the instant start and the marker cue.
+        static let action = Color(hex: 0xF0641E)
+        /// Deep heather, `#7D4470`. The ground of the hold-to-discard button.
+        static let discard = Color(hex: DesignTokens.Palette.deepHeather)
+        /// The minimum height of a watch touch target, from the Apple Human Interface Guidelines.
+        static let touchTarget: CGFloat = 44
     }
 
     /// Font tokens.
@@ -55,14 +63,21 @@ enum Tokens {
             .system(size: size, weight: .regular, design: .default).monospacedDigit()
         }
 
-        /// Large numbers on the watch. The target family is Figtree with tabular figures.
+        /// The secondary numbers on the watch: bold system sans with tabular figures.
         static func watchNumber(size: CGFloat) -> SwiftUI.Font {
-            .system(size: size, weight: .semibold, design: .default).monospacedDigit()
+            .system(size: size, weight: .bold, design: .default).monospacedDigit()
         }
 
-        /// The one main number of a run step on the watch. The target family is Source Serif 4 bold.
+        /// The one main number of a watch screen: heavy system sans with tabular figures.
+        ///
+        /// Tabular figures keep each digit at one width, so the number does not move when it changes.
         static func watchHero(size: CGFloat) -> SwiftUI.Font {
-            .system(size: size, weight: .bold, design: .serif).monospacedDigit()
+            .system(size: size, weight: .heavy, design: .default).monospacedDigit()
+        }
+
+        /// The uppercase micro labels on the watch, such as `LAP PACE` or `REP 4 / 5`.
+        static func watchMicro(size: CGFloat) -> SwiftUI.Font {
+            .system(size: size, weight: .semibold, design: .monospaced)
         }
     }
 }
