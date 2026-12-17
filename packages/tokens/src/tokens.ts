@@ -10,12 +10,18 @@ import * as Str from "effect/String";
 
 /** The names of the palette colours. */
 export type ColorName =
-  | "canvas"
+  | "ground"
   | "surface"
+  | "well"
+  | "railActive"
+  | "border"
+  | "hairline"
   | "sand"
   | "paper"
   | "ink"
   | "muted"
+  | "label"
+  | "tick"
   | "line"
   | "olive"
   | "deepOlive"
@@ -25,17 +31,32 @@ export type ColorName =
   | "wheat";
 
 /**
- * The Reed Rhythm palette, as `#RRGGBB` hex values. `canvas` is the warm
- * alabaster ground of the web pages and `surface` is the white of the
- * elevated cards on it.
+ * The Reed Rhythm palette, as `#RRGGBB` hex values. The values follow the
+ * tokens of the Paper design file, which is the source of the web look.
+ *
+ * - `ground` is the page ground and `surface` the white of the rail, the
+ *   ribbon, the cards and the controls.
+ * - `well` is the track of a segmented control, a switch and an empty pip.
+ *   `railActive` is the well of the current rail item.
+ * - `border` is the edge of the rail and the ribbon. `hairline` is the line
+ *   between the rows of a card and between the ribbon cells.
+ * - `label` is the colour of the uppercase micro labels and `tick` the
+ *   colour of a missing value and an axis tick.
+ * - `sand` is the page ground of the phone only. The web does not use it.
  */
 export const palette: Readonly<Record<ColorName, string>> = {
-  canvas: "#F5F2EB",
+  ground: "#FAFAF8",
   surface: "#FFFFFF",
+  well: "#EFECE6",
+  railActive: "#F1EEE8",
+  border: "#ECE8E0",
+  hairline: "#F0ECE5",
   sand: "#F7EFE2",
   paper: "#FCF7EE",
-  ink: "#2E2A24",
+  ink: "#1F1D1A",
   muted: "#6A6155",
+  label: "#7A7165",
+  tick: "#B9B0A2",
   line: "#E3D6C1",
   olive: "#56633F",
   deepOlive: "#37422A",
@@ -149,17 +170,26 @@ export const fontFamilies: Readonly<Record<FontRole, FontFamily>> = {
 export const numericFeature = "tabular-nums";
 
 /** The steps of the type scale. */
-export type TypeStep = "xs" | "sm" | "md" | "lg" | "xl" | "xxl" | "display";
+export type TypeStep = "micro" | "xs" | "sm" | "readout" | "title" | "gauge";
 
-/** The type scale, in pixels. */
+/**
+ * The type scale of the Paper design file, in pixels. `micro` is the size
+ * of the uppercase labels, `readout` and `gauge` are large numbers, and
+ * `title` is the size of a card title in Source Serif 4.
+ */
 export const typeScale: Readonly<Record<TypeStep, number>> = {
+  micro: 10,
   xs: 12,
-  sm: 14,
-  md: 16,
-  lg: 20,
-  xl: 28,
-  xxl: 40,
-  display: 56,
+  sm: 13,
+  readout: 22,
+  title: 28,
+  gauge: 36,
+};
+
+/** The letter spacing of the uppercase micro labels and of large serif titles. */
+export const tracking: Readonly<Record<"micro" | "tight", string>> = {
+  micro: "0.08em",
+  tight: "-0.02em",
 };
 
 /** The steps of the spacing scale. */
@@ -178,36 +208,45 @@ export const spacing: Readonly<Record<SpaceStep, number>> = {
 };
 
 /** The steps of the corner radii. */
-export type RadiusStep = "none" | "sm" | "md" | "lg" | "xl" | "full";
+export type RadiusStep = "none" | "sm" | "md" | "lg" | "full";
 
-/** The corner radii, in pixels. `xl` rounds a card. `full` makes a pill of any box. */
+/**
+ * The corner radii, in pixels. `sm` rounds a family tag, `md` a control or
+ * a button, and `lg` a card. `full` makes a pill of any box.
+ */
 export const radii: Readonly<Record<RadiusStep, number>> = {
   none: 0,
   sm: 4,
   md: 8,
   lg: 12,
-  xl: 14,
   full: 9999,
 };
 
 /** The levels of elevation on the web. */
-export type ElevationStep = "card" | "raised" | "control" | "well";
+export type ElevationStep = "card" | "control" | "button" | "thumb" | "well" | "knob";
 
 /**
- * The layered shadows of the web, as CSS `box-shadow` values in a warm
- * brown. A card lifts off the canvas with a 1 px edge, a short contact
- * shadow and a long soft shadow, and a white highlight on its top edge.
- * `raised` is a hovered card, `control` a button or an input, and `well`
- * a recessed area such as a drop zone. The phone and the watch draw no
- * shadows, so only the CSS file holds these values.
+ * The shadows of the Paper design file, as CSS `box-shadow` values in ink
+ * at a low alpha.
+ *
+ * - `card` lifts a white card off the ground with a 1 px edge and two soft
+ *   shadows.
+ * - `control` is the edge of an input, a select, a switch and a quiet button.
+ * - `button` is the edge of a solid deep olive button.
+ * - `thumb` is the selected segment of a segmented control.
+ * - `well` is the inset edge of the track of a segmented control.
+ * - `knob` is the shadow of the knob of a switch.
+ *
+ * The phone and the watch draw no shadows, so only the CSS file holds these
+ * values.
  */
 export const elevations: Readonly<Record<ElevationStep, string>> = {
-  card: "0 0 0 1px rgba(60, 45, 20, 0.06), 0 1px 2px rgba(60, 45, 20, 0.05), 0 4px 10px -3px rgba(60, 45, 20, 0.06), 0 14px 30px -12px rgba(60, 45, 20, 0.12), inset 0 1px 0 #FFFFFF",
-  raised:
-    "0 0 0 1px rgba(60, 45, 20, 0.08), 0 1px 2px rgba(60, 45, 20, 0.06), 0 8px 18px -6px rgba(60, 45, 20, 0.12), 0 22px 40px -16px rgba(60, 45, 20, 0.2), inset 0 1px 0 #FFFFFF",
-  control:
-    "0 0 0 1px rgba(60, 45, 20, 0.1), 0 1px 2px rgba(60, 45, 20, 0.07), inset 0 -1px 0 rgba(60, 45, 20, 0.04)",
-  well: "inset 0 1px 2px rgba(60, 45, 20, 0.08), inset 0 0 0 1px rgba(60, 45, 20, 0.06)",
+  card: "0 0 0 1px #1F1D1A12, 0 1px 1px #1F1D1A08, 0 3px 6px -2px #1F1D1A0D, 0 10px 24px -12px #1F1D1A1F",
+  control: "0 1px 2px #1F1D1A1A, 0 0 0 1px #1F1D1A1F",
+  button: "inset 0 1px 0 #FFFFFF1F, 0 1px 2px #1F1D1A29",
+  thumb: "0 1px 2px #1F1D1A1A, 0 0 0 0.5px #1F1D1A14",
+  well: "inset 0 0 0 1px #1F1D1A0A",
+  knob: "0 1px 2px #1F1D1A33",
 };
 
 /** The CSS custom property of a palette colour, such as `--color-deep-olive`. */

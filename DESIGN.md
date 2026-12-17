@@ -13,20 +13,27 @@ The reference study is `design/study/`. It is not in git, because its pages show
 ## Visual style
 
 - Name of the style: Reed Rhythm.
-- Colours: canvas `#F5F2EB`, surface `#FFFFFF`, sand `#F7EFE2`, paper `#FCF7EE`, ink `#2E2A24`, muted `#6A6155`, line `#E3D6C1`, olive `#56633F`, deep olive `#37422A`, heather `#C9A9C0`, deep heather `#7D4470`, ochre `#B08A3E`, wheat `#D4A857`.
+- Colours: ground `#FAFAF8`, surface `#FFFFFF`, well `#EFECE6`, rail active `#F1EEE8`, border `#ECE8E0`, hairline `#F0ECE5`, paper `#FCF7EE`, ink `#1F1D1A`, muted `#6A6155`, label `#7A7165`, tick `#B9B0A2`, line `#E3D6C1`, olive `#56633F`, deep olive `#37422A`, heather `#C9A9C0`, deep heather `#7D4470`, ochre `#B08A3E`, wheat `#D4A857`. Sand `#F7EFE2` is the ground of the phone only.
 - Type: Source Serif 4 (600) for the titles of pages and runs only. Figtree (400, 500, 600) for the interface, the readouts and the tables. Tabular figures.
-- The header card of a run takes a wash of the colour of the run family that fades out from the top. The family badge uses the full colour.
+- The head of a run review sits on the page ground, with no card and no colour wash. The family tag uses the full colour.
 - Navigation on the web is a sidebar.
 
-### Elevated Warm (web)
+### Precision Instrument (web)
 
-The owner approved this direction for the web on 2026-12-16.
+The Paper design file "Leveret: Precision Instrument" is the source of the web look. Read each value from Paper (`get_jsx`, `get_computed_styles`), not from a screenshot. Do not add an element, a colour, a shadow, an accent stripe, a badge or copy that Paper does not show. The page "Design System & Components" holds the shared parts. `packages/tokens/src/tokens.ts` holds the Paper tokens.
 
-- The page ground is the warm alabaster canvas. Content sits on white cards. A card has a layered soft shadow and a 1 px edge, not a flat border. The shadows are the `elevations` tokens.
-- The sidebar is light. A link has regular weight (400). The current link has medium weight (500), a soft olive tint and a thin olive bar on its left.
+- The page ground is `ground`. The rail, the ribbon, the cards and the controls are white.
+- A card has a 12 px radius and the `card` shadow: a 1 px ink edge at a low alpha and two soft shadows. There is no other card shadow, no gradient and no highlight.
+- The rail is 56 px wide and white, with a `border` line on its right. An item is 36 px with an 18 px glyph at a 1.5 stroke in `label`. The current item sits in the `railActive` well with an ink glyph. There is no bar on the edge of the rail. The settings link is the watch glyph at the foot.
+- The telemetry ribbon is 36 px tall and white, with a `border` line below it. A cell has an uppercase micro label in `label` and a value in ink, both 10 px with 0.08em tracking. A `hairline` separates the cells. The first cell carries the live dot. Paper gives each page its own ribbon cells: the runs list shows the last seven days, the run review shows the run.
+- A page title is Source Serif 4, 30 px, weight 600. A card title is an uppercase micro label.
+- A control (input, select, switch, quiet button) is 34 px tall with an 8 px radius and the `control` shadow. A select shows the quiet name in `muted` and the choice in ink. A solid button is deep olive with paper text.
+- A segmented control is a `well` track with a 9 px radius and a 2 px inset. The chosen segment is white with the `thumb` shadow.
+- A family tag is 18 px tall with a 4 px radius, and uppercase 9.5 px text with 0.08em tracking on the solid family colour.
+- The runs list is a card per week under one column head. A row is 56 px. A hovered or focused row takes the `#F7F5F0` tint and a 2 px ink edge on the left.
+- A result pill is 22 px tall: olive for in target, ochre on wheat for under the target and for a best, deep heather on heather for over the target and for a CP result.
+- The load meter is four 6 px pips: olive for 1 and 2, ochre for 3, deep heather for 4. The heart rate micro-bar is 24 px by 2 px on a `well` track.
 - A run without a name from a person gets a title from the part of the day and the family, such as "Morning reps". A file name that a person chose stays, without its extension.
-- The power line is olive with a soft olive gradient under it. Heart rate is deep heather and pace is ochre.
-- A pointer over the review chart shows a crosshair with a dot on each line, and a readout of the step, the time, the power, the heart rate and the pace.
 - The logo is in `design/logo-final/`. Use the small cuts below 40 px.
 
 ### Logo: A1 Heavy Tracks
@@ -38,7 +45,7 @@ The owner approved this direction for the web on 2026-12-16.
 
 ## The run signature
 
-The signature is the identity of a run. Olive bars show pace above a line. Heather bars show heart rate below the line. Use it in lists, in headers and on the watch. Do not use it as a baseline for comparison.
+The signature is the identity of a run. Olive bars show pace above a line. Heather bars show heart rate below the line. Use it in lists, in headers and on the watch. Do not use it as a baseline for comparison. In the runs list the signature is 176 by 34 px with 44 rounded bars and a `border` line.
 
 ## The workout strip
 

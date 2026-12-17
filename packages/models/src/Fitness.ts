@@ -113,3 +113,18 @@ export const computeFitnessSeries = (
 
   return series;
 };
+
+/**
+ * The fitness, fatigue, and form after `restDays` more days with no load.
+ * The ribbon uses it to show the form of today when the newest point of a
+ * series is from an earlier day.
+ */
+export const restFitness = (
+  point: Pick<DailyFitnessPoint, "fitness" | "fatigue">,
+  restDays: number,
+): Pick<DailyFitnessPoint, "fitness" | "fatigue" | "form"> => {
+  const days = Number.isFinite(restDays) && restDays > 0 ? Math.floor(restDays) : 0;
+  const fitness = sanitizeInitial(point.fitness) * decayFactor(FITNESS_DAYS) ** days;
+  const fatigue = sanitizeInitial(point.fatigue) * decayFactor(FATIGUE_DAYS) ** days;
+  return { fitness, fatigue, form: fitness - fatigue };
+};

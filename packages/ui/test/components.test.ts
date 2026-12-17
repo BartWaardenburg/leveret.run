@@ -44,8 +44,9 @@ const ShellPage = Html.component({
         links: [
           { href: "/runs", label: "Runs", icon: "runs" },
           { href: "/workouts", label: "Workouts", icon: "fitness" },
-          { href: "/routes", label: "Routes", icon: "route" },
+          { href: "/routes", label: "Routes", icon: "routes" },
         ],
+        footLinks: [{ href: "/settings", label: "Settings", icon: "watch" }],
       },
       slots: { content: h.h1("Runs") },
     }),
@@ -72,7 +73,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       expect(play.root.all(Locator.tag("main"))).toHaveLength(1);
       expect(
         Arr.map(play.root.all(Locator.attr("data-icon")), (node) => attr(node, "data-icon")),
-      ).toStrictEqual(["runs", "fitness", "route"]);
+      ).toStrictEqual(["runs", "fitness", "routes", "watch"]);
       expect(
         Arr.map(links, (link) =>
           Locator.textOf(Locator.get(link, Locator.className("rr-rail-tip"))),

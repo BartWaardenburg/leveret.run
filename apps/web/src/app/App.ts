@@ -1,6 +1,6 @@
 import { Unauthorized } from "@leveret/contract/Errors";
 import { AppShell } from "@leveret/ui/components/AppShell";
-import { icon, type IconName } from "@leveret/ui/components/icons";
+import { icon, type RailIconName } from "@leveret/ui/components/icons";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -23,17 +23,24 @@ import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
-/** The links of the icon rail. */
-const NAV_LINKS: ReadonlyArray<{
+/** One link of the icon rail. */
+interface RailLink {
   readonly href: string;
   readonly label: string;
-  readonly icon: IconName;
-}> = [
+  readonly icon: RailIconName;
+}
+
+/** The links at the top of the icon rail, in the order of the Paper design. */
+const NAV_LINKS: ReadonlyArray<RailLink> = [
+  { href: AppRoute.Plan.href(), label: "Plan", icon: "plan" },
+  { href: AppRoute.Prepare.href(), label: "Prepare", icon: "routes" },
   { href: AppRoute.Runs.href(), label: "Runs", icon: "runs" },
   { href: AppRoute.Fitness.href(), label: "Fitness", icon: "fitness" },
-  { href: AppRoute.Prepare.href(), label: "Prepare", icon: "prepare" },
-  { href: AppRoute.Plan.href(), label: "Plan", icon: "plan" },
-  { href: AppRoute.Settings.href(), label: "Settings", icon: "settings" },
+];
+
+/** The link at the foot of the rail: the watch glyph opens the settings, as in the Paper design. */
+const FOOT_LINKS: ReadonlyArray<RailLink> = [
+  { href: AppRoute.Settings.href(), label: "Settings", icon: "watch" },
 ];
 
 /**
@@ -192,7 +199,7 @@ export const App = Html.component({
       const session = h.queries.session;
       const key = (userId: string, page: AppRoute) => `${userId}${AppRoute.printPath(page)}`;
       return AppShell(h, {
-        props: { links: NAV_LINKS, current: currentLink(route) },
+        props: { links: NAV_LINKS, footLinks: FOOT_LINKS, current: currentLink(route) },
         slots: {
           actions:
             activeUserId(session) === null

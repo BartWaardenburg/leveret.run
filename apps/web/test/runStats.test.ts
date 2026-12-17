@@ -178,7 +178,11 @@ describe("the filter of the runs list", () => {
   const filtered = (query: string, family: RunSummary["family"] | "all", bestsOnly: boolean) =>
     ids(
       Arr.filter(seasonRuns, (run) =>
-        matchesFilter(run, { query, family: family ?? "all", bestsOnly }, bests),
+        matchesFilter(
+          run,
+          { query, family: family ?? "all", shoe: "all", surface: "all", bestsOnly },
+          bests,
+        ),
       ),
     );
 

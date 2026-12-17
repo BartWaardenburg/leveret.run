@@ -76,7 +76,7 @@ describe("the season on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(HtmlLocator.role("heading", { name: "Week 51 14 to 20 Dec", level: 2 }))
+            .expect(HtmlLocator.role("heading", { name: "Week 51 ·  14 to 20 Dec", level: 2 }))
             .toExist();
           const weeks = play.root.all(HtmlLocator.role("heading", { level: 2 }));
           expect(
@@ -85,9 +85,9 @@ describe("the season on the test host", () => {
               Str.startsWith("Week"),
             ),
           ).toStrictEqual([
-            "Week 51 14 to 20 Dec",
-            "Week 50 7 to 13 Dec",
-            "Week 49 30 Nov to 6 Dec",
+            "Week 51 ·  14 to 20 Dec",
+            "Week 50 ·  7 to 13 Dec",
+            "Week 49 ·  30 Nov to 6 Dec",
           ]);
           expect(rowRunIds(play.root.all(RUN_ROW))).toHaveLength(11);
         }),
@@ -97,14 +97,17 @@ describe("the season on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(HtmlLocator.role("heading", { name: "Week 51 14 to 20 Dec", level: 2 }))
+            .expect(HtmlLocator.role("heading", { name: "Week 51 ·  14 to 20 Dec", level: 2 }))
             .toExist();
           yield* play.type(HtmlLocator.label("Search runs"), "long");
           expect(rowRunIds(play.root.all(RUN_ROW))).toStrictEqual(["run_s04", "run_s09"]);
           yield* play.type(HtmlLocator.label("Search runs"), "");
-          yield* play.change(HtmlLocator.role("combobox", { name: "Family" }), "reps");
+          yield* play.click(HtmlLocator.role("button", { name: "Reps" }));
+          yield* play
+            .expect(HtmlLocator.role("button", { name: "Reps" }))
+            .toHaveAttribute("aria-pressed", "true");
           expect(rowRunIds(play.root.all(RUN_ROW))).toStrictEqual(["run_s01", "run_s07"]);
-          yield* play.change(HtmlLocator.role("combobox", { name: "Family" }), "all");
+          yield* play.click(HtmlLocator.role("button", { name: "All" }));
           yield* play.change(HtmlLocator.role("switch", { name: "PR only" }), { checked: true });
           expect(rowRunIds(play.root.all(RUN_ROW))).toStrictEqual(["run_s04", "run_s10"]);
           yield* play.type(HtmlLocator.label("Search runs"), "easy");
@@ -116,7 +119,7 @@ describe("the season on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(HtmlLocator.role("heading", { name: "Week 51 14 to 20 Dec", level: 2 }))
+            .expect(HtmlLocator.role("heading", { name: "Week 51 ·  14 to 20 Dec", level: 2 }))
             .toExist();
           const stats = play.root.all(Locator.className("rr-run-stats"));
           expect(stats).toHaveLength(11);
@@ -129,12 +132,15 @@ describe("the season on the test host", () => {
         }),
       );
 
-      it.effect("shows CP, W′ and the sync state in the telemetry ribbon", () =>
+      it.effect("shows the week, CP, form and the sync state in the telemetry ribbon", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
             .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
-            .toHaveText(/CP301 W.*W′18\.0 kJ.*Runs11.*Synced.*Last run16 Dec 2026/u);
+            .toHaveText(
+              /^Last 7 days[\d.]+ kmTime\S+CP301 WRuns\d+Load\d+Form\u2212?\d+Last run16 Dec 2026$/u,
+            );
+          yield* play.expect(HtmlLocator.role("img", { name: "Synced" })).toExist();
         }),
       );
     },
@@ -245,7 +251,7 @@ describe("the season on the test host", () => {
           .toHaveText(/3 min.*12 min.*20 min/u);
         yield* play
           .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
-          .toHaveText(/CPNot fittedW′-/u);
+          .toHaveText(/CPNot fittedRuns/u);
       }),
     );
   });

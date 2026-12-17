@@ -36,14 +36,20 @@ const hexContrast = (a: string, b: string): number => {
 const contrast = (a: ColorName, b: ColorName): number => hexContrast(palette[a], palette[b]);
 
 describe("the Reed Rhythm tokens", () => {
-  it("hold the palette of DESIGN.md", () => {
+  it("hold the palette of the Paper design file", () => {
     expect(palette).toStrictEqual({
-      canvas: "#F5F2EB",
+      ground: "#FAFAF8",
       surface: "#FFFFFF",
+      well: "#EFECE6",
+      railActive: "#F1EEE8",
+      border: "#ECE8E0",
+      hairline: "#F0ECE5",
       sand: "#F7EFE2",
       paper: "#FCF7EE",
-      ink: "#2E2A24",
+      ink: "#1F1D1A",
       muted: "#6A6155",
+      label: "#7A7165",
+      tick: "#B9B0A2",
       line: "#E3D6C1",
       olive: "#56633F",
       deepOlive: "#37422A",
@@ -115,7 +121,9 @@ describe("the written token files", () => {
     expect(css).toContain("  --step-warm-up: var(--color-wheat);");
     expect(css).toContain("  --watch-in-target: #B6D47A;");
     expect(css).toContain("  --series-power: var(--color-olive);");
-    expect(css).toMatch(/^ {2}--shadow-card: 0 0 0 1px rgba\(60, 45, 20, 0\.06\), .+;$/mu);
+    expect(css).toMatch(/^ {2}--shadow-card: 0 0 0 1px #1F1D1A12, .+;$/mu);
+    expect(css).toContain("  --tracking-micro: 0.08em;");
+    expect(css).toContain("  --text-micro: 10px;");
   });
 
   it("write Swift constants that import nothing, so LeveretCore builds on Linux", () => {
