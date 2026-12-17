@@ -18,6 +18,8 @@ import { RUN_DOCUMENT_VERSION, type RunSummary } from "@leveret/contract/Runs";
 import { decodeSampleColumns, encodeSampleColumns, sha256Hex } from "@leveret/ingest/ColumnCodec";
 import { parseFitBuffer } from "@leveret/ingest/FitParser";
 import { decodeRecording, summarizeWatchRecording } from "@leveret/ingest/RecordingCodec";
+import { extractRunBestEfforts } from "@leveret/models/bestEfforts";
+import { computeSteadyEfficiency } from "@leveret/models/efficiency";
 import { THRESHOLD_5X4M_WORKOUT } from "@leveret/workouts/Catalogue";
 import { compileWorkout } from "@leveret/workouts/Compiler";
 import * as Arr from "effect/Array";
@@ -34,14 +36,26 @@ import * as Layer from "effect/Layer";
 import type * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
-import { decodeBase64Bytes, sha256HexString } from "../auth/crypto.ts";
+import { decodeBase64Bytes, randomToken, sha256HexString } from "../auth/crypto.ts";
 import type { PasskeyAuthService } from "../auth/service.ts";
 import type {
+  DeleteEntityResult,
   RecordRunInput,
   RecordRunResult,
   RecordWatchRecordingResult,
+  StoredCreateRouteInput,
+  StoredCreateShoeInput,
+  StoredCreateStretchInput,
   StoredFitnessReport,
+  StoredRecordsReport,
+  StoredRoute,
   StoredRun,
+  StoredRunPatch,
+  StoredSettings,
+  StoredShoe,
+  StoredStretch,
+  StoredUpdateSettingsInput,
+  StoredUpdateShoeInput,
 } from "../userStore/schema.ts";
 
 /** Cloud-agnostic backend capabilities injected by `worker.ts` or tests. */
@@ -66,7 +80,54 @@ export interface ApiBackend {
     userId: string,
     runId: string,
   ) => Effect.Effect<StoredRun | null, InternalError>;
+  readonly updateRun: (
+    userId: string,
+    runId: string,
+    patch: StoredRunPatch,
+  ) => Effect.Effect<StoredRun | null, InternalError>;
+  readonly deleteRun: (
+    userId: string,
+    runId: string,
+  ) => Effect.Effect<DeleteEntityResult | null, InternalError>;
   readonly getFitnessReport: (userId: string) => Effect.Effect<StoredFitnessReport, InternalError>;
+  readonly getRecords: (
+    userId: string,
+    year: number,
+  ) => Effect.Effect<StoredRecordsReport, InternalError>;
+  readonly listShoes: (userId: string) => Effect.Effect<ReadonlyArray<StoredShoe>, InternalError>;
+  readonly createShoe: (
+    userId: string,
+    id: string,
+    input: StoredCreateShoeInput,
+  ) => Effect.Effect<StoredShoe, InternalError>;
+  readonly updateShoe: (
+    userId: string,
+    shoeId: string,
+    patch: StoredUpdateShoeInput,
+  ) => Effect.Effect<StoredShoe | null, InternalError>;
+  readonly listRoutes: (userId: string) => Effect.Effect<ReadonlyArray<StoredRoute>, InternalError>;
+  readonly createRoute: (
+    userId: string,
+    id: string,
+    input: StoredCreateRouteInput,
+  ) => Effect.Effect<StoredRoute, InternalError>;
+  readonly deleteRoute: (
+    userId: string,
+    routeId: string,
+  ) => Effect.Effect<DeleteEntityResult | null, InternalError>;
+  readonly listStretches: (
+    userId: string,
+  ) => Effect.Effect<ReadonlyArray<StoredStretch>, InternalError>;
+  readonly createStretch: (
+    userId: string,
+    id: string,
+    input: StoredCreateStretchInput,
+  ) => Effect.Effect<StoredStretch, InternalError>;
+  readonly getSettings: (userId: string) => Effect.Effect<StoredSettings, InternalError>;
+  readonly updateSettings: (
+    userId: string,
+    patch: StoredUpdateSettingsInput,
+  ) => Effect.Effect<StoredSettings, InternalError>;
 }
 
 const requireFullSession = Effect.filterOrFail(
@@ -94,6 +155,13 @@ const toRunSummary = (run: StoredRun): RunSummary => ({
   elevationGainM: run.elevationGainM,
   strydCpWatts: run.strydCpWatts,
   ...(run.family === null ? {} : { family: run.family }),
+  ...(run.title === null ? {} : { title: run.title }),
+  ...(run.shoeId === null ? {} : { shoeId: run.shoeId }),
+  ...(run.effort === null ? {} : { effort: run.effort }),
+  ...(run.note === null ? {} : { note: run.note }),
+  ...(run.surface === null ? {} : { surface: run.surface }),
+  ...(run.decouplingPct === null ? {} : { decouplingPct: run.decouplingPct }),
+  ...(run.efficiencyWPerBpm === null ? {} : { efficiencyWPerBpm: run.efficiencyWPerBpm }),
   signature64: {
     paceSecPerKm: Arr.fromIterable(run.signature64.paceSecPerKm),
     heartRateBpm: Arr.fromIterable(run.signature64.heartRateBpm),
@@ -134,6 +202,60 @@ const extractClientKey = (headers: Readonly<Record<string, string | undefined>>)
     }
   }
   return "local";
+};
+
+const buildWatchRecordInput = (
+  runId: string,
+  decoded: ReturnType<typeof decodeRecording> extends Effect.Effect<infer A, infer _E, infer _R>
+    ? A
+    : never,
+  summarized: ReturnType<typeof summarizeWatchRecording>,
+  sampleObjectKey: string,
+  sampleSha256: string,
+  originalObjectKey: string,
+  originalSha256: string,
+): RecordRunInput => {
+  const watchRunDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(summarized.startedAtMs));
+  const bestEfforts = extractRunBestEfforts({
+    runId,
+    date: watchRunDate,
+    elapsedSec: summarized.columns.elapsedSec,
+    distanceM: summarized.columns.distanceM,
+    powerW: summarized.columns.powerW,
+    heartRateBpm: summarized.columns.heartRateBpm,
+  });
+  const steady = computeSteadyEfficiency(
+    summarized.columns.powerW,
+    summarized.columns.heartRateBpm,
+  );
+  return {
+    id: runId,
+    sourceId: summarized.sourceId,
+    filename: summarized.filename,
+    startedAt: summarized.startedAtMs,
+    durationSec: summarized.durationSec,
+    distanceM: summarized.distanceM,
+    averagePowerW: summarized.averagePowerW,
+    maxPowerW: summarized.maxPowerW,
+    averageHeartRateBpm: summarized.averageHeartRateBpm,
+    maxHeartRateBpm: summarized.maxHeartRateBpm,
+    averageSpeedMps: summarized.averageSpeedMps,
+    averageCadenceSpm: summarized.averageCadenceSpm,
+    elevationGainM: summarized.elevationGainM,
+    strydCpWatts: null,
+    signature64: summarized.signature64,
+    bestPowers: summarized.bestPowers,
+    bestEfforts,
+    decouplingPct: steady?.decouplingPct ?? null,
+    efficiencyWPerBpm: steady?.efficiencyWPerBpm ?? null,
+    stepResults: summarized.stepResults,
+    ...(decoded.header.family === undefined ? {} : { family: decoded.header.family }),
+    powerW: summarized.columns.powerW,
+    sampleObjectKey,
+    sampleSha256,
+    originalObjectKey,
+    originalSha256,
+  };
 };
 
 const healthHandlers = HttpApiBuilder.group(LeveretApi, "health", (group) =>
@@ -280,6 +402,17 @@ export const makeApiRoutes = (
           "application/octet-stream",
         );
 
+        const runDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(parsed.startedAtMs));
+        const bestEfforts = extractRunBestEfforts({
+          runId,
+          date: runDate,
+          elapsedSec: parsed.columns.elapsedSec,
+          distanceM: parsed.columns.distanceM,
+          powerW: parsed.columns.powerW,
+          heartRateBpm: parsed.columns.heartRateBpm,
+        });
+        const steady = computeSteadyEfficiency(parsed.columns.powerW, parsed.columns.heartRateBpm);
+
         const stored = yield* backend.recordRun(session.userId, {
           id: runId,
           sourceId: parsed.sourceId,
@@ -297,6 +430,9 @@ export const makeApiRoutes = (
           strydCpWatts: payload.strydCpWatts ?? null,
           signature64: parsed.signature64,
           bestPowers: parsed.bestPowers,
+          bestEfforts,
+          decouplingPct: steady?.decouplingPct ?? null,
+          efficiencyWPerBpm: steady?.efficiencyWPerBpm ?? null,
           powerW: parsed.columns.powerW,
           sampleObjectKey,
           sampleSha256: encoded.sha256,
@@ -396,31 +532,18 @@ export const makeApiRoutes = (
             "application/octet-stream",
           );
 
-          const recorded = yield* backend.recordWatchRecording(session.userId, {
-            id: params.runId,
-            sourceId: summarized.sourceId,
-            filename: summarized.filename,
-            startedAt: summarized.startedAtMs,
-            durationSec: summarized.durationSec,
-            distanceM: summarized.distanceM,
-            averagePowerW: summarized.averagePowerW,
-            maxPowerW: summarized.maxPowerW,
-            averageHeartRateBpm: summarized.averageHeartRateBpm,
-            maxHeartRateBpm: summarized.maxHeartRateBpm,
-            averageSpeedMps: summarized.averageSpeedMps,
-            averageCadenceSpm: summarized.averageCadenceSpm,
-            elevationGainM: summarized.elevationGainM,
-            strydCpWatts: null,
-            signature64: summarized.signature64,
-            bestPowers: summarized.bestPowers,
-            stepResults: summarized.stepResults,
-            ...(decoded.header.family === undefined ? {} : { family: decoded.header.family }),
-            powerW: summarized.columns.powerW,
-            sampleObjectKey,
-            sampleSha256: encodedSamples.sha256,
-            originalObjectKey,
-            originalSha256: computedSha256,
-          });
+          const recorded = yield* backend.recordWatchRecording(
+            session.userId,
+            buildWatchRecordInput(
+              params.runId,
+              decoded,
+              summarized,
+              sampleObjectKey,
+              encodedSamples.sha256,
+              originalObjectKey,
+              computedSha256,
+            ),
+          );
 
           if (recorded.status === "conflict") {
             return yield* new ConflictError({
@@ -469,6 +592,33 @@ export const makeApiRoutes = (
             stepResults: Arr.fromIterable(run.stepResults),
           };
         }),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const updated = yield* backend.updateRun(session.userId, params.runId, payload);
+          if (updated === null) {
+            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
+          }
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            run: toRunSummary(updated),
+          };
+        }),
+      )
+      .handle("remove", ({ params }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const deleted = yield* backend.deleteRun(session.userId, params.runId);
+          if (deleted === null) {
+            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
+          }
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            deletedRunId: deleted.deletedId,
+            changeSeq: deleted.changeSeq,
+          };
+        }),
       ),
   );
 
@@ -487,8 +637,161 @@ export const makeApiRoutes = (
     ),
   );
 
+  const recordsHandlers = HttpApiBuilder.group(LeveretApi, "records", (group) =>
+    group.handle("list", () =>
+      Effect.gen(function* () {
+        const session = yield* requireFullSession;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const year = DateTime.getPartUtc(DateTime.makeUnsafe(nowMs), "year");
+        const report = yield* backend.getRecords(session.userId, year);
+        return {
+          version: RUN_DOCUMENT_VERSION,
+          year: report.year,
+          distances: Arr.fromIterable(report.distances),
+        };
+      }),
+    ),
+  );
+
+  const shoesHandlers = HttpApiBuilder.group(LeveretApi, "shoes", (group) =>
+    group
+      .handle("list", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const shoes = yield* backend.listShoes(session.userId);
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            shoes: Arr.fromIterable(shoes),
+          };
+        }),
+      )
+      .handle("create", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const id = yield* Effect.sync(() => `shoe_${randomToken(12)}`);
+          const shoe = yield* backend.createShoe(session.userId, id, payload);
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            shoe,
+          };
+        }),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const shoe = yield* backend.updateShoe(session.userId, params.shoeId, payload);
+          if (shoe === null) {
+            return yield* new NotFoundError({ message: `Shoe ${params.shoeId} not found.` });
+          }
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            shoe,
+          };
+        }),
+      ),
+  );
+
+  const routesHandlers = HttpApiBuilder.group(LeveretApi, "routes", (group) =>
+    group
+      .handle("list", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const routes = yield* backend.listRoutes(session.userId);
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            routes: Arr.fromIterable(routes),
+          };
+        }),
+      )
+      .handle("create", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const id = yield* Effect.sync(() => `route_${randomToken(12)}`);
+          const route = yield* backend.createRoute(session.userId, id, payload);
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            route,
+          };
+        }),
+      )
+      .handle("remove", ({ params }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const deleted = yield* backend.deleteRoute(session.userId, params.routeId);
+          if (deleted === null) {
+            return yield* new NotFoundError({ message: `Route ${params.routeId} not found.` });
+          }
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            deletedRouteId: deleted.deletedId,
+            changeSeq: deleted.changeSeq,
+          };
+        }),
+      ),
+  );
+
+  const stretchesHandlers = HttpApiBuilder.group(LeveretApi, "stretches", (group) =>
+    group
+      .handle("list", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const stretches = yield* backend.listStretches(session.userId);
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            stretches: Arr.fromIterable(stretches),
+          };
+        }),
+      )
+      .handle("create", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const id = yield* Effect.sync(() => `stretch_${randomToken(12)}`);
+          const stretch = yield* backend.createStretch(session.userId, id, payload);
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            stretch,
+          };
+        }),
+      ),
+  );
+
+  const settingsHandlers = HttpApiBuilder.group(LeveretApi, "settings", (group) =>
+    group
+      .handle("get", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const settings = yield* backend.getSettings(session.userId);
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            settings,
+          };
+        }),
+      )
+      .handle("update", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const settings = yield* backend.updateSettings(session.userId, payload);
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            settings,
+          };
+        }),
+      ),
+  );
+
   return HttpApiBuilder.layer(LeveretApi).pipe(
-    Layer.provide([healthHandlers, authHandlers, importsHandlers, runsHandlers, fitnessHandlers]),
+    Layer.provide([
+      healthHandlers,
+      authHandlers,
+      importsHandlers,
+      runsHandlers,
+      fitnessHandlers,
+      recordsHandlers,
+      shoesHandlers,
+      routesHandlers,
+      stretchesHandlers,
+      settingsHandlers,
+    ]),
     Layer.provide(sessionAuthLayer),
   );
 };
@@ -523,7 +826,30 @@ const unauthenticatedBackend: ApiBackend = {
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   listRuns: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  updateRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  deleteRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getFitnessReport: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  getRecords: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  listShoes: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  createShoe: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  updateShoe: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  listRoutes: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  createRoute: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  deleteRoute: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  listStretches: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  createStretch: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  getSettings: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  updateSettings: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
 };
 

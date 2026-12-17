@@ -2,7 +2,17 @@
  * Domain schemas, errors, and versioned SQLite migrations for the per-user
  * Durable Object store (docs/architecture/decisions/0015-phone-first.md).
  */
-import type { RunSignature64, RunStepResult } from "@leveret/contract/Runs";
+import type { BestEffortRecord, DistanceRecords } from "@leveret/contract/Records";
+import type { CreateRouteRequest, SavedRoute } from "@leveret/contract/Routes";
+import type {
+  RunSignature64,
+  RunStepResult,
+  RunSurface,
+  UpdateRunRequest,
+} from "@leveret/contract/Runs";
+import type { UpdateSettingsRequest, UserSettings } from "@leveret/contract/Settings";
+import type { CreateShoeRequest, Shoe, UpdateShoeRequest } from "@leveret/contract/Shoes";
+import type { CreateStretchRequest, PersonalStretch } from "@leveret/contract/Stretches";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -127,8 +137,16 @@ export interface RecordRunInput {
   readonly strydCpWatts: number | null;
   readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
+  readonly bestEfforts?: ReadonlyArray<BestEffortRecord>;
   readonly stepResults?: ReadonlyArray<RunStepResult>;
   readonly family?: RunFamily;
+  readonly title?: string | null;
+  readonly shoeId?: string | null;
+  readonly effort?: number | null;
+  readonly note?: string | null;
+  readonly surface?: RunSurface | null;
+  readonly decouplingPct?: number | null;
+  readonly efficiencyWPerBpm?: number | null;
   readonly powerW: ReadonlyArray<number | null>;
   readonly sampleObjectKey: string;
   readonly sampleSha256: string;
@@ -181,12 +199,40 @@ export interface StoredRun {
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
   readonly stepResults: ReadonlyArray<RunStepResult>;
   readonly family: RunFamily | null;
+  readonly title: string | null;
+  readonly shoeId: string | null;
+  readonly effort: number | null;
+  readonly note: string | null;
+  readonly surface: RunSurface | null;
+  readonly decouplingPct: number | null;
+  readonly efficiencyWPerBpm: number | null;
   readonly sampleObjectKey: string;
   readonly sampleSha256: string;
   readonly originalObjectKey: string;
   readonly originalSha256: string;
   readonly changeSeq: number;
 }
+
+export interface DeleteEntityResult {
+  readonly deletedId: string;
+  readonly changeSeq: number;
+}
+
+export interface StoredRecordsReport {
+  readonly year: number;
+  readonly distances: ReadonlyArray<DistanceRecords>;
+}
+
+export type StoredRunPatch = UpdateRunRequest;
+export type StoredShoe = Shoe;
+export type StoredCreateShoeInput = CreateShoeRequest;
+export type StoredUpdateShoeInput = UpdateShoeRequest;
+export type StoredRoute = SavedRoute;
+export type StoredCreateRouteInput = CreateRouteRequest;
+export type StoredStretch = PersonalStretch;
+export type StoredCreateStretchInput = CreateStretchRequest;
+export type StoredSettings = UserSettings;
+export type StoredUpdateSettingsInput = UpdateSettingsRequest;
 
 export interface StoredFitnessDaily {
   readonly date: string;
@@ -214,7 +260,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 5;
+export const LATEST_SCHEMA_VERSION = 6;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -223,6 +269,8 @@ export const LATEST_SCHEMA_VERSION = 5;
  * Version 3 adds `runs`, `run_best_powers`, `fitness_daily`, and `cp_history`.
  * Version 4 adds `run_step_results` for planned-versus-actual workout step execution.
  * Version 5 adds the nullable `family` column to `runs` for comparisons within one run family.
+ * Version 6 adds `shoes`, `routes`, `stretches`, `stretch_attempts`, `user_settings`,
+ * `best_efforts`, and editable metadata/efficiency columns on `runs`.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -330,5 +378,81 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
     version: 5,
     statements: [`ALTER TABLE runs ADD COLUMN family TEXT`],
+  },
+  {
+    version: 6,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS shoes (
+        id TEXT PRIMARY KEY NOT NULL,
+        brand TEXT NOT NULL,
+        model TEXT NOT NULL,
+        custom_name TEXT,
+        starting_km REAL NOT NULL DEFAULT 0,
+        limit_km REAL,
+        default_families TEXT NOT NULL DEFAULT '[]',
+        retired_at INTEGER,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE TABLE IF NOT EXISTS routes (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        distance_m REAL NOT NULL,
+        elevation_gain_m REAL NOT NULL,
+        shape TEXT NOT NULL,
+        surface_breakdown TEXT NOT NULL DEFAULT '[]',
+        waytype_breakdown TEXT NOT NULL DEFAULT '[]',
+        polyline TEXT NOT NULL DEFAULT '',
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE TABLE IF NOT EXISTS stretches (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        route_id TEXT,
+        distance_m REAL NOT NULL,
+        elevation_gain_m REAL NOT NULL,
+        avg_grade_pct REAL NOT NULL,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE TABLE IF NOT EXISTS stretch_attempts (
+        id TEXT PRIMARY KEY NOT NULL,
+        stretch_id TEXT NOT NULL REFERENCES stretches(id) ON DELETE CASCADE,
+        run_id TEXT NOT NULL,
+        date TEXT NOT NULL,
+        elapsed_seconds REAL NOT NULL,
+        average_power_w REAL,
+        average_heart_rate_bpm REAL,
+        efficiency_w_per_bpm REAL,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE INDEX IF NOT EXISTS idx_stretch_attempts_stretch_id ON stretch_attempts (stretch_id)`,
+      `CREATE TABLE IF NOT EXISTS user_settings (
+        id INTEGER PRIMARY KEY NOT NULL,
+        distance_unit TEXT NOT NULL DEFAULT 'km',
+        power_display TEXT NOT NULL DEFAULT 'watts',
+        temp_unit TEXT NOT NULL DEFAULT 'c',
+        power_smoothing_sec INTEGER NOT NULL DEFAULT 3,
+        auto_pause_easy INTEGER NOT NULL DEFAULT 1,
+        cp_mode TEXT NOT NULL DEFAULT 'auto',
+        manual_cp_watts REAL,
+        change_seq INTEGER NOT NULL DEFAULT 0
+      ) STRICT`,
+      `CREATE TABLE IF NOT EXISTS best_efforts (
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        distance_m INTEGER NOT NULL,
+        elapsed_seconds REAL NOT NULL,
+        date TEXT NOT NULL,
+        avg_power REAL,
+        avg_hr REAL,
+        PRIMARY KEY (run_id, distance_m)
+      ) STRICT`,
+      `CREATE INDEX IF NOT EXISTS idx_best_efforts_distance ON best_efforts (distance_m, elapsed_seconds ASC)`,
+      `ALTER TABLE runs ADD COLUMN title TEXT`,
+      `ALTER TABLE runs ADD COLUMN shoe_id TEXT`,
+      `ALTER TABLE runs ADD COLUMN effort INTEGER`,
+      `ALTER TABLE runs ADD COLUMN note TEXT`,
+      `ALTER TABLE runs ADD COLUMN surface TEXT`,
+      `ALTER TABLE runs ADD COLUMN decoupling_pct REAL`,
+      `ALTER TABLE runs ADD COLUMN efficiency_w_per_bpm REAL`,
+    ],
   },
 ];

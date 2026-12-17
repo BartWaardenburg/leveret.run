@@ -4,7 +4,7 @@
  * executes in the Durable Object and in unit tests.
  */
 import { StepKind } from "@leveret/contract/PreparedRun";
-import { RunSignature64, type RunStepResult } from "@leveret/contract/Runs";
+import { RunSignature64, type RunStepResult, RunSurface } from "@leveret/contract/Runs";
 import { isDuplicateRun } from "@leveret/ingest/Duplicate";
 import { type DatedPowerCurve, fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
 import { computeFitnessSeries, type DailyLoadInput } from "@leveret/models/Fitness";
@@ -16,6 +16,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   type BestPowerInput,
+  type DeleteEntityResult,
   LATEST_SCHEMA_VERSION,
   type MigrateResult,
   type PlannedRunRow,
@@ -29,6 +30,7 @@ import {
   type StoredFitnessDaily,
   type StoredFitnessReport,
   type StoredRun,
+  type StoredRunPatch,
   USER_STORE_MIGRATIONS,
   UserStoreError,
   UserStoreMigrationError,
@@ -87,6 +89,13 @@ const RawRunRow = Schema.Struct({
   original_sha256: Schema.String,
   change_seq: Schema.Finite,
   family: Schema.NullOr(RunFamily),
+  title: Schema.NullOr(Schema.String),
+  shoe_id: Schema.NullOr(Schema.String),
+  effort: NullableFinite,
+  note: Schema.NullOr(Schema.String),
+  surface: Schema.NullOr(RunSurface),
+  decoupling_pct: NullableFinite,
+  efficiency_w_per_bpm: NullableFinite,
 });
 
 const RawRunCandidateRow = Schema.Struct({
@@ -145,7 +154,7 @@ const RawCpHistoryRow = Schema.Struct({
 
 const SignatureJsonSchema = Schema.fromJsonString(RunSignature64);
 
-const decodeRow = <S extends Schema.Top>(
+export const decodeRow = <S extends Schema.Top>(
   schema: S,
   operation: string,
   row: unknown,
@@ -242,7 +251,9 @@ export const migrateStore = <R>(
     );
   });
 
-const incrementChangeSeq = <R>(sql: UserStoreSql<R>): Effect.Effect<number, UserStoreError, R> =>
+export const incrementChangeSeq = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<number, UserStoreError, R> =>
   Effect.gen(function* () {
     const rows = yield* sql.exec(
       "UPDATE store_meta SET value = value + 1 WHERE key = 'change_seq' RETURNING value",
@@ -422,6 +433,101 @@ const recomputeFitnessDaily = <R>(
     }
   });
 
+const insertRunChildren = <R>(
+  sql: UserStoreSql<R>,
+  input: RecordRunInput,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    for (const bp of input.bestPowers) {
+      yield* sql.exec(
+        "INSERT OR REPLACE INTO run_best_powers (run_id, duration_sec, watts) VALUES (?, ?, ?)",
+        [input.id, bp.durationSec, bp.watts],
+      );
+    }
+
+    for (const effort of input.bestEfforts ?? []) {
+      yield* sql.exec(
+        `INSERT OR REPLACE INTO best_efforts (
+          run_id, distance_m, elapsed_seconds, date, avg_power, avg_hr
+        ) VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          input.id,
+          effort.distanceM,
+          effort.elapsedSeconds,
+          effort.date,
+          effort.avgPower,
+          effort.avgHr,
+        ],
+      );
+    }
+
+    for (const step of input.stepResults ?? []) {
+      yield* sql.exec(
+        `INSERT OR REPLACE INTO run_step_results (
+          run_id, step_index, name, kind, started_at_sec, ended_at_sec,
+          actual_duration_sec, actual_distance_m, average_power_w,
+          average_heart_rate_bpm, average_speed_mps, planned_duration_sec,
+          planned_distance_m, planned_min_power_w, planned_max_power_w, in_target_pct
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          input.id,
+          step.stepIndex,
+          step.name,
+          step.kind,
+          step.startedAtSec,
+          step.endedAtSec,
+          step.actualDurationSec,
+          step.actualDistanceM,
+          step.averagePowerW,
+          step.averageHeartRateBpm,
+          step.averageSpeedMps,
+          step.plannedDurationSec,
+          step.plannedDistanceM,
+          step.plannedMinPowerW,
+          step.plannedMaxPowerW,
+          step.inTargetPct,
+        ],
+      );
+    }
+  });
+
+const buildRunInsertParams = (
+  input: RecordRunInput,
+  runLoad: number,
+  signatureJson: string,
+  changeSeq: number,
+): ReadonlyArray<string | number | null> => [
+  input.id,
+  input.sourceId,
+  input.filename,
+  input.startedAt,
+  input.durationSec,
+  input.distanceM,
+  input.averagePowerW,
+  input.maxPowerW,
+  input.averageHeartRateBpm,
+  input.maxHeartRateBpm,
+  input.averageSpeedMps,
+  input.averageCadenceSpm,
+  input.elevationGainM,
+  input.strydCpWatts,
+  runLoad,
+  signatureJson,
+  input.sampleObjectKey,
+  input.sampleSha256,
+  input.originalObjectKey,
+  input.originalSha256,
+  changeSeq,
+  input.family ?? null,
+  input.title ?? null,
+  input.shoeId ?? null,
+  input.effort ?? null,
+  input.note ?? null,
+  input.surface ?? null,
+  input.decouplingPct ?? null,
+  input.efficiencyWPerBpm ?? null,
+];
+
 const insertRunAndUpdateFitness = <R>(
   sql: UserStoreSql<R>,
   input: RecordRunInput,
@@ -462,69 +568,13 @@ const insertRunAndUpdateFitness = <R>(
         average_power_w, max_power_w, average_heart_rate_bpm, max_heart_rate_bpm,
         average_speed_mps, average_cadence_spm, elevation_gain_m, stryd_cp_watts,
         load, signature_64, sample_object_key, sample_sha256, original_object_key,
-        original_sha256, change_seq, family
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        input.id,
-        input.sourceId,
-        input.filename,
-        input.startedAt,
-        input.durationSec,
-        input.distanceM,
-        input.averagePowerW,
-        input.maxPowerW,
-        input.averageHeartRateBpm,
-        input.maxHeartRateBpm,
-        input.averageSpeedMps,
-        input.averageCadenceSpm,
-        input.elevationGainM,
-        input.strydCpWatts,
-        runLoad,
-        signatureJson,
-        input.sampleObjectKey,
-        input.sampleSha256,
-        input.originalObjectKey,
-        input.originalSha256,
-        changeSeq,
-        input.family ?? null,
-      ],
+        original_sha256, change_seq, family, title, shoe_id, effort, note, surface,
+        decoupling_pct, efficiency_w_per_bpm
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      buildRunInsertParams(input, runLoad, signatureJson, changeSeq),
     );
 
-    for (const bp of input.bestPowers) {
-      yield* sql.exec(
-        "INSERT OR REPLACE INTO run_best_powers (run_id, duration_sec, watts) VALUES (?, ?, ?)",
-        [input.id, bp.durationSec, bp.watts],
-      );
-    }
-
-    for (const step of input.stepResults ?? []) {
-      yield* sql.exec(
-        `INSERT OR REPLACE INTO run_step_results (
-          run_id, step_index, name, kind, started_at_sec, ended_at_sec,
-          actual_duration_sec, actual_distance_m, average_power_w,
-          average_heart_rate_bpm, average_speed_mps, planned_duration_sec,
-          planned_distance_m, planned_min_power_w, planned_max_power_w, in_target_pct
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          input.id,
-          step.stepIndex,
-          step.name,
-          step.kind,
-          step.startedAtSec,
-          step.endedAtSec,
-          step.actualDurationSec,
-          step.actualDistanceM,
-          step.averagePowerW,
-          step.averageHeartRateBpm,
-          step.averageSpeedMps,
-          step.plannedDurationSec,
-          step.plannedDistanceM,
-          step.plannedMinPowerW,
-          step.plannedMaxPowerW,
-          step.inTargetPct,
-        ],
-      );
-    }
+    yield* insertRunChildren(sql, input);
 
     yield* sql.exec(
       `INSERT INTO cp_history (id, date, run_id, leveret_cp_watts, stryd_cp_watts, change_seq)
@@ -679,6 +729,13 @@ const hydrateRun = (
       bestPowers,
       stepResults,
       family: raw.family,
+      title: raw.title,
+      shoeId: raw.shoe_id,
+      effort: raw.effort,
+      note: raw.note,
+      surface: raw.surface,
+      decouplingPct: raw.decoupling_pct,
+      efficiencyWPerBpm: raw.efficiency_w_per_bpm,
       sampleObjectKey: raw.sample_object_key,
       sampleSha256: raw.sample_sha256,
       originalObjectKey: raw.original_object_key,
@@ -754,6 +811,69 @@ export const getRun = <R>(
     );
     return yield* hydrateRun(decoded, bestPowers, stepResults);
   });
+
+/** Updates editable metadata fields on a run and advances `change_seq`. */
+export const updateRun = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  patch: StoredRunPatch,
+): Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      const existing = yield* getRun(sql, runId);
+      if (existing === null) {
+        return null;
+      }
+      const changeSeq = yield* incrementChangeSeq(sql);
+      const nextTitle = patch.title !== undefined ? patch.title : existing.title;
+      const nextFamily = patch.family !== undefined ? patch.family : existing.family;
+      const nextShoeId = patch.shoeId !== undefined ? patch.shoeId : existing.shoeId;
+      const nextEffort = patch.effort !== undefined ? patch.effort : existing.effort;
+      const nextNote = patch.note !== undefined ? patch.note : existing.note;
+      const nextSurface = patch.surface !== undefined ? patch.surface : existing.surface;
+
+      yield* sql.exec(
+        `UPDATE runs
+         SET title = ?, family = ?, shoe_id = ?, effort = ?, note = ?, surface = ?, change_seq = ?
+         WHERE id = ?`,
+        [nextTitle, nextFamily, nextShoeId, nextEffort, nextNote, nextSurface, changeSeq, runId],
+      );
+
+      return {
+        ...existing,
+        title: nextTitle,
+        family: nextFamily,
+        shoeId: nextShoeId,
+        effort: nextEffort,
+        note: nextNote,
+        surface: nextSurface,
+        changeSeq,
+      };
+    }),
+  );
+
+/** Deletes a run and its derived rows, recomputes fitness_daily, and advances `change_seq`. */
+export const deleteRun = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+): Effect.Effect<DeleteEntityResult | null, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const existingRows = yield* sql.exec("SELECT id FROM runs WHERE id = ?", [runId]);
+      if (existingRows.length === 0) {
+        return null;
+      }
+      const changeSeq = yield* incrementChangeSeq(sql);
+      yield* sql.exec("DELETE FROM best_efforts WHERE run_id = ?", [runId]);
+      yield* sql.exec("DELETE FROM run_best_powers WHERE run_id = ?", [runId]);
+      yield* sql.exec("DELETE FROM run_step_results WHERE run_id = ?", [runId]);
+      yield* sql.exec("DELETE FROM cp_history WHERE run_id = ?", [runId]);
+      yield* sql.exec("DELETE FROM runs WHERE id = ?", [runId]);
+      yield* recomputeFitnessDaily(sql, changeSeq);
+      return { deletedId: runId, changeSeq };
+    }),
+  );
 
 /** Reads the latest CP, fitness/fatigue/form series, and CP history report. */
 export const getFitnessReport = <R>(
