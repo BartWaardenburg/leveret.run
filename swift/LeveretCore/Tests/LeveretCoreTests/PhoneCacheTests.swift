@@ -79,3 +79,15 @@ private func temporaryCache() -> PhoneCache {
     try cache.clear()
     #expect(cache.load(Sample.self, key: "shoes") == nil)
 }
+
+@Test func theStoredByteCountIsTheSizeOfTheFileOnDisk() throws {
+    let cache = temporaryCache()
+    defer { try? cache.clear() }
+    #expect(cache.storedByteCount(key: "routes") == nil)
+    try cache.save([Sample(name: "Park loop", km: 8.2)], key: "routes")
+    let file = cache.directory.appendingPathComponent("routes.json")
+    let size = try Data(contentsOf: file).count
+    #expect(size > 0)
+    #expect(cache.storedByteCount(key: "routes") == size)
+    #expect(cache.storedByteCount(key: "../routes") == nil)
+}

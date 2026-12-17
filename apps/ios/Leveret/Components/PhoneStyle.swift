@@ -11,7 +11,8 @@ enum PhoneLayout {
 }
 
 extension View {
-    /// A white card on the canvas: a 14 pt radius, a hairline edge and a soft layered shadow.
+    /// A raised card on the canvas: a 14 pt radius, a hairline edge and a soft layered shadow.
+    /// In dark mode the card is matte: the shadow token is clear.
     ///
     /// `wash` fades a colour out from the top of the card, as the header card of a run takes the colour of its family.
     func leveretCard(padding: CGFloat = PhoneLayout.cardPadding, wash: Color? = nil) -> some View {
@@ -22,8 +23,8 @@ extension View {
                 ZStack(alignment: .top) {
                     RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
                         .fill(Tokens.Colour.surface)
-                        .shadow(color: Tokens.Colour.ink.opacity(0.04), radius: 1, y: 1)
-                        .shadow(color: Tokens.Colour.ink.opacity(0.06), radius: 12, y: 6)
+                        .shadow(color: Tokens.Colour.cardShadow.opacity(0.04), radius: 1, y: 1)
+                        .shadow(color: Tokens.Colour.cardShadow.opacity(0.06), radius: 12, y: 6)
                     if let wash {
                         RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
                             .fill(LinearGradient(colors: [wash.opacity(0.2), wash.opacity(0)], startPoint: .top, endPoint: .center))
@@ -207,10 +208,11 @@ extension RecordingFamily {
 }
 
 extension PreparedStepKind {
+    /// The block colour of the step kind. In dark mode a work block lightens to a mid olive, so it stands out from the charcoal card.
     var colour: Color {
         switch self {
         case .warmUp: Color(hex: DesignTokens.StepKind.warmUp)
-        case .work: Color(hex: DesignTokens.StepKind.work)
+        case .work: Tokens.tone(DesignTokens.StepKind.work, dark: 0x8C9C68)
         case .recovery: Color(hex: DesignTokens.StepKind.recovery)
         case .coolDown: Color(hex: DesignTokens.StepKind.coolDown)
         }
