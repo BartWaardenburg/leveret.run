@@ -7,12 +7,16 @@ struct PlanWeekView: View {
     @State private var catalogueDate: String?
     @State private var moving: PlanDay?
     @State private var planning: PlannedRun?
+    @State private var adapting = false
 
     var body: some View {
         let week = model.planWeek
         ScrollView {
             VStack(spacing: PhoneLayout.gutter) {
                 WeekSummaryCard(summary: model.weekSummary)
+                if let week = model.blockWeek(containing: model.today) {
+                    BlockWeekCard(week: week, total: model.trainingPlan?.blockWeeks.count ?? 0, onAdapt: { adapting = true })
+                }
                 VStack(spacing: 0) {
                     ForEach(Array(week.enumerated()), id: \.element.id) { index, day in
                         PlanDayRow(day: day, status: PlanWeek.status(of: day, today: model.today))
@@ -34,6 +38,12 @@ struct PlanWeekView: View {
         .navigationTitle("Plan")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button { adapting = true } label: {
+                    Image(systemName: "calendar.badge.exclamationmark")
+                }
+                .accessibilityLabel("Adapt plan")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     catalogueDate = model.planWeek.first { $0.date >= model.today && !$0.hasWorkout }?.date ?? model.today
                 } label: {
@@ -51,6 +61,7 @@ struct PlanWeekView: View {
         .sheet(item: $planning) { run in
             PlanAndSendSheet(run: run)
         }
+        .sheet(isPresented: $adapting) { AdaptPlanSheet() }
         .navigationDestination(for: RouteRecord.self) { route in
             RouteDetailView(routeId: route.id)
         }
@@ -81,6 +92,36 @@ struct PlanWeekView: View {
 /// An identifiable day for a sheet.
 private struct DateBox: Identifiable {
     let id: String
+}
+
+/// The week of the training block: the phase, the load budget and the long run, with the adapt action.
+private struct BlockWeekCard: View {
+    let week: PlanBlockWeek
+    let total: Int
+    let onAdapt: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                SectionTitle(title: title)
+                GlassPill("Adapt", systemImage: "calendar.badge.exclamationmark", action: onAdapt)
+                    .fixedSize()
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 24) {
+                Readout(value: "\(Int(week.loadBudget))", unit: "RSS", label: "Load budget")
+                Readout(value: RunFormat.fixed(week.longRunKm, digits: 1), unit: "km", label: "Long run")
+                Spacer()
+            }
+        }
+        .leveretCard()
+    }
+
+    private var title: String {
+        let base = "Week \(week.weekNumber) of \(total) · \(week.phase.title)"
+        if week.isBRace { return base + " · B-race" }
+        if week.isDeload { return base + " · Deload" }
+        return base
+    }
 }
 
 /// The planned and done kilometers and the load against the budget.
@@ -160,7 +201,17 @@ private struct RoutesCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "Routes", trailing: "\(model.routes.count)")
+            HStack {
+                SectionTitle(title: "Routes", trailing: "\(model.routes.count)")
+                NavigationLink {
+                    OfflineMapsView()
+                } label: {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Tokens.Colour.olive)
+                }
+                .accessibilityLabel("Offline maps")
+            }
             ForEach(model.routes) { route in
                 NavigationLink(value: route) {
                     HStack(spacing: 12) {

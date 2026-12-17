@@ -18,6 +18,7 @@ enum DemoSeed {
         var stretches: [StretchRecord]
         var watch: WatchLink
         var recovery: [RecoveryDay]
+        var plan: TrainingPlan
     }
 
     /// The meters per second for one watt, for a runner of about 70 kg.
@@ -91,8 +92,77 @@ enum DemoSeed {
                     restingHeartRate: (47 + 2.2 * noise(day, 12)).rounded(),
                     hrvMs: (62 + 7 * noise(day, 13)).rounded()
                 )
-            }
+            },
+            plan: makePlan(monday: monday)
         )
+    }
+
+    /// A 12-week half marathon block that started 4 weeks ago, with a deload in every fourth week.
+    private static func makePlan(monday: Int) -> TrainingPlan {
+        let first = monday - 4 * 7
+        let phases: [PlanPhase] = [.base, .base, .base, .base, .build, .build, .build, .build, .peak, .peak, .taper, .race]
+        let weeks = phases.enumerated().map { index, phase in
+            let deload = (index + 1) % 4 == 0
+            let ramp = 300 + Double(index) * 22
+            let load = phase == .taper ? 300 : phase == .race ? 220 : (deload ? ramp * 0.7 : ramp)
+            let longRun = phase == .taper ? 14 : phase == .race ? 21.1 : (deload ? 14 : 14 + Double(index) * 0.8)
+            return PlanBlockWeek(
+                weekNumber: index + 1, startDate: IsoDay.string(epochDay: first + index * 7), phase: phase,
+                loadBudget: load.rounded(), longRunKm: (longRun * 10).rounded() / 10, isDeload: deload
+            )
+        }
+        return TrainingPlan(
+            goalRace: GoalRace(name: "Half marathon", date: IsoDay.string(epochDay: first + 12 * 7 - 1), distanceKm: 21.0975, targetMinSec: 6300, targetMaxSec: 6600),
+            blockWeeks: weeks,
+            adaptations: [],
+            updatedAt: Int64(first) * 86_400_000,
+            changeSeq: 1
+        )
+    }
+
+    /// The sessions of the demo account: this iPhone, a web browser and the paired watch.
+    static func sessions(now: Date, watch: WatchLink?) -> [AccountSession] {
+        let ms = Int64(now.timeIntervalSince1970 * 1000)
+        let day: Int64 = 86_400_000
+        var sessions = [
+            AccountSession(id: "demo-session-phone", label: "iPhone", scope: .full, createdAt: ms - 40 * day, lastSeenAt: ms, current: true),
+            AccountSession(id: "demo-session-web", label: "Safari on Mac", scope: .full, createdAt: ms - 12 * day, lastSeenAt: ms - 2 * day, current: false),
+        ]
+        if let watch {
+            sessions.append(AccountSession(id: watch.deviceId, label: watch.deviceLabel, scope: .watch, createdAt: ms - 30 * day, lastSeenAt: ms - day / 2, current: false))
+        }
+        return sessions
+    }
+
+    /// A small export archive for the demo account, with the header of `AccountExportDocument`.
+    static func exportArchive(now: Date, runs: Int) -> Data {
+        let text = #"{"version":1,"exportedAt":"\#(AccountDeletionStatus.format(now))","note":"Demo data, \#(runs) runs not included"}"#
+        return Data(text.utf8)
+    }
+
+    /// Returns `detail` cut to `range` with the samples rebased to zero, as the server trims a run.
+    static func trimmed(_ detail: RunDetail, to range: RunTrimRange) -> RunDetail {
+        let columns = detail.columns
+        let kept = columns.elapsedSec.indices.filter { columns.elapsedSec[$0] >= range.startSec && columns.elapsedSec[$0] <= range.endSec }
+        func pick(_ values: [Double?]) -> [Double?] { values.isEmpty ? [] : kept.map { $0 < values.count ? values[$0] : nil } }
+        let distances = pick(columns.distanceM)
+        let base = distances.compactMap { $0 }.first ?? 0
+        let trimmedColumns = RunColumns(
+            elapsedSec: kept.map { columns.elapsedSec[$0] - range.startSec },
+            powerW: pick(columns.powerW),
+            heartRateBpm: pick(columns.heartRateBpm),
+            speedMps: pick(columns.speedMps),
+            altitudeM: pick(columns.altitudeM),
+            distanceM: distances.map { $0.map { $0 - base } },
+            lat: pick(columns.lat),
+            lon: pick(columns.lon)
+        )
+        var run = detail.run
+        run.durationSec = range.durationSec
+        run.distanceM = trimmedColumns.distanceM.compactMap { $0 }.last ?? run.distanceM
+        let powers = trimmedColumns.powerW.compactMap { $0 }
+        if !powers.isEmpty { run.averagePowerW = (powers.reduce(0, +) / Double(powers.count)).rounded() }
+        return RunDetail(run: run, columns: trimmedColumns, stepResults: [], trim: range, canRestore: true)
     }
 
     /// Returns synthetic samples every 5 seconds for a demo run, along `route` when it has points.

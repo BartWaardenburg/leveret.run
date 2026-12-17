@@ -206,6 +206,62 @@ struct PhoneAPI: Sendable {
         try await request("POST", "/imports/fit", body: FitUpload(filename: filename, fitBase64: data.base64EncodedString()))
     }
 
+    /// `POST /runs/:id/trim` with an inclusive range on the original timeline. Returns the trimmed run.
+    func trimRun(id: String, range: RunTrimRange) async throws(PhoneAPIError) -> RunDetail {
+        try await request("POST", "/runs/\(try Self.segment(id))/trim", body: range)
+    }
+
+    /// `POST /runs/:id/restore`. Returns the run with its original samples.
+    func restoreRun(id: String) async throws(PhoneAPIError) -> RunDetail {
+        try await request("POST", "/runs/\(try Self.segment(id))/restore")
+    }
+
+    /// `GET /plan`. A runner without a plan gets `nil`.
+    func plan() async throws(PhoneAPIError) -> TrainingPlan? {
+        let document: TrainingPlanDocument = try await request("GET", "/plan")
+        return document.plan
+    }
+
+    /// `PUT /plan`. Returns the stored plan.
+    func savePlan(_ update: TrainingPlanUpdate) async throws(PhoneAPIError) -> TrainingPlan? {
+        let document: TrainingPlanDocument = try await request("PUT", "/plan", body: update)
+        return document.plan
+    }
+
+    /// `GET /account/sessions`.
+    func accountSessions() async throws(PhoneAPIError) -> [AccountSession] {
+        let document: AccountSessionsDocument = try await request("GET", "/account/sessions")
+        return document.sessions
+    }
+
+    /// `DELETE /account/sessions/:id`. Returns the identifier of the revoked session.
+    func revokeSession(id: String) async throws(PhoneAPIError) -> String {
+        let response: RevokeSessionResponse = try await request("DELETE", "/account/sessions/\(try Self.segment(id))")
+        return response.revokedSessionId
+    }
+
+    /// `GET /account/export`. Returns the archive bytes as the server sends them, after a check of the header.
+    func exportAccount() async throws(PhoneAPIError) -> Data {
+        let data = try await send("GET", "/account/export", body: Optional<NoBody>.none)
+        do { _ = try JSONDecoder().decode(AccountExportHeader.self, from: data) } catch { throw .unavailable("Unexpected response") }
+        return data
+    }
+
+    /// `GET /account/deletion`.
+    func deletionStatus() async throws(PhoneAPIError) -> AccountDeletionStatus {
+        try await request("GET", "/account/deletion")
+    }
+
+    /// `POST /account/deletion`. Schedules the deletion of the account.
+    func scheduleDeletion() async throws(PhoneAPIError) -> AccountDeletionStatus {
+        try await request("POST", "/account/deletion")
+    }
+
+    /// `DELETE /account/deletion`. Cancels a scheduled deletion.
+    func cancelDeletion() async throws(PhoneAPIError) -> AccountDeletionStatus {
+        try await request("DELETE", "/account/deletion")
+    }
+
     /// A new route for `POST /routes`.
     struct NewRoute: Encodable, Sendable {
         var name: String
@@ -239,6 +295,12 @@ struct PhoneAPI: Sendable {
         _ path: String,
         body: Body?
     ) async throws(PhoneAPIError) -> Response {
+        let data = try await send(method, path, body: body)
+        do { return try JSONDecoder().decode(Response.self, from: data) } catch { throw .unavailable("Unexpected response") }
+    }
+
+    /// Sends one request and returns the body of a 2xx response. Another status throws its error.
+    private func send<Body: Encodable>(_ method: String, _ path: String, body: Body?) async throws(PhoneAPIError) -> Data {
         var base = baseURL.absoluteString
         while base.hasSuffix("/") { base.removeLast() }
         guard let url = URL(string: base + path) else { throw .unavailable("Invalid server address") }
@@ -260,7 +322,7 @@ struct PhoneAPI: Sendable {
         guard let http = response as? HTTPURLResponse else { throw .unavailable("Not an HTTP response") }
         switch http.statusCode {
         case 200..<300:
-            do { return try JSONDecoder().decode(Response.self, from: data) } catch { throw .unavailable("Unexpected response") }
+            return data
         case 400:
             throw .rejected((try? JSONDecoder().decode(ErrorBody.self, from: data))?.message ?? "Request refused")
         case 401, 403: throw .unauthorized

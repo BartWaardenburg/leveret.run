@@ -13,6 +13,7 @@ struct RunReviewView: View {
     @State private var isLoading = true
     @State private var editing = false
     @State private var confirmsDelete = false
+    @State private var trimming: RunDetail?
 
     var body: some View {
         Group {
@@ -88,6 +89,8 @@ struct RunReviewView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Edit", systemImage: "pencil") { editing = true }
+                    Button("Trim run", systemImage: "timeline.selection") { trimming = detail }
+                        .disabled(detail == nil)
                     Button("Delete", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -96,11 +99,17 @@ struct RunReviewView: View {
             }
         }
         .sheet(isPresented: $editing) { RunEditSheet(run: run) }
+        .sheet(item: $trimming, onDismiss: reloadDetail) { trimmed in RunTrimSheet(detail: trimmed) }
         .confirmationDialog("Delete \(run.displayTitle)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("Delete run", role: .destructive) {
                 Task { if await model.deleteRun(id: run.id) { dismiss() } }
             }
         }
+    }
+
+    /// Reads the detail again after a trim or a restore.
+    private func reloadDetail() {
+        Task { detail = await model.detail(for: runId) }
     }
 
     private func header(_ run: RunRecord) -> some View {
@@ -116,6 +125,11 @@ struct RunReviewView: View {
                 .font(Tokens.Font.display(size: 30))
                 .foregroundStyle(Tokens.Colour.ink)
             RunSignatureView(signature: run.signature64).frame(height: 36)
+            if let trim = detail?.trim {
+                Label("Trimmed to \(RunFormat.duration(seconds: Double(trim.startSec)))-\(RunFormat.duration(seconds: Double(trim.endSec)))", systemImage: "timeline.selection")
+                    .font(.system(size: 13).monospacedDigit())
+                    .foregroundStyle(Tokens.Colour.muted)
+            }
         }
         .leveretCard(wash: run.family?.colour ?? Tokens.Colour.line)
     }

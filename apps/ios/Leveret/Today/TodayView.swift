@@ -11,6 +11,7 @@ struct TodayView: View {
     @State private var planning: PlannedRun?
     @State private var showsPairing = false
     @State private var showsImporter = false
+    @State private var showsRecovery = false
 
     var body: some View {
         ScrollView {
@@ -20,7 +21,13 @@ struct TodayView: View {
                 } else {
                     restCard
                 }
+                if let proposal = model.cpProposal, let fit = model.cpFit {
+                    CpConsentCard(proposal: proposal, fit: fit)
+                }
                 VolumeCard(days: model.lastSevenDays)
+                if !model.recovery.isEmpty {
+                    RecoverySummaryCard { showsRecovery = true }
+                }
                 if let last = model.runs.first {
                     LastRunCard(run: last, onCheckIn: { checkInRun = last })
                 }
@@ -47,6 +54,7 @@ struct TodayView: View {
         .sheet(item: $planning) { run in
             PlanAndSendSheet(run: run)
         }
+        .sheet(isPresented: $showsRecovery) { RecoveryContextSheet() }
         .sheet(isPresented: $showsPairing) {
             NavigationStack { WatchPairingView() }
         }
@@ -222,5 +230,77 @@ private struct LastRunCard: View {
             }
             inTarget = model.inTargetShare(detail)
         }
+    }
+}
+
+/// Asks the runner to accept a new critical power from the fit of the last 90 days, or to keep the value in use.
+///
+/// Accept and Keep have the same weight, so the card does not push the runner to either answer.
+private struct CpConsentCard: View {
+    let proposal: CpProposal
+    let fit: CriticalPowerFit
+
+    @Environment(LeveretPhoneModel.self) private var model
+    @State private var isSending = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("New CP \(proposal.fittedWatts) W")
+                    .font(Tokens.Font.display(size: 24))
+                    .foregroundStyle(Tokens.Colour.ink)
+                Text("(\(PlanAdaptationModel.signed(Double(proposal.deltaWatts))) W)")
+                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Tokens.Colour.muted)
+            }
+            Text("\(fit.effortCount) efforts · 90 days · fit error \(RunFormat.fixed(fit.standardErrorPct, digits: 1)) %")
+                .font(.system(size: 14).monospacedDigit())
+                .foregroundStyle(Tokens.Colour.muted)
+            Text("In use: \(proposal.currentWatts) W")
+                .font(.system(size: 14).monospacedDigit())
+                .foregroundStyle(Tokens.Colour.muted)
+            HStack(spacing: 10) {
+                GlassPill("Accept") {
+                    isSending = true
+                    Task {
+                        await model.acceptCp(proposal)
+                        isSending = false
+                    }
+                }
+                .disabled(isSending)
+                GlassPill("Keep") { model.keepCp(proposal) }
+                    .disabled(isSending)
+            }
+        }
+        .leveretCard()
+    }
+}
+
+/// The last sleep, resting heart rate and HRV, with a link to the 30-day context.
+private struct RecoverySummaryCard: View {
+    let onOpen: () -> Void
+
+    @Environment(LeveretPhoneModel.self) private var model
+
+    var body: some View {
+        let contexts = model.recoveryContexts
+        Button(action: onOpen) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    SectionTitle(title: "Recovery")
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Tokens.Colour.muted)
+                }
+                HStack(spacing: 24) {
+                    Readout(value: contexts.sleep.latest?.value.map(RecoveryContextSheet.sleep) ?? "-", label: "Sleep", size: 20)
+                    Readout(value: contexts.restingHeartRate.latest?.value.map { "\(Int($0.rounded()))" } ?? "-", unit: "bpm", label: "Resting HR", size: 20)
+                    Readout(value: contexts.hrv.latest?.value.map { "\(Int($0.rounded()))" } ?? "-", unit: "ms", label: "HRV", size: 20)
+                }
+            }
+            .leveretCard()
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the 30-day context")
     }
 }
