@@ -1,4 +1,11 @@
-import { PlanAdaptationKind, TrainingPlan, TrainingPlanDocument } from "@leveret/contract/Plan";
+import {
+  GoalRace,
+  PlanAdaptation,
+  PlanAdaptationKind,
+  PlanBlockWeek,
+  TrainingPlan,
+  TrainingPlanDocument,
+} from "@leveret/contract/Plan";
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import { icon } from "@leveret/ui/components/icons";
@@ -26,24 +33,31 @@ import {
 } from "../leveret.ts";
 import {
   ADAPTATION_NAMES,
-  adaptedWeeks,
+  firstNewAdaptation,
+  firstWeekStart,
+  goalRaceWith,
   mondayOf,
+  newAdaptation,
   parseClock,
   PHASE_NAMES,
-  type PlanChange,
+  type PlanBlock,
   planDiff,
   planRequest,
-  planState,
   predictRace,
   RACE_METRES,
   RACE_NAMES,
   type RaceDistance,
+  raceDistanceOf,
   type RacePrediction,
   raceSplits,
-  seasonFromPlan,
+  seasonOf,
   type SeasonPhase,
   type SeasonWeek,
-  seasonWeeks,
+  starterWeeks,
+  weekOfDate,
+  weekStart,
+  withAdaptation,
+  withoutAdaptation,
 } from "../plan.ts";
 import {
   ariaFlag,
@@ -57,20 +71,38 @@ import {
 
 const RaceDistanceSchema = Schema.Literals(["5k", "10k", "half", "marathon"]);
 const AdaptationSchema = PlanAdaptationKind;
-const PlanChangeSchema = Schema.Struct({ kind: AdaptationSchema, week: Schema.Int });
 
 /** The result of the last save of the plan: nothing to report, saved, or failed. */
 const SaveState = Schema.Literals(["idle", "saved", "failed"]);
 
 type SaveState = typeof SaveState.Type;
 
+/** The block weeks and the adaptations of a plan. */
+const PlanBlockSchema = Schema.Struct({
+  weeks: Schema.Array(PlanBlockWeek),
+  adaptations: Schema.Array(PlanAdaptation),
+});
+
+/**
+ * The plan editor state. `goalRace` is the goal that a save sends: the goal
+ * time field changes it only with a valid time. `block` holds the current
+ * block weeks and adaptations. A `null` block is the starter season, which
+ * follows the fitness until the first save. `history` holds the block before
+ * each adaptation of this visit, so Remove and Undo restore the weeks.
+ * `startDate` is the Monday of week 1. It is `null` until the clock gives
+ * the start of a starter season.
+ */
 const PlanModel = Schema.Struct({
   distance: RaceDistanceSchema,
   goal: Schema.String,
+  goalRace: Schema.NullOr(GoalRace),
+  goalInvalid: Schema.Boolean,
+  startDate: Schema.NullOr(Schema.String),
+  block: Schema.NullOr(PlanBlockSchema),
+  history: Schema.Array(PlanBlockSchema),
   changeKind: AdaptationSchema,
   changeWeek: Schema.Int,
   previewing: Schema.Boolean,
-  changes: Schema.Array(PlanChangeSchema),
   saving: Schema.Int,
   saveState: SaveState,
   saveFailure: Schema.NullOr(Schema.String),
@@ -79,6 +111,7 @@ const PlanModel = Schema.Struct({
 type PlanModel = typeof PlanModel.Type;
 
 const PlanMessage = UiSchema.TaggedEnum({
+  StartedSeason: { startDate: Schema.String },
   ChoseDistance: { value: Schema.String },
   UpdatedGoal: { text: Schema.String },
   CommittedGoal: {},
@@ -96,52 +129,27 @@ const PlanMessage = UiSchema.TaggedEnum({
 
 type PlanMessage = typeof PlanMessage.Type;
 
-/** One week of the season as a save sends it. */
-const SeasonWeekSchema = Schema.Struct({
-  week: Schema.Int,
-  phase: Schema.Literals(["base", "build", "peak", "taper"]),
-  load: Schema.Finite,
-});
-
 /**
- * What a save sends: the race, the goal time, the season without the
- * changes, and the changes. A plan that the API does not hold yet has no
- * start date: the save starts it on the Monday of the current week.
- */
-const PlanDraftSchema = Schema.Struct({
-  distance: RaceDistanceSchema,
-  goalSec: Schema.NullOr(Schema.Finite),
-  startDate: Schema.NullOr(Schema.String),
-  raceDate: Schema.NullOr(Schema.String),
-  weeks: Schema.Array(SeasonWeekSchema),
-  changes: Schema.Array(PlanChangeSchema),
-});
-
-type PlanDraftInput = typeof PlanDraftSchema.Type;
-
-/**
- * Saves the whole plan with `PUT /plan` and writes the answer into the
- * cache. The saves run one after the other, so the API keeps the last
- * change of the runner.
+ * Saves the whole plan with `PUT /plan`. The saves run one after the other,
+ * so the API keeps the last change of the runner. The save does not touch
+ * the query cache: `StorePlan` writes the saved plan after a success. A
+ * failed save leaves the cache as it is, so the page keeps the editor with
+ * the draft and its Retry button.
  */
 class PutPlan extends Command.Service<PutPlan>()("leveret/PutPlan", {
-  args: { userId: Schema.String, draft: PlanDraftSchema },
+  args: {
+    userId: Schema.String,
+    goalRace: Schema.NullOr(GoalRace),
+    block: PlanBlockSchema,
+  },
   success: PlanMessage,
   mode: "queue",
-  invalidates: () => [PlanTag],
-  writes: (message, { userId }) =>
-    message._tag === "SavedPlan" ? [GetPlan.set({ userId }, message.document)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ draft }) =>
-        Clock.currentTimeMillis.pipe(
-          Effect.flatMap((now) =>
-            client.plan.put({
-              payload: planRequest({ ...draft, startDate: draft.startDate ?? mondayOf(now) }),
-            }),
-          ),
+      return ({ goalRace, block }) =>
+        client.plan.put({ payload: planRequest(goalRace, block) }).pipe(
           Effect.match({
             onSuccess: (document) => PlanMessage.SavedPlan({ document }),
             onFailure: (error) => PlanMessage.FailedPlan({ reason: writeFailureText(error) }),
@@ -151,80 +159,148 @@ class PutPlan extends Command.Service<PutPlan>()("leveret/PutPlan", {
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
+/**
+ * Writes a plan that `PUT /plan` saved into the query cache, so the plan
+ * page shows it after a navigation. The editor runs it only after a
+ * successful save, so a failed save never invalidates the plan.
+ */
+class StorePlan extends Command.Service<StorePlan>()("leveret/StorePlan", {
+  args: { userId: Schema.String, document: TrainingPlanDocument },
+  mode: "queue",
+  invalidates: () => [PlanTag],
+  writes: (_, { userId, document }) => [GetPlan.set({ userId }, document)],
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
+}
+
+/** Gives the start of a starter season: the Monday of the current week. */
+const StartSeason = Command.make("leveret/StartSeason", {}, () =>
+  Clock.currentTimeMillis.pipe(
+    Effect.map((now) => PlanMessage.StartedSeason({ startDate: mondayOf(now) })),
+  ),
+);
+
 /** The fitness of the latest day of a report, or `null`. */
 const latestFitness = (fitness: FitnessReportDocument | null): number | null => {
   const latest = fitness === null ? null : Option.getOrNull(Arr.last(fitness.series));
   return latest === null ? null : latest.fitness;
 };
 
+/** The fitness of a loaded report, or `null`. */
+const fitnessOf = (fitness: AsyncResult.AsyncResult<FitnessReportDocument, unknown>) =>
+  latestFitness(AsyncResult.isSuccess(fitness) ? fitness.value : null);
+
 /**
- * The season without the changes: the block weeks of the saved plan, or
- * the starter season from the current fitness when the API holds no plan.
+ * The current block of a model: the held block, or the starter season from
+ * the fitness. Without a start date, `null`.
  */
-const baseWeeks = (
-  saved: TrainingPlan | null,
-  fitness: FitnessReportDocument | null,
-): ReadonlyArray<SeasonWeek> =>
-  saved !== null && saved.blockWeeks.length > 0
-    ? seasonFromPlan(saved)
-    : seasonWeeks(latestFitness(fitness));
-
-/** The start date of week 1 of a saved plan, or `null`. */
-const startDateOf = (saved: TrainingPlan | null): string | null =>
-  saved === null
-    ? null
-    : Option.getOrNull(
-        Option.map(
-          Arr.findFirst(saved.blockWeeks, (week) => week.weekNumber === 1),
-          (week) => week.startDate,
-        ),
-      );
-
-/** The draft that a save sends for the plan fields of a model. */
-const draftOf = (
-  saved: TrainingPlan | null,
-  fitness: FitnessReportDocument | null,
-  model: Pick<PlanModel, "distance" | "goal" | "changes">,
-): PlanDraftInput => ({
-  distance: model.distance,
-  goalSec: parseClock(model.goal),
-  startDate: startDateOf(saved),
-  raceDate: saved?.goalRace?.date ?? null,
-  weeks: baseWeeks(saved, fitness),
-  changes: model.changes,
-});
-
-/** The save of the plan fields of a model, with the fitness report that the page loaded. */
-const saveOf = (
-  props: { readonly userId: string; readonly saved: TrainingPlan | null },
-  fitness: AsyncResult.AsyncResult<FitnessReportDocument, unknown>,
-  fields: Pick<PlanModel, "distance" | "goal" | "changes">,
-) =>
-  PutPlan.make({
-    userId: props.userId,
-    draft: draftOf(props.saved, AsyncResult.isSuccess(fitness) ? fitness.value : null, fields),
-  });
-
-/** The plan fields of a model for a saved plan, or the starter plan without one. */
-const initialFields = (
-  saved: TrainingPlan | null,
-): Pick<PlanModel, "distance" | "goal" | "changes"> => {
-  if (saved === null) {
-    return { distance: "half", goal: DEFAULT_GOALS.half, changes: [] };
+const currentBlock = (model: PlanModel, fitness: number | null): PlanBlock | null => {
+  if (model.block !== null) {
+    return model.block;
   }
-  const state = planState(saved);
-  return {
-    distance: state.distance,
-    goal: state.goalSec === null ? DEFAULT_GOALS[state.distance] : clockText(state.goalSec),
-    changes: state.changes,
-  };
+  return model.startDate === null
+    ? null
+    : { weeks: starterWeeks(fitness, model.startDate), adaptations: [] };
 };
 
-/** The first week that a plan change can start: the week after the current one. */
-const FIRST_CHANGE_WEEK = 2;
+/**
+ * The Monday that places the bars of a starter season before the clock
+ * gives the real start, as in a server render. The strip shows week numbers
+ * only, so these dates never show. A change waits for the real start date.
+ */
+const DRAFT_START = "2001-01-01";
+
+/** The block that the editor shows: the current block, or the starter season before the clock. */
+const shownBlock = (model: PlanModel, fitness: number | null): PlanBlock =>
+  currentBlock(model, fitness) ?? { weeks: starterWeeks(fitness, DRAFT_START), adaptations: [] };
+
+/** The save fields of a model while one more save is on its way. */
+const savingFields = (model: PlanModel): Pick<PlanModel, "saving" | "saveFailure"> => ({
+  saving: model.saving + 1,
+  saveFailure: null,
+});
+
+/** The save of a goal race and a block. */
+const saveOf = (userId: string, goalRace: GoalRace | null, block: PlanBlock) =>
+  PutPlan.make({ userId, goalRace, block });
+
+/** The default goal time of each race distance, in seconds. */
+const DEFAULT_GOAL_SEC: Readonly<Record<RaceDistance, number>> = {
+  "5k": 1320,
+  "10k": 2760,
+  half: 6300,
+  marathon: 13_500,
+};
 
 /** The current week of the season. */
 const CURRENT_WEEK = 1;
+
+/** The first week of a new change when the plan holds it. */
+const DEFAULT_CHANGE_WEEK = 5;
+
+/** The weeks that a plan change can start: each week of the block after the current week. */
+const changeWeeks = (weeks: ReadonlyArray<SeasonWeek>): ReadonlyArray<number> =>
+  Arr.filter(
+    Arr.map(weeks, (week) => week.week),
+    (week) => week > CURRENT_WEEK,
+  );
+
+/** The first week of a new change: week 5 when the block holds it, else the first week that a change can start. */
+const defaultChangeWeek = (weeks: ReadonlyArray<PlanBlockWeek>): number => {
+  const options = changeWeeks(seasonOf(weeks));
+  return Arr.contains(options, DEFAULT_CHANGE_WEEK)
+    ? DEFAULT_CHANGE_WEEK
+    : (options[0] ?? DEFAULT_CHANGE_WEEK);
+};
+
+/** The goal fields of the editor for a saved goal race, or the default half marathon goal. */
+const goalFields = (
+  goalRace: GoalRace | null,
+): Pick<PlanModel, "distance" | "goal" | "goalRace" | "goalInvalid"> => {
+  const distance = raceDistanceOf(goalRace);
+  return {
+    distance,
+    goal: clockText(goalRace?.targetMinSec ?? DEFAULT_GOAL_SEC[distance]),
+    goalRace,
+    goalInvalid: false,
+  };
+};
+
+/** The block fields of the editor for a saved plan. A plan without weeks is a starter season. */
+const blockFields = (
+  saved: TrainingPlan | null,
+): Pick<PlanModel, "startDate" | "block" | "changeWeek"> => {
+  const weeks = saved?.blockWeeks ?? [];
+  return {
+    startDate: firstWeekStart(weeks),
+    block: weeks.length === 0 ? null : { weeks, adaptations: saved?.adaptations ?? [] },
+    changeWeek: defaultChangeWeek(weeks),
+  };
+};
+
+/** The plan editor state of a saved plan, or of the starter season without one. */
+const initialModel = (saved: TrainingPlan | null): PlanModel => ({
+  ...goalFields(saved?.goalRace ?? null),
+  ...blockFields(saved),
+  history: [],
+  changeKind: "vacation",
+  previewing: false,
+  saving: 0,
+  saveState: "idle",
+  saveFailure: null,
+});
+
+/** The adaptation that a model previews or applies, from the start of its week. */
+const proposalOf = (model: PlanModel, block: PlanBlock): PlanAdaptation | null => {
+  const start = weekStart(block.weeks, model.changeWeek);
+  return start === null
+    ? null
+    : newAdaptation(
+        model.changeKind,
+        start,
+        `web-${model.changeKind}-${start}-${block.adaptations.length + 1}`,
+      );
+};
 
 /** The tallest bar of the season strip, in pixels. */
 const SEASON_BAR_HEIGHT = 64;
@@ -256,9 +332,18 @@ const rangeScale = (prediction: RacePrediction, goal: number | null) => {
   return { min: low - margin, max: high + margin };
 };
 
-/** The race goal card: the distance, the goal time and the predicted range bar. */
+/** The problem text of a goal time that does not parse. */
+const GOAL_PROBLEM = "Enter the goal time as h:mm:ss or mm:ss. The plan keeps the last valid goal.";
+
+/**
+ * The race goal card: the distance, the goal time and the predicted range
+ * bar. A goal time that does not parse shows a problem, and the bar shows
+ * the goal that the plan keeps.
+ */
 const goalCard = (h: Html.H<PlanMessage>, model: PlanModel, prediction: RacePrediction | null) => {
-  const goal = parseClock(model.goal);
+  const typed = parseClock(model.goal);
+  const goal = typed ?? model.goalRace?.targetMinSec ?? null;
+  const problem = model.goalInvalid && typed === null;
   return h.section
     .class("rr-card", "rr-card-pad", "rr-goal")
     .attr("aria-label", "Race goal")
@@ -292,13 +377,21 @@ const goalCard = (h: Html.H<PlanMessage>, model: PlanModel, prediction: RacePred
                   type: "text",
                   inputmode: "numeric",
                   placeholder: "1:45:00",
-                  "aria-invalid": ariaFlag(goal === null),
+                  "aria-invalid": ariaFlag(typed === null),
+                  "aria-describedby": problem ? "plan-goal-problem" : undefined,
                 })
                 .value(model.goal)
                 .on("input", ({ value }) => PlanMessage.UpdatedGoal({ text: value }))
                 .on("change", () => PlanMessage.CommittedGoal()),
             ),
           ),
+          problem
+            ? h.p
+                .class("rr-alert")
+                .attr("id", "plan-goal-problem")
+                .style({ margin: "0" })
+                .children(GOAL_PROBLEM)
+            : null,
         ),
       predictionPanel(h, prediction, goal),
     );
@@ -444,7 +537,12 @@ const diffTable = <M>(
   );
 
 /** The controls of a plan change: the kind, the week, and preview or apply. */
-const changeControls = (h: Html.H<PlanMessage>, model: PlanModel) =>
+const changeControls = (
+  h: Html.H<PlanMessage>,
+  model: PlanModel,
+  weeks: ReadonlyArray<number>,
+  newChanges: number,
+) =>
   h.div.class("rr-form").children(
     h.label.class("rr-field").children(
       "Change",
@@ -467,7 +565,7 @@ const changeControls = (h: Html.H<PlanMessage>, model: PlanModel) =>
         .class("rr-select")
         .on("change", ({ value }) => PlanMessage.ChoseChangeWeek({ value }))
         .children(
-          Arr.map(Arr.range(FIRST_CHANGE_WEEK, 12), (week) =>
+          Arr.map(weeks, (week) =>
             h.option
               .key(String(week))
               .attr("value", String(week))
@@ -497,33 +595,38 @@ const changeControls = (h: Html.H<PlanMessage>, model: PlanModel) =>
             .class("rr-button", "rr-button-quiet")
             .on("click", PlanMessage.PreviewedChange())
             .children("Preview change"),
-      model.changes.length === 0
+      newChanges === 0
         ? null
         : h.button
             .attr("type", "button")
             .class("rr-button", "rr-button-quiet", "rr-button-sm")
             .on("click", PlanMessage.UndidChanges())
-            .children(
-              `Undo ${model.changes.length} ${model.changes.length === 1 ? "change" : "changes"}`,
-            ),
+            .children(`Undo ${newChanges} ${newChanges === 1 ? "change" : "changes"}`),
     ),
   );
 
-/** The applied plan changes, each with a Remove button. */
-const changeList = (h: Html.H<PlanMessage>, changes: ReadonlyArray<PlanChange>) =>
+/**
+ * The adaptations of the plan. Each adaptation of this visit has a Remove
+ * button. An adaptation that came with the plan is already in the block
+ * weeks, and the editor has no block from before it, so it has no button.
+ */
+const changeList = (h: Html.H<PlanMessage>, block: PlanBlock, firstNew: number) =>
   h.ul
     .class("rr-plan-changes")
     .attr("aria-label", "Applied changes")
     .children(
-      Arr.map(changes, (change, index) => {
-        const name = `${ADAPTATION_NAMES[change.kind]}, week ${change.week}`;
-        return h.li.key(`${index}-${change.kind}-${change.week}`).children(
+      Arr.map(block.adaptations, (adaptation, index) => {
+        const week = weekOfDate(block.weeks, adaptation.startDate);
+        const name = `${ADAPTATION_NAMES[adaptation.kind]}, ${week === null ? adaptation.startDate : `week ${week}`}`;
+        return h.li.key(adaptation.id).children(
           h.span(name),
-          h.button
-            .attrs({ type: "button", "aria-label": `Remove ${name}` })
-            .class("rr-button", "rr-button-quiet", "rr-button-sm")
-            .on("click", PlanMessage.RemovedChange({ index }))
-            .children("Remove"),
+          index < firstNew
+            ? null
+            : h.button
+                .attrs({ type: "button", "aria-label": `Remove ${name}` })
+                .class("rr-button", "rr-button-quiet", "rr-button-sm")
+                .on("click", PlanMessage.RemovedChange({ index }))
+                .children("Remove"),
         );
       }),
     );
@@ -589,13 +692,16 @@ const saveStatus = (
     );
 };
 
-/** The season card: the strip, the legend, and the plan change with its preview. */
-const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, base: ReadonlyArray<SeasonWeek>) => {
-  const applied = adaptedWeeks(base, model.changes);
-  const proposal: PlanChange = { kind: model.changeKind, week: model.changeWeek };
-  const preview = adaptedWeeks(base, [...model.changes, proposal]);
-  const shown = model.previewing ? preview : applied;
-  const changed = Arr.map(planDiff(model.previewing ? applied : base, shown), (row) => row.week);
+/**
+ * The season card: the strip, the legend, and the plan change with its
+ * preview. The strip shows the block weeks as they are: each adaptation is
+ * already in them.
+ */
+const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) => {
+  const applied = seasonOf(block.weeks);
+  const proposal = model.previewing ? proposalOf(model, block) : null;
+  const preview = proposal === null ? applied : seasonOf(withAdaptation(block, proposal).weeks);
+  const changed = Arr.map(planDiff(applied, preview), (row) => row.week);
   return h.section
     .class("rr-card", "rr-card-pad", "rr-stack")
     .attr("aria-label", "Season")
@@ -604,10 +710,12 @@ const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, base: ReadonlyArra
         .class("rr-card-head")
         .style({ margin: "0" })
         .children(cardHeading(h, "12-week season"), phaseLegend(h)),
-      seasonStrip(h, shown, changed),
-      changeControls(h, model),
-      model.previewing ? diffTable(h, applied, preview) : null,
-      model.changes.length === 0 ? null : changeList(h, model.changes),
+      seasonStrip(h, preview, changed),
+      changeControls(h, model, changeWeeks(applied), model.history.length),
+      proposal === null ? null : diffTable(h, applied, preview),
+      block.adaptations.length === 0
+        ? null
+        : changeList(h, block, firstNewAdaptation({ block, history: model.history })),
     );
 };
 
@@ -674,28 +782,19 @@ const powerPlanCard = <M>(
       ),
     );
 
-/** The default goal time of each race distance. */
-const DEFAULT_GOALS: Readonly<Record<RaceDistance, string>> = {
-  "5k": "22:00",
-  "10k": "46:00",
-  half: "1:45:00",
-  marathon: "3:45:00",
-};
-
-/** The save fields of a model while one more save is on its way. */
-const savingFields = (model: PlanModel): Pick<PlanModel, "saving" | "saveFailure"> => ({
-  saving: model.saving + 1,
-  saveFailure: null,
-});
-
 /**
  * The editor of a loaded plan: the race goal with the predicted range, the
  * 12-week season with its phases and weekly load, a plan change for a
  * vacation, an illness, a missed week or a B-race that the runner previews
  * before it applies, the applied changes, and the power plan of the race.
- * The plan starts from the saved plan of `GET /plan`, or from the starter
- * season when the API holds no plan. Each applied or removed change, and
- * each new race or goal time, saves the whole plan with `PUT /plan`.
+ *
+ * The block weeks of `GET /plan` are the current weeks, as the iPhone
+ * stores them: the editor shows them as they are and never applies the
+ * adaptations again. A new change applies once to the weeks and goes to the
+ * end of the adaptations. Each save sends every field that the runner did
+ * not change as the API gave it. Without a saved plan, the editor starts
+ * from the starter season. Each applied or removed change, and each new
+ * race or goal time, saves the whole plan with `PUT /plan`.
  */
 const PlanEditor = Html.component({
   name: "PlanEditor",
@@ -709,30 +808,66 @@ const PlanEditor = Html.component({
   },
 })
   .make({
-    init: ({ props }) => ({
-      ...initialFields(props.saved),
-      changeKind: "vacation" as const,
-      changeWeek: 5,
-      previewing: false,
-      saving: 0,
-      saveState: "idle" as const,
-      saveFailure: null,
-    }),
+    init: ($) => {
+      const model = initialModel($.props.saved);
+      return model.startDate === null ? $.set(model).run(StartSeason.make({})) : $.set(model);
+    },
     update: {
-      ChoseDistance: ($, { value }) => {
-        if (!isRaceDistance(value) || value === $.model.distance) {
+      StartedSeason: ($, { startDate }) => {
+        if ($.model.startDate !== null) {
           return $.evolve({});
         }
-        const fields = { distance: value, goal: DEFAULT_GOALS[value], changes: $.model.changes };
-        return $.evolve({ ...fields, ...savingFields($.model) }).run(
-          saveOf($.props, $.queries.fitness, fields),
-        );
+        const goalSec = parseClock($.model.goal);
+        const starterGoal =
+          $.props.saved === null && goalSec !== null
+            ? goalRaceWith(null, $.model.distance, goalSec, startDate)
+            : null;
+        return $.evolve({ startDate, goalRace: $.model.goalRace ?? starterGoal });
       },
-      UpdatedGoal: ($, { text }) => $.evolve({ goal: text }),
-      CommittedGoal: ($) =>
-        parseClock($.model.goal) === null
-          ? $.evolve({})
-          : $.evolve(savingFields($.model)).run(saveOf($.props, $.queries.fitness, $.model)),
+      ChoseDistance: ($, { value }) => {
+        const block = currentBlock($.model, fitnessOf($.queries.fitness));
+        if (
+          !isRaceDistance(value) ||
+          value === $.model.distance ||
+          block === null ||
+          $.model.startDate === null
+        ) {
+          return $.evolve({});
+        }
+        const goalSec = DEFAULT_GOAL_SEC[value];
+        const goalRace = goalRaceWith($.model.goalRace, value, goalSec, $.model.startDate);
+        return $.evolve({
+          distance: value,
+          goal: clockText(goalSec),
+          goalInvalid: false,
+          goalRace,
+          block,
+          ...savingFields($.model),
+        }).run(saveOf($.props.userId, goalRace, block));
+      },
+      UpdatedGoal: ($, { text }) =>
+        $.evolve({ goal: text, goalInvalid: $.model.goalInvalid && parseClock(text) === null }),
+      CommittedGoal: ($) => {
+        const goalSec = parseClock($.model.goal);
+        const block = currentBlock($.model, fitnessOf($.queries.fitness));
+        if (goalSec === null) {
+          return $.evolve({ goalInvalid: true });
+        }
+        if (block === null || $.model.startDate === null) {
+          return $.evolve({ goalInvalid: false });
+        }
+        const goalRace = goalRaceWith(
+          $.model.goalRace,
+          $.model.distance,
+          goalSec,
+          $.model.startDate,
+        );
+        return goalRace === $.model.goalRace
+          ? $.evolve({ goalInvalid: false })
+          : $.evolve({ goalInvalid: false, goalRace, block, ...savingFields($.model) }).run(
+              saveOf($.props.userId, goalRace, block),
+            );
+      },
       ChoseChangeKind: ($, { value }) =>
         $.evolve(isAdaptation(value) ? { changeKind: value, previewing: false } : {}),
       ChoseChangeWeek: ($, { value }) => {
@@ -741,38 +876,56 @@ const PlanEditor = Html.component({
       },
       PreviewedChange: ($) => $.evolve({ previewing: true }),
       AppliedChange: ($) => {
-        const changes = [
-          ...$.model.changes,
-          { kind: $.model.changeKind, week: $.model.changeWeek },
-        ];
-        return $.evolve({ previewing: false, changes, ...savingFields($.model) }).run(
-          saveOf($.props, $.queries.fitness, { ...$.model, changes }),
-        );
+        const block = currentBlock($.model, fitnessOf($.queries.fitness));
+        const proposal = block === null ? null : proposalOf($.model, block);
+        if (block === null || proposal === null) {
+          return $.evolve({ previewing: false });
+        }
+        const next = withAdaptation(block, proposal);
+        return $.evolve({
+          previewing: false,
+          block: next,
+          history: [...$.model.history, block],
+          ...savingFields($.model),
+        }).run(saveOf($.props.userId, $.model.goalRace, next));
       },
       DiscardedChange: ($) => $.evolve({ previewing: false }),
       RemovedChange: ($, { index }) => {
-        if (index < 0 || index >= $.model.changes.length) {
-          return $.evolve({});
-        }
-        const changes = Arr.remove($.model.changes, index);
-        return $.evolve({ changes, ...savingFields($.model) }).run(
-          saveOf($.props, $.queries.fitness, { ...$.model, changes }),
-        );
+        const edit =
+          $.model.block === null
+            ? null
+            : withoutAdaptation({ block: $.model.block, history: $.model.history }, index);
+        return edit === null
+          ? $.evolve({})
+          : $.evolve({ ...edit, previewing: false, ...savingFields($.model) }).run(
+              saveOf($.props.userId, $.model.goalRace, edit.block),
+            );
       },
-      UndidChanges: ($) =>
-        $.model.changes.length === 0
+      UndidChanges: ($) => {
+        const [before] = $.model.history;
+        return before === undefined
           ? $.evolve({ previewing: false })
-          : $.evolve({ changes: [], previewing: false, ...savingFields($.model) }).run(
-              saveOf($.props, $.queries.fitness, { ...$.model, changes: [] }),
-            ),
-      RetriedSave: ($) =>
-        $.evolve(savingFields($.model)).run(saveOf($.props, $.queries.fitness, $.model)),
-      SavedPlan: ($) =>
+          : $.evolve({
+              block: before,
+              history: [],
+              previewing: false,
+              ...savingFields($.model),
+            }).run(saveOf($.props.userId, $.model.goalRace, before));
+      },
+      RetriedSave: ($) => {
+        const block = currentBlock($.model, fitnessOf($.queries.fitness));
+        return block === null
+          ? $.evolve({})
+          : $.evolve({ block, ...savingFields($.model) }).run(
+              saveOf($.props.userId, $.model.goalRace, block),
+            );
+      },
+      SavedPlan: ($, { document }) =>
         $.evolve({
           saving: Math.max(0, $.model.saving - 1),
           saveState: "saved",
           saveFailure: null,
-        }),
+        }).run(StorePlan.make({ userId: $.props.userId, document })),
       FailedPlan: ($, { reason }) =>
         $.evolve({
           saving: Math.max(0, $.model.saving - 1),
@@ -786,27 +939,35 @@ const PlanEditor = Html.component({
       const settings = AsyncResult.isSuccess(h.queries.settings)
         ? h.queries.settings.value.settings
         : null;
+      const block = shownBlock(model, latestFitness(fitness));
       const prediction = predictionOf(model, fitness, settings, runs);
       return h.div
         .class("rr-stack")
         .children(
           saveStatus(h, model, h.props.saved !== null),
           goalCard(h, model, prediction),
-          seasonCard(h, model, baseWeeks(h.props.saved, fitness)),
+          seasonCard(h, model, block),
           powerPlanCard(h, model.distance, prediction),
         );
     },
   })
   .pipe(
     Component.provide(
-      Layer.mergeAll(GetFitness.layer, GetSettings.layer, ListRuns.layer, PutPlan.layer),
+      Layer.mergeAll(
+        GetFitness.layer,
+        GetSettings.layer,
+        ListRuns.layer,
+        PutPlan.layer,
+        StorePlan.layer,
+      ),
     ),
   );
 
 /**
  * The training plan page. It loads the saved plan with `GET /plan`, then
  * shows the plan editor. Without a saved plan the editor starts from the
- * starter 12-week season.
+ * starter 12-week season. A failed load after a good one keeps the editor,
+ * so a failed refresh never drops a draft or its Retry button.
  */
 export const PlanPage = Html.component({
   name: "PlanPage",
@@ -822,13 +983,17 @@ export const PlanPage = Html.component({
     view: (h) =>
       h.section.class("rr-page").children(
         pageHeading(h, "Plan"),
-        AsyncResult.match(h.queries.plan, {
-          onInitial: () => loading(h),
-          onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
-          onSuccess: ({ value }) =>
+        Option.match(AsyncResult.value(h.queries.plan), {
+          onSome: (document) =>
             PlanEditor(h, {
               key: `plan-${h.props.userId}`,
-              props: { userId: h.props.userId, saved: value.plan },
+              props: { userId: h.props.userId, saved: document.plan },
+            }),
+          onNone: () =>
+            AsyncResult.match(h.queries.plan, {
+              onInitial: () => loading(h),
+              onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
+              onSuccess: () => loading(h),
             }),
         }),
       ),

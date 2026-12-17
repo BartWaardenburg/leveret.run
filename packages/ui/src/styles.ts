@@ -553,6 +553,13 @@ th { font-weight: 500; }
   .rr-run-stats { display: none; }
 }
 
+@media (max-width: 640px) {
+  .rr-selection { grid-template-columns: minmax(0, 1fr); }
+  .rr-selection-cells { grid-row: auto; }
+  .rr-selection-actions { grid-column: 1 / -1; }
+  .rr-selection-actions > .rr-button { flex: 1 1 auto; }
+}
+
 @media (max-width: 560px) {
   .rr-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rr-kpis > :nth-child(4) { padding-left: 16px; box-shadow: inset 1px 0 0 ${HAIRLINE}; }

@@ -198,7 +198,7 @@ export const selectionStrip = (
           readout(h, "Pace", clockText(summary.paceSecPerKm), "/km"),
           readout(h, "Cadence", numberText(summary.averageCadenceSpm), "spm"),
         ),
-      h.div.class("rr-actions").children(
+      h.div.class("rr-actions", "rr-selection-actions").children(
         h.button
           .attrs({ type: "button", "aria-expanded": sheetOpen ? "true" : "false" })
           .class("rr-button", "rr-button-sm")

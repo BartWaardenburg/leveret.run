@@ -10,12 +10,15 @@ import {
   routeShape,
 } from "../src/app/gpx.ts";
 import {
-  adaptedWeeks,
+  applyAdaptation,
+  newAdaptation,
   parseClock,
   planDiff,
   predictRace,
   raceSplits,
+  seasonOf,
   seasonWeeks,
+  starterWeeks,
 } from "../src/app/plan.ts";
 import {
   applyEdits,
@@ -162,13 +165,16 @@ describe("the training plan", () => {
   });
 
   it("changes only the weeks of a plan change and lists them in the diff", () => {
-    const before = seasonWeeks(50);
-    const after = adaptedWeeks(before, [{ kind: "vacation", week: 5 }]);
+    const weeks = starterWeeks(50, "2026-12-14");
+    const before = seasonOf(weeks);
+    const vacation = newAdaptation("vacation", "2027-01-11", "vacation");
+    const after = seasonOf(applyAdaptation(vacation, weeks));
+    expect(before).toStrictEqual(seasonWeeks(50));
     expect(planDiff(before, after)).toStrictEqual([
       { week: 5, phase: "build", before: 402, after: 121 },
       { week: 6, phase: "build", before: 424, after: 360 },
     ]);
-    expect(planDiff(before, adaptedWeeks(before, []))).toStrictEqual([]);
+    expect(planDiff(before, before)).toStrictEqual([]);
   });
 
   it("puts the fuel marks of a half marathon at 7 and 14 km", () => {

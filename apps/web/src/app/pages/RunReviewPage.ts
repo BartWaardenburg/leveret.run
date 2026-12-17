@@ -107,12 +107,39 @@ const KIND_NAMES: Readonly<Record<RunStepResult["kind"], string>> = {
 const percent = (pixels: number): string => `${(pixels / CHART_WIDTH) * 100}%`;
 
 /**
+ * The steps of a run on the time axis of its columns. The API keeps the
+ * steps on the original timeline, but the columns of a trimmed run start at
+ * the trim start. Each step that overlaps the trim range is cut to the range
+ * and moved back by the trim start. A step outside the range drops out. The
+ * step values stay as the API gave them for the whole step.
+ */
+const reviewSteps = (detail: RunDetailDocument): ReadonlyArray<RunStepResult> => {
+  const steps = detail.stepResults ?? [];
+  const trim = detail.trim;
+  if (trim === null || trim === undefined) {
+    return steps;
+  }
+  return Arr.flatMap(steps, (step) =>
+    step.endedAtSec <= trim.startSec || step.startedAtSec >= trim.endSec
+      ? []
+      : [
+          {
+            ...step,
+            startedAtSec: Math.max(step.startedAtSec, trim.startSec) - trim.startSec,
+            endedAtSec: Math.min(step.endedAtSec, trim.endSec) - trim.startSec,
+          },
+        ],
+  );
+};
+
+/**
  * The seconds that the time axis of the strip and the chart spans: up to the
- * last sample or the end of the last step, whichever is later.
+ * last sample or the end of the last step, whichever is later. For a trimmed
+ * run, both end at the end of the trim range.
  */
 const reviewSeconds = (detail: RunDetailDocument): number => {
   const lastSample = Option.getOrElse(Arr.last(detail.columns.elapsedSec), () => 0);
-  const lastStepEnd = Option.match(Arr.last(detail.stepResults ?? []), {
+  const lastStepEnd = Option.match(Arr.last(reviewSteps(detail)), {
     onNone: () => 0,
     onSome: (step) => step.endedAtSec,
   });
@@ -1132,7 +1159,7 @@ const review = (
   const run = detail.run;
   const summary = model.selection === null ? null : rangeSummary(detail, model.selection);
   const bars = signatureBars(run.signature64);
-  const steps = detail.stepResults ?? [];
+  const steps = reviewSteps(detail);
   const iso = isoText(run.startedAt);
   const title = runTitle(run);
   const structure = structureText(steps);
