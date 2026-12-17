@@ -9,6 +9,9 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            if let warning = model.storageWarning {
+                Section { StorageWarningRow(text: warning) }
+            }
             Section("Units and display") {
                 Picker("Distance", selection: $draft.distanceUnit) {
                     Text("Kilometers").tag(DistanceUnitChoice.km)
@@ -22,7 +25,12 @@ struct SettingsView: View {
                     Text("Celsius").tag(SettingsRecord.TempUnit.c)
                     Text("Fahrenheit").tag(SettingsRecord.TempUnit.f)
                 }
-                Stepper("Power smoothing \(Int(draft.powerSmoothingSec)) s", value: $draft.powerSmoothingSec, in: 0...30, step: 1)
+                Picker("Power smoothing", selection: $draft.powerSmoothingSec) {
+                    ForEach(SettingsRecord.powerSmoothingChoices, id: \.self) { seconds in
+                        Text("\(Int(seconds)) s").tag(seconds)
+                    }
+                }
+                .pickerStyle(.segmented)
                 Toggle("Auto pause on easy runs", isOn: $draft.autoPauseEasy)
             }
             Section("Critical power") {
@@ -270,6 +278,14 @@ struct SyncCenterView: View {
 
     var body: some View {
         Form {
+            if let warning = model.storageWarning {
+                Section {
+                    StorageWarningRow(text: warning)
+                    ForEach(model.storageFailures.sorted { $0.key < $1.key }, id: \.key) { key, reason in
+                        LabeledContent(key, value: reason).font(.system(size: 13))
+                    }
+                }
+            }
             Section("Account") {
                 if model.mode == .live {
                     LabeledContent("Server", value: PhoneCredentials.serverURL?.host() ?? "-")
@@ -372,5 +388,16 @@ struct SyncCenterView: View {
         case .duplicate: Tokens.Colour.ochre
         default: Tokens.Colour.olive
         }
+    }
+}
+
+/// The warning when this iPhone failed to store or remove data.
+struct StorageWarningRow: View {
+    let text: String
+
+    var body: some View {
+        Label(text, systemImage: "externaldrive.badge.exclamationmark")
+            .font(.system(size: 15))
+            .foregroundStyle(Tokens.Colour.deepHeather)
     }
 }

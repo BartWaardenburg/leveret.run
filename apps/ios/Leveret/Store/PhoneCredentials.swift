@@ -39,8 +39,7 @@ enum PhoneCredentials {
     /// Stores the address and the token. Returns `false` when the address is not valid or the Keychain refused the token.
     @discardableResult
     static func save(server: String, token: String) -> Bool {
-        guard let url = validURL(server), !token.isEmpty else { return false }
-        clear()
+        guard let url = validURL(server), !token.isEmpty, clear() else { return false }
         let attributes: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -53,14 +52,16 @@ enum PhoneCredentials {
         return true
     }
 
-    /// Removes the address and the token.
-    static func clear() {
+    /// Removes the address and the token. Returns `false` when the Keychain refused to remove a stored token,
+    /// so the caller can warn that the token is still on the device.
+    static func clear() -> Bool {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        SecItemDelete(query as CFDictionary)
+        let status = SecItemDelete(query as CFDictionary)
         UserDefaults.standard.removeObject(forKey: serverKey)
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 }

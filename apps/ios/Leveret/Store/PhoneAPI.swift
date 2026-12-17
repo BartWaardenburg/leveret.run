@@ -36,9 +36,10 @@ struct ImportReceipt: Codable, Hashable, Sendable {
 /// The requests of the phone application.
 ///
 /// The generated client of `LeveretAPI` sends the requests whose documents it decodes in full:
-/// prepared runs, records, routes, run and route removal, and the watch claim. The other requests use
-/// the Codable copies in `PhoneModels.swift`, because the generated types leave out the nullable fields
-/// and refuse the documents of the server.
+/// prepared runs, routes, run and route removal, and the watch claim. The other requests use
+/// the Codable copies in `PhoneModels.swift` and `LeveretCore`, because the generated types leave out the
+/// nullable fields and refuse the documents of the server. For example, the generated records type
+/// refuses a best effort with `avgHr` and a `null` `avgPower`.
 struct PhoneAPI: Sendable {
     let baseURL: URL
     private let token: String
@@ -68,25 +69,6 @@ struct PhoneAPI: Sendable {
             return body.runs.map(PlannedRun.init(prepared:))
         case .unauthorized: throw .unauthorized
         default: throw .unavailable("Prepared runs not available")
-        }
-    }
-
-    /// `GET /records`.
-    func records() async throws(PhoneAPIError) -> RecordsReport {
-        let output: Operations.Records_list.Output
-        do { output = try await client.records_list(.init()) } catch { throw Self.classify(error) }
-        switch output {
-        case let .ok(response):
-            guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
-            return RecordsReport(year: body.year, distances: body.distances.map { set in
-                DistanceRecordSet(
-                    distanceM: set.distanceM,
-                    allTime: set.allTime.map(Self.effort),
-                    currentYear: set.currentYear.map(Self.effort)
-                )
-            })
-        case .unauthorized: throw .unauthorized
-        default: throw .unavailable("Records not available")
         }
     }
 
@@ -167,6 +149,11 @@ struct PhoneAPI: Sendable {
         return body.run
     }
 
+    /// `GET /records`.
+    func records() async throws(PhoneAPIError) -> RecordsReport {
+        try await request("GET", "/records")
+    }
+
     /// `GET /fitness`.
     func fitness() async throws(PhoneAPIError) -> FitnessReport {
         try await request("GET", "/fitness")
@@ -178,11 +165,10 @@ struct PhoneAPI: Sendable {
         return body.shoes
     }
 
-    /// `POST /shoes`, then `PATCH /shoes/:id` for a limit, because the create request takes only the brand and the model.
+    /// `POST /shoes` with the brand, the model and the optional limit in one request.
     func createShoe(brand: String, model: String, limitKm: Double?) async throws(PhoneAPIError) -> ShoeRecord {
-        let created: ShoeBody = try await request("POST", "/shoes", body: NewShoe(brand: brand, model: model))
-        guard let limitKm else { return created.shoe }
-        return try await updateShoe(id: created.shoe.id, patch: ShoePatch(limitKm: limitKm))
+        let created: ShoeBody = try await request("POST", "/shoes", body: NewShoe(brand: brand, model: model, limitKm: limitKm))
+        return created.shoe
     }
 
     /// `PATCH /shoes/:id`.
@@ -231,7 +217,8 @@ struct PhoneAPI: Sendable {
         var polyline: String
     }
 
-    private struct NewShoe: Encodable { var brand: String; var model: String }
+    /// The body of `POST /shoes`. Synthesized encoding leaves out a `nil` limit.
+    private struct NewShoe: Encodable { var brand: String; var model: String; var limitKm: Double? }
     private struct FitUpload: Encodable { var filename: String; var fitBase64: String }
     private struct RunsBody: Decodable { var runs: [RunRecord] }
     private struct RunBody: Decodable { var run: RunRecord }
@@ -288,10 +275,6 @@ struct PhoneAPI: Sendable {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
         guard !id.isEmpty, id.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { throw .rejected("Invalid identifier") }
         return id
-    }
-
-    private static func effort(_ record: Components.Schemas.BestEffortRecord) -> EffortRecord {
-        EffortRecord(distanceM: record.distanceM, elapsedSeconds: record.elapsedSeconds, date: record.date, runId: record.runId)
     }
 
     /// Maps a thrown error of the generated client. The client returns each documented status as an output,

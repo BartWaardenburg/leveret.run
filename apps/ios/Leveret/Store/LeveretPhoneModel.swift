@@ -52,10 +52,17 @@ final class LeveretPhoneModel {
     var halfGoalSec: Double = 5400
     /// The last error of an edit, for the banner.
     var errorMessage: String?
+    /// The writes and removals on this iPhone that failed: the cache key or `credentials`, and the reason.
+    /// A later good write of the same key removes its entry.
+    private(set) var storageFailures: [String: String] = [:]
 
     private let cache: PhoneCache
     private let now: @Sendable () -> Date
     private var api: PhoneAPI?
+    /// Increments at each sign-in, sign-out and demo load. A request that started in an earlier session
+    /// compares its copy after each `await` and drops its response, so the response of an old account
+    /// never lands in the state of the next session.
+    private var sessionEpoch = 0
 
     init(cacheDirectory: URL? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
         let base = cacheDirectory
@@ -78,8 +85,7 @@ final class LeveretPhoneModel {
     /// Loads the cache or the demo data, then refreshes from the server.
     func start() async {
         if let server = PhoneCredentials.serverURL, let token = PhoneCredentials.token {
-            api = PhoneAPI(baseURL: server, token: token)
-            mode = .live
+            beginSession(api: PhoneAPI(baseURL: server, token: token))
             loadCache()
             await refresh()
         } else {
@@ -93,19 +99,21 @@ final class LeveretPhoneModel {
             errorMessage = "Address or token not valid"
             return false
         }
-        cache.clear()
+        storageFailures = [:]
+        clearCache()
         clearState()
-        api = PhoneAPI(baseURL: url, token: token)
-        mode = .live
+        beginSession(api: PhoneAPI(baseURL: url, token: token))
         await refresh()
         return true
     }
 
     /// Forgets the address, the token and the cache, and shows the demo data.
     func disconnect() {
-        PhoneCredentials.clear()
-        cache.clear()
-        api = nil
+        storageFailures = [:]
+        if !PhoneCredentials.clear() {
+            storageFailures["credentials"] = "The session token is still in the Keychain"
+        }
+        clearCache()
         loadDemo()
     }
 
@@ -115,6 +123,7 @@ final class LeveretPhoneModel {
             sync = .synced(now())
             return
         }
+        let epoch = sessionEpoch
         sync = .syncing
         async let runsResult = Self.attempt { () async throws(PhoneAPIError) in try await api.runs() }
         async let nextResult = Self.attempt { () async throws(PhoneAPIError) in try await api.nextRuns() }
@@ -125,15 +134,21 @@ final class LeveretPhoneModel {
         async let stretchesResult = Self.attempt { () async throws(PhoneAPIError) in try await api.stretches() }
         async let settingsResult = Self.attempt { () async throws(PhoneAPIError) in try await api.settings() }
 
+        let results = (
+            runs: await runsResult, next: await nextResult, fitness: await fitnessResult, records: await recordsResult,
+            shoes: await shoesResult, routes: await routesResult, stretches: await stretchesResult, settings: await settingsResult
+        )
+        guard epoch == sessionEpoch else { return }
+
         var failures: [PhoneAPIError] = []
-        apply(await runsResult, failures: &failures) { runs = $0.sorted { $0.startedAt > $1.startedAt }; persist(runs, "runs") }
-        apply(await nextResult, failures: &failures) { nextRuns = $0; persist(nextRuns, "next-runs") }
-        apply(await fitnessResult, failures: &failures) { fitness = $0; persist(fitness, "fitness") }
-        apply(await recordsResult, failures: &failures) { records = $0; persist(records, "records") }
-        apply(await shoesResult, failures: &failures) { shoes = $0; persist(shoes, "shoes") }
-        apply(await routesResult, failures: &failures) { routes = $0; persist(routes, "routes") }
-        apply(await stretchesResult, failures: &failures) { stretches = $0; persist(stretches, "stretches") }
-        apply(await settingsResult, failures: &failures) { settings = $0; persist(settings, "settings") }
+        apply(results.runs, failures: &failures) { runs = $0.sorted { $0.startedAt > $1.startedAt }; persist(runs, "runs") }
+        apply(results.next, failures: &failures) { nextRuns = $0; persist(nextRuns, "next-runs") }
+        apply(results.fitness, failures: &failures) { fitness = $0; persist(fitness, "fitness") }
+        apply(results.records, failures: &failures) { records = $0; persist(records, "records") }
+        apply(results.shoes, failures: &failures) { shoes = $0; persist(shoes, "shoes") }
+        apply(results.routes, failures: &failures) { routes = $0; persist(routes, "routes") }
+        apply(results.stretches, failures: &failures) { stretches = $0; persist(stretches, "stretches") }
+        apply(results.settings, failures: &failures) { settings = $0; persist(settings, "settings") }
 
         if let failure = failures.first {
             sync = .offline(cache.load([RunRecord].self, key: "runs")?.savedAt)
@@ -149,6 +164,7 @@ final class LeveretPhoneModel {
 
     /// Returns the samples of a run: from memory, from the cache, or from the server.
     func detail(for runId: String) async -> RunDetail? {
+        let epoch = sessionEpoch
         if let detail = details[runId] { return detail }
         let key = Self.detailKey(runId)
         if mode == .live, let cached = cache.load(RunDetail.self, key: key) {
@@ -164,6 +180,7 @@ final class LeveretPhoneModel {
         guard let api else { return nil }
         do {
             let detail = try await api.runDetail(id: runId)
+            guard epoch == sessionEpoch else { return nil }
             details[runId] = detail
             persist(detail, key)
             return detail
@@ -176,13 +193,16 @@ final class LeveretPhoneModel {
     @discardableResult
     func updateRun(id: String, patch: RunPatch) async -> Bool {
         guard let current = run(id: id) else { return false }
+        guard !patch.isEmpty else { return true }
+        let epoch = sessionEpoch
         let updated: RunRecord
         if let api {
             do {
                 updated = try await api.updateRun(id: id, patch: patch)
             } catch {
-                return fail(error)
+                return fail(error, epoch: epoch)
             }
+            guard epoch == sessionEpoch else { return false }
         } else {
             updated = patch.applied(to: current)
         }
@@ -194,13 +214,15 @@ final class LeveretPhoneModel {
     /// Deletes a run on the server and on the phone.
     @discardableResult
     func deleteRun(id: String) async -> Bool {
+        let epoch = sessionEpoch
         if let api {
-            do { try await api.deleteRun(id: id) } catch { return fail(error) }
+            do { try await api.deleteRun(id: id) } catch { return fail(error, epoch: epoch) }
+            guard epoch == sessionEpoch else { return false }
         }
         let title = run(id: id)?.displayTitle ?? id
         runs.removeAll { $0.id == id }
         details[id] = nil
-        cache.remove(key: Self.detailKey(id))
+        removeCached(Self.detailKey(id))
         persist(runs, "runs")
         log(.deleted, title)
         return true
@@ -218,12 +240,14 @@ final class LeveretPhoneModel {
             log(.imported, "\(url.lastPathComponent) (demo, not stored)")
             return
         }
+        let epoch = sessionEpoch
         do {
             let receipt = try await api.importFit(filename: url.lastPathComponent, data: data)
+            guard epoch == sessionEpoch else { return }
             log(receipt.deduplicated ? .duplicate : .imported, url.lastPathComponent)
             await refresh()
         } catch {
-            fail(error)
+            fail(error, epoch: epoch)
         }
     }
 
@@ -231,9 +255,11 @@ final class LeveretPhoneModel {
 
     @discardableResult
     func addShoe(brand: String, model: String, limitKm: Double?) async -> Bool {
+        let epoch = sessionEpoch
         let shoe: ShoeRecord
         if let api {
-            do { shoe = try await api.createShoe(brand: brand, model: model, limitKm: limitKm) } catch { return fail(error) }
+            do { shoe = try await api.createShoe(brand: brand, model: model, limitKm: limitKm) } catch { return fail(error, epoch: epoch) }
+            guard epoch == sessionEpoch else { return false }
         } else {
             shoe = ShoeRecord(
                 id: "demo-shoe-\(shoes.count + 1)", brand: brand, model: model, customName: nil, startingKm: 0,
@@ -247,10 +273,15 @@ final class LeveretPhoneModel {
 
     @discardableResult
     func updateShoe(id: String, patch: ShoePatch) async -> Bool {
-        guard let index = shoes.firstIndex(where: { $0.id == id }) else { return false }
+        guard shoes.contains(where: { $0.id == id }) else { return false }
+        let epoch = sessionEpoch
         if let api {
-            do { shoes[index] = try await api.updateShoe(id: id, patch: patch) } catch { return fail(error) }
-        } else {
+            let updated: ShoeRecord
+            do { updated = try await api.updateShoe(id: id, patch: patch) } catch { return fail(error, epoch: epoch) }
+            // Another edit or a refresh can change the list during the request, so the index is looked up again.
+            guard epoch == sessionEpoch, let index = shoes.firstIndex(where: { $0.id == id }) else { return false }
+            shoes[index] = updated
+        } else if let index = shoes.firstIndex(where: { $0.id == id }) {
             if let name = patch.customName { shoes[index].customName = name }
             if let limit = patch.limitKm { shoes[index].limitKm = limit }
             if let retired = patch.retiredAt { shoes[index].retiredAt = retired }
@@ -263,8 +294,12 @@ final class LeveretPhoneModel {
 
     @discardableResult
     func saveSettings(_ changed: SettingsRecord) async -> Bool {
+        let epoch = sessionEpoch
         if let api {
-            do { settings = try await api.updateSettings(SettingsPatch(changed)) } catch { return fail(error) }
+            let saved: SettingsRecord
+            do { saved = try await api.updateSettings(SettingsPatch(changed)) } catch { return fail(error, epoch: epoch) }
+            guard epoch == sessionEpoch else { return false }
+            settings = saved
         } else {
             settings = changed
         }
@@ -276,12 +311,16 @@ final class LeveretPhoneModel {
     func claimWatch(code: String) async -> String? {
         let digits = code.filter(\.isNumber)
         guard digits.count == 6 else { return "Enter the 6 digits" }
+        let epoch = sessionEpoch
         if let api {
+            let claimed: WatchLink
             do {
-                watch = try await api.claimWatch(code: digits)
+                claimed = try await api.claimWatch(code: digits)
             } catch {
                 return error.message
             }
+            guard epoch == sessionEpoch else { return "The account changed during the pairing" }
+            watch = claimed
         } else {
             let expiry = Int64((now().timeIntervalSince1970 + 90 * 86400) * 1000)
             watch = WatchLink(deviceId: "demo-watch", deviceLabel: "Apple Watch Ultra", expiresAt: expiry)
@@ -307,12 +346,14 @@ final class LeveretPhoneModel {
             waytypeBreakdown: route.waytypeBreakdown,
             polyline: RoutePolyline.encode(points)
         )
+        let epoch = sessionEpoch
         let saved: RouteRecord
         if let api {
             do { saved = try await api.createRoute(request) } catch {
-                fail(error)
+                fail(error, epoch: epoch)
                 return nil
             }
+            guard epoch == sessionEpoch else { return nil }
         } else {
             saved = RouteRecord(
                 id: "demo-route-\(routes.count + 1)", name: request.name, distanceM: request.distanceM,
@@ -327,8 +368,10 @@ final class LeveretPhoneModel {
 
     @discardableResult
     func deleteRoute(id: String) async -> Bool {
+        let epoch = sessionEpoch
         if let api {
-            do { try await api.deleteRoute(id: id) } catch { return fail(error) }
+            do { try await api.deleteRoute(id: id) } catch { return fail(error, epoch: epoch) }
+            guard epoch == sessionEpoch else { return false }
         }
         routes.removeAll { $0.id == id }
         persist(routes, "routes")
@@ -361,7 +404,32 @@ final class LeveretPhoneModel {
         persist(planEdits, "plan-edits")
     }
 
+    /// The route of a planned run on this iPhone, or `nil`.
+    func routeId(for run: PlannedRun) -> String? {
+        planEdits.routeFor[run.id].flatMap { id in routes.contains { $0.id == id } ? id : nil }
+    }
+
+    /// Stores the route of a planned run on this iPhone. `nil` removes the route.
+    func setRoute(_ routeId: String?, for run: PlannedRun) {
+        planEdits.routeFor[run.id] = routeId
+        persist(planEdits, "plan-edits")
+    }
+
     // MARK: Derived values
+
+    /// A text for the warning banner when this iPhone failed to store or remove data, or `nil`.
+    var storageWarning: String? {
+        guard !storageFailures.isEmpty else { return nil }
+        if let credentials = storageFailures["credentials"] { return credentials }
+        return "Changes are not stored on this iPhone. They are lost when the app closes."
+    }
+
+    /// The step results of a run: from the server, or from the plan of the run on this iPhone.
+    func stepResults(for detail: RunDetail) -> [RunStepResult] {
+        if !detail.stepResults.isEmpty { return detail.stepResults }
+        guard let steps = runPlans[detail.run.id], !steps.isEmpty else { return [] }
+        return RunStepResult.derive(steps: steps, elapsedSec: detail.columns.elapsedSec, powerW: detail.columns.powerW)
+    }
 
     var today: String { IsoDay.string(from: now()) }
 
@@ -463,21 +531,8 @@ final class LeveretPhoneModel {
     }
 
     /// The share of the work time with power in the target, from 0 to 1, or `nil` without a power plan.
-    func inTargetShare(_ detail: RunDetail, steps: [PreparedStep]) -> Double? {
-        let ranges = WorkoutStripLayout.seconds(steps)
-        var start = 0.0
-        var inside = 0
-        var total = 0
-        for (step, seconds) in zip(steps, ranges) {
-            defer { start += seconds }
-            guard step.kind == .work, case let .power(low, high) = step.target else { continue }
-            for (index, elapsed) in detail.columns.elapsedSec.enumerated() where Double(elapsed) >= start && Double(elapsed) < start + seconds {
-                guard index < detail.columns.powerW.count, let watts = detail.columns.powerW[index] else { continue }
-                total += 1
-                if watts >= low && watts <= high { inside += 1 }
-            }
-        }
-        return total > 0 ? Double(inside) / Double(total) : nil
+    func inTargetShare(_ detail: RunDetail) -> Double? {
+        RunStepResult.inTargetShare(stepResults(for: detail))
     }
 
     /// The planned kilometers of a run, at an easy pace for its family.
@@ -528,11 +583,19 @@ final class LeveretPhoneModel {
         persist(runs, "runs")
     }
 
+    /// Shows the error of a request. A request of an earlier session shows nothing.
     @discardableResult
-    private func fail(_ error: PhoneAPIError) -> Bool {
+    private func fail(_ error: PhoneAPIError, epoch: Int) -> Bool {
+        guard epoch == sessionEpoch else { return false }
         errorMessage = error.message
         log(.failed, error.message)
         return false
+    }
+
+    private func beginSession(api: PhoneAPI?) {
+        sessionEpoch += 1
+        self.api = api
+        mode = api == nil ? .demo : .live
     }
 
     private func log(_ kind: SyncEvent.Kind, _ text: String) {
@@ -559,10 +622,42 @@ final class LeveretPhoneModel {
         do { return .success(try await operation()) } catch { return .failure(error) }
     }
 
-    /// Writes a value to the cache. The demo data stays in memory only.
+    /// Writes a value to the cache. The demo data stays in memory only. A failed write shows the storage warning.
     private func persist<Value: Encodable>(_ value: Value, _ key: String) {
         guard mode == .live else { return }
-        try? cache.save(value, key: key, now: now())
+        do {
+            try cache.save(value, key: key, now: now())
+            storageFailures[key] = nil
+        } catch {
+            storageFailures[key] = Self.reason(error)
+        }
+    }
+
+    private func removeCached(_ key: String) {
+        guard mode == .live else { return }
+        do {
+            try cache.remove(key: key)
+            storageFailures[key] = nil
+        } catch {
+            storageFailures[key] = Self.reason(error)
+        }
+    }
+
+    private func clearCache() {
+        do {
+            try cache.clear()
+        } catch {
+            storageFailures["cache"] = Self.reason(error)
+        }
+    }
+
+    private static func reason(_ error: PhoneCacheError) -> String {
+        switch error {
+        case let .invalidKey(key): "Invalid cache key \(key)"
+        case .encodingFailed: "Value not encodable"
+        case let .writeFailed(text): text
+        case let .removeFailed(text): text
+        }
     }
 
     private func loadCache() {
@@ -581,7 +676,7 @@ final class LeveretPhoneModel {
     }
 
     private func loadDemo() {
-        mode = .demo
+        beginSession(api: nil)
         let seed = DemoSeed.make(today: today)
         runs = seed.runs
         runPlans = seed.runPlans

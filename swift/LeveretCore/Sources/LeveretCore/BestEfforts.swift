@@ -7,17 +7,47 @@ public struct EffortRecord: Codable, Hashable, Sendable {
     /// The day of the run as `yyyy-MM-dd`.
     public let date: String
     public let runId: String
+    /// The average power over the effort in watts. The server sends `null` for a run without power.
+    public let avgPower: Double?
+    /// The average heart rate over the effort in beats per minute. The server sends `null` for a run without heart rate.
+    public let avgHr: Double?
 
-    public init(distanceM: Int, elapsedSeconds: Double, date: String, runId: String) {
+    public init(distanceM: Int, elapsedSeconds: Double, date: String, runId: String, avgPower: Double? = nil, avgHr: Double? = nil) {
         self.distanceM = distanceM
         self.elapsedSeconds = elapsedSeconds
         self.date = date
         self.runId = runId
+        self.avgPower = avgPower
+        self.avgHr = avgHr
     }
 
     /// The pace of the effort in seconds per kilometer.
     public var secondsPerKm: Double {
         RunFormat.secondsPerKm(meters: Double(distanceM), seconds: elapsedSeconds) ?? 0
+    }
+}
+
+/// The best efforts of one distance, from `DistanceRecords` in `packages/contract/src/Records.ts`.
+public struct DistanceRecordSet: Codable, Hashable, Sendable {
+    public var distanceM: Int
+    public var allTime: [EffortRecord]
+    public var currentYear: [EffortRecord]
+
+    public init(distanceM: Int, allTime: [EffortRecord], currentYear: [EffortRecord]) {
+        self.distanceM = distanceM
+        self.allTime = allTime
+        self.currentYear = currentYear
+    }
+}
+
+/// The best efforts of the runner, from `RecordsDocument` of `GET /records`.
+public struct RecordsReport: Codable, Hashable, Sendable {
+    public var year: Int
+    public var distances: [DistanceRecordSet]
+
+    public init(year: Int, distances: [DistanceRecordSet]) {
+        self.year = year
+        self.distances = distances
     }
 }
 

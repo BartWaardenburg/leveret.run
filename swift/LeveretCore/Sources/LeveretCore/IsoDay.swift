@@ -33,6 +33,16 @@ public enum IsoDay {
         ((epochDay + 3) % 7 + 7) % 7
     }
 
+    /// Returns the UTC `yyyy-MM-dd` text of a moment in milliseconds since 1970.
+    ///
+    /// The API files each run and its load under this day (`isoDateOf` in `apps/api/src/userStore/store.ts`),
+    /// so a client that groups runs by this day puts the kilometers and the load on the same day.
+    public static func utcString(epochMs: Int64) -> String {
+        let millisecondsPerDay: Int64 = 86_400_000
+        let days = epochMs >= 0 ? epochMs / millisecondsPerDay : (epochMs - millisecondsPerDay + 1) / millisecondsPerDay
+        return string(epochDay: Int(days))
+    }
+
     /// Returns the `yyyy-MM-dd` text of `date` in `timeZone`.
     public static func string(from date: Date, timeZone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)

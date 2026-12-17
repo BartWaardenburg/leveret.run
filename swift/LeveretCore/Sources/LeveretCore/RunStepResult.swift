@@ -1,0 +1,119 @@
+import Foundation
+
+/// The planned and the done values of one workout step of a recorded run, from `RunStepResult`
+/// in `packages/contract/src/Runs.ts`. `GET /runs/:runId` returns them in `stepResults`.
+public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
+    public var stepIndex: Int
+    public var name: String
+    public var kind: PreparedStepKind
+    public var startedAtSec: Int
+    public var endedAtSec: Int
+    public var actualDurationSec: Int
+    public var actualDistanceM: Double
+    public var averagePowerW: Double?
+    public var averageHeartRateBpm: Double?
+    public var averageSpeedMps: Double?
+    public var plannedDurationSec: Double?
+    public var plannedDistanceM: Double?
+    public var plannedMinPowerW: Double?
+    public var plannedMaxPowerW: Double?
+    /// The share of the step with power inside the target, from 0 to 100.
+    public var inTargetPct: Double?
+
+    public var id: Int { stepIndex }
+
+    public init(
+        stepIndex: Int,
+        name: String,
+        kind: PreparedStepKind,
+        startedAtSec: Int,
+        endedAtSec: Int,
+        actualDurationSec: Int,
+        actualDistanceM: Double,
+        averagePowerW: Double? = nil,
+        averageHeartRateBpm: Double? = nil,
+        averageSpeedMps: Double? = nil,
+        plannedDurationSec: Double? = nil,
+        plannedDistanceM: Double? = nil,
+        plannedMinPowerW: Double? = nil,
+        plannedMaxPowerW: Double? = nil,
+        inTargetPct: Double? = nil
+    ) {
+        self.stepIndex = stepIndex
+        self.name = name
+        self.kind = kind
+        self.startedAtSec = startedAtSec
+        self.endedAtSec = endedAtSec
+        self.actualDurationSec = actualDurationSec
+        self.actualDistanceM = actualDistanceM
+        self.averagePowerW = averagePowerW
+        self.averageHeartRateBpm = averageHeartRateBpm
+        self.averageSpeedMps = averageSpeedMps
+        self.plannedDurationSec = plannedDurationSec
+        self.plannedDistanceM = plannedDistanceM
+        self.plannedMinPowerW = plannedMinPowerW
+        self.plannedMaxPowerW = plannedMaxPowerW
+        self.inTargetPct = inTargetPct
+    }
+
+    /// The planned power range, or `nil` when the step had no power target.
+    public var plannedPowerRange: ClosedRange<Double>? {
+        guard let low = plannedMinPowerW, let high = plannedMaxPowerW, low <= high else { return nil }
+        return low...high
+    }
+}
+
+extension RunStepResult {
+    /// Builds the step results of a run from its plan and its 1 Hz samples.
+    ///
+    /// The server computes the step results of an uploaded run. The phone uses this function only for a run
+    /// whose plan it holds but whose server results it lacks, such as the demo data.
+    public static func derive(steps: [PreparedStep], elapsedSec: [Int], powerW: [Double?]) -> [RunStepResult] {
+        var start = 0.0
+        return zip(steps, WorkoutStripLayout.seconds(steps)).enumerated().map { index, pair in
+            let (step, seconds) = pair
+            defer { start += seconds }
+            let end = start + seconds
+            let powers = zip(elapsedSec, powerW).compactMap { elapsed, power -> Double? in
+                Double(elapsed) >= start && Double(elapsed) < end ? power : nil
+            }
+            var low: Double?
+            var high: Double?
+            if case let .power(minWatts, maxWatts) = step.target {
+                low = minWatts
+                high = maxWatts
+            }
+            let inside = powers.filter { power in
+                guard let low, let high else { return false }
+                return power >= low && power <= high
+            }.count
+            let plannedSeconds: Double? = if case let .time(value) = step.end { value } else { nil }
+            let plannedMeters: Double? = if case let .distance(value) = step.end { value } else { nil }
+            return RunStepResult(
+                stepIndex: index,
+                name: step.name,
+                kind: step.kind,
+                startedAtSec: Int(start.rounded()),
+                endedAtSec: Int(end.rounded()),
+                actualDurationSec: Int(seconds.rounded()),
+                actualDistanceM: 0,
+                averagePowerW: powers.isEmpty ? nil : powers.reduce(0, +) / Double(powers.count),
+                plannedDurationSec: plannedSeconds,
+                plannedDistanceM: plannedMeters,
+                plannedMinPowerW: low,
+                plannedMaxPowerW: high,
+                inTargetPct: low == nil || powers.isEmpty ? nil : Double(inside) / Double(powers.count) * 100
+            )
+        }
+    }
+
+    /// The share of the work time with power inside the target, from 0 to 1, weighted by the step duration.
+    /// Returns `nil` when no work step has a power target.
+    public static func inTargetShare(_ results: [RunStepResult]) -> Double? {
+        let scored = results.filter { $0.kind == .work && $0.inTargetPct != nil && $0.actualDurationSec > 0 }
+        let total = scored.reduce(0) { $0 + Double($1.actualDurationSec) }
+        guard total > 0 else { return nil }
+        let inside = scored.reduce(0) { $0 + Double($1.actualDurationSec) * ($1.inTargetPct ?? 0) / 100 }
+        return inside / total
+    }
+}

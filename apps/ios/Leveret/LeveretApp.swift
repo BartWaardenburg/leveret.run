@@ -68,6 +68,7 @@ struct SyncBadge: View {
     }
 
     private var text: String {
+        if model.storageWarning != nil { return "Not stored" }
         if model.mode == .demo { return "Demo" }
         switch model.sync {
         case .idle: return "Local"
@@ -78,6 +79,7 @@ struct SyncBadge: View {
     }
 
     private var colour: Color {
+        if model.storageWarning != nil { return Tokens.Colour.deepHeather }
         if model.mode == .demo { return Tokens.Colour.ochre }
         switch model.sync {
         case .synced: return Tokens.Colour.olive

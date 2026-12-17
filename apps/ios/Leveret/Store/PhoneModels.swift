@@ -50,7 +50,8 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var changeSeq: Int
 
     var startDate: Date { Date(timeIntervalSince1970: Double(startedAt) / 1000) }
-    var day: String { IsoDay.string(from: startDate) }
+    /// The UTC day of the start. The API files the load of the run under the same day, so the kilometers and the load agree.
+    var day: String { IsoDay.utcString(epochMs: startedAt) }
     var paceSecPerKm: Double? { RunFormat.secondsPerKm(meters: distanceM, seconds: Double(durationSec)) }
 
     /// The title for a person, with the rule of `runTitle` in `apps/web/src/app/format.ts`.
@@ -147,10 +148,25 @@ struct RunColumns: Codable, Hashable, Sendable {
     }
 }
 
-/// One run with its samples, from `RunDetailDocument`.
+/// One run with its samples and its step results, from `RunDetailDocument`.
 struct RunDetail: Codable, Hashable, Sendable {
     var run: RunRecord
     var columns: RunColumns
+    /// The planned and the done values of each workout step. A run without a plan has none.
+    var stepResults: [RunStepResult]
+
+    init(run: RunRecord, columns: RunColumns, stepResults: [RunStepResult] = []) {
+        self.run = run
+        self.columns = columns
+        self.stepResults = stepResults
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        run = try container.decode(RunRecord.self, forKey: .run)
+        columns = try container.decode(RunColumns.self, forKey: .columns)
+        stepResults = try container.decodeIfPresent([RunStepResult].self, forKey: .stepResults) ?? []
+    }
 }
 
 /// A run of the plan: a prepared run from the server or a workout from the catalogue.
@@ -202,6 +218,9 @@ struct SettingsRecord: Codable, Hashable, Sendable {
     var manualCpWatts: Double?
     var changeSeq: Int
 
+    /// The smoothing windows in seconds that `PATCH /settings` accepts (`PowerSmoothingSec` in the contract).
+    static let powerSmoothingChoices: [Double] = [3, 10, 30]
+
     static let defaults = SettingsRecord(
         distanceUnit: .km,
         powerDisplay: .watts,
@@ -236,19 +255,6 @@ struct FitnessReport: Codable, Hashable, Sendable {
     var latestCpWatts: Double?
     var series: [FitnessPoint]
     var cpHistory: [CpHistoryPoint]
-}
-
-/// The best efforts of one distance, from `DistanceRecords`.
-struct DistanceRecordSet: Codable, Hashable, Sendable {
-    var distanceM: Int
-    var allTime: [EffortRecord]
-    var currentYear: [EffortRecord]
-}
-
-/// The best efforts of the runner, from `RecordsDocument`.
-struct RecordsReport: Codable, Hashable, Sendable {
-    var year: Int
-    var distances: [DistanceRecordSet]
 }
 
 /// One share of a route breakdown, from `RouteBreakdownEntry`.
@@ -338,7 +344,7 @@ struct RecoveryDay: Codable, Hashable, Sendable {
     var hrvMs: Double
 }
 
-/// The plan edits that only the phone holds: moves, skips and workouts from the catalogue.
+/// The plan edits that only the phone holds: moves, skips, routes and workouts from the catalogue.
 struct PlanEdits: Codable, Hashable, Sendable {
     /// The skipped days as `yyyy-MM-dd`.
     var skipped: Set<String> = []
@@ -346,25 +352,64 @@ struct PlanEdits: Codable, Hashable, Sendable {
     var movedTo: [String: String] = [:]
     /// The workouts from the catalogue, on their days.
     var added: [PlannedRun] = []
+    /// The route of a planned run: the identifier of the planned run and the identifier of the route.
+    /// The API has no route field on a prepared run, so the route stays on the phone.
+    var routeFor: [String: String] = [:]
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        skipped = try container.decodeIfPresent(Set<String>.self, forKey: .skipped) ?? []
+        movedTo = try container.decodeIfPresent([String: String].self, forKey: .movedTo) ?? [:]
+        added = try container.decodeIfPresent([PlannedRun].self, forKey: .added) ?? []
+        routeFor = try container.decodeIfPresent([String: String].self, forKey: .routeFor) ?? [:]
+    }
 }
 
-/// The changes of a run for `PATCH /runs/:id`. A field that is `nil` stays as it is.
+/// The changes of a run for `PATCH /runs/:id`.
+///
+/// An `unchanged` field leaves out its key, so the server keeps the value. A `clear` field sends JSON `null`,
+/// so the server removes the value.
 struct RunPatch: Encodable, Hashable, Sendable {
-    var title: String?
-    var family: RecordingFamily?
-    var shoeId: String?
-    var effort: Int?
-    var note: String?
-    var surface: RunSurfaceChoice?
+    var title: PatchField<String> = .unchanged
+    var family: PatchField<RecordingFamily> = .unchanged
+    var shoeId: PatchField<String> = .unchanged
+    var effort: PatchField<Int> = .unchanged
+    var note: PatchField<String> = .unchanged
+    var surface: PatchField<RunSurfaceChoice> = .unchanged
+
+    /// The patch that changes `run` into the edited values. An empty title or note clears the field.
+    init(
+        from run: RunRecord,
+        title: String?,
+        family: RecordingFamily?,
+        shoeId: String?,
+        effort: Int?,
+        note: String?,
+        surface: RunSurfaceChoice?
+    ) {
+        self.title = .change(from: run.title, to: Self.text(title))
+        self.family = .change(from: run.family, to: family)
+        self.shoeId = .change(from: run.shoeId, to: shoeId)
+        self.effort = .change(from: run.effort, to: effort)
+        self.note = .change(from: Self.text(run.note), to: Self.text(note))
+        self.surface = .change(from: run.surface, to: surface)
+    }
+
+    /// `true` when the patch changes no field.
+    var isEmpty: Bool {
+        title.isUnchanged && family.isUnchanged && shoeId.isUnchanged && effort.isUnchanged && note.isUnchanged && surface.isUnchanged
+    }
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(title, forKey: .title)
-        try container.encodeIfPresent(family, forKey: .family)
-        try container.encodeIfPresent(shoeId, forKey: .shoeId)
-        try container.encodeIfPresent(effort, forKey: .effort)
-        try container.encodeIfPresent(note, forKey: .note)
-        try container.encodeIfPresent(surface, forKey: .surface)
+        try container.encode(patch: title, forKey: .title)
+        try container.encode(patch: family, forKey: .family)
+        try container.encode(patch: shoeId, forKey: .shoeId)
+        try container.encode(patch: effort, forKey: .effort)
+        try container.encode(patch: note, forKey: .note)
+        try container.encode(patch: surface, forKey: .surface)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -374,13 +419,18 @@ struct RunPatch: Encodable, Hashable, Sendable {
     /// Returns `run` with the changes.
     func applied(to run: RunRecord) -> RunRecord {
         var copy = run
-        if let title { copy.title = title }
-        if let family { copy.family = family }
-        if let shoeId { copy.shoeId = shoeId }
-        if let effort { copy.effort = effort }
-        if let note { copy.note = note }
-        if let surface { copy.surface = surface }
+        copy.title = title.applied(to: run.title)
+        copy.family = family.applied(to: run.family)
+        copy.shoeId = shoeId.applied(to: run.shoeId)
+        copy.effort = effort.applied(to: run.effort)
+        copy.note = note.applied(to: run.note)
+        copy.surface = surface.applied(to: run.surface)
         return copy
+    }
+
+    private static func text(_ value: String?) -> String? {
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return value
     }
 }
 

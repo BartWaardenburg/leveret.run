@@ -216,11 +216,11 @@ private struct LastRunCard: View {
         }
         .leveretCard()
         .task(id: run.id) {
-            guard let steps = model.runPlans[run.id], let detail = await model.detail(for: run.id) else {
+            guard let detail = await model.detail(for: run.id) else {
                 inTarget = nil
                 return
             }
-            inTarget = model.inTargetShare(detail, steps: steps)
+            inTarget = model.inTargetShare(detail)
         }
     }
 }

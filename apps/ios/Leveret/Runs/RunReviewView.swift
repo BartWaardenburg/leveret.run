@@ -29,7 +29,7 @@ struct RunReviewView: View {
     }
 
     private func content(_ run: RunRecord) -> some View {
-        let steps = model.runPlans[run.id] ?? []
+        let steps = detail.map(model.stepResults(for:)) ?? []
         let unit = model.settings.distanceUnit
         return ScrollView {
             VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
@@ -60,14 +60,14 @@ struct RunReviewView: View {
                         HStack(spacing: 16) {
                             legend(Tokens.Colour.olive, "Power W")
                             legend(Tokens.Colour.deepHeather, "Heart rate bpm")
-                            if steps.contains(where: { if case .power = $0.target { true } else { false } }) {
+                            if steps.contains(where: { $0.plannedPowerRange != nil }) {
                                 legend(Tokens.Colour.olive.opacity(0.2), "Target")
                             }
                         }
                     }
                     .leveretCard()
-                    if !steps.isEmpty {
-                        RepBreakdown(detail: detail, steps: steps)
+                    if steps.contains(where: { $0.kind == .work }) {
+                        RepBreakdown(steps: steps)
                     }
                 } else if isLoading {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -156,32 +156,22 @@ struct RunReviewView: View {
         }
     }
 
-    /// The colour of the step kind at each route point. Without a plan every point is olive.
-    private func stepColours(_ detail: RunDetail, steps: [PreparedStep], count: Int) -> [Color] {
-        guard !steps.isEmpty else { return [] }
-        let bounds = stepBounds(steps)
+    /// The colour of the step kind at each route point. Without step results every point is olive.
+    private func stepColours(_ detail: RunDetail, steps: [RunStepResult], count: Int) -> [Color] {
+        guard let first = steps.first else { return [] }
         let positioned = zip(detail.columns.elapsedSec, zip(detail.columns.lat, detail.columns.lon)).filter { $0.1.0 != nil && $0.1.1 != nil }
         guard positioned.count == count else { return [] }
         return positioned.map { elapsed, _ in
-            let index = bounds.lastIndex { Double(elapsed) >= $0.start } ?? 0
-            return steps[index].kind == .recovery ? Tokens.Colour.ochre : steps[index].kind.colour
+            let step = steps.last { elapsed >= $0.startedAtSec } ?? first
+            return step.kind == .recovery ? Tokens.Colour.ochre : step.kind.colour
         }
-    }
-}
-
-/// The start and the end second of each planned step.
-func stepBounds(_ steps: [PreparedStep]) -> [(start: Double, end: Double)] {
-    var start = 0.0
-    return WorkoutStripLayout.seconds(steps).map { seconds in
-        defer { start += seconds }
-        return (start, start + seconds)
     }
 }
 
 /// The power line with its target bands and step boundaries, and the heart rate line on its own scale.
 private struct ReviewChart: View {
     let detail: RunDetail
-    let steps: [PreparedStep]
+    let steps: [RunStepResult]
 
     private struct Sample: Identifiable {
         let id: Int
@@ -196,20 +186,19 @@ private struct ReviewChart: View {
         let hearts = samples.compactMap(\.heart)
         let heartLow = (hearts.min() ?? 90) - 5
         let heartHigh = (hearts.max() ?? 180) + 5
-        let bounds = stepBounds(steps)
         Chart {
-            ForEach(Array(zip(steps, bounds).enumerated()), id: \.offset) { _, pair in
-                if case let .power(low, high) = pair.0.target, pair.0.kind == .work {
+            ForEach(steps) { step in
+                if let range = step.plannedPowerRange, step.kind == .work {
                     RectangleMark(
-                        xStart: .value("Start", pair.1.start / 60),
-                        xEnd: .value("End", pair.1.end / 60),
-                        yStart: .value("Low", low),
-                        yEnd: .value("High", high)
+                        xStart: .value("Start", Double(step.startedAtSec) / 60),
+                        xEnd: .value("End", Double(step.endedAtSec) / 60),
+                        yStart: .value("Low", range.lowerBound),
+                        yEnd: .value("High", range.upperBound)
                     )
                     .foregroundStyle(Tokens.Colour.olive.opacity(0.18))
                 }
-                if pair.1.start > 0 {
-                    RuleMark(x: .value("Step", pair.1.start / 60))
+                if step.startedAtSec > 0 {
+                    RuleMark(x: .value("Step", Double(step.startedAtSec) / 60))
                         .foregroundStyle(Tokens.Colour.line)
                         .lineStyle(StrokeStyle(lineWidth: 0.5))
                 }
@@ -238,7 +227,7 @@ private struct ReviewChart: View {
             GeometryReader { geometry in
                 if let anchor = proxy.plotFrame {
                     let plot = geometry[anchor]
-                    strip(proxy: proxy, plot: plot, bounds: bounds)
+                    strip(proxy: proxy, plot: plot)
                         .frame(width: geometry.size.width, height: 16)
                         .position(x: geometry.size.width / 2, y: plot.minY - 14)
                 }
@@ -261,10 +250,12 @@ private struct ReviewChart: View {
     }
 
     /// The workout strip on the time axis of the chart, so each block sits over its own step in the plot.
-    private func strip(proxy: ChartProxy, plot: CGRect, bounds: [(start: Double, end: Double)]) -> some View {
+    private func strip(proxy: ChartProxy, plot: CGRect) -> some View {
         Canvas { context, _ in
-            for (step, bound) in zip(steps, bounds) {
-                guard let start = proxy.position(forX: bound.start / 60), let end = proxy.position(forX: bound.end / 60) else { continue }
+            for step in steps {
+                guard let start = proxy.position(forX: Double(step.startedAtSec) / 60),
+                      let end = proxy.position(forX: Double(step.endedAtSec) / 60)
+                else { continue }
                 let share: CGFloat = step.kind == .work ? 1 : (step.kind == .recovery ? 0.42 : 0.66)
                 let height: CGFloat = 16
                 let rect = CGRect(x: plot.minX + start, y: height * (1 - share), width: max(1, end - start - 1.5), height: height * share)
@@ -294,19 +285,10 @@ private struct ReviewChart: View {
 
 /// The planned target and the done average of each work step.
 private struct RepBreakdown: View {
-    let detail: RunDetail
-    let steps: [PreparedStep]
-
-    private struct Row: Identifiable {
-        let id: Int
-        let name: String
-        let target: (Double, Double)?
-        let seconds: Double
-        let averagePower: Double?
-    }
+    let steps: [RunStepResult]
 
     var body: some View {
-        let rows = makeRows()
+        let rows = steps.filter { $0.kind == .work }
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "Planned and done", trailing: "\(rows.count) work steps")
             HStack {
@@ -321,13 +303,13 @@ private struct RepBreakdown: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.name).font(.system(size: 15)).foregroundStyle(Tokens.Colour.ink)
-                        Text(RunFormat.duration(seconds: row.seconds)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Tokens.Colour.muted)
+                        Text(RunFormat.duration(seconds: Double(row.actualDurationSec))).font(.system(size: 12).monospacedDigit()).foregroundStyle(Tokens.Colour.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(row.target.map { "\(Int($0.0))-\(Int($0.1))" } ?? "-")
+                    Text(row.plannedPowerRange.map { "\(Int($0.lowerBound))-\(Int($0.upperBound))" } ?? "-")
                         .frame(width: 84, alignment: .trailing)
                         .foregroundStyle(Tokens.Colour.muted)
-                    Text(row.averagePower.map { "\(Int($0.rounded()))" } ?? "-")
+                    Text(row.averagePowerW.map { "\(Int($0.rounded()))" } ?? "-")
                         .frame(width: 52, alignment: .trailing)
                         .foregroundStyle(colour(row))
                     Text(diff(row))
@@ -340,31 +322,17 @@ private struct RepBreakdown: View {
         .leveretCard()
     }
 
-    private func makeRows() -> [Row] {
-        let bounds = stepBounds(steps)
-        return zip(steps, bounds).enumerated().compactMap { index, pair in
-            guard pair.0.kind == .work else { return nil }
-            var target: (Double, Double)?
-            if case let .power(low, high) = pair.0.target { target = (low, high) }
-            let values = zip(detail.columns.elapsedSec, detail.columns.powerW).compactMap { elapsed, power -> Double? in
-                Double(elapsed) >= pair.1.start && Double(elapsed) < pair.1.end ? power : nil
-            }
-            let average = values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
-            return Row(id: index, name: pair.0.name, target: target, seconds: pair.1.end - pair.1.start, averagePower: average)
-        }
-    }
-
-    private func diff(_ row: Row) -> String {
-        guard let target = row.target, let power = row.averagePower else { return "" }
-        if power > target.1 { return "+\(Int((power - target.1).rounded()))" }
-        if power < target.0 { return "-\(Int((target.0 - power).rounded()))" }
+    private func diff(_ row: RunStepResult) -> String {
+        guard let target = row.plannedPowerRange, let power = row.averagePowerW else { return "" }
+        if power > target.upperBound { return "+\(Int((power - target.upperBound).rounded()))" }
+        if power < target.lowerBound { return "-\(Int((target.lowerBound - power).rounded()))" }
         return "0"
     }
 
-    private func colour(_ row: Row) -> Color {
-        guard let target = row.target, let power = row.averagePower else { return Tokens.Colour.ink }
-        if power > target.1 { return Tokens.Colour.deepHeather }
-        if power < target.0 { return Tokens.Colour.ochre }
+    private func colour(_ row: RunStepResult) -> Color {
+        guard let target = row.plannedPowerRange, let power = row.averagePowerW else { return Tokens.Colour.ink }
+        if power > target.upperBound { return Tokens.Colour.deepHeather }
+        if power < target.lowerBound { return Tokens.Colour.ochre }
         return Tokens.Colour.deepOlive
     }
 }
@@ -379,7 +347,8 @@ struct RunEditSheet: View {
     @State private var family: RecordingFamily?
     @State private var surface: RunSurfaceChoice?
     @State private var shoeId: String?
-    @State private var effort = 3
+    /// The effort from 1 to 5, or `nil` for a run without a rating.
+    @State private var effort: Int?
     @State private var note = ""
 
     var body: some View {
@@ -398,7 +367,12 @@ struct RunEditSheet: View {
                     Text("None").tag(String?.none)
                     ForEach(model.activeShoes) { Text($0.name).tag(Optional($0.id)) }
                 }
-                Stepper("Effort \(effort), \(CheckInSheet.effortName(effort))", value: $effort, in: 1...5)
+                Picker("Effort", selection: $effort) {
+                    Text("Not rated").tag(Int?.none)
+                    ForEach(1...5, id: \.self) { value in
+                        Text("\(value) \(CheckInSheet.effortName(value))").tag(Optional(value))
+                    }
+                }
                 TextField("Note", text: $note, axis: .vertical).lineLimit(2...5)
             }
             .navigationTitle("Edit run")
@@ -409,12 +383,7 @@ struct RunEditSheet: View {
                     Button("Save") {
                         Task {
                             let patch = RunPatch(
-                                title: title.isEmpty || title == run.title ? nil : title,
-                                family: family == run.family ? nil : family,
-                                shoeId: shoeId == run.shoeId ? nil : shoeId,
-                                effort: effort == run.effort ? nil : effort,
-                                note: note == (run.note ?? "") ? nil : note,
-                                surface: surface == run.surface ? nil : surface
+                                from: run, title: title, family: family, shoeId: shoeId, effort: effort, note: note, surface: surface
                             )
                             if await model.updateRun(id: run.id, patch: patch) { dismiss() }
                         }
@@ -426,7 +395,7 @@ struct RunEditSheet: View {
                 family = run.family
                 surface = run.surface
                 shoeId = run.shoeId
-                effort = run.effort ?? 3
+                effort = run.effort
                 note = run.note ?? ""
             }
         }

@@ -8,6 +8,8 @@ public enum PhoneCacheError: Error, Equatable, Sendable {
     case encodingFailed
     /// The file system refused the write.
     case writeFailed(String)
+    /// The file system refused the removal of a file that exists.
+    case removeFailed(String)
 }
 
 /// One cached value and the moment of the save.
@@ -62,14 +64,22 @@ public struct PhoneCache: Sendable {
     }
 
     /// Removes the file under `key`. A missing file is not an error.
-    public func remove(key: String) {
-        guard let url = try? fileURL(for: key) else { return }
-        try? FileManager.default.removeItem(at: url)
+    public func remove(key: String) throws(PhoneCacheError) {
+        try Self.removeItem(at: try fileURL(for: key))
     }
 
-    /// Removes every cache file.
-    public func clear() {
-        try? FileManager.default.removeItem(at: directory)
+    /// Removes every cache file. A missing folder is not an error.
+    public func clear() throws(PhoneCacheError) {
+        try Self.removeItem(at: directory)
+    }
+
+    private static func removeItem(at url: URL) throws(PhoneCacheError) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            throw .removeFailed(error.localizedDescription)
+        }
     }
 
     /// Returns `true` when `key` is a safe file name: 1 to 64 characters of `a-z`, `0-9` and `-`.

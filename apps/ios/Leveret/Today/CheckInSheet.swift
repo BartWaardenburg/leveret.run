@@ -92,7 +92,9 @@ struct CheckInSheet: View {
 
     private func save() async {
         isSaving = true
-        let patch = RunPatch(shoeId: shoeId, effort: effort, note: note.isEmpty ? nil : note)
+        let patch = RunPatch(
+            from: run, title: run.title, family: run.family, shoeId: shoeId, effort: effort, note: note, surface: run.surface
+        )
         if await model.updateRun(id: run.id, patch: patch) { dismiss() }
         isSaving = false
     }

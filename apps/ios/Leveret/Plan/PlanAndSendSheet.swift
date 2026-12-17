@@ -4,7 +4,9 @@ import SwiftUI
 /// One planned run: the steps with their targets, the day, a route, and the state on the watch.
 ///
 /// The watch reads the prepared runs of the server with `GET /runs/next`. A workout from the catalogue
-/// stays on the phone, because the API has no request to store a planned run.
+/// stays on the phone, because the API has no request to store a planned run. The day and the route
+/// of a planned run are phone edits too. The phone cannot see when the watch loads a run, so the
+/// sheet never says that the watch has the run.
 struct PlanAndSendSheet: View {
     let run: PlannedRun
 
@@ -12,6 +14,7 @@ struct PlanAndSendSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var date: String = ""
     @State private var routeId: String?
+    @State private var savedRouteId: String?
     @State private var isChecking = false
     @State private var showsPairing = false
 
@@ -65,7 +68,7 @@ struct PlanAndSendSheet: View {
                                 }
                             }
                         }
-                        SectionTitle(title: "Route")
+                        SectionTitle(title: "Route", trailing: "On iPhone")
                         Picker("Route", selection: $routeId) {
                             Text("No route").tag(String?.none)
                             ForEach(model.routes) { route in
@@ -89,14 +92,16 @@ struct PlanAndSendSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         if date != run.date { model.move(from: run.date, to: date) }
+                        if routeId != savedRouteId { model.setRoute(routeId, for: run) }
                         dismiss()
                     }
-                    .disabled(date == run.date)
+                    .disabled(!hasChanges)
                 }
             }
             .onAppear {
                 date = run.date
-                routeId = model.routes.first?.id
+                savedRouteId = model.routeId(for: run)
+                routeId = savedRouteId
             }
             .sheet(isPresented: $showsPairing) { NavigationStack { WatchPairingView() } }
         }
@@ -107,9 +112,12 @@ struct PlanAndSendSheet: View {
             SectionTitle(title: "Watch")
             if let watch = model.watch {
                 if run.isOnServer {
-                    Label("Synced to \(watch.deviceLabel)", systemImage: "applewatch.radiowaves.left.and.right")
+                    Label("Available for \(watch.deviceLabel)", systemImage: "applewatch")
                         .foregroundStyle(Tokens.Colour.olive)
-                    GlassPill(isChecking ? "Checking" : "Send to Watch", systemImage: "arrow.triangle.2.circlepath", prominent: true) {
+                    Text("The watch loads this run on its next sync. The watch shows the run when it has it.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Tokens.Colour.muted)
+                    GlassPill(isChecking ? "Checking" : "Check the server", systemImage: "arrow.triangle.2.circlepath", prominent: true) {
                         Task {
                             isChecking = true
                             await model.refresh()
@@ -118,7 +126,10 @@ struct PlanAndSendSheet: View {
                     }
                     .disabled(isChecking)
                 } else {
-                    Label("On iPhone only", systemImage: "iphone").foregroundStyle(Tokens.Colour.muted)
+                    Label("Saved on iPhone only", systemImage: "iphone").foregroundStyle(Tokens.Colour.muted)
+                    Text("The watch cannot load a workout from the catalogue yet.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Tokens.Colour.muted)
                 }
             } else {
                 GlassPill("Pair Watch", systemImage: "applewatch", prominent: true) { showsPairing = true }
@@ -126,6 +137,10 @@ struct PlanAndSendSheet: View {
         }
         .font(.system(size: 15, weight: .medium))
         .leveretCard()
+    }
+
+    private var hasChanges: Bool {
+        date != run.date || routeId != savedRouteId
     }
 
     private func endText(_ end: PreparedStepEnd) -> String {
