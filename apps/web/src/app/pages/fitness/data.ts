@@ -11,7 +11,14 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { CP_CHANGE_MIN_W } from "../../criticalPower.ts";
 import { finite, rowDayText } from "../../format.ts";
-import { BEST_DURATIONS, type CpProvenance, criticalPowerFit, isoDate } from "../../runStats.ts";
+import {
+  BEST_DURATIONS,
+  type CpProvenance,
+  cpProvenance,
+  criticalPowerFit,
+  isoDate,
+} from "../../runStats.ts";
+import { customZones } from "../../zoneEditor.ts";
 
 /** The window of the training load chart and the hero sparklines. */
 export const ChartRange = Schema.Literals(["6w", "3m", "1y"]);
@@ -286,12 +293,28 @@ export const testDays = (runs: ReadonlyArray<RunSummary>): ReadonlySet<string> =
     }),
   );
 
+/** The CP that the history shows: the Leveret CP, or the Stryd CP of a history without one. */
+export type HistoryCpSource = "leveret" | "stryd";
+
+/** The CP source of the history: `stryd` only when no point has a Leveret CP. */
+export const historySource = (rows: ReadonlyArray<CpRow>): HistoryCpSource =>
+  Arr.some(rows, (row) => finite(row.provenance.entry.leveretCpWatts) !== null)
+    ? "leveret"
+    : "stryd";
+
+/** The CP of a history row from a source, or `null`. */
+export const cpOf = (row: CpRow, source: HistoryCpSource): number | null =>
+  finite(
+    source === "leveret" ? row.provenance.entry.leveretCpWatts : row.provenance.entry.strydCpWatts,
+  );
+
 /** The bounds of the CP range bar of the history: the CPs, widened to whole tens. */
 export const cpRange = (
   rows: ReadonlyArray<CpRow>,
+  source: HistoryCpSource = "leveret",
 ): { readonly low: number; readonly high: number } | null => {
   const values = Arr.filter(
-    Arr.map(rows, (row) => finite(row.provenance.entry.leveretCpWatts)),
+    Arr.map(rows, (row) => cpOf(row, source)),
     (value): value is number => value !== null,
   );
   if (values.length === 0) {
@@ -371,4 +394,68 @@ export const withCurrentFit = (
   return current === null || newest === null
     ? rows
     : Arr.map(rows, (row) => (row === newest ? { ...row, fit: current } : row));
+};
+
+/**
+ * The change of the newest Leveret CP of a history against the CP before
+ * it, as the CP history and the CP hero show it, or `null`.
+ */
+export const newestCpChange = (history: ReadonlyArray<CpHistoryEntry>): number | null =>
+  Option.match(
+    Arr.findFirst(
+      cpPoints(cpProvenance(history, [])),
+      (row) => finite(row.entry.leveretCpWatts) !== null,
+    ),
+    { onNone: () => null, onSome: (row) => row.change },
+  );
+
+/** The shift of one power zone from the current CP to a new CP, in watts. */
+export interface ZoneShift {
+  readonly id: string;
+  readonly from: { readonly min: number; readonly max: number };
+  readonly to: { readonly min: number; readonly max: number };
+}
+
+/**
+ * The shift of the threshold zone, the highest zone below CP, when the CP
+ * changes from `currentWatts` to `newWatts` with the zone boundaries of the
+ * session. `null` when the boundaries give no such zone.
+ */
+export const zoneShift = (
+  boundaries: ReadonlyArray<number>,
+  currentWatts: number,
+  newWatts: number,
+): ZoneShift | null => {
+  const from = Arr.findLast(
+    customZones(boundaries, currentWatts),
+    (zone) => zone.maxWatts !== null,
+  );
+  const to = Arr.findLast(customZones(boundaries, newWatts), (zone) => zone.maxWatts !== null);
+  if (Option.isNone(from) || Option.isNone(to)) {
+    return null;
+  }
+  return {
+    id: from.value.id,
+    from: { min: from.value.minWatts, max: from.value.maxWatts ?? from.value.minWatts },
+    to: { min: to.value.minWatts, max: to.value.maxWatts ?? to.value.minWatts },
+  };
+};
+
+/**
+ * The sentence that names the CP of the race predictions under the newest
+ * CP of the history: this CP when the predictions use it, else the CP in
+ * effect. `null` without a prediction.
+ */
+export const predictionText = (
+  cpWatts: number,
+  effective: { readonly watts: number; readonly source: "manual" | "fitted" } | null,
+  predicts: boolean,
+): string | null => {
+  if (effective === null || !predicts) {
+    return null;
+  }
+  const watts = Math.round(effective.watts);
+  return watts === Math.round(cpWatts)
+    ? "Race predictions use this CP."
+    : `Race predictions use the ${effective.source === "manual" ? "manual " : ""}CP of ${watts} W.`;
 };

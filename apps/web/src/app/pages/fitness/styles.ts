@@ -7,7 +7,11 @@
 /** The width of the column of the power duration card, in pixels. */
 const SIDE_WIDTH = 436;
 
-/** The dark ochre of a new record in the Best Efforts strip. */
+/**
+ * The dark ochre of a new record in the Best Efforts strip, and the field of
+ * the zone badge of the zone shift preview. White text on the ochre of the
+ * Paper badge measures 3.2:1, so the badge uses this field at 6.1:1.
+ */
 const NEW_RECORD = "#7A5E24";
 
 /** The pale ink of the previous power duration curve. */
@@ -146,6 +150,13 @@ export const fitnessStyle = `
 .rr-fit-consent-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--color-hairline); }
 .rr-fit-consent-actions .rr-button { flex: 1 1 0; min-height: 36px; }
 .rr-fit-consent-actions .rr-button-quiet { font-weight: 600; box-shadow: var(--shadow-control); }
+.rr-fit-zone-shift { display: flex; flex-direction: column; gap: 6px; }
+.rr-fit-zone-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--color-hairline); }
+.rr-fit-zone-id { display: flex; flex: none; justify-content: center; width: 28px; padding: 2px 0; border-radius: 4px; background: ${NEW_RECORD}; color: var(--color-surface); font-size: 11px; font-weight: 700; line-height: 14px; }
+.rr-fit-zone-from { color: var(--color-muted); font-size: 13px; font-weight: 500; line-height: 18px; font-variant-numeric: var(--font-numeric); white-space: pre; }
+.rr-fit-zone-arrow { color: var(--color-tick); font-size: 13px; font-weight: 600; line-height: 18px; }
+.rr-fit-zone-to { color: var(--color-ink); font-size: 13px; font-weight: 700; line-height: 18px; font-variant-numeric: var(--font-numeric); white-space: pre; }
+.rr-fit-zone-note { color: var(--color-muted); font-size: 12px; font-weight: 600; line-height: 16px; }
 
 .rr-fit-bests { display: flex; align-items: center; gap: 28px; min-height: 64px; padding: 0 18px; }
 .rr-fit-bests-name { display: flex; flex: 0 0 148px; flex-direction: column; gap: 4px; }

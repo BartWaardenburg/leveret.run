@@ -16,9 +16,12 @@ import {
   type CpEffort,
   type CpFit,
   type CpRow,
+  type HistoryCpSource,
+  cpOf,
   cpRange,
   dayMonthText,
   historyDateText,
+  historySource,
 } from "./data.ts";
 
 /** A card section of the Fitness page. */
@@ -162,10 +165,15 @@ const rangeBar = <M>(
 
 /** What the history card needs beyond its rows. */
 interface HistoryContext {
-  /** The efforts behind the newest CP, or an empty list without runs. */
+  /**
+   * The efforts behind the newest CP, or an empty list when the loaded runs
+   * do not give that CP.
+   */
   readonly efforts: ReadonlyArray<CpEffort>;
   readonly checks: ReadonlyArray<{ readonly seconds: number; readonly ok: boolean }>;
   readonly hasRuns: boolean;
+  /** The sentence that names the CP of the race predictions, or `null` without a prediction. */
+  readonly prediction: string | null;
 }
 
 /** The block under the newest CP: the efforts behind it and the efforts that predictions need. */
@@ -180,26 +188,26 @@ const provenanceRow = <M>(h: Html.H<M>, cp: number, columns: number, context: Hi
           h.div
             .class("rr-fit-why-body")
             .children(
-              h.div
-                .class("rr-fit-why-efforts")
-                .children(
-                  h.span
-                    .class("rr-micro")
-                    .children(`Why ${Math.round(cp)} W · contributing efforts`),
-                  context.efforts.length === 0
-                    ? null
-                    : h.div
+              context.efforts.length === 0
+                ? null
+                : h.div
+                    .class("rr-fit-why-efforts")
+                    .children(
+                      h.span
+                        .class("rr-micro")
+                        .children(`Why ${Math.round(cp)} W · contributing efforts`),
+                      h.div
                         .class("rr-fit-effort-list")
                         .children(Arr.map(context.efforts, (effort) => effortChip(h, effort))),
-                ),
+                    ),
               h.div
                 .class("rr-fit-why-checks")
                 .children(
                   h.span.class("rr-micro").children("Prediction eligibility"),
                   eligibility(h, context.checks),
-                  Arr.every(context.checks, (entry) => entry.ok)
-                    ? h.span.class("rr-fit-note").children("Race predictions use this CP.")
-                    : null,
+                  context.prediction === null
+                    ? null
+                    : h.span.class("rr-fit-note").children(context.prediction),
                 ),
             ),
         ),
@@ -214,10 +222,10 @@ const historyRow = <M>(
   row: CpRow,
   newest: boolean,
   range: { readonly low: number; readonly high: number } | null,
-  showStryd: boolean,
+  source: HistoryCpSource,
 ) => {
   const entry = row.provenance.entry;
-  const cp = finite(entry.leveretCpWatts);
+  const cp = cpOf(row, source);
   const change = row.provenance.change;
   return h.tr
     .key(`${entry.date}-${entry.runId}`)
@@ -244,11 +252,6 @@ const historyRow = <M>(
           );
       }),
       h.td.class("rr-num", "rr-strong").children(numberText(cp)),
-      showStryd
-        ? h.td
-            .class("rr-num", "rr-fit-soft")
-            .children(finite(entry.strydCpWatts) === null ? "" : numberText(entry.strydCpWatts))
-        : null,
       h.td
         .class("rr-fit-range-cell")
         .children(cp === null || range === null ? null : rangeBar(h, cp, range, newest)),
@@ -266,20 +269,21 @@ const LEGEND_TYPES: ReadonlyArray<CpRunSource> = ["test", "auto", "unknown"];
 /**
  * The CP history card: a head with the legend of the point types, and a
  * table of the CPs, newest first. The newest Leveret CP has the efforts
- * behind it in a block below its row.
+ * behind it in a block below its row. A history without a Leveret CP shows
+ * the Stryd CPs.
  */
 export const cpHistoryCard = <M>(
   h: Html.H<M>,
   rows: ReadonlyArray<CpRow>,
   context: HistoryContext,
 ): Section<M> => {
-  const range = cpRange(rows);
-  const showStryd = Arr.some(rows, (row) => finite(row.provenance.entry.strydCpWatts) !== null);
+  const source = historySource(rows);
+  const range = cpRange(rows, source);
   const newestIndex = Option.getOrElse(
     Arr.findFirstIndex(rows, (row) => finite(row.provenance.entry.leveretCpWatts) !== null),
     () => -1,
   );
-  const columns = showStryd ? 9 : 8;
+  const columns = 8;
   const types = Arr.filter(LEGEND_TYPES, (type) =>
     Arr.some(rows, (row) => row.provenance.source === type),
   );
@@ -323,13 +327,10 @@ export const cpHistoryCard = <M>(
                           .class("rr-num", "rr-fit-col-effort")
                           .children(`${Math.round(seconds / 60)} min W`),
                       ),
-                      h.th.attr("scope", "col").class("rr-num", "rr-fit-col-cp").children("CP W"),
-                      showStryd
-                        ? h.th
-                            .attr("scope", "col")
-                            .class("rr-num", "rr-fit-col-cp")
-                            .children("Stryd W")
-                        : null,
+                      h.th
+                        .attr("scope", "col")
+                        .class("rr-num", "rr-fit-col-cp")
+                        .children(source === "leveret" ? "CP W" : "Stryd CP W"),
                       h.th
                         .attr("scope", "col")
                         .class("rr-fit-col-range")
@@ -346,7 +347,7 @@ export const cpHistoryCard = <M>(
                   ),
                   h.tbody(
                     Arr.flatMap(rows, (row, index) => {
-                      const line = historyRow(h, row, index === newestIndex, range, showStryd);
+                      const line = historyRow(h, row, index === newestIndex, range, source);
                       const cp = finite(row.provenance.entry.leveretCpWatts);
                       return index === newestIndex && cp !== null && context.hasRuns
                         ? [line, provenanceRow(h, cp, columns, context)]

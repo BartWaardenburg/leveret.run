@@ -8,11 +8,15 @@ import {
   cpPoints,
   cpRange,
   type CpRow,
+  newestCpChange,
+  predictionText,
   sevenDayChange,
   wholeText,
   withCurrentFit,
+  zoneShift,
 } from "../src/app/pages/fitness/data.ts";
 import { type CpProvenance, criticalPowerFit } from "../src/app/runStats.ts";
+import { DEFAULT_BOUNDARIES } from "../src/app/zoneEditor.ts";
 import { seasonRuns } from "./seasonFake.ts";
 
 /** A day of the series with a fitness of `fitness`. */
@@ -171,5 +175,65 @@ describe("withCurrentFit", () => {
 
   it("keeps the rows without runs", () => {
     expect(withCurrentFit(rows, [], Math.round(fit.cpWatts))).toBe(rows);
+  });
+});
+
+describe("newestCpChange", () => {
+  const entry = (date: string, leveretCpWatts: number | null): CpHistoryEntry => ({
+    date,
+    leveretCpWatts,
+    strydCpWatts: null,
+    runId: `run_${date}`,
+  });
+
+  it("gives the change of the newest CP point, past repeats of the same CP", () => {
+    const history = [
+      entry("2026-11-01", 296),
+      entry("2026-11-08", 301),
+      entry("2026-11-15", 301),
+      entry("2026-11-22", null),
+    ];
+    expect(newestCpChange(history)).toBe(5);
+  });
+
+  it("gives null for a first CP", () => {
+    expect(newestCpChange([entry("2026-11-01", 296)])).toBeNull();
+  });
+});
+
+describe("zoneShift", () => {
+  it("shifts the threshold zone from the current to the new CP", () => {
+    expect(zoneShift(DEFAULT_BOUNDARIES, 305, 308)).toStrictEqual({
+      id: "Z4",
+      from: { min: 284, max: 305 },
+      to: { min: 286, max: 308 },
+    });
+  });
+
+  it("uses the boundaries that it gets", () => {
+    expect(zoneShift([75, 85, 95, 100], 275, 301)).toStrictEqual({
+      id: "Z4",
+      from: { min: 261, max: 275 },
+      to: { min: 286, max: 301 },
+    });
+  });
+});
+
+describe("predictionText", () => {
+  it("names this CP when the predictions use it", () => {
+    expect(predictionText(293, { watts: 292.7, source: "fitted" }, true)).toBe(
+      "Race predictions use this CP.",
+    );
+  });
+
+  it("names the manual CP when the predictions use it", () => {
+    expect(predictionText(293, { watts: 298, source: "manual" }, true)).toBe(
+      "Race predictions use the manual CP of 298 W.",
+    );
+  });
+
+  it("gives null without a prediction or a CP", () => {
+    expect(predictionText(293, { watts: 293, source: "fitted" }, false)).toBeNull();
+    expect(predictionText(293, null, true)).toBeNull();
   });
 });

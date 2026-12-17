@@ -15,6 +15,7 @@ import { effectiveCp } from "./criticalPower.ts";
 import { finite, kilometres, numberText, rowDayText, shortDayText } from "./format.ts";
 import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "./leveret.ts";
 import { clockSubscription } from "./clock.ts";
+import { newestCpChange } from "./pages/fitness/data.ts";
 import { hoursText } from "./runStats.ts";
 
 /** The state of the sync of the runs, as the dot of the sync cell shows it. */
@@ -82,17 +83,6 @@ const todayForm = (fitness: FitnessReportDocument, now: number | null): number |
         : finite(restFitness(point, today - pointDay).form);
     },
   });
-
-/** The change of the newest Leveret CP of the history against the CP before it, or `null`. */
-const fittedCpChange = (fitness: FitnessReportDocument): number | null => {
-  const values = Arr.filter(
-    Arr.map(fitness.cpHistory, (entry) => finite(entry.leveretCpWatts)),
-    (value): value is number => value !== null,
-  );
-  const last = values[values.length - 1];
-  const before = values[values.length - 2];
-  return last === undefined || before === undefined ? null : last - before;
-};
 
 /** A change of the CP as `+4 W` or `\u22123 W`, or `null` for no change. */
 const cpChangeText = (change: number | null): string | null => {
@@ -181,7 +171,7 @@ const fitnessReadouts = (
     cpChange:
       fitness === null || fitted?.source !== "fitted"
         ? null
-        : cpChangeText(fittedCpChange(fitness)),
+        : cpChangeText(newestCpChange(fitness.cpHistory)),
     lastTest: runs === null ? MISSING : lastTestText(runs),
   };
 };
@@ -239,7 +229,7 @@ const fitnessCells = <M>(
  * the distance, the time, the number of runs and the load of the last seven
  * days, the critical power and the form, with the day of the newest run at
  * the end. The dot of the first cell shows the sync state of the runs. The
- * Fitness page has its own cells.
+ * Fitness page has its own cells and no day of the newest run.
  */
 export const TelemetryRibbon = Html.component({
   name: "TelemetryRibbon",
@@ -296,7 +286,7 @@ export const TelemetryRibbon = Html.component({
                 cell(h, "load", "Load", values.weekLoad),
                 cell(h, "form", "Form", values.form),
               ),
-          values.lastRun === null
+          values.lastRun === null || h.props.variant === "fitness"
             ? null
             : h.dl.class("rr-ribbon-end").children(cell(h, "lastRun", "Last run", values.lastRun)),
         );

@@ -113,15 +113,15 @@ describe("the app on the test host", () => {
         yield* play.expect(HtmlLocator.role("group", { name: "Form" })).toHaveText("Form\u221217");
         yield* play
           .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
-          .toHaveText("CP288 W +7 WLast 7 days0.0 kmRuns0Last test-Last run15 Oct 2026");
+          .toHaveText("CP288 W +7 WLast 7 days0.0 kmRuns0Last test-");
         const history = play.root.get(HtmlLocator.role("table", { name: "Critical power" }));
         const rows = Arr.filter(
           Locator.all(history, Locator.tag("tr")),
           (row) => row.attrs?.["class"] !== "rr-fit-why",
         );
         expect(Arr.map(rows, (row) => Locator.textOf(row))).toStrictEqual([
-          "DateType3 min W12 min WCP WStryd WCP 280\u2013290 WW\u2032 kJChange",
-          "Thu 15 Oct 2026Auto288285+7 W",
+          "DateType3 min W12 min WCP WCP 280\u2013290 WW\u2032 kJChange",
+          "Thu 15 Oct 2026Auto288+7 W",
           "Thu 1 Oct 2026Unknown281",
         ]);
         yield* play
@@ -131,7 +131,7 @@ describe("the app on the test host", () => {
               Locator.text("Why 288 W · contributing efforts"),
             ),
           )
-          .toExist();
+          .toBeAbsent();
         const daily = play.root.get(
           HtmlLocator.role("table", { name: "Fitness, fatigue and form" }),
         );

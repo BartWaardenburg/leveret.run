@@ -24,8 +24,10 @@ import {
   userQueryArgs,
   writeFailureText,
 } from "../leveret.ts";
+import { predictRace } from "../plan.ts";
 import { AppRoute } from "../routes.ts";
 import { cpProvenance, effortEligibility, isoDate } from "../runStats.ts";
+import { SavedZones } from "../savedZones.ts";
 import { ariaFlag, loading, pageHeading, readFailure } from "../view.ts";
 import {
   cpHistoryCard,
@@ -49,6 +51,7 @@ import {
   cpSparkPoints,
   dayMonthText,
   isoDayMs,
+  predictionText,
   type SparkPoint,
   sevenDayChange,
   SPARK,
@@ -58,6 +61,8 @@ import {
   wholeText,
   windowDays,
   withCurrentFit,
+  type ZoneShift,
+  zoneShift,
 } from "./fitness/data.ts";
 import { loadChart } from "./fitness/loadChart.ts";
 
@@ -506,12 +511,9 @@ const loadCard = <M>(
     );
 };
 
-/** The number of recent days in the data table behind the load chart. */
-const RECENT_DAYS = 14;
-
-/** The daily values of the last two weeks as a table for assistive technology. */
-const dailyTable = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) => {
-  const recent = Arr.reverse(Arr.takeRight(series, RECENT_DAYS));
+/** The daily values of the chart period, newest first, as a table for assistive technology. */
+const dailyTable = <M>(h: Html.H<M>, days: ReadonlyArray<FitnessDailyPoint>) => {
+  const recent = Arr.reverse(days);
   return recent.length === 0
     ? null
     : h.div
@@ -544,6 +546,25 @@ const dailyTable = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =
         );
 };
 
+/** The zone shift preview of the CP update: the threshold zone at the current and the new CP. */
+const zoneShiftBlock = (h: Html.H<FitnessMessage>, shift: ZoneShift) =>
+  h.div
+    .class("rr-fit-zone-shift")
+    .attrs({ role: "group", "aria-label": "Zone shift preview" })
+    .children(
+      h.span.class("rr-fit-consent-label").children("Zone shift preview"),
+      h.div
+        .class("rr-fit-zone-row")
+        .children(
+          h.span.class("rr-fit-zone-id").children(shift.id),
+          h.span.class("rr-fit-zone-from").children(`${shift.from.min}\u2013${shift.from.max} W`),
+          h.span.class("rr-fit-zone-arrow").attr("aria-hidden", "true").children("\u2192"),
+          h.span.class("rr-visually-hidden").children(" to "),
+          h.span.class("rr-fit-zone-to").children(`${shift.to.min}\u2013${shift.to.max} W`),
+        ),
+      h.span.class("rr-fit-zone-note").children("Applies to future workouts only"),
+    );
+
 /**
  * The CP update card of a new fitted CP, as in the Paper design: the new
  * value and its change, the current CP, W′, the efforts behind the fit, and
@@ -555,6 +576,7 @@ const cpConsentCard = (
   change: CpChange,
   fit: CpFit | null,
   efforts: ReadonlyArray<CpEffort>,
+  shift: ZoneShift | null,
   saving: boolean,
 ) => {
   const used = Arr.filter(efforts, (effort) => effort.role !== "dropped");
@@ -619,6 +641,7 @@ const cpConsentCard = (
                 ),
             ),
       ),
+      shift === null ? null : zoneShiftBlock(h, shift),
       h.div.class("rr-fit-consent-actions").children(
         h.button
           .attr("type", "button")
@@ -642,6 +665,8 @@ interface FitnessState {
   readonly range: ChartRange;
   readonly records: RecordsDocument | null;
   readonly settings: UserSettings | null;
+  /** The zone boundaries of the session, in percent of CP. */
+  readonly zones: ReadonlyArray<number>;
   readonly kept: number | null;
   readonly saving: boolean;
   readonly accepted: number | null;
@@ -710,16 +735,38 @@ const consentFor = (
 ) =>
   change === null || change.fittedWatts === state.kept
     ? null
-    : cpConsentCard(h, change, newest?.fit ?? null, efforts, state.saving);
+    : cpConsentCard(
+        h,
+        change,
+        newest?.fit ?? null,
+        efforts,
+        zoneShift(state.zones, change.currentWatts, change.fittedWatts),
+        state.saving,
+      );
 
-/** The efforts behind the newest CP, or none without runs. */
+/**
+ * The efforts behind the newest CP. None without runs, and none when the
+ * loaded runs do not give the CP: those efforts would explain another CP.
+ */
 const newestEfforts = (
   runs: ReadonlyArray<RunSummary>,
   newest: CpRow | null,
 ): ReadonlyArray<CpEffort> =>
-  newest === null || runs.length === 0
+  newest === null || newest.fit === null || runs.length === 0
     ? []
     : cpEfforts(runs, newest.provenance.entry.date, newest.previousDate);
+
+/** The sentence that names the CP of the race predictions under the newest CP, or `null`. */
+const predictionFor = (
+  newest: CpRow | null,
+  active: { readonly watts: number; readonly source: "manual" | "fitted" } | null,
+  runs: ReadonlyArray<RunSummary>,
+): string | null => {
+  const cp = newest === null ? null : finite(newest.provenance.entry.leveretCpWatts);
+  return cp === null
+    ? null
+    : predictionText(cp, active, predictRace("half", active?.watts ?? null, runs) !== null);
+};
 
 const report = (
   h: Html.H<FitnessMessage>,
@@ -740,26 +787,26 @@ const report = (
   const days = windowDays(value.series, state.range);
   const change = cpChange(state.settings, cp);
   const pd = cp === null ? null : powerDuration(rows);
-  return h.div
-    .class("rr-fit-body")
-    .children(
-      cpStatus(h, state, change),
-      heroCard(h, value, days, effectiveCp(state.settings, cp), newestRow),
-      days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state.now)),
-      dailyTable(h, value.series),
+  const active = effectiveCp(state.settings, cp);
+  return h.div.class("rr-fit-body").children(
+    cpStatus(h, state, change),
+    heroCard(h, value, days, active, newestRow),
+    days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state.now)),
+    dailyTable(h, days),
+    consentFor(h, state, change, newestRow, efforts),
+    h.div.class("rr-fit-row").children(
+      cpHistoryCard(h, rows, {
+        efforts,
+        checks,
+        hasRuns: runs.length > 0,
+        prediction: predictionFor(newestRow, active, runs),
+      }),
       h.div
-        .class("rr-fit-row")
-        .children(
-          cpHistoryCard(h, rows, { efforts, checks, hasRuns: runs.length > 0 }),
-          h.div
-            .class("rr-fit-side")
-            .children(
-              consentFor(h, state, change, newestRow, efforts),
-              pd === null ? unfittedCard(h, checks) : powerDurationCard(h, pd),
-            ),
-        ),
-      state.records === null ? null : recordsStrip(h, state.records, state.scope, state.now),
-    );
+        .class("rr-fit-side")
+        .children(pd === null ? unfittedCard(h, checks) : powerDurationCard(h, pd)),
+    ),
+    state.records === null ? null : recordsStrip(h, state.records, state.scope, state.now),
+  );
 };
 
 /** The ISO day of the clock, or `null` before the browser read it. */
@@ -785,6 +832,7 @@ export const FitnessPage = Html.component({
     now: Schema.NullOr(Schema.Finite),
   }),
   message: FitnessMessage,
+  reads: { zones: { owner: SavedZones, select: (_model, props) => props.userId } },
   queries: {
     fitness: { query: GetFitness, args: userQueryArgs },
     runs: { query: ListRuns, args: userQueryArgs },
@@ -839,6 +887,7 @@ export const FitnessPage = Html.component({
                 settings: AsyncResult.isSuccess(h.queries.settings)
                   ? h.queries.settings.value.settings
                   : null,
+                zones: h.reads.zones,
               },
             ),
         }),
