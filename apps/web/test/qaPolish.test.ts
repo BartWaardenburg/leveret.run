@@ -151,7 +151,7 @@ describe("QA polish across web pages", () => {
   layer(appTest("/fitness", apiRoutes(manualSeasonRoutes).layer), { buildPerTest: true })(
     "/fitness manual CP",
     (it) => {
-      it.effect("uses effectiveCp in TelemetryRibbon and Fitness hero, and notes Keep", () =>
+      it.effect("uses effectiveCp in TelemetryRibbon and Fitness hero", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
@@ -160,14 +160,31 @@ describe("QA polish across web pages", () => {
           yield* play
             .expect(HtmlLocator.role("group", { name: "Critical power" }))
             .toHaveText(/Critical power298WManual/u);
-          yield* play.click(HtmlLocator.role("button", { name: "Keep 298 W" }));
-          yield* play
-            .expect(HtmlLocator.role("status"))
-            .toHaveText("Keeping 298 W for this visit.");
         }),
       );
     },
   );
+
+  layer(
+    appTest(
+      "/plan",
+      apiRoutes({
+        ...manualSeasonRoutes,
+        "/plan": { status: 200, body: { version: 1, plan: null } },
+      }).layer,
+    ),
+    { buildPerTest: true },
+  )("/plan manual CP", (it) => {
+    it.effect("notes Keep in the CP update of the plan", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Keep 298 W" }));
+        yield* play
+          .expect(Locator.className("rr-cp-update-status"))
+          .toHaveText("Keeping 298 W for this visit.");
+      }),
+    );
+  });
 
   layer(appTest("/prepare", apiRoutes(seasonRoutes).layer), { buildPerTest: true })(
     "/prepare workouts",

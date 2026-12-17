@@ -212,7 +212,7 @@ export interface CpRow {
 }
 
 /** The rows of the CP history, newest first, each with its fit and the day of the CP before it. */
-export const cpRows = (
+const cpRows = (
   rows: ReadonlyArray<CpProvenance>,
   runs: ReadonlyArray<RunSummary>,
 ): ReadonlyArray<CpRow> =>
@@ -247,7 +247,7 @@ export interface CpEffort extends CpProvenanceEffort {
  * The efforts at the standard durations behind the CP of `asOf`, with their
  * role against the window of `previousAsOf`: new, maintained, or dropped.
  */
-export const cpEfforts = (
+const cpEfforts = (
   runs: ReadonlyArray<RunSummary>,
   asOf: string,
   previousAsOf: string | null,
@@ -459,3 +459,27 @@ export const predictionText = (
     ? "Race predictions use this CP."
     : `Race predictions use the ${effective.source === "manual" ? "manual " : ""}CP of ${watts} W.`;
 };
+
+/**
+ * The CP history of a fitness report, newest first: each CP point with its
+ * fit, and the fit of all loaded runs on the newest CP when it gives the CP
+ * of the report.
+ */
+export const reportCpRows = (
+  history: ReadonlyArray<CpHistoryEntry>,
+  runs: ReadonlyArray<RunSummary>,
+  cpWatts: number | null,
+): ReadonlyArray<CpRow> =>
+  withCurrentFit(cpRows(cpPoints(cpProvenance(history, runs)), runs), runs, cpWatts);
+
+/**
+ * The efforts behind the newest CP. None without runs, and none when the
+ * loaded runs do not give the CP: those efforts would explain another CP.
+ */
+export const newestEfforts = (
+  runs: ReadonlyArray<RunSummary>,
+  newest: CpRow | null,
+): ReadonlyArray<CpEffort> =>
+  newest === null || newest.fit === null || runs.length === 0
+    ? []
+    : cpEfforts(runs, newest.provenance.entry.date, newest.previousDate);

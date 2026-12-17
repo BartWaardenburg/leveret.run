@@ -1,31 +1,23 @@
 /**
  * The styles of the Fitness page, from the "Fitness and Critical Power"
- * artboard and the CP update card of the Paper design. Every rule sits
+ * artboard of the Paper design. Every rule sits
  * under `.rr-fit`, the root of the page, so no other page changes.
  */
 
 /** The width of the column of the power duration card, in pixels. */
 const SIDE_WIDTH = 436;
 
-/**
- * The dark ochre of a new record in the Best Efforts strip, and the field of
- * the zone badge of the zone shift preview. White text on the ochre of the
- * Paper badge measures 3.2:1, so the badge uses this field at 6.1:1.
- */
+/** The dark ochre of a new record in the Best Efforts strip. */
 const NEW_RECORD = "#7A5E24";
 
 /** The pale ink of the previous power duration curve. */
 const PREVIOUS_CURVE = "#1F1D1A42";
-
-/** The olive tint behind the change of a new CP. */
-const OLIVE_TINT = "#56633F1F";
 
 export const fitnessStyle = `
 .rr-fit-body { display: contents; }
 .rr-ribbon-change[data-tone="up"] { color: var(--color-olive); }
 .rr-ribbon-change[data-tone="down"] { color: var(--color-label); }
 .rr-fit .rr-card-title { color: var(--color-ink); font-weight: 600; }
-.rr-fit .rr-status, .rr-fit .rr-alert { margin: 0; }
 
 .rr-fit-heroes { display: flex; min-height: 116px; }
 .rr-fit-hero { display: flex; flex: 1 1 0; min-width: 0; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 14px 20px; border-right: 1px solid var(--color-hairline); }
@@ -124,39 +116,6 @@ export const fitnessStyle = `
 .rr-fit-unfitted { display: flex; flex-direction: column; gap: 8px; }
 .rr-fit-unfitted h3 { margin: 6px 0 0; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; }
 
-.rr-fit-consent { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px; }
-.rr-fit-consent-title { margin: 0; font-family: var(--font-serif); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 24px; }
-.rr-fit-consent-values { display: flex; align-items: flex-end; gap: 20px; }
-.rr-fit-consent-new { display: flex; flex-direction: column; gap: 4px; }
-.rr-fit-consent-label { color: var(--color-label); font-size: 12px; font-weight: 500; line-height: 14px; }
-.rr-fit-consent-number { display: flex; align-items: baseline; gap: 10px; }
-.rr-fit-consent-value { color: var(--color-ink); font-size: 44px; font-weight: 700; letter-spacing: -0.03em; line-height: 46px; font-variant-numeric: var(--font-numeric); white-space: pre; }
-.rr-fit-consent-value span { color: var(--color-muted); font-size: 20px; font-weight: 600; letter-spacing: 0; }
-.rr-fit-consent-delta { padding: 2px 8px; border-radius: var(--radius-full); background: ${OLIVE_TINT}; color: var(--color-deep-olive); font-size: 13px; font-weight: 700; line-height: 18px; font-variant-numeric: var(--font-numeric); }
-.rr-fit-consent-delta[data-tone="down"] { background: var(--color-well); color: var(--color-muted); }
-.rr-fit-consent-side { display: flex; flex-direction: column; gap: 4px; padding-left: 20px; border-left: 1px solid var(--color-border); }
-.rr-fit-consent-new + .rr-fit-consent-side { margin-left: auto; }
-.rr-fit-consent-current, .rr-fit-consent-wprime { color: var(--color-muted); font-size: 20px; font-weight: 600; line-height: 24px; font-variant-numeric: var(--font-numeric); white-space: pre; }
-.rr-fit-consent-wprime { color: var(--color-ink); }
-.rr-fit-consent-efforts { display: flex; flex-direction: column; gap: 6px; }
-.rr-fit-consent-effort { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--color-hairline); }
-.rr-fit-consent-effort:last-child { border-bottom: 0; }
-.rr-fit-consent-effort[data-test="true"] { padding: 9px 12px; border-bottom: 0; border-radius: var(--radius-md); background: var(--color-ground); }
-.rr-fit-consent-kind { flex: none; width: 38px; color: var(--color-label); font-size: 11px; font-weight: 600; line-height: 14px; }
-.rr-fit-consent-effort[data-test="true"] .rr-fit-consent-kind { padding: 2px 0; border-radius: var(--radius-sm); background: var(--color-ink); color: var(--color-surface); font-weight: 700; text-align: center; }
-.rr-fit-consent-effort-text { color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 18px; font-variant-numeric: var(--font-numeric); white-space: pre; }
-.rr-fit-consent-effort[data-test="true"] .rr-fit-consent-effort-text { font-weight: 600; }
-.rr-fit-consent-role { margin-left: auto; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; }
-.rr-fit-consent-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--color-hairline); }
-.rr-fit-consent-actions .rr-button { flex: 1 1 0; min-height: 36px; }
-.rr-fit-consent-actions .rr-button-quiet { font-weight: 600; box-shadow: var(--shadow-control); }
-.rr-fit-zone-shift { display: flex; flex-direction: column; gap: 6px; }
-.rr-fit-zone-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--color-hairline); }
-.rr-fit-zone-id { display: flex; flex: none; justify-content: center; width: 28px; padding: 2px 0; border-radius: 4px; background: ${NEW_RECORD}; color: var(--color-surface); font-size: 11px; font-weight: 700; line-height: 14px; }
-.rr-fit-zone-from { color: var(--color-muted); font-size: 13px; font-weight: 500; line-height: 18px; font-variant-numeric: var(--font-numeric); white-space: pre; }
-.rr-fit-zone-arrow { color: var(--color-tick); font-size: 13px; font-weight: 600; line-height: 18px; }
-.rr-fit-zone-to { color: var(--color-ink); font-size: 13px; font-weight: 700; line-height: 18px; font-variant-numeric: var(--font-numeric); white-space: pre; }
-.rr-fit-zone-note { color: var(--color-muted); font-size: 12px; font-weight: 600; line-height: 16px; }
 
 .rr-fit-bests { display: flex; align-items: center; gap: 28px; min-height: 64px; padding: 0 18px; }
 .rr-fit-bests-name { display: flex; flex: 0 0 148px; flex-direction: column; gap: 4px; }
@@ -191,9 +150,6 @@ a.rr-fit-best-meta:hover { color: var(--color-ink); text-decoration: underline; 
 @media (max-width: 560px) {
   .rr-fit-hero { padding: 12px 14px; }
   .rr-fit-hero-value { font-size: 32px; line-height: 34px; }
-  .rr-fit-consent-values { flex-wrap: wrap; }
-  .rr-fit-consent-new { flex-basis: 100%; }
-  .rr-fit-consent-new + .rr-fit-consent-side { margin-left: 0; padding-left: 0; border-left: 0; }
   .rr-fit-best { flex: 1 1 45%; }
   .rr-fit-bests-list > :nth-child(odd) { padding-left: 0; border-left: 0; }
 }

@@ -65,6 +65,7 @@ import {
   withoutAdaptation,
 } from "../plan.ts";
 import { PlanSave } from "../planSave.ts";
+import { CpUpdateCard } from "./plan/CpUpdateCard.ts";
 import { ariaFlag, loading, pageHeading, readFailure } from "../view.ts";
 
 const RaceDistanceSchema = Schema.Literals(["5k", "10k", "half", "marathon"]);
@@ -1658,31 +1659,35 @@ const PlanEditor = Html.component({
       const cpWatts = cpOf(fitness, settings);
       const prediction = predictRace(model.distance, cpWatts, runs);
       const problem = model.goalInvalid && parseGoalClock(model.goal, model.distance) === null;
-      return h.div
-        .class("rr-plan")
-        .children(
-          h.div
-            .class("rr-page-head")
-            .children(
-              pageHeading(h, "Training plan"),
-              h.div
-                .class("rr-plan-actions")
-                .children(
-                  saveStatus(h, model, h.props.saved !== null),
-                  goalEditor(h, model, problem),
-                ),
-            ),
-          problem
-            ? h.p
-                .class("rr-alert", "rr-plan-problem")
-                .attrs({ id: "plan-goal-problem", role: "alert" })
-                .children(GOAL_PROBLEM)
-            : null,
-          goalCard(h, model, prediction, cpWatts),
-          seasonCard(h, model, block),
+      return h.div.class("rr-plan").children(
+        h.div
+          .class("rr-page-head")
+          .children(
+            pageHeading(h, "Training plan"),
+            h.div
+              .class("rr-plan-actions")
+              .children(
+                saveStatus(h, model, h.props.saved !== null),
+                goalEditor(h, model, problem),
+              ),
+          ),
+        problem
+          ? h.p
+              .class("rr-alert", "rr-plan-problem")
+              .attrs({ id: "plan-goal-problem", role: "alert" })
+              .children(GOAL_PROBLEM)
+          : null,
+        goalCard(h, model, prediction, cpWatts),
+        seasonCard(h, model, block),
+        h.div.class("rr-plan-bottom").children(
           adaptCard(h, model, block),
-          powerPlanCard(h, model.distance, activeGoalOf(model), prediction, cpWatts),
-        );
+          CpUpdateCard(h, {
+            key: `cp-update-${h.props.userId}`,
+            props: { userId: h.props.userId },
+          }),
+        ),
+        powerPlanCard(h, model.distance, activeGoalOf(model), prediction, cpWatts),
+      );
     },
   })
   .pipe(
