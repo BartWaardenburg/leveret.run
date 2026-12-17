@@ -1,0 +1,627 @@
+import Foundation
+import LeveretCore
+import Observation
+
+/// The state of the phone application: the local copy of the account, the plan edits and the sync state.
+///
+/// Each screen reads from this store, so the screens open at once and also work offline.
+/// The store loads the cache first and then refreshes from the server. An edit goes to the server first,
+/// and the store changes the local copy only after the server accepts the edit.
+/// Without a server address and a session token, the store shows demo data and keeps edits in memory.
+@MainActor
+@Observable
+final class LeveretPhoneModel {
+    /// Where the data comes from.
+    enum Mode: Equatable, Sendable {
+        /// Generated sample data, without a server.
+        case demo
+        /// The account on the server, with the local cache.
+        case live
+    }
+
+    /// The state of the last refresh.
+    enum SyncState: Equatable, Sendable {
+        case idle
+        case syncing
+        case synced(Date)
+        /// The refresh failed. The date is the save time of the cache, or `nil` without a cache.
+        case offline(Date?)
+    }
+
+    private(set) var mode: Mode = .demo
+    private(set) var sync: SyncState = .idle
+    private(set) var runs: [RunRecord] = []
+    /// The planned steps of each run, when the phone knows the plan of the run.
+    private(set) var runPlans: [String: [PreparedStep]] = [:]
+    private(set) var details: [String: RunDetail] = [:]
+    private(set) var nextRuns: [PlannedRun] = []
+    /// The planned runs of earlier days, for the plan week.
+    private(set) var plannedHistory: [PlannedRun] = []
+    private(set) var planEdits = PlanEdits()
+    private(set) var fitness: FitnessReport?
+    private(set) var records: RecordsReport?
+    private(set) var shoes: [ShoeRecord] = []
+    private(set) var routes: [RouteRecord] = []
+    private(set) var stretches: [StretchRecord] = []
+    private(set) var settings = SettingsRecord.defaults
+    private(set) var watch: WatchLink?
+    /// The recovery values of the last 30 mornings. The phone has no Apple Health access yet, so only demo data fills it.
+    private(set) var recovery: [RecoveryDay] = []
+    private(set) var syncLog: [SyncEvent] = []
+    /// The goal time of the half marathon in seconds.
+    var halfGoalSec: Double = 5400
+    /// The last error of an edit, for the banner.
+    var errorMessage: String?
+
+    private let cache: PhoneCache
+    private let now: @Sendable () -> Date
+    private var api: PhoneAPI?
+
+    init(cacheDirectory: URL? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+        let base = cacheDirectory
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("phone-cache", isDirectory: true)
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent("phone-cache", isDirectory: true)
+        cache = PhoneCache(directory: base)
+        self.now = now
+    }
+
+    /// A store with the demo data, for previews.
+    static func demo() -> LeveretPhoneModel {
+        let model = LeveretPhoneModel()
+        model.loadDemo()
+        return model
+    }
+
+    // MARK: Lifecycle
+
+    /// Loads the cache or the demo data, then refreshes from the server.
+    func start() async {
+        if let server = PhoneCredentials.serverURL, let token = PhoneCredentials.token {
+            api = PhoneAPI(baseURL: server, token: token)
+            mode = .live
+            loadCache()
+            await refresh()
+        } else {
+            loadDemo()
+        }
+    }
+
+    /// Stores the address and the token, clears the cache and loads the account.
+    func connect(server: String, token: String) async -> Bool {
+        guard PhoneCredentials.save(server: server, token: token), let url = PhoneCredentials.serverURL else {
+            errorMessage = "Address or token not valid"
+            return false
+        }
+        cache.clear()
+        clearState()
+        api = PhoneAPI(baseURL: url, token: token)
+        mode = .live
+        await refresh()
+        return true
+    }
+
+    /// Forgets the address, the token and the cache, and shows the demo data.
+    func disconnect() {
+        PhoneCredentials.clear()
+        cache.clear()
+        api = nil
+        loadDemo()
+    }
+
+    /// Fetches every document. A document that fails keeps its local copy.
+    func refresh() async {
+        guard let api else {
+            sync = .synced(now())
+            return
+        }
+        sync = .syncing
+        async let runsResult = Self.attempt { () async throws(PhoneAPIError) in try await api.runs() }
+        async let nextResult = Self.attempt { () async throws(PhoneAPIError) in try await api.nextRuns() }
+        async let fitnessResult = Self.attempt { () async throws(PhoneAPIError) in try await api.fitness() }
+        async let recordsResult = Self.attempt { () async throws(PhoneAPIError) in try await api.records() }
+        async let shoesResult = Self.attempt { () async throws(PhoneAPIError) in try await api.shoes() }
+        async let routesResult = Self.attempt { () async throws(PhoneAPIError) in try await api.routes() }
+        async let stretchesResult = Self.attempt { () async throws(PhoneAPIError) in try await api.stretches() }
+        async let settingsResult = Self.attempt { () async throws(PhoneAPIError) in try await api.settings() }
+
+        var failures: [PhoneAPIError] = []
+        apply(await runsResult, failures: &failures) { runs = $0.sorted { $0.startedAt > $1.startedAt }; persist(runs, "runs") }
+        apply(await nextResult, failures: &failures) { nextRuns = $0; persist(nextRuns, "next-runs") }
+        apply(await fitnessResult, failures: &failures) { fitness = $0; persist(fitness, "fitness") }
+        apply(await recordsResult, failures: &failures) { records = $0; persist(records, "records") }
+        apply(await shoesResult, failures: &failures) { shoes = $0; persist(shoes, "shoes") }
+        apply(await routesResult, failures: &failures) { routes = $0; persist(routes, "routes") }
+        apply(await stretchesResult, failures: &failures) { stretches = $0; persist(stretches, "stretches") }
+        apply(await settingsResult, failures: &failures) { settings = $0; persist(settings, "settings") }
+
+        if let failure = failures.first {
+            sync = .offline(cache.load([RunRecord].self, key: "runs")?.savedAt)
+            log(.failed, failure.message)
+            if failure == .unauthorized { errorMessage = "Session expired. Add a new token in Settings." }
+        } else {
+            sync = .synced(now())
+            log(.refreshed, "\(runs.count) runs, \(nextRuns.count) planned")
+        }
+    }
+
+    // MARK: Runs
+
+    /// Returns the samples of a run: from memory, from the cache, or from the server.
+    func detail(for runId: String) async -> RunDetail? {
+        if let detail = details[runId] { return detail }
+        let key = Self.detailKey(runId)
+        if mode == .live, let cached = cache.load(RunDetail.self, key: key) {
+            details[runId] = cached.value
+            return cached.value
+        }
+        if mode == .demo {
+            guard let run = run(id: runId) else { return nil }
+            let detail = DemoSeed.detail(for: run, steps: runPlans[runId] ?? [], route: routes.first)
+            details[runId] = detail
+            return detail
+        }
+        guard let api else { return nil }
+        do {
+            let detail = try await api.runDetail(id: runId)
+            details[runId] = detail
+            persist(detail, key)
+            return detail
+        } catch {
+            return nil
+        }
+    }
+
+    /// Sends the changes of a run. Returns `true` when the server accepted them.
+    @discardableResult
+    func updateRun(id: String, patch: RunPatch) async -> Bool {
+        guard let current = run(id: id) else { return false }
+        let updated: RunRecord
+        if let api {
+            do {
+                updated = try await api.updateRun(id: id, patch: patch)
+            } catch {
+                return fail(error)
+            }
+        } else {
+            updated = patch.applied(to: current)
+        }
+        replaceRun(updated)
+        log(.edited, updated.displayTitle)
+        return true
+    }
+
+    /// Deletes a run on the server and on the phone.
+    @discardableResult
+    func deleteRun(id: String) async -> Bool {
+        if let api {
+            do { try await api.deleteRun(id: id) } catch { return fail(error) }
+        }
+        let title = run(id: id)?.displayTitle ?? id
+        runs.removeAll { $0.id == id }
+        details[id] = nil
+        cache.remove(key: Self.detailKey(id))
+        persist(runs, "runs")
+        log(.deleted, title)
+        return true
+    }
+
+    /// Sends a FIT file to the server. A repeated file gives a duplicate entry in the sync log.
+    func importFit(from url: URL) async {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            errorMessage = "File not readable"
+            return
+        }
+        guard let api else {
+            log(.imported, "\(url.lastPathComponent) (demo, not stored)")
+            return
+        }
+        do {
+            let receipt = try await api.importFit(filename: url.lastPathComponent, data: data)
+            log(receipt.deduplicated ? .duplicate : .imported, url.lastPathComponent)
+            await refresh()
+        } catch {
+            fail(error)
+        }
+    }
+
+    // MARK: Shoes
+
+    @discardableResult
+    func addShoe(brand: String, model: String, limitKm: Double?) async -> Bool {
+        let shoe: ShoeRecord
+        if let api {
+            do { shoe = try await api.createShoe(brand: brand, model: model, limitKm: limitKm) } catch { return fail(error) }
+        } else {
+            shoe = ShoeRecord(
+                id: "demo-shoe-\(shoes.count + 1)", brand: brand, model: model, customName: nil, startingKm: 0,
+                limitKm: limitKm, loggedKm: 0, defaultFamilies: [], retiredAt: nil, changeSeq: 0
+            )
+        }
+        shoes.append(shoe)
+        persist(shoes, "shoes")
+        return true
+    }
+
+    @discardableResult
+    func updateShoe(id: String, patch: ShoePatch) async -> Bool {
+        guard let index = shoes.firstIndex(where: { $0.id == id }) else { return false }
+        if let api {
+            do { shoes[index] = try await api.updateShoe(id: id, patch: patch) } catch { return fail(error) }
+        } else {
+            if let name = patch.customName { shoes[index].customName = name }
+            if let limit = patch.limitKm { shoes[index].limitKm = limit }
+            if let retired = patch.retiredAt { shoes[index].retiredAt = retired }
+        }
+        persist(shoes, "shoes")
+        return true
+    }
+
+    // MARK: Settings and watch
+
+    @discardableResult
+    func saveSettings(_ changed: SettingsRecord) async -> Bool {
+        if let api {
+            do { settings = try await api.updateSettings(SettingsPatch(changed)) } catch { return fail(error) }
+        } else {
+            settings = changed
+        }
+        persist(settings, "settings")
+        return true
+    }
+
+    /// Claims the 6-digit code that the watch shows. Returns an error text, or `nil` after a pairing.
+    func claimWatch(code: String) async -> String? {
+        let digits = code.filter(\.isNumber)
+        guard digits.count == 6 else { return "Enter the 6 digits" }
+        if let api {
+            do {
+                watch = try await api.claimWatch(code: digits)
+            } catch {
+                return error.message
+            }
+        } else {
+            let expiry = Int64((now().timeIntervalSince1970 + 90 * 86400) * 1000)
+            watch = WatchLink(deviceId: "demo-watch", deviceLabel: "Apple Watch Ultra", expiresAt: expiry)
+        }
+        persist(watch, "watch")
+        log(.edited, "Paired \(watch?.deviceLabel ?? "watch")")
+        return nil
+    }
+
+    // MARK: Routes
+
+    /// Saves the route in the other direction, or out and back, as a new route.
+    @discardableResult
+    func saveVariant(of route: RouteRecord, outAndBack: Bool) async -> RouteRecord? {
+        let points = outAndBack ? RoutePolyline.outAndBack(route.points) : RoutePolyline.reversed(route.points)
+        guard points.count > 1 else { return nil }
+        let request = PhoneAPI.NewRoute(
+            name: outAndBack ? "\(route.name) out and back" : "\(route.name) reversed",
+            distanceM: outAndBack ? route.distanceM * 2 : route.distanceM,
+            elevationGainM: outAndBack ? route.elevationGainM * 2 : route.elevationGainM,
+            shape: outAndBack ? .outAndBack : route.shape,
+            surfaceBreakdown: route.surfaceBreakdown,
+            waytypeBreakdown: route.waytypeBreakdown,
+            polyline: RoutePolyline.encode(points)
+        )
+        let saved: RouteRecord
+        if let api {
+            do { saved = try await api.createRoute(request) } catch {
+                fail(error)
+                return nil
+            }
+        } else {
+            saved = RouteRecord(
+                id: "demo-route-\(routes.count + 1)", name: request.name, distanceM: request.distanceM,
+                elevationGainM: request.elevationGainM, shape: request.shape, surfaceBreakdown: request.surfaceBreakdown,
+                waytypeBreakdown: request.waytypeBreakdown, polyline: request.polyline, changeSeq: 0
+            )
+        }
+        routes.append(saved)
+        persist(routes, "routes")
+        return saved
+    }
+
+    @discardableResult
+    func deleteRoute(id: String) async -> Bool {
+        if let api {
+            do { try await api.deleteRoute(id: id) } catch { return fail(error) }
+        }
+        routes.removeAll { $0.id == id }
+        persist(routes, "routes")
+        return true
+    }
+
+    // MARK: Plan
+
+    /// Moves the workout of `from` to `to`, and the workout of `to` to `from`.
+    func move(from: String, to: String) {
+        let byDate = Dictionary(planEntries.map { ($0.date, $0) }, uniquingKeysWith: { first, _ in first })
+        if let source = byDate[from] { setDate(of: source, to: to) }
+        if let target = byDate[to] { setDate(of: target, to: from) }
+        persist(planEdits, "plan-edits")
+    }
+
+    func setSkipped(_ skipped: Bool, date: String) {
+        if skipped { planEdits.skipped.insert(date) } else { planEdits.skipped.remove(date) }
+        persist(planEdits, "plan-edits")
+    }
+
+    /// Puts a workout of the catalogue on `date`. It replaces a phone workout of that day.
+    func add(_ workout: CatalogueWorkout, on date: String) {
+        planEdits.added.removeAll { $0.date == date }
+        planEdits.added.append(PlannedRun(
+            id: "local-\(workout.id)-\(date)", name: workout.name, date: date, family: workout.family,
+            steps: workout.steps, isOnServer: false
+        ))
+        planEdits.skipped.remove(date)
+        persist(planEdits, "plan-edits")
+    }
+
+    // MARK: Derived values
+
+    var today: String { IsoDay.string(from: now()) }
+
+    var isSyncing: Bool { sync == .syncing }
+
+    func run(id: String) -> RunRecord? { runs.first { $0.id == id } }
+
+    func shoe(id: String?) -> ShoeRecord? { id.flatMap { id in shoes.first { $0.id == id } } }
+
+    var activeShoes: [ShoeRecord] { shoes.filter { !$0.isRetired } }
+
+    /// Every planned run with the plan edits: moved runs on their new day, phone workouts, one run for each day.
+    var planEntries: [PlannedRun] {
+        var byDate: [String: PlannedRun] = [:]
+        for run in plannedHistory + nextRuns {
+            var copy = run
+            if let moved = planEdits.movedTo[run.id] { copy.date = moved }
+            if byDate[copy.date] == nil { byDate[copy.date] = copy }
+        }
+        for run in planEdits.added {
+            var copy = run
+            if let moved = planEdits.movedTo[run.id] { copy.date = moved }
+            byDate[copy.date] = copy
+        }
+        return byDate.values.sorted { $0.date < $1.date }
+    }
+
+    /// The next planned run from today that is not done and not skipped.
+    var nextRun: PlannedRun? {
+        let doneDays = Set(runs.map(\.day))
+        return planEntries.first { entry in
+            entry.date >= today && !planEdits.skipped.contains(entry.date) && !(entry.date == today && doneDays.contains(today))
+        }
+    }
+
+    /// The days from Monday to Sunday of the current week.
+    var planWeek: [PlanDay] {
+        let entries = Dictionary(planEntries.map { ($0.date, $0) }, uniquingKeysWith: { first, _ in first })
+        let loads = Dictionary((fitness?.series ?? []).map { ($0.date, $0.load) }, uniquingKeysWith: { first, _ in first })
+        return PlanWeek.dates(weekContaining: today).map { date in
+            let entry = entries[date]
+            let dayRuns = runs.filter { $0.day == date }
+            return PlanDay(
+                date: date,
+                title: entry?.name,
+                family: entry?.family,
+                steps: entry?.steps ?? [],
+                preparedRunId: entry?.isOnServer == true ? entry?.id : nil,
+                plannedKm: entry.map(Self.estimatedKm) ?? 0,
+                plannedLoad: entry.map(Self.estimatedLoad) ?? 0,
+                doneKm: dayRuns.reduce(0) { $0 + $1.distanceM / 1000 },
+                doneLoad: loads[date] ?? 0,
+                skipped: planEdits.skipped.contains(date)
+            )
+        }
+    }
+
+    /// The weekly load budget: seven days at the current fitness, so the week holds the fitness level.
+    var loadBudget: Double {
+        guard let fitnessLevel = fitness?.series.last?.fitness, fitnessLevel > 0 else { return 300 }
+        return (fitnessLevel * 7 / 10).rounded() * 10
+    }
+
+    var weekSummary: PlanWeekSummary { PlanWeek.summary(planWeek, loadBudget: loadBudget) }
+
+    /// The kilometers and the load of the last 7 days, oldest first.
+    var lastSevenDays: [DayVolume] {
+        let loads = Dictionary((fitness?.series ?? []).map { ($0.date, $0.load) }, uniquingKeysWith: { first, _ in first })
+        var entries = runs.map { DayVolume(date: $0.day, km: $0.distanceM / 1000, load: 0) }
+        entries += loads.map { DayVolume(date: $0.key, km: 0, load: $0.value) }
+        return PlanWeek.dailyVolume(entries, endingOn: today)
+    }
+
+    /// The best power for each duration over the runs of the last 90 days.
+    var powerEnvelope: [PowerCurvePoint] {
+        let cutoff = IsoDay.adding(-90, to: today) ?? today
+        return CriticalPowerFit.envelope(runs.filter { $0.day >= cutoff }.map(\.bestPowers))
+    }
+
+    var cpFit: CriticalPowerFit? { CriticalPowerFit.fit(powerEnvelope) }
+
+    /// The critical power for the targets: the manual value, the fit of the phone, or the value of the server.
+    var currentCp: Double? {
+        if settings.cpMode == .manual, let manual = settings.manualCpWatts { return manual }
+        return cpFit?.cpWatts ?? fitness?.latestCpWatts
+    }
+
+    /// The best efforts of each standard distance, all time.
+    func efforts(distanceM: Int, currentYear: Bool = false) -> [EffortRecord] {
+        guard let set = records?.distances.first(where: { $0.distanceM == distanceM }) else { return [] }
+        return currentYear ? set.currentYear : set.allTime
+    }
+
+    var halfRange: RaceTimeRange? {
+        let efforts = (records?.distances ?? []).compactMap { set in
+            set.allTime.min { $0.elapsedSeconds < $1.elapsedSeconds }
+        }
+        return RaceTimeRange.predict(from: efforts)
+    }
+
+    /// The share of the work time with power in the target, from 0 to 1, or `nil` without a power plan.
+    func inTargetShare(_ detail: RunDetail, steps: [PreparedStep]) -> Double? {
+        let ranges = WorkoutStripLayout.seconds(steps)
+        var start = 0.0
+        var inside = 0
+        var total = 0
+        for (step, seconds) in zip(steps, ranges) {
+            defer { start += seconds }
+            guard step.kind == .work, case let .power(low, high) = step.target else { continue }
+            for (index, elapsed) in detail.columns.elapsedSec.enumerated() where Double(elapsed) >= start && Double(elapsed) < start + seconds {
+                guard index < detail.columns.powerW.count, let watts = detail.columns.powerW[index] else { continue }
+                total += 1
+                if watts >= low && watts <= high { inside += 1 }
+            }
+        }
+        return total > 0 ? Double(inside) / Double(total) : nil
+    }
+
+    /// The planned kilometers of a run, at an easy pace for its family.
+    static func estimatedKm(_ run: PlannedRun) -> Double {
+        WorkoutStripLayout.plannedMeters(run.steps, paceSecPerKm: estimatedPace(run.family)) / 1000
+    }
+
+    /// The planned load of a run: hours times the square of the intensity of its family, times 100.
+    static func estimatedLoad(_ run: PlannedRun) -> Double {
+        let intensity: Double
+        switch run.family {
+        case .easy, .none: intensity = 0.75
+        case .long: intensity = 0.8
+        case .reps: intensity = 0.9
+        case .steadyHard: intensity = 0.88
+        case .test: intensity = 0.95
+        }
+        return (run.plannedSeconds / 3600 * intensity * intensity * 100).rounded()
+    }
+
+    private static func estimatedPace(_ family: RecordingFamily?) -> Double {
+        switch family {
+        case .easy, .none: 330
+        case .long: 320
+        case .reps: 300
+        case .steadyHard: 285
+        case .test: 300
+        }
+    }
+
+    // MARK: Private
+
+    private func setDate(of run: PlannedRun, to date: String) {
+        if let index = planEdits.added.firstIndex(where: { $0.id == run.id }) {
+            planEdits.added[index].date = date
+        } else {
+            planEdits.movedTo[run.id] = date
+        }
+    }
+
+    private func replaceRun(_ updated: RunRecord) {
+        guard let index = runs.firstIndex(where: { $0.id == updated.id }) else { return }
+        runs[index] = updated
+        if var detail = details[updated.id] {
+            detail.run = updated
+            details[updated.id] = detail
+        }
+        persist(runs, "runs")
+    }
+
+    @discardableResult
+    private func fail(_ error: PhoneAPIError) -> Bool {
+        errorMessage = error.message
+        log(.failed, error.message)
+        return false
+    }
+
+    private func log(_ kind: SyncEvent.Kind, _ text: String) {
+        let event = SyncEvent(id: UUID().uuidString, at: now(), kind: kind, text: text)
+        syncLog.insert(event, at: 0)
+        if syncLog.count > 50 { syncLog.removeLast(syncLog.count - 50) }
+        persist(syncLog, "sync-log")
+    }
+
+    private func apply<Value>(
+        _ result: Result<Value, PhoneAPIError>,
+        failures: inout [PhoneAPIError],
+        _ update: (Value) -> Void
+    ) {
+        switch result {
+        case let .success(value): update(value)
+        case let .failure(error): failures.append(error)
+        }
+    }
+
+    private nonisolated static func attempt<Value: Sendable>(
+        _ operation: @Sendable () async throws(PhoneAPIError) -> Value
+    ) async -> Result<Value, PhoneAPIError> {
+        do { return .success(try await operation()) } catch { return .failure(error) }
+    }
+
+    /// Writes a value to the cache. The demo data stays in memory only.
+    private func persist<Value: Encodable>(_ value: Value, _ key: String) {
+        guard mode == .live else { return }
+        try? cache.save(value, key: key, now: now())
+    }
+
+    private func loadCache() {
+        runs = cache.load([RunRecord].self, key: "runs")?.value ?? []
+        nextRuns = cache.load([PlannedRun].self, key: "next-runs")?.value ?? []
+        planEdits = cache.load(PlanEdits.self, key: "plan-edits")?.value ?? PlanEdits()
+        fitness = cache.load(FitnessReport.self, key: "fitness")?.value
+        records = cache.load(RecordsReport.self, key: "records")?.value
+        shoes = cache.load([ShoeRecord].self, key: "shoes")?.value ?? []
+        routes = cache.load([RouteRecord].self, key: "routes")?.value ?? []
+        stretches = cache.load([StretchRecord].self, key: "stretches")?.value ?? []
+        settings = cache.load(SettingsRecord.self, key: "settings")?.value ?? .defaults
+        watch = cache.load(WatchLink.self, key: "watch")?.value
+        syncLog = cache.load([SyncEvent].self, key: "sync-log")?.value ?? []
+        if let saved = cache.load([RunRecord].self, key: "runs")?.savedAt { sync = .offline(saved) }
+    }
+
+    private func loadDemo() {
+        mode = .demo
+        let seed = DemoSeed.make(today: today)
+        runs = seed.runs
+        runPlans = seed.runPlans
+        details = [:]
+        nextRuns = seed.nextRuns
+        plannedHistory = seed.plannedHistory
+        planEdits = PlanEdits()
+        fitness = seed.fitness
+        records = seed.records
+        shoes = seed.shoes
+        routes = seed.routes
+        stretches = seed.stretches
+        settings = .defaults
+        watch = seed.watch
+        recovery = seed.recovery
+        syncLog = []
+        halfGoalSec = 6480
+        sync = .synced(now())
+    }
+
+    private func clearState() {
+        runs = []
+        runPlans = [:]
+        details = [:]
+        nextRuns = []
+        plannedHistory = []
+        planEdits = PlanEdits()
+        fitness = nil
+        records = nil
+        shoes = []
+        routes = []
+        stretches = []
+        settings = .defaults
+        watch = nil
+        recovery = []
+        syncLog = []
+    }
+
+    /// The cache key of the samples of a run. A hash keeps any run identifier a safe file name.
+    private static func detailKey(_ runId: String) -> String {
+        "run-" + String(SHA256.hex(Data(runId.utf8)).prefix(40))
+    }
+}

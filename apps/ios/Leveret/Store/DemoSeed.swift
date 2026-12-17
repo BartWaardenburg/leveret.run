@@ -1,0 +1,355 @@
+import Foundation
+import LeveretCore
+
+/// Synthetic sample data for the demo mode, so every screen has content without a server.
+///
+/// The data is deterministic for a given day: 12 weeks of runs on a weekly pattern, the next 7 days of plan,
+/// shoes, routes, stretches, a fitness series, best efforts and recovery values. No real run is in it.
+enum DemoSeed {
+    struct Seed {
+        var runs: [RunRecord]
+        var runPlans: [String: [PreparedStep]]
+        var nextRuns: [PlannedRun]
+        var plannedHistory: [PlannedRun]
+        var fitness: FitnessReport
+        var records: RecordsReport
+        var shoes: [ShoeRecord]
+        var routes: [RouteRecord]
+        var stretches: [StretchRecord]
+        var watch: WatchLink
+        var recovery: [RecoveryDay]
+    }
+
+    /// The meters per second for one watt, for a runner of about 70 kg.
+    private static let metersPerSecondPerWatt = 1 / 72.8
+    private static let wPrime = 18_000.0
+    private static let weeks = 12
+    private static let effortDurations = [5, 15, 30, 60, 120, 180, 300, 600, 720, 1200, 1800, 3600]
+
+    static func make(today: String) -> Seed {
+        let todayDay = IsoDay.epochDay(today) ?? 0
+        let firstDay = todayDay - weeks * 7
+        let routes = makeRoutes()
+        var runs: [RunRecord] = []
+        var plans: [String: [PreparedStep]] = [:]
+        var loads: [Int: Double] = [:]
+        var cpHistory: [CpHistoryPoint] = []
+        var efforts: [Int: [EffortRecord]] = [:]
+
+        for day in firstDay..<todayDay {
+            let cp = cpOn(day: day, first: firstDay, last: todayDay)
+            guard let workout = workout(on: day, first: firstDay, cp: cp), noise(day, 7) > -0.82 else { continue }
+            let profile = powerProfile(workout.steps, cp: cp)
+            let date = IsoDay.string(epochDay: day)
+            let run = makeRun(day: day, date: date, workout: workout, profile: profile, cp: cp, isLatest: day == todayDay - 1)
+            runs.append(run)
+            plans[run.id] = workout.steps
+            loads[day] = profile.reduce(0) { $0 + pow($1 / cp, 2) } / 3600 * 100
+            if workout.family == .test {
+                cpHistory.append(CpHistoryPoint(date: date, leveretCpWatts: cp.rounded(), strydCpWatts: (cp + 4).rounded(), runId: run.id))
+            }
+            for distance in BestEfforts.standardDistances where Double(distance) <= run.distanceM {
+                let seconds = effortSeconds(distanceM: Double(distance), profile: profile) * (1 + 0.004 * noise(day, distance))
+                efforts[distance, default: []].append(EffortRecord(distanceM: distance, elapsedSeconds: seconds.rounded(), date: date, runId: run.id))
+            }
+        }
+
+        let year = String(today.prefix(4))
+        let records = RecordsReport(year: Int(year) ?? 2026, distances: BestEfforts.standardDistances.map { distance in
+            let list = BestEfforts.ranked(efforts[distance] ?? [], limit: 10).map(\.record)
+            return DistanceRecordSet(distanceM: distance, allTime: list, currentYear: list.filter { $0.date.hasPrefix(year) })
+        })
+
+        let currentCp = cpOn(day: todayDay, first: firstDay, last: todayDay)
+        let nextRuns = (0..<7).compactMap { offset -> PlannedRun? in
+            let day = todayDay + offset
+            guard let workout = workout(on: day, first: firstDay, cp: currentCp) else { return nil }
+            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true)
+        }
+        let monday = todayDay - IsoDay.mondayIndex(epochDay: todayDay)
+        let history = (monday..<todayDay).compactMap { day -> PlannedRun? in
+            guard let workout = workout(on: day, first: firstDay, cp: cpOn(day: day, first: firstDay, last: todayDay)) else { return nil }
+            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true)
+        }
+
+        return Seed(
+            runs: runs.sorted { $0.startedAt > $1.startedAt },
+            runPlans: plans,
+            nextRuns: nextRuns,
+            plannedHistory: history,
+            fitness: FitnessReport(latestCpWatts: currentCp.rounded(), series: fitnessSeries(loads: loads, from: firstDay, to: todayDay), cpHistory: cpHistory),
+            records: records,
+            shoes: makeShoes(runs: runs),
+            routes: routes,
+            stretches: makeStretches(runs: runs, routeId: routes.first?.id),
+            watch: WatchLink(deviceId: "demo-watch", deviceLabel: "Apple Watch Ultra 3", expiresAt: Int64((todayDay + 60) * 86400) * 1000),
+            recovery: (0..<30).map { offset in
+                let day = todayDay - 29 + offset
+                return RecoveryDay(
+                    date: IsoDay.string(epochDay: day),
+                    sleepHours: 7.2 + 0.6 * noise(day, 11),
+                    restingHeartRate: (47 + 2.2 * noise(day, 12)).rounded(),
+                    hrvMs: (62 + 7 * noise(day, 13)).rounded()
+                )
+            }
+        )
+    }
+
+    /// Returns synthetic samples every 5 seconds for a demo run, along `route` when it has points.
+    static func detail(for run: RunRecord, steps: [PreparedStep], route: RouteRecord?) -> RunDetail {
+        let cp = run.strydCpWatts ?? 280
+        let profile = steps.isEmpty ? Array(repeating: run.averagePowerW ?? 220, count: run.durationSec) : powerProfile(steps, cp: cp)
+        let seed = Int(run.startedAt / 1000 / 86400)
+        var elapsed: [Int] = []
+        var power: [Double?] = []
+        var heart: [Double?] = []
+        var speed: [Double?] = []
+        var distance: [Double?] = []
+        var altitude: [Double?] = []
+        var covered = 0.0
+        var heartRate = 95.0
+        for second in stride(from: 0, to: profile.count, by: 5) {
+            let watts = profile[second] * (1 + 0.06 * noise(second + seed, 3))
+            let targetHeart = heartRateFor(watts: profile[second], cp: cp)
+            heartRate += (targetHeart - heartRate) * 0.12
+            covered += 5 * profile[second] * metersPerSecondPerWatt
+            elapsed.append(second)
+            power.append(watts.rounded())
+            heart.append((heartRate + 1.5 * noise(second, seed)).rounded())
+            speed.append(watts * metersPerSecondPerWatt)
+            distance.append(covered.rounded())
+            altitude.append(4 + 6 * sin(covered / 900))
+        }
+        let path = route?.points ?? []
+        let positions = positions(along: path, distances: distance.map { $0 ?? 0 })
+        return RunDetail(run: run, columns: RunColumns(
+            elapsedSec: elapsed,
+            powerW: power,
+            heartRateBpm: heart,
+            speedMps: speed,
+            altitudeM: altitude,
+            distanceM: distance,
+            lat: positions.map { Optional($0.lat) },
+            lon: positions.map { Optional($0.lon) }
+        ))
+    }
+
+    // MARK: Pattern
+
+    private static func workout(on day: Int, first: Int, cp: Double) -> CatalogueWorkout? {
+        let week = (day - first) / 7
+        let catalogue = Dictionary(uniqueKeysWithValues: WorkoutCatalogue.all(cp: cp).map { ($0.id, $0) })
+        switch IsoDay.mondayIndex(epochDay: day) {
+        case 1: return catalogue[week % 4 == 3 ? "test-3-12" : (week % 2 == 0 ? "reps-5x3" : "reps-6x800")]
+        case 2: return catalogue["easy-45"]
+        case 3: return catalogue["steady-3x10"]
+        case 5: return catalogue["easy-60"]
+        case 6: return catalogue[week % 2 == 0 ? "long-18" : "long-24"]
+        default: return nil
+        }
+    }
+
+    private static func cpOn(day: Int, first: Int, last: Int) -> Double {
+        let progress = Double(day - first) / Double(max(1, last - first))
+        return 268 + 18 * progress
+    }
+
+    /// The power of each second of a workout, from the middle of each target.
+    private static func powerProfile(_ steps: [PreparedStep], cp: Double) -> [Double] {
+        var profile: [Double] = []
+        for step in steps {
+            let watts: Double
+            switch step.target {
+            case let .power(low, high): watts = (low + high) / 2
+            default:
+                if step.kind == .work, case let .time(seconds) = step.end {
+                    watts = (cp + wPrime / seconds) * 0.99
+                } else {
+                    watts = cp * 0.62
+                }
+            }
+            let seconds: Double
+            switch step.end {
+            case let .time(value): seconds = value
+            case let .distance(meters): seconds = meters / (watts * metersPerSecondPerWatt)
+            case .button: seconds = 60
+            }
+            profile += Array(repeating: watts, count: max(1, Int(seconds.rounded())))
+        }
+        return profile
+    }
+
+    private static func heartRateFor(watts: Double, cp: Double) -> Double {
+        min(186, 85 + 80 * watts / cp)
+    }
+
+    private static func makeRun(day: Int, date: String, workout: CatalogueWorkout, profile: [Double], cp: Double, isLatest: Bool) -> RunRecord {
+        let evening = IsoDay.mondayIndex(epochDay: day) == 3
+        let startedAt = Int64(day * 86400 + (evening ? 18 * 3600 + 1800 : 7 * 3600 + 900)) * 1000
+        let distance = profile.reduce(0) { $0 + $1 * metersPerSecondPerWatt }
+        let averagePower = profile.reduce(0, +) / Double(profile.count)
+        let isTest = workout.family == .test
+        let bestPowers = effortDurations.compactMap { duration -> PowerCurvePoint? in
+            guard duration <= profile.count else { return nil }
+            // Below one minute the modelled curve flattens, as a sprint does not reach W' / t.
+            let modelled = cp + wPrime / Double(max(duration, 60))
+            let watts = isTest && duration <= 1200 ? modelled * 0.995 : min(modelled, maxMean(profile, over: duration))
+            return PowerCurvePoint(durationSec: duration, watts: (watts * (1 + 0.006 * noise(day, duration))).rounded())
+        }
+        let signature = (0..<64).map { bucket -> (Double?, Double?) in
+            let index = min(profile.count - 1, bucket * profile.count / 64)
+            let watts = profile[index]
+            let varied = watts * (1 + 0.04 * noise(day * 64 + bucket, 21))
+            return ((1000 / (varied * metersPerSecondPerWatt)).rounded(), (heartRateFor(watts: varied, cp: cp) + Double(bucket) / 16).rounded())
+        }
+        let shoe: String = switch workout.family {
+        case .reps, .test: "demo-shoe-race"
+        case .long: "demo-shoe-daily"
+        default: "demo-shoe-easy"
+        }
+        return RunRecord(
+            id: "demo-run-\(date)",
+            sourceId: "demo-\(date)",
+            filename: "run_\(date).lvrr",
+            startedAt: startedAt,
+            durationSec: profile.count,
+            distanceM: distance.rounded(),
+            averagePowerW: averagePower.rounded(),
+            maxPowerW: (profile.max() ?? averagePower).rounded() + 40,
+            averageHeartRateBpm: heartRateFor(watts: averagePower, cp: cp).rounded(),
+            maxHeartRateBpm: heartRateFor(watts: profile.max() ?? averagePower, cp: cp).rounded() + 4,
+            averageSpeedMps: distance / Double(profile.count),
+            averageCadenceSpm: 172 + 4 * noise(day, 5),
+            elevationGainM: (40 + 30 * noise(day, 6)).rounded(),
+            strydCpWatts: cp.rounded(),
+            family: workout.family,
+            title: nil,
+            shoeId: isLatest ? nil : shoe,
+            effort: isLatest ? nil : min(5, max(1, Int((3 + 1.4 * noise(day, 8)).rounded()))),
+            note: nil,
+            surface: workout.family == .long ? .mixed : .road,
+            decouplingPct: workout.family == .long ? 3.1 + 1.5 * noise(day, 9) : nil,
+            efficiencyWPerBpm: averagePower / heartRateFor(watts: averagePower, cp: cp),
+            signature64: RunSignature(paceSecPerKm: signature.map(\.0), heartRateBpm: signature.map(\.1)),
+            bestPowers: bestPowers,
+            changeSeq: day
+        )
+    }
+
+    /// The highest mean power over any window of `duration` seconds.
+    private static func maxMean(_ profile: [Double], over duration: Int) -> Double {
+        guard duration > 0, duration <= profile.count else { return 0 }
+        var sum = profile.prefix(duration).reduce(0, +)
+        var best = sum
+        for index in duration..<profile.count {
+            sum += profile[index] - profile[index - duration]
+            best = max(best, sum)
+        }
+        return best / Double(duration)
+    }
+
+    /// The fastest time over `distanceM` in a run, from the best mean power over the matching time.
+    private static func effortSeconds(distanceM: Double, profile: [Double]) -> Double {
+        var seconds = distanceM / (profile.reduce(0, +) / Double(profile.count) * metersPerSecondPerWatt)
+        for _ in 0..<3 {
+            let watts = maxMean(profile, over: min(profile.count, max(1, Int(seconds))))
+            seconds = distanceM / (watts * metersPerSecondPerWatt)
+        }
+        return seconds
+    }
+
+    private static func fitnessSeries(loads: [Int: Double], from first: Int, to last: Int) -> [FitnessPoint] {
+        var fitness = 48.0
+        var fatigue = 50.0
+        return (first...last).map { day in
+            let load = loads[day] ?? 0
+            fitness += (load - fitness) / 42
+            fatigue += (load - fatigue) / 7
+            return FitnessPoint(date: IsoDay.string(epochDay: day), load: load.rounded(), fitness: fitness, fatigue: fatigue, form: fitness - fatigue)
+        }
+    }
+
+    // MARK: Gear, routes and stretches
+
+    private static func makeShoes(runs: [RunRecord]) -> [ShoeRecord] {
+        func logged(_ id: String) -> Double {
+            (runs.filter { $0.shoeId == id }.reduce(0) { $0 + $1.distanceM } / 1000).rounded()
+        }
+        return [
+            ShoeRecord(id: "demo-shoe-daily", brand: "Saucony", model: "Endorphin Speed 4", customName: nil, startingKm: 120, limitKm: 700, loggedKm: logged("demo-shoe-daily"), defaultFamilies: [.long, .steadyHard], retiredAt: nil, changeSeq: 1),
+            ShoeRecord(id: "demo-shoe-easy", brand: "Hoka", model: "Clifton 9", customName: nil, startingKm: 210, limitKm: 650, loggedKm: logged("demo-shoe-easy"), defaultFamilies: [.easy], retiredAt: nil, changeSeq: 1),
+            ShoeRecord(id: "demo-shoe-race", brand: "Nike", model: "Vaporfly 3", customName: "Race day", startingKm: 0, limitKm: 400, loggedKm: logged("demo-shoe-race"), defaultFamilies: [.reps, .test], retiredAt: nil, changeSeq: 1),
+            ShoeRecord(id: "demo-shoe-old", brand: "Hoka", model: "Clifton 8", customName: nil, startingKm: 640, limitKm: 650, loggedKm: 0, defaultFamilies: [], retiredAt: 1_750_000_000_000, changeSeq: 1),
+        ]
+    }
+
+    private static func makeRoutes() -> [RouteRecord] {
+        let centre = GeoPoint(lat: 52.0, lon: 5.0)
+        let loop = (0...96).map { index -> GeoPoint in
+            let angle = Double(index) / 96 * 2 * .pi
+            let wobble = 1 + 0.08 * sin(angle * 5) + 0.05 * cos(angle * 3)
+            return GeoPoint(lat: centre.lat + 0.0105 * wobble * sin(angle), lon: centre.lon + 0.0185 * wobble * cos(angle))
+        }
+        let river = (0...80).map { index -> GeoPoint in
+            let t = Double(index) / 80
+            return GeoPoint(lat: centre.lat - 0.004 + 0.012 * t + 0.0035 * sin(t * 9), lon: centre.lon + 0.025 + 0.06 * t)
+        }
+        return [
+            RouteRecord(
+                id: "demo-route-park", name: "Park loop", distanceM: RoutePolyline.lengthM(loop).rounded(), elevationGainM: 38, shape: .loop,
+                surfaceBreakdown: [BreakdownShare(label: "Asphalt", pct: 62), BreakdownShare(label: "Gravel", pct: 28), BreakdownShare(label: "Grass", pct: 10)],
+                waytypeBreakdown: [BreakdownShare(label: "Path", pct: 55), BreakdownShare(label: "Cycleway", pct: 30), BreakdownShare(label: "Road", pct: 15)],
+                polyline: RoutePolyline.encode(loop), changeSeq: 1
+            ),
+            RouteRecord(
+                id: "demo-route-river", name: "River path", distanceM: RoutePolyline.lengthM(river).rounded(), elevationGainM: 12, shape: .pointToPoint,
+                surfaceBreakdown: [BreakdownShare(label: "Asphalt", pct: 80), BreakdownShare(label: "Gravel", pct: 20)],
+                waytypeBreakdown: [BreakdownShare(label: "Cycleway", pct: 70), BreakdownShare(label: "Path", pct: 30)],
+                polyline: RoutePolyline.encode(river), changeSeq: 1
+            ),
+        ]
+    }
+
+    private static func makeStretches(runs: [RunRecord], routeId: String?) -> [StretchRecord] {
+        let recent = runs.sorted { $0.startedAt > $1.startedAt }.prefix(12)
+        func attempts(_ stretchId: String, base: Double) -> [StretchAttemptRecord] {
+            recent.enumerated().compactMap { index, run in
+                guard index % 2 == 0 else { return nil }
+                return StretchAttemptRecord(id: "\(stretchId)-\(run.id)", stretchId: stretchId, runId: run.id, date: run.day, elapsedSeconds: (base + 9 * noise(index, base.hashValue % 97)).rounded())
+            }
+        }
+        return [
+            StretchRecord(id: "demo-stretch-bridge", name: "Bridge climb", routeId: routeId, distanceM: 650, elevationGainM: 18, avgGradePct: 2.8, attempts: attempts("demo-stretch-bridge", base: 168), changeSeq: 1),
+            StretchRecord(id: "demo-stretch-avenue", name: "Lime avenue", routeId: routeId, distanceM: 1000, elevationGainM: 2, avgGradePct: 0.2, attempts: attempts("demo-stretch-avenue", base: 228), changeSeq: 1),
+        ]
+    }
+
+    /// The points at `distances` along `path`. The path repeats for a run longer than the path.
+    private static func positions(along path: [GeoPoint], distances: [Double]) -> [GeoPoint] {
+        guard path.count > 1 else { return [] }
+        var cumulative = [0.0]
+        for (lhs, rhs) in zip(path, path.dropFirst()) {
+            cumulative.append((cumulative.last ?? 0) + RoutePolyline.distanceM(lhs, rhs))
+        }
+        let length = cumulative.last ?? 0
+        guard length > 0 else { return [] }
+        var segment = 0
+        return distances.map { meters in
+            let along = meters.truncatingRemainder(dividingBy: length)
+            // A new lap starts the search at the first segment again.
+            if along < cumulative[segment] { segment = 0 }
+            while segment < cumulative.count - 2, cumulative[segment + 1] < along { segment += 1 }
+            let start = path[segment]
+            let end = path[segment + 1]
+            let span = cumulative[segment + 1] - cumulative[segment]
+            let share = span > 0 ? (along - cumulative[segment]) / span : 0
+            return GeoPoint(lat: start.lat + (end.lat - start.lat) * share, lon: start.lon + (end.lon - start.lon) * share)
+        }
+    }
+
+    /// A deterministic value from -1 to 1 for `index` and `salt`.
+    private static func noise(_ index: Int, _ salt: Int) -> Double {
+        let value = sin(Double(index) * 12.9898 + Double(salt) * 78.233) * 43758.5453
+        return (value - value.rounded(.down)) * 2 - 1
+    }
+}

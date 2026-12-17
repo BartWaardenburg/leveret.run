@@ -1,0 +1,74 @@
+import Foundation
+
+/// The distance unit of the readouts.
+public enum DistanceUnitChoice: String, Codable, Hashable, Sendable, CaseIterable {
+    case km
+    case mi
+
+    /// The meters in one unit.
+    public var meters: Double {
+        switch self {
+        case .km: 1000
+        case .mi: 1609.344
+        }
+    }
+}
+
+/// Text for the numbers of a run. Every function uses tabular-friendly ASCII digits and no locale grouping.
+public enum RunFormat {
+    /// Returns the distance in `unit` with `digits` decimals, without the unit, for example `12.4`.
+    public static func distance(meters: Double, unit: DistanceUnitChoice = .km, digits: Int = 1) -> String {
+        guard meters.isFinite else { return "-" }
+        return fixed(meters / unit.meters, digits: digits)
+    }
+
+    /// Returns a duration as `m:ss` below one hour and `h:mm:ss` from one hour, for example `38:05` or `1:24:05`.
+    public static func duration(seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "-" }
+        let total = Int(seconds.rounded())
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return "\(hours):\(pad(minutes)):\(pad(secs))"
+        }
+        return "\(minutes):\(pad(secs))"
+    }
+
+    /// Returns a pace as `m:ss` per unit, for example `4:05`. Returns `-` for a pace that is not positive.
+    public static func pace(secondsPerKm: Double, unit: DistanceUnitChoice = .km) -> String {
+        guard secondsPerKm.isFinite, secondsPerKm > 0 else { return "-" }
+        return duration(seconds: secondsPerKm * unit.meters / 1000)
+    }
+
+    /// Returns the pace in seconds per kilometer for a distance and a time, or `nil` for a distance that is not positive.
+    public static func secondsPerKm(meters: Double, seconds: Double) -> Double? {
+        guard meters > 0, seconds > 0 else { return nil }
+        return seconds / (meters / 1000)
+    }
+
+    /// Returns a signed time difference, for example `+0:42` or `-1:05`.
+    public static func signedDuration(seconds: Double) -> String {
+        guard seconds.isFinite else { return "-" }
+        let sign = seconds < 0 ? "-" : "+"
+        return sign + duration(seconds: abs(seconds))
+    }
+
+    /// Returns `value` with exactly `digits` decimals and a dot as the separator.
+    public static func fixed(_ value: Double, digits: Int) -> String {
+        guard value.isFinite else { return "-" }
+        let places = max(0, digits)
+        let factor = pow(10, Double(places))
+        let scaled = Int64((abs(value) * factor).rounded())
+        let sign = value < 0 && scaled != 0 ? "-" : ""
+        guard places > 0 else { return sign + String(scaled) }
+        let whole = scaled / Int64(factor)
+        let fraction = String(scaled % Int64(factor))
+        let padded = String(repeating: "0", count: places - fraction.count) + fraction
+        return "\(sign)\(whole).\(padded)"
+    }
+
+    private static func pad(_ value: Int) -> String {
+        value < 10 ? "0\(value)" : "\(value)"
+    }
+}

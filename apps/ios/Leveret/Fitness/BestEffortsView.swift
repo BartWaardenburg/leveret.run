@@ -1,0 +1,168 @@
+import Charts
+import LeveretCore
+import SwiftUI
+
+/// The best efforts: a tile for each standard distance, the record progression of the chosen distance,
+/// and its 5 fastest efforts with proportional bars.
+struct BestEffortsView: View {
+    @Environment(LeveretPhoneModel.self) private var model
+    @State private var distance = 10000
+    @State private var currentYear = false
+
+    var body: some View {
+        let efforts = model.efforts(distanceM: distance, currentYear: currentYear)
+        ScrollView {
+            VStack(spacing: PhoneLayout.gutter) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach(BestEfforts.standardDistances, id: \.self) { value in
+                        DistanceTile(distanceM: value, efforts: model.efforts(distanceM: value, currentYear: currentYear), isSelected: value == distance) {
+                            distance = value
+                        }
+                    }
+                }
+                Picker("Period", selection: $currentYear) {
+                    Text("All time").tag(false)
+                    Text(verbatim: model.records.map { String($0.year) } ?? "This year").tag(true)
+                }
+                .pickerStyle(.segmented)
+
+                ProgressionCard(distanceM: distance, efforts: efforts)
+                RankedCard(distanceM: distance, efforts: efforts)
+            }
+            .padding(PhoneLayout.gutter)
+        }
+        .leveretScreen()
+        .navigationTitle("Best efforts")
+        .navigationDestination(for: String.self) { runId in
+            RunReviewView(runId: runId)
+        }
+    }
+}
+
+/// One distance: its name, the fastest time and a small progression line.
+private struct DistanceTile: View {
+    let distanceM: Int
+    let efforts: [EffortRecord]
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(BestEfforts.label(distanceM: distanceM))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(isSelected ? Tokens.Colour.deepOlive : Tokens.Colour.muted)
+                Text(BestEfforts.ranked(efforts, limit: 1).first.map { RunFormat.duration(seconds: $0.record.elapsedSeconds) } ?? "-")
+                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Tokens.Colour.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Sparkline(values: BestEfforts.recordSteps(efforts).map { -$0.bestSoFar }, colour: Tokens.Colour.olive)
+                    .frame(height: 18)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Tokens.Colour.surface))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isSelected ? Tokens.Colour.olive : Tokens.Colour.line.opacity(0.7), lineWidth: isSelected ? 2 : 0.5)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// The fastest time over the dates: a smooth record line and every effort as a pale dot.
+private struct ProgressionCard: View {
+    let distanceM: Int
+    let efforts: [EffortRecord]
+
+    var body: some View {
+        let points = BestEfforts.progression(efforts)
+        let records = points.filter(\.isRecord)
+        let times = points.map(\.record.elapsedSeconds)
+        let low = (times.min() ?? 0) * 0.99
+        let high = (times.max() ?? 1) * 1.01
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(title: "\(BestEfforts.label(distanceM: distanceM)) progression", trailing: records.last.map { RunFormat.duration(seconds: $0.bestSoFar) })
+            if points.count > 1 {
+                Chart {
+                    ForEach(points) { point in
+                        PointMark(x: .value("Date", Self.date(point.record.date)), y: .value("Time", point.record.elapsedSeconds))
+                            .foregroundStyle(Tokens.Colour.line)
+                            .symbolSize(24)
+                    }
+                    ForEach(records) { point in
+                        LineMark(x: .value("Date", Self.date(point.record.date)), y: .value("Time", point.bestSoFar))
+                            .foregroundStyle(Tokens.Colour.olive)
+                            .interpolationMethod(.monotone)
+                            .lineStyle(StrokeStyle(lineWidth: 2))
+                        PointMark(x: .value("Date", Self.date(point.record.date)), y: .value("Time", point.bestSoFar))
+                            .foregroundStyle(Tokens.Colour.deepOlive)
+                            .symbolSize(30)
+                    }
+                }
+                .chartYScale(domain: low...high, range: .plotDimension(startPadding: 4, endPadding: 4))
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                        AxisGridLine().foregroundStyle(Tokens.Colour.line.opacity(0.5))
+                        AxisValueLabel { if let seconds = value.as(Double.self) { Text(RunFormat.duration(seconds: seconds)) } }
+                    }
+                }
+                .frame(height: 180)
+                .accessibilityLabel("Record progression")
+            } else {
+                Text("One effort so far").font(.system(size: 15)).foregroundStyle(Tokens.Colour.muted)
+            }
+        }
+        .leveretCard()
+    }
+
+    private static func date(_ text: String) -> Date {
+        Date(timeIntervalSince1970: Double((IsoDay.epochDay(text) ?? 0) * 86400))
+    }
+}
+
+/// Places 1 to 5 with the time, the gap to the fastest, and a bar for the speed.
+private struct RankedCard: View {
+    let distanceM: Int
+    let efforts: [EffortRecord]
+
+    var body: some View {
+        let ranked = BestEfforts.ranked(efforts)
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(title: "Fastest 5")
+            if ranked.isEmpty {
+                Text("No effort yet").font(.system(size: 15)).foregroundStyle(Tokens.Colour.muted)
+            }
+            ForEach(ranked) { row in
+                NavigationLink(value: row.record.runId) {
+                    HStack(spacing: 12) {
+                        Text("#\(row.rank)")
+                            .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.muted)
+                            .frame(width: 28, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(RunFormat.duration(seconds: row.record.elapsedSeconds))
+                                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(Tokens.Colour.ink)
+                                Text("\(RunFormat.pace(secondsPerKm: row.record.secondsPerKm)) /km")
+                                    .font(.system(size: 13).monospacedDigit())
+                                    .foregroundStyle(Tokens.Colour.muted)
+                                Spacer()
+                                Text(row.rank == 1 ? DayText.short(row.record.date) : RunFormat.signedDuration(seconds: row.gapSeconds))
+                                    .font(.system(size: 13).monospacedDigit())
+                                    .foregroundStyle(Tokens.Colour.muted)
+                            }
+                            HairlineBar(fraction: row.barFraction, colour: row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.olive.opacity(0.55), height: 5)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .leveretCard()
+    }
+}
