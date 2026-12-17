@@ -39,6 +39,7 @@ const clientBundle = Command.Build("WebClient", {
       "../../packages/models/src/**",
       "../../packages/tokens/src/**",
       "../../packages/ui/src/**",
+      "../../packages/workouts/src/**",
     ],
     lockfile: true,
   },

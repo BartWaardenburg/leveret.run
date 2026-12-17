@@ -29,6 +29,13 @@ The owner approved this direction for the web on 2026-12-16.
 - A pointer over the review chart shows a crosshair with a dot on each line, and a readout of the step, the time, the power, the heart rate and the pace.
 - The logo is in `design/logo-final/`. Use the small cuts below 40 px.
 
+### Logo: A1 Heavy Tracks
+
+- The mark is three filled tracks. The inner track is an arch on the baseline. The two outer tracks leave the bend as the ears of a hare.
+- `design/logo-final/build.cjs` writes every logo file from one set of numbers. Change the numbers there, then run `node build.cjs` in that folder. Do not edit the SVG files by hand.
+- Each cut has its own grid: the master on 64, the small cut on 24 for 20 to 39 px, and the micro cut on 16.
+- The inner track is deep olive `#37422A`, the middle track is olive `#56633F`, and the outer track is a light olive `#6E7A4C`. The on-dark cut and the mono cut are for dark grounds and for one-colour use.
+
 ## The run signature
 
 The signature is the identity of a run. Olive bars show pace above a line. Heather bars show heart rate below the line. Use it in lists, in headers and on the watch. Do not use it as a baseline for comparison.
@@ -63,7 +70,8 @@ In the review, the strip sits above the charts. The step boundaries go through a
 
 ## Watch
 
-- Black ground. Apple Watch shape. Large tabular numerals: the main number in the serif, the other numbers in Figtree. The watch keeps the serif main number; the web readouts use Figtree.
+- Black ground. Apple Watch shape.
+- Type (Direction 3): the one main number of a screen is a heavy sans with tabular figures, so the digits do not move while they change. The other numbers are a bold sans with tabular figures. The micro labels, such as `LAP PACE` or `REP 4 / 5`, are uppercase monospaced text. The watch uses no serif.
 - Luminous colours on the black ground: sage `#B6D47A` in the target and for the main action, pink heather `#E3A6CF` over the target, amber `#E9B45C` under the target, and warm off-white `#E3D6C1` for labels.
 - One main number per step. The workout strip shows the position in the workout.
 - A step change is a full-screen signal with a haptic pattern.

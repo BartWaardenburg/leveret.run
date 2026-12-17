@@ -843,8 +843,8 @@ export const updateRun = <R>(
       const changeSeq = yield* incrementChangeSeq(sql);
       const next: StoredRun = {
         ...existing,
-        title: patch.title ?? existing.title,
-        family: patch.family ?? existing.family,
+        title: patch.title !== undefined ? patch.title : existing.title,
+        family: patch.family !== undefined ? patch.family : existing.family,
         shoeId: patch.shoeId !== undefined ? patch.shoeId : existing.shoeId,
         effort: patch.effort !== undefined ? patch.effort : existing.effort,
         note: patch.note !== undefined ? patch.note : existing.note,

@@ -10,8 +10,11 @@ import { Html, HtmlHead } from "effect/ui/html";
 import { GetSession, LeveretClient, RunsTag, SessionTag } from "./leveret.ts";
 import { FitnessPage } from "./pages/FitnessPage.ts";
 import { ImportPage } from "./pages/ImportPage.ts";
+import { PlanPage } from "./pages/PlanPage.ts";
+import { PreparePage } from "./pages/PreparePage.ts";
 import { RunReviewPage } from "./pages/RunReviewPage.ts";
 import { RunsPage } from "./pages/RunsPage.ts";
+import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
 import { AppRoute } from "./routes.ts";
@@ -26,20 +29,28 @@ const NAV_LINKS: ReadonlyArray<{
   readonly label: string;
   readonly icon: IconName;
 }> = [
-  { href: AppRoute.Home.href(), label: "Runs", icon: "runs" },
-  { href: AppRoute.Import.href(), label: "Import", icon: "import" },
+  { href: AppRoute.Runs.href(), label: "Runs", icon: "runs" },
   { href: AppRoute.Fitness.href(), label: "Fitness", icon: "fitness" },
-  { href: AppRoute.Watch.href(), label: "Watch", icon: "watch" },
+  { href: AppRoute.Prepare.href(), label: "Prepare", icon: "prepare" },
+  { href: AppRoute.Plan.href(), label: "Plan", icon: "plan" },
+  { href: AppRoute.Settings.href(), label: "Settings", icon: "settings" },
 ];
 
-/** The rail link that a route highlights. A run review belongs to the runs. */
+/**
+ * The rail link that a route highlights. A run review and the FIT import
+ * belong to the runs. The watch pairing belongs to the settings.
+ */
 const currentLink = (route: AppRoute): string =>
   AppRoute.match(route, {
-    Home: () => AppRoute.Home.href(),
-    RunReview: () => AppRoute.Home.href(),
-    Import: () => AppRoute.Import.href(),
+    Home: () => AppRoute.Runs.href(),
+    Runs: () => AppRoute.Runs.href(),
+    RunReview: () => AppRoute.Runs.href(),
+    Import: () => AppRoute.Runs.href(),
     Fitness: () => AppRoute.Fitness.href(),
-    Watch: () => AppRoute.Watch.href(),
+    Prepare: () => AppRoute.Prepare.href(),
+    Plan: () => AppRoute.Plan.href(),
+    Settings: () => AppRoute.Settings.href(),
+    Watch: () => AppRoute.Settings.href(),
     SignIn: () => AppRoute.SignIn.href(),
     NotFound: () => "",
   });
@@ -88,9 +99,13 @@ class SignOut extends Command.Service<SignOut>()("leveret/SignOut", {
 const protectedTitle = (route: AppRoute): string | null =>
   AppRoute.match(route, {
     Home: () => "Runs",
+    Runs: () => "Runs",
     RunReview: () => "Run",
     Import: () => "Import",
     Fitness: () => "Fitness",
+    Prepare: () => "Prepare",
+    Plan: () => "Plan",
+    Settings: () => "Settings",
     Watch: () => "Watch",
     SignIn: () => null,
     NotFound: () => null,
@@ -211,6 +226,10 @@ export const App = Html.component({
                 signedInPage(h, session, "Runs", (userId) =>
                   RunsPage(h, { key: key(userId, page), props: { userId } }),
                 ),
+              Runs: (page) =>
+                signedInPage(h, session, "Runs", (userId) =>
+                  RunsPage(h, { key: key(userId, page), props: { userId } }),
+                ),
               RunReview: (page) =>
                 signedInPage(h, session, "Run", (userId) =>
                   RunReviewPage(h, {
@@ -225,6 +244,18 @@ export const App = Html.component({
               Fitness: (page) =>
                 signedInPage(h, session, "Fitness", (userId) =>
                   FitnessPage(h, { key: key(userId, page), props: { userId } }),
+                ),
+              Prepare: (page) =>
+                signedInPage(h, session, "Prepare", (userId) =>
+                  PreparePage(h, { key: key(userId, page), props: { userId } }),
+                ),
+              Plan: (page) =>
+                signedInPage(h, session, "Plan", (userId) =>
+                  PlanPage(h, { key: key(userId, page), props: { userId } }),
+                ),
+              Settings: (page) =>
+                signedInPage(h, session, "Settings", (userId) =>
+                  SettingsPage(h, { key: key(userId, page), props: { userId } }),
                 ),
               Watch: (page) =>
                 signedInPage(h, session, "Watch", (userId) =>

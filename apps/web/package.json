@@ -15,6 +15,7 @@
     "@leveret/models": "workspace:*",
     "@leveret/tokens": "workspace:*",
     "@leveret/ui": "workspace:*",
+    "@leveret/workouts": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:"
   },

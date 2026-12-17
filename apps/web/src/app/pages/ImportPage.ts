@@ -1,6 +1,5 @@
 import { colorValue } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
-import { BadRequestError, Unauthorized } from "@leveret/contract/Errors";
 import { MAX_FIT_BASE64_LENGTH } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -11,7 +10,7 @@ import * as Str from "effect/String";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlFiles } from "effect/ui/html";
 import { bytesToBase64 } from "../base64.ts";
-import { LeveretClient, RunsTag } from "../leveret.ts";
+import { LeveretClient, RunsTag, writeFailureText } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
 import { headCell, pageHeading } from "../view.ts";
 
@@ -61,20 +60,6 @@ const sizeProblem = (file: File): string | null => {
   return file.size > MAX_FIT_BYTES ? "The file is larger than 12 MB." : null;
 };
 
-/** The text of a failed import. */
-const failureReason = (error: unknown): string => {
-  if (Schema.is(BadRequestError)(error)) {
-    return error.message;
-  }
-  if (Schema.is(Unauthorized)(error)) {
-    return "Signed out.";
-  }
-  if (error instanceof HtmlFiles.FileReadError) {
-    return "The file could not be read.";
-  }
-  return "The API does not answer.";
-};
-
 /** Reads one FIT file in the browser and posts it to the API as base64. */
 class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitFile", {
   args: {
@@ -109,7 +94,7 @@ class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitF
                 deduplicated: result.deduplicated,
               }),
             onFailure: (error) =>
-              ImportMessage.FailedImportFit({ key, reason: failureReason(error) }),
+              ImportMessage.FailedImportFit({ key, reason: writeFailureText(error) }),
           }),
         );
     }),

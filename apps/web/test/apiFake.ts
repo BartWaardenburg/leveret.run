@@ -1,4 +1,8 @@
+import type { SavedRoute } from "@leveret/contract/Routes";
 import type { RunDetailDocument, RunSummary } from "@leveret/contract/Runs";
+import type { UserSettings } from "@leveret/contract/Settings";
+import type { Shoe } from "@leveret/contract/Shoes";
+import type { PersonalStretch } from "@leveret/contract/Stretches";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
@@ -33,9 +37,10 @@ const bodyText = (request: HttpClientRequest.HttpClientRequest): string =>
   request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
 
 /**
- * A fake of the API Worker. It answers each request by its path, as
- * `/runs`, and gives 404 for a path that it does not know. A list of
- * answers gives them in order, then repeats the last one.
+ * A fake of the API Worker. It answers each request by its method and path,
+ * as `PATCH /runs/x`, or else by its path, as `/runs`. It gives 404 for a
+ * request that it does not know. A list of answers gives them in order,
+ * then repeats the last one.
  */
 export const apiRoutes = (
   routes: Readonly<Record<string, Answer | ReadonlyArray<Answer>>>,
@@ -53,9 +58,11 @@ export const apiRoutes = (
           headers: { ...request.headers },
           body: bodyText(request),
         });
-        const route = routes[url.pathname];
-        const seen = counts.get(url.pathname) ?? 0;
-        counts.set(url.pathname, seen + 1);
+        const methodKey = `${request.method} ${url.pathname}`;
+        const key = routes[methodKey] === undefined ? url.pathname : methodKey;
+        const route = routes[key];
+        const seen = counts.get(key) ?? 0;
+        counts.set(key, seen + 1);
         const answers: ReadonlyArray<Answer> =
           route === undefined ? [] : "status" in route ? [route] : route;
         const answer = answers[Math.min(seen, answers.length - 1)] ?? {
@@ -79,9 +86,12 @@ export const apiRoutes = (
   return { layer, requests };
 };
 
+/** The requests with one method that the fake API received, in order. */
+export const sent = (fake: ApiFake, method: string): ReadonlyArray<Received> =>
+  Arr.filter(fake.requests, (request) => request.method === method);
+
 /** The `POST` requests that the fake API received, in order. */
-export const posted = (fake: ApiFake): ReadonlyArray<Received> =>
-  Arr.filter(fake.requests, (request) => request.method === "POST");
+export const posted = (fake: ApiFake): ReadonlyArray<Received> => sent(fake, "POST");
 
 /** The URLs of requests. */
 export const urlsOf = (requests: ReadonlyArray<Received>): ReadonlyArray<string> =>
@@ -372,4 +382,104 @@ export const watchCodeInvalid: Answer = {
 export const watchCodeRateLimited: Answer = {
   status: 429,
   body: { _tag: "@leveret/contract/TooManyRequestsError", message: "Too many attempts." },
+};
+
+/** A shoe in use with 512 km of its 700 km limit. */
+export const sampleShoe: Shoe = {
+  id: "shoe_endorphin",
+  brand: "Saucony",
+  model: "Endorphin Speed 4",
+  customName: "Tempo pair",
+  startingKm: 12,
+  limitKm: 700,
+  loggedKm: 500,
+  defaultFamilies: ["steady_hard"],
+  retiredAt: null,
+  changeSeq: 3,
+};
+
+/** A retired shoe over its limit. */
+const retiredShoe: Shoe = {
+  ...sampleShoe,
+  id: "shoe_ghost",
+  brand: "Brooks",
+  model: "Ghost 15",
+  customName: null,
+  startingKm: 0,
+  loggedKm: 812,
+  retiredAt: 1_790_000_000_000,
+  changeSeq: 4,
+};
+
+/** A saved loop of 10.2 km with a surface and a waytype breakdown. */
+export const sampleRoute: SavedRoute = {
+  id: "route_river",
+  name: "River loop",
+  distanceM: 10_200,
+  elevationGainM: 64,
+  shape: "loop",
+  surfaceBreakdown: [
+    { label: "Asphalt", pct: 62 },
+    { label: "Gravel", pct: 30 },
+  ],
+  waytypeBreakdown: [
+    { label: "Path", pct: 55 },
+    { label: "Road", pct: 45 },
+  ],
+  polyline: "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+  changeSeq: 2,
+};
+
+/** A stretch with two attempts: a best of 4:10 and a later attempt of 4:22. */
+export const sampleStretch: PersonalStretch = {
+  id: "stretch_hill",
+  name: "Water tower climb",
+  routeId: null,
+  distanceM: 1200,
+  elevationGainM: 48,
+  avgGradePct: 4,
+  attempts: [
+    {
+      id: "attempt_1",
+      stretchId: "stretch_hill",
+      runId: "run_a",
+      date: "2026-10-01",
+      elapsedSeconds: 250,
+      averagePowerW: 320,
+      averageHeartRateBpm: 160,
+      efficiencyWPerBpm: 2,
+    },
+    {
+      id: "attempt_2",
+      stretchId: "stretch_hill",
+      runId: sampleRun.id,
+      date: "2026-10-15",
+      elapsedSeconds: 262,
+      averagePowerW: 305,
+      averageHeartRateBpm: 165,
+      efficiencyWPerBpm: 1.85,
+    },
+  ],
+  changeSeq: 5,
+};
+
+/** The settings of the user: km, watts, Celsius, 10 s smoothing and the automatic CP. */
+export const sampleSettings: UserSettings = {
+  distanceUnit: "km",
+  powerDisplay: "watts",
+  tempUnit: "c",
+  powerSmoothingSec: 10,
+  autoPauseEasy: false,
+  cpMode: "auto",
+  manualCpWatts: null,
+  changeSeq: 6,
+};
+
+/** The answers of the API for a signed-in user with shoes, routes, stretches and settings. */
+export const prepareRoutes: Readonly<Record<string, Answer | ReadonlyArray<Answer>>> = {
+  ...signedInRoutes,
+  "/shoes": { status: 200, body: { version: 1, shoes: [sampleShoe, retiredShoe] } },
+  "/routes": { status: 200, body: { version: 1, routes: [sampleRoute] } },
+  "/stretches": { status: 200, body: { version: 1, stretches: [sampleStretch] } },
+  "/settings": { status: 200, body: { version: 1, settings: sampleSettings } },
 };

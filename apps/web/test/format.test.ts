@@ -106,6 +106,21 @@ describe("the title of a run", () => {
     expect(runTitle({ filename: "Track 5x1000.fit", startedAt: morning })).toBe("Track 5x1000");
     expect(runTitle({ filename: "Hill reps", startedAt: morning })).toBe("Hill reps");
   });
+
+  it("prefers the title that a person gave the run", () => {
+    expect(runTitle({ filename: "tempo.fit", title: "Canal tempo", startedAt: morning })).toBe(
+      "Canal tempo",
+    );
+    expect(
+      runTitle({
+        filename: "run_abc.lvrr",
+        family: "reps",
+        title: "Track 8x400",
+        startedAt: morning,
+      }),
+    ).toBe("Track 8x400");
+    expect(runTitle({ filename: "tempo.fit", title: "  ", startedAt: morning })).toBe("Tempo");
+  });
 });
 
 describe("the structure line of a workout", () => {

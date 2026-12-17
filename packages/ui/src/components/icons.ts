@@ -31,6 +31,12 @@ export const IconName = Schema.Literals([
   "check",
   "passkey",
   "signIn",
+  "prepare",
+  "plan",
+  "settings",
+  "trash",
+  "edit",
+  "plus",
 ]);
 
 export type IconName = typeof IconName.Type;
@@ -81,6 +87,19 @@ const ICON_PATHS: Readonly<Record<IconName, ReadonlyArray<string>>> = {
   check: ["M5 12.5l4.5 4.5L19 7.5"],
   passkey: ["M8 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10z", "M12 12l8 8", "M17 17l2-2", "M15 15l1.5-1.5"],
   signIn: ["M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4", "M10 17l5-5-5-5", "M15 12H3"],
+  prepare: ["M12 3l9 5-9 5-9-5 9-5z", "M3 13l9 5 9-5", "M3 17.5l9 5 9-5"],
+  plan: ["M5 21V4", "M5 4h11l-2 4 2 4H5"],
+  settings: [
+    "M4 7h10",
+    "M18 7h2",
+    "M16 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+    "M4 17h4",
+    "M12 17h8",
+    "M10 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  ],
+  trash: ["M4 7h16", "M10 11v6", "M14 11v6", "M6 7l1 13h10l1-13", "M9 7V4h6v3"],
+  edit: ["M4 20h4L19 9l-4-4L4 16v4z", "M13.5 6.5l4 4"],
+  plus: ["M12 5v14", "M5 12h14"],
 };
 
 /** An SVG element of a view. */
