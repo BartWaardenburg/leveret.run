@@ -7,13 +7,15 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "./criticalPower.ts";
-import { finite, kilometres, numberText, shortDayText } from "./format.ts";
+import { finite, kilometres, numberText, rowDayText, shortDayText } from "./format.ts";
 import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "./leveret.ts";
 import { clockSubscription } from "./clock.ts";
+import { newestCpChange } from "./pages/fitness/data.ts";
 import { hoursText } from "./runStats.ts";
 
 /** The state of the sync of the runs, as the dot of the sync cell shows it. */
@@ -42,6 +44,14 @@ interface Readouts {
   readonly weekLoad: string;
   readonly form: string;
   readonly lastRun: string | null;
+}
+
+/** The readouts that only the ribbon of the Fitness page shows. */
+interface FitnessReadouts {
+  /** The change of a fitted CP against the CP before it, such as `+4 W`, or `null`. */
+  readonly cpChange: string | null;
+  /** The day of the newest test run as `Thu 3 Dec`, or `-`. */
+  readonly lastTest: string;
 }
 
 /** The length of the window of the first ribbon cells, in milliseconds. */
@@ -73,6 +83,24 @@ const todayForm = (fitness: FitnessReportDocument, now: number | null): number |
         : finite(restFitness(point, today - pointDay).form);
     },
   });
+
+/** A change of the CP as `+4 W` or `\u22123 W`, or `null` for no change. */
+const cpChangeText = (change: number | null): string | null => {
+  const whole = change === null ? 0 : Math.round(change);
+  return whole === 0 ? null : `${whole > 0 ? "+" : "\u2212"}${Math.abs(whole)} W`;
+};
+
+/** The day of the newest test run as `Thu 3 Dec`, or `-` without one. */
+const lastTestText = (runs: ReadonlyArray<RunSummary>): string => {
+  const tests = Arr.filter(runs, (run) => run.family === "test");
+  return tests.length === 0
+    ? MISSING
+    : rowDayText(
+        Arr.reduce(tests, Number.NEGATIVE_INFINITY, (latest, run) =>
+          Math.max(latest, run.startedAt),
+        ),
+      );
+};
 
 /** The day of the newest run as `16 Dec 2026`, or `null` without runs. */
 const lastRunText = (runs: ReadonlyArray<RunSummary>): string | null =>
@@ -129,6 +157,25 @@ export const ribbonReadouts = (
   };
 };
 
+/**
+ * The readouts of the ribbon of the Fitness page: the change of a fitted CP,
+ * which a manual CP does not have, and the day of the newest test run.
+ */
+const fitnessReadouts = (
+  runs: ReadonlyArray<RunSummary> | null,
+  fitness: FitnessReportDocument | null,
+  settings: UserSettings | null,
+): FitnessReadouts => {
+  const fitted = fitness === null ? null : effectiveCp(settings, finite(fitness.latestCpWatts));
+  return {
+    cpChange:
+      fitness === null || fitted?.source !== "fitted"
+        ? null
+        : cpChangeText(newestCpChange(fitness.cpHistory)),
+    lastTest: runs === null ? MISSING : lastTestText(runs),
+  };
+};
+
 const RibbonMessage = UiSchema.TaggedEnum({
   ReadClock: { now: Schema.Finite },
 });
@@ -138,15 +185,55 @@ const ReadClock = Command.make("leveret/RibbonReadClock", {}, () =>
   Clock.currentTimeMillis.pipe(Effect.map((now) => RibbonMessage.ReadClock({ now }))),
 );
 
+/** The cells of a ribbon: the default cells, or the cells of the Fitness page. */
+const RibbonVariant = Schema.Literals(["default", "fitness"]);
+
+/** The live dot of the first cell: the sync state of the runs. */
+const liveDot = <M>(h: Html.H<M>, sync: SyncState) =>
+  h.span.class("rr-live").attrs({ role: "img", "aria-label": SYNC_TEXT[sync], "data-state": sync });
+
+/**
+ * The cells of the ribbon of the Fitness page, as in the Paper design: the
+ * critical power with its change, the distance and the runs of the last
+ * seven days, and the day of the newest test.
+ */
+const fitnessCells = <M>(
+  h: Html.H<M>,
+  values: Readouts,
+  fitnessValues: FitnessReadouts,
+  sync: SyncState,
+) => [
+  h.div
+    .key("cp")
+    .class("rr-ribbon-cell")
+    .attr("data-cell", "cp")
+    .children(
+      h.dt(liveDot(h, sync), "CP"),
+      h.dd(
+        values.cp,
+        fitnessValues.cpChange === null
+          ? null
+          : h.span
+              .class("rr-ribbon-change")
+              .attr("data-tone", Str.startsWith("+")(fitnessValues.cpChange) ? "up" : "down")
+              .children(` ${fitnessValues.cpChange}`),
+      ),
+    ),
+  cell(h, "weekKm", "Last 7 days", values.weekKm),
+  cell(h, "runs", "Runs", values.weekRuns),
+  cell(h, "lastTest", "Last test", fitnessValues.lastTest),
+];
+
 /**
  * The telemetry ribbon above each signed-in page, as in the Paper design:
  * the distance, the time, the number of runs and the load of the last seven
  * days, the critical power and the form, with the day of the newest run at
- * the end. The dot of the first cell shows the sync state of the runs.
+ * the end. The dot of the first cell shows the sync state of the runs. The
+ * Fitness page has its own cells and no day of the newest run.
  */
 export const TelemetryRibbon = Html.component({
   name: "TelemetryRibbon",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, variant: Schema.optionalKey(RibbonVariant) }),
   model: Schema.Struct({ now: Schema.NullOr(Schema.Finite) }),
   message: RibbonMessage,
   queries: {
@@ -177,27 +264,29 @@ export const TelemetryRibbon = Html.component({
         .class("rr-ribbon")
         .attrs({ role: "region", "aria-label": "Training telemetry", tabindex: "0" })
         .children(
-          h.dl(
-            h.div
-              .key("weekKm")
-              .class("rr-ribbon-cell")
-              .attr("data-cell", "weekKm")
-              .children(
-                h.dt(
-                  h.span
-                    .class("rr-live")
-                    .attrs({ role: "img", "aria-label": SYNC_TEXT[sync], "data-state": sync }),
-                  "Last 7 days",
-                ),
-                h.dd(values.weekKm),
+          h.props.variant === "fitness"
+            ? h.dl(fitnessCells(h, values, fitnessReadouts(runs, fitness, settings), sync))
+            : h.dl(
+                h.div
+                  .key("weekKm")
+                  .class("rr-ribbon-cell")
+                  .attr("data-cell", "weekKm")
+                  .children(
+                    h.dt(
+                      h.span
+                        .class("rr-live")
+                        .attrs({ role: "img", "aria-label": SYNC_TEXT[sync], "data-state": sync }),
+                      "Last 7 days",
+                    ),
+                    h.dd(values.weekKm),
+                  ),
+                cell(h, "time", "Time", values.weekTime),
+                cell(h, "cp", "CP", values.cp),
+                cell(h, "runs", "Runs", values.weekRuns),
+                cell(h, "load", "Load", values.weekLoad),
+                cell(h, "form", "Form", values.form),
               ),
-            cell(h, "time", "Time", values.weekTime),
-            cell(h, "cp", "CP", values.cp),
-            cell(h, "runs", "Runs", values.weekRuns),
-            cell(h, "load", "Load", values.weekLoad),
-            cell(h, "form", "Form", values.form),
-          ),
-          values.lastRun === null
+          values.lastRun === null || h.props.variant === "fitness"
             ? null
             : h.dl.class("rr-ribbon-end").children(cell(h, "lastRun", "Last run", values.lastRun)),
         );

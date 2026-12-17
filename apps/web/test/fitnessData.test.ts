@@ -1,0 +1,239 @@
+import { describe, expect, it } from "@effect/vitest";
+import type { CpHistoryEntry, FitnessDailyPoint } from "@leveret/contract/Runs";
+import * as Arr from "effect/Array";
+import * as Str from "effect/String";
+import {
+  changeText,
+  cpDetailText,
+  cpPoints,
+  cpRange,
+  type CpRow,
+  newestCpChange,
+  predictionText,
+  sevenDayChange,
+  wholeText,
+  withCurrentFit,
+  zoneShift,
+} from "../src/app/pages/fitness/data.ts";
+import { type CpProvenance, criticalPowerFit } from "../src/app/runStats.ts";
+import { DEFAULT_BOUNDARIES } from "../src/app/zoneEditor.ts";
+import { seasonRuns } from "./seasonFake.ts";
+
+/** A day of the series with a fitness of `fitness`. */
+const day = (index: number, fitness: number): FitnessDailyPoint => ({
+  date: `2026-12-${Str.padStart(2, "0")(String(index + 1))}`,
+  load: 0,
+  fitness,
+  fatigue: 0,
+  form: 0,
+});
+
+/** A CP history point with a Leveret CP, a Stryd CP and its change. */
+const point = (
+  date: string,
+  leveretCpWatts: number | null,
+  change: number | null,
+  strydCpWatts: number | null = null,
+): CpProvenance => {
+  const entry: CpHistoryEntry = { date, leveretCpWatts, strydCpWatts, runId: `run_${date}` };
+  return { entry, source: "auto", efforts: [], change };
+};
+
+/** A history row without a fit. */
+const row = (provenance: CpProvenance, previousDate: string | null): CpRow => ({
+  provenance,
+  fit: null,
+  previousDate,
+});
+
+describe("sevenDayChange", () => {
+  it("gives the change over the last seven days", () => {
+    const series = Arr.makeBy(8, (index) => day(index, 30 + index * 2));
+    expect(sevenDayChange(series, (entry) => entry.fitness)).toBe(14);
+  });
+
+  it("gives null for a series shorter than eight days", () => {
+    const series = Arr.makeBy(7, (index) => day(index, 30));
+    expect(sevenDayChange(series, (entry) => entry.fitness)).toBeNull();
+  });
+
+  it("gives null when a value is not finite", () => {
+    const series = Arr.makeBy(8, (index) => day(index, index === 0 ? Number.NaN : 30));
+    expect(sevenDayChange(series, (entry) => entry.fitness)).toBeNull();
+  });
+});
+
+describe("the number texts", () => {
+  it("writes a whole number with a true minus sign", () => {
+    expect(wholeText(-16.6)).toBe("\u221217");
+    expect(wholeText(42.4)).toBe("42");
+    expect(wholeText(null)).toBe("-");
+  });
+
+  it("writes a change with its sign", () => {
+    expect(changeText(6.6)).toBe("+7");
+    expect(changeText(-4.2)).toBe("\u22124");
+    expect(changeText(0.3)).toBe("0");
+  });
+});
+
+describe("cpPoints", () => {
+  it("keeps the first CP and each CP that changes", () => {
+    const rows = [
+      point("2026-12-10", 290, 0.2),
+      point("2026-12-08", 290, 5),
+      point("2026-12-01", 285, 0),
+      point("2026-11-20", 285, null),
+      point("2026-11-18", null, null, 270),
+    ];
+    expect(Arr.map(cpPoints(rows), (entry) => entry.entry.date)).toStrictEqual([
+      "2026-12-08",
+      "2026-11-20",
+    ]);
+  });
+
+  it("keeps the Stryd points when no point has a Leveret CP", () => {
+    const rows = [point("2026-12-10", null, null, 280), point("2026-12-01", null, null, null)];
+    expect(Arr.map(cpPoints(rows), (entry) => entry.entry.date)).toStrictEqual(["2026-12-10"]);
+  });
+});
+
+describe("cpRange", () => {
+  it("widens the CPs to whole tens", () => {
+    const rows = [
+      row(point("2026-12-08", 288, 7), null),
+      row(point("2026-11-20", 281, null), null),
+    ];
+    expect(cpRange(rows)).toStrictEqual({ low: 280, high: 290 });
+  });
+
+  it("widens one flat CP by ten on each side", () => {
+    expect(cpRange([row(point("2026-12-08", 290, null), null)])).toStrictEqual({
+      low: 280,
+      high: 300,
+    });
+  });
+
+  it("gives null without a Leveret CP", () => {
+    expect(cpRange([row(point("2026-12-08", null, null, 280), null)])).toBeNull();
+  });
+});
+
+describe("cpDetailText", () => {
+  const fitted: CpRow = {
+    provenance: point("2026-10-15", 288, 6.6),
+    fit: { cpWatts: 288, wPrimeKj: 18.64, standardErrorPct: 1.2, effortCount: 3 },
+    previousDate: "2026-10-01",
+  };
+
+  it("names the change since the CP before and W\u2032 of a fitted CP", () => {
+    expect(cpDetailText("fitted", fitted)).toStrictEqual({
+      text: "+7 W since 1 Oct \u00b7 W\u2032 18.6 kJ",
+      rising: true,
+    });
+  });
+
+  it("does not mark a CP that fell as rising", () => {
+    const fell = { ...fitted, provenance: point("2026-10-15", 280, -4), fit: null };
+    expect(cpDetailText("fitted", fell)).toStrictEqual({
+      text: "\u22124 W since 1 Oct",
+      rising: false,
+    });
+  });
+
+  it("names a manual CP", () => {
+    expect(cpDetailText("manual", fitted)).toStrictEqual({
+      text: "Manual \u00b7 W\u2032 18.6 kJ",
+      rising: false,
+    });
+  });
+
+  it("gives null for a first CP without a fit", () => {
+    expect(cpDetailText("fitted", row(point("2026-10-15", 288, null), null))).toBeNull();
+  });
+});
+
+describe("withCurrentFit", () => {
+  const fit = criticalPowerFit(seasonRuns);
+  if (fit === null) {
+    return expect.unreachable("the season runs give a fit");
+  }
+  const rows = [
+    row(point("2026-12-15", null, null, 300), null),
+    row(point("2026-12-12", Math.round(fit.cpWatts), 6), "2026-11-01"),
+    row(point("2026-11-01", 280, null), null),
+  ];
+
+  it("puts the fit of all runs on the newest CP when it gives that CP", () => {
+    const result = withCurrentFit(rows, seasonRuns, Math.round(fit.cpWatts));
+    expect(Arr.map(result, (entry) => entry.fit)).toStrictEqual([null, fit, null]);
+  });
+
+  it("keeps the rows when the fit gives another CP", () => {
+    expect(withCurrentFit(rows, seasonRuns, Math.round(fit.cpWatts) + 10)).toBe(rows);
+  });
+
+  it("keeps the rows without runs", () => {
+    expect(withCurrentFit(rows, [], Math.round(fit.cpWatts))).toBe(rows);
+  });
+});
+
+describe("newestCpChange", () => {
+  const entry = (date: string, leveretCpWatts: number | null): CpHistoryEntry => ({
+    date,
+    leveretCpWatts,
+    strydCpWatts: null,
+    runId: `run_${date}`,
+  });
+
+  it("gives the change of the newest CP point, past repeats of the same CP", () => {
+    const history = [
+      entry("2026-11-01", 296),
+      entry("2026-11-08", 301),
+      entry("2026-11-15", 301),
+      entry("2026-11-22", null),
+    ];
+    expect(newestCpChange(history)).toBe(5);
+  });
+
+  it("gives null for a first CP", () => {
+    expect(newestCpChange([entry("2026-11-01", 296)])).toBeNull();
+  });
+});
+
+describe("zoneShift", () => {
+  it("shifts the threshold zone from the current to the new CP", () => {
+    expect(zoneShift(DEFAULT_BOUNDARIES, 305, 308)).toStrictEqual({
+      id: "Z4",
+      from: { min: 284, max: 305 },
+      to: { min: 286, max: 308 },
+    });
+  });
+
+  it("uses the boundaries that it gets", () => {
+    expect(zoneShift([75, 85, 95, 100], 275, 301)).toStrictEqual({
+      id: "Z4",
+      from: { min: 261, max: 275 },
+      to: { min: 286, max: 301 },
+    });
+  });
+});
+
+describe("predictionText", () => {
+  it("names this CP when the predictions use it", () => {
+    expect(predictionText(293, { watts: 292.7, source: "fitted" }, true)).toBe(
+      "Race predictions use this CP.",
+    );
+  });
+
+  it("names the manual CP when the predictions use it", () => {
+    expect(predictionText(293, { watts: 298, source: "manual" }, true)).toBe(
+      "Race predictions use the manual CP of 298 W.",
+    );
+  });
+
+  it("gives null without a prediction or a CP", () => {
+    expect(predictionText(293, { watts: 293, source: "fitted" }, false)).toBeNull();
+    expect(predictionText(293, null, true)).toBeNull();
+  });
+});

@@ -286,20 +286,18 @@ describe("the fitness page with records and a manual CP", () => {
         const strip = HtmlLocator.role("region", { name: "Best efforts" });
         const km = Locator.inside(strip, HtmlLocator.role("group", { name: "Best 1 km" }));
         yield* play.expect(Locator.inside(km, Locator.text("3:21"))).toExist();
-        yield* play
-          .expect(Locator.inside(km, Locator.text("3:21 /km · 360 W · 172 bpm")))
-          .toExist();
+        yield* play.expect(Locator.inside(km, Locator.text("1K"))).toExist();
         const run = play.root.get(
-          Locator.inside(km, HtmlLocator.role("link", { name: "2025-06-01" })),
+          Locator.inside(km, HtmlLocator.role("link", { name: "Sun 1 Jun" })),
         );
         expect(run.attrs?.["href"]).toBe("/runs/run_fast_km");
         const five = Locator.inside(strip, HtmlLocator.role("group", { name: "Best 5 km" }));
-        yield* play.expect(Locator.inside(five, Locator.text("3:54 /km"))).toExist();
+        yield* play.expect(Locator.inside(five, Locator.text("19:30"))).toExist();
         yield* play
           .expect(Locator.inside(strip, HtmlLocator.role("group", { name: "Best Half marathon" })))
           .toExist();
 
-        const year = HtmlLocator.role("button", { name: "This year" });
+        const year = HtmlLocator.role("button", { name: "2026" });
         yield* play.click(year);
         yield* play.expect(year).toHaveAttribute("aria-pressed", "true");
         yield* play.expect(Locator.inside(km, Locator.text("3:34"))).toExist();
@@ -307,11 +305,43 @@ describe("the fitness page with records and a manual CP", () => {
       }),
     );
 
+    it.effect("shows the candidate in the CP history and no CP update card", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const history = HtmlLocator.role("table", { name: "Critical power" });
+        yield* play.expect(history).toExist();
+        yield* play.expect(HtmlLocator.role("region", { name: "CP update" })).toBeAbsent();
+        const newest = play.root.get(Locator.inside(history, Locator.attr("data-newest", "true")));
+        expect(Locator.textOf(newest)).toMatch(/^Thu 15 Oct 2026Auto288/u);
+      }),
+    );
+
+    it.effect("credits no efforts to a CP that the loaded runs do not give", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const history = HtmlLocator.role("table", { name: "Critical power" });
+        yield* play.expect(history).toExist();
+        expect(
+          Locator.all(play.root.get(history), Locator.className("rr-fit-effort")),
+        ).toStrictEqual([]);
+        yield* play
+          .expect(Locator.inside(history, Locator.text("Why 288 W · contributing efforts")))
+          .toBeAbsent();
+        yield* play
+          .expect(Locator.inside(history, Locator.text("Race predictions use this CP.")))
+          .toBeAbsent();
+      }),
+    );
+  });
+
+  layer(appTest("/plan", api.layer), { buildPerTest: true })("/plan", (it) => {
     it.effect("offers the fitted CP and keeps the manual CP for the visit", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const card = HtmlLocator.role("region", { name: "CP update" });
-        yield* play.expect(Locator.inside(card, Locator.text("New CP 288 W (+7 W)"))).toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("New CP candidate"))).toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("+7 W"))).toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("281 W"))).toExist();
         // The loaded runs give no fit of 288 W, so the card names no efforts and no fit error.
         yield* play
           .expect(Locator.inside(card, Locator.text("Fitness report · 90 days")))
@@ -319,6 +349,9 @@ describe("the fitness page with records and a manual CP", () => {
         const before = sent(api, "PATCH").length;
         yield* play.click(HtmlLocator.role("button", { name: "Keep 281 W" }));
         yield* play.expect(card).toBeAbsent();
+        yield* play
+          .expect(Locator.className("rr-cp-update-status"))
+          .toHaveText("Keeping 281 W for this visit.");
         expect(Arr.drop(sent(api, "PATCH"), before)).toStrictEqual([]);
       }),
     );
@@ -328,7 +361,9 @@ describe("the fitness page with records and a manual CP", () => {
         const before = sent(api, "PATCH").length;
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.click(HtmlLocator.role("button", { name: "Accept 288 W" }));
-        yield* play.expect(HtmlLocator.role("status")).toHaveText("Manual CP set to 288 W.");
+        yield* play
+          .expect(Locator.className("rr-cp-update-status"))
+          .toHaveText("Manual CP set to 288 W.");
         yield* play.expect(HtmlLocator.role("region", { name: "CP update" })).toBeAbsent();
         const patches = Arr.drop(sent(api, "PATCH"), before);
         expect(urlsOf(patches)).toStrictEqual(["http://api.test/settings"]);
@@ -348,16 +383,95 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
   });
 
   layer(appTest("/fitness", api.layer), { buildPerTest: true })("/fitness", (it) => {
+    it.effect("keeps the history and the power duration in one row beside each other", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(HtmlLocator.role("region", { name: "Power duration" })).toExist();
+        yield* play.expect(HtmlLocator.role("region", { name: "CP update" })).toBeAbsent();
+        const row = play.root.get(Locator.className("rr-fit-row"));
+        expect(
+          Arr.map(
+            Locator.all(row, Locator.tag("section")),
+            (section) => section.attrs?.["aria-label"],
+          ),
+        ).toStrictEqual(["Critical power history", "Power duration"]);
+      }),
+    );
+
+    it.effect("credits the efforts to the fitted CP and names the CP of the predictions", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const history = HtmlLocator.role("table", { name: "Critical power" });
+        yield* play
+          .expect(Locator.inside(history, Locator.text("Why 301 W · contributing efforts")))
+          .toExist();
+        yield* play
+          .expect(
+            Locator.inside(history, Locator.text("Race predictions use the manual CP of 275 W.")),
+          )
+          .toExist();
+      }),
+    );
+  });
+
+  layer(appTest("/plan", api.layer), { buildPerTest: true })("/plan", (it) => {
     it.effect("names the efforts and the error of the fit that gives the CP", () =>
       Effect.gen(function* () {
         const fit = criticalPowerFit(seasonRuns);
         expect(fit).toMatchObject({ cpWatts: 300, effortCount: 8 });
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const card = HtmlLocator.role("region", { name: "CP update" });
-        yield* play.expect(Locator.inside(card, Locator.text("New CP 301 W (+26 W)"))).toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("301 W"))).toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("+26 W"))).toExist();
         yield* play
-          .expect(Locator.inside(card, Locator.text("8 efforts · 90 days · fit error 0.0%")))
+          .expect(
+            Locator.inside(
+              card,
+              Locator.text("Contributing efforts · 8 in 90 days · fit error 0.0%"),
+            ),
+          )
           .toExist();
+      }),
+    );
+
+    it.effect("previews the shift of the threshold zone at the new CP", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play
+          .expect(HtmlLocator.role("group", { name: "Zone shift preview" }))
+          .toHaveText(
+            "Zone shift previewZ4256\u2013275 W\u2192 to 280\u2013301 WApplies to future workouts only",
+          );
+      }),
+    );
+
+    it.effect("sits beside the Adapt plan card in the bottom row", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(HtmlLocator.role("region", { name: "CP update" })).toExist();
+        const row = play.root.get(Locator.className("rr-plan-bottom"));
+        expect(
+          Arr.map(
+            Locator.all(row, Locator.tag("section")),
+            (section) => section.attrs?.["aria-label"],
+          ),
+        ).toStrictEqual(["Adapt plan", "CP update"]);
+      }),
+    );
+  });
+
+  layer(appTest("/settings", api.layer), { buildPerTest: true })("/settings", (it) => {
+    it.effect("previews the zone shift with the zones of the session", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(HtmlLocator.label("Z3 to Z4"), "95");
+        yield* play.click(HtmlLocator.role("button", { name: "Save" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
+        const router = yield* Router.Router;
+        yield* router.navigate(AppRoute.Plan.href());
+        yield* play
+          .expect(HtmlLocator.role("group", { name: "Zone shift preview" }))
+          .toHaveText(/Z4261\u2013275 W\u2192 to 286\u2013301 W/u);
       }),
     );
   });

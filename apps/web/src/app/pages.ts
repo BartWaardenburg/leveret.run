@@ -6,6 +6,8 @@ import type * as Layer from "effect/Layer";
 import { HtmlServer } from "effect/ui/html";
 import { layerHttp } from "effect/ui/html/HtmlServerHttp";
 import { App } from "./App.ts";
+import { fitnessStyle } from "./pages/fitness/styles.ts";
+import { cpUpdateStyle } from "./pages/plan/cpUpdateStyle.ts";
 import { AppRoute } from "./routes.ts";
 
 /**
@@ -28,8 +30,8 @@ const FAVICON_SVG =
 /** The favicon as a data URL, so the page needs no extra request for it. */
 const FAVICON_HREF = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`;
 
-/** The Reed Rhythm tokens as CSS custom properties, and the base stylesheet. */
-const PAGE_STYLE = `${cssText()}${reedRhythmStyle}`;
+/** The Reed Rhythm tokens as CSS custom properties, the base stylesheet, and the page styles. */
+const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}`;
 
 /**
  * The HTML document around a rendered page. The `state` script carries the

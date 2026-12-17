@@ -418,7 +418,7 @@ export interface CpProvenance {
 }
 
 /** The standard durations that the CP history shows for each run. */
-export const CP_EFFORT_SECONDS: ReadonlyArray<number> = [180, 720, 1200];
+const CP_EFFORT_SECONDS: ReadonlyArray<number> = [180, 720, 1200];
 
 /**
  * The provenance of each critical power, newest first: `test` for a run of

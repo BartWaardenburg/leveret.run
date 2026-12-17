@@ -1,9 +1,9 @@
 import * as Arr from "effect/Array";
-import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { UiAtom, UiSchema } from "effect/ui";
+import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
+import { SavedZones } from "../../savedZones.ts";
 import { ariaFlag, cardHeading, headCell, numberCell } from "../../view.ts";
 import {
   type BoundaryUnit,
@@ -26,20 +26,6 @@ const ZonesMessage = UiSchema.TaggedEnum({
 });
 
 type ZonesMessage = typeof ZonesMessage.Type;
-
-/**
- * The saved boundaries of each user in percent of CP. The App holds the
- * registry, so the boundaries stay while the runner moves between pages and
- * end with the browser session.
- */
-const savedZonesAtom = Atom.family((_userId: string) =>
-  Atom.make<ReadonlyArray<number>>(DEFAULT_BOUNDARIES).pipe(Atom.keepAlive),
-);
-
-const SavedZones = UiAtom.family(savedZonesAtom, {
-  name: "SavedZones",
-  schema: Schema.Array(Schema.Finite),
-});
 
 /** No typed text: each field shows its boundary in the unit of the fields. */
 const NO_TEXTS: ReadonlyArray<string | null> = Arr.map(DEFAULT_BOUNDARIES, () => null);
