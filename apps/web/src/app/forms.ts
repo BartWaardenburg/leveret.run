@@ -53,7 +53,8 @@ export const submitForm = <Request, Next>(
 
 /**
  * One labelled text or number field of an add form. A `ref` names the input,
- * so a command can move the focus to it.
+ * so a command can move the focus to it. `invalid` links an error message
+ * with `aria-invalid` and `aria-describedby`.
  */
 export const formInput = <Message>(
   h: Html.H<Message>,
@@ -61,16 +62,20 @@ export const formInput = <Message>(
   value: string,
   onInput: (text: string) => Message,
   ref?: Renderer.Ref<HTMLInputElement>,
+  invalid?: { readonly describedBy: string },
 ): Label<Message> =>
   h.label.class("rr-field").children(
     field.label,
     (ref === undefined ? h.input : h.input.ref(ref))
       .class("rr-input")
-      .attrs(
-        field.numeric
+      .attrs({
+        ...(field.numeric
           ? { type: "number", inputmode: "decimal", min: "0", step: "any", name: field.name }
-          : { type: "text", name: field.name, autocomplete: "off" },
-      )
+          : { type: "text", name: field.name, autocomplete: "off" }),
+        ...(invalid === undefined
+          ? {}
+          : { "aria-invalid": "true", "aria-describedby": invalid.describedBy }),
+      })
       .value(value)
       .on("input", ({ value: text }) => onInput(text)),
   );

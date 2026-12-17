@@ -6,7 +6,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Html, HtmlServer } from "effect/ui/html";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { AppShell } from "../src/components/AppShell.ts";
 import { MetricStatView, MISSING_VALUE } from "../src/components/MetricStatView.ts";
@@ -380,10 +380,44 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       });
       yield* play.fire(HtmlLocator.role("img"), "keydown", key("End"));
       yield* play.expect(Locator.attr("data-readout")).toHaveText("0:03·230 W");
+      yield* play.fire(HtmlLocator.role("img"), "keydown", key("Home"));
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:00·200 W");
+      yield* play.fire(HtmlLocator.role("img"), "keydown", key("ArrowRight"));
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:01·210 W");
       yield* play.fire(HtmlLocator.role("img"), "keydown", key("ArrowLeft"));
-      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:02·220 W");
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:00·200 W");
       yield* play.fire(HtmlLocator.role("img"), "keydown", key("Escape"));
       yield* play.expect(Locator.attr("data-readout")).toHaveText("");
+    }),
+  );
+
+  it.effect("TimeSeriesChartView prevents default scrolling on Home, End, and Arrow keys", () =>
+    Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(TimeSeriesChartView, {
+        title: "Power",
+        lanes: [{ kind: "power", values: [200, 210, 220, 230] }],
+      });
+      const key = (name: string) => ({
+        key: name,
+        code: name,
+        shift: false,
+        ctrl: false,
+        alt: false,
+        meta: false,
+        composing: false,
+        repeat: false,
+        editable: false,
+      });
+      for (const name of ["Home", "End", "ArrowLeft", "ArrowRight"]) {
+        scene.fire(HtmlLocator.role("img"), "keydown", key(name));
+        expect(scene.defaultPrevented).toBe(true);
+      }
+      scene.fire(HtmlLocator.role("img"), "keydown", key("Escape"));
+      expect(scene.defaultPrevented).toBe(true);
+      scene.emitted(ChartEvents.ClearedRange());
+      scene.fire(HtmlLocator.role("img"), "keydown", key("Tab"));
+      expect(scene.defaultPrevented).toBe(false);
+      scene.expectIgnored();
     }),
   );
 

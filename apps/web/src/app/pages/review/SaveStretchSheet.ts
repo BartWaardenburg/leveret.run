@@ -40,8 +40,11 @@ type SheetMessage = typeof SheetMessage.Type;
 /** What the sheet tells the review: the runner closed it. */
 const SheetEvents = UiSchema.TaggedEnum({ Closed: {} });
 
-/** The name field, which takes the focus when the sheet opens. */
+/** The name field, which takes the focus when the sheet opens or fails validation. */
 const NAME_FIELD = Html.ref("StretchSheetName", "input");
+
+/** The id of the validation error linked to the name field. */
+const SHEET_ERROR_ID = "stretch-sheet-error";
 
 /** Saves a Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRangeStretch", {
@@ -137,7 +140,9 @@ export const SaveStretchSheet = Html.component({
         });
         return checked.ok
           ? $.evolve({ state: SheetState.Saving() }).run(CreateStretch.make(checked.request))
-          : $.evolve({ state: SheetState.Failed({ reason: checked.reason }) });
+          : $.evolve({ state: SheetState.Failed({ reason: checked.reason }) }).run(
+              HtmlCommand.focus(NAME_FIELD, () => Component.noop),
+            );
       },
       SavedStretch: ($, { name }) => $.evolve({ state: SheetState.Saved({ name }) }),
       FailedStretch: ($, { reason }) => $.evolve({ state: SheetState.Failed({ reason }) }),
@@ -164,6 +169,7 @@ export const SaveStretchSheet = Html.component({
                     model.draft.name,
                     (text) => SheetMessage.UpdatedField({ field: "name", text }),
                     NAME_FIELD,
+                    model.state._tag === "Failed" ? { describedBy: SHEET_ERROR_ID } : undefined,
                   ),
                   formInput(
                     h,
@@ -190,7 +196,10 @@ export const SaveStretchSheet = Html.component({
                       .on("click", SheetMessage.Closed())
                       .children("Cancel"),
                     model.state._tag === "Failed"
-                      ? h.p.attr("role", "alert").class("rr-alert").children(model.state.reason)
+                      ? h.p
+                          .attrs({ id: SHEET_ERROR_ID, role: "alert" })
+                          .class("rr-alert")
+                          .children(model.state.reason)
                       : null,
                   ),
                 ),

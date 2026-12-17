@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { CP_CHANGE_MIN_W, type CpChange, cpChange } from "../criticalPower.ts";
+import { CP_CHANGE_MIN_W, type CpChange, cpChange, effectiveCp } from "../criticalPower.ts";
 import { clockText, finite, numberText, shortDayText, signedText } from "../format.ts";
 import {
   GetFitness,
@@ -123,9 +123,17 @@ const recordCell = (h: Html.H<FitnessMessage>, distance: DistanceRecords, scope:
         : h.span
             .class("rr-best-meta")
             .children(
-              `${clockText(recordPace(record.elapsedSeconds, distance.distanceM))} /km`,
-              record.avgPower === null ? null : ` · ${numberText(record.avgPower)} W`,
-              record.avgHr === null ? null : ` · ${numberText(record.avgHr)} bpm`,
+              h.span
+                .class("rr-best-meta-item")
+                .children(
+                  `${clockText(recordPace(record.elapsedSeconds, distance.distanceM))} /km`,
+                ),
+              record.avgPower === null
+                ? null
+                : h.span.class("rr-best-meta-item").children(` · ${numberText(record.avgPower)} W`),
+              record.avgHr === null
+                ? null
+                : h.span.class("rr-best-meta-item").children(` · ${numberText(record.avgHr)} bpm`),
             ),
       record === null
         ? null
@@ -362,48 +370,56 @@ const typeBadge = <M>(h: Html.H<M>, source: CpProvenance["source"]) =>
 
 /** The CP history with the type and the efforts behind each critical power. */
 const cpHistoryTable = <M>(h: Html.H<M>, rows: ReadonlyArray<CpProvenance>) =>
-  h.div.class("rr-table-wrap").children(
-    h.table
-      .class("rr-table")
-      .attr("aria-label", "Critical power")
-      .children(
-        h.thead(
-          h.tr(
-            headCell(h, "Date", false),
-            headCell(h, "Type", false),
-            Arr.map(CP_EFFORT_SECONDS, (seconds) => headCell(h, `${minutesText(seconds)} W`, true)),
-            headCell(h, "CP W", true),
-            headCell(h, "Stryd CP W", true),
-            headCell(h, "vs Stryd W", true),
-            headCell(h, "Change W", true),
+  h.div
+    .class("rr-table-wrap")
+    .attrs({ tabindex: "0", role: "region", "aria-label": "Critical power history" })
+    .children(
+      h.table
+        .class("rr-table")
+        .attr("aria-label", "Critical power")
+        .children(
+          h.thead(
+            h.tr(
+              headCell(h, "Date", false),
+              headCell(h, "Type", false),
+              Arr.map(CP_EFFORT_SECONDS, (seconds) =>
+                headCell(h, `${minutesText(seconds)} W`, true),
+              ),
+              headCell(h, "CP W", true),
+              headCell(h, "Stryd CP W", true),
+              headCell(h, "vs Stryd W", true),
+              headCell(h, "Change W", true),
+            ),
           ),
-        ),
-        h.tbody(
-          Arr.map(rows, (row) =>
-            h.tr.key(`${row.entry.date}-${row.entry.runId}`).children(
-              h.td.children(
-                h.a
-                  .attr("href", AppRoute.RunReview.href({ params: { runId: row.entry.runId } }))
-                  .children(row.entry.date),
-              ),
-              h.td.children(typeBadge(h, row.source)),
-              Arr.map(row.efforts, (effort) =>
-                h.td.key(String(effort.seconds)).class("rr-num").children(numberText(effort.watts)),
-              ),
-              numberCell(h, numberText(row.entry.leveretCpWatts), true),
-              numberCell(h, numberText(row.entry.strydCpWatts)),
-              numberCell(
-                h,
-                signedText(
-                  cpDelta(finite(row.entry.leveretCpWatts), finite(row.entry.strydCpWatts)),
+          h.tbody(
+            Arr.map(rows, (row) =>
+              h.tr.key(`${row.entry.date}-${row.entry.runId}`).children(
+                h.td.children(
+                  h.a
+                    .attr("href", AppRoute.RunReview.href({ params: { runId: row.entry.runId } }))
+                    .children(row.entry.date),
                 ),
+                h.td.children(typeBadge(h, row.source)),
+                Arr.map(row.efforts, (effort) =>
+                  h.td
+                    .key(String(effort.seconds))
+                    .class("rr-num")
+                    .children(numberText(effort.watts)),
+                ),
+                numberCell(h, numberText(row.entry.leveretCpWatts), true),
+                numberCell(h, numberText(row.entry.strydCpWatts)),
+                numberCell(
+                  h,
+                  signedText(
+                    cpDelta(finite(row.entry.leveretCpWatts), finite(row.entry.strydCpWatts)),
+                  ),
+                ),
+                numberCell(h, signedText(row.change)),
               ),
-              numberCell(h, signedText(row.change)),
             ),
           ),
         ),
-      ),
-  );
+    );
 
 /** The bests of the loaded runs at the standard durations, each with the run that holds it. */
 const bestsStrip = <M>(h: Html.H<M>, runs: ReadonlyArray<RunSummary>) => {
@@ -533,91 +549,98 @@ const loadChart = <M>(h: Html.H<M>, series: ReadonlyArray<FitnessDailyPoint>) =>
         h.span(h.span.class("rr-swatch").style({ background: palette.deepOlive }), "Fitness"),
         h.span(h.span.class("rr-swatch").style({ background: palette.deepHeather }), "Fatigue"),
       ),
-    h.svg
-      .attrs({
-        viewBox: `0 0 ${CHART.width} ${CHART.height}`,
-        width: String(CHART.width),
-        height: String(CHART.height),
-        role: "img",
-        "aria-label": `Load, fitness and fatigue: last ${days.length} days`,
-        "font-family": fontStack("sans"),
-      })
-      .style({ display: "block", width: "100%", height: "auto", marginTop: "10px" })
+    h.div
+      .class("rr-chart-scroll")
+      .attrs({ tabindex: "0", role: "region", "aria-label": "Load, fitness and fatigue chart" })
       .children(
-        Arr.map(ticks, (value) =>
-          h.g.key(`tick-${value}`).children(
-            h.line.attrs({
-              x1: String(CHART.left),
-              y1: String(y(value)),
-              x2: String(CHART.width - CHART.right),
-              y2: String(y(value)),
-              stroke: palette.ink,
-              "stroke-opacity": value === 0 ? "0.12" : "0.06",
-              "shape-rendering": "crispEdges",
-            }),
-            text(CHART.left - 8, y(value) + 4, "end", String(Math.round(value)), "label"),
-          ),
-        ),
-        h.g.attr("data-series", "load").children(
-          Arr.map(days, (day, index) =>
-            h.rect.key(day.date).attrs({
-              x: String(round(x(index) - barWidth / 2)),
-              y: String(y(day.load)),
-              width: String(barWidth),
-              height: String(round(y(0) - y(day.load))),
-              rx: String(Math.min(2, barWidth / 2)),
-              fill: palette.olive,
-              "fill-opacity": LOAD_BAR_OPACITY,
-            }),
-          ),
-        ),
-        days.length === 1 && days[0] !== undefined
-          ? h.circle.attrs({
-              cx: String(x(0)),
-              cy: String(y(days[0].fitness)),
-              r: "3",
-              fill: palette.deepOlive,
-              "data-series": "fitness",
+        h.div.style({ minWidth: "560px" }).children(
+          h.svg
+            .attrs({
+              viewBox: `0 0 ${CHART.width} ${CHART.height}`,
+              width: String(CHART.width),
+              height: String(CHART.height),
+              role: "img",
+              "aria-label": `Load, fitness and fatigue: last ${days.length} days`,
+              "font-family": fontStack("sans"),
             })
-          : h.path.attrs({
-              d: seriesPath(days, (day) => day.fitness, x, y),
-              fill: "none",
-              stroke: palette.deepOlive,
-              "stroke-width": "1.8",
-              "stroke-linecap": "round",
-              "stroke-linejoin": "round",
-              "data-series": "fitness",
-            }),
-        days.length === 1 && days[0] !== undefined
-          ? h.circle.attrs({
-              cx: String(x(0)),
-              cy: String(y(days[0].fatigue)),
-              r: "3",
-              fill: palette.deepHeather,
-              "data-series": "fatigue",
-            })
-          : h.path.attrs({
-              d: seriesPath(days, (day) => day.fatigue, x, y),
-              fill: "none",
-              stroke: palette.deepHeather,
-              "stroke-width": "1.8",
-              "stroke-linecap": "round",
-              "stroke-linejoin": "round",
-              "data-series": "fatigue",
-            }),
-        Arr.flatMap(labelDays, (index) =>
-          Option.match(Arr.get(days, index), {
-            onNone: () => [],
-            onSome: (day) => [
-              text(
-                x(index),
-                CHART.height - 6,
-                index === 0 ? "start" : index === days.length - 1 ? "end" : "middle",
-                day.date,
-                `date-${day.date}`,
+            .style({ display: "block", width: "100%", height: "auto", marginTop: "10px" })
+            .children(
+              Arr.map(ticks, (value) =>
+                h.g.key(`tick-${value}`).children(
+                  h.line.attrs({
+                    x1: String(CHART.left),
+                    y1: String(y(value)),
+                    x2: String(CHART.width - CHART.right),
+                    y2: String(y(value)),
+                    stroke: palette.ink,
+                    "stroke-opacity": value === 0 ? "0.12" : "0.06",
+                    "shape-rendering": "crispEdges",
+                  }),
+                  text(CHART.left - 8, y(value) + 4, "end", String(Math.round(value)), "label"),
+                ),
               ),
-            ],
-          }),
+              h.g.attr("data-series", "load").children(
+                Arr.map(days, (day, index) =>
+                  h.rect.key(day.date).attrs({
+                    x: String(round(x(index) - barWidth / 2)),
+                    y: String(y(day.load)),
+                    width: String(barWidth),
+                    height: String(round(y(0) - y(day.load))),
+                    rx: String(Math.min(2, barWidth / 2)),
+                    fill: palette.olive,
+                    "fill-opacity": LOAD_BAR_OPACITY,
+                  }),
+                ),
+              ),
+              days.length === 1 && days[0] !== undefined
+                ? h.circle.attrs({
+                    cx: String(x(0)),
+                    cy: String(y(days[0].fitness)),
+                    r: "3",
+                    fill: palette.deepOlive,
+                    "data-series": "fitness",
+                  })
+                : h.path.attrs({
+                    d: seriesPath(days, (day) => day.fitness, x, y),
+                    fill: "none",
+                    stroke: palette.deepOlive,
+                    "stroke-width": "1.8",
+                    "stroke-linecap": "round",
+                    "stroke-linejoin": "round",
+                    "data-series": "fitness",
+                  }),
+              days.length === 1 && days[0] !== undefined
+                ? h.circle.attrs({
+                    cx: String(x(0)),
+                    cy: String(y(days[0].fatigue)),
+                    r: "3",
+                    fill: palette.deepHeather,
+                    "data-series": "fatigue",
+                  })
+                : h.path.attrs({
+                    d: seriesPath(days, (day) => day.fatigue, x, y),
+                    fill: "none",
+                    stroke: palette.deepHeather,
+                    "stroke-width": "1.8",
+                    "stroke-linecap": "round",
+                    "stroke-linejoin": "round",
+                    "data-series": "fatigue",
+                  }),
+              Arr.flatMap(labelDays, (index) =>
+                Option.match(Arr.get(days, index), {
+                  onNone: () => [],
+                  onSome: (day) => [
+                    text(
+                      x(index),
+                      CHART.height - 6,
+                      index === 0 ? "start" : index === days.length - 1 ? "end" : "middle",
+                      day.date,
+                      `date-${day.date}`,
+                    ),
+                  ],
+                }),
+              ),
+            ),
         ),
       ),
   );
@@ -662,7 +685,7 @@ interface FitnessState {
   readonly failure: string | null;
 }
 
-/** The CP consent card, the status after an accept, or the failure of the accept. */
+/** The CP consent card, the status after an accept or keep, or the failure of the accept. */
 const cpConsent = (
   h: Html.H<FitnessMessage>,
   state: FitnessState,
@@ -670,10 +693,16 @@ const cpConsent = (
   provenance: string,
 ) => {
   const change = cpChange(state.settings, cp);
+  const dismissed = change !== null && change.fittedWatts === state.kept;
   return [
-    change === null || change.fittedWatts === state.kept
-      ? null
-      : cpConsentCard(h, change, provenance, state.saving),
+    change === null || dismissed ? null : cpConsentCard(h, change, provenance, state.saving),
+    dismissed
+      ? h.p
+          .attr("role", "status")
+          .class("rr-status")
+          .style({ margin: "0" })
+          .children(`Keeping ${change.currentWatts} W for this visit.`)
+      : null,
     state.accepted === null
       ? null
       : h.p
@@ -687,6 +716,21 @@ const cpConsent = (
   ];
 };
 
+/** The detail of the CP hero: manual mode shows `Manual`, fitted mode shows the latest change and W′. */
+const cpHeroDetail = (
+  active: { readonly watts: number; readonly source: "manual" | "fitted" } | null,
+  rows: ReadonlyArray<CpProvenance>,
+  wPrimeKj: number | null,
+): { readonly change: string; readonly context: string } | undefined => {
+  if (active?.source === "manual") {
+    return {
+      change: "Manual",
+      context: wPrimeKj === null ? "" : `· W′ ${numberText(wPrimeKj, 1)} kJ`,
+    };
+  }
+  return cpDetail(rows, wPrimeKj);
+};
+
 const report = (
   h: Html.H<FitnessMessage>,
   value: FitnessReportDocument,
@@ -695,6 +739,7 @@ const report = (
 ) => {
   const rows = cpProvenance(value.cpHistory, runs);
   const cp = finite(value.latestCpWatts);
+  const activeCp = effectiveCp(state.settings, cp);
   const fit = cp === null ? null : criticalPowerFit(runs);
   const newest = Arr.reduce(runs, 0, (latest, run) => Math.max(latest, run.startedAt));
   const checks = effortEligibility(runs, newest);
@@ -711,11 +756,11 @@ const report = (
           h,
           "cp",
           "Critical power",
-          cp,
+          activeCp === null ? null : activeCp.watts,
           "W",
           0,
           "power",
-          cpDetail(rows, fit === null ? null : fit.wPrimeKj),
+          cpHeroDetail(activeCp, rows, fit === null ? null : fit.wPrimeKj),
         ),
         hero(
           h,
@@ -760,27 +805,30 @@ const report = (
         h.div.class("rr-card-head").children(cardHeading(h, "Fitness, fatigue and form")),
         recent.length === 0
           ? h.p.class("rr-muted").children("No load.")
-          : h.div.class("rr-table-wrap").children(
-              h.table
-                .class("rr-table")
-                .attr("aria-label", "Fitness, fatigue and form")
-                .children(
-                  headRow(h, ["Date", "Load", "Fitness", "Fatigue", "Form"]),
-                  h.tbody(
-                    Arr.map(recent, (point) =>
-                      h.tr
-                        .key(point.date)
-                        .children(
-                          h.td.class("rr-muted").children(point.date),
-                          numberCell(h, numberText(point.load, 1)),
-                          numberCell(h, numberText(point.fitness, 1), true),
-                          numberCell(h, numberText(point.fatigue, 1)),
-                          numberCell(h, numberText(point.form, 1)),
-                        ),
+          : h.div
+              .class("rr-table-wrap")
+              .attrs({ tabindex: "0", role: "region", "aria-label": "Fitness, fatigue and form" })
+              .children(
+                h.table
+                  .class("rr-table")
+                  .attr("aria-label", "Fitness, fatigue and form")
+                  .children(
+                    headRow(h, ["Date", "Load", "Fitness", "Fatigue", "Form"]),
+                    h.tbody(
+                      Arr.map(recent, (point) =>
+                        h.tr
+                          .key(point.date)
+                          .children(
+                            h.td.class("rr-muted").children(point.date),
+                            numberCell(h, numberText(point.load, 1)),
+                            numberCell(h, numberText(point.fitness, 1), true),
+                            numberCell(h, numberText(point.fatigue, 1)),
+                            numberCell(h, numberText(point.form, 1)),
+                          ),
+                      ),
                     ),
                   ),
-                ),
-            ),
+              ),
       ),
     );
 };

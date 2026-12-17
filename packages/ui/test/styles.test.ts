@@ -83,4 +83,23 @@ describe("the contrast of the controls (WCAG 2.2 AA, 1.4.11)", () => {
     expect(placeholder).not.toBeNull();
     expect(contrast(placeholder ?? "", palette.paper)).toBeGreaterThanOrEqual(3);
   });
+
+  it("draws empty load pips and HR micro-bar tracks at 3:1 on white cards", () => {
+    const pipBg = /background: ([^;]+);/u.exec(declarations(".rr-pip"));
+    const pip = opaqueColor(pipBg?.[1] ?? "");
+    expect(pip).not.toBeNull();
+    expect(contrast(pip ?? "", palette.surface)).toBeGreaterThanOrEqual(3);
+
+    const hrBg = /background: ([^;]+);/u.exec(declarations(".rr-hr-bar"));
+    const hr = opaqueColor(hrBg?.[1] ?? "");
+    expect(hr).not.toBeNull();
+    expect(contrast(hr ?? "", palette.surface)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("draws missing result dashes at 4.5:1 on white cards", () => {
+    const color = /color: ([^;]+);/u.exec(declarations(".rr-none"));
+    const dash = opaqueColor(color?.[1] ?? "");
+    expect(dash).not.toBeNull();
+    expect(contrast(dash ?? "", palette.surface)).toBeGreaterThanOrEqual(4.5);
+  });
 });

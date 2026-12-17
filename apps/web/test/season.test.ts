@@ -123,7 +123,7 @@ describe("the season on the test host", () => {
           for (const group of stats) {
             expect(group.attrs?.["aria-hidden"]).toBeUndefined();
             expect(Locator.textOf(group)).toMatch(
-              /^Distance [\d.]+kmTime [\d:]+timePower \d+WHeart rate \d+bpm$/u,
+              /^Distance [\d.]+kmTime [\d:]+Pace [\d:]+\/kmPower \d+WHeart rate \d+bpm$/u,
             );
           }
         }),
@@ -133,7 +133,7 @@ describe("the season on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(HtmlLocator.role("region", { name: "Telemetry" }))
+            .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
             .toHaveText(/CP301 W.*W′18\.0 kJ.*Runs11.*Synced.*Last run16 Dec 2026/u);
         }),
       );
@@ -244,7 +244,7 @@ describe("the season on the test host", () => {
           .expect(HtmlLocator.role("group", { name: "Efforts in 90 days" }))
           .toHaveText(/3 min.*12 min.*20 min/u);
         yield* play
-          .expect(HtmlLocator.role("region", { name: "Telemetry" }))
+          .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
           .toHaveText(/CPNot fittedW′-/u);
       }),
     );

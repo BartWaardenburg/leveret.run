@@ -32,13 +32,15 @@ import {
   writeFailureText,
 } from "../leveret.ts";
 import {
+  activeWeekNumber,
   ADAPTATION_NAMES,
   firstNewAdaptation,
   firstWeekStart,
   goalRaceWith,
+  isoDateOf,
   mondayOf,
   newAdaptation,
-  parseClock,
+  parseGoalClock,
   PHASE_NAMES,
   type PlanBlock,
   planDiff,
@@ -98,6 +100,7 @@ const PlanModel = Schema.Struct({
   goalRace: Schema.NullOr(GoalRace),
   goalInvalid: Schema.Boolean,
   startDate: Schema.NullOr(Schema.String),
+  todayDate: Schema.NullOr(Schema.String),
   block: Schema.NullOr(PlanBlockSchema),
   history: Schema.Array(PlanBlockSchema),
   changeKind: AdaptationSchema,
@@ -111,7 +114,7 @@ const PlanModel = Schema.Struct({
 type PlanModel = typeof PlanModel.Type;
 
 const PlanMessage = UiSchema.TaggedEnum({
-  StartedSeason: { startDate: Schema.String },
+  StartedSeason: { startDate: Schema.String, todayDate: Schema.String },
   ChoseDistance: { value: Schema.String },
   UpdatedGoal: { text: Schema.String },
   CommittedGoal: {},
@@ -173,10 +176,12 @@ class StorePlan extends Command.Service<StorePlan>()("leveret/StorePlan", {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
 }
 
-/** Gives the start of a starter season: the Monday of the current week. */
+/** Gives the start of a starter season and today's UTC date. */
 const StartSeason = Command.make("leveret/StartSeason", {}, () =>
   Clock.currentTimeMillis.pipe(
-    Effect.map((now) => PlanMessage.StartedSeason({ startDate: mondayOf(now) })),
+    Effect.map((now) =>
+      PlanMessage.StartedSeason({ startDate: mondayOf(now), todayDate: isoDateOf(now) }),
+    ),
   ),
 );
 
@@ -282,6 +287,7 @@ const blockFields = (
 const initialModel = (saved: TrainingPlan | null): PlanModel => ({
   ...goalFields(saved?.goalRace ?? null),
   ...blockFields(saved),
+  todayDate: null,
   history: [],
   changeKind: "vacation",
   previewing: false,
@@ -333,7 +339,8 @@ const rangeScale = (prediction: RacePrediction, goal: number | null) => {
 };
 
 /** The problem text of a goal time that does not parse. */
-const GOAL_PROBLEM = "Enter the goal time as h:mm:ss or mm:ss. The plan keeps the last valid goal.";
+const GOAL_PROBLEM =
+  "Enter the goal time as H:MM:SS (for example 1:29:00). The plan keeps the last valid goal.";
 
 /**
  * The race goal card: the distance, the goal time and the predicted range
@@ -341,7 +348,7 @@ const GOAL_PROBLEM = "Enter the goal time as h:mm:ss or mm:ss. The plan keeps th
  * the goal that the plan keeps.
  */
 const goalCard = (h: Html.H<PlanMessage>, model: PlanModel, prediction: RacePrediction | null) => {
-  const typed = parseClock(model.goal);
+  const typed = parseGoalClock(model.goal, model.distance);
   const goal = typed ?? model.goalRace?.targetMinSec ?? null;
   const problem = model.goalInvalid && typed === null;
   return h.section
@@ -388,7 +395,7 @@ const goalCard = (h: Html.H<PlanMessage>, model: PlanModel, prediction: RacePred
           problem
             ? h.p
                 .class("rr-alert")
-                .attr("id", "plan-goal-problem")
+                .attrs({ id: "plan-goal-problem", role: "alert" })
                 .style({ margin: "0" })
                 .children(GOAL_PROBLEM)
             : null,
@@ -440,38 +447,57 @@ const predictionPanel = <M>(
   );
 };
 
+/** Accessible label of one week in the season strip. */
+const weekAriaLabel = (week: SeasonWeek): string => {
+  const tags = [...(week.isDeload ? ["Deload"] : []), ...(week.isBRace ? ["B-race"] : [])];
+  const suffix = tags.length === 0 ? "" : `, ${Arr.join(tags, ", ")}`;
+  return `Week ${week.week}, ${PHASE_NAMES[week.phase]}${suffix}, load ${week.load}`;
+};
+
 /** The season strip: a bar per week, its height the planned load, its colour the phase. */
 const seasonStrip = <M>(
   h: Html.H<M>,
   weeks: ReadonlyArray<SeasonWeek>,
   changed: ReadonlyArray<number>,
+  currentWeek: number,
 ) => {
   const peak = Arr.reduce(weeks, 1, (high, week) => Math.max(high, week.load));
   return h.div
-    .class("rr-season")
-    .attrs({ role: "list", "aria-label": "12-week season" })
+    .class("rr-chart-scroll")
+    .attrs({ tabindex: "0", role: "region", "aria-label": "12-week season strip" })
     .children(
-      Arr.map(weeks, (week) =>
-        h.div
-          .key(String(week.week))
-          .class("rr-season-week")
-          .attrs({
-            role: "listitem",
-            "data-phase": week.phase,
-            "data-changed": String(Arr.contains(changed, week.week)),
-            "aria-current": week.week === CURRENT_WEEK ? "true" : undefined,
-            "aria-label": `Week ${week.week}, ${PHASE_NAMES[week.phase]}, load ${week.load}`,
-          })
-          .children(
-            h.span.style({ height: `${Math.round((week.load / peak) * SEASON_BAR_HEIGHT)}px` }),
-            h.small(String(week.load)),
-            h.small(`W${week.week}`),
+      h.div
+        .class("rr-season")
+        .attrs({ role: "list", "aria-label": "12-week season" })
+        .children(
+          Arr.map(weeks, (week) =>
+            h.div
+              .key(String(week.week))
+              .class("rr-season-week")
+              .attrs({
+                role: "listitem",
+                "data-phase": week.phase,
+                "data-changed": String(Arr.contains(changed, week.week)),
+                "aria-current": week.week === currentWeek ? "true" : undefined,
+                "aria-label": weekAriaLabel(week),
+              })
+              .children(
+                h.span.style({ height: `${Math.round((week.load / peak) * SEASON_BAR_HEIGHT)}px` }),
+                h.small(String(week.load)),
+                h.small(`W${week.week}`),
+                week.isDeload
+                  ? h.span.class("rr-week-tag").attr("data-tag", "deload").children("Deload")
+                  : null,
+                week.isBRace
+                  ? h.span.class("rr-week-tag").attr("data-tag", "b-race").children("B-race")
+                  : null,
+              ),
           ),
-      ),
+        ),
     );
 };
 
-const PHASE_ORDER: ReadonlyArray<SeasonPhase> = ["base", "build", "peak", "taper"];
+const PHASE_ORDER: ReadonlyArray<SeasonPhase> = ["base", "build", "peak", "taper", "race"];
 
 /** The legend of the season phases. */
 const phaseLegend = <M>(h: Html.H<M>) =>
@@ -494,6 +520,7 @@ const PHASE_COLORS: Readonly<Record<SeasonPhase, string>> = {
   build: "olive",
   peak: "deep-olive",
   taper: "heather",
+  race: "deep-heather",
 };
 
 /** The before and after table of a plan change. */
@@ -502,39 +529,42 @@ const diffTable = <M>(
   before: ReadonlyArray<SeasonWeek>,
   after: ReadonlyArray<SeasonWeek>,
 ) =>
-  h.div.class("rr-table-wrap").children(
-    h.table
-      .class("rr-table")
-      .attr("aria-label", "Plan change")
-      .children(
-        h.thead(
-          h.tr(
-            headCell(h, "Week", false),
-            headCell(h, "Phase", false),
-            headCell(h, "Load before", true),
-            headCell(h, "Load after", true),
-            headCell(h, "Change", true),
+  h.div
+    .class("rr-table-wrap")
+    .attrs({ tabindex: "0", role: "region", "aria-label": "Plan change" })
+    .children(
+      h.table
+        .class("rr-table")
+        .attr("aria-label", "Plan change")
+        .children(
+          h.thead(
+            h.tr(
+              headCell(h, "Week", false),
+              headCell(h, "Phase", false),
+              headCell(h, "Load before", true),
+              headCell(h, "Load after", true),
+              headCell(h, "Change", true),
+            ),
+          ),
+          h.tbody(
+            Arr.map(planDiff(before, after), (row) => {
+              const change = Math.round(((row.after - row.before) / row.before) * 100);
+              return h.tr.key(String(row.week)).children(
+                h.td(`Week ${row.week}`),
+                h.td(PHASE_NAMES[row.phase]),
+                numberCell(h, String(row.before)),
+                numberCell(h, String(row.after), true),
+                h.td.class("rr-num").children(
+                  h.span
+                    .class("rr-delta")
+                    .attr("data-tone", change < 0 ? "down" : "up")
+                    .children(`${change > 0 ? "+" : ""}${change}%`),
+                ),
+              );
+            }),
           ),
         ),
-        h.tbody(
-          Arr.map(planDiff(before, after), (row) => {
-            const change = Math.round(((row.after - row.before) / row.before) * 100);
-            return h.tr.key(String(row.week)).children(
-              h.td(`Week ${row.week}`),
-              h.td(PHASE_NAMES[row.phase]),
-              numberCell(h, String(row.before)),
-              numberCell(h, String(row.after), true),
-              h.td.class("rr-num").children(
-                h.span
-                  .class("rr-delta")
-                  .attr("data-tone", change < 0 ? "down" : "up")
-                  .children(`${change > 0 ? "+" : ""}${change}%`),
-              ),
-            );
-          }),
-        ),
-      ),
-  );
+    );
 
 /** The controls of a plan change: the kind, the week, and preview or apply. */
 const changeControls = (
@@ -631,12 +661,12 @@ const changeList = (h: Html.H<PlanMessage>, block: PlanBlock, firstNew: number) 
       }),
     );
 
-/** What the save status shows: a save on its way, a saved plan, the starter plan, or a failure. */
-type SaveView = "saving" | "saved" | "starter" | "failed";
+/** What the save status shows: a save on its way, a saved plan, the starter plan, invalid goal, or a failure. */
+type SaveView = "saving" | "saved" | "starter" | "invalid" | "failed";
 
-/** The save view of a model. A plan that the API holds shows as saved until a new save. */
+/** The save view of a model. A plan with an invalid goal never shows as saved. */
 const saveView = (
-  model: Pick<PlanModel, "saving" | "saveState">,
+  model: Pick<PlanModel, "saving" | "saveState" | "goalInvalid" | "goal" | "distance">,
   hasSavedPlan: boolean,
 ): SaveView => {
   if (model.saving > 0) {
@@ -644,6 +674,9 @@ const saveView = (
   }
   if (model.saveState === "failed") {
     return "failed";
+  }
+  if (model.goalInvalid || parseGoalClock(model.goal, model.distance) === null) {
+    return "invalid";
   }
   return model.saveState === "saved" || hasSavedPlan ? "saved" : "starter";
 };
@@ -655,12 +688,16 @@ const SAVE_TEXTS: Readonly<
   saving: { text: "Saving", tone: "rr-status" },
   saved: { text: "Saved", tone: "rr-status" },
   starter: { text: "Starter plan", tone: "rr-muted" },
+  invalid: { text: "Fix goal time to save", tone: "rr-alert" },
 };
 
 /** The save status of the plan: saving, saved, the starter plan, or a failure with a retry. */
 const saveStatus = (
   h: Html.H<PlanMessage>,
-  model: Pick<PlanModel, "saving" | "saveState" | "saveFailure">,
+  model: Pick<
+    PlanModel,
+    "saving" | "saveState" | "saveFailure" | "goalInvalid" | "goal" | "distance"
+  >,
   hasSavedPlan: boolean,
 ) => {
   const view = saveView(model, hasSavedPlan);
@@ -702,6 +739,7 @@ const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) 
   const proposal = model.previewing ? proposalOf(model, block) : null;
   const preview = proposal === null ? applied : seasonOf(withAdaptation(block, proposal).weeks);
   const changed = Arr.map(planDiff(applied, preview), (row) => row.week);
+  const currentWeek = activeWeekNumber(block.weeks, model.todayDate);
   return h.section
     .class("rr-card", "rr-card-pad", "rr-stack")
     .attr("aria-label", "Season")
@@ -710,7 +748,7 @@ const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) 
         .class("rr-card-head")
         .style({ margin: "0" })
         .children(cardHeading(h, "12-week season"), phaseLegend(h)),
-      seasonStrip(h, preview, changed),
+      seasonStrip(h, preview, changed, currentWeek),
       changeControls(h, model, changeWeeks(applied), model.history.length),
       proposal === null ? null : diffTable(h, applied, preview),
       block.adaptations.length === 0
@@ -729,13 +767,46 @@ const SPLIT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
   ["Fuel", false],
 ];
 
+/** Formats a split distance edge without trailing `.0`. */
+const kmEdge = (km: number): string => numberText(km, km % 1 === 0 ? 0 : 1);
+
+/** Computes the split duration, speed, and target watts for one race split. */
+const splitMetrics = (
+  metres: number,
+  share: number,
+  targetSec: number | null,
+  weightedMetres: number,
+  economy: number | null,
+): {
+  readonly seconds: number | null;
+  readonly speed: number | null;
+  readonly watts: number | null;
+} => {
+  if (targetSec === null || weightedMetres <= 0) {
+    return { seconds: null, speed: null, watts: null };
+  }
+  const seconds = (metres / share / weightedMetres) * targetSec;
+  const speed = seconds > 0 ? metres / seconds : null;
+  const watts = speed !== null && economy !== null && economy > 0 ? speed / economy : null;
+  return { seconds, speed, watts };
+};
+
 /** The race power plan: a row per split with its target, pace, time and fuel marks. */
 const powerPlanCard = <M>(
   h: Html.H<M>,
   distance: RaceDistance,
+  goalSec: number | null,
   prediction: RacePrediction | null,
-) =>
-  h.section
+) => {
+  const splits = raceSplits(distance);
+  const targetSec = goalSec ?? prediction?.seconds ?? null;
+  const economy = prediction?.economy ?? null;
+  const weightedMetres = Arr.reduce(
+    splits,
+    0,
+    (sum, split) => sum + ((split.toKm - split.fromKm) * 1000) / split.share,
+  );
+  return h.section
     .class("rr-card", "rr-card-pad")
     .attr("aria-label", "Race power plan")
     .children(
@@ -743,44 +814,54 @@ const powerPlanCard = <M>(
         .class("rr-card-head")
         .children(
           cardHeading(h, "Race power plan"),
-          h.span.class("rr-muted").children(`${numberText(RACE_METRES[distance] / 1000, 1)} km`),
+          h.span
+            .class("rr-muted")
+            .children(
+              `${numberText(RACE_METRES[distance] / 1000, 1)} km${targetSec === null ? "" : ` · ${clockText(targetSec)}`}`,
+            ),
         ),
-      h.div.class("rr-table-wrap").children(
-        h.table
-          .class("rr-table")
-          .attr("aria-label", "Race power plan")
-          .children(
-            h.thead(
-              h.tr(Arr.map(SPLIT_COLUMNS, ([label, numeric]) => headCell(h, label, numeric))),
-            ),
-            h.tbody(
-              Arr.map(raceSplits(distance), (split, index) => {
-                const watts = prediction === null ? null : prediction.powerWatts * split.share;
-                const speed =
-                  prediction === null || watts === null ? null : prediction.economy * watts;
-                const metres = (split.toKm - split.fromKm) * 1000;
-                return h.tr
-                  .key(String(index))
-                  .children(
-                    h.td(
-                      `${numberText(split.fromKm, split.fromKm % 1 === 0 ? 0 : 1)} to ${numberText(split.toKm, split.toKm % 1 === 0 ? 0 : 1)}`,
-                    ),
-                    numberCell(h, numberText(metres / 1000, 1)),
-                    numberCell(h, `${numberText(split.share * 100)}%`),
-                    numberCell(h, numberText(watts), true),
-                    numberCell(h, paceText(speed)),
-                    numberCell(h, clockText(speed === null ? null : metres / speed)),
-                    h.td.children(
-                      Arr.map(split.fuelKm, (km) =>
-                        h.span.key(String(km)).class("rr-fuel").children(`Fuel ${km} km`),
-                      ),
-                    ),
+      h.div
+        .class("rr-table-wrap")
+        .attrs({ tabindex: "0", role: "region", "aria-label": "Race power plan table" })
+        .children(
+          h.table
+            .class("rr-table")
+            .attr("aria-label", "Race power plan")
+            .children(
+              h.thead(
+                h.tr(Arr.map(SPLIT_COLUMNS, ([label, numeric]) => headCell(h, label, numeric))),
+              ),
+              h.tbody(
+                Arr.map(splits, (split, index) => {
+                  const metres = (split.toKm - split.fromKm) * 1000;
+                  const metrics = splitMetrics(
+                    metres,
+                    split.share,
+                    targetSec,
+                    weightedMetres,
+                    economy,
                   );
-              }),
+                  return h.tr
+                    .key(String(index))
+                    .children(
+                      h.td(`${kmEdge(split.fromKm)} to ${kmEdge(split.toKm)}`),
+                      numberCell(h, numberText(metres / 1000, 1)),
+                      numberCell(h, `${numberText(split.share * 100)}%`),
+                      numberCell(h, numberText(metrics.watts), true),
+                      numberCell(h, paceText(metrics.speed)),
+                      numberCell(h, clockText(metrics.seconds)),
+                      h.td.children(
+                        Arr.map(split.fuelKm, (km) =>
+                          h.span.key(String(km)).class("rr-fuel").children(`Fuel ${km} km`),
+                        ),
+                      ),
+                    );
+                }),
+              ),
             ),
-          ),
-      ),
+        ),
     );
+};
 
 /**
  * The editor of a loaded plan: the race goal with the predicted range, the
@@ -808,21 +889,18 @@ const PlanEditor = Html.component({
   },
 })
   .make({
-    init: ($) => {
-      const model = initialModel($.props.saved);
-      return model.startDate === null ? $.set(model).run(StartSeason.make({})) : $.set(model);
-    },
+    init: ($) => $.set(initialModel($.props.saved)).run(StartSeason.make({})),
     update: {
-      StartedSeason: ($, { startDate }) => {
+      StartedSeason: ($, { startDate, todayDate }) => {
         if ($.model.startDate !== null) {
-          return $.evolve({});
+          return $.evolve({ todayDate });
         }
-        const goalSec = parseClock($.model.goal);
+        const goalSec = parseGoalClock($.model.goal, $.model.distance);
         const starterGoal =
           $.props.saved === null && goalSec !== null
             ? goalRaceWith(null, $.model.distance, goalSec, startDate)
             : null;
-        return $.evolve({ startDate, goalRace: $.model.goalRace ?? starterGoal });
+        return $.evolve({ startDate, todayDate, goalRace: $.model.goalRace ?? starterGoal });
       },
       ChoseDistance: ($, { value }) => {
         const block = currentBlock($.model, fitnessOf($.queries.fitness));
@@ -846,9 +924,12 @@ const PlanEditor = Html.component({
         }).run(saveOf($.props.userId, goalRace, block));
       },
       UpdatedGoal: ($, { text }) =>
-        $.evolve({ goal: text, goalInvalid: $.model.goalInvalid && parseClock(text) === null }),
+        $.evolve({
+          goal: text,
+          goalInvalid: $.model.goalInvalid && parseGoalClock(text, $.model.distance) === null,
+        }),
       CommittedGoal: ($) => {
-        const goalSec = parseClock($.model.goal);
+        const goalSec = parseGoalClock($.model.goal, $.model.distance);
         const block = currentBlock($.model, fitnessOf($.queries.fitness));
         if (goalSec === null) {
           return $.evolve({ goalInvalid: true });
@@ -941,13 +1022,15 @@ const PlanEditor = Html.component({
         : null;
       const block = shownBlock(model, latestFitness(fitness));
       const prediction = predictionOf(model, fitness, settings, runs);
+      const activeGoalSec =
+        parseGoalClock(model.goal, model.distance) ?? model.goalRace?.targetMinSec ?? null;
       return h.div
         .class("rr-stack")
         .children(
           saveStatus(h, model, h.props.saved !== null),
           goalCard(h, model, prediction),
           seasonCard(h, model, block),
-          powerPlanCard(h, model.distance, prediction),
+          powerPlanCard(h, model.distance, activeGoalSec, prediction),
         );
     },
   })

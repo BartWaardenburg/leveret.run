@@ -182,28 +182,33 @@ const attemptsTable = <M>(h: Html.H<M>, stretch: PersonalStretch) => {
   const best = bestSeconds(stretch.attempts);
   const bestEfficiency = highest(stretch.attempts, (attempt) => attempt.efficiencyWPerBpm);
   const highestBpm = highest(stretch.attempts, (attempt) => attempt.averageHeartRateBpm);
-  return h.div.class("rr-table-wrap").children(
-    h.table
-      .class("rr-table")
-      .attr("aria-label", `${stretch.name} attempts`)
-      .children(
-        h.thead(h.tr(Arr.map(ATTEMPT_COLUMNS, ([label, numeric]) => headCell(h, label, numeric)))),
-        h.tbody(
-          Arr.map(newestFirst(stretch.attempts), (attempt) =>
-            h.tr
-              .key(attempt.id)
-              .children(
-                h.td(attempt.date),
-                numberCell(h, clockText(attempt.elapsedSeconds), attempt.elapsedSeconds === best),
-                numberCell(h, numberText(attempt.averagePowerW)),
-                heartRateCell(h, attempt.averageHeartRateBpm, highestBpm),
-                efficiencyCell(h, attempt.efficiencyWPerBpm, bestEfficiency),
-                h.td.class("rr-num").children(deltaPill(h, attempt, best)),
-              ),
+  return h.div
+    .class("rr-table-wrap")
+    .attrs({ tabindex: "0", role: "region", "aria-label": `${stretch.name} attempts` })
+    .children(
+      h.table
+        .class("rr-table")
+        .attr("aria-label", `${stretch.name} attempts`)
+        .children(
+          h.thead(
+            h.tr(Arr.map(ATTEMPT_COLUMNS, ([label, numeric]) => headCell(h, label, numeric))),
+          ),
+          h.tbody(
+            Arr.map(newestFirst(stretch.attempts), (attempt) =>
+              h.tr
+                .key(attempt.id)
+                .children(
+                  h.td(attempt.date),
+                  numberCell(h, clockText(attempt.elapsedSeconds), attempt.elapsedSeconds === best),
+                  numberCell(h, numberText(attempt.averagePowerW)),
+                  heartRateCell(h, attempt.averageHeartRateBpm, highestBpm),
+                  efficiencyCell(h, attempt.efficiencyWPerBpm, bestEfficiency),
+                  h.td.class("rr-num").children(deltaPill(h, attempt, best)),
+                ),
+            ),
           ),
         ),
-      ),
-  );
+    );
 };
 
 /** One stretch: the name, the numbers, and the attempts table. */
