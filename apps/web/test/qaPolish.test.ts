@@ -394,4 +394,11 @@ describe("the setup stylesheet", () => {
       expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden/u);
     }
   });
+
+  it("lays out the Account tab in two columns with no empty column", () => {
+    expect(setupStyle).toContain(
+      ".rr-set-account { display: grid; grid-template-columns: 404px minmax(0, 1fr); align-items: start; gap: 16px; }",
+    );
+    expect(setupStyle).not.toMatch(/\.rr-set-account > [^{]*\{[^}]*grid-column/u);
+  });
 });

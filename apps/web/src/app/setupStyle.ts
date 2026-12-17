@@ -42,8 +42,7 @@ const settingsRules = `
 .rr-set-cols > .rr-set-part { display: grid; gap: 16px; min-width: 0; }
 .rr-set-cols > .rr-set-part[hidden] { display: none; }
 .rr-set-stack { display: grid; gap: 16px; align-content: start; min-width: 0; }
-.rr-set-account { display: grid; grid-template-columns: 404px minmax(0, 1fr) 392px; align-items: start; gap: 16px; }
-.rr-set-account > .rr-set-stack:last-child { grid-column: 3; }
+.rr-set-account { display: grid; grid-template-columns: 404px minmax(0, 1fr); align-items: start; gap: 16px; }
 
 .rr-set-card { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-card); }
 .rr-set-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-bottom: 10px; }
@@ -343,7 +342,6 @@ const narrowRules = `
 
 @media (max-width: 1120px) {
   .rr-set-cols[data-tab="general"], .rr-set-account { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
-  .rr-set-account > .rr-set-stack:last-child { grid-column: auto; }
 }
 
 @media (max-width: 560px) {
