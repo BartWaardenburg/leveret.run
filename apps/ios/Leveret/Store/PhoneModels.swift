@@ -149,16 +149,22 @@ struct RunColumns: Codable, Hashable, Sendable {
 }
 
 /// One run with its samples and its step results, from `RunDetailDocument`.
-struct RunDetail: Codable, Hashable, Sendable {
+struct RunDetail: Codable, Hashable, Sendable, Identifiable {
     var run: RunRecord
     var columns: RunColumns
     /// The planned and the done values of each workout step. A run without a plan has none.
     var stepResults: [RunStepResult]
+    /// The kept range on the original timeline, or `nil` for an untrimmed run.
+    var trim: RunTrimRange?
+    /// `true` when the server keeps the original samples, so a restore can undo the trim.
+    var canRestore: Bool
 
-    init(run: RunRecord, columns: RunColumns, stepResults: [RunStepResult] = []) {
+    init(run: RunRecord, columns: RunColumns, stepResults: [RunStepResult] = [], trim: RunTrimRange? = nil, canRestore: Bool = false) {
         self.run = run
         self.columns = columns
         self.stepResults = stepResults
+        self.trim = trim
+        self.canRestore = canRestore
     }
 
     init(from decoder: any Decoder) throws {
@@ -166,6 +172,19 @@ struct RunDetail: Codable, Hashable, Sendable {
         run = try container.decode(RunRecord.self, forKey: .run)
         columns = try container.decode(RunColumns.self, forKey: .columns)
         stepResults = try container.decodeIfPresent([RunStepResult].self, forKey: .stepResults) ?? []
+        trim = try container.decodeIfPresent(RunTrimRange.self, forKey: .trim)
+        canRestore = try container.decodeIfPresent(Bool.self, forKey: .canRestore) ?? false
+    }
+
+    var id: String { run.id }
+
+    /// The seconds that the trim editor can reach.
+    ///
+    /// The server keeps the original duration to itself, so a trimmed run can only narrow its current range.
+    /// A restore gives the full run back.
+    var trimTimelineSec: Int {
+        if let trim { return trim.endSec }
+        return max(run.durationSec, columns.elapsedSec.last ?? 0)
     }
 }
 
@@ -552,4 +571,23 @@ extension RouteRecord {
         polyline = route.polyline
         changeSeq = route.changeSeq
     }
+}
+
+/// The record of one offline map region on this iPhone.
+struct OfflineRegionRecord: Codable, Hashable, Sendable {
+    /// The `changeSeq` of the route at the download. A later route change makes the region old.
+    var routeSeq: Int
+    var downloadedAt: Date
+}
+
+/// One offline map region for the Offline maps screen.
+struct OfflineMapRegion: Hashable, Sendable, Identifiable {
+    var routeId: String
+    var name: String
+    /// The estimated size of the map tiles of the region.
+    var bytes: Int
+    var state: OfflineRegionState
+    var downloadedAt: Date?
+
+    var id: String { routeId }
 }

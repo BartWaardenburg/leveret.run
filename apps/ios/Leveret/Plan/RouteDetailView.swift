@@ -58,20 +58,14 @@ struct RouteDetailView: View {
                     .leveretCard()
                 }
 
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionTitle(title: "Offline region")
-                    Label("Route line saved on iPhone", systemImage: "checkmark.circle")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Tokens.Colour.olive)
-                }
-                .leveretCard()
+                offlineCard(route)
 
                 GlassEffectContainer(spacing: 10) {
                     HStack(spacing: 10) {
                         GlassPill("Reverse", systemImage: "arrow.left.arrow.right") {
                             Task { await model.saveVariant(of: route, outAndBack: false) }
                         }
-                        GlassPill("Out & back", systemImage: "arrow.uturn.left") {
+                        GlassPill("Out and back", systemImage: "arrow.uturn.left") {
                             Task { await model.saveVariant(of: route, outAndBack: true) }
                         }
                         if let file = gpxFile(route) {
@@ -90,14 +84,60 @@ struct RouteDetailView: View {
         .navigationTitle(route.name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(role: .destructive) { confirmsDelete = true } label: { Image(systemName: "trash") }
-                    .accessibilityLabel("Delete route")
+                Menu {
+                    Button("Reverse", systemImage: "arrow.left.arrow.right") {
+                        Task { await model.saveVariant(of: route, outAndBack: false) }
+                    }
+                    Button("Make out-and-back", systemImage: "arrow.uturn.left") {
+                        Task { await model.saveVariant(of: route, outAndBack: true) }
+                    }
+                    if let file = gpxFile(route) {
+                        ShareLink(item: file) { Label("Export GPX", systemImage: "square.and.arrow.up") }
+                    }
+                    Divider()
+                    Button("Delete", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("Route actions")
             }
         }
         .confirmationDialog("Delete \(route.name)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("Delete route", role: .destructive) {
                 Task { if await model.deleteRoute(id: route.id) { dismiss() } }
             }
+        }
+    }
+
+    private func offlineCard(_ route: RouteRecord) -> some View {
+        let region = model.offlineMapRegions.first { $0.routeId == route.id }
+        return NavigationLink {
+            OfflineMapsView()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionTitle(title: "Offline region")
+                    Label(regionText(region), systemImage: region?.state == .downloaded ? "checkmark.circle" : "arrow.down.circle")
+                        .font(.system(size: 15))
+                        .foregroundStyle(region?.state == .downloaded ? Tokens.Colour.olive : Tokens.Colour.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Tokens.Colour.muted)
+            }
+            .leveretCard()
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func regionText(_ region: OfflineMapRegion?) -> String {
+        guard let region else { return "No map region" }
+        let size = OfflineMaps.size(region.bytes)
+        switch region.state {
+        case .downloaded: return "On iPhone · \(size)"
+        case .updateAvailable: return "Update available · \(size)"
+        case .notDownloaded: return "Not downloaded · \(size)"
         }
     }
 

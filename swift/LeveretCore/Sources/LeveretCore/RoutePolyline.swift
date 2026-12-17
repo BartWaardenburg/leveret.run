@@ -65,11 +65,7 @@ public enum RoutePolyline {
 
     /// Returns a GPX 1.1 document with one track of `points`.
     public static func gpx(name: String, points: [GeoPoint]) -> String {
-        let escaped = name
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
+        let escaped = xmlEscaped(name)
         let rows = points.map {
             "      <trkpt lat=\"\(RunFormat.fixed($0.lat, digits: 6))\" lon=\"\(RunFormat.fixed($0.lon, digits: 6))\"/>"
         }
@@ -84,6 +80,29 @@ public enum RoutePolyline {
             "  </trk>",
             "</gpx>",
         ]).joined(separator: "\n") + "\n"
+    }
+
+    /// Returns `text` safe for XML content and attributes.
+    ///
+    /// The five XML special characters become entities. Control characters that XML 1.0 forbids are dropped,
+    /// so a pasted route name never makes the GPX file unreadable.
+    public static func xmlEscaped(_ text: String) -> String {
+        var result = ""
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "&": result += "&amp;"
+            case "<": result += "&lt;"
+            case ">": result += "&gt;"
+            case "\"": result += "&quot;"
+            case "'": result += "&apos;"
+            case "\t", "\n", "\r": result.unicodeScalars.append(scalar)
+            default:
+                let value = scalar.value
+                let allowed = (0x20...0xD7FF).contains(value) || (0xE000...0xFFFD).contains(value) || (0x10000...0x10FFFF).contains(value)
+                if allowed { result.unicodeScalars.append(scalar) }
+            }
+        }
+        return result
     }
 }
 

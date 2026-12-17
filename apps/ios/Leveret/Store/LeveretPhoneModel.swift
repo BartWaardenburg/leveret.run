@@ -48,6 +48,18 @@ final class LeveretPhoneModel {
     /// The recovery values of the last 30 mornings. The phone has no Apple Health access yet, so only demo data fills it.
     private(set) var recovery: [RecoveryDay] = []
     private(set) var syncLog: [SyncEvent] = []
+    /// The training plan on the server: the goal race, the block weeks and the adaptations. `nil` without a plan.
+    private(set) var trainingPlan: TrainingPlan?
+    /// The active sessions and watch credentials of the account, after `loadAccount()`.
+    private(set) var accountSessions: [AccountSession] = []
+    /// The deletion state of the account, after `loadAccount()`.
+    private(set) var deletion: AccountDeletionStatus?
+    /// The fitted critical power that the runner declined with Keep, or `nil`.
+    private(set) var keptCpFit: Double?
+    /// The offline map regions on this iPhone: the route identifier and the download record.
+    private(set) var offlineRegions: [String: OfflineRegionRecord] = [:]
+    /// The original samples of the trimmed demo runs, so a restore works without a server.
+    private var demoOriginals: [String: RunDetail] = [:]
     /// The goal time of the half marathon in seconds.
     var halfGoalSec: Double = 5400
     /// The last error of an edit, for the banner.
@@ -133,10 +145,12 @@ final class LeveretPhoneModel {
         async let routesResult = Self.attempt { () async throws(PhoneAPIError) in try await api.routes() }
         async let stretchesResult = Self.attempt { () async throws(PhoneAPIError) in try await api.stretches() }
         async let settingsResult = Self.attempt { () async throws(PhoneAPIError) in try await api.settings() }
+        async let planResult = Self.attempt { () async throws(PhoneAPIError) in try await api.plan() }
 
         let results = (
             runs: await runsResult, next: await nextResult, fitness: await fitnessResult, records: await recordsResult,
-            shoes: await shoesResult, routes: await routesResult, stretches: await stretchesResult, settings: await settingsResult
+            shoes: await shoesResult, routes: await routesResult, stretches: await stretchesResult, settings: await settingsResult,
+            plan: await planResult
         )
         guard epoch == sessionEpoch else { return }
 
@@ -149,6 +163,7 @@ final class LeveretPhoneModel {
         apply(results.routes, failures: &failures) { routes = $0; persist(routes, "routes") }
         apply(results.stretches, failures: &failures) { stretches = $0; persist(stretches, "stretches") }
         apply(results.settings, failures: &failures) { settings = $0; persist(settings, "settings") }
+        apply(results.plan, failures: &failures) { trainingPlan = $0; persist(trainingPlan, "training-plan") }
 
         if let failure = failures.first {
             sync = .offline(cache.load([RunRecord].self, key: "runs")?.savedAt)
@@ -251,6 +266,42 @@ final class LeveretPhoneModel {
         }
     }
 
+    /// Trims a run to `range` on its original timeline. Returns `true` when the server accepted the trim.
+    @discardableResult
+    func trimRun(id: String, range: RunTrimRange) async -> Bool {
+        let epoch = sessionEpoch
+        let trimmed: RunDetail
+        if let api {
+            do { trimmed = try await api.trimRun(id: id, range: range) } catch { return fail(error, epoch: epoch) }
+            guard epoch == sessionEpoch else { return false }
+        } else {
+            guard let current = details[id] else { return false }
+            let original = demoOriginals[id] ?? current
+            demoOriginals[id] = original
+            trimmed = DemoSeed.trimmed(original, to: range)
+        }
+        storeDetail(trimmed)
+        log(.edited, "Trimmed \(trimmed.run.displayTitle)")
+        return true
+    }
+
+    /// Restores the original samples of a trimmed run. Returns `true` when the server accepted the restore.
+    @discardableResult
+    func restoreRun(id: String) async -> Bool {
+        let epoch = sessionEpoch
+        let restored: RunDetail
+        if let api {
+            do { restored = try await api.restoreRun(id: id) } catch { return fail(error, epoch: epoch) }
+            guard epoch == sessionEpoch else { return false }
+        } else {
+            guard let original = demoOriginals.removeValue(forKey: id) else { return false }
+            restored = original
+        }
+        storeDetail(restored)
+        log(.edited, "Restored \(restored.run.displayTitle)")
+        return true
+    }
+
     // MARK: Shoes
 
     @discardableResult
@@ -305,6 +356,140 @@ final class LeveretPhoneModel {
         }
         persist(settings, "settings")
         return true
+    }
+
+    /// The proposal to change the critical power to the fit of the phone, or `nil`.
+    ///
+    /// The value in use is the manual value, or else the last value of the server.
+    var cpProposal: CpProposal? {
+        let inUse = settings.cpMode == .manual ? settings.manualCpWatts : fitness?.latestCpWatts
+        return CpConsent.proposal(fittedWatts: cpFit?.cpWatts, currentWatts: inUse, keptFittedWatts: keptCpFit)
+    }
+
+    /// Sets the fitted critical power as the manual value with `PATCH /settings`.
+    @discardableResult
+    func acceptCp(_ proposal: CpProposal) async -> Bool {
+        var changed = settings
+        changed.cpMode = .manual
+        changed.manualCpWatts = Double(proposal.fittedWatts)
+        guard await saveSettings(changed) else { return false }
+        keptCpFit = nil
+        persist(keptCpFit, "cp-kept")
+        log(.edited, "CP \(proposal.fittedWatts) W")
+        return true
+    }
+
+    /// Keeps the critical power in use. The phone asks again only after the fit moves again.
+    func keepCp(_ proposal: CpProposal) {
+        keptCpFit = Double(proposal.fittedWatts)
+        persist(keptCpFit, "cp-kept")
+    }
+
+    // MARK: Account
+
+    /// Fetches the sessions and the deletion state. The demo builds them from the local data.
+    func loadAccount() async {
+        let epoch = sessionEpoch
+        guard let api else {
+            if accountSessions.isEmpty { accountSessions = DemoSeed.sessions(now: now(), watch: watch) }
+            if deletion == nil { deletion = AccountDeletionStatus(scheduledFor: nil, counts: localCounts) }
+            return
+        }
+        async let sessionsResult = Self.attempt { () async throws(PhoneAPIError) in try await api.accountSessions() }
+        async let deletionResult = Self.attempt { () async throws(PhoneAPIError) in try await api.deletionStatus() }
+        let results = (sessions: await sessionsResult, deletion: await deletionResult)
+        guard epoch == sessionEpoch else { return }
+        switch results.sessions {
+        case let .success(sessions): accountSessions = sessions
+        case let .failure(error): fail(error, epoch: epoch)
+        }
+        switch results.deletion {
+        case let .success(status): deletion = status
+        case let .failure(error): fail(error, epoch: epoch)
+        }
+    }
+
+    /// Revokes a session or a watch credential. The session of this device cannot be revoked.
+    @discardableResult
+    func revokeSession(id: String) async -> Bool {
+        guard let session = accountSessions.first(where: { $0.id == id }), !session.current else { return false }
+        let epoch = sessionEpoch
+        if let api {
+            do { _ = try await api.revokeSession(id: id) } catch { return fail(error, epoch: epoch) }
+            guard epoch == sessionEpoch else { return false }
+        }
+        accountSessions.removeAll { $0.id == id }
+        if session.scope == .watch, accountSessions.allSatisfy({ $0.scope != .watch }) {
+            watch = nil
+            persist(watch, "watch")
+        }
+        log(.deleted, "Revoked \(session.label)")
+        return true
+    }
+
+    /// Writes the export archive to a temporary file and returns its URL, or `nil` after a failure.
+    func exportAccount() async -> URL? {
+        let epoch = sessionEpoch
+        let data: Data
+        if let api {
+            do { data = try await api.exportAccount() } catch {
+                fail(error, epoch: epoch)
+                return nil
+            }
+            guard epoch == sessionEpoch else { return nil }
+        } else {
+            data = DemoSeed.exportArchive(now: now(), runs: runs.count)
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("leveret-export-\(today).json")
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            errorMessage = "Export not written"
+            return nil
+        }
+        log(.edited, "Exported account data")
+        return url
+    }
+
+    /// Schedules the deletion of the account in 14 days.
+    @discardableResult
+    func scheduleDeletion() async -> Bool {
+        let epoch = sessionEpoch
+        if let api {
+            let status: AccountDeletionStatus
+            do { status = try await api.scheduleDeletion() } catch { return fail(error, epoch: epoch) }
+            guard epoch == sessionEpoch else { return false }
+            deletion = status
+        } else {
+            let date = now().addingTimeInterval(Double(AccountDeletionStatus.graceDays) * 86400)
+            deletion = AccountDeletionStatus(scheduledFor: AccountDeletionStatus.format(date), counts: localCounts)
+        }
+        log(.edited, "Account deletion scheduled")
+        return true
+    }
+
+    /// Cancels a scheduled deletion.
+    @discardableResult
+    func cancelDeletion() async -> Bool {
+        let epoch = sessionEpoch
+        if let api {
+            let status: AccountDeletionStatus
+            do { status = try await api.cancelDeletion() } catch { return fail(error, epoch: epoch) }
+            guard epoch == sessionEpoch else { return false }
+            deletion = status
+        } else {
+            deletion = AccountDeletionStatus(scheduledFor: nil, counts: localCounts)
+        }
+        log(.edited, "Account deletion cancelled")
+        return true
+    }
+
+    /// The counts of the data on this iPhone, for the demo deletion sheet.
+    private var localCounts: AccountDeletionCounts {
+        AccountDeletionCounts(
+            runs: runs.count, routes: routes.count, stretches: stretches.count, shoes: shoes.count,
+            sessions: max(1, accountSessions.count)
+        )
     }
 
     /// Claims the 6-digit code that the watch shows. Returns an error text, or `nil` after a pairing.
@@ -413,6 +598,90 @@ final class LeveretPhoneModel {
     func setRoute(_ routeId: String?, for run: PlannedRun) {
         planEdits.routeFor[run.id] = routeId
         persist(planEdits, "plan-edits")
+    }
+
+    /// Applies an adaptation to the block weeks and stores the plan with `PUT /plan`.
+    @discardableResult
+    func applyAdaptation(_ adaptation: PlanAdaptation) async -> Bool {
+        let current = trainingPlan
+        let weeks = PlanAdaptationModel.apply(adaptation, to: current?.blockWeeks ?? [])
+        let update = TrainingPlanUpdate(
+            goalRace: current?.goalRace,
+            blockWeeks: weeks,
+            adaptations: (current?.adaptations ?? []) + [adaptation]
+        )
+        let epoch = sessionEpoch
+        let saved: TrainingPlan?
+        if let api {
+            do { saved = try await api.savePlan(update) } catch { return fail(error, epoch: epoch) }
+            guard epoch == sessionEpoch else { return false }
+        } else {
+            saved = TrainingPlan(
+                goalRace: update.goalRace, blockWeeks: update.blockWeeks, adaptations: update.adaptations,
+                updatedAt: Int64(now().timeIntervalSince1970 * 1000), changeSeq: (current?.changeSeq ?? 0) + 1
+            )
+        }
+        trainingPlan = saved
+        persist(trainingPlan, "training-plan")
+        log(.edited, "\(adaptation.kind.title) added to the plan")
+        return true
+    }
+
+    /// The week of the training block that holds `date`, or `nil`.
+    func blockWeek(containing date: String) -> PlanBlockWeek? {
+        guard let day = IsoDay.epochDay(date) else { return nil }
+        return trainingPlan?.blockWeeks.first { week in
+            guard let start = IsoDay.epochDay(week.startDate) else { return false }
+            return (start...(start + 6)).contains(day)
+        }
+    }
+
+    // MARK: Offline maps
+
+    /// The offline map regions: one corridor region for each saved route with a line.
+    var offlineMapRegions: [OfflineMapRegion] {
+        routes.compactMap { route in
+            guard let bounds = GeoBounds.around(route.points) else { return nil }
+            let record = offlineRegions[route.id]
+            return OfflineMapRegion(
+                routeId: route.id,
+                name: route.name,
+                bytes: OfflineMaps.estimatedBytes(bounds),
+                state: OfflineRegionState.of(downloadedSeq: record?.routeSeq, currentSeq: route.changeSeq),
+                downloadedAt: record?.downloadedAt
+            )
+        }
+    }
+
+    /// The bytes on this iPhone: the stored map regions and the saved route lines.
+    var offlineStorage: OfflineStorageBreakdown {
+        let regionBytes = offlineMapRegions.filter { $0.state != .notDownloaded }.reduce(0) { $0 + $1.bytes }
+        let routeBytes = (try? JSONEncoder().encode(routes).count) ?? 0
+        return OfflineStorageBreakdown(regionBytes: regionBytes, routeBytes: routeBytes)
+    }
+
+    /// Records the region of a route as stored on this iPhone at the current version of the route.
+    func storeOfflineRegion(routeId: String) {
+        guard let route = routes.first(where: { $0.id == routeId }) else { return }
+        offlineRegions[routeId] = OfflineRegionRecord(routeSeq: route.changeSeq, downloadedAt: now())
+        persist(offlineRegions, "offline-regions")
+    }
+
+    /// Removes the region of a route from this iPhone.
+    func removeOfflineRegion(routeId: String) {
+        offlineRegions[routeId] = nil
+        persist(offlineRegions, "offline-regions")
+    }
+
+    // MARK: Recovery
+
+    /// The 30-day context of the sleep, the resting heart rate and the HRV.
+    var recoveryContexts: (sleep: RecoveryContext, restingHeartRate: RecoveryContext, hrv: RecoveryContext) {
+        (
+            sleep: RecoveryBaseline.context(recovery.map { RecoverySample(date: $0.date, value: $0.sleepHours) }, endingOn: today),
+            restingHeartRate: RecoveryBaseline.context(recovery.map { RecoverySample(date: $0.date, value: $0.restingHeartRate) }, endingOn: today),
+            hrv: RecoveryBaseline.context(recovery.map { RecoverySample(date: $0.date, value: $0.hrvMs) }, endingOn: today)
+        )
     }
 
     // MARK: Derived values
@@ -573,6 +842,13 @@ final class LeveretPhoneModel {
         }
     }
 
+    /// Stores a run detail from a trim or a restore, with its new summary in the run list.
+    private func storeDetail(_ detail: RunDetail) {
+        details[detail.run.id] = detail
+        persist(detail, Self.detailKey(detail.run.id))
+        replaceRun(detail.run)
+    }
+
     private func replaceRun(_ updated: RunRecord) {
         guard let index = runs.firstIndex(where: { $0.id == updated.id }) else { return }
         runs[index] = updated
@@ -672,6 +948,9 @@ final class LeveretPhoneModel {
         settings = cache.load(SettingsRecord.self, key: "settings")?.value ?? .defaults
         watch = cache.load(WatchLink.self, key: "watch")?.value
         syncLog = cache.load([SyncEvent].self, key: "sync-log")?.value ?? []
+        trainingPlan = cache.load(TrainingPlan.self, key: "training-plan")?.value
+        keptCpFit = cache.load(Double.self, key: "cp-kept")?.value
+        offlineRegions = cache.load([String: OfflineRegionRecord].self, key: "offline-regions")?.value ?? [:]
         if let saved = cache.load([RunRecord].self, key: "runs")?.savedAt { sync = .offline(saved) }
     }
 
@@ -693,6 +972,12 @@ final class LeveretPhoneModel {
         watch = seed.watch
         recovery = seed.recovery
         syncLog = []
+        trainingPlan = seed.plan
+        accountSessions = []
+        deletion = nil
+        keptCpFit = nil
+        offlineRegions = seed.offlineRegions
+        demoOriginals = [:]
         halfGoalSec = 6480
         sync = .synced(now())
     }
@@ -713,6 +998,12 @@ final class LeveretPhoneModel {
         watch = nil
         recovery = []
         syncLog = []
+        trainingPlan = nil
+        accountSessions = []
+        deletion = nil
+        keptCpFit = nil
+        offlineRegions = [:]
+        demoOriginals = [:]
     }
 
     /// The cache key of the samples of a run. A hash keeps any run identifier a safe file name.

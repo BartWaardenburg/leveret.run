@@ -79,6 +79,18 @@ struct SettingsView: View {
                 } label: {
                     LabeledContent("Sync and data", value: model.mode == .demo ? "Demo" : "Account")
                 }
+                NavigationLink {
+                    OfflineMapsView()
+                } label: {
+                    LabeledContent("Offline maps", value: OfflineMaps.size(model.offlineStorage.totalBytes))
+                }
+            }
+            Section("Account") {
+                NavigationLink {
+                    AccountSecurityView()
+                } label: {
+                    Label("Account & Security", systemImage: "lock.shield")
+                }
             }
         }
         .scrollContentBackground(.hidden)

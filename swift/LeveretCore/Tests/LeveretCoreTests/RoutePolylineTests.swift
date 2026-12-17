@@ -36,6 +36,23 @@ import Testing
     #expect(gpx.hasPrefix("<?xml"))
 }
 
+@Test func gpxEscapesQuotesAndDropsControlCharacters() {
+    #expect(RoutePolyline.xmlEscaped("Bart's \"hill\"") == "Bart&apos;s &quot;hill&quot;")
+    #expect(RoutePolyline.xmlEscaped("Loop\u{0}\u{1B}\tEast") == "Loop\tEast")
+    let gpx = RoutePolyline.gpx(name: "A\u{7}<B>", points: [])
+    #expect(gpx.contains("<name>A&lt;B&gt;</name>"))
+    #expect(gpx.contains("<trkseg>\n    </trkseg>"))
+}
+
+@Test func gpxOfAReversedRouteStartsAtTheOldEnd() {
+    let points = [GeoPoint(lat: 52.35, lon: 4.9), GeoPoint(lat: 52.36, lon: 4.91)]
+    let gpx = RoutePolyline.gpx(name: "Loop", points: RoutePolyline.reversed(points))
+    let first = gpx.range(of: "lat=\"52.360000\"")
+    let second = gpx.range(of: "lat=\"52.350000\"")
+    #expect(first != nil && second != nil)
+    if let first, let second { #expect(first.lowerBound < second.lowerBound) }
+}
+
 private let intervals: [PreparedStep] = [
     PreparedStep(name: "Warm-up", kind: .warmUp, end: .time(seconds: 900), target: .none),
     PreparedStep(name: "Rep 1", kind: .work, end: .time(seconds: 180), target: .power(minWatts: 330, maxWatts: 350)),

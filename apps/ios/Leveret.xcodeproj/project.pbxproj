@@ -12,10 +12,12 @@
 		058B9FB891E6F8B841F448A1 /* DemoSeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E452C7955941BE3D458A8C9 /* DemoSeed.swift */; };
 		0B773485C81F09B5AB645179 /* RunPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 286DD2FC2650A24E56E324B2 /* RunPlan.swift */; };
 		10981D74868D544C60B57D2A /* LeveretPhoneModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4157E852F1C173FB8CA8991 /* LeveretPhoneModel.swift */; };
+		11D417A6DC6EE7CA378D0E58 /* AccountSecurityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE9C5869CCA15965CB410AE /* AccountSecurityView.swift */; };
 		1549670F9C8BF8F1A5A8AB40 /* Tokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFF9C466B281A7ACF5B0E192 /* Tokens.swift */; };
 		1EE2FDE9EC719E55947561D1 /* RunSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5023DB66B14C577E382B3390 /* RunSession.swift */; };
 		219055C7F5C7B2D4A3F8C8AE /* RunViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DED01A1277178A0C50AC9944 /* RunViews.swift */; };
 		2A895F2DCAADF74B0866C667 /* Tokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFF9C466B281A7ACF5B0E192 /* Tokens.swift */; };
+		2F3FE333BE1346FF9A7F8C92 /* RunTrimSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB2DAF97F4D3A8892DCC4E17 /* RunTrimSheet.swift */; };
 		33BD517C138C1C3D486E3B31 /* LeveretAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 891D015862F8EAF57BAC6A72 /* LeveretAPI */; };
 		3456D19E67D633AE5BAAB46A /* BestEffortsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FEF0525FD3C6EEA52A26578 /* BestEffortsView.swift */; };
 		39043C53763D6E5ACF442DFB /* LeveretAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 58028044682DF1FF4393D90A /* LeveretAPI */; };
@@ -26,17 +28,20 @@
 		50D41532F5D8D8806C2B3440 /* PhoneCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 435FF634950EEA91A463D717 /* PhoneCredentials.swift */; };
 		510C6455853D434FD34B3DAB /* WatchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB34068B69039C910A128E8E /* WatchModel.swift */; };
 		56CB98E4B5C521336C7DE948 /* WatchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8095BE7C093D209CE8790AA9 /* WatchViews.swift */; };
+		596A6871206988B83B66AE48 /* AdaptPlanSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E3559CD18BCC246F59981C5 /* AdaptPlanSheet.swift */; };
 		5C58A955048792B7CA4BB026 /* PhoneModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E44DAF50231284B0705C13CE /* PhoneModels.swift */; };
 		66E7362B586820AE711347C6 /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = AA3399C1BF6362C1D8CD40CA /* LeveretCore */; };
 		6DED3AA1B1BC34BC6E83D079 /* LeveretDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 60791F6B162AC58B7C378201 /* LeveretDevice */; };
 		6F14A47FBCA2E53D6C5C37B0 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E015528B2A9F0D8889A8E6B /* SettingsView.swift */; };
 		7162F2ADB0B2DE19C7951017 /* CheckInSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2DC615A465DE49C7DE0337E /* CheckInSheet.swift */; };
+		7C17F29E3ED88E210F93B82A /* OfflineMapsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC005FA1F87BE8344BE2F1BA /* OfflineMapsView.swift */; };
 		7D19BCBD9C9ED71A5E4C3622 /* SensorSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A741E1EEF418E2F2BEFD8880 /* SensorSettingsView.swift */; };
 		7FF9792A08BC99195F31806A /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B67C9538E15E5754D14CAA5 /* SettingsView.swift */; };
 		9A621BB2DEFF52DE83FAA8B0 /* UploadQueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EACA0139564E0ED5D3BA1FAE /* UploadQueueView.swift */; };
 		9C958E93AC02B85B444C3E34 /* WorkoutCatalogue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71D8C59EB7953ED7C05E58A4 /* WorkoutCatalogue.swift */; };
 		A99B586584C55599F6DB1B74 /* LocationTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B6193A83EFF81F99C348E93 /* LocationTracker.swift */; };
 		A9BE47138F2F2963A2967BE9 /* PhoneStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD358FAA7CCEDC29919D001B /* PhoneStyle.swift */; };
+		B078022BB05B04C24BE3E383 /* RecoveryContextSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60CFF2C10DC34D9B90FC38D1 /* RecoveryContextSheet.swift */; };
 		C2B065CF1EC459B7E7CFB3BC /* RunReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B929858D32FD5CEC46185CF /* RunReviewView.swift */; };
 		C9D79AE85C42E9A27F9524ED /* InterruptedRunView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CEE3BCA80EFEC885D16491 /* InterruptedRunView.swift */; };
 		CE41D866DE7D2A9802022991 /* WorkoutSessionBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4ABB3CA9848A099588699BF /* WorkoutSessionBridge.swift */; };
@@ -98,6 +103,7 @@
 		5687209977F08AE9ED96DDEA /* PlanWeekView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanWeekView.swift; sourceTree = "<group>"; };
 		5B929858D32FD5CEC46185CF /* RunReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunReviewView.swift; sourceTree = "<group>"; };
 		60C10E1C2C04271CE7322BF0 /* WatchStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchStorage.swift; sourceTree = "<group>"; };
+		60CFF2C10DC34D9B90FC38D1 /* RecoveryContextSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryContextSheet.swift; sourceTree = "<group>"; };
 		71B7F7582727451D7E91B67E /* Leveret.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Leveret.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		71D8C59EB7953ED7C05E58A4 /* WorkoutCatalogue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutCatalogue.swift; sourceTree = "<group>"; };
 		8095BE7C093D209CE8790AA9 /* WatchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchViews.swift; sourceTree = "<group>"; };
@@ -106,6 +112,7 @@
 		9B6193A83EFF81F99C348E93 /* LocationTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationTracker.swift; sourceTree = "<group>"; };
 		9C75F1C39826FC25CDE376A2 /* LeveretApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretApp.swift; sourceTree = "<group>"; };
 		9E015528B2A9F0D8889A8E6B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		9E3559CD18BCC246F59981C5 /* AdaptPlanSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdaptPlanSheet.swift; sourceTree = "<group>"; };
 		9E452C7955941BE3D458A8C9 /* DemoSeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSeed.swift; sourceTree = "<group>"; };
 		A24F494D9DBBDB4C484391C0 /* LeveretAPI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretAPI; path = ../../swift/LeveretAPI; sourceTree = SOURCE_ROOT; };
 		A741E1EEF418E2F2BEFD8880 /* SensorSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensorSettingsView.swift; sourceTree = "<group>"; };
@@ -113,11 +120,14 @@
 		ACE173D42FE40A72DBFAA242 /* PodPairingScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodPairingScanner.swift; sourceTree = "<group>"; };
 		B1971A7D2C4A8E743FF75540 /* RunIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunIntents.swift; sourceTree = "<group>"; };
 		B5137F86F2C27CA5D754CEF4 /* LeveretCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretCore; path = ../../swift/LeveretCore; sourceTree = SOURCE_ROOT; };
+		BB2DAF97F4D3A8892DCC4E17 /* RunTrimSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunTrimSheet.swift; sourceTree = "<group>"; };
 		BB34068B69039C910A128E8E /* WatchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchModel.swift; sourceTree = "<group>"; };
 		C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretWatchApp.swift; sourceTree = "<group>"; };
+		CCE9C5869CCA15965CB410AE /* AccountSecurityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSecurityView.swift; sourceTree = "<group>"; };
 		CF351D0D819A751D3AA268FF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D2DC615A465DE49C7DE0337E /* CheckInSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckInSheet.swift; sourceTree = "<group>"; };
 		D4157E852F1C173FB8CA8991 /* LeveretPhoneModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretPhoneModel.swift; sourceTree = "<group>"; };
+		DC005FA1F87BE8344BE2F1BA /* OfflineMapsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineMapsView.swift; sourceTree = "<group>"; };
 		DD358FAA7CCEDC29919D001B /* PhoneStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneStyle.swift; sourceTree = "<group>"; };
 		DED01A1277178A0C50AC9944 /* RunViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunViews.swift; sourceTree = "<group>"; };
 		DFF9C466B281A7ACF5B0E192 /* Tokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tokens.swift; sourceTree = "<group>"; };
@@ -157,6 +167,7 @@
 			isa = PBXGroup;
 			children = (
 				D2DC615A465DE49C7DE0337E /* CheckInSheet.swift */,
+				60CFF2C10DC34D9B90FC38D1 /* RecoveryContextSheet.swift */,
 				ABEAC6665477CE0EF6B57B5A /* TodayView.swift */,
 			);
 			path = Today;
@@ -189,6 +200,7 @@
 			children = (
 				5B929858D32FD5CEC46185CF /* RunReviewView.swift */,
 				12F181D76B5559A0C0F60DD5 /* RunsListView.swift */,
+				BB2DAF97F4D3A8892DCC4E17 /* RunTrimSheet.swift */,
 			);
 			path = Runs;
 			sourceTree = "<group>";
@@ -217,6 +229,7 @@
 		355FF3187DA254774B4C290D /* Fitness */ = {
 			isa = PBXGroup;
 			children = (
+				CCE9C5869CCA15965CB410AE /* AccountSecurityView.swift */,
 				1FEF0525FD3C6EEA52A26578 /* BestEffortsView.swift */,
 				E7816615D9F157BD6CF8AB05 /* FitnessView.swift */,
 				9E015528B2A9F0D8889A8E6B /* SettingsView.swift */,
@@ -227,6 +240,8 @@
 		4C9FDA2229BF345BCE3E462C /* Plan */ = {
 			isa = PBXGroup;
 			children = (
+				9E3559CD18BCC246F59981C5 /* AdaptPlanSheet.swift */,
+				DC005FA1F87BE8344BE2F1BA /* OfflineMapsView.swift */,
 				972F58563C58A8DB88831881 /* PlanAndSendSheet.swift */,
 				5687209977F08AE9ED96DDEA /* PlanWeekView.swift */,
 				45B0F44BA39429E56355905C /* RouteDetailView.swift */,
@@ -416,6 +431,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				11D417A6DC6EE7CA378D0E58 /* AccountSecurityView.swift in Sources */,
+				596A6871206988B83B66AE48 /* AdaptPlanSheet.swift in Sources */,
 				3456D19E67D633AE5BAAB46A /* BestEffortsView.swift in Sources */,
 				7162F2ADB0B2DE19C7951017 /* CheckInSheet.swift in Sources */,
 				058B9FB891E6F8B841F448A1 /* DemoSeed.swift in Sources */,
@@ -423,14 +440,17 @@
 				E9F868F5C67910848A04210C /* Graphics.swift in Sources */,
 				E9F16A476FD987A574B98834 /* LeveretApp.swift in Sources */,
 				10981D74868D544C60B57D2A /* LeveretPhoneModel.swift in Sources */,
+				7C17F29E3ED88E210F93B82A /* OfflineMapsView.swift in Sources */,
 				CE435E1C81430919A8BE8F75 /* PhoneAPI.swift in Sources */,
 				50D41532F5D8D8806C2B3440 /* PhoneCredentials.swift in Sources */,
 				5C58A955048792B7CA4BB026 /* PhoneModels.swift in Sources */,
 				A9BE47138F2F2963A2967BE9 /* PhoneStyle.swift in Sources */,
 				D55C0C7751EC65B096C65BAA /* PlanAndSendSheet.swift in Sources */,
 				5086D7F56C5D6C8E53FF58F5 /* PlanWeekView.swift in Sources */,
+				B078022BB05B04C24BE3E383 /* RecoveryContextSheet.swift in Sources */,
 				E556738086DEFA85BFFDDA3B /* RouteDetailView.swift in Sources */,
 				C2B065CF1EC459B7E7CFB3BC /* RunReviewView.swift in Sources */,
+				2F3FE333BE1346FF9A7F8C92 /* RunTrimSheet.swift in Sources */,
 				E281E21371F2D7D17FAA033D /* RunsListView.swift in Sources */,
 				6F14A47FBCA2E53D6C5C37B0 /* SettingsView.swift in Sources */,
 				F5EEB7E6302C3245784A1975 /* TodayView.swift in Sources */,
