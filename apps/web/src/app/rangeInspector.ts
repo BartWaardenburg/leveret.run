@@ -165,9 +165,11 @@ const typed = (text: string): number | null => {
 /** A value rounded to one decimal. */
 const tenths = (value: number): number => Math.round(value * 10) / 10;
 
+type StretchDraftField = "name" | "distanceM" | "elevationGainM";
+
 /**
  * The `POST /stretches` request of a draft, with the range as the first
- * attempt of the run, or the reason that the draft is not complete.
+ * attempt of the run, or the failing field and reason when the draft is invalid.
  */
 export const stretchFromRange = (
   draft: StretchDraft,
@@ -178,18 +180,22 @@ export const stretchFromRange = (
   run: { readonly id: string; readonly startedAt: number },
 ):
   | { readonly ok: true; readonly request: CreateStretchRequest }
-  | { readonly ok: false; readonly reason: string } => {
+  | { readonly ok: false; readonly field: StretchDraftField; readonly reason: string } => {
   const name = Str.trim(draft.name);
   if (name === "") {
-    return { ok: false, reason: "Enter a name." };
+    return { ok: false, field: "name", reason: "Enter a name." };
   }
   const distanceM = typed(draft.distanceM);
   if (distanceM === null || distanceM <= 0) {
-    return { ok: false, reason: "Distance must be a positive number of metres." };
+    return {
+      ok: false,
+      field: "distanceM",
+      reason: "Distance must be a positive number of metres.",
+    };
   }
   const gain = typed(draft.elevationGainM) ?? 0;
   if (gain < 0) {
-    return { ok: false, reason: "Gain cannot be negative." };
+    return { ok: false, field: "elevationGainM", reason: "Gain cannot be negative." };
   }
   const date = isoDate(run.startedAt);
   const power = summary.averagePowerW;

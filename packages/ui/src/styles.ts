@@ -210,9 +210,9 @@ th { font-weight: 500; }
 .rr-label-sm { display: none; }
 
 .rr-pips { display: inline-flex; gap: 2px; }
-.rr-pip { width: 6px; height: 6px; border-radius: 1.5px; background: ${TRACK_CONTRAST}; box-shadow: inset 0 0 0 0.5px rgba(31, 29, 26, 0.12); }
+.rr-pip { width: 6px; height: 6px; border-radius: 1.5px; background: ${WELL}; box-shadow: inset 0 0 0 1px ${TRACK_CONTRAST}; }
 .rr-pip[data-on="true"] { box-shadow: none; }
-.rr-hr-bar { display: block; width: 24px; height: 2px; border-radius: 1px; background: ${TRACK_CONTRAST}; overflow: hidden; }
+.rr-hr-bar { display: block; width: 24px; height: 2px; border-radius: 1px; background: ${WELL}; box-shadow: 0 0 0 1px ${TRACK_CONTRAST}; overflow: hidden; }
 .rr-hr-bar > span { display: block; height: 2px; border-radius: 1px; }
 .rr-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 11px; font-size: 11px; font-weight: 500; letter-spacing: 0.01em; white-space: nowrap; }
 .rr-pill b { font-size: 12px; font-weight: 700; font-variant-numeric: var(--font-numeric); }
