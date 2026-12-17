@@ -24,6 +24,7 @@ import {
 } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
 import { ariaFlag, cardHeading, loading, pageHeading, readFailure } from "../view.ts";
+import { AccountCard } from "./settings/AccountCard.ts";
 import { ShoesCard } from "./settings/ShoesCard.ts";
 import { ZonesEditor } from "./settings/ZonesEditor.ts";
 
@@ -295,7 +296,8 @@ const withPending = (settings: UserSettings, pending: UpdateSettingsRequest): Us
 /**
  * The settings of the runner: units and display with a live sample, watch
  * power smoothing, auto-pause, the CP mode with the power zones editor, the
- * shoes, and the account links. Each change saves at once with
+ * shoes, the account links, and the sessions, data export and deletion of
+ * the account. Each change saves at once with
  * `PATCH /settings`.
  */
 export const SettingsPage = Html.component({
@@ -378,6 +380,10 @@ export const SettingsPage = Html.component({
                   props: { userId: h.props.userId },
                 }),
                 accountCard(h),
+                AccountCard(h, {
+                  key: `account-${h.props.userId}`,
+                  props: { userId: h.props.userId },
+                }),
               ),
             );
           },

@@ -387,8 +387,8 @@ th { font-weight: 500; }
 
 .rr-goal { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 18px 32px; align-items: center; }
 .rr-goal h2 { margin: 0 0 4px; font-family: var(--font-serif); font-size: 24px; font-weight: 600; }
-.rr-range { display: grid; gap: 6px; min-width: 0; }
-.rr-range svg { display: block; width: 100%; height: auto; }
+.rr-prediction { display: grid; gap: 6px; min-width: 0; }
+.rr-prediction svg { display: block; width: 100%; height: auto; }
 .rr-range-scale { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--color-muted); font-variant-numeric: var(--font-numeric); }
 .rr-season { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; align-items: end; }
 .rr-season-week { display: grid; gap: 5px; justify-items: center; min-width: 0; font-size: 11px; color: var(--color-muted); }
@@ -445,6 +445,31 @@ th { font-weight: 500; }
 .rr-selection-cell dt { font-size: 11.5px; color: var(--color-muted); }
 .rr-selection-cell dd { margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; font-variant-numeric: var(--font-numeric); }
 .rr-selection-cell dd small { font-size: 11px; font-weight: 400; color: var(--color-muted); }
+.rr-trim-confirm { grid-column: 1 / -1; }
+.rr-trim-confirm p { margin: 0; }
+.rr-trim-diff b { font-variant-numeric: var(--font-numeric); }
+.rr-trim-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.rr-trim-badge { display: inline-flex; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 6px; background: rgba(201, 169, 192, 0.18); color: var(--color-deep-heather); font-size: 12.5px; font-weight: 600; font-variant-numeric: var(--font-numeric); }
+.rr-plan-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 32px; }
+.rr-plan-status p { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; }
+.rr-plan-changes { display: grid; margin: 0; padding: 0; list-style: none; }
+.rr-plan-changes li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 0; border-top: 1px solid ${HAIRLINE_SOFT}; font-size: 13.5px; }
+.rr-account { display: grid; gap: 18px; }
+.rr-account .rr-card-head { margin: 0; }
+.rr-account-part { display: grid; gap: 10px; min-width: 0; }
+.rr-account-title { margin: 0; font-size: 13.5px; font-weight: 600; }
+.rr-sessions { display: grid; margin: 0; padding: 0; list-style: none; }
+.rr-session { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid ${HAIRLINE_SOFT}; }
+.rr-session:first-child { padding-top: 0; }
+.rr-session-main { display: grid; gap: 4px; min-width: 0; }
+.rr-session-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; overflow-wrap: anywhere; }
+.rr-session-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; }
+.rr-type[data-type="scope"] { background: ${WELL}; color: var(--color-ink); }
+.rr-type[data-type="current"] { background: var(--color-deep-olive); color: var(--color-paper); }
+.rr-account-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.rr-account-row p { margin: 0; }
+.rr-deletion-counts { margin: 0; font-size: 13.5px; font-variant-numeric: var(--font-numeric); }
+.rr-deletion-date { font-weight: 600; color: var(--color-deep-heather); }
 .rr-sheet .rr-form { margin: 0; }
 .rr-records { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px 0; }
 .rr-records > * { display: grid; align-content: start; gap: 2px; padding: 2px 16px; box-shadow: inset 1px 0 0 ${HAIRLINE}; min-width: 0; }
@@ -526,6 +551,13 @@ th { font-weight: 500; }
 
 @media (min-width: ${NARROW_BREAKPOINT + 1}px) {
   .rr-run-stats { display: none; }
+}
+
+@media (max-width: 640px) {
+  .rr-selection { grid-template-columns: minmax(0, 1fr); }
+  .rr-selection-cells { grid-row: auto; }
+  .rr-selection-actions { grid-column: 1 / -1; }
+  .rr-selection-actions > .rr-button { flex: 1 1 auto; }
 }
 
 @media (max-width: 560px) {

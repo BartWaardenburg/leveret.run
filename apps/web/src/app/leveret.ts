@@ -4,6 +4,7 @@
  * The client calls the API through the `HttpClient` that the entry module
  * provides: the service binding on the server, the `/api` proxy in the browser.
  */
+import { AccountDeletionStatus, AccountSessionsDocument } from "@leveret/contract/Account";
 import { LeveretApi } from "@leveret/contract/Api";
 import {
   PasskeyLoginVerifyRequest,
@@ -11,6 +12,7 @@ import {
   SessionInfoResponse,
 } from "@leveret/contract/Auth";
 import { BadRequestError, NotFoundError, Unauthorized } from "@leveret/contract/Errors";
+import { TrainingPlanDocument } from "@leveret/contract/Plan";
 import { RecordsDocument } from "@leveret/contract/Records";
 import { RouteListDocument } from "@leveret/contract/Routes";
 import { FitnessReportDocument, RunDetailDocument, RunListDocument } from "@leveret/contract/Runs";
@@ -75,6 +77,23 @@ export const StretchesTag = Query.Tag("leveret/stretches");
 
 /** The queries that show the settings of the user. */
 export const SettingsTag = Query.Tag("leveret/settings");
+
+/** The query that shows the persisted training plan. */
+export const PlanTag = Query.Tag("leveret/plan");
+
+/** The queries that show the account: the active sessions and the deletion state. */
+export const AccountTag = Query.Tag("leveret/account");
+
+/**
+ * The browser path of the original recording of a run. The `/api` proxy
+ * forwards the `content-disposition` header of the API, so a link with the
+ * `download` attribute saves the file under its original name.
+ */
+export const runExportHref = (runId: string): string =>
+  `/api/runs/${encodeURIComponent(runId)}/export`;
+
+/** The browser path of the JSON archive of all data of the user. */
+export const ACCOUNT_EXPORT_HREF = "/api/account/export";
 
 /** The session of the browser, or `null` when the user is signed out. */
 export class GetSession extends Query.Service<GetSession>()("leveret/GetSession", {
@@ -245,6 +264,60 @@ export class GetSettings extends Query.Service<GetSettings>()("leveret/GetSettin
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return () => client.settings.get().pipe(Effect.mapError(readError));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The persisted training plan of the user, or a document with `plan: null`. */
+export class GetPlan extends Query.Service<GetPlan>()("leveret/GetPlan", {
+  args: UserArgs,
+  success: TrainingPlanDocument,
+  error: ReadError,
+  staleTime: "1 minute",
+  tags: [PlanTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.plan.get().pipe(Effect.mapError(readError));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The active web, phone and watch sessions of the user. */
+export class ListAccountSessions extends Query.Service<ListAccountSessions>()(
+  "leveret/ListAccountSessions",
+  {
+    args: UserArgs,
+    success: AccountSessionsDocument,
+    error: ReadError,
+    staleTime: "30 seconds",
+    tags: [AccountTag, SessionTag],
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.account.sessions().pipe(Effect.mapError(readError));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The scheduled deletion of the account and the counts of the data that it removes. */
+export class GetAccountDeletion extends Query.Service<GetAccountDeletion>()(
+  "leveret/GetAccountDeletion",
+  {
+    args: UserArgs,
+    success: AccountDeletionStatus,
+    error: ReadError,
+    staleTime: "30 seconds",
+    tags: [AccountTag, SessionTag],
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.account.getDeletion().pipe(Effect.mapError(readError));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }

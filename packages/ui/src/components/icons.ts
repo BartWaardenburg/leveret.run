@@ -37,6 +37,10 @@ export const IconName = Schema.Literals([
   "trash",
   "edit",
   "plus",
+  "download",
+  "restore",
+  "trim",
+  "device",
 ]);
 
 export type IconName = typeof IconName.Type;
@@ -100,6 +104,10 @@ const ICON_PATHS: Readonly<Record<IconName, ReadonlyArray<string>>> = {
   trash: ["M4 7h16", "M10 11v6", "M14 11v6", "M6 7l1 13h10l1-13", "M9 7V4h6v3"],
   edit: ["M4 20h4L19 9l-4-4L4 16v4z", "M13.5 6.5l4 4"],
   plus: ["M12 5v14", "M5 12h14"],
+  download: ["M12 3v12", "M7 10l5 5 5-5", "M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"],
+  restore: ["M3 12a9 9 0 1 0 3-6.7", "M3 4v5h5"],
+  trim: ["M5 4v16", "M19 4v16", "M9 12h6", "M11 10l-2 2 2 2", "M13 10l2 2-2 2"],
+  device: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"],
 };
 
 /** An SVG element of a view. */

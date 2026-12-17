@@ -20,6 +20,7 @@ import {
 } from "@leveret/ui/geometry/route";
 import { computeAerobicDecoupling } from "@leveret/models/Load";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -42,7 +43,15 @@ import {
   timeText,
 } from "../format.ts";
 import { gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
-import { GetRun, ListRuns, userQueryArgs } from "../leveret.ts";
+import {
+  GetRun,
+  LeveretClient,
+  ListRuns,
+  RunsTag,
+  ShoesTag,
+  userQueryArgs,
+  writeFailureText,
+} from "../leveret.ts";
 import {
   clampRange,
   MIN_RANGE_SEC,
@@ -52,7 +61,13 @@ import {
 } from "../rangeInspector.ts";
 import { AppRoute } from "../routes.ts";
 import { RunControls } from "./RunControls.ts";
-import { rangeControls, ReviewMessage, selectionStrip } from "./review/RangeInspector.ts";
+import {
+  canTrim,
+  rangeControls,
+  ReviewMessage,
+  selectionStrip,
+  TrimState,
+} from "./review/RangeInspector.ts";
 import { SaveStretchSheet } from "./review/SaveStretchSheet.ts";
 import {
   cardHeading,
@@ -92,12 +107,39 @@ const KIND_NAMES: Readonly<Record<RunStepResult["kind"], string>> = {
 const percent = (pixels: number): string => `${(pixels / CHART_WIDTH) * 100}%`;
 
 /**
+ * The steps of a run on the time axis of its columns. The API keeps the
+ * steps on the original timeline, but the columns of a trimmed run start at
+ * the trim start. Each step that overlaps the trim range is cut to the range
+ * and moved back by the trim start. A step outside the range drops out. The
+ * step values stay as the API gave them for the whole step.
+ */
+const reviewSteps = (detail: RunDetailDocument): ReadonlyArray<RunStepResult> => {
+  const steps = detail.stepResults ?? [];
+  const trim = detail.trim;
+  if (trim === null || trim === undefined) {
+    return steps;
+  }
+  return Arr.flatMap(steps, (step) =>
+    step.endedAtSec <= trim.startSec || step.startedAtSec >= trim.endSec
+      ? []
+      : [
+          {
+            ...step,
+            startedAtSec: Math.max(step.startedAtSec, trim.startSec) - trim.startSec,
+            endedAtSec: Math.min(step.endedAtSec, trim.endSec) - trim.startSec,
+          },
+        ],
+  );
+};
+
+/**
  * The seconds that the time axis of the strip and the chart spans: up to the
- * last sample or the end of the last step, whichever is later.
+ * last sample or the end of the last step, whichever is later. For a trimmed
+ * run, both end at the end of the trim range.
  */
 const reviewSeconds = (detail: RunDetailDocument): number => {
   const lastSample = Option.getOrElse(Arr.last(detail.columns.elapsedSec), () => 0);
-  const lastStepEnd = Option.match(Arr.last(detail.stepResults ?? []), {
+  const lastStepEnd = Option.match(Arr.last(reviewSteps(detail)), {
     onNone: () => 0,
     onSome: (step) => step.endedAtSec,
   });
@@ -1051,10 +1093,15 @@ const steadyLine = <M>(
         );
 };
 
-/** The model of the review: the selected range and whether its stretch sheet is open. */
+/**
+ * The model of the review: the selected range, whether its stretch sheet
+ * is open, the state of its trim, and the text of a failed trim.
+ */
 const ReviewModel = Schema.Struct({
   selection: Schema.NullOr(Schema.Struct({ startSec: Schema.Finite, endSec: Schema.Finite })),
   sheet: Schema.Boolean,
+  trim: TrimState,
+  trimFailure: Schema.NullOr(Schema.String),
 });
 
 type ReviewModel = typeof ReviewModel.Type;
@@ -1071,11 +1118,18 @@ const inspectorSlot = (
   userId: string,
   run: RunSummary,
   summary: RangeSummary | null,
-  sheet: boolean,
+  model: ReviewModel,
 ) => {
-  const open = sheet && summary !== null && summary.distanceM !== null && summary.distanceM > 0;
+  const open =
+    model.sheet && summary !== null && summary.distanceM !== null && summary.distanceM > 0;
   return h.div.class("rr-inspector-slot").children(
-    summary === null ? null : selectionStrip(h, summary, open),
+    summary === null
+      ? null
+      : selectionStrip(h, summary, open, {
+          state: model.trim,
+          runDurationSec: run.durationSec,
+          failure: model.trimFailure,
+        }),
     summary === null || !open
       ? null
       : SaveStretchSheet(h, {
@@ -1105,7 +1159,7 @@ const review = (
   const run = detail.run;
   const summary = model.selection === null ? null : rangeSummary(detail, model.selection);
   const bars = signatureBars(run.signature64);
-  const steps = detail.stepResults ?? [];
+  const steps = reviewSteps(detail);
   const iso = isoText(run.startedAt);
   const title = runTitle(run);
   const structure = structureText(steps);
@@ -1154,15 +1208,63 @@ const review = (
       ),
     RunControls(h, {
       key: `controls-${run.id}`,
-      props: { userId, run, gpx: hasGpsTrack(detail.columns.lat, detail.columns.lon) },
+      props: {
+        userId,
+        run,
+        gpx: hasGpsTrack(detail.columns.lat, detail.columns.lon),
+        trim: detail.trim ?? null,
+        canRestore: detail.canRestore === true,
+      },
       onEmit: () => ReviewMessage.ExportedGpx(),
     }),
-    inspectorSlot(h, userId, run, summary, model.sheet),
+    inspectorSlot(h, userId, run, summary, model),
     routeCard(h, detail, steps, summary),
     chartSection(h, detail, steps, model.selection),
     steps.length === 0 ? null : stepsTable(h, steps),
     earlierRunsSection(h, run, earlier),
   );
+};
+
+/**
+ * Trims a run to a range of its original timeline with
+ * `POST /runs/:runId/trim` and writes the new detail into the cache. The
+ * API keeps the original recording, so a restore can undo the trim.
+ */
+class TrimRun extends Command.Service<TrimRun>()("leveret/TrimRun", {
+  args: { userId: Schema.String, runId: Schema.String, startSec: Schema.Int, endSec: Schema.Int },
+  success: ReviewMessage,
+  invalidates: () => [RunsTag, ShoesTag],
+  writes: (message, { userId, runId }) =>
+    message._tag === "TrimmedRun" ? [GetRun.set({ userId, runId }, message.document)] : [],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ runId, startSec, endSec }) =>
+        client.runs.trim({ params: { runId }, payload: { startSec, endSec } }).pipe(
+          Effect.match({
+            onSuccess: (document) => ReviewMessage.TrimmedRun({ document }),
+            onFailure: (error) => ReviewMessage.FailedTrim({ reason: writeFailureText(error) }),
+          }),
+        );
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/**
+ * The trim request of a range on the shown timeline. A trimmed run shows
+ * its samples from 0 s, and the API reads a trim on the original timeline,
+ * so the range moves by the start of the current trim.
+ */
+export const trimRequest = (
+  detail: RunDetailDocument,
+  range: TimeRange,
+): { readonly startSec: number; readonly endSec: number } => {
+  const offset = detail.trim?.startSec ?? 0;
+  return {
+    startSec: Math.round(range.startSec) + offset,
+    endSec: Math.round(range.endSec) + offset,
+  };
 };
 
 /** Asks the browser to save a GPX file that the review built. */
@@ -1172,6 +1274,9 @@ const DownloadGpx = Command.make(
   ({ filename, text }) =>
     HtmlFiles.download(new File([text], filename, { type: "application/gpx+xml" })),
 );
+
+/** The trim fields of a review without an open trim. */
+const IDLE_TRIM = { trim: "idle", trimFailure: null } as const;
 
 /**
  * The range after a slider moved one edge to `text`. The moved edge stops
@@ -1192,8 +1297,9 @@ const movedRange = (
 
 /**
  * The review of one run: the tinted header card with the readouts and the
- * steady-section decoupling, the edit, delete and GPX export controls, the
- * strip of a selected range with its Save as Stretch sheet, the route map
+ * steady-section decoupling, the edit, delete, export and restore controls,
+ * the strip of a selected range with its Save as Stretch sheet and its trim
+ * confirmation, the route map
  * with the elevation profile and the selected part, the workout strip above
  * the 1 Hz chart lanes with the target bands and the range controls, the
  * planned and actual steps with their target lanes, and the earlier runs of
@@ -1213,18 +1319,23 @@ export const RunReviewPage = Html.component({
   },
 })
   .make({
-    init: () => ({ selection: null, sheet: false }),
+    init: () => ({ selection: null, sheet: false, trim: "idle" as const, trimFailure: null }),
     update: {
       SelectedRange: ($, { startSeconds, endSeconds }) => {
         const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
-        return $.evolve({ selection: clampRange(startSeconds, endSeconds, total), sheet: false });
+        return $.evolve({
+          selection: clampRange(startSeconds, endSeconds, total),
+          sheet: false,
+          ...IDLE_TRIM,
+        });
       },
-      ClearedRange: ($) => $.evolve({ selection: null, sheet: false }),
+      ClearedRange: ($) => $.evolve({ selection: null, sheet: false, ...IDLE_TRIM }),
       MovedStart: ($, { text }) => {
         const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
         return $.evolve({
           selection: movedRange($.model.selection, "start", text, total),
           sheet: false,
+          ...IDLE_TRIM,
         });
       },
       MovedEnd: ($, { text }) => {
@@ -1232,9 +1343,40 @@ export const RunReviewPage = Html.component({
         return $.evolve({
           selection: movedRange($.model.selection, "end", text, total),
           sheet: false,
+          ...IDLE_TRIM,
         });
       },
-      OpenedSheet: ($) => $.evolve({ sheet: $.model.selection !== null }),
+      OpenedSheet: ($) => $.evolve({ sheet: $.model.selection !== null, ...IDLE_TRIM }),
+      AskedTrim: ($) => {
+        const summary =
+          AsyncResult.isSuccess($.queries.run) && $.model.selection !== null
+            ? rangeSummary($.queries.run.value, $.model.selection)
+            : null;
+        return summary !== null && canTrim(summary)
+          ? $.evolve({ trim: "confirming", trimFailure: null, sheet: false })
+          : $.evolve({});
+      },
+      CancelledTrim: ($) =>
+        $.model.trim === "applying" ? $.evolve({}) : $.evolve({ ...IDLE_TRIM }),
+      ConfirmedTrim: ($) => {
+        if (
+          $.model.trim !== "confirming" ||
+          $.model.selection === null ||
+          !AsyncResult.isSuccess($.queries.run)
+        ) {
+          return $.evolve({});
+        }
+        const detail = $.queries.run.value;
+        return $.evolve({ trim: "applying", trimFailure: null }).run(
+          TrimRun.make({
+            userId: $.props.userId,
+            runId: detail.run.id,
+            ...trimRequest(detail, $.model.selection),
+          }),
+        );
+      },
+      TrimmedRun: ($) => $.evolve({ selection: null, sheet: false, ...IDLE_TRIM }),
+      FailedTrim: ($, { reason }) => $.evolve({ trim: "confirming", trimFailure: reason }),
       ClosedSheet: ($) => $.evolve({ sheet: false }),
       ExportedGpx: ($) => {
         if (!AsyncResult.isSuccess($.queries.run)) {
@@ -1288,4 +1430,4 @@ export const RunReviewPage = Html.component({
           ),
       }),
   })
-  .pipe(Component.provide(Layer.mergeAll(GetRun.layer, ListRuns.layer)));
+  .pipe(Component.provide(Layer.mergeAll(GetRun.layer, ListRuns.layer, TrimRun.layer)));

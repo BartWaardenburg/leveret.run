@@ -1,12 +1,23 @@
 /**
  * The training plan of the plan page: the race goal and its predicted
  * range, the 12-week season with its phases and weekly load, the plan
- * changes for a vacation, an illness or a B-race, and the power plan of the
- * race. The prediction uses the critical power and the running economy of
- * recent runs. Its formula is not calibrated (DESIGN.md, open points).
+ * changes for a vacation, an illness, a missed week or a B-race, the power
+ * plan of the race, and the mapping to and from the persisted plan of
+ * `GET /plan` and `PUT /plan`. The prediction uses the critical power and
+ * the running economy of recent runs. Its formula is not calibrated
+ * (DESIGN.md, open points).
  */
+import type {
+  GoalRace,
+  PlanAdaptation,
+  PlanAdaptationKind,
+  PlanBlockWeek,
+  PutTrainingPlanRequest,
+} from "@leveret/contract/Plan";
 import type { RunSummary } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
+import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Result from "effect/Result";
 
@@ -185,41 +196,13 @@ export const seasonWeeks = (fitness: number | null): ReadonlyArray<SeasonWeek> =
   }));
 };
 
-/** The kinds of plan change that the runner can ask for. */
-type Adaptation = "vacation" | "illness" | "bRace";
-
-/** The name of each plan change. */
-export const ADAPTATION_NAMES: Readonly<Record<Adaptation, string>> = {
+/** The name of each adaptation kind. */
+export const ADAPTATION_NAMES: Readonly<Record<PlanAdaptationKind, string>> = {
   vacation: "Vacation",
   illness: "Illness",
-  bRace: "B-race",
+  missed_week: "Missed week",
+  b_race: "B-race",
 };
-
-/** The load factors of a plan change for its week and the weeks after it. */
-const ADAPTATION_FACTORS: Readonly<Record<Adaptation, ReadonlyArray<number>>> = {
-  vacation: [0.3, 0.85],
-  illness: [0.4, 0.7, 0.9],
-  bRace: [0.85, 0.9],
-};
-
-/** One plan change: the kind and the first week that it changes. */
-export interface PlanChange {
-  readonly kind: Adaptation;
-  readonly week: number;
-}
-
-/** The weeks after a list of plan changes. A later change applies on top of an earlier one. */
-export const adaptedWeeks = (
-  weeks: ReadonlyArray<SeasonWeek>,
-  changes: ReadonlyArray<PlanChange>,
-): ReadonlyArray<SeasonWeek> =>
-  Arr.map(weeks, (week) => {
-    let factor = 1;
-    for (const change of changes) {
-      factor *= ADAPTATION_FACTORS[change.kind][week.week - change.week] ?? 1;
-    }
-    return factor === 1 ? week : { ...week, load: Math.round(week.load * factor) };
-  });
 
 /** One changed week of a plan change preview: the load before and after. */
 interface WeekDiff {
@@ -286,3 +269,313 @@ export const raceSplits = (distance: RaceDistance): ReadonlyArray<RaceSplit> => 
     };
   });
 };
+
+/** The number of weeks of a starter season. */
+const SEASON_LENGTH = 12;
+
+/** The lighter weeks of the starter season. */
+const DELOAD_WEEKS: ReadonlyArray<number> = [4, 8];
+
+const DAY_MS = 86_400_000;
+
+/** The epoch milliseconds of a `YYYY-MM-DD` date at 00:00 UTC, or `null` for other text. */
+const dateMillis = (date: string): number | null =>
+  Option.match(DateTime.make(`${date}T00:00:00.000Z`), {
+    onNone: () => null,
+    onSome: DateTime.toEpochMillis,
+  });
+
+/** The day number since 1970-01-01 of a `YYYY-MM-DD` date, or `null` for other text. */
+const epochDay = (date: string): number | null => {
+  const millis = dateMillis(date);
+  return millis === null ? null : Math.round(millis / DAY_MS);
+};
+
+/** The `YYYY-MM-DD` date of epoch milliseconds in UTC. */
+const isoDateOf = (epochMs: number): string =>
+  DateTime.formatIsoDateUtc(DateTime.makeUnsafe(epochMs));
+
+/** The date `days` days after a `YYYY-MM-DD` date. */
+const addDays = (date: string, days: number): string =>
+  isoDateOf((dateMillis(date) ?? 0) + days * DAY_MS);
+
+/** The Monday of the UTC week of an instant: the start of week 1 of a new plan. */
+export const mondayOf = (epochMs: number): string => {
+  const day = Math.floor(epochMs / DAY_MS);
+  const weekDay = (((day + 3) % 7) + 7) % 7;
+  return isoDateOf((day - weekDay) * DAY_MS);
+};
+
+const byWeekNumber = Order.mapInput(Order.Number, (week: PlanBlockWeek) => week.weekNumber);
+const byStartDate = Order.mapInput(Order.String, (week: PlanBlockWeek) => week.startDate);
+
+/** The phase of a block week as the season strip shows it: the race week is a taper week. */
+const seasonPhase = (phase: PlanBlockWeek["phase"]): SeasonPhase =>
+  phase === "race" ? "taper" : phase;
+
+/** The block weeks in order of week number, as the season strip shows them. */
+export const seasonOf = (weeks: ReadonlyArray<PlanBlockWeek>): ReadonlyArray<SeasonWeek> =>
+  Arr.map(Arr.sort(weeks, byWeekNumber), (week) => ({
+    week: week.weekNumber,
+    phase: seasonPhase(week.phase),
+    load: Math.round(week.loadBudget),
+  }));
+
+/**
+ * The block weeks of the starter season that begins on `startDate`. Week 1
+ * starts at seven times the current fitness. The web plan has no long run
+ * target, so `longRunKm` is 0.
+ */
+export const starterWeeks = (
+  fitness: number | null,
+  startDate: string,
+): ReadonlyArray<PlanBlockWeek> =>
+  Arr.map(seasonWeeks(fitness), (week) => ({
+    weekNumber: week.week,
+    startDate: addDays(startDate, (week.week - 1) * 7),
+    phase: week.phase,
+    loadBudget: week.load,
+    longRunKm: 0,
+    isDeload: Arr.contains(DELOAD_WEEKS, week.week),
+    isBRace: false,
+  }));
+
+/** The start date of week 1 of a block, or `null`. */
+export const firstWeekStart = (weeks: ReadonlyArray<PlanBlockWeek>): string | null =>
+  Option.getOrNull(
+    Option.map(
+      Arr.findFirst(weeks, (week) => week.weekNumber === 1),
+      (week) => week.startDate,
+    ),
+  );
+
+/** The start date of a week of a block. A week that the block does not hold counts from week 1. */
+export const weekStart = (weeks: ReadonlyArray<PlanBlockWeek>, weekNumber: number): string | null =>
+  Option.getOrElse(
+    Option.map(
+      Arr.findFirst(weeks, (week) => week.weekNumber === weekNumber),
+      (week) => week.startDate,
+    ),
+    () => {
+      const first = firstWeekStart(weeks);
+      return first === null ? null : addDays(first, (weekNumber - 1) * 7);
+    },
+  );
+
+/**
+ * The week number of a block that holds a date. A date between two weeks
+ * that the block holds counts from week 1. Without week 1, `null`.
+ */
+export const weekOfDate = (weeks: ReadonlyArray<PlanBlockWeek>, date: string): number | null => {
+  const day = epochDay(date);
+  if (day === null) {
+    return null;
+  }
+  const holding = Arr.findFirst(weeks, (week) => {
+    const start = epochDay(week.startDate);
+    return start !== null && day >= start && day <= start + 6;
+  });
+  if (Option.isSome(holding)) {
+    return holding.value.weekNumber;
+  }
+  const first = firstWeekStart(weeks);
+  const start = first === null ? null : epochDay(first);
+  return start === null ? null : Math.floor((day - start) / 7) + 1;
+};
+
+/** The capacity in percent of a new adaptation of each kind. The iPhone uses the same values. */
+const DEFAULT_CAPACITY_PCT: Readonly<Record<PlanAdaptationKind, number>> = {
+  vacation: 30,
+  illness: 40,
+  missed_week: 0,
+  b_race: 85,
+};
+
+/** The length in days of a new adaptation of each kind. The iPhone uses the same values. */
+const DEFAULT_DAYS: Readonly<Record<PlanAdaptationKind, number>> = {
+  vacation: 7,
+  illness: 5,
+  missed_week: 7,
+  b_race: 1,
+};
+
+/** The load factors of the weeks after the last adapted week, nearest week first. */
+const RETURN_FACTORS: Readonly<Record<PlanAdaptationKind, ReadonlyArray<number>>> = {
+  vacation: [0.85],
+  illness: [0.7, 0.9],
+  missed_week: [0.85],
+  b_race: [0.9],
+};
+
+/** A week with its load and long run scaled. Loads round to whole numbers, long runs to 0.1 km. */
+const scaled = (week: PlanBlockWeek, factor: number): PlanBlockWeek => ({
+  ...week,
+  loadBudget: Math.round(week.loadBudget * factor),
+  longRunKm: Math.round(week.longRunKm * factor * 10) / 10,
+});
+
+/**
+ * The weeks of a block with one adaptation applied. It gives the same
+ * result as `PlanAdaptationModel.apply` of the iPhone. Each week that
+ * overlaps the adaptation keeps `1 - overlapDays / 7 * (1 - capacity)` of
+ * its load and long run. The weeks after the last adapted week return in
+ * steps with `RETURN_FACTORS`. A B-race also marks the week of the race.
+ * An adaptation outside the block changes nothing.
+ */
+export const applyAdaptation = (
+  adaptation: PlanAdaptation,
+  weeks: ReadonlyArray<PlanBlockWeek>,
+): ReadonlyArray<PlanBlockWeek> => {
+  const start = epochDay(adaptation.startDate);
+  const end = epochDay(adaptation.endDate);
+  if (start === null || end === null || start > end) {
+    return weeks;
+  }
+  const capacity = Math.min(100, Math.max(0, adaptation.capacityPct)) / 100;
+  const adapted = Arr.map(Arr.sort(weeks, byStartDate), (week) => {
+    const first = epochDay(week.startDate);
+    const overlap = first === null ? 0 : Math.min(end, first + 6) - Math.max(start, first) + 1;
+    if (first === null || overlap <= 0) {
+      return { week, adapted: false };
+    }
+    const copy = scaled(week, 1 - (overlap / 7) * (1 - capacity));
+    const isRaceWeek = adaptation.kind === "b_race" && start >= first && start <= first + 6;
+    return { week: isRaceWeek ? { ...copy, isBRace: true } : copy, adapted: true };
+  });
+  const last = Arr.findLastIndex(adapted, (entry) => entry.adapted);
+  if (Option.isNone(last)) {
+    return weeks;
+  }
+  const factors = RETURN_FACTORS[adaptation.kind];
+  return Arr.map(adapted, ({ week }, index) => {
+    const factor = index > last.value ? factors[index - last.value - 1] : undefined;
+    return factor === undefined ? week : scaled(week, factor);
+  });
+};
+
+/**
+ * A new adaptation of a kind from the start of a week, with the length and
+ * the capacity that the iPhone gives a new adaptation of that kind.
+ */
+export const newAdaptation = (
+  kind: PlanAdaptationKind,
+  startDate: string,
+  id: string,
+): PlanAdaptation => ({
+  id,
+  kind,
+  startDate,
+  endDate: addDays(startDate, DEFAULT_DAYS[kind] - 1),
+  capacityPct: DEFAULT_CAPACITY_PCT[kind],
+});
+
+/** The block weeks and the adaptations of a plan. */
+export interface PlanBlock {
+  readonly weeks: ReadonlyArray<PlanBlockWeek>;
+  readonly adaptations: ReadonlyArray<PlanAdaptation>;
+}
+
+/**
+ * The block after a new adaptation. The block weeks are the current weeks,
+ * as the iPhone stores them: the adaptation applies once to the weeks and
+ * goes to the end of the list. A client never applies the list again.
+ */
+export const withAdaptation = (block: PlanBlock, adaptation: PlanAdaptation): PlanBlock => ({
+  weeks: applyAdaptation(adaptation, block.weeks),
+  adaptations: [...block.adaptations, adaptation],
+});
+
+/** A block and the blocks before each adaptation of this visit, oldest first. */
+interface PlanEdit {
+  readonly block: PlanBlock;
+  readonly history: ReadonlyArray<PlanBlock>;
+}
+
+/** The index of the first adaptation of this visit: the adaptations before it came with the plan. */
+export const firstNewAdaptation = (edit: PlanEdit): number =>
+  edit.block.adaptations.length - edit.history.length;
+
+/**
+ * The block without the adaptation at `index`. It starts from the block
+ * before that adaptation and applies the later adaptations of this visit
+ * again. An adaptation that came with the plan has no block before it, so
+ * the result is `null`.
+ */
+export const withoutAdaptation = (edit: PlanEdit, index: number): PlanEdit | null => {
+  const offset = index - firstNewAdaptation(edit);
+  const before = offset >= 0 ? edit.history[offset] : undefined;
+  if (before === undefined || index >= edit.block.adaptations.length) {
+    return null;
+  }
+  return Arr.reduce(
+    Arr.drop(edit.block.adaptations, index + 1),
+    { block: before, history: Arr.take(edit.history, offset) },
+    (state, adaptation) => ({
+      block: withAdaptation(state.block, adaptation),
+      history: [...state.history, state.block],
+    }),
+  );
+};
+
+/** The race distances, shortest first. */
+const RACE_DISTANCES: ReadonlyArray<RaceDistance> = ["5k", "10k", "half", "marathon"];
+
+/** The race distance closest to a distance in kilometres. */
+const nearestDistance = (distanceKm: number): RaceDistance => {
+  let best: RaceDistance = "half";
+  for (const distance of RACE_DISTANCES) {
+    if (
+      Math.abs(RACE_METRES[distance] - distanceKm * 1000) <
+      Math.abs(RACE_METRES[best] - distanceKm * 1000)
+    ) {
+      best = distance;
+    }
+  }
+  return best;
+};
+
+/** The race distance of a goal race. Without a goal race, the half marathon. */
+export const raceDistanceOf = (goal: GoalRace | null): RaceDistance =>
+  goal === null ? "half" : nearestDistance(goal.distanceKm);
+
+/**
+ * The goal race after the runner sets a distance and a goal time. For the
+ * same distance, the race keeps its name, date, length and the width of its
+ * target range. For a new distance, the race takes the name and the length
+ * of that distance and keeps its date. Without a goal race, the race is on
+ * the last day of the 12 weeks from `startDate`.
+ */
+export const goalRaceWith = (
+  previous: GoalRace | null,
+  distance: RaceDistance,
+  goalSec: number,
+  startDate: string,
+): GoalRace => {
+  const target = Math.round(goalSec);
+  if (previous !== null && raceDistanceOf(previous) === distance) {
+    return previous.targetMinSec === target
+      ? previous
+      : {
+          ...previous,
+          targetMinSec: target,
+          targetMaxSec: target + Math.max(0, previous.targetMaxSec - previous.targetMinSec),
+        };
+  }
+  return {
+    name: RACE_NAMES[distance],
+    date: previous?.date ?? addDays(startDate, SEASON_LENGTH * 7 - 1),
+    distanceKm: RACE_METRES[distance] / 1000,
+    targetMinSec: target,
+    targetMaxSec: target,
+  };
+};
+
+/** The `PUT /plan` request of a goal race and a block. Each field goes to the API as it is. */
+export const planRequest = (
+  goalRace: GoalRace | null,
+  block: PlanBlock,
+): PutTrainingPlanRequest => ({
+  goalRace,
+  blockWeeks: block.weeks,
+  adaptations: block.adaptations,
+});

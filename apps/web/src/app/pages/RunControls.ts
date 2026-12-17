@@ -1,4 +1,10 @@
-import { RunSummary, RunSurface, UpdateRunRequest } from "@leveret/contract/Runs";
+import {
+  RunDetailDocument,
+  RunSummary,
+  RunSurface,
+  RunTrimRange,
+  UpdateRunRequest,
+} from "@leveret/contract/Runs";
 import type { Shoe } from "@leveret/contract/Shoes";
 import { WorkoutFamily } from "@leveret/contract/Workout";
 import { icon } from "@leveret/ui/components/icons";
@@ -10,10 +16,13 @@ import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { clockText } from "../format.ts";
 import {
+  GetRun,
   LeveretClient,
   ListShoes,
   RunsTag,
+  runExportHref,
   ShoesTag,
   writeFailureText,
   userQueryArgs,
@@ -58,12 +67,19 @@ const ControlsMessage = UiSchema.TaggedEnum({
   DeletedRun: {},
   Failed: { reason: Schema.String },
   ClickedExport: {},
+  ClickedRestore: {},
+  RestoredRun: { document: RunDetailDocument },
+  FailedRestore: { reason: Schema.String },
 });
 
 type ControlsMessage = typeof ControlsMessage.Type;
 
 /** What the controls tell the review: the runner asked for the GPX file of the run. */
 const ControlsEvents = UiSchema.TaggedEnum({ ExportedGpx: {} });
+
+/** The message of a failed edit or delete: the reason that the panel shows. */
+const failedWrite = (error: unknown): ControlsMessage =>
+  ControlsMessage.Failed({ reason: writeFailureText(error) });
 
 /** Saves the edited fields of a run with `PATCH /runs/:runId`. A changed shoe changes its mileage. */
 class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
@@ -78,7 +94,7 @@ class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
         client.runs.update({ params: { runId }, payload: patch }).pipe(
           Effect.match({
             onSuccess: () => ControlsMessage.SavedRun(),
-            onFailure: (error) => ControlsMessage.Failed({ reason: writeFailureText(error) }),
+            onFailure: failedWrite,
           }),
         );
     }),
@@ -98,7 +114,33 @@ class DeleteRun extends Command.Service<DeleteRun>()("leveret/DeleteRun", {
         client.runs.remove({ params: { runId } }).pipe(
           Effect.match({
             onSuccess: () => ControlsMessage.DeletedRun(),
-            onFailure: (error) => ControlsMessage.Failed({ reason: writeFailureText(error) }),
+            onFailure: failedWrite,
+          }),
+        );
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/**
+ * Restores the original recording of a trimmed run with
+ * `POST /runs/:runId/restore` and writes the new detail into the cache.
+ */
+class RestoreRun extends Command.Service<RestoreRun>()("leveret/RestoreRun", {
+  args: { userId: Schema.String, runId: Schema.String },
+  success: ControlsMessage,
+  invalidates: () => [RunsTag, ShoesTag],
+  writes: (message, { userId, runId }) =>
+    message._tag === "RestoredRun" ? [GetRun.set({ userId, runId }, message.document)] : [],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ runId }) =>
+        client.runs.restore({ params: { runId } }).pipe(
+          Effect.match({
+            onSuccess: (document) => ControlsMessage.RestoredRun({ document }),
+            onFailure: (error) =>
+              ControlsMessage.FailedRestore({ reason: writeFailureText(error) }),
           }),
         );
     }),
@@ -280,8 +322,43 @@ type PanelTag = (typeof Panel.Type)["_tag"];
 /** `true` while the edit form is open. */
 const isEditing = (panel: PanelTag): boolean => panel === "Editing" || panel === "Saving";
 
-/** The buttons of the controls, and the status after a save. A run without GPS has no export. */
-const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, saved: boolean, gpx: boolean) =>
+/** What the head of the controls shows besides the panel. */
+interface HeadView {
+  readonly runId: string;
+  readonly saved: boolean;
+  readonly gpx: boolean;
+}
+
+/**
+ * The trim state of a trimmed run: a badge with the kept range on the
+ * original timeline and the Restore original button.
+ */
+const trimRow = (h: Html.H<ControlsMessage>, trim: RunTrimRange | null, restoring: boolean) =>
+  h.div
+    .class("rr-trim-row")
+    .attrs({ role: "group", "aria-label": "Trim" })
+    .children(
+      h.span
+        .class("rr-trim-badge")
+        .attr("data-trim", trim === null ? undefined : `${trim.startSec}-${trim.endSec}`)
+        .children(
+          trim === null
+            ? "Trimmed"
+            : `Trimmed (${clockText(trim.startSec)}–${clockText(trim.endSec)})`,
+        ),
+      h.button
+        .attr("type", "button")
+        .class("rr-button", "rr-button-quiet", "rr-button-sm")
+        .disabled(restoring)
+        .on("click", ControlsMessage.ClickedRestore())
+        .children(icon(h, "restore", 14), restoring ? "Restoring" : "Restore original"),
+    );
+
+/**
+ * The buttons of the controls, and the status after a save. A run without
+ * GPS has no GPX export. Every run has the export of its original recording.
+ */
+const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadView) =>
   h.div
     .class("rr-card-head")
     .style({ margin: "0" })
@@ -300,15 +377,19 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, saved: boolea
           .class("rr-button", "rr-button-quiet", "rr-button-sm")
           .on("click", ControlsMessage.AskedDelete())
           .children(icon(h, "trash", 14), "Delete run"),
-        gpx
+        view.gpx
           ? h.button
               .attr("type", "button")
               .class("rr-button", "rr-button-quiet", "rr-button-sm")
               .on("click", ControlsMessage.ClickedExport())
               .children(icon(h, "route", 14), "Export GPX")
           : null,
+        h.a
+          .attrs({ href: runExportHref(view.runId), download: "" })
+          .class("rr-button", "rr-button-quiet", "rr-button-sm")
+          .children(icon(h, "download", 14), "Export original"),
       ),
-      saved
+      view.saved
         ? h.p
             .attr("role", "status")
             .class("rr-status")
@@ -338,18 +419,26 @@ const panelBody = (
 
 /**
  * The controls of a run review: an edit form for the title, family, shoe,
- * effort, surface and note, saved with `PATCH /runs/:runId`, and a delete
- * with a confirmation that goes back to the runs list, and the GPX export
- * of a run with a GPS track, which the review builds and downloads.
+ * effort, surface and note, saved with `PATCH /runs/:runId`, a delete with
+ * a confirmation that goes back to the runs list, the GPX export of a run
+ * with a GPS track, which the review builds and downloads, the download of
+ * the original recording, and the restore of a trimmed run.
  */
 export const RunControls = Html.component({
   name: "RunControls",
-  props: Schema.Struct({ userId: Schema.String, run: RunSummary, gpx: Schema.Boolean }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    run: RunSummary,
+    gpx: Schema.Boolean,
+    trim: Schema.NullOr(RunTrimRange),
+    canRestore: Schema.Boolean,
+  }),
   model: Schema.Struct({
     panel: Panel,
     form: RunForm,
     failure: Schema.NullOr(Schema.String),
     saved: Schema.Boolean,
+    restoring: Schema.Boolean,
   }),
   message: ControlsMessage,
   events: ControlsEvents,
@@ -361,6 +450,7 @@ export const RunControls = Html.component({
       form: formOf(props.run),
       failure: null,
       saved: false,
+      restoring: false,
     }),
     update: {
       OpenedEditor: ($) =>
@@ -393,6 +483,14 @@ export const RunControls = Html.component({
           panel: $.model.panel._tag === "Deleting" ? Panel.Confirming() : Panel.Editing(),
         }),
       ClickedExport: ($) => $.evolve({}).emit(ControlsEvents.ExportedGpx()),
+      ClickedRestore: ($) =>
+        $.model.restoring
+          ? $.evolve({})
+          : $.evolve({ restoring: true, failure: null, saved: false }).run(
+              RestoreRun.make({ userId: $.props.userId, runId: $.props.run.id }),
+            ),
+      RestoredRun: ($) => $.evolve({ restoring: false }),
+      FailedRestore: ($, { reason }) => $.evolve({ restoring: false, failure: reason }),
     },
     view: (h, model) => {
       const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
@@ -400,7 +498,12 @@ export const RunControls = Html.component({
         .class("rr-card", "rr-card-pad", "rr-run-controls")
         .attr("aria-label", "Run controls")
         .children(
-          controlsHead(h, model.panel._tag, model.saved, h.props.gpx),
+          controlsHead(h, model.panel._tag, {
+            runId: h.props.run.id,
+            saved: model.saved,
+            gpx: h.props.gpx,
+          }),
+          h.props.canRestore ? trimRow(h, h.props.trim, model.restoring) : null,
           panelBody(h, model.panel._tag, model.form, shoes),
           model.failure === null
             ? null
@@ -412,4 +515,8 @@ export const RunControls = Html.component({
         );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(ListShoes.layer, UpdateRun.layer, DeleteRun.layer)));
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(ListShoes.layer, UpdateRun.layer, DeleteRun.layer, RestoreRun.layer),
+    ),
+  );
