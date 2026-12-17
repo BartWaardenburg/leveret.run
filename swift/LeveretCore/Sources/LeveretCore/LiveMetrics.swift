@@ -48,14 +48,14 @@ public struct PodDistanceIntegrator: Hashable, Sendable {
     /// The longest step between two samples that adds distance, in seconds.
     public static let maximumStep = 3.0
 
-    /// The calibration factor. See ``PodCalibration``.
+    /// The calibration factor. See ``CalibrationFactor``.
     public let calibration: Double
     /// The distance up to the last sample, in meters.
     public private(set) var meters: Double = 0
     private var lastElapsedSec: Double?
 
     public init(calibration: Double) {
-        self.calibration = PodCalibration.clamp(calibration)
+        self.calibration = CalibrationFactor.clamp(calibration)
     }
 
     /// Adds the sample at `elapsedSec` of moving time with the pod speed `speedMps`, and returns the distance.

@@ -51,11 +51,11 @@ struct InterruptedRunView: View {
                 Button(action: resume) {
                     Label("Resume run", systemImage: "play.fill")
                 }
-                .buttonStyle(WatchButtonStyle(.primary, minHeight: 52))
+                .buttonStyle(WatchButtonStyle(.primary))
                 Button(action: save) {
                     Label("Save as is", systemImage: "stop.fill")
                 }
-                .buttonStyle(WatchButtonStyle(.secondary, minHeight: 52))
+                .buttonStyle(WatchButtonStyle(.secondary, minHeight: Tokens.Watch.primaryTarget))
                 .padding(.top, 6)
                 if saveFailed {
                     Text("Save failed. Try again.")

@@ -18,11 +18,12 @@ public struct PowerGap: Hashable, Sendable {
 ///
 /// The tracker works on seconds from the start of a session, so it reads no clock.
 /// A gap is the time between two readings. Before the first reading, the gap starts at the start of the session.
+/// During a run, ``openGap(at:)`` gives the live gap of a lost pod, and ``totalGapSeconds(at:)`` the sum of all gaps.
 /// At the end of the session, ``finish(at:)`` closes the gap after the last reading.
 public struct PowerGapTracker: Hashable, Sendable {
     /// A gap longer than this number of seconds goes into ``gaps``.
     public let limit: Double
-    /// The time of the last reading, or `0` before the first reading.
+    /// The time of the last reading, or the start of the session before the first reading.
     public private(set) var lastReading: Double = 0
     /// The longest gap up to the last reading or the last call of ``currentGap(at:)``.
     public private(set) var maximumGap: Double = 0
@@ -31,9 +32,32 @@ public struct PowerGapTracker: Hashable, Sendable {
     /// `true` after ``finish(at:)``. A finished tracker ignores readings.
     public private(set) var isFinished = false
 
-    /// Creates a tracker. The ADR 0005 spike uses a limit of 3 seconds.
-    public init(limit: Double = 3) {
+    /// Creates a tracker for a session that starts at `start` seconds. The ADR 0005 spike uses a limit of 3 seconds.
+    ///
+    /// A run that continues after an interruption starts at its moving time, so the time before the
+    /// interruption is not a gap. A start that is not finite or negative gives `0`.
+    public init(limit: Double = 3, startingAt start: Double = 0) {
         self.limit = limit
+        lastReading = start.isFinite ? max(start, 0) : 0
+    }
+
+    /// The sum of the lengths of the closed ``gaps`` in seconds.
+    public var totalGapSeconds: Double {
+        gaps.reduce(0) { $0 + $1.length }
+    }
+
+    /// Returns the length of the open gap at `time` when it is longer than ``limit``, otherwise `nil`.
+    ///
+    /// The call does not change the tracker. A finished tracker has no open gap.
+    public func openGap(at time: Double) -> Double? {
+        guard !isFinished, time.isFinite, time >= lastReading else { return nil }
+        let length = time - lastReading
+        return length > limit ? length : nil
+    }
+
+    /// Returns the sum of the closed gaps and the open gap at `time`, in seconds.
+    public func totalGapSeconds(at time: Double) -> Double {
+        totalGapSeconds + (openGap(at: time) ?? 0)
     }
 
     /// Adds a reading at `time` seconds from the start.

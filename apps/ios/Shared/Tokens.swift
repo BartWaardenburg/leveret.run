@@ -55,8 +55,10 @@ enum Tokens {
         static let action = Color(hex: 0xF0641E)
         /// Deep heather, `#7D4470`. The ground of the hold-to-discard button.
         static let discard = Color(hex: DesignTokens.Palette.deepHeather)
-        /// The minimum height of a watch touch target, from the Apple Human Interface Guidelines.
-        static let touchTarget: CGFloat = 44
+        /// The minimum height of a watch touch target, also for buttons side by side.
+        static let touchTarget: CGFloat = 48
+        /// The minimum height of a full-width primary button and of a settings row.
+        static let primaryTarget: CGFloat = 56
     }
 
     /// Font tokens.

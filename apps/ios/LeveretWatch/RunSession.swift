@@ -29,7 +29,10 @@ struct WatchHapticPlayer: HapticPlayer {
 ///
 /// The elapsed time is moving time: a pause stops it. The distance comes from one source for the full
 /// run (``DistanceSourceLock``). With the pod source, a second without a fresh pod speed uses the
-/// distance of the watch for that second.
+/// distance of the watch for that second. The power comes from one source for the full run too
+/// (``PowerSourcePreference``). When the locked pod sends no power for more than 3 seconds, the live
+/// screen shows the gap and no power, without a haptic or a sound (ADR 0005). The calibration
+/// factor scales the pod speed and distance, never the power.
 @MainActor
 @Observable
 final class RunSession {
@@ -100,6 +103,11 @@ final class RunSession {
     private(set) var speed: Double?
     /// The average power of the samples with a power reading, or `nil` without a reading.
     var averagePower: Double? { powerCount > 0 ? powerSum / Double(powerCount) : nil }
+    /// The seconds since the last power reading of the locked pod, while that gap is longer than 3 seconds.
+    /// `nil` while the pod sends power, and in a run with watch power.
+    private(set) var podGapSeconds: Double?
+    /// The battery of the watch and Low Power Mode, read at the arm and every 30 seconds of the run.
+    private(set) var battery = WatchBatteryStatus(level: -1, lowPowerMode: false)
     /// The finished recording after the end, for the summary.
     private(set) var finished: FinishedWatchRun?
     private(set) var totals: RunTotals?
@@ -145,6 +153,12 @@ final class RunSession {
 
     private var powerSum: Double = 0
     private var powerCount = 0
+    /// The gaps in the power of the locked pod, on moving time.
+    private var powerGaps = PowerGapTracker(limit: 3)
+    /// The time of the last pod power reading that went into ``powerGaps``.
+    private var lastGapReading: Date?
+    /// The time of the last battery read during the run.
+    private var lastBatteryRead: Date?
     private var podPower: PowerSample?
     private var podStride: StrideSample?
     private var watchPower: Double?
@@ -232,6 +246,17 @@ final class RunSession {
         race.map { RaceProjection.project(goal: $0, elapsedSec: elapsed, distanceM: courseDistance) }
     }
 
+    /// The sum of the power gaps of the locked pod in seconds, with the open gap. `0` in a run with watch power.
+    var totalPowerGapSeconds: Double {
+        guard recorder.identity.powerSource == .pod, phase != .ready else { return 0 }
+        return powerGaps.totalGapSeconds(at: elapsed)
+    }
+
+    /// The power source that a start at this moment locks, for the pre-run screen.
+    var plannedPowerSource: RecordingPowerSource {
+        settings.powerSource.resolveForRun(podConnected: podCheck == .locked)
+    }
+
     /// The pod check on the pre-run screen.
     var podCheck: SensorCheck {
         switch podState {
@@ -253,14 +278,18 @@ final class RunSession {
     /// The heart rate check on the pre-run screen.
     var heartRateCheck: SensorCheck { heartRateReady ? .locked : .searching }
 
-    /// `true` when the pod, the GPS and the heart rate sensor are ready.
-    var allLocked: Bool { podCheck == .locked && gpsCheck == .locked && heartRateCheck == .locked }
+    /// `true` when the GPS and the heart rate sensor are ready, and the pod too when the preference waits for it.
+    var allLocked: Bool {
+        let podReady = !settings.powerSource.waitsForPod || podCheck == .locked
+        return podReady && gpsCheck == .locked && heartRateCheck == .locked
+    }
 
     /// Asks for the Health permission, prepares the workout session and starts the GPS, so the start has no delay.
     func arm() async {
         guard phase == .ready, session == nil, !isArming else { return }
         isArming = true
         defer { isArming = false }
+        readBattery()
         location.start()
         do {
             try await requestAuthorization()
@@ -272,8 +301,8 @@ final class RunSession {
         }
     }
 
-    /// Starts the armed run at once. `watchPower` records the power of the watch, also when the pod is connected.
-    func start(watchPower useWatchPower: Bool = false) async {
+    /// Starts the armed run at once, and locks the power source of the settings for the full run.
+    func start() async {
         guard phase == .ready else { return }
         phase = .starting
         location.start()
@@ -296,7 +325,7 @@ final class RunSession {
 
         let start = Date()
         let podConnected = podCheck == .locked
-        let powerSource: RecordingPowerSource = podConnected && !useWatchPower ? .pod : .watch
+        let powerSource = settings.powerSource.resolveForRun(podConnected: podConnected)
         distanceSource = settings.distanceSource == .pod && podConnected ? .pod : .watch
         let old = recorder.identity
         recorder = WatchRunRecorder(
@@ -330,6 +359,8 @@ final class RunSession {
             WKInterfaceDevice.current().enableWaterLock()
         }
         heartRateReady = true
+        powerGaps = PowerGapTracker(limit: 3)
+        readBattery()
         wallStart = start
         segmentStart = start
         phase = .running
@@ -370,6 +401,8 @@ final class RunSession {
         }
         distanceSource = settings.distanceSource == .pod && recorder.identity.powerSource == .pod ? .pod : .watch
         heartRateReady = true
+        powerGaps = PowerGapTracker(limit: 3, startingAt: movingBase)
+        readBattery()
         wallStart = now
         segmentStart = now
         phase = .running
@@ -449,6 +482,7 @@ final class RunSession {
         phase = .ending
         clockTask?.cancel()
         clockTask = nil
+        closePowerGaps()
         let queued = queueRecording()
         releaseSensors()
         haptics.play(queued ? .workoutEnd : .failure)
@@ -561,10 +595,11 @@ final class RunSession {
         return true
     }
 
-    /// Stops the pod, the GPS and every task of the session.
+    /// Stops the pod, the GPS, the battery monitoring and every task of the session.
     private func releaseSensors() {
         clockTask?.cancel()
         clockTask = nil
+        WKInterfaceDevice.current().isBatteryMonitoringEnabled = false
         pod.stop()
         location.stop()
         tasks.forEach { $0.cancel() }
@@ -607,16 +642,23 @@ final class RunSession {
         let podPowerFresh = podPower.map { now.timeIntervalSince($0.timestamp) <= 3 } ?? false
         let stride = podStride.flatMap { now.timeIntervalSince($0.timestamp) <= 3 ? $0 : nil }
         let rawPodSpeed = stride?.metersPerSecond
-        let podSpeed = rawPodSpeed.map { $0 * podDistance.calibration }
+        let podReading = settings.calibration.apply(
+            to: PodReading(speedMps: rawPodSpeed, distanceM: nil, powerW: podPowerFresh ? podPower?.watts : nil)
+        )
+        let podSpeed = podReading.speedMps
         checkAutoPause(at: now, speed: podSpeed ?? location.speed(at: now) ?? watchSpeed)
 
         guard phase == .running || phase == .ending, let segmentStart else { return }
         elapsed = movingBase + now.timeIntervalSince(segmentStart)
         updateDistance(rawPodSpeed: rawPodSpeed)
+        trackPowerGap(at: now)
+        if lastBatteryRead.map({ now.timeIntervalSince($0) >= 30 }) ?? true {
+            readBattery()
+        }
 
         let power: Double?
         switch recorder.identity.powerSource {
-        case .pod: power = podPowerFresh ? podPower?.watts : nil
+        case .pod: power = podReading.powerW
         case .watch: power = watchPower
         }
         let fix = location.fix(at: now)
@@ -641,7 +683,8 @@ final class RunSession {
             powerCount += 1
         }
         buttonPressed = false
-        livePower = smoothing.add(second: Int(elapsed.rounded(.down)), watts: recorder.lastPowerW)
+        let smoothed = smoothing.add(second: Int(elapsed.rounded(.down)), watts: recorder.lastPowerW)
+        livePower = podGapSeconds == nil ? smoothed : nil
         splitter.record(elapsedSec: elapsed, distanceM: race == nil ? distance : courseDistance, powerW: power)
         guard let cue = RunCue.cue(for: events) else { return }
         switch cue {
@@ -653,6 +696,41 @@ final class RunSession {
         if let summary = recorder.completedSteps.last {
             showCompletedCard(summary)
         }
+    }
+
+    /// Adds the newest power reading of the locked pod to the gap tracker, and updates the live gap.
+    ///
+    /// The tracker works on moving time. A reading counts at the moving second when it arrived, so a
+    /// gap starts at the last reading and not at the end of the 3-second freshness window.
+    private func trackPowerGap(at now: Date) {
+        guard recorder.identity.powerSource == .pod else {
+            podGapSeconds = nil
+            return
+        }
+        if let reading = podPower, reading.timestamp != lastGapReading {
+            lastGapReading = reading.timestamp
+            powerGaps.record(at: elapsed - max(now.timeIntervalSince(reading.timestamp), 0))
+        }
+        podGapSeconds = powerGaps.openGap(at: elapsed)
+    }
+
+    /// Closes the open power gap at the end of the run, so the summary shows the full gap.
+    private func closePowerGaps() {
+        if recorder.identity.powerSource == .pod {
+            powerGaps.finish(at: elapsed)
+        }
+        podGapSeconds = nil
+    }
+
+    /// Reads the battery level of the watch and Low Power Mode.
+    private func readBattery() {
+        let device = WKInterfaceDevice.current()
+        device.isBatteryMonitoringEnabled = true
+        battery = WatchBatteryStatus(
+            level: Double(device.batteryLevel),
+            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
+        )
+        lastBatteryRead = Date()
     }
 
     /// Adds the distance since the last sample from the locked source.
@@ -744,6 +822,7 @@ final class RunSession {
         clockTask?.cancel()
         clockTask = nil
         phase = .ending
+        closePowerGaps()
         _ = queueRecording()
         releaseSensors()
         haptics.play(.failure)

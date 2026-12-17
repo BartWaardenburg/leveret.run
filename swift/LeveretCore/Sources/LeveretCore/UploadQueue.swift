@@ -55,7 +55,8 @@ public struct UploadQueueEntry: Codable, Hashable, Sendable {
 public struct UploadQueue: Sendable {
     public let directory: URL
 
-    private static let dataExtension = "lvrr"
+    /// The file extension of a recording in the queue.
+    static let dataExtension = "lvrr"
     private static let entryExtension = "json"
     private static let maxRunIdLength = 128
 
