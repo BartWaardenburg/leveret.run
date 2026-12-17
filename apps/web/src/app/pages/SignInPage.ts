@@ -106,7 +106,8 @@ const statusLine = <M>(h: Html.H<M>, model: typeof SignInModel.Type) =>
  * The onboarding in three steps: passkey sign-in and account creation, the
  * import of earlier runs, and the pairing of the Watch. A success goes to
  * the runs. A signed-in user sees no ceremony buttons, so a second account
- * is never created by mistake.
+ * is never created by mistake. The import and the pairing need a session,
+ * so their links show only for a signed-in user.
  */
 export const SignInPage = Html.component({
   name: "SignInPage",
@@ -143,6 +144,7 @@ export const SignInPage = Html.component({
         h.div.class("rr-onb-steps").children(
           stepCard(h, {
             step: 1,
+            heading: "h2",
             state: signedIn ? "done" : "todo",
             emblem: leveretMark(h, 56),
             title: "Welcome to Leveret",
@@ -178,43 +180,46 @@ export const SignInPage = Html.component({
                       h.p
                         .attr("data-state", "signed-in")
                         .class("rr-onb-note")
-                        .children(
-                          icon(h, "check", 16),
-                          "Signed in. Use Sign out to change account.",
-                        ),
+                        .children(icon(h, "check", 16), "Signed in"),
                     ],
             }),
             foot: "No password to make or remember.",
           }),
           stepCard(h, {
             step: 2,
+            heading: "h2",
             state: "todo",
             emblem: syncEmblem(h),
             title: "Bring in your recent runs",
-            sentence: "Runs from your Watch arrive on their own. Older runs come in as files.",
-            body: optionCard(
-              h,
-              AppRoute.Import.href(),
-              icon(h, "import", 20),
-              "Upload .fit files",
-              ".fit files up to 12 MB each.",
-            ),
-            foot: "Each file becomes one run with its own review.",
+            sentence: "Runs from your Watch arrive on their own. Older runs come in as .fit files.",
+            body: signedIn
+              ? optionCard(
+                  h,
+                  AppRoute.Import.href(),
+                  icon(h, "import", 20),
+                  "Upload .fit files",
+                  "Each file becomes one run.",
+                )
+              : null,
+            foot: ".fit files up to 12 MB each.",
           }),
           stepCard(h, {
             step: 3,
+            heading: "h2",
             state: "todo",
             emblem: watchEmblem(h),
             title: "Pair your Watch",
             sentence: "Open Leveret on your Apple Watch. It shows a six-character code.",
-            body: optionCard(
-              h,
-              AppRoute.Watch.href(),
-              icon(h, "watch", 20),
-              "Enter the Watch code",
-              "The code works for a few minutes.",
-            ),
-            foot: "An expired code? The Watch makes a new one.",
+            body: signedIn
+              ? optionCard(
+                  h,
+                  AppRoute.Watch.href(),
+                  icon(h, "watch", 20),
+                  "Enter the Watch code",
+                  "The Watch joins this account.",
+                )
+              : null,
+            foot: "The code works for a few minutes. The Watch makes a new one.",
           }),
         ),
       );

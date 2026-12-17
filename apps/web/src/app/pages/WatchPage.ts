@@ -134,6 +134,7 @@ export const WatchPage = Html.component({
       return h.section.class("rr-page", "rr-onb", "rr-onb-single").children(
         stepCard(h, {
           step: 3,
+          heading: "h1",
           state: paired === null ? "todo" : "done",
           emblem: watchEmblem(h),
           title: "Pair your Watch",

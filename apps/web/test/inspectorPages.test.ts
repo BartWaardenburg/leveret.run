@@ -10,6 +10,7 @@ import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
+import { numberText } from "../src/app/format.ts";
 import { criticalPowerFit } from "../src/app/runStats.ts";
 import {
   apiRoutes,
@@ -454,6 +455,24 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
   });
 });
 
+describe("the settings header with the season runs", () => {
+  const api = apiRoutes({ ...prepareRoutes, ...seasonRoutes });
+
+  layer(appTest("/settings", api.layer), { buildPerTest: true })("/settings", (it) => {
+    it.effect("shows the W′ of the Fitness fit next to the CP", () =>
+      Effect.gen(function* () {
+        const fit = criticalPowerFit(seasonRuns);
+        expect(fit).not.toBeNull();
+        const wPrime = fit === null ? "" : numberText(fit.wPrimeKj, 1);
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play
+          .expect(Locator.className("rr-set-status"))
+          .toHaveText(`CP 301 W · W′ ${wPrime} kJ`);
+      }),
+    );
+  });
+});
+
 describe("the settings depth", () => {
   const api = apiRoutes({
     ...prepareRoutes,
@@ -628,6 +647,47 @@ describe("the zones editor at a CP of 281 W", () => {
         yield* play
           .expect(HtmlLocator.role("button", { name: "Discard" }))
           .toHaveAttribute("disabled", "");
+      }),
+    );
+  });
+});
+
+describe("the zones editor when the CP changes", () => {
+  const at = (watts: number) => ({
+    ...sampleSettings,
+    cpMode: "manual" as const,
+    manualCpWatts: watts,
+  });
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "/settings": [
+      { status: 200, body: { version: 1, settings: at(298) } },
+      { status: 200, body: { version: 1, settings: at(320) } },
+    ],
+    "PATCH /settings": { status: 200, body: { version: 1, settings: at(320) } },
+  });
+
+  layer(appTest("/settings", api.layer), { buildPerTest: true })("/settings", (it) => {
+    it.effect("shows a boundary typed in watts at the new CP before the runner saves it", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const second = HtmlLocator.label("Z2 to Z3");
+        yield* play.click(
+          Locator.inside(
+            HtmlLocator.role("group", { name: "Boundary unit" }),
+            HtmlLocator.role("button", { name: "W" }),
+          ),
+        );
+        yield* play.type(second, "255");
+        yield* play.type(HtmlLocator.label("Manual CP (W)"), "320");
+        yield* play.click(HtmlLocator.role("button", { name: "Save CP" }));
+        yield* play.expect(Locator.text("CP · Manual")).toExist();
+        yield* play.expect(Locator.text("320")).toExist();
+        // 255 W at 298 W is 85.6% CP, which is 274 W at 320 W.
+        expect(HtmlLocator.value(play.root.get(second))).toBe("274");
+        yield* play.click(HtmlLocator.role("button", { name: "Save zones" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
+        expect(HtmlLocator.value(play.root.get(second))).toBe("274");
       }),
     );
   });

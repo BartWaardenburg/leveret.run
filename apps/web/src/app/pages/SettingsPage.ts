@@ -1,3 +1,4 @@
+import type { RunListDocument } from "@leveret/contract/Runs";
 import {
   SettingsDocument,
   UpdateSettingsRequest,
@@ -12,16 +13,18 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
-import { numberText, unitsSample } from "../format.ts";
+import { finite, numberText, unitsSample } from "../format.ts";
 import {
   GetFitness,
   GetSettings,
   LeveretClient,
+  ListRuns,
   writeFailureText,
   userQueryArgs,
   SettingsTag,
 } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
+import { criticalPowerFit } from "../runStats.ts";
 import { ariaFlag, loading, readFailure } from "../view.ts";
 import { AccountCard } from "./settings/AccountCard.ts";
 import { segmented, settingsTitle } from "./settings/settingsView.ts";
@@ -328,6 +331,25 @@ const PART_TABS: Readonly<
 };
 
 /**
+ * The W′ of the fit that the Fitness page uses: the fit of the loaded runs
+ * when the fitness report has a fitted CP. `null` while the runs load or
+ * when the runs give no fit.
+ */
+const fittedWPrimeKj = (
+  fittedCp: number | null,
+  runs: AsyncResult.AsyncResult<RunListDocument, unknown>,
+): number | null => {
+  if (finite(fittedCp) === null || !AsyncResult.isSuccess(runs)) return null;
+  return criticalPowerFit(runs.value.runs)?.wPrimeKj ?? null;
+};
+
+/** The CP of the header, with the W′ of the fit when there is one. */
+const cpStatusText = (cpWatts: number, wPrimeKj: number | null): string =>
+  wPrimeKj === null
+    ? `CP ${numberText(cpWatts)} W`
+    : `CP ${numberText(cpWatts)} W · W′ ${numberText(wPrimeKj, 1)} kJ`;
+
+/**
  * The settings of the runner in five tabs. General & Units shows the units
  * and display with a live preview, the power zones with the CP mode, and
  * the shoes. Zones and Shoes show one of these. Sync links to the pairing
@@ -349,6 +371,7 @@ export const SettingsPage = Html.component({
   queries: {
     settings: { query: GetSettings, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
+    runs: { query: ListRuns, args: userQueryArgs },
   },
 })
   .make({
@@ -382,6 +405,7 @@ export const SettingsPage = Html.component({
         : null;
       const cpWatts =
         settingsValue === null ? null : (effectiveCp(settingsValue, fittedCp)?.watts ?? null);
+      const wPrimeKj = fittedWPrimeKj(fittedCp, h.queries.runs);
       const userId = h.props.userId;
       const part = (name: keyof typeof PART_TABS) =>
         h.div
@@ -405,7 +429,7 @@ export const SettingsPage = Html.component({
               ? null
               : h.p
                   .class("rr-set-status")
-                  .children(h.span.attr("aria-hidden", "true"), `CP ${numberText(cpWatts)} W`),
+                  .children(h.span.attr("aria-hidden", "true"), cpStatusText(cpWatts, wPrimeKj)),
           ),
         tabList(h, model.tab),
         AsyncResult.match(h.queries.settings, {
@@ -446,5 +470,7 @@ export const SettingsPage = Html.component({
     },
   })
   .pipe(
-    Component.provide(Layer.mergeAll(GetSettings.layer, GetFitness.layer, UpdateSettings.layer)),
+    Component.provide(
+      Layer.mergeAll(GetSettings.layer, GetFitness.layer, ListRuns.layer, UpdateSettings.layer),
+    ),
   );

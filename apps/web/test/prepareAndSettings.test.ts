@@ -262,11 +262,32 @@ describe("the settings page", () => {
       }),
     );
 
+    it.effect("moves the focus into the shoe form when it opens and back when it closes", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const open = HtmlLocator.role("button", { name: "Add shoe" });
+        yield* play.click(open);
+        yield* play.expect(HtmlLocator.label("Brand")).toBeFocused();
+        const form = HtmlLocator.role("form", { name: "Add shoe" });
+        yield* play.click(Locator.inside(form, HtmlLocator.role("button", { name: "Cancel" })));
+        yield* play.expect(form).toBeAbsent();
+        yield* play.expect(open).toBeFocused();
+
+        yield* play.click(open);
+        yield* play.click(Locator.inside(form, HtmlLocator.role("button", { name: "Close" })));
+        yield* play.expect(open).toBeFocused();
+      }),
+    );
+
     it.effect("shows the mileage of each shoe, adds a shoe and retires a shoe", () =>
       Effect.gen(function* () {
         const posts = sent(api, "POST").length;
         const patches = sent(api, "PATCH").length;
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const card = HtmlLocator.role("region", { name: "Shoes" });
+        yield* play
+          .expect(Locator.inside(card, HtmlLocator.role("heading", { name: "Shoe catalog" })))
+          .toExist();
         const meter = HtmlLocator.role("meter", { name: "Tempo pair mileage" });
         yield* play.expect(meter).toExist();
         expect(play.root.get(meter).attrs?.["aria-valuenow"]).toBe("512");

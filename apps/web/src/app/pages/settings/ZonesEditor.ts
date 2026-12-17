@@ -415,6 +415,21 @@ const cpPanel = (
     ),
   );
 
+/**
+ * The typed texts that the fields show. A text in watts holds only for the
+ * CP at which the runner typed it. After a change of CP the fields show the
+ * boundaries at the new CP, so the fields show what a save keeps.
+ */
+const visibleTexts = (
+  model: {
+    readonly texts: ReadonlyArray<string | null>;
+    readonly textsCp: number | null;
+    readonly unit: BoundaryUnit;
+  },
+  cp: number,
+): ReadonlyArray<string | null> =>
+  model.unit === "watts" && model.textsCp !== cp ? NO_TEXTS : model.texts;
+
 /** The text of the manual CP field before the runner types: the saved manual CP, or empty. */
 const manualCpText = (watts: number | null): string => (watts === null ? "" : String(watts));
 
@@ -471,6 +486,7 @@ export const ZonesEditor = Html.component({
   model: Schema.Struct({
     draft: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.Finite))),
     texts: Schema.Array(Schema.NullOr(Schema.String)),
+    textsCp: Schema.NullOr(Schema.Finite),
     unit: Unit,
     status: Schema.NullOr(Schema.String),
     pendingMode: Schema.NullOr(CpMode),
@@ -485,6 +501,7 @@ export const ZonesEditor = Html.component({
     init: () => ({
       draft: null,
       texts: NO_TEXTS,
+      textsCp: null,
       unit: "pct",
       status: null,
       pendingMode: null,
@@ -513,7 +530,8 @@ export const ZonesEditor = Html.component({
           draft: Arr.map(draftBoundaries($.model.draft, $.reads.saved), (value, at) =>
             at === index ? pct : value,
           ),
-          texts: Arr.map($.model.texts, (value, at) => (at === index ? text : value)),
+          texts: Arr.map(visibleTexts($.model, cp), (value, at) => (at === index ? text : value)),
+          textsCp: cp,
           status: null,
         });
       },
@@ -575,7 +593,7 @@ export const ZonesEditor = Html.component({
       const saved = h.reads.saved;
       const values = draftBoundaries(model.draft, saved);
       const valid = validBoundaries(values);
-      const rows = zoneRows(saved, values, model.texts, model.unit, cp ?? 0);
+      const rows = zoneRows(saved, values, visibleTexts(model, cp ?? 0), model.unit, cp ?? 0);
       const manualText = model.manualCp ?? manualCpText(h.props.manualCpWatts);
       return h.section
         .class("rr-set-card")

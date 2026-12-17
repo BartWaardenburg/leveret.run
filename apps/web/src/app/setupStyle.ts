@@ -42,7 +42,8 @@ const settingsRules = `
 .rr-set-cols > .rr-set-part { display: grid; gap: 16px; min-width: 0; }
 .rr-set-cols > .rr-set-part[hidden] { display: none; }
 .rr-set-stack { display: grid; gap: 16px; align-content: start; min-width: 0; }
-.rr-set-account { display: grid; grid-template-columns: 404px 392px; align-items: start; gap: 16px; }
+.rr-set-account { display: grid; grid-template-columns: 404px minmax(0, 1fr) 392px; align-items: start; gap: 16px; }
+.rr-set-account > .rr-set-stack:last-child { grid-column: 3; }
 
 .rr-set-card { display: flex; flex-direction: column; min-width: 0; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-card); }
 .rr-set-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding-bottom: 10px; }
@@ -126,7 +127,11 @@ const settingsRules = `
 .rr-set-strip-bars span:last-child { border-radius: 0 4px 4px 0; }
 .rr-set-strip-scale { display: flex; justify-content: space-between; color: var(--color-label); font-size: 12px; font-weight: 500; line-height: 16px; font-variant-numeric: var(--font-numeric); }
 
-.rr-set-shoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 12px; margin: 4px 0 0; padding: 0; list-style: none; }
+.rr-set-catalog { padding: 16px 20px; }
+.rr-set-catalog > .rr-set-card-head { padding-bottom: 0; }
+.rr-set-micro { margin: 0; color: var(--color-label); font-family: var(--font-sans); font-size: 10px; font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
+.rr-set-shoes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px; margin: 14px 0 0; padding: 0; list-style: none; }
+.rr-set-cols[data-tab="general"] .rr-set-shoes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rr-set-shoe { display: flex; flex-direction: column; min-width: 0; }
 .rr-set-shoe-art { display: grid; place-items: center; height: 84px; border-radius: 10px; background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-line); }
 .rr-set-shoe-art svg { max-width: 80%; height: auto; }
@@ -233,7 +238,16 @@ const LOCK_MASK =
 
 /** The rules of the onboarding, the Watch pairing, the import, and the banners. */
 const onboardingRules = `
+.rr-onb-frame { display: flex; flex-direction: column; min-height: 100vh; background: var(--color-ground); }
+.rr-onb-bar { display: flex; flex: none; align-items: center; justify-content: space-between; height: 64px; padding: 0 48px; }
+.rr-onb-lockup { display: inline-flex; align-items: center; gap: 6px; color: var(--color-ink); font-family: var(--font-serif); font-size: 21px; font-weight: 600; letter-spacing: -0.02em; line-height: 28px; text-decoration: none; }
+.rr-onb-lockup:focus-visible, .rr-onb-signout:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; border-radius: 4px; }
+.rr-onb-signout { padding: 0; border: 0; background: none; color: var(--color-muted); font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; cursor: pointer; }
+.rr-onb-signout:disabled { opacity: 0.55; cursor: default; }
+.rr-onb-bar .rr-rail-alert { position: absolute; top: calc(100% + 8px); right: 0; left: auto; width: 260px; }
+.rr-onb-main { flex: 1 1 auto; }
 .rr-onb { gap: 40px; padding-top: 36px; }
+.rr-onb-main > .rr-onb { max-width: none; padding: 36px 48px 48px; }
 .rr-onb-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
 .rr-onb-head h1 { margin: 0; color: var(--color-ink); font-family: var(--font-serif); font-size: 44px; font-weight: 500; letter-spacing: -0.02em; line-height: 48px; }
 .rr-onb-head p { margin: 0; padding-bottom: 6px; color: var(--color-muted); font-size: 15px; line-height: 22px; text-align: right; }
@@ -247,7 +261,7 @@ const onboardingRules = `
 .rr-onb-emblem { display: flex; align-items: center; height: 56px; }
 .rr-onb-olive { stroke: var(--color-olive); }
 .rr-onb-deep { stroke: var(--color-deep-olive); }
-.rr-onb-intro h2 { margin: 28px 0 0; color: var(--color-ink); font-family: var(--font-serif); font-size: 32px; font-weight: 500; letter-spacing: -0.02em; line-height: 38px; }
+.rr-onb-intro :is(h1, h2) { margin: 28px 0 0; color: var(--color-ink); font-family: var(--font-serif); font-size: 32px; font-weight: 500; letter-spacing: -0.02em; line-height: 38px; }
 .rr-onb-intro p { margin: 10px 0 0; color: var(--color-muted); font-size: 16px; line-height: 24px; }
 .rr-onb-action { display: flex; flex-direction: column; gap: 14px; padding-top: 32px; }
 .rr-onb-primary { display: flex; align-items: center; justify-content: center; gap: 10px; height: 56px; padding: 0 20px; border: 0; border-radius: 14px; background: var(--color-ink); box-shadow: inset 0 1px 0 #FFFFFF24, 0 6px 14px -8px #1F1D1A33; color: #FFFFFF; font: inherit; font-size: 17px; font-weight: 600; line-height: 22px; text-decoration: none; cursor: pointer; }
@@ -297,8 +311,9 @@ const onboardingRules = `
 .rr-banner::after { content: ""; position: absolute; left: 25px; top: 50%; width: 16px; height: 16px; margin-top: -8px; background: var(--color-muted); -webkit-mask: ${LOCK_MASK} center / contain no-repeat; mask: ${LOCK_MASK} center / contain no-repeat; }
 .rr-banner[data-tone="offline"]::after { -webkit-mask-image: ${CLOUD_MASK}; mask-image: ${CLOUD_MASK}; }
 .rr-banner b { flex: 1 1 auto; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; }
-.rr-banner a { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--color-surface); box-shadow: 0 0 0 1px #1F1D1A1A, 0 1px 2px #1F1D1A12; color: var(--color-ink); font-size: 12px; font-weight: 500; line-height: 16px; text-decoration: none; }
-.rr-banner a:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; }
+.rr-banner :is(a, button) { display: inline-flex; border: 0; font-family: inherit; cursor: pointer; align-items: center; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--color-surface); box-shadow: 0 0 0 1px #1F1D1A1A, 0 1px 2px #1F1D1A12; color: var(--color-ink); font-size: 12px; font-weight: 500; line-height: 16px; text-decoration: none; }
+.rr-banner button:disabled { opacity: 0.55; cursor: default; }
+.rr-banner :is(a, button):focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; }
 
 @media (max-width: 1120px) {
   .rr-onb-steps { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
@@ -306,12 +321,14 @@ const onboardingRules = `
 }
 
 @media (max-width: 560px) {
+  .rr-onb-bar { padding: 0 16px; }
+  .rr-onb-main > .rr-onb { padding: 20px 16px 32px; }
   .rr-onb { gap: 24px; padding-top: 20px; }
   .rr-onb-head h1 { font-size: 32px; line-height: 38px; }
   .rr-onb-head p { text-align: left; }
   .rr-onb-card { padding: 24px; }
   .rr-onb-intro { padding-top: 28px; }
-  .rr-onb-intro h2 { margin-top: 20px; font-size: 28px; line-height: 34px; }
+  .rr-onb-intro :is(h1, h2) { margin-top: 20px; font-size: 28px; line-height: 34px; }
   .rr-onb-code-input { font-size: 44px; line-height: 56px; }
 }
 `;
@@ -321,19 +338,22 @@ const narrowRules = `
 @media (max-width: 1320px) {
   .rr-set-cols[data-tab="general"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .rr-set-cols[data-tab="general"] > [data-part="shoes"] { grid-column: 1 / -1; }
+  .rr-set-cols[data-tab="general"] .rr-set-shoes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 1120px) {
   .rr-set-cols[data-tab="general"], .rr-set-account { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
+  .rr-set-account > .rr-set-stack:last-child { grid-column: auto; }
 }
 
 @media (max-width: 560px) {
   .rr-set-page { padding-top: 20px; gap: 16px; }
   .rr-set-h1 { font-size: 28px; }
   .rr-set-card { padding: 16px; }
+  .rr-set-shoes, .rr-set-cols[data-tab="general"] .rr-set-shoes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rr-set-row { flex-wrap: wrap; }
   .rr-set-seg[data-width="row"] { width: 100%; }
-  .rr-set-zone-table th:nth-child(2), .rr-set-zone-table td.rr-set-zone-name { display: none; }
+  .rr-set-zone-table th:nth-child(2), .rr-set-zone-table td.rr-set-zone-name { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .rr-set-cp-controls { align-items: flex-start; }
   .rr-set-pair { flex-direction: column; }
 }

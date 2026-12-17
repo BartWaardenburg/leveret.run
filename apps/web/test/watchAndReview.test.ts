@@ -55,6 +55,16 @@ describe("the watch pairing page", () => {
   });
 
   layer(appTest("/watch", claimApi.layer), { buildPerTest: true })("/watch", (it) => {
+    it.effect("has one level-one heading, the title of the pairing", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const headings = play.root.all(HtmlLocator.role("heading", { level: 1 }));
+        expect(Arr.map(headings, (node) => Locator.textOf(node))).toStrictEqual([
+          "Pair your Watch",
+        ]);
+      }),
+    );
+
     it.effect("marks Settings in the sidebar and posts the code in capitals", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));

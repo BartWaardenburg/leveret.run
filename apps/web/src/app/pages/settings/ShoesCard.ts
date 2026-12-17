@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { type Checked, FormState, submitForm, typedNumber } from "../../forms.ts";
 import { numberText } from "../../format.ts";
 import {
@@ -337,6 +337,12 @@ const shoeTile = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean) => {
     );
 };
 
+/** The brand field, which takes the focus when the form opens. */
+const BRAND_FIELD = Html.ref("ShoeFormBrand", "input");
+
+/** The button that opens the form, which takes the focus back when the form closes. */
+const ADD_BUTTON = Html.ref("ShoeAddButton", "button");
+
 /** The id of a field of the new shoe form. */
 const fieldId = (field: string): string => `shoe-field-${field}`;
 
@@ -351,7 +357,7 @@ const shoeField = (
   h.div.class("rr-set-field").children(
     h.label.class("rr-set-field-name").attr("for", fieldId(field)).children(label),
     h.span.class("rr-set-well").children(
-      h.input
+      (field === "brand" ? h.input.ref(BRAND_FIELD) : h.input)
         .attrs({
           id: fieldId(field),
           name: field,
@@ -515,8 +521,14 @@ export const ShoesCard = Html.component({
   .make({
     init: () => ({ form: EMPTY_FORM, state: FormState.Closed(), failure: null, confirming: null }),
     update: {
-      OpenedForm: ($) => $.evolve({ state: FormState.Open() }),
-      ClosedForm: ($) => $.evolve({ state: FormState.Closed(), form: EMPTY_FORM, failure: null }),
+      OpenedForm: ($) =>
+        $.evolve({ state: FormState.Open() }).run(
+          HtmlCommand.focus(BRAND_FIELD, () => Component.noop),
+        ),
+      ClosedForm: ($) =>
+        $.evolve({ state: FormState.Closed(), form: EMPTY_FORM, failure: null }).run(
+          HtmlCommand.focus(ADD_BUTTON, () => Component.noop),
+        ),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
       ToggledFamily: ($, { family }) =>
@@ -534,7 +546,10 @@ export const ShoesCard = Html.component({
           send: (request) => $.evolve({ state: FormState.Saving() }).run(CreateShoe.make(request)),
           fail: (reason) => $.evolve({ state: FormState.Failed({ reason }) }),
         }),
-      SavedShoe: ($) => $.evolve({ state: FormState.Closed(), form: EMPTY_FORM }),
+      SavedShoe: ($) =>
+        $.evolve({ state: FormState.Closed(), form: EMPTY_FORM }).run(
+          HtmlCommand.focus(ADD_BUTTON, () => Component.noop),
+        ),
       FailedShoe: ($, { reason }) => $.evolve({ state: FormState.Failed({ reason }) }),
       AskedRetire: ($, { shoeId }) =>
         $.evolve({ confirming: $.model.confirming === shoeId ? null : shoeId, failure: null }),
@@ -551,13 +566,14 @@ export const ShoesCard = Html.component({
       return h.div.class("rr-set-stack").children(
         model.state._tag === "Closed" ? null : shoeForm(h, model.form, model.state),
         h.section
-          .class("rr-set-card")
+          .class("rr-set-card", "rr-set-catalog")
           .attr("aria-label", "Shoes")
           .children(
             h.div.class("rr-set-card-head").children(
-              settingsTitle(h, "Shoes"),
+              h.h2.class("rr-set-micro").children("Shoe catalog"),
               model.state._tag === "Closed"
                 ? h.button
+                    .ref(ADD_BUTTON)
                     .attr("type", "button")
                     .class("rr-set-textbtn", "rr-set-textbtn-olive")
                     .on("click", ShoesMessage.OpenedForm())

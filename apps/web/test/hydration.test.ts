@@ -48,7 +48,7 @@ const PAGES: ReadonlyArray<readonly [string, string, string, Parameters<typeof a
     workoutRoutes,
   ],
   ["/watch", "/App/AppShell[]/[content]/WatchPage[user-1/watch]", "Pairing code"],
-  ["/signin", "/App/AppShell[]/[content]/SignInPage[/signin]", "Go to runs"],
+  ["/signin", "/App/SignInPage[/signin]", "Go to runs"],
   ["/nowhere", "/App", "Page not found."],
 ];
 

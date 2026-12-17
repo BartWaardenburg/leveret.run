@@ -3,6 +3,7 @@
  * emblems, and the option card. The classes come from `setupStyle`.
  */
 import * as Arr from "effect/Array";
+import * as Str from "effect/String";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
@@ -18,7 +19,7 @@ type Article<M> = Html.Element<M, never, Html.Events, HTMLElement, "article">;
 type Anchor<M> = Html.Element<M, never, Html.Events, HTMLAnchorElement, "a">;
 
 /** What a slot of a step card holds: text, one node, or a list of nodes. */
-type Slot<M> = string | View.Content<M> | ReadonlyArray<View.Content<M> | string | null>;
+type Slot<M> = string | View.Content<M> | ReadonlyArray<View.Content<M> | string | null> | null;
 
 /** The number of steps of the onboarding. */
 const STEP_COUNT = 3;
@@ -26,6 +27,8 @@ const STEP_COUNT = 3;
 /** The props of one onboarding step card. */
 interface StepCardProps<M> {
   readonly step: number;
+  /** The level of the title: `h1` when the card is the whole page. */
+  readonly heading: "h1" | "h2";
   readonly state: "todo" | "done";
   readonly emblem: Slot<M>;
   readonly title: string;
@@ -60,7 +63,9 @@ export const stepCard = <M>(h: H<M>, props: StepCardProps<M>): Article<M> =>
         .class("rr-onb-intro")
         .children(
           h.span.class("rr-onb-emblem").attr("aria-hidden", "true").children(props.emblem),
-          h.h2.attr("id", `step-${props.step}`).children(props.title),
+          (props.heading === "h1" ? h.h1 : h.h2)
+            .attr("id", `step-${props.step}`)
+            .children(props.title),
           h.p(props.sentence),
         ),
       h.div.class("rr-onb-action").children(props.body),
@@ -145,19 +150,30 @@ const chevron = <M>(h: H<M>): Svg<M> =>
     }),
   );
 
-/** An option card of the onboarding: a tile, a title, one line, and a chevron. */
+/**
+ * An option card of the onboarding: a tile, a title, one line, and a
+ * chevron. The title names the link and the line describes it.
+ */
 export const optionCard = <M>(
   h: H<M>,
   href: string,
   tile: View.Content<M>,
   title: string,
   detail: string,
-): Anchor<M> =>
-  h.a
+): Anchor<M> => {
+  const titleId = `option-${Str.replace(/[^a-z]+/gu, "-")(href)}-title`;
+  const detailId = `option-${Str.replace(/[^a-z]+/gu, "-")(href)}-detail`;
+  return h.a
     .class("rr-onb-option")
-    .attr("href", href)
+    .attrs({ href, "aria-labelledby": titleId, "aria-describedby": detailId })
     .children(
       h.span.class("rr-onb-tile").attr("aria-hidden", "true").children(tile),
-      h.span.class("rr-onb-option-copy").children(h.b(title), h.span(detail)),
+      h.span
+        .class("rr-onb-option-copy")
+        .children(
+          h.b.attr("id", titleId).children(title),
+          h.span.attr("id", detailId).children(detail),
+        ),
       h.span.class("rr-onb-chevron").children(chevron(h)),
     );
+};

@@ -94,7 +94,13 @@ describe("the server render", () => {
       expect(page.body).toContain("font-variant-numeric: var(--font-numeric)");
       expect(page.body).not.toContain("NaN");
       expect(page.body).not.toContain("Infinity");
-      expect(page.body).toMatch(/<nav [^>]*aria-label="Main"/u);
+      // The onboarding has the Paper top bar instead of the rail.
+      if (path === "/signin") {
+        expect(page.body).toContain('class="rr-onb-bar"');
+        expect(page.body).not.toMatch(/<nav [^>]*aria-label="Main"/u);
+      } else {
+        expect(page.body).toMatch(/<nav [^>]*aria-label="Main"/u);
+      }
     }),
   );
 

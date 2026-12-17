@@ -15,6 +15,7 @@ import { App } from "../src/app/App.ts";
 import { reviewSteps } from "../src/app/pages/review/steps.ts";
 import { activeWeekNumber, parseGoalClock, starterWeeks } from "../src/app/plan.ts";
 import { AppRoute } from "../src/app/routes.ts";
+import { setupStyle } from "../src/app/setupStyle.ts";
 import { apiRoutes, sampleSettings, sampleShoe, workoutDetail, workoutRoutes } from "./apiFake.ts";
 import { seasonRoutes } from "./seasonFake.ts";
 
@@ -380,5 +381,17 @@ describe("QA polish across web pages", () => {
           yield* play.expect(Locator.attr("data-counts")).toHaveText(/2 shoes/u);
         }),
     );
+  });
+});
+
+describe("the setup stylesheet", () => {
+  it("keeps the zone names for screen readers on a narrow screen", () => {
+    const rules = Arr.filter(Str.split(setupStyle, "}"), (rule) =>
+      Str.includes("rr-set-zone-name")(rule),
+    );
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) {
+      expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden/u);
+    }
   });
 });
