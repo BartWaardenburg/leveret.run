@@ -205,16 +205,16 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
           boundaries: [30, 90, 500],
         });
         yield* play.expect(Locator.text("Intervals")).toExist();
-        yield* play.expect(Locator.text("Power (W)")).toExist();
-        yield* play.expect(Locator.text("Heart rate (bpm)")).toExist();
-        yield* play.expect(Locator.text("Pace (min/km)")).toExist();
+        yield* play.expect(Locator.text("POWER W")).toExist();
+        yield* play.expect(Locator.text("HR BPM")).toExist();
+        yield* play.expect(Locator.text("PACE /KM")).toExist();
         const svg = play.root.get(HtmlLocator.role("img"));
         expect(attr(svg, "aria-label")).toBe("Intervals: Power, Heart rate, Pace");
-        // One line per lane, and the soft area under the power line.
+        // One line per lane, and the light area under the heart rate line.
         expect(Locator.all(svg, Locator.tag("path"))).toHaveLength(4);
         expect(
           Arr.map(Locator.all(svg, Locator.attr("data-area")), (area) => attr(area, "data-area")),
-        ).toStrictEqual(["power"]);
+        ).toStrictEqual(["heartRate"]);
         expect(
           Arr.map(Locator.all(svg, Locator.attr("data-boundary")), (line) =>
             attr(line, "data-boundary"),
@@ -257,7 +257,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         pointerId: 1,
         pointerType: "mouse",
       });
-      yield* play.expect(readout).toHaveText("Rep 1·0:03·310 W/166 bpm/4:05 /km");
+      yield* play.expect(readout).toHaveText("0:03, Rep 1, 310 W, 166 bpm, 4:05 /km");
       const cross = play.root.get(Locator.attr("data-crosshair"));
       expect(attr(cross, "data-crosshair")).toBe("3");
       expect(Locator.all(cross, Locator.tag("circle"))).toHaveLength(3);
@@ -341,7 +341,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       expect(attr(play.root.get(Locator.attr("data-crosshair")), "data-crosshair")).toBe("0");
       yield* play.fire(Locator.attr("data-slot", "159"), "pointerenter", pointer);
       expect(attr(play.root.get(Locator.attr("data-crosshair")), "data-crosshair")).toBe("3600");
-      yield* play.expect(Locator.attr("data-readout")).toHaveText("1:00:00·200 W");
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("1:00:00, 200 W");
     }),
   );
 
@@ -354,7 +354,7 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       const touch = { button: 0, x: 0, y: 0, pointerId: 2, pointerType: "touch" };
       yield* play.fire(Locator.attr("data-slot", "1"), "pointerdown", touch);
       yield* play.fire(HtmlLocator.role("img"), "pointerleave", touch);
-      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:01·210 W");
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:01, 210 W");
       yield* play.fire(HtmlLocator.role("img"), "pointerleave", { ...touch, pointerType: "mouse" });
       yield* play.expect(Locator.attr("data-readout")).toHaveText("");
     }),
@@ -380,13 +380,13 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         editable: false,
       });
       yield* play.fire(HtmlLocator.role("img"), "keydown", key("End"));
-      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:03·230 W");
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:03, 230 W");
       yield* play.fire(HtmlLocator.role("img"), "keydown", key("Home"));
-      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:00·200 W");
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:00, 200 W");
       yield* play.fire(HtmlLocator.role("img"), "keydown", key("ArrowRight"));
-      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:01·210 W");
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:01, 210 W");
       yield* play.fire(HtmlLocator.role("img"), "keydown", key("ArrowLeft"));
-      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:00·200 W");
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:00, 200 W");
       yield* play.fire(HtmlLocator.role("img"), "keydown", key("Escape"));
       yield* play.expect(Locator.attr("data-readout")).toHaveText("");
     }),

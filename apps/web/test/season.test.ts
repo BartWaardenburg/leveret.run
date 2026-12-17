@@ -159,7 +159,7 @@ describe("the season on the test host", () => {
           yield* play.expect(HtmlLocator.role("img", { name: /^Elevation: / })).toExist();
           yield* play
             .expect(Locator.attr("data-steady"))
-            .toHaveText(/^Work stepsDecoupling -?\d+\.\d%Efficiency \d+\.\d{2} W\/bpm$/u);
+            .toHaveText(/^Steady repsDecoupling -?\d+\.\d% · \d+\.\d{2} W\/bpm$/u);
         }),
       );
     },

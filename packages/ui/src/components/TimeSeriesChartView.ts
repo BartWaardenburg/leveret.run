@@ -1,13 +1,8 @@
-import {
-  colorValue,
-  fontStack,
-  numericFeature,
-  palette,
-  seriesColors,
-} from "@leveret/tokens/tokens";
+import { colorValue, fontStack, numericFeature, palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clamp, coordinate } from "../geometry/number.ts";
@@ -18,6 +13,7 @@ import {
   defaultLaneFrame,
   type LaneGeometry,
   type LaneKind,
+  type Tick,
   laneUnits,
   laneY,
   timeSeriesLane,
@@ -56,7 +52,8 @@ const LegendEntry = Schema.Struct({
   opacity: Schema.optional(Schema.String),
 });
 
-type LegendEntry = typeof LegendEntry.Type;
+/** One entry of a chart legend. */
+export type LegendEntry = typeof LegendEntry.Type;
 
 /** A selected time range of the chart, in seconds from the start. */
 const ChartRange = Schema.Struct({
@@ -152,70 +149,97 @@ const laneNames: Readonly<Record<LaneKind, string>> = {
   pace: "Pace",
 };
 
-/** The height of the plot of each lane, in pixels. Power carries the target, so it is tallest. */
+/** The micro label of each lane, at the top left of the lane (Paper: `POWER W`). */
+const laneLabels: Readonly<Record<LaneKind, string>> = {
+  power: "Power W",
+  heartRate: "HR bpm",
+  pace: "Pace /km",
+};
+
+/** The height of each lane, in pixels. Power carries the target, so it is tallest. */
 const laneHeights: Readonly<Record<LaneKind, number>> = {
-  power: 132,
-  heartRate: 64,
-  pace: 64,
+  power: 172,
+  heartRate: 76,
+  pace: 76,
+};
+
+/** The empty space above and below the plot of each lane, in pixels. */
+const laneInsets: Readonly<Record<LaneKind, { readonly top: number; readonly bottom: number }>> = {
+  power: { top: 18, bottom: 6 },
+  heartRate: { top: 14, bottom: 6 },
+  pace: { top: 8, bottom: 6 },
 };
 
 /** The number of y ticks that each lane aims for: a short lane gets fewer. */
 const laneTickCounts: Readonly<Record<LaneKind, number>> = {
   power: 4,
-  heartRate: 3,
+  heartRate: 2,
   pace: 3,
 };
 
+/** The y of the micro label of a lane below the top of the lane, in pixels. */
+const LANE_LABEL_Y = 9;
+
 /** The layout of the chart, in pixels. */
 export const chartLayout = {
-  left: 48,
-  right: 12,
-  laneTitle: 18,
-  laneGap: 20,
-  timeAxis: 22,
+  left: 60,
+  right: 8,
+  timeAxis: 20,
 };
 
 /** The most time slots that the hover reads, so the server render stays small. */
 const MAX_HOVER_SLOTS = 160;
 
-/** The id of the gradient under the power line. */
-const POWER_FILL_ID = "rr-power-fill";
+/** The size of the axis text, in pixels. */
+const AXIS_FONT = "8.5";
 
-/** The opacity of the gradient under the power line at the top of the lane. */
-const POWER_FILL_TOP = "0.18";
+/** The dotted grid line of a lane: ink at a low alpha. */
+const GRID_STROKE = "rgb(31 29 26 / 13%)";
 
-/** Ink at a low alpha, for the grid and the step lines. */
-const GRID_OPACITY = "0.06";
-const STEP_LINE_OPACITY = "0.12";
+/** The step lines through every lane: ink at a low alpha. */
+const STEP_LINE_STROKE = "rgb(31 29 26 / 16%)";
 
 /** The olive of a target band and of its edges. */
-const BAND_OPACITY = "0.18";
-const BAND_EDGE_OPACITY = "0.42";
+const BAND_FILL = "rgb(86 99 63 / 13%)";
+const BAND_EDGE = "rgb(86 99 63 / 60%)";
+
+/** The deep heather wash under the heart rate line. */
+const HEART_RATE_FILL = "rgb(125 68 112 / 7%)";
+
+/** The olive tint of the time span of a step with a target, through every lane. */
+const WORK_COLUMN_FILL = "rgb(86 99 63 / 4.5%)";
+
+/** The colour of the line of each series: power is ink, the target is olive. */
+const LINE_COLORS: Readonly<Record<LaneKind, string>> = {
+  power: palette.ink,
+  heartRate: palette.deepHeather,
+  pace: palette.ochre,
+};
+
+/** The stroke width of the line of each series. */
+const LINE_WIDTHS: Readonly<Record<LaneKind, string>> = {
+  power: "1.35",
+  heartRate: "1.25",
+  pace: "1.35",
+};
 
 /**
- * The opacity of the line of each series. Heart rate is a lighter deep
- * heather, so it does not read as the deep heather line over the target.
+ * The opacity of the line of each series. Every series is solid; the lanes
+ * keep heart rate apart from the deep heather line over the target.
  */
 export const seriesOpacities: Readonly<Record<LaneKind, string>> = {
   power: "1",
-  heartRate: "0.62",
+  heartRate: "1",
   pace: "1",
 };
 
-/** The olive tint of the time span of a step with a target, through every lane. */
-const WORK_COLUMN_OPACITY = "0.035";
+/** The total height of a lane: its plot and its insets. */
+const laneSpan = (kind: LaneKind): number => laneHeights[kind];
 
-/** The top of the plot of each lane: the lanes stack with a title above each. */
+/** The top of each lane: the lanes stack without a gap. */
 const laneTops = (kinds: ReadonlyArray<LaneKind>): ReadonlyArray<number> =>
-  Arr.map(
-    kinds,
-    (_, index) =>
-      chartLayout.laneTitle +
-      Arr.reduce(
-        Arr.take(kinds, index),
-        0,
-        (total, kind) => total + laneHeights[kind] + chartLayout.laneGap + chartLayout.laneTitle,
-      ),
+  Arr.map(kinds, (_, index) =>
+    Arr.reduce(Arr.take(kinds, index), 0, (total, kind) => total + laneSpan(kind)),
   );
 
 const label = <M>(
@@ -231,37 +255,38 @@ const label = <M>(
       x: String(x),
       y: String(y),
       "text-anchor": anchor,
-      fill: palette.muted,
-      "font-size": title ? "11.5" : "11",
-      "font-weight": title ? "500" : "400",
+      fill: palette.label,
+      "font-size": AXIS_FONT,
+      "font-weight": title ? "600" : undefined,
+      "letter-spacing": title ? "0.08em" : undefined,
     })
-    .children(text);
+    .children(title ? Str.toUpperCase(text) : text);
 
-/** A horizontal hairline across a lane. */
-const hairline = <M>(h: Html.H<M>, width: number, y: number, stroke: string, opacity: string) =>
+/** The dotted grid line of a lane at a tick. */
+const gridLine = <M>(h: Html.H<M>, width: number, y: number) =>
   h.line.attrs({
     x1: "0",
     y1: String(y),
     x2: String(width),
     y2: String(y),
-    stroke,
-    "stroke-opacity": opacity,
-    "stroke-width": "1",
-    "shape-rendering": "crispEdges",
+    stroke: GRID_STROKE,
+    "stroke-dasharray": "1 3",
   });
 
-/** The y grid of a lane: a hairline and a label at each tick. */
+/** The y grid of a lane: a dotted line and a label at each tick inside the plot. */
 const laneGrid = <M>(h: Html.H<M>, lane: LaneGeometry) =>
-  Arr.map(lane.yTicks, (tick) =>
-    h.g
-      .key(String(tick.value))
-      .children(
-        hairline(h, lane.width, tick.position, palette.ink, GRID_OPACITY),
-        label(h, -8, coordinate(tick.position + 4), "end", tick.label, false),
-      ),
+  Arr.map(
+    Arr.filter(lane.yTicks, (tick) => tick.position > 0.5 && tick.position < lane.height - 0.5),
+    (tick) =>
+      h.g
+        .key(String(tick.value))
+        .children(
+          gridLine(h, lane.width, tick.position),
+          label(h, -8, coordinate(tick.position + 3), "end", tick.label, false),
+        ),
   );
 
-/** The target bands of a lane, each with a hairline on its top and bottom edge. */
+/** The target bands of a lane, each with a thin olive line on its top and bottom edge. */
 const targetBands = <M>(h: Html.H<M>, overlay: TargetOverlay) =>
   h.g.attr("data-targets", String(overlay.bands.length)).children(
     Arr.map(overlay.bands, (band) =>
@@ -271,8 +296,7 @@ const targetBands = <M>(h: Html.H<M>, overlay: TargetOverlay) =>
           y: String(band.y),
           width: String(band.width),
           height: String(band.height),
-          fill: palette.olive,
-          "fill-opacity": BAND_OPACITY,
+          fill: BAND_FILL,
           "data-target": String(band.startSeconds),
         }),
         Arr.map([band.y, coordinate(band.y + band.height)], (y) =>
@@ -281,10 +305,8 @@ const targetBands = <M>(h: Html.H<M>, overlay: TargetOverlay) =>
             y1: String(y),
             x2: String(coordinate(band.x + band.width)),
             y2: String(y),
-            stroke: palette.olive,
-            "stroke-opacity": BAND_EDGE_OPACITY,
-            "stroke-width": "1",
-            "shape-rendering": "crispEdges",
+            stroke: BAND_EDGE,
+            "stroke-width": "0.75",
           }),
         ),
       ),
@@ -298,9 +320,8 @@ const measuredLine = <M>(h: Html.H<M>, lane: LaneGeometry) =>
     : h.path.attrs({
         d: lane.path,
         fill: "none",
-        stroke: palette[seriesColors[lane.kind]],
-        "stroke-width": lane.kind === "power" ? "1.6" : "1.4",
-        "stroke-opacity": seriesOpacities[lane.kind],
+        stroke: LINE_COLORS[lane.kind],
+        "stroke-width": LINE_WIDTHS[lane.kind],
         "stroke-linejoin": "round",
         "stroke-linecap": "round",
       });
@@ -313,17 +334,17 @@ const sideLine = <M>(h: Html.H<M>, d: string, side: "over" | "under") =>
         d,
         fill: "none",
         stroke: side === "over" ? palette.deepHeather : palette.ochre,
-        "stroke-width": side === "over" ? "1.8" : "1.7",
-        "stroke-dasharray": side === "over" ? undefined : "2 3.4",
+        "stroke-width": side === "over" ? "1.7" : "1.6",
+        "stroke-dasharray": side === "over" ? undefined : "3 2.2",
         "stroke-linejoin": "round",
-        "stroke-linecap": "round",
+        "stroke-linecap": side === "over" ? "round" : undefined,
         "data-side": side,
       });
 
 /**
- * One lane: the title, the grid, the area under the power line, the target
- * bands over that area and behind the line, the measured line, and the over and under lines on
- * top of it.
+ * One lane: the micro label, the dotted grid, the wash under the heart
+ * rate, the target bands behind the line, the measured line, the over and
+ * under lines on top of it, and the border line at the foot of the lane.
  */
 const LaneView = <M>(
   h: Html.H<M>,
@@ -338,20 +359,32 @@ const LaneView = <M>(
     lane.kind === "power" && targets.length > 0
       ? targetOverlay(lane, values, sampleSeconds, targets)
       : null;
-  const area = lane.kind === "power" ? areaPath(lane.segments, lane.height) : "";
+  const area = lane.kind === "heartRate" ? areaPath(lane.segments, lane.height) : "";
+  const inset = laneInsets[lane.kind];
   return h.g
     .key(`${lane.kind}-${index}`)
     .attrs({ transform: `translate(${chartLayout.left} ${top})`, "data-lane": lane.kind })
     .children(
-      label(h, 0, -7, "start", `${laneNames[lane.kind]} (${laneUnits[lane.kind]})`, true),
-      laneGrid(h, lane),
-      area === ""
-        ? null
-        : h.path.attrs({ d: area, fill: `url(#${POWER_FILL_ID})`, "data-area": lane.kind }),
-      overlay === null ? null : targetBands(h, overlay),
-      measuredLine(h, lane),
-      overlay === null ? null : sideLine(h, overlay.over, "over"),
-      overlay === null ? null : sideLine(h, overlay.under, "under"),
+      label(h, -chartLayout.left, LANE_LABEL_Y, "start", laneLabels[lane.kind], true),
+      h.g
+        .attr("transform", `translate(0 ${inset.top})`)
+        .children(
+          laneGrid(h, lane),
+          area === ""
+            ? null
+            : h.path.attrs({ d: area, fill: HEART_RATE_FILL, "data-area": lane.kind }),
+          overlay === null ? null : targetBands(h, overlay),
+          measuredLine(h, lane),
+          overlay === null ? null : sideLine(h, overlay.over, "over"),
+          overlay === null ? null : sideLine(h, overlay.under, "under"),
+        ),
+      h.line.attrs({
+        x1: "0",
+        y1: String(laneSpan(lane.kind)),
+        x2: String(lane.width),
+        y2: String(laneSpan(lane.kind)),
+        stroke: palette.border,
+      }),
     );
 };
 
@@ -437,36 +470,46 @@ const readoutValue = (kind: LaneKind, value: number | null): string => {
   return kind === "pace" ? `${clockLabel(value)} /km` : `${Math.round(value)} ${laneUnits[kind]}`;
 };
 
-/** The mark of one legend entry, in its colour. */
+/** The mark of one legend entry, in its colour (Paper: a 14 px band, line or dashed line). */
 const legendMark = <M>(h: Html.H<M>, entry: LegendEntry) =>
-  h.svg.attrs({ viewBox: "0 0 14 10", width: "14", height: "10", "aria-hidden": "true" }).children(
+  h.svg.attrs({ viewBox: "0 0 14 8", width: "14", height: "8", "aria-hidden": "true" }).children(
     entry.mark === "band"
-      ? h.rect.attrs({
-          x: "0.5",
-          y: "0.5",
-          width: "13",
-          height: "9",
-          rx: "2",
-          fill: entry.color,
-          "fill-opacity": BAND_OPACITY,
-          stroke: entry.color,
-          "stroke-opacity": BAND_EDGE_OPACITY,
-        })
+      ? [
+          h.rect.key("fill").attrs({ x: "0", y: "0", width: "14", height: "8", fill: BAND_FILL }),
+          h.line.key("top").attrs({
+            x1: "0",
+            y1: "0.4",
+            x2: "14",
+            y2: "0.4",
+            stroke: BAND_EDGE,
+            "stroke-width": "0.75",
+          }),
+          h.line.key("bottom").attrs({
+            x1: "0",
+            y1: "7.6",
+            x2: "14",
+            y2: "7.6",
+            stroke: BAND_EDGE,
+            "stroke-width": "0.75",
+          }),
+        ]
       : h.line.attrs({
           x1: "0",
-          y1: "5",
+          y1: "4",
           x2: "14",
-          y2: "5",
+          y2: "4",
           stroke: entry.color,
           "stroke-opacity": entry.opacity,
           "stroke-width": "2",
-          "stroke-linecap": entry.mark === "dashed" ? "butt" : "round",
-          "stroke-dasharray": entry.mark === "dashed" ? "3 2" : undefined,
+          "stroke-dasharray": entry.mark === "dashed" ? "3 2.2" : undefined,
         }),
   );
 
-/** The legend of the chart, or nothing without entries. */
-const legendView = <M>(h: Html.H<M>, entries: ReadonlyArray<LegendEntry>) =>
+/** The legend of a chart: a micro label after each mark, or nothing without entries. */
+export const chartLegend = <M>(
+  h: Html.H<M>,
+  entries: ReadonlyArray<LegendEntry>,
+): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> | null =>
   entries.length === 0
     ? null
     : h.div
@@ -479,8 +522,10 @@ const legendView = <M>(h: Html.H<M>, entries: ReadonlyArray<LegendEntry>) =>
         );
 
 /**
- * The hover readout: the step, the elapsed time and the value of each lane,
- * with quiet separators between them.
+ * The hover readout, as the dark tag of the Paper chart: the elapsed time,
+ * the step, and the value of each lane. The tag separates its parts with a
+ * gap. A hidden comma between the parts makes the live region read each
+ * part on its own.
  */
 const readout = <M>(
   h: Html.H<M>,
@@ -488,18 +533,19 @@ const readout = <M>(
   seconds: number,
   values: ReadonlyArray<string>,
 ) => {
-  const labels = [...(step === null ? [] : [step]), clockLabel(seconds)];
-  const parts = [...labels, ...values];
-  return h.span.children(
-    Arr.flatMap(parts, (part, index) =>
-      index === 0
-        ? [h.span.key("part-0").children(part)]
-        : [
-            h.em.key(`sep-${index}`).children(index <= labels.length ? "·" : "/"),
-            h.span.key(`part-${index}`).children(part),
-          ],
-    ),
-  );
+  const separator = (key: string) =>
+    h.span.key(`comma-${key}`).class("rr-visually-hidden").children(", ");
+  return h.span
+    .class("rr-readout-tag")
+    .children(
+      h.b.key("time").children(clockLabel(seconds)),
+      step === null ? null : separator("step"),
+      step === null ? null : h.span.key("step").class("rr-readout-step").children(step),
+      ...Arr.flatMap(values, (value, index) => [
+        separator(String(index)),
+        h.b.key(`value-${index}`).children(value),
+      ]),
+    );
 };
 
 /** The step at `seconds`: the step whose span holds it, or the last step at its end. */
@@ -550,7 +596,7 @@ const chartFrame = (props: typeof TimeSeriesChartProps.Type): ChartFrame => {
       {
         ...defaultLaneFrame,
         width: plotWidth,
-        height: laneHeights[lane.kind],
+        height: laneHeights[lane.kind] - laneInsets[lane.kind].top - laneInsets[lane.kind].bottom,
         yTickCount: laneTickCounts[lane.kind],
       },
     ),
@@ -558,7 +604,7 @@ const chartFrame = (props: typeof TimeSeriesChartProps.Type): ChartFrame => {
   const tops = laneTops(Arr.map(lanes, (lane) => lane.kind));
   const plotBottom = Option.match(Arr.last(lanes), {
     onNone: () => 0,
-    onSome: (lane) => (tops[lanes.length - 1] ?? 0) + lane.height,
+    onSome: (lane) => (tops[lanes.length - 1] ?? 0) + laneSpan(lane.kind),
   });
   const samples = Arr.reduce(props.lanes, 0, (most, lane) => Math.max(most, lane.values.length));
   const slots =
@@ -567,7 +613,7 @@ const chartFrame = (props: typeof TimeSeriesChartProps.Type): ChartFrame => {
     width,
     height: plotBottom + chartLayout.timeAxis,
     plotWidth,
-    plotTop: chartLayout.laneTitle,
+    plotTop: 0,
     plotBottom,
     sampleSeconds,
     duration,
@@ -588,23 +634,6 @@ const chartFrame = (props: typeof TimeSeriesChartProps.Type): ChartFrame => {
 const laneValues = (frame: ChartFrame, index: number): ReadonlyArray<number | null> =>
   Option.getOrElse(Arr.get(frame.values, index), () => []);
 
-/** The soft olive gradient under the power line, from the top of the lane to its base. */
-const powerFill = <M>(h: Html.H<M>) =>
-  h.defs(
-    h.linearGradient.attrs({ id: POWER_FILL_ID, x1: "0", y1: "0", x2: "0", y2: "1" }).children(
-      h.stop.attrs({
-        offset: "0",
-        "stop-color": palette[seriesColors.power],
-        "stop-opacity": POWER_FILL_TOP,
-      }),
-      h.stop.attrs({
-        offset: "1",
-        "stop-color": palette[seriesColors.power],
-        "stop-opacity": "0",
-      }),
-    ),
-  );
-
 /** The faint olive tint of the time span of each step with a target, through every lane. */
 const workColumns = <M>(h: Html.H<M>, frame: ChartFrame, targets: ReadonlyArray<TargetSpan>) =>
   frame.lanes.length === 0
@@ -617,23 +646,26 @@ const workColumns = <M>(h: Html.H<M>, frame: ChartFrame, targets: ReadonlyArray<
             Math.max(0, coordinate(frame.xOf(target.endSeconds) - frame.xOf(target.startSeconds))),
           ),
           height: String(Math.max(0, frame.plotBottom - frame.plotTop)),
-          fill: palette.olive,
-          "fill-opacity": WORK_COLUMN_OPACITY,
+          fill: WORK_COLUMN_FILL,
           "data-work": String(target.startSeconds),
         }),
       );
 
 /** A vertical line through every lane at `seconds`. */
-const verticalLine = <M>(h: Html.H<M>, frame: ChartFrame, seconds: number, opacity: string) =>
+const verticalLine = <M>(
+  h: Html.H<M>,
+  frame: ChartFrame,
+  seconds: number,
+  stroke: string,
+  width: string,
+) =>
   h.line.attrs({
     x1: String(frame.xOf(seconds)),
     y1: String(frame.plotTop),
     x2: String(frame.xOf(seconds)),
     y2: String(frame.plotBottom),
-    stroke: palette.ink,
-    "stroke-opacity": opacity,
-    "stroke-width": "1",
-    "shape-rendering": "crispEdges",
+    stroke,
+    "stroke-width": width,
   });
 
 /** The step boundaries inside the time axis, each a line through every lane. */
@@ -641,37 +673,103 @@ const boundaryLines = <M>(h: Html.H<M>, frame: ChartFrame, boundaries: ReadonlyA
   Arr.map(
     Arr.filter(boundaries, (seconds) => seconds > 0 && seconds < frame.duration),
     (seconds) =>
-      verticalLine(h, frame, seconds, STEP_LINE_OPACITY)
+      verticalLine(h, frame, seconds, STEP_LINE_STROKE, "0.75")
         .key(`boundary-${seconds}`)
         .attr("data-boundary", String(seconds)),
   );
 
-/** The labels of the time axis below the last lane. */
-const timeAxis = <M>(h: Html.H<M>, frame: ChartFrame) =>
-  frame.lanes.length === 0
-    ? []
-    : Arr.map(timeTicks(frame.duration, frame.plotWidth, defaultLaneFrame.xTickCount), (tick) =>
-        h.g
-          .key(`time-${tick.value}`)
-          .children(
-            label(
-              h,
-              coordinate(chartLayout.left + tick.position),
-              frame.plotBottom + 16,
-              tickAnchor(tick.position, frame.plotWidth),
-              tick.label,
-              false,
-            ),
-          ),
+/** Seconds per minute. */
+const MINUTE = 60;
+
+/** The most intervals between two labelled time ticks. */
+const AXIS_TICKS = 8;
+
+/** The steps of a time axis in whole minutes, as the Paper chart labels them. */
+const MINUTE_STEPS = [1, 2, 3, 5, 6, 10, 15, 20, 30, 60, 120];
+
+/**
+ * The labelled time ticks: whole minutes for a run of four minutes or more,
+ * at the smallest step that gives at most `AXIS_TICKS` intervals, otherwise
+ * the clock ticks of the lane geometry.
+ */
+const axisTicks = (duration: number, plotWidth: number): ReadonlyArray<Tick> => {
+  const minutes = duration / MINUTE;
+  const step = Arr.findFirst(MINUTE_STEPS, (candidate) => minutes / candidate <= AXIS_TICKS);
+  if (minutes < 4 || Option.isNone(step)) {
+    return timeTicks(duration, plotWidth, AXIS_TICKS + 1);
+  }
+  const seconds = step.value * MINUTE;
+  return Arr.makeBy(Math.floor(duration / seconds) + 1, (index) => ({
+    value: index * seconds,
+    position: coordinate(((index * seconds) / duration) * plotWidth),
+    label: clockLabel(index * seconds),
+  }));
+};
+
+/**
+ * The time axis below the last lane: a long tick and a label at each major
+ * tick, and short ticks between them. When every major tick is a whole
+ * minute, the labels are minutes and the last one says `MIN`, as in Paper.
+ */
+const timeAxis = <M>(h: Html.H<M>, frame: ChartFrame) => {
+  if (frame.lanes.length === 0) {
+    return [];
+  }
+  const ticks = axisTicks(frame.duration, frame.plotWidth);
+  const step = Option.match(Arr.get(ticks, 1), { onNone: () => 0, onSome: (tick) => tick.value });
+  const minutes = step > 0 && step % MINUTE === 0;
+  const parts = step > 0 && step % (6 * MINUTE) === 0 ? 6 : 5;
+  const y = frame.plotBottom;
+  const tickLine = (x: number, long: boolean, key: string) =>
+    h.line.key(key).attrs({
+      x1: String(x),
+      y1: String(y),
+      x2: String(x),
+      y2: String(y + (long ? 5 : 2.5)),
+      stroke: long ? palette.label : palette.tick,
+      "stroke-width": "0.75",
+    });
+  const minor =
+    step === 0 || frame.duration <= 0
+      ? []
+      : Arr.flatMap(
+          Arr.makeBy(Math.floor(frame.duration / (step / parts)) + 1, (index) => index),
+          (index) =>
+            index % parts === 0
+              ? []
+              : [tickLine(frame.xOf((index * step) / parts), false, `minor-${index}`)],
+        );
+  return [
+    ...minor,
+    ...Arr.map(ticks, (tick, index) => {
+      const last = index === ticks.length - 1;
+      const text = minutes
+        ? `${tick.value / MINUTE}${last && index > 0 ? " MIN" : ""}`
+        : tick.label;
+      return h.g.key(`time-${tick.value}`).children(
+        tickLine(coordinate(chartLayout.left + tick.position), true, "tick"),
+        h.svgText
+          .attrs({
+            x: String(coordinate(chartLayout.left + tick.position)),
+            y: String(y + 18),
+            "text-anchor": tickAnchor(tick.position, frame.plotWidth),
+            fill: palette.label,
+            "font-size": AXIS_FONT,
+            "letter-spacing": "0.06em",
+          })
+          .children(text),
       );
+    }),
+  ];
+};
 
 /** The hovered sample of the chart. */
 type HoveredSample = NonNullable<ReturnType<typeof hoveredSample>>;
 
-/** The crosshair at the hovered sample, with a dot on each line that has a value there. */
+/** The crosshair at the hovered sample, with a ring on each line that has a value there. */
 const crosshair = <M>(h: Html.H<M>, frame: ChartFrame, hover: HoveredSample) =>
   h.g.attrs({ "data-crosshair": String(hover.seconds), "aria-hidden": "true" }).children(
-    verticalLine(h, frame, hover.seconds, "0.4"),
+    verticalLine(h, frame, hover.seconds, palette.ink, "1"),
     Arr.flatMap(frame.lanes, (lane, index) => {
       const value = sampleAt(laneValues(frame, index), hover.index);
       const y = value === null ? null : laneY(lane, value);
@@ -680,38 +778,47 @@ const crosshair = <M>(h: Html.H<M>, frame: ChartFrame, hover: HoveredSample) =>
         : [
             h.circle.key(lane.kind).attrs({
               cx: String(frame.xOf(hover.seconds)),
-              cy: String(coordinate((frame.tops[index] ?? 0) + y)),
-              r: lane.kind === "power" ? "3.2" : "2.8",
-              fill: palette[seriesColors[lane.kind]],
-              stroke: palette.surface,
-              "stroke-width": "1.5",
+              cy: String(coordinate((frame.tops[index] ?? 0) + laneInsets[lane.kind].top + y)),
+              r: "3.2",
+              fill: palette.surface,
+              stroke: LINE_COLORS[lane.kind],
+              "stroke-width": "1.6",
             }),
           ];
     }),
   );
 
-/** The heather of the selected range and of its edges. */
-const SELECTION_OPACITY = "0.2";
-const SELECTION_EDGE_OPACITY = "0.9";
+/** The olive wash of the selected range. */
+const SELECTION_FILL = "rgb(86 99 63 / 18%)";
 
 /**
- * The selected range through every lane: a heather wash with a solid edge
- * at its start and its end, so the range reads apart from the hover line.
+ * The selected range through every lane, as the Paper range inspector
+ * draws it: an olive wash with a deep olive edge and a round handle at its
+ * start and its end, so the range reads apart from the hover line.
  */
 const selectionShade = <M>(h: Html.H<M>, frame: ChartFrame, range: ChartRange) => {
   const start = frame.xOf(Math.min(range.startSeconds, range.endSeconds));
   const end = frame.xOf(Math.max(range.startSeconds, range.endSeconds));
+  const middle = coordinate((frame.plotTop + frame.plotBottom) / 2);
   const edge = (x: number, key: string) =>
-    h.line.key(key).attrs({
-      x1: String(x),
-      y1: String(frame.plotTop),
-      x2: String(x),
-      y2: String(frame.plotBottom),
-      stroke: palette.deepHeather,
-      "stroke-opacity": SELECTION_EDGE_OPACITY,
-      "stroke-width": "1.5",
-      "shape-rendering": "crispEdges",
-    });
+    h.g.key(key).children(
+      h.line.attrs({
+        x1: String(x),
+        y1: String(frame.plotTop),
+        x2: String(x),
+        y2: String(frame.plotBottom),
+        stroke: palette.deepOlive,
+        "stroke-width": "1.5",
+      }),
+      h.circle.attrs({
+        cx: String(x),
+        cy: String(middle),
+        r: "4",
+        fill: palette.surface,
+        stroke: palette.deepOlive,
+        "stroke-width": "1.5",
+      }),
+    );
   return h.g
     .attrs({
       "aria-hidden": "true",
@@ -723,8 +830,7 @@ const selectionShade = <M>(h: Html.H<M>, frame: ChartFrame, range: ChartRange) =
         y: String(frame.plotTop),
         width: String(Math.max(1, coordinate(end - start))),
         height: String(Math.max(0, frame.plotBottom - frame.plotTop)),
-        fill: palette.heather,
-        "fill-opacity": SELECTION_OPACITY,
+        fill: SELECTION_FILL,
       }),
       edge(start, "start"),
       edge(end, "end"),
@@ -762,18 +868,44 @@ const hitSlots = (h: Html.H<typeof ChartMessage.Type>, frame: ChartFrame) =>
           ),
         );
 
-/** The row below the chart: the legend, and the readout of the hovered sample. */
+/**
+ * The place of the hover readout: right of the crosshair in the left 70 %
+ * of the plot, else left of it. No place without a hover.
+ */
+const readoutPlace = (
+  frame: ChartFrame,
+  hover: HoveredSample | null,
+): {
+  readonly side: "left" | "right" | undefined;
+  readonly style: { readonly left?: string; readonly right?: string };
+} => {
+  if (hover === null || frame.width <= 0) {
+    return { side: undefined, style: {} };
+  }
+  const share = (frame.xOf(hover.seconds) / frame.width) * 100;
+  return share < 70
+    ? { side: "right", style: { left: `calc(${coordinate(share)}% + 10px)` } }
+    : { side: "left", style: { right: `calc(${coordinate(100 - share)}% + 10px)` } };
+};
+
+/**
+ * The hover readout: a dark tag at the top of the crosshair, on the side of
+ * the crosshair with the most room. It stays in the tree without a hover,
+ * so the live region keeps its place, and the legend sits below the chart.
+ */
 const chartFoot = <M>(
   h: Html.H<M>,
   frame: ChartFrame,
   hover: HoveredSample | null,
   props: typeof TimeSeriesChartProps.Type,
-) =>
-  h.div.class("rr-chart-foot").children(
-    legendView(h, props.legend ?? []),
+) => {
+  const place = readoutPlace(frame, hover);
+  return [
     h.p
+      .key("readout")
       .class("rr-readout")
-      .attrs({ "data-readout": "", "aria-live": "polite" })
+      .attrs({ "data-readout": "", "aria-live": "polite", "data-side": place.side })
+      .style(place.style)
       .children(
         hover === null
           ? null
@@ -786,13 +918,15 @@ const chartFoot = <M>(
               ),
             ),
       ),
-  );
+    h.div.key("legend").children(chartLegend(h, props.legend ?? [])),
+  ];
+};
 
 /**
  * Power, heart rate and pace over time, one lane per series, with a shared
  * time axis. The step boundaries go through all lanes, the planned target
- * is an olive band behind the power, and a soft olive gradient fills the
- * area under the power line (DESIGN.md).
+ * is an olive band behind the power, and a light area fills the space under
+ * the heart rate line (Paper run review).
  *
  * A pointer over the plot shows a crosshair with a dot on each line, and the
  * readout below the chart names the step, the elapsed time and each value.
@@ -801,7 +935,7 @@ const chartFoot = <M>(
  * reads one slot and keeps it after the finger lifts. On the focused chart
  * the arrow keys, Home and End move the crosshair, and the readout is a live
  * region. The server render draws neither the crosshair nor a readout. The
- * legend sits next to the readout.
+ * legend, when the chart has one, sits below the chart.
  *
  * A mouse or pen drag over the plot selects a time range and emits it to
  * the parent, which shades it through the `selection` prop. Escape on the
@@ -847,6 +981,7 @@ export const TimeSeriesChartView = Html.component({
       frame.samples,
     );
     return h.figure
+      .class("rr-chart")
       .style({ margin: "0", fontFamily: fontStack("sans"), color: colorValue("ink") })
       .children(
         h.figcaption.class("rr-visually-hidden").children(h.props.title),
@@ -890,7 +1025,6 @@ export const TimeSeriesChartView = Html.component({
           )
           .on("blur", ChartMessage.Left({ touch: false }))
           .children(
-            powerFill(h),
             workColumns(h, frame, targets),
             Arr.map(frame.lanes, (lane, index) =>
               LaneView(
@@ -920,7 +1054,7 @@ export const TimeSeriesChartView = Html.component({
               .children(hover === null ? null : crosshair(h, frame, hover)),
             hitSlots(h, frame),
           ),
-        chartFoot(h, frame, hover, h.props),
+        ...chartFoot(h, frame, hover, h.props),
       );
   },
 });

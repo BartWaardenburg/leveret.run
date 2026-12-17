@@ -64,7 +64,9 @@ describe("the range inspector of a run review", () => {
         yield* play.expect(strip).toHaveAttribute("data-range", "19-94");
         const cell = (name: string) =>
           Locator.inside(strip, Locator.inside(Locator.tag("div"), Locator.text(name)));
-        yield* play.expect(cell("Duration")).toExist();
+        yield* play.expect(cell("Time")).toExist();
+        yield* play.expect(cell("Efficiency")).toExist();
+        yield* play.expect(Locator.inside(strip, Locator.text("1.82"))).toExist();
         yield* play.expect(Locator.inside(strip, Locator.text("0:19 to 1:34"))).toExist();
         yield* play.expect(Locator.inside(strip, Locator.text("1:15"))).toExist();
         yield* play.expect(Locator.inside(strip, Locator.text("0.25"))).toExist();

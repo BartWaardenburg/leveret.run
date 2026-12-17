@@ -1,0 +1,711 @@
+/**
+ * The readouts row of a run review, as the Paper review draws it: the gauge
+ * of the work power against the target, the grid of six readouts, and the
+ * reps of this run against the newest earlier run of the same family and
+ * the same plan. The numbers come from the run detail. The comparison reads
+ * the detail of the earlier run with its own query.
+ */
+import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
+import { icon, type IconName } from "@leveret/ui/components/icons";
+import * as Arr from "effect/Array";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
+import { Component } from "effect/ui";
+import { Html } from "effect/ui/html";
+import * as Str from "effect/String";
+import {
+  clockText,
+  finite,
+  kilometres,
+  numberText,
+  paceSecPerKm,
+  rowDayText,
+} from "../../format.ts";
+import { GetRun } from "../../leveret.ts";
+import { AppRoute } from "../../routes.ts";
+import { sharedRange, stepAt, stepRange, targetShares, weightedMean } from "./steps.ts";
+
+/** A planned power range, in watts. */
+const Range = Schema.Struct({ min: Schema.Finite, max: Schema.Finite });
+
+type Range = typeof Range.Type;
+
+/** The share of the work samples under, in and over the target, in percent. */
+const Shares = Schema.Struct({ under: Schema.Finite, in: Schema.Finite, over: Schema.Finite });
+
+type Shares = typeof Shares.Type;
+
+/** One work step: its name, its mean power and its planned range. */
+const Rep = Schema.Struct({
+  name: Schema.String,
+  powerW: Schema.NullOr(Schema.Finite),
+  target: Schema.NullOr(Range),
+});
+
+/** The numbers of the readouts row of one run. */
+const Readouts = Schema.Struct({
+  startedAt: Schema.Finite,
+  distanceKm: Schema.NullOr(Schema.Finite),
+  paceSecPerKm: Schema.NullOr(Schema.Finite),
+  durationSec: Schema.Finite,
+  averagePowerW: Schema.NullOr(Schema.Finite),
+  averageHeartRateBpm: Schema.NullOr(Schema.Finite),
+  workPowerW: Schema.NullOr(Schema.Finite),
+  workHeartRateBpm: Schema.NullOr(Schema.Finite),
+  inTargetPct: Schema.NullOr(Schema.Finite),
+  normalisedPowerW: Schema.NullOr(Schema.Finite),
+  peakHeartRateBpm: Schema.NullOr(Schema.Finite),
+  peakStep: Schema.NullOr(Schema.String),
+  target: Schema.NullOr(Range),
+  shares: Schema.NullOr(Shares),
+  reps: Schema.Array(Rep),
+});
+
+/** The numbers of the readouts row of one run. */
+type Readouts = typeof Readouts.Type;
+
+/** The seconds of the rolling mean of normalised power. */
+const NP_WINDOW = 30;
+
+/**
+ * The normalised power of a run: the fourth root of the mean fourth power
+ * of the 30 second rolling mean of the power samples. `null` below 30
+ * samples with power.
+ */
+export const normalisedPower = (powerW: ReadonlyArray<number | null>): number | null => {
+  const values = Arr.flatMap(powerW, (value) => {
+    const watts = finite(value);
+    return watts === null ? [] : [watts];
+  });
+  if (values.length < NP_WINDOW) {
+    return null;
+  }
+  let sum = 0;
+  let total = 0;
+  let count = 0;
+  for (const [index, watts] of values.entries()) {
+    sum += watts;
+    if (index >= NP_WINDOW) {
+      sum -= values[index - NP_WINDOW] ?? 0;
+    }
+    if (index >= NP_WINDOW - 1) {
+      total += (sum / NP_WINDOW) ** 4;
+      count += 1;
+    }
+  }
+  return count === 0 ? null : (total / count) ** 0.25;
+};
+
+/** The highest heart rate sample and the step that holds it, or `null` without heart rate. */
+const peakHeartRate = (
+  detail: RunDetailDocument,
+  steps: ReadonlyArray<RunStepResult>,
+): { readonly bpm: number; readonly step: string | null } | null => {
+  let best: { bpm: number; second: number } | null = null;
+  for (const [index, value] of detail.columns.heartRateBpm.entries()) {
+    const bpm = finite(value);
+    const second = detail.columns.elapsedSec[index];
+    if (bpm !== null && second !== undefined && (best === null || bpm > best.bpm)) {
+      best = { bpm, second };
+    }
+  }
+  return best === null ? null : { bpm: best.bpm, step: stepAt(steps, best.second)?.name ?? null };
+};
+
+/** The numbers of the readouts row of a run, on the steps of its shown timeline. */
+export const reviewReadouts = (
+  detail: RunDetailDocument,
+  steps: ReadonlyArray<RunStepResult>,
+): Readouts => {
+  const run = detail.run;
+  const work = Arr.filter(steps, (step) => step.kind === "work");
+  const target = sharedRange(work);
+  const peak = peakHeartRate(detail, steps);
+  const timed = Arr.filter(work, (step) => stepRange(step) !== null && step.actualDurationSec > 0);
+  const shares = targetShares(detail, work);
+  // The samples give the same share as the steps table. A run without power
+  // samples falls back to the share that the API reports.
+  const inTarget = shares?.in ?? weightedMean(timed, (step) => step.inTargetPct);
+  return {
+    startedAt: run.startedAt,
+    distanceKm: kilometres(run.distanceM),
+    paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
+    durationSec: run.durationSec,
+    averagePowerW: finite(run.averagePowerW),
+    averageHeartRateBpm: finite(run.averageHeartRateBpm),
+    workPowerW: weightedMean(work, (step) => step.averagePowerW),
+    workHeartRateBpm: weightedMean(work, (step) => step.averageHeartRateBpm),
+    inTargetPct: inTarget,
+    normalisedPowerW: normalisedPower(detail.columns.powerW),
+    peakHeartRateBpm: peak?.bpm ?? finite(run.maxHeartRateBpm),
+    peakStep: peak?.step ?? null,
+    target,
+    shares,
+    reps: Arr.map(work, (step) => ({
+      name: step.name,
+      powerW: finite(step.averagePowerW),
+      target: stepRange(step),
+    })),
+  };
+};
+
+/**
+ * `true` when two runs follow the same plan: the same number of work steps,
+ * each with the same planned range.
+ */
+export const samePlan = (a: Readouts, b: Readouts): boolean =>
+  a.reps.length > 0 &&
+  a.reps.length === b.reps.length &&
+  Arr.every(a.reps, (rep, index) => {
+    const other = b.reps[index]?.target ?? null;
+    return rep.target === null
+      ? other === null
+      : other !== null && other.min === rep.target.min && other.max === rep.target.max;
+  });
+
+/** `15 Dec` in UTC, for the legend and the change line of the comparison. */
+export const dayMonthText = (epochMs: number): string => {
+  const day = rowDayText(epochMs);
+  return day === "-" ? day : Str.slice(4)(day);
+};
+
+/** A change as text with a sign, such as `+4 W` or `±0 bpm`. */
+const changeText = (change: number, unit: string): string => {
+  const whole = Math.round(change);
+  const sign = whole > 0 ? "+" : whole < 0 ? "\u2212" : "\u00B1";
+  return `${sign}${Math.abs(whole)}${unit === "" ? "" : ` ${unit}`}`;
+};
+
+/** The tone of a change: olive in the good direction, deep heather otherwise. */
+type ChangeTone = "good" | "bad";
+
+const changeTone = (change: number, higherIsBetter: boolean): ChangeTone =>
+  Math.round(change) === 0
+    ? higherIsBetter
+      ? "good"
+      : "bad"
+    : change > 0 === higherIsBetter
+      ? "good"
+      : "bad";
+
+/** The detail line of a readout: a change against the earlier run, or a quiet note. */
+type Detail =
+  | { readonly _tag: "change"; readonly text: string; readonly tone: ChangeTone }
+  | { readonly _tag: "note"; readonly text: string }
+  | null;
+
+/** The change of a value against the earlier run, or `null` when either value is missing. */
+const change = (
+  now: number | null,
+  before: number | null,
+  unit: string,
+  higherIsBetter: boolean,
+  day: string,
+): Detail =>
+  now === null || before === null
+    ? null
+    : {
+        _tag: "change",
+        text: `${changeText(now - before, unit)} vs ${day}`,
+        tone: changeTone(now - before, higherIsBetter),
+      };
+
+/** One cell of the readout grid. */
+interface Cell {
+  readonly key: string;
+  readonly icon: IconName;
+  readonly label: string;
+  readonly value: string;
+  readonly unit: string;
+  readonly detail: Detail;
+}
+
+/** A value as text, or `-` without it. */
+const valueText = (value: number | null, decimals = 0): string => numberText(value, decimals);
+
+/** The six cells of the grid of a workout with work steps. */
+const workoutCells = (now: Readouts, before: Readouts | null): ReadonlyArray<Cell> => {
+  const day = before === null ? "" : dayMonthText(before.startedAt);
+  const vs = (
+    pick: (readouts: Readouts) => number | null,
+    unit: string,
+    higherIsBetter: boolean,
+  ): Detail =>
+    before === null ? null : change(pick(now), pick(before), unit, higherIsBetter, day);
+  return [
+    {
+      key: "inTarget",
+      icon: "target",
+      label: "In target",
+      value: valueText(now.inTargetPct),
+      unit: "%",
+      detail: vs((r) => r.inTargetPct, "pts", true),
+    },
+    {
+      key: "workPower",
+      icon: "power",
+      label: "Work power",
+      value: valueText(now.workPowerW),
+      unit: "W",
+      detail: vs((r) => r.workPowerW, "W", true),
+    },
+    {
+      key: "workHeartRate",
+      icon: "heartRate",
+      label: "Work heart rate",
+      value: valueText(now.workHeartRateBpm),
+      unit: "bpm",
+      detail: vs((r) => r.workHeartRateBpm, "bpm", false),
+    },
+    ...sharedCells(now),
+  ];
+};
+
+/** The cells that every run shows: distance with pace, normalised power, and peak heart rate. */
+const sharedCells = (now: Readouts): ReadonlyArray<Cell> => [
+  {
+    key: "distance",
+    icon: "distance",
+    label: "Distance",
+    value: valueText(now.distanceKm, 2),
+    unit: "km",
+    detail:
+      now.paceSecPerKm === null
+        ? null
+        : { _tag: "note", text: `${clockText(now.paceSecPerKm)} /km avg` },
+  },
+  {
+    key: "normalisedPower",
+    icon: "power",
+    label: "Normalised power",
+    value: valueText(now.normalisedPowerW),
+    unit: "W",
+    detail:
+      now.averagePowerW === null
+        ? null
+        : { _tag: "note", text: `Avg ${valueText(now.averagePowerW)} W` },
+  },
+  {
+    key: "peakHeartRate",
+    icon: "heartRate",
+    label: "Peak heart rate",
+    value: valueText(now.peakHeartRateBpm),
+    unit: "bpm",
+    detail: now.peakStep === null ? null : { _tag: "note", text: now.peakStep },
+  },
+];
+
+/** The six cells of the grid of a run without work steps. */
+const runCells = (now: Readouts, before: Readouts | null): ReadonlyArray<Cell> => {
+  const day = before === null ? "" : dayMonthText(before.startedAt);
+  return [
+    {
+      key: "elapsed",
+      icon: "time",
+      label: "Elapsed",
+      value: clockText(now.durationSec),
+      unit: "",
+      detail: null,
+    },
+    {
+      key: "avgPower",
+      icon: "power",
+      label: "Avg power",
+      value: valueText(now.averagePowerW),
+      unit: "W",
+      detail:
+        before === null ? null : change(now.averagePowerW, before.averagePowerW, "W", true, day),
+    },
+    {
+      key: "heartRate",
+      icon: "heartRate",
+      label: "Heart rate",
+      value: valueText(now.averageHeartRateBpm),
+      unit: "bpm",
+      detail:
+        before === null
+          ? null
+          : change(now.averageHeartRateBpm, before.averageHeartRateBpm, "bpm", false, day),
+    },
+    ...sharedCells(now),
+  ];
+};
+
+/** One cell of the grid: the icon and the micro label, the value and its unit, and the detail. */
+const cellView = <M>(h: Html.H<M>, cell: Cell) =>
+  h.div
+    .key(cell.key)
+    .class("rr-rv-cell")
+    .attrs({ role: "group", "aria-label": cell.label, "data-cell": cell.key })
+    .children(
+      h.span.class("rr-rv-cell-label").children(icon(h, cell.icon, 12), cell.label),
+      h.span
+        .class("rr-rv-cell-value")
+        .children(
+          h.b(cell.value),
+          cell.unit === "" || cell.value === "-" ? null : " ",
+          cell.unit === "" || cell.value === "-" ? null : h.small(cell.unit),
+        ),
+      cell.detail === null
+        ? h.span.class("rr-rv-cell-detail").attr("aria-hidden", "true")
+        : h.span
+            .class("rr-rv-cell-detail")
+            .attr("data-tone", cell.detail._tag === "change" ? cell.detail.tone : undefined)
+            .children(cell.detail.text),
+    );
+
+/** The radius of the arc of the gauge, in pixels. */
+const GAUGE = { width: 248, height: 118, cx: 124, cy: 114, r: 89, span: 100 } as const;
+
+/** The point of the gauge at `watts`, at radius `r`. */
+const gaugePoint = (
+  domain: Range,
+  watts: number,
+  r: number,
+): { readonly x: number; readonly y: number } => {
+  const share = Math.min(1, Math.max(0, (watts - domain.min) / (domain.max - domain.min)));
+  const angle = Math.PI * (1 - share);
+  return {
+    x: Math.round((GAUGE.cx + r * Math.cos(angle)) * 100) / 100,
+    y: Math.round((GAUGE.cy - r * Math.sin(angle)) * 100) / 100,
+  };
+};
+
+/** The arc of the gauge from `from` to `to` watts. */
+const gaugeArc = (domain: Range, from: number, to: number): string => {
+  const a = gaugePoint(domain, from, GAUGE.r);
+  const b = gaugePoint(domain, to, GAUGE.r);
+  return `M${a.x},${a.y}A${GAUGE.r},${GAUGE.r} 0 0 1 ${b.x},${b.y}`;
+};
+
+/** The watts that the gauge spans: 100 W around the middle of the target, on a 10 W grid. */
+const gaugeDomain = (target: Range): Range => {
+  const middle = Math.round((target.min + target.max) / 20) * 10;
+  return { min: middle - GAUGE.span / 2, max: middle + GAUGE.span / 2 };
+};
+
+/**
+ * The gauge of the work power: the target on the arc, a tick every 2 W with
+ * a label every 20 W, a dot for each rep, the needle at the mean work power,
+ * and the share of the work under, in and over the target below it.
+ */
+const gauge = <M>(h: Html.H<M>, readouts: Readouts, target: Range, power: number) => {
+  const domain = gaugeDomain(target);
+  const ticks = Arr.makeBy(GAUGE.span / 2 + 1, (index) => domain.min + index * 2);
+  const needleFrom = gaugePoint(domain, power, 66);
+  const needleTo = gaugePoint(domain, power, 87);
+  const shares = readouts.shares;
+  return h.section
+    .class("rr-card", "rr-rv-gauge")
+    .attr("aria-label", "Work power against the target")
+    .children(
+      h.svg
+        .attrs({
+          viewBox: `0 0 ${GAUGE.width} ${GAUGE.height}`,
+          width: String(GAUGE.width),
+          height: String(GAUGE.height),
+          "aria-hidden": "true",
+        })
+        .children(
+          h.path.attrs({
+            d: gaugeArc(domain, domain.min, domain.max),
+            fill: "none",
+            stroke: "var(--color-rail-active)",
+            "stroke-width": "7",
+          }),
+          h.path.attrs({
+            d: gaugeArc(domain, target.min, target.max),
+            fill: "none",
+            stroke: "var(--color-olive)",
+            "stroke-width": "7",
+            "data-target": `${target.min}-${target.max}`,
+          }),
+          Arr.map(ticks, (watts) => {
+            const major = (watts - domain.min) % 20 === 0;
+            const middle = !major && (watts - domain.min) % 10 === 0;
+            const outer = gaugePoint(domain, watts, 100);
+            const inner = gaugePoint(domain, watts, major ? 93 : middle ? 95 : 97);
+            const text = gaugePoint(domain, watts, 110);
+            return h.g.key(String(watts)).children(
+              h.line.attrs({
+                x1: String(outer.x),
+                y1: String(outer.y),
+                x2: String(inner.x),
+                y2: String(inner.y),
+                stroke: major ? "var(--color-ink)" : "var(--color-tick)",
+                "stroke-width": major ? "1" : "0.7",
+              }),
+              major
+                ? h.svgText
+                    .attrs({
+                      x: String(text.x),
+                      y: String(Math.round((text.y + 3) * 10) / 10),
+                      "text-anchor": "middle",
+                      "font-size": "8",
+                      "letter-spacing": "0.04em",
+                      fill: "var(--color-label)",
+                    })
+                    .children(String(watts))
+                : null,
+            );
+          }),
+          Arr.flatMap(readouts.reps, (rep, index) => {
+            if (rep.powerW === null) {
+              return [];
+            }
+            const dot = gaugePoint(domain, rep.powerW, 101.5);
+            return [
+              h.circle.key(`rep-${index}`).attrs({
+                cx: String(dot.x),
+                cy: String(dot.y),
+                r: "2.4",
+                fill: "var(--color-olive)",
+                stroke: "var(--color-surface)",
+              }),
+            ];
+          }),
+          h.line.attrs({
+            x1: String(needleFrom.x),
+            y1: String(needleFrom.y),
+            x2: String(needleTo.x),
+            y2: String(needleTo.y),
+            stroke: "var(--color-ink)",
+            "stroke-width": "2",
+            "stroke-linecap": "round",
+          }),
+        ),
+      h.div.class("rr-rv-gauge-value").children(h.b(valueText(power)), h.span("W work avg")),
+      shares === null
+        ? null
+        : h.div.class("rr-rv-shares").children(
+            h.div
+              .class("rr-rv-shares-bar")
+              .attr("aria-hidden", "true")
+              .children(
+                h.span.attr("data-side", "under").style({ width: `${shares.under}%` }),
+                h.span.attr("data-side", "in").style({ width: `${shares.in}%` }),
+                h.span.attr("data-side", "over").style({ width: `${shares.over}%` }),
+              ),
+            h.dl.children(
+              Arr.map(
+                [
+                  ["under", "Under", shares.under],
+                  ["in", "In", shares.in],
+                  ["over", "Over", shares.over],
+                ] as const,
+                ([key, name, value]) =>
+                  h.div.key(key).children(h.dt(name), h.dd(`${Math.round(value)}%`)),
+              ),
+            ),
+          ),
+    );
+};
+
+/** The size of the bar of one rep in the comparison, in pixels. */
+const REP_BAR = { width: 216, height: 14 } as const;
+
+/** The watts that the rep bars span: the target with room for every rep. */
+const repDomain = (now: Readouts, before: Readouts): Range | null => {
+  const values = Arr.flatMap([...now.reps, ...before.reps], (rep) => [
+    ...(rep.powerW === null ? [] : [rep.powerW]),
+    ...(rep.target === null ? [] : [rep.target.min, rep.target.max]),
+  ]);
+  if (values.length === 0) {
+    return null;
+  }
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const pad = Math.max(8, (high - low) * 0.25);
+  return { min: low - pad, max: high + pad };
+};
+
+/** One rep of the comparison: the target band, the earlier power and this power. */
+const repBar = <M>(
+  h: Html.H<M>,
+  domain: Range,
+  target: Range | null,
+  now: number | null,
+  before: number | null,
+) => {
+  const x = (watts: number): number =>
+    Math.round(((watts - domain.min) / (domain.max - domain.min)) * REP_BAR.width * 10) / 10;
+  const middle = String(REP_BAR.height / 2);
+  return h.svg
+    .attrs({
+      viewBox: `0 0 ${REP_BAR.width} ${REP_BAR.height}`,
+      width: String(REP_BAR.width),
+      height: String(REP_BAR.height),
+      "aria-hidden": "true",
+    })
+    .children(
+      h.line.attrs({
+        x1: "0",
+        x2: String(REP_BAR.width),
+        y1: middle,
+        y2: middle,
+        stroke: "var(--color-border)",
+      }),
+      target === null
+        ? null
+        : h.rect.attrs({
+            x: String(x(target.min)),
+            y: "2",
+            width: String(Math.max(2, x(target.max) - x(target.min))),
+            height: "10",
+            rx: "2",
+            fill: "rgb(86 99 63 / 14%)",
+          }),
+      now === null || before === null
+        ? null
+        : h.line.attrs({
+            x1: String(x(before)),
+            x2: String(x(now)),
+            y1: middle,
+            y2: middle,
+            stroke: "rgb(31 29 26 / 35%)",
+            "stroke-width": "1.5",
+          }),
+      before === null
+        ? null
+        : h.circle.attrs({
+            cx: String(x(before)),
+            cy: middle,
+            r: "3.2",
+            fill: "var(--color-surface)",
+            stroke: "rgb(31 29 26 / 35%)",
+            "stroke-width": "1.3",
+          }),
+      now === null
+        ? null
+        : h.circle.attrs({ cx: String(x(now)), cy: middle, r: "3.6", fill: "var(--color-olive)" }),
+    );
+};
+
+/** The earlier run of the comparison: its id and its readouts. */
+interface EarlierRun {
+  readonly runId: string;
+  readonly readouts: Readouts;
+}
+
+/**
+ * The reps of this run against the earlier run of the same plan: a row per
+ * rep with its bar and the change of its power.
+ */
+const comparison = <M>(h: Html.H<M>, now: Readouts, earlier: EarlierRun) => {
+  const domain = repDomain(now, earlier.readouts);
+  const before = dayMonthText(earlier.readouts.startedAt);
+  return h.section
+    .class("rr-card", "rr-rv-compare")
+    .attr("aria-label", `Reps against ${before}`)
+    .children(
+      h.div.class("rr-rv-compare-head").children(
+        h.h2
+          .class("rr-card-title")
+          .children(
+            "Reps vs ",
+            h.a
+              .attr("href", AppRoute.RunReview.href({ params: { runId: earlier.runId } }))
+              .children(before),
+            ", same plan",
+          ),
+        h.div
+          .class("rr-rv-compare-key")
+          .attr("aria-hidden", "true")
+          .children(
+            h.span.attr("data-run", "now").children(dayMonthText(now.startedAt)),
+            h.span.attr("data-run", "before").children(before),
+          ),
+      ),
+      h.table.class("rr-rv-compare-rows").children(
+        h.tbody(
+          Arr.map(now.reps, (rep, index) => {
+            const old = earlier.readouts.reps[index]?.powerW ?? null;
+            const delta = rep.powerW === null || old === null ? null : rep.powerW - old;
+            return h.tr
+              .key(String(index))
+              .children(
+                h.th.attr("scope", "row").children(rep.name),
+                h.td.children(
+                  domain === null ? null : repBar(h, domain, rep.target, rep.powerW, old),
+                ),
+                h.td
+                  .attr("data-tone", delta === null ? undefined : changeTone(delta, true))
+                  .children(delta === null ? "-" : changeText(delta, "W")),
+              );
+          }),
+        ),
+      ),
+    );
+};
+
+/**
+ * The readouts row: the gauge for a workout with one shared target, the
+ * grid of six readouts, and the reps against the earlier run of the same
+ * plan when that run exists.
+ */
+export const readoutsRow = <M>(
+  h: Html.H<M>,
+  now: Readouts,
+  earlier: EarlierRun | null,
+): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> => {
+  const before = earlier === null ? null : earlier.readouts;
+  const workout = now.reps.length > 0;
+  const cells = workout ? workoutCells(now, before) : runCells(now, before);
+  const compare = earlier !== null && workout && samePlan(now, earlier.readouts);
+  return h.div
+    .class("rr-rv-readouts")
+    .attr(
+      "data-layout",
+      `${now.target !== null && now.workPowerW !== null ? "gauge" : "plain"}-${compare ? "compare" : "single"}`,
+    )
+    .children(
+      now.target === null || now.workPowerW === null
+        ? null
+        : gauge(h, now, now.target, now.workPowerW),
+      h.div.class("rr-card", "rr-rv-grid").children(Arr.map(cells, (cell) => cellView(h, cell))),
+      compare ? comparison(h, now, earlier) : null,
+    );
+};
+
+/**
+ * The readouts row with the earlier run of the same family: the component
+ * reads the detail of that run, and shows the row without the changes and
+ * the comparison until the detail is there or when the read fails.
+ */
+export const ReviewReadouts = Html.component({
+  name: "ReviewReadouts",
+  model: Schema.Null,
+  message: Schema.Never,
+  props: Schema.Struct({
+    userId: Schema.String,
+    earlierRunId: Schema.String,
+    readouts: Readouts,
+  }),
+  queries: {
+    earlier: {
+      query: GetRun,
+      args: ({ props }) => ({ userId: props.userId, runId: props.earlierRunId }),
+    },
+  },
+})
+  .make({
+    init: () => null,
+    update: ($) => $.model,
+    view: (h) =>
+      readoutsRow(
+        h,
+        h.props.readouts,
+        AsyncResult.isSuccess(h.queries.earlier)
+          ? {
+              runId: h.props.earlierRunId,
+              readouts: earlierReadouts(h.queries.earlier.value),
+            }
+          : null,
+      ),
+  })
+  .pipe(Component.provide(Layer.mergeAll(GetRun.layer)));
+
+/** The readouts of an earlier run, on the timeline of its own steps. */
+const earlierReadouts = (detail: RunDetailDocument): Readouts =>
+  reviewReadouts(detail, detail.stepResults ?? []);

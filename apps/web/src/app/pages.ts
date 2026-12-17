@@ -8,6 +8,7 @@ import { layerHttp } from "effect/ui/html/HtmlServerHttp";
 import { App } from "./App.ts";
 import { fitnessStyle } from "./pages/fitness/styles.ts";
 import { cpUpdateStyle } from "./pages/plan/cpUpdateStyle.ts";
+import { reviewStyle } from "./pages/review/reviewStyle.ts";
 import { AppRoute } from "./routes.ts";
 
 /**
@@ -31,7 +32,7 @@ const FAVICON_SVG =
 const FAVICON_HREF = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`;
 
 /** The Reed Rhythm tokens as CSS custom properties, the base stylesheet, and the page styles. */
-const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}`;
+const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}${reviewStyle}`;
 
 /**
  * The HTML document around a rendered page. The `state` script carries the

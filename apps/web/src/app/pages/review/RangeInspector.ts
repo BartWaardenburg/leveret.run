@@ -114,6 +114,14 @@ export const rangeControls = (
         .children("Clear"),
     );
 
+/** The mean power over the mean heart rate of a range, or `null` without both. */
+const efficiencyOf = (summary: RangeSummary): number | null =>
+  summary.averagePowerW === null ||
+  summary.averageHeartRateBpm === null ||
+  summary.averageHeartRateBpm <= 0
+    ? null
+    : summary.averagePowerW / summary.averageHeartRateBpm;
+
 /** One readout of the strip: the name and the value with its unit. */
 const readout = (h: Html.H<ReviewMessage>, name: string, value: string, unit: string) =>
   h.div
@@ -159,9 +167,10 @@ const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim:
 };
 
 /**
- * The sticky strip of a selected range: the span, its time, distance,
- * power, heart rate, pace and cadence, and the Save as Stretch, Trim to
- * selection and Clear actions. Trim to selection opens a confirmation with
+ * The sticky strip of a selected range, as the Paper range inspector draws
+ * it: the distance, time, pace, power, heart rate, efficiency and cadence
+ * on a paper strip, then the span with the Clear, Trim to selection and
+ * Save as Stretch actions. Trim to selection opens a confirmation with
  * the new duration. A range under 10 seconds cannot be a trim. Escape in the strip clears the range. A range without a distance
  * at its first or last sample has no distance, no pace and no stretch, and
  * the strip says so. The strip stays in the page flow while the stretch
@@ -183,45 +192,57 @@ export const selectionStrip = (
     })
     .on("keydown", clearOnEscape)
     .children(
-      h.p
-        .class("rr-selection-span")
-        .children(
-          h.b(`${clockText(summary.range.startSec)} to ${clockText(summary.range.endSec)}`),
-        ),
       h.dl
         .class("rr-selection-cells")
         .children(
-          readout(h, "Duration", clockText(summary.durationSec), ""),
-          readout(h, "Distance", numberText(kilometres(summary.distanceM), 2), "km"),
-          readout(h, "Avg power", numberText(summary.averagePowerW), "W"),
-          readout(h, "Avg HR", numberText(summary.averageHeartRateBpm), "bpm"),
+          readout(h, "Selected", numberText(kilometres(summary.distanceM), 2), "km"),
+          readout(h, "Time", clockText(summary.durationSec), ""),
           readout(h, "Pace", clockText(summary.paceSecPerKm), "/km"),
+          readout(h, "Power", numberText(summary.averagePowerW), "W"),
+          readout(h, "HR", numberText(summary.averageHeartRateBpm), "bpm"),
+          readout(h, "Efficiency", numberText(efficiencyOf(summary), 2), "W/bpm"),
           readout(h, "Cadence", numberText(summary.averageCadenceSpm), "spm"),
         ),
-      h.div.class("rr-actions", "rr-selection-actions").children(
-        h.button
-          .attrs({ type: "button", "aria-expanded": sheetOpen ? "true" : "false" })
-          .class("rr-button", "rr-button-sm")
-          .disabled(!hasDistance)
-          .on("click", sheetOpen ? ReviewMessage.ClosedSheet() : ReviewMessage.OpenedSheet())
-          .children("Save as stretch"),
-        h.button
-          .attrs({
-            type: "button",
-            "aria-expanded": trim.state === "idle" ? "false" : "true",
-          })
-          .class("rr-button", "rr-button-quiet", "rr-button-sm")
-          .disabled(!canTrim(summary) || trim.state === "applying")
-          .on(
-            "click",
-            trim.state === "idle" ? ReviewMessage.AskedTrim() : ReviewMessage.CancelledTrim(),
-          )
-          .children(icon(h, "trim", 14), "Trim to selection"),
-        h.button
-          .attr("type", "button")
-          .class("rr-button", "rr-button-quiet", "rr-button-sm")
-          .on("click", ReviewMessage.ClearedRange())
-          .children("Clear"),
+      h.div.class("rr-selection-foot").children(
+        h.p
+          .class("rr-selection-span")
+          .children(
+            h.span
+              .attr("aria-hidden", "true")
+              .children(
+                `${clockText(summary.range.startSec)} \u2192 ${clockText(summary.range.endSec)}`,
+              ),
+            h.span
+              .class("rr-visually-hidden")
+              .children(
+                `${clockText(summary.range.startSec)} to ${clockText(summary.range.endSec)}`,
+              ),
+          ),
+        h.div.class("rr-actions", "rr-selection-actions").children(
+          h.button
+            .attr("type", "button")
+            .class("rr-button", "rr-button-quiet", "rr-button-sm")
+            .on("click", ReviewMessage.ClearedRange())
+            .children("Clear"),
+          h.button
+            .attrs({
+              type: "button",
+              "aria-expanded": trim.state === "idle" ? "false" : "true",
+            })
+            .class("rr-button", "rr-button-quiet", "rr-button-sm")
+            .disabled(!canTrim(summary) || trim.state === "applying")
+            .on(
+              "click",
+              trim.state === "idle" ? ReviewMessage.AskedTrim() : ReviewMessage.CancelledTrim(),
+            )
+            .children(icon(h, "trim", 14), "Trim to selection"),
+          h.button
+            .attrs({ type: "button", "aria-expanded": sheetOpen ? "true" : "false" })
+            .class("rr-button", "rr-button-sm")
+            .disabled(!hasDistance)
+            .on("click", sheetOpen ? ReviewMessage.ClosedSheet() : ReviewMessage.OpenedSheet())
+            .children(icon(h, "plus", 14), "Save as stretch"),
+        ),
       ),
       trim.state === "idle" ? null : trimConfirmation(h, summary, trim),
       trim.failure === null

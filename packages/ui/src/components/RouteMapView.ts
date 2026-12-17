@@ -5,51 +5,74 @@
  */
 import { fontStack, palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import type { Html } from "effect/ui/html";
 import type { ElevationProfile, RouteFrame, RouteGeometry, RouteTone } from "../geometry/route.ts";
 import type { Svg } from "./icons.ts";
 
 /**
  * The stroke colour of each tone of the trace. The easy grey and the
- * darkened ochre keep a 3:1 contrast on the paper ground of the map.
+ * darkened ochre keep a 3:1 contrast on the well of the map.
  */
 export const ROUTE_TONE_COLORS: Readonly<Record<RouteTone, string>> = {
   easy: "#8C8273",
-  in: palette.deepOlive,
+  in: palette.olive,
   over: palette.deepHeather,
   under: "#8A6C30",
   run: palette.olive,
 };
 
-/** The stroke width of the trace, in pixels. */
-const TRACE_WIDTH = 3.2;
+/** The stroke width of the trace, in pixels: an easy part is thinner. */
+const TRACE_WIDTH = { easy: 3, step: 3.6 } as const;
+
+/** The width of the white casing under the whole trace, in pixels. */
+const CASING_WIDTH = 7.5;
 
 /** The distance under which the finish shares the label of the start, in pixels. */
 const SHARED_LABEL_PX = 16;
 
 /** The radius of a kilometre mark, in pixels. */
-const KM_MARK_RADIUS = 3;
+const KM_MARK_RADIUS = 2.6;
+
+/** The size of the micro text on the map and the profile, in pixels. */
+const MICRO_FONT = "8.5";
 
 /**
  * The casing under a highlighted part of the trace: a deep heather edge
  * around a paper core, in pixels. The edge reads at more than 3:1 on the
- * paper ground (WCAG 2.2 AA, 1.4.11), and the core keeps each tone of the
- * trace visible, deep heather included.
+ * well of the map (WCAG 2.2 AA, 1.4.11), and the core keeps each tone of
+ * the trace visible, deep heather included.
  */
 export const ROUTE_HIGHLIGHT = {
   edge: palette.deepHeather,
   core: palette.paper,
-  ground: palette.paper,
+  ground: palette.railActive,
   edgeWidth: 11,
   coreWidth: 6,
 } as const;
 
+/** The north arrow in the top right corner of the map: the map is north up. */
+const northArrow = <M>(h: Html.H<M>, frame: RouteFrame) =>
+  h.g.attrs({ transform: `translate(${frame.width - 24} 22)`, "aria-hidden": "true" }).children(
+    h.path.attrs({ d: "M0 -10 L5 4 L0 1 L-5 4 Z", fill: palette.ink }),
+    h.svgText
+      .attrs({
+        x: "0",
+        y: "16",
+        "text-anchor": "middle",
+        "font-size": MICRO_FONT,
+        "font-weight": "600",
+        fill: palette.ink,
+      })
+      .children("N"),
+  );
+
 /**
- * The map of a run: the trace on a paper ground with the start, the finish
- * and the kilometre marks. A work step over its target is deep heather, and
- * under it is a dashed ochre line (DESIGN.md). A `highlight` path, such as
- * the part of a selected time range, gets a deep heather casing under the
- * trace.
+ * The map of a run, as the Paper route card draws it: the trace on the well
+ * of the map over a white casing, with the start, the finish and the
+ * kilometre marks. A work step over its target is deep heather, and under
+ * it is a dashed ochre line (DESIGN.md). A `highlight` path, such as the
+ * part of a selected time range, gets a deep heather casing under the trace.
  */
 export const routeMap = <M>(
   h: Html.H<M>,
@@ -74,8 +97,19 @@ export const routeMap = <M>(
         y: "0",
         width: String(frame.width),
         height: String(frame.height),
-        rx: "10",
-        fill: palette.paper,
+        fill: ROUTE_HIGHLIGHT.ground,
+      }),
+      h.path.attrs({
+        d: Arr.join(
+          Arr.map(geometry.segments, (segment) => segment.d),
+          "",
+        ),
+        fill: "none",
+        stroke: palette.surface,
+        "stroke-width": String(CASING_WIDTH),
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        "data-casing": "",
       }),
       highlight === null
         ? null
@@ -103,7 +137,7 @@ export const routeMap = <M>(
           h.path.key(`segment-${index}`).attrs({
             d: segment.d,
             stroke: ROUTE_TONE_COLORS[segment.tone],
-            "stroke-width": String(segment.tone === "easy" ? TRACE_WIDTH - 0.8 : TRACE_WIDTH),
+            "stroke-width": String(segment.tone === "easy" ? TRACE_WIDTH.easy : TRACE_WIDTH.step),
             "stroke-dasharray": segment.tone === "under" ? "5 4" : undefined,
             "data-tone": segment.tone,
           }),
@@ -121,20 +155,18 @@ export const routeMap = <M>(
                 r: String(KM_MARK_RADIUS),
                 fill: palette.surface,
                 stroke: palette.ink,
-                "stroke-width": "1.4",
+                "stroke-width": "1.2",
               }),
               h.svgText
                 .attrs({
                   x: String(mark.x),
-                  y: String(mark.y - 7),
+                  y: String(mark.y - 8),
                   "text-anchor": "middle",
-                  fill: palette.ink,
-                  "font-size": "11",
-                  "font-weight": "500",
+                  fill: palette.muted,
+                  "font-size": MICRO_FONT,
+                  "font-weight": "600",
+                  "letter-spacing": "0.04em",
                   "data-km-label": "",
-                  stroke: palette.paper,
-                  "stroke-width": "3",
-                  "paint-order": "stroke",
                 })
                 .children(String(mark.km)),
             ),
@@ -143,22 +175,23 @@ export const routeMap = <M>(
       h.circle.attrs({
         cx: String(geometry.finish.x),
         cy: String(geometry.finish.y),
-        r: "6",
-        fill: palette.surface,
+        r: "8",
+        fill: "none",
         stroke: palette.ink,
-        "stroke-width": "2",
+        "stroke-width": "1.6",
         "data-mark": "finish",
       }),
       h.circle.attrs({
         cx: String(geometry.start.x),
         cy: String(geometry.start.y),
-        r: "4.5",
+        r: "4",
         fill: palette.ink,
         stroke: palette.surface,
-        "stroke-width": "2",
+        "stroke-width": "1.2",
         "data-mark": "start",
       }),
       endLabel(h, geometry, frame),
+      northArrow(h, frame),
     );
 
 /**
@@ -172,77 +205,118 @@ const endLabel = <M>(h: Html.H<M>, geometry: RouteGeometry, frame: RouteFrame) =
   const right = geometry.start.x < frame.width / 2;
   return h.svgText
     .attrs({
-      x: String(geometry.start.x + (right ? 12 : -12)),
+      x: String(geometry.start.x + (right ? 14 : -14)),
       y: String(geometry.start.y + 4),
       "text-anchor": right ? "start" : "end",
       fill: palette.ink,
-      "font-size": "12",
+      "font-size": MICRO_FONT,
       "font-weight": "600",
-      stroke: palette.paper,
-      "stroke-width": "3",
-      "paint-order": "stroke",
+      "letter-spacing": "0.08em",
     })
-    .children(loop ? "Start · Finish" : "Start");
+    .children(loop ? "START · FINISH" : "START");
 };
 
-/** The space for the axis labels of the elevation profile, in pixels. */
-const ELEVATION_AXIS: Readonly<Record<"left" | "bottom", number>> = {
-  left: 34,
-  bottom: 18,
-};
+/** The plot of the elevation profile inside its drawing, in pixels. */
+const ELEVATION_PLOT = { left: 28, top: 12, right: 8, axis: 20 } as const;
 
-/** The elevation profile: the area under the altitude line and the axis labels. */
+/** The steps of the distance axis of the profile, in kilometres. */
+const PROFILE_STEPS_KM = [1, 2, 5, 10, 20, 50, 100];
+
+/** The most intervals on the distance axis of the profile. */
+const PROFILE_TICKS = 6;
+
+/**
+ * The elevation profile, as the Paper route card draws it: the area under
+ * the altitude line on the well, a dotted line at the top of the range, the
+ * altitude at the top and the foot, and a tick at each step of the distance.
+ * `frame` is the plot; the drawing adds the axes around it.
+ */
 export const elevationChart = <M>(
   h: Html.H<M>,
   profile: ElevationProfile,
   frame: RouteFrame,
 ): Svg<M> => {
-  const label = (x: number, y: number, anchor: "start" | "end", text: string, key: string) =>
+  const width = ELEVATION_PLOT.left + frame.width + ELEVATION_PLOT.right;
+  const height = ELEVATION_PLOT.top + frame.height + ELEVATION_PLOT.axis;
+  const bottom = ELEVATION_PLOT.top + frame.height;
+  const right = ELEVATION_PLOT.left + frame.width;
+  const step = Option.getOrElse(
+    Arr.findFirst(PROFILE_STEPS_KM, (candidate) => profile.totalKm / candidate <= PROFILE_TICKS),
+    () => 100,
+  );
+  const ticks =
+    profile.totalKm > 0 ? Arr.makeBy(Math.floor(profile.totalKm / step) + 1, (i) => i * step) : [0];
+  const micro = (x: number, y: number, anchor: "middle" | "end", text: string, key: string) =>
     h.svgText
       .key(key)
       .attrs({
         x: String(x),
         y: String(y),
         "text-anchor": anchor,
-        fill: palette.muted,
-        "font-size": "10",
+        fill: palette.label,
+        "font-size": MICRO_FONT,
+        "letter-spacing": anchor === "middle" ? "0.06em" : undefined,
       })
       .children(text);
-  const plotRight = ELEVATION_AXIS.left + frame.width;
-  const plotBottom = frame.height;
   return h.svg
     .attrs({
-      viewBox: `0 0 ${plotRight} ${plotBottom + ELEVATION_AXIS.bottom}`,
-      width: String(plotRight),
-      height: String(plotBottom + ELEVATION_AXIS.bottom),
+      viewBox: `0 0 ${width} ${height}`,
+      width: String(width),
+      height: String(height),
       role: "img",
       "aria-label": `Elevation: ${profile.minM} to ${profile.maxM} m over ${profile.totalKm} km`,
       "font-family": fontStack("sans"),
       "data-elevation": "",
     })
     .children(
-      h.g.attr("transform", `translate(${ELEVATION_AXIS.left} 0)`).children(
-        h.line.attrs({
-          x1: "0",
-          y1: String(plotBottom - frame.padding),
-          x2: String(frame.width),
-          y2: String(plotBottom - frame.padding),
-          stroke: palette.ink,
-          "stroke-opacity": "0.12",
-          "shape-rendering": "crispEdges",
-        }),
-        h.path.attrs({ d: profile.area, fill: palette.olive, "fill-opacity": "0.14" }),
+      h.line.attrs({
+        x1: String(ELEVATION_PLOT.left),
+        y1: String(bottom),
+        x2: String(right),
+        y2: String(bottom),
+        stroke: palette.border,
+      }),
+      h.line.attrs({
+        x1: String(ELEVATION_PLOT.left),
+        y1: String(ELEVATION_PLOT.top),
+        x2: String(right),
+        y2: String(ELEVATION_PLOT.top),
+        stroke: "rgb(31 29 26 / 13%)",
+        "stroke-dasharray": "1 3",
+      }),
+      h.g.attr("transform", `translate(${ELEVATION_PLOT.left} ${ELEVATION_PLOT.top})`).children(
+        h.path.attrs({ d: profile.area, fill: palette.well }),
         h.path.attrs({
           d: profile.line,
           fill: "none",
-          stroke: palette.olive,
-          "stroke-width": "1.6",
+          stroke: palette.tick,
+          "stroke-width": "1.4",
+          "stroke-linecap": "round",
           "stroke-linejoin": "round",
         }),
       ),
-      label(ELEVATION_AXIS.left - 6, frame.padding + 4, "end", `${profile.maxM} m`, "max"),
-      label(ELEVATION_AXIS.left - 6, plotBottom - frame.padding, "end", `${profile.minM} m`, "min"),
-      label(ELEVATION_AXIS.left, plotBottom + 13, "start", "0", "zero"),
-      label(plotRight, plotBottom + 13, "end", `${profile.totalKm} km`, "total"),
+      Arr.map(ticks, (km, index) => {
+        const x =
+          ELEVATION_PLOT.left + (profile.totalKm > 0 ? (km / profile.totalKm) * frame.width : 0);
+        return h.g.key(`km-${km}`).children(
+          h.line.attrs({
+            x1: String(x),
+            y1: String(bottom),
+            x2: String(x),
+            y2: String(bottom + 3),
+            stroke: palette.tick,
+            "stroke-width": "0.75",
+          }),
+          micro(
+            x,
+            bottom + 15,
+            "middle",
+            index === ticks.length - 1 && index > 0 ? `${km} KM` : String(km),
+            "label",
+          ),
+        );
+      }),
+      micro(ELEVATION_PLOT.left - 6, ELEVATION_PLOT.top + 3, "end", `${profile.maxM} m`, "max"),
+      micro(ELEVATION_PLOT.left - 6, bottom + 3, "end", `${profile.minM} m`, "min"),
     );
 };

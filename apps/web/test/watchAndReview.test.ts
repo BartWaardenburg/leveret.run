@@ -153,19 +153,19 @@ describe("the review of a workout run", () => {
           expect(
             Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row)),
           ).toStrictEqual([
-            "StepPlanTimekmPace /kmPower WTarget WLaneIn %Gap WHR bpm",
-            "Warm-up3:203:200.684:54220---134",
-            "Rep 11.00 km3:200.684:54300290-3101000145",
-            "Cool-downOpen3:200.684:54220---154",
-            "Work total 1 rep3:200.684:54300100145",
+            "StepTimeKmPace /kmPower WTarget 290–310 WInOverUnderHR bpm",
+            "Warm-up3:20 easy3:200.684:54220No target134",
+            "Rep 11.00 km @ 290–310 W3:200.684:54300100%0%0%145",
+            "Cool-downOpen3:200.684:54220No target154",
+            "Work total1 x 3:203:200.684:54300100%0%0%145",
           ]);
-          // Only the rep has a target, and its 300 W average is inside 290-310.
+          // Only the rep and the work total have a target and a range bar: 300 W is inside 290-310.
           expect(
             Arr.flatMap(Locator.all(table, Locator.tag("svg")), (svg) => {
               const side = svg.attrs?.["data-side"];
               return side === undefined ? [] : [side];
             }),
-          ).toStrictEqual(["none", "in", "none"]);
+          ).toStrictEqual(["in", "in"]);
         }),
       );
 
@@ -174,7 +174,8 @@ describe("the review of a workout run", () => {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           const header = play.root.get(Locator.tag("header"));
           expect(header.attrs?.["data-family"]).toBe("reps");
-          expect(header.attrs?.["style"]).toContain("color-mix(in srgb, var(--color-deep-heather");
+          // The Paper header has no card and no family wash.
+          expect(header.attrs?.["style"]).toBeUndefined();
           yield* play
             .expect(HtmlLocator.role("group", { name: "In target" }))
             .toHaveText("In target100 %");
@@ -184,7 +185,7 @@ describe("the review of a workout run", () => {
           );
           expect(
             Arr.map(Locator.all(strip, Locator.tag("text")), (text) => Locator.textOf(text)),
-          ).toStrictEqual(["Warm-up220 W", "Rep 1300 W", "Cool-down220 W"]);
+          ).toStrictEqual(["WARM-UP 3:20", "1", "COOL-DOWN 3:20"]);
           const chart = play.root.get(
             HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" }),
           );
@@ -235,7 +236,7 @@ describe("the review of a workout run", () => {
           const value = div.attrs?.["data-strip-offset"];
           return value === undefined ? [] : [Number(value)];
         });
-        expect(offsets).toStrictEqual([48]);
+        expect(offsets).toStrictEqual([60]);
         const [first, second] = Arr.map(Locator.all(strip, Locator.tag("rect")), (rect) => ({
           x: Number(rect.attrs?.["x"]),
           width: Number(rect.attrs?.["width"]),
@@ -254,7 +255,7 @@ describe("the review of a workout run", () => {
         );
         expect(Arr.map(lines, (line) => line.attrs?.["data-boundary"])).toStrictEqual(["2"]);
         const chartX = Number(lines[0]?.attrs?.["x1"]);
-        expect(chartX).toBe(458);
+        expect(chartX).toBe(674);
         expect(stripEdge).toBeCloseTo(chartX, 6);
       }),
     );
@@ -352,6 +353,6 @@ describe("the steady section of a run", () => {
 
   it("reads the decoupling of 600 seconds of work", () => {
     const steps = [step(0, "work", 0, 600), step(1, "coolDown", 600, 900)];
-    expect(steadySection(detail(900), steps)?.name).toBe("Work steps");
+    expect(steadySection(detail(900), steps)?.name).toBe("Steady reps");
   });
 });

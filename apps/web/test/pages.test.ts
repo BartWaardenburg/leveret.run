@@ -184,7 +184,7 @@ describe("the server render", () => {
       expect(page.body).toContain('data-lane="power"');
       expect(page.body).toContain('data-lane="heartRate"');
       expect(page.body).toContain('data-lane="pace"');
-      expect(page.body).toContain("Pace (min/km)");
+      expect(page.body).toContain("PACE /KM");
     }),
   );
 
@@ -196,9 +196,9 @@ describe("the server render", () => {
       expect(page.status).toBe(200);
       expect(page.body).toContain('aria-label="Workout strip: 3 steps, 10:00"');
       // The strip starts at the left edge of the plot area: the first step starts at 0 s.
-      expect(page.body).toContain('data-strip-offset="48"');
-      // The strip spans the plot area of the 880 px chart: 880 - 48 - 12 = 820 px.
-      expect(page.body).toContain('viewBox="0 0 820 36"');
+      expect(page.body).toContain('data-strip-offset="60"');
+      // The strip spans the plot area of the 1296 px chart: 1296 - 60 - 8 = 1228 px.
+      expect(page.body).toContain('viewBox="0 0 1228 20"');
       expect(page.body).toContain('data-boundary="200"');
       expect(page.body).toContain('data-boundary="400"');
       expect(page.body).toContain('aria-label="Steps"');
