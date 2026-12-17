@@ -1,4 +1,5 @@
 import { icon } from "@leveret/ui/components/icons";
+import * as Arr from "effect/Array";
 import { BadRequestError, TooManyRequestsError, Unauthorized } from "@leveret/contract/Errors";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -7,6 +8,7 @@ import * as Str from "effect/String";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { LeveretClient } from "../leveret.ts";
+import { AppRoute } from "../routes.ts";
 
 /** The length of a watch pairing code. */
 const WATCH_CODE_LENGTH = 6;
@@ -15,11 +17,19 @@ const WATCH_CODE_LENGTH = 6;
 const WATCH_CODE_PATTERN = /^[2-9A-HJKMNP-Z]{6}$/u;
 
 /**
- * The code as the runner typed it, cut to the code length. The API reads
- * the code without spaces and in capitals, so the page shows it that way.
+ * The code as the runner typed it, cut to the code length. The Watch shows
+ * the code in two groups, such as `482-973`, and the API reads it without
+ * spaces or hyphens and in capitals, so the page shows it that way.
  */
 export const normalizeWatchCode = (text: string): string =>
-  Str.slice(0, WATCH_CODE_LENGTH)(Str.toUpperCase(Str.replace(/\s+/gu, "")(text)));
+  Str.slice(0, WATCH_CODE_LENGTH)(Str.toUpperCase(Str.replace(/[\s-]+/gu, "")(text)));
+
+/** The three steps of the pairing, each with a short detail. */
+const PAIRING_STEPS: ReadonlyArray<readonly [string, string]> = [
+  ["Open Leveret on your Apple Watch", "The Watch shows a six-character code"],
+  ["Enter the code here", "The code works for a few minutes"],
+  ["Run", "Your runs come here on their own"],
+];
 
 /** The state of the pairing form. */
 const PairingState = UiSchema.TaggedEnum({
@@ -131,7 +141,23 @@ export const WatchPage = Html.component({
       return h.section.class("rr-page", "rr-center").children(
         h.div.class("rr-card", "rr-auth-card").children(
           h.span.style({ color: "var(--color-olive)" }).children(icon(h, "watch", 36)),
-          h.h1("Watch"),
+          h.h1("Pair your Watch"),
+          h.ol
+            .class("rr-checklist")
+            .attr("aria-label", "Pairing steps")
+            .style({ width: "100%", textAlign: "left" })
+            .children(
+              Arr.map(PAIRING_STEPS, ([title, detail], index) =>
+                h.li
+                  .key(title)
+                  .attr("data-done", model.state._tag === "Paired" ? "true" : "false")
+                  .children(
+                    h.span.attr("aria-hidden", "true").children(String(index + 1)),
+                    h.b(title),
+                    h.small(detail),
+                  ),
+              ),
+            ),
           h.form
             .class("rr-auth-actions")
             .attrs({ "aria-label": "Pair watch", novalidate: "" })
@@ -147,6 +173,7 @@ export const WatchPage = Html.component({
                     autocomplete: "off",
                     autocapitalize: "characters",
                     spellcheck: "false",
+                    placeholder: "482973",
                     "aria-invalid": `${alert !== null && model.state._tag !== "SignedOut"}`,
                   })
                   .value(model.code)
@@ -164,6 +191,9 @@ export const WatchPage = Html.component({
                 .class("rr-status")
                 .style({ margin: "0" })
                 .children(`Paired: ${model.state.deviceLabel}`)
+            : null,
+          model.state._tag === "Paired"
+            ? h.a.attr("href", AppRoute.Home.href()).children("Go to runs")
             : null,
           alert === null
             ? null

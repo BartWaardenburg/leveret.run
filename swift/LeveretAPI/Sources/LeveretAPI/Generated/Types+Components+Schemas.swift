@@ -1773,6 +1773,8 @@ extension Components {
             public var durationSec: Swift.Int
             /// - Remark: Generated from `#/components/schemas/RunSummary/distanceM`.
             public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RunSummary/load`.
+            public var load: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/RunSummary/family`.
             public var family: Components.Schemas.WorkoutFamily?
             /// - Remark: Generated from `#/components/schemas/RunSummary/title`.
@@ -1804,6 +1806,7 @@ extension Components {
             ///   - startedAt:
             ///   - durationSec:
             ///   - distanceM:
+            ///   - load:
             ///   - family:
             ///   - title:
             ///   - shoeId:
@@ -1822,6 +1825,7 @@ extension Components {
                 startedAt: Swift.Int64,
                 durationSec: Swift.Int,
                 distanceM: Swift.Double,
+                load: Swift.Double? = nil,
                 family: Components.Schemas.WorkoutFamily? = nil,
                 title: Swift.String? = nil,
                 shoeId: Swift.String? = nil,
@@ -1840,6 +1844,7 @@ extension Components {
                 self.startedAt = startedAt
                 self.durationSec = durationSec
                 self.distanceM = distanceM
+                self.load = load
                 self.family = family
                 self.title = title
                 self.shoeId = shoeId
@@ -1859,6 +1864,7 @@ extension Components {
                 case startedAt
                 case durationSec
                 case distanceM
+                case load
                 case family
                 case title
                 case shoeId
@@ -1896,6 +1902,10 @@ extension Components {
                 self.distanceM = try container.decode(
                     Swift.Double.self,
                     forKey: .distanceM
+                )
+                self.load = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .load
                 )
                 self.family = try container.decodeIfPresent(
                     Components.Schemas.WorkoutFamily.self,
@@ -1948,6 +1958,7 @@ extension Components {
                     "startedAt",
                     "durationSec",
                     "distanceM",
+                    "load",
                     "family",
                     "title",
                     "shoeId",

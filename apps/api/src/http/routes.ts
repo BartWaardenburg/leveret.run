@@ -155,6 +155,7 @@ const toRunSummary = (run: StoredRun): RunSummary => ({
   averageCadenceSpm: run.averageCadenceSpm,
   elevationGainM: run.elevationGainM,
   strydCpWatts: run.strydCpWatts,
+  load: run.load,
   ...(run.family === null ? {} : { family: run.family }),
   ...(run.title === null ? {} : { title: run.title }),
   ...(run.shoeId === null ? {} : { shoeId: run.shoeId }),

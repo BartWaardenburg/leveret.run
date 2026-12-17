@@ -23,7 +23,8 @@ const WEB_ROOT = decodeURIComponent(new URL("..", import.meta.url).pathname);
 
 /**
  * The client bundle. Alchemy runs the build when a hashed input changes:
- * the web sources, the Vite config, the contract, or the lockfile.
+ * the web sources, the Vite config, a workspace package that the client
+ * imports, or the lockfile.
  */
 const clientBundle = Command.Build("WebClient", {
   command: "pnpm run build",
@@ -35,6 +36,7 @@ const clientBundle = Command.Build("WebClient", {
       "vite.config.ts",
       "package.json",
       "../../packages/contract/src/**",
+      "../../packages/models/src/**",
       "../../packages/tokens/src/**",
       "../../packages/ui/src/**",
     ],

@@ -8,6 +8,7 @@ import { colorValue, runFamilyColors } from "@leveret/tokens/tokens";
 import * as Option from "effect/Option";
 import type { Html } from "effect/ui/html";
 import { AppRoute } from "./routes.ts";
+import { FAMILY_NAMES } from "./runStats.ts";
 
 /** A heading element of a view. */
 type Heading<M, Tag extends "h1" | "h2"> = Html.Element<
@@ -32,15 +33,6 @@ type Cell<M, Tag extends "td" | "th"> = Html.Element<
 
 /** A span element of a view. */
 type Span<M> = Html.Element<M, never, Html.Events, HTMLSpanElement, "span">;
-
-/** The plain name of each run family (DESIGN.md). */
-const FAMILY_NAMES: Readonly<Record<WorkoutFamily, string>> = {
-  easy: "Easy",
-  reps: "Reps",
-  long: "Long",
-  steady_hard: "Steady hard",
-  test: "Test",
-};
 
 /** The share of the family colour at the top of the header card of a run. */
 const FIELD_TINT = "9%";

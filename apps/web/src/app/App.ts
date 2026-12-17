@@ -15,11 +15,12 @@ import { RunsPage } from "./pages/RunsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
 import { AppRoute } from "./routes.ts";
+import { TelemetryRibbon } from "./TelemetryRibbon.ts";
 import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
-/** The links of the sidebar. */
+/** The links of the icon rail. */
 const NAV_LINKS: ReadonlyArray<{
   readonly href: string;
   readonly label: string;
@@ -31,7 +32,7 @@ const NAV_LINKS: ReadonlyArray<{
   { href: AppRoute.Watch.href(), label: "Watch", icon: "watch" },
 ];
 
-/** The sidebar link that a route highlights. A run review belongs to the runs. */
+/** The rail link that a route highlights. A run review belongs to the runs. */
 const currentLink = (route: AppRoute): string =>
   AppRoute.match(route, {
     Home: () => AppRoute.Home.href(),
@@ -95,6 +96,15 @@ const protectedTitle = (route: AppRoute): string | null =>
     NotFound: () => null,
   });
 
+/**
+ * The telemetry ribbon of a page that shows the data of one user, or
+ * `null` on a public page and without a session.
+ */
+const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) =>
+  userId === null || protectedTitle(route) === null
+    ? null
+    : TelemetryRibbon(h, { key: `ribbon-${userId}`, props: { userId } });
+
 /** The session of the browser as the `session` query holds it. */
 type SessionResult = AsyncResult.AsyncResult<
   typeof GetSession.success.Type,
@@ -126,8 +136,9 @@ const signedInPage = <M, A>(
   });
 
 /**
- * The root of the web application: the sidebar shell around the page of
- * the current route. The entry module provides only the platform services:
+ * The root of the web application: the icon rail shell around the page of
+ * the current route, with the telemetry ribbon above a page of a signed-in
+ * user. The entry module provides only the platform services:
  * the Router and the `HttpClient`.
  */
 export const App = Html.component({
@@ -175,14 +186,17 @@ export const App = Html.component({
                       currentLink(route) === AppRoute.SignIn.href() ? "page" : undefined,
                   })
                   .class("rr-rail-action")
-                  .children("Sign in")
-              : h.div(
+                  .children(icon(h, "signIn", 18), h.span.class("rr-rail-tip").children("Sign in"))
+              : h.div.style({ position: "relative" }).children(
                   h.button
                     .attr("type", "button")
                     .class("rr-rail-action")
                     .disabled(signOut._tag === "Working")
                     .on("click", AppMessage.ClickedSignOut())
-                    .children(icon(h, "signOut", 18), h.span("Sign out")),
+                    .children(
+                      icon(h, "signOut", 18),
+                      h.span.class("rr-rail-tip").children("Sign out"),
+                    ),
                   signOut._tag === "Failed"
                     ? h.p
                         .attr("role", "alert")
@@ -190,6 +204,7 @@ export const App = Html.component({
                         .children("Sign out failed. You are still signed in. Try again.")
                     : null,
                 ),
+          ribbon: ribbonFor(h, activeUserId(session), route),
           content: h.div(
             AppRoute.match(route, {
               Home: (page) =>

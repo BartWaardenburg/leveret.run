@@ -109,14 +109,14 @@ describe("the app on the test host", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play
           .expect(HtmlLocator.role("group", { name: "Critical power" }))
-          .toHaveText("Critical power288 W");
+          .toHaveText("Critical power288 W+7 W on 2026-10-15");
         yield* play.expect(HtmlLocator.role("group", { name: "Form" })).toHaveText("Form-17.2");
         const history = play.root.get(HtmlLocator.role("table", { name: "Critical power" }));
         const rows = Locator.all(history, Locator.tag("tr"));
         expect(Arr.map(rows, (row) => Locator.textOf(row))).toStrictEqual([
-          "DateLeveret CP · WStryd CP · WDelta · W",
-          "2026-10-15288285+3",
-          "2026-10-01281--",
+          "DateType3 min W12 min W20 min WCP WStryd CP Wvs Stryd WChange W",
+          "2026-10-15Auto---288285+3+7",
+          "2026-10-01Unknown---281---",
         ]);
         const daily = play.root.get(
           HtmlLocator.role("table", { name: "Fitness, fatigue and form" }),
