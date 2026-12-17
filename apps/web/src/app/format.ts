@@ -112,6 +112,14 @@ export const shortDayText = (epochMs: number): string => {
     : `${parts.day} ${Str.slice(0, 3)(MONTHS[parts.month - 1] ?? "")} ${parts.year}`;
 };
 
+/** The day of a run as `Thu 15 Oct` in UTC, for a row of the runs list. */
+export const rowDayText = (epochMs: number): string => {
+  const parts = utcParts(epochMs);
+  return parts === null
+    ? MISSING
+    : `${Str.slice(0, 3)(WEEKDAYS[parts.weekDay] ?? "")} ${parts.day} ${Str.slice(0, 3)(MONTHS[parts.month - 1] ?? "")}`;
+};
+
 /** The start time of a run as `07:30` in UTC. */
 export const timeText = (epochMs: number): string => {
   const parts = utcParts(epochMs);

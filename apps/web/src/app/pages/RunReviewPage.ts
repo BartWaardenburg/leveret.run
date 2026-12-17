@@ -2,6 +2,7 @@ import type { RunDetailDocument, RunStepResult, RunSummary } from "@leveret/cont
 import { colorValue, palette, seriesColors, stepKindColors } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
 import { MetricStatView } from "@leveret/ui/components/MetricStatView";
+import { elevationChart, ROUTE_TONE_COLORS, routeMap } from "@leveret/ui/components/RouteMapView";
 import { RunSignatureView } from "@leveret/ui/components/RunSignatureView";
 import {
   chartLayout,
@@ -9,6 +10,13 @@ import {
   TimeSeriesChartView,
 } from "@leveret/ui/components/TimeSeriesChartView";
 import { WorkoutStripView } from "@leveret/ui/components/WorkoutStripView";
+import {
+  elevationProfile,
+  type RouteFrame,
+  routeGeometry,
+  type RouteTone,
+} from "@leveret/ui/geometry/route";
+import { computeAerobicDecoupling } from "@leveret/models/Load";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -400,19 +408,78 @@ const STEP_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
   ["Step", false],
   ["Plan", true],
   ["Time", true],
-  ["Target · W", true],
-  ["Power · W", false],
-  ["Done · W", true],
-  ["Gap · W", true],
-  ["bpm", true],
-  ["Distance · km", true],
+  ["km", true],
+  ["Pace /km", true],
+  ["Power W", true],
+  ["Target W", true],
+  ["Lane", false],
+  ["In %", true],
+  ["Gap W", true],
+  ["HR bpm", true],
 ];
 
-/** The planned versus actual numbers of each step, with a range bar of the power. */
+/** The time-weighted mean of one value over `steps`, or `null` when no step has it. */
+const weightedMean = (
+  steps: ReadonlyArray<RunStepResult>,
+  pick: (step: RunStepResult) => number | null,
+): number | null => {
+  const items = Arr.flatMap(steps, (step) => {
+    const value = finite(pick(step));
+    return value !== null && step.actualDurationSec > 0
+      ? [{ value, seconds: step.actualDurationSec }]
+      : [];
+  });
+  const seconds = Arr.reduce(items, 0, (total, item) => total + item.seconds);
+  return seconds === 0
+    ? null
+    : Arr.reduce(items, 0, (total, item) => total + item.value * item.seconds) / seconds;
+};
+
+/** The pace of a time over a distance in seconds per km, or `null` without a distance. */
+const paceOf = (seconds: number, metres: number): number | null =>
+  metres > 0 && seconds > 0 ? seconds / (metres / 1000) : null;
+
+/** The total row of the work steps: their time, distance, pace, power, time in target and heart rate. */
+const workTotalRow = <M>(h: Html.H<M>, steps: ReadonlyArray<RunStepResult>) => {
+  const work = Arr.filter(steps, (step) => step.kind === "work");
+  if (work.length === 0) {
+    return null;
+  }
+  const seconds = Arr.reduce(work, 0, (total, step) => total + step.actualDurationSec);
+  const metres = Arr.reduce(work, 0, (total, step) => total + (finite(step.actualDistanceM) ?? 0));
+  const share = inTargetShare(work);
+  return h.tfoot(
+    h.tr.attr("data-total", "work").children(
+      h.td(
+        `Work total`,
+        h.span
+          .class("rr-muted")
+          .style({ fontWeight: "400" })
+          .children(` ${work.length} ${work.length === 1 ? "rep" : "reps"}`),
+      ),
+      numberCell(h, ""),
+      numberCell(h, clockText(seconds)),
+      numberCell(h, numberText(kilometres(metres), 2)),
+      numberCell(h, clockText(paceOf(seconds, metres))),
+      numberCell(h, numberText(weightedMean(work, (step) => step.averagePowerW)), true),
+      numberCell(h, ""),
+      h.td(),
+      numberCell(h, share === null ? numberText(null) : numberText(share)),
+      numberCell(h, ""),
+      numberCell(h, numberText(weightedMean(work, (step) => step.averageHeartRateBpm))),
+    ),
+  );
+};
+
+/**
+ * The planned versus actual numbers of each step, with the target lane of
+ * the power: the target band and the average power of the step on one
+ * shared power range, and a total row of the work steps.
+ */
 const stepsTable = <M>(h: Html.H<M>, steps: ReadonlyArray<RunStepResult>) => {
   const domain = rangeDomain(steps);
   return h.section.class("rr-card", "rr-card-pad").children(
-    h.div.class("rr-card-head").children(cardHeading(h, "Steps")),
+    h.div.class("rr-card-head").children(cardHeading(h, "Planned and actual")),
     h.div.class("rr-table-wrap").children(
       h.table
         .class("rr-table")
@@ -437,9 +504,14 @@ const stepsTable = <M>(h: Html.H<M>, steps: ReadonlyArray<RunStepResult>) => {
                   ),
                   numberCell(h, plannedText(step)),
                   numberCell(h, clockText(step.actualDurationSec)),
+                  numberCell(h, numberText(kilometres(step.actualDistanceM), 2)),
+                  numberCell(h, clockText(paceSecPerKm(step.averageSpeedMps))),
+                  numberCell(h, numberText(step.averagePowerW), true),
                   numberCell(h, targetText(step)),
                   h.td.children(domain === null ? null : rangeBar(h, step, domain)),
-                  numberCell(h, numberText(step.averagePowerW), true),
+                  h.td
+                    .class("rr-num", finite(step.inTargetPct) !== null && "rr-in")
+                    .children(numberText(step.inTargetPct)),
                   h.td
                     .class("rr-num")
                     .style(
@@ -449,10 +521,10 @@ const stepsTable = <M>(h: Html.H<M>, steps: ReadonlyArray<RunStepResult>) => {
                     )
                     .children(signedText(powerGap(step))),
                   numberCell(h, numberText(step.averageHeartRateBpm)),
-                  numberCell(h, numberText(kilometres(step.actualDistanceM), 2)),
                 );
             }),
           ),
+          workTotalRow(h, steps),
         ),
     ),
   );
@@ -549,18 +621,11 @@ const paceDetail = (run: RunSummary): ReadoutDetail => {
 const repAverage = (
   steps: ReadonlyArray<RunStepResult>,
   pick: (step: RunStepResult) => number | null,
-): number | null => {
-  const reps = Arr.flatMap(steps, (step) => {
-    const value = finite(pick(step));
-    return step.kind === "work" && value !== null && step.actualDurationSec > 0
-      ? [{ value, seconds: step.actualDurationSec }]
-      : [];
-  });
-  const seconds = Arr.reduce(reps, 0, (total, item) => total + item.seconds);
-  return seconds === 0
-    ? null
-    : Arr.reduce(reps, 0, (total, item) => total + item.value * item.seconds) / seconds;
-};
+): number | null =>
+  weightedMean(
+    Arr.filter(steps, (step) => step.kind === "work"),
+    pick,
+  );
 
 /**
  * A readout of power or heart rate. A workout run shows the mean over its
@@ -748,6 +813,209 @@ const chartSection = <M>(
   );
 };
 
+/** The frame of the route map, in pixels. CSS scales it to the column. */
+const MAP_FRAME: RouteFrame = { width: 640, height: 380, padding: 30 };
+
+/** The frame of the plot of the elevation profile, in pixels. */
+const ELEVATION_FRAME: RouteFrame = { width: 300, height: 92, padding: 6 };
+
+/** The fewest seconds with power and heart rate that give a decoupling readout: 10 minutes. */
+const MIN_STEADY_SECONDS = 600;
+
+/** The step that holds an elapsed second, or `undefined` outside the steps. */
+const stepAt = (steps: ReadonlyArray<RunStepResult>, second: number): RunStepResult | undefined =>
+  Option.getOrUndefined(
+    Arr.findFirst(
+      steps,
+      (step, index) =>
+        second >= step.startedAtSec &&
+        (second < step.endedAtSec || (index === steps.length - 1 && second <= step.endedAtSec)),
+    ),
+  );
+
+/** The tone of the route in a step: a work step by its side of the target, else easy. */
+const stepTone = (step: RunStepResult | undefined): RouteTone => {
+  if (step === undefined || step.kind !== "work") {
+    return "easy";
+  }
+  const side = targetSide(step);
+  return side === "none" ? "run" : side;
+};
+
+/** The tone of the route at each sample. A run without steps is one olive line. */
+const sampleTones = (
+  detail: RunDetailDocument,
+  steps: ReadonlyArray<RunStepResult>,
+): ReadonlyArray<RouteTone> =>
+  Arr.map(detail.columns.elapsedSec, (second) =>
+    steps.length === 0 ? "run" : stepTone(stepAt(steps, second)),
+  );
+
+/** The legend of the route map: one line per tone that the route uses. */
+const ROUTE_LEGEND: ReadonlyArray<readonly [RouteTone, string]> = [
+  ["easy", "Easy"],
+  ["in", "In target"],
+  ["over", "Over"],
+  ["under", "Under"],
+  ["run", "Work"],
+];
+
+const routeLegend = <M>(h: Html.H<M>, tones: ReadonlyArray<RouteTone>) =>
+  h.div
+    .class("rr-legend")
+    .attrs({ role: "group", "aria-label": "Route legend" })
+    .children(
+      Arr.flatMap(ROUTE_LEGEND, ([tone, name]) =>
+        Arr.contains(tones, tone)
+          ? [
+              h.span.key(tone).children(
+                h.span
+                  .class("rr-swatch-line")
+                  .attrs({
+                    "aria-hidden": "true",
+                    "data-dashed": tone === "under" ? "true" : "false",
+                  })
+                  .style({ color: ROUTE_TONE_COLORS[tone] }),
+                name,
+              ),
+            ]
+          : [],
+      ),
+    );
+
+/**
+ * The route card: the GPS trace in the tones of the workout steps beside
+ * the distance, the elevation gain and the elevation profile. A run without
+ * GPS, such as an indoor run, shows only the elevation, or no card when it
+ * has no altitude either.
+ */
+const routeCard = <M>(
+  h: Html.H<M>,
+  detail: RunDetailDocument,
+  steps: ReadonlyArray<RunStepResult>,
+) => {
+  const tones = sampleTones(detail, steps);
+  const geometry = routeGeometry(detail.columns, tones, MAP_FRAME);
+  const profile = elevationProfile(
+    detail.columns.distanceM,
+    detail.columns.altitudeM,
+    ELEVATION_FRAME,
+  );
+  if (geometry === null && profile === null) {
+    return null;
+  }
+  const side = h.div.class("rr-route-side").children(
+    h.div.class("rr-route-stats").children(
+      MetricStatView(h, {
+        key: "routeDistance",
+        props: {
+          label: "Route",
+          value: kilometres(detail.run.distanceM),
+          unit: "km",
+          decimals: 2,
+          icon: "route",
+        },
+      }),
+      MetricStatView(h, {
+        key: "elevationGain",
+        props: {
+          label: "Elevation gain",
+          value: finite(detail.run.elevationGainM),
+          unit: "m",
+          icon: "elevation",
+        },
+      }),
+    ),
+    profile === null ? null : elevationChart(h, profile, ELEVATION_FRAME),
+  );
+  return h.section
+    .class("rr-card", "rr-card-pad")
+    .attr("data-card", geometry === null ? "elevation" : "route")
+    .children(
+      h.div.class("rr-card-head").children(
+        cardHeading(h, geometry === null ? "Elevation" : "Route"),
+        geometry === null
+          ? null
+          : routeLegend(
+              h,
+              Arr.map(geometry.segments, (segment) => segment.tone),
+            ),
+      ),
+      geometry === null
+        ? side
+        : h.div
+            .class("rr-route")
+            .children(
+              h.div
+                .class("rr-route-map")
+                .children(
+                  routeMap(
+                    h,
+                    geometry,
+                    MAP_FRAME,
+                    `Route: ${numberText(kilometres(detail.run.distanceM), 2)} km`,
+                  ),
+                ),
+              side,
+            ),
+    );
+};
+
+/**
+ * The aerobic decoupling and efficiency of the steady section of a run: the
+ * work steps of a workout, or the whole run without steps. `null` below 10
+ * minutes of samples with power and heart rate.
+ */
+const steadySection = (
+  detail: RunDetailDocument,
+  steps: ReadonlyArray<RunStepResult>,
+): {
+  readonly name: string;
+  readonly decouplingPct: number;
+  readonly efficiency: number;
+} | null => {
+  const work = Arr.filter(steps, (step) => step.kind === "work");
+  const columns = detail.columns;
+  const keep = (index: number): boolean => {
+    if (work.length === 0) {
+      return true;
+    }
+    const second = columns.elapsedSec[index];
+    return second !== undefined && stepAt(work, second) !== undefined;
+  };
+  const power = Arr.filter(columns.powerW, (_, index) => keep(index));
+  const heartRate = Arr.filter(columns.heartRateBpm, (_, index) => keep(index));
+  const result = computeAerobicDecoupling(power, heartRate);
+  return result.pairedSeconds < MIN_STEADY_SECONDS ||
+    result.decouplingPct === null ||
+    result.overallEfficiency === null
+    ? null
+    : {
+        name: work.length === 0 ? "Whole run" : "Work steps",
+        decouplingPct: result.decouplingPct,
+        efficiency: result.overallEfficiency,
+      };
+};
+
+/** The line of the steady section below the structure of a run. */
+const steadyLine = <M>(
+  h: Html.H<M>,
+  detail: RunDetailDocument,
+  steps: ReadonlyArray<RunStepResult>,
+) => {
+  const steady = steadySection(detail, steps);
+  return steady === null
+    ? null
+    : h.p
+        .class("rr-review-line")
+        .attr("data-steady", "")
+        .children(
+          h.span(steady.name),
+          h.span("Decoupling ", h.b(`${numberText(steady.decouplingPct, 1)}%`)),
+          h.span("Efficiency ", h.b(numberText(steady.efficiency, 2)), " W/bpm"),
+        );
+};
+
 const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArray<RunSummary>) => {
   const run = detail.run;
   const bars = signatureBars(run.signature64);
@@ -786,6 +1054,7 @@ const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArr
                 ),
               h.h1(title),
               structure === null ? null : h.p.class("rr-review-structure").children(structure),
+              steadyLine(h, detail, steps),
             ),
           h.div.class("rr-review-signature").children(
             RunSignatureView(h, {
@@ -797,6 +1066,7 @@ const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArr
         ),
         headerReadouts(h, run, steps, earlier[0]),
       ),
+    routeCard(h, detail, steps),
     chartSection(h, detail, steps),
     steps.length === 0 ? null : stepsTable(h, steps),
     earlierRunsSection(h, run, earlier),
@@ -804,9 +1074,11 @@ const review = <M>(h: Html.H<M>, detail: RunDetailDocument, earlier: ReadonlyArr
 };
 
 /**
- * The review of one run: the tinted header card with the readouts, the
- * workout strip above the 1 Hz chart lanes with the target bands, the steps
- * with their range bars, and the earlier runs of the same family.
+ * The review of one run: the tinted header card with the readouts and the
+ * steady-section decoupling, the route map with the elevation profile, the
+ * workout strip above the 1 Hz chart lanes with the target bands, the
+ * planned and actual steps with their target lanes, and the earlier runs of
+ * the same family.
  */
 export const RunReviewPage = Html.component({
   name: "RunReviewPage",

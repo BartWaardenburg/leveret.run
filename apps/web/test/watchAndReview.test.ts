@@ -107,10 +107,12 @@ describe("the watch pairing page", () => {
     );
   });
 
-  it("normalizes a typed code: no spaces, capitals, at most 6 characters", () => {
+  it("normalizes a typed code: no spaces or hyphens, capitals, at most 6 characters", () => {
     expect(normalizeWatchCode(" ab c2 34 ")).toBe("ABC234");
     expect(normalizeWatchCode("abcdefgh")).toBe("ABCDEF");
     expect(normalizeWatchCode("")).toBe("");
+    expect(normalizeWatchCode("4k2-9p7")).toBe("4K29P7");
+    expect(normalizeWatchCode(" 4K2 - 9P7 ")).toBe("4K29P7");
   });
 });
 
@@ -149,10 +151,11 @@ describe("the review of a workout run", () => {
           expect(
             Arr.map(Locator.all(table, Locator.tag("tr")), (row) => Locator.textOf(row)),
           ).toStrictEqual([
-            "StepPlanTimeTarget · WPower · WDone · WGap · WbpmDistance · km",
-            "Warm-up3:203:20-220-1340.68",
-            "Rep 11.00 km3:20290-31030001450.68",
-            "Cool-downOpen3:20-220-1540.68",
+            "StepPlanTimekmPace /kmPower WTarget WLaneIn %Gap WHR bpm",
+            "Warm-up3:203:200.684:54220---134",
+            "Rep 11.00 km3:200.684:54300290-3101000145",
+            "Cool-downOpen3:200.684:54220---154",
+            "Work total 1 rep3:200.684:54300100145",
           ]);
           // Only the rep has a target, and its 300 W average is inside 290-310.
           expect(

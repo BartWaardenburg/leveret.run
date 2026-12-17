@@ -1,11 +1,13 @@
+import { icon } from "@leveret/ui/components/icons";
 import { leveretMark } from "@leveret/ui/components/LeveretMark";
+import * as Arr from "effect/Array";
 import { BadRequestError, Unauthorized } from "@leveret/contract/Errors";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Head, Router, UiSchema } from "effect/ui";
+import { Command, Component, Head, Router, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { GetSession, LeveretClient, RunsTag, SessionTag, verifyPasskey } from "../leveret.ts";
 import { PasskeyFailed, Passkeys } from "../passkeys.ts";
@@ -102,10 +104,56 @@ const statusLine = <M>(h: Html.H<M>, model: typeof SignInModel.Type) =>
       h.p.attr("role", "alert").class("rr-alert").style({ margin: "0" }).children(message),
   });
 
+/** The number of steps of the onboarding. */
+const STEP_COUNT = 3;
+
+/** The head of a step card: `Step 2 of 3` and the progress bar of the three steps. */
+const stepTop = <M>(h: Html.H<M>, step: number) =>
+  h.div.class("rr-step-top").children(
+    h.span(`Step ${step} of ${STEP_COUNT}`),
+    h.span
+      .class("rr-progress")
+      .attr("aria-hidden", "true")
+      .children(
+        Arr.makeBy(STEP_COUNT, (index) =>
+          h.span.key(String(index)).attr("data-on", index < step ? "true" : "false"),
+        ),
+      ),
+  );
+
+/** One card of the onboarding: the step, a mark, the title, the body and a quiet foot line. */
+const stepCard = <M>(
+  h: Html.H<M>,
+  step: number,
+  state: "todo" | "done",
+  mark: View.Content<M>,
+  title: string,
+  lead: string,
+  body: View.Content<M>,
+  foot: string,
+) =>
+  h.article
+    .key(String(step))
+    .class("rr-card", "rr-step-card")
+    .attrs({ "data-state": state, "aria-labelledby": `step-${step}` })
+    .children(
+      stepTop(h, step),
+      h.div
+        .style({ display: "grid", gap: "8px" })
+        .children(
+          h.span.class("rr-step-icon").attr("aria-hidden", "true").children(mark),
+          h.h2.attr("id", `step-${step}`).children(title),
+          h.p(lead),
+        ),
+      h.div.style({ display: "grid", alignContent: "start", gap: "10px" }).children(body),
+      h.p.class("rr-step-foot").children(foot),
+    );
+
 /**
- * Passkey sign-in and account creation. A success goes to the runs. A
- * signed-in user sees no ceremony buttons, so a second account is never
- * created by mistake.
+ * The onboarding in three steps: passkey sign-in and account creation, the
+ * import of earlier runs, and the pairing of the Watch. A success goes to
+ * the runs. A signed-in user sees no ceremony buttons, so a second account
+ * is never created by mistake.
  */
 export const SignInPage = Html.component({
   name: "SignInPage",
@@ -131,24 +179,31 @@ export const SignInPage = Html.component({
     head: () => [Head.title("Sign in")],
     view: (h, model) => {
       const working = model._tag === "Working";
-      return h.section.class("rr-page", "rr-center").children(
-        h.div.class("rr-card", "rr-auth-card").children(
-          leveretMark(h, 48),
-          h.h1("Sign in"),
-          AsyncResult.match(h.queries.session, {
-            onInitial: () => loading(h),
-            onFailure: () => apiAlert(h),
-            onSuccess: ({ value }) =>
-              value === null
-                ? h.div
-                    .class("rr-auth-actions")
-                    .children(
+      const signedIn = AsyncResult.isSuccess(h.queries.session) && h.queries.session.value !== null;
+      return h.section.class("rr-page").children(
+        h.div
+          .class("rr-page-head")
+          .children(h.h1.class("rr-page-title").children("Three short steps, then you run")),
+        h.div.class("rr-steps3").children(
+          stepCard(
+            h,
+            1,
+            signedIn ? "done" : "todo",
+            leveretMark(h, 40),
+            "Sign in",
+            "Your runs and your Watch in one calm place.",
+            AsyncResult.match(h.queries.session, {
+              onInitial: () => loading(h),
+              onFailure: () => apiAlert(h),
+              onSuccess: ({ value }) =>
+                value === null
+                  ? h.div.class("rr-auth-actions").children(
                       h.button
                         .attr("type", "button")
                         .class("rr-button")
                         .disabled(working)
                         .on("click", SignInMessage.ClickedSignIn())
-                        .children("Sign in with passkey"),
+                        .children(icon(h, "passkey", 17), "Sign in with passkey"),
                       h.button
                         .attr("type", "button")
                         .class("rr-button", "rr-button-quiet")
@@ -157,18 +212,46 @@ export const SignInPage = Html.component({
                         .children("Create account with passkey"),
                       statusLine(h, model),
                     )
-                : h.p
-                    .attr("data-state", "signed-in")
-                    .class("rr-muted")
-                    .children(
-                      "Signed in. ",
-                      h.a
-                        .attr("href", AppRoute.Home.href())
-                        .style({ fontWeight: "500" })
-                        .children("Go to runs"),
-                      ". Use Sign out to change account.",
-                    ),
-          }),
+                  : h.p
+                      .attr("data-state", "signed-in")
+                      .class("rr-muted")
+                      .children(
+                        h.span.class("rr-done").children(icon(h, "check", 15), "Signed in. "),
+                        h.a
+                          .attr("href", AppRoute.Home.href())
+                          .style({ fontWeight: "500" })
+                          .children("Go to runs"),
+                        ". Use Sign out to change account.",
+                      ),
+            }),
+            "Face ID, Touch ID or your security key. No password.",
+          ),
+          stepCard(
+            h,
+            2,
+            "todo",
+            icon(h, "sync", 36),
+            "Bring in your runs",
+            "Runs from your Watch arrive on their own. Older runs come in as .fit files.",
+            h.a
+              .class("rr-button", "rr-button-quiet")
+              .attr("href", AppRoute.Import.href())
+              .children(icon(h, "import", 17), "Upload .fit files"),
+            ".fit files up to 12 MB each.",
+          ),
+          stepCard(
+            h,
+            3,
+            "todo",
+            icon(h, "watch", 36),
+            "Pair your Watch",
+            "Open Leveret on your Apple Watch. It shows a six-character code.",
+            h.a
+              .class("rr-button", "rr-button-quiet")
+              .attr("href", AppRoute.Watch.href())
+              .children(icon(h, "watch", 17), "Enter the Watch code"),
+            "The code works for a few minutes. The Watch makes a new one.",
+          ),
         ),
       );
     },

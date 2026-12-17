@@ -114,6 +114,7 @@ describe("the server render", () => {
       yield* send("/", api.layer, { headers: { cookie: COOKIE, "x-other": "kept back" } });
       expect(Arr.sort(urlsOf(api.requests), Order.String)).toStrictEqual([
         "http://api.test/auth/session",
+        "http://api.test/fitness",
         "http://api.test/runs",
       ]);
       for (const request of api.requests) {
@@ -128,8 +129,13 @@ describe("the server render", () => {
       const page = yield* send("/", signedIn().layer, { headers: { cookie: COOKIE } });
       expect(page.body).toMatch(/<title[^>]*>Runs · Leveret<\/title>/u);
       expect(page.body).toContain(`href="/runs/${sampleRun.id}"`);
-      expect(page.body).toContain("15 Oct 2026 · 07:30 UTC");
-      expect(page.body).toContain('datetime="2026-10-15T07:30:00.000Z"');
+      expect(page.body).toContain("Thu 15 Oct");
+      expect(page.body).toContain('datetime="2026-10-15T07:30:00.000Z">07:30</time>');
+      expect(page.body).toContain("Week 42");
+      expect(page.body).toContain("12 to 18 Oct");
+      // The fitness report gives the day of the run a load of 95.3: 3 of 4 pips.
+      expect(page.body).toContain('aria-label="Effort 3 of 4"');
+      expect(page.body).toContain('data-tone="pr"');
       expect(page.body).toContain("12.35");
       expect(page.body).toContain("1:02:05");
       expect(page.body).toContain(

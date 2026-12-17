@@ -200,14 +200,29 @@ export const ImportPage = Html.component({
     head: () => [Head.title("Import")],
     view: (h, model) =>
       h.section.class("rr-page").children(
-        pageHeading(h, "Import"),
+        pageHeading(h, "Import runs"),
         h.div
           .class("rr-card", "rr-card-pad")
           .style({ display: "grid", gap: "18px", maxWidth: "760px" })
           .children(
+            h.div.class("rr-dropzone").children(
+              icon(h, "import", 24),
+              h.span
+                .class("rr-dropzone-title")
+                .attr("aria-hidden", "true")
+                .children("Drop .fit files or choose them"),
+              h.span
+                .class("rr-muted")
+                .attr("aria-hidden", "true")
+                .children("Up to 12 MB each · Watch runs arrive on their own"),
+              h.input
+                .attrs({ type: "file", accept: ".fit", multiple: "", "aria-label": "FIT files" })
+                .value("")
+                .on("change", ({ files }) => ImportMessage.ChoseFiles({ files })),
+            ),
             h.label
               .class("rr-field")
-              .style({ maxWidth: "220px" })
+              .style({ maxWidth: "240px" })
               .children(
                 "Stryd CP (W)",
                 h.input
@@ -216,15 +231,6 @@ export const ImportPage = Html.component({
                   .value(model.cp)
                   .on("input", ({ value }) => ImportMessage.UpdatedCp({ text: value })),
               ),
-            h.div.class("rr-dropzone").children(
-              icon(h, "import", 24),
-              h.span.class("rr-dropzone-title").attr("aria-hidden", "true").children("FIT files"),
-              h.span.class("rr-muted").attr("aria-hidden", "true").children(".fit · 12 MB each"),
-              h.input
-                .attrs({ type: "file", accept: ".fit", multiple: "", "aria-label": "FIT files" })
-                .value("")
-                .on("change", ({ files }) => ImportMessage.ChoseFiles({ files })),
-            ),
           ),
         model.rows.length === 0
           ? null

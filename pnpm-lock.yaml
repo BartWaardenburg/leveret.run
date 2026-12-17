@@ -116,6 +116,9 @@ importers:
       '@leveret/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@leveret/models':
+        specifier: workspace:*
+        version: link:../../packages/models
       '@leveret/tokens':
         specifier: workspace:*
         version: link:../../packages/tokens
