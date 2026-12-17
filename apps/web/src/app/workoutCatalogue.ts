@@ -334,3 +334,71 @@ export const structureLine = (base: Workout): string =>
     ),
     ", ",
   );
+
+/** One step of a workout on its time axis, with the repeat that holds it. */
+export interface PlannedBlock {
+  readonly kind: WorkoutStep["kind"];
+  readonly name: string;
+  readonly startSeconds: number;
+  readonly seconds: number;
+  readonly lowPct: number | null;
+  readonly highPct: number | null;
+  /** The index of the repeat element that holds the step, or `null` outside a repeat. */
+  readonly repeat: number | null;
+  /** The round of the repeat, from 1, or `null` outside a repeat. */
+  readonly round: number | null;
+}
+
+/** The planned block of one step that starts at `startSeconds`. */
+const blockOf = (
+  item: WorkoutStep,
+  startSeconds: number,
+  repeat: number | null,
+  round: number | null,
+): PlannedBlock => ({
+  kind: item.kind,
+  name: item.name,
+  startSeconds,
+  seconds: stepSeconds(item),
+  lowPct: item.target.type === "percentCp" ? item.target.lowPct : null,
+  highPct: item.target.type === "percentCp" ? item.target.highPct : null,
+  repeat,
+  round,
+});
+
+/**
+ * The steps of a workout in order on its time axis, with each repeat
+ * unrolled. A step inside a repeat carries the index of its repeat element
+ * and its round.
+ */
+export const plannedBlocks = (base: Workout): ReadonlyArray<PlannedBlock> => {
+  const placed = Arr.flatMap(
+    base.elements,
+    (
+      element,
+      index,
+    ): ReadonlyArray<{
+      readonly item: WorkoutStep;
+      readonly repeat: number | null;
+      readonly round: number | null;
+    }> =>
+      element.type === "step"
+        ? [{ item: element, repeat: null, round: null }]
+        : Arr.flatMap(element.count < 1 ? [] : Arr.range(1, element.count), (round) =>
+            Arr.map(element.steps, (item) => ({ item, repeat: index, round })),
+          ),
+  );
+  const blocks: Array<PlannedBlock> = [];
+  let clock = 0;
+  for (const { item, repeat, round } of placed) {
+    blocks.push(blockOf(item, clock, repeat, round));
+    clock += stepSeconds(item);
+  }
+  return blocks;
+};
+
+/** The half width of the target band of the first work step, in percent of CP. */
+export const workBandHalfWidth = (base: Workout): number => {
+  const work = firstWorkStep(base.elements);
+  return work === undefined ? WORK_BAND_PCT : bandHalfWidth(work.target);
+};

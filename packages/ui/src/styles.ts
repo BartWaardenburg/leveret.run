@@ -11,6 +11,8 @@
  * the narrow-screen layout, and reduced motion.
  */
 
+import { prepareStyle } from "./prepareStyle.ts";
+
 /** The width of the icon rail on a wide screen, in pixels. */
 export const RAIL_WIDTH = 56;
 
@@ -737,4 +739,4 @@ textarea.rr-input { padding: 8px 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
-`;
+${prepareStyle}`;

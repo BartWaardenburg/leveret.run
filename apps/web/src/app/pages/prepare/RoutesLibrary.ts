@@ -1,12 +1,18 @@
-import type { RouteShape, SavedRoute } from "@leveret/contract/Routes";
+import type { RouteBreakdownEntry, RouteShape, SavedRoute } from "@leveret/contract/Routes";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
-import { breakdownBar } from "@leveret/ui/components/InstrumentMarks";
-import { projectRoute, routeSegments } from "@leveret/ui/geometry/route";
+import {
+  kilometreStep,
+  projectRoute,
+  type RoutePoint,
+  routeSegments,
+} from "@leveret/ui/geometry/route";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
@@ -15,11 +21,12 @@ import { decodePolyline, routeFromGpx } from "../../gpx.ts";
 import {
   LeveretClient,
   ListRoutes,
+  ListStretches,
   RoutesTag,
   writeFailureText,
   userQueryArgs,
 } from "../../leveret.ts";
-import { ariaFlag, cardHeading, loading, readFailure } from "../../view.ts";
+import { ariaFlag, loading, readFailure } from "../../view.ts";
 
 /** The largest GPX file that the page reads: 5 MB. */
 const MAX_GPX_BYTES = 5 * 1024 * 1024;
@@ -109,16 +116,190 @@ const sizeProblem = (file: File): string | null => {
   return file.size > MAX_GPX_BYTES ? "The file is larger than 5 MB." : null;
 };
 
-/** The frame of a route outline, in pixels. */
-const THUMB_FRAME = { width: 72, height: 72, padding: 6 };
+/** The frame of the route map of a card, in pixels. CSS scales it to the card. */
+const MAP_FRAME = { width: 408, height: 112, padding: 16 };
 
-/** The outline of a saved route from its polyline, or a route icon without one. */
-const routeOutline = <M>(h: Html.H<M>, route: SavedRoute) => {
+/** The space between two lines of the map grid, in pixels. */
+const GRID_STEP = 20;
+
+/** The colour of the map grid lines on the paper ground. */
+const GRID_COLOR = "#EFE7DA";
+
+/** The half length of a kilometre tick across the route line, in pixels. */
+const TICK_HALF = 4;
+
+/** The radius of the earth, in metres. */
+const EARTH_RADIUS_M = 6_371_000;
+
+/** The distance between two positions, in metres. */
+const haversineM = (
+  a: { readonly lat: number; readonly lon: number },
+  b: { readonly lat: number; readonly lon: number },
+): number => {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const root =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(root)));
+};
+
+/** One kilometre tick: a short line across the route at a whole kilometre. */
+interface Tick {
+  readonly km: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+}
+
+/** The distance along an outline at each of its points, in metres from the first point. */
+const distancesAlong = (
+  points: ReadonlyArray<{ readonly lat: number; readonly lon: number }>,
+): ReadonlyArray<number> => {
+  const along: Array<number> = [];
+  let total = 0;
+  let previous: { readonly lat: number; readonly lon: number } | null = null;
+  for (const point of points) {
+    total += previous === null ? 0 : haversineM(previous, point);
+    along.push(total);
+    previous = point;
+  }
+  return along;
+};
+
+/**
+ * The tick at `target` metres along the outline: a short line across the
+ * map segment that holds it, or `null` when that segment has no length.
+ */
+const tickAt = (
+  km: number,
+  target: number,
+  along: ReadonlyArray<number>,
+  projected: ReadonlyArray<RoutePoint | null>,
+): Tick | null => {
+  const index = Option.getOrElse(
+    Arr.findFirstIndex(along, (value) => value >= target),
+    () => -1,
+  );
+  const from = projected[index - 1];
+  const to = projected[index];
+  const start = along[index - 1] ?? 0;
+  const end = along[index] ?? 0;
+  const length = from && to ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
+  if (!from || !to || end <= start || length <= 0) {
+    return null;
+  }
+  const share = (target - start) / (end - start);
+  const x = from.x + (to.x - from.x) * share;
+  const y = from.y + (to.y - from.y) * share;
+  const nx = (-(to.y - from.y) / length) * TICK_HALF;
+  const ny = ((to.x - from.x) / length) * TICK_HALF;
+  return { km, x1: x - nx, y1: y - ny, x2: x + nx, y2: y + ny };
+};
+
+/**
+ * The kilometre ticks of a route on the map. The distance along the outline
+ * is scaled to the distance of the route, so the ticks fall at the whole
+ * kilometres of the saved distance.
+ */
+const kilometreTicks = (
+  points: ReadonlyArray<{ readonly lat: number; readonly lon: number }>,
+  projected: ReadonlyArray<RoutePoint | null>,
+  distanceM: number,
+): ReadonlyArray<Tick> => {
+  const along = distancesAlong(points);
+  const outline = along[along.length - 1] ?? 0;
+  if (outline <= 0 || distanceM <= 0) {
+    return [];
+  }
+  const totalKm = distanceM / 1000;
+  const step = kilometreStep(totalKm);
+  const kms = Arr.filter(
+    Arr.map(Arr.range(1, Math.ceil(totalKm / step)), (index) => index * step),
+    (km) => km < totalKm,
+  );
+  return Arr.filter(
+    Arr.map(kms, (km) => tickAt(km, (km * 1000 * outline) / distanceM, along, projected)),
+    (tick) => tick !== null,
+  );
+};
+
+/** The grid lines of the map, every `GRID_STEP` pixels across and down. */
+const mapGrid = <M>(h: Html.H<M>) => [
+  ...Arr.map(Arr.range(1, Math.floor(MAP_FRAME.width / GRID_STEP)), (step) =>
+    h.line.key(`x${step}`).attrs({
+      x1: String(step * GRID_STEP),
+      x2: String(step * GRID_STEP),
+      y1: "0",
+      y2: String(MAP_FRAME.height),
+      stroke: GRID_COLOR,
+      "stroke-width": "0.6",
+    }),
+  ),
+  ...Arr.map(Arr.range(1, Math.floor(MAP_FRAME.height / GRID_STEP)), (step) =>
+    h.line.key(`y${step}`).attrs({
+      x1: "0",
+      x2: String(MAP_FRAME.width),
+      y1: String(step * GRID_STEP),
+      y2: String(step * GRID_STEP),
+      stroke: GRID_COLOR,
+      "stroke-width": "0.6",
+    }),
+  ),
+];
+
+/** The start mark of a route: a white ring, an ink ring and an olive dot. */
+const startMark = <M>(h: Html.H<M>, point: RoutePoint) => [
+  h.circle.key("start-halo").attrs({
+    cx: String(point.x),
+    cy: String(point.y),
+    r: "6.5",
+    fill: "none",
+    stroke: palette.surface,
+    "stroke-width": "4",
+  }),
+  h.circle.key("start-ring").attrs({
+    cx: String(point.x),
+    cy: String(point.y),
+    r: "6.5",
+    fill: "none",
+    stroke: palette.ink,
+    "stroke-width": "1.6",
+  }),
+  h.circle.key("start-dot").attrs({
+    cx: String(point.x),
+    cy: String(point.y),
+    r: "3.6",
+    fill: palette.olive,
+    stroke: palette.surface,
+    "stroke-width": "1.5",
+  }),
+];
+
+/** The finish mark of a route that does not end at its start: a white dot with an ink ring. */
+const finishMark = <M>(h: Html.H<M>, point: RoutePoint) =>
+  h.circle.key("finish").attrs({
+    cx: String(point.x),
+    cy: String(point.y),
+    r: "4.5",
+    fill: palette.surface,
+    stroke: palette.ink,
+    "stroke-width": "1.6",
+  });
+
+/**
+ * The map of a route card: the grid on the paper ground, the outline of the
+ * route in deep olive on a white edge, a tick at each kilometre, the start
+ * mark, and a finish mark for a route that does not end at its start.
+ */
+const routeMap = <M>(h: Html.H<M>, route: SavedRoute) => {
   const points = decodePolyline(route.polyline);
   const projected = projectRoute(
     Arr.map(points, (point) => point.lat),
     Arr.map(points, (point) => point.lon),
-    THUMB_FRAME,
+    MAP_FRAME,
   );
   const segments =
     projected === null
@@ -127,30 +308,198 @@ const routeOutline = <M>(h: Html.H<M>, route: SavedRoute) => {
           projected,
           Arr.map(projected, () => "run" as const),
         );
-  return h.div.class("rr-route-thumb").children(
-    segments.length === 0
-      ? icon(h, "route", 28)
-      : h.svg
-          .attrs({
-            viewBox: `0 0 ${THUMB_FRAME.width} ${THUMB_FRAME.height}`,
-            width: String(THUMB_FRAME.width),
-            height: String(THUMB_FRAME.height),
-            "aria-hidden": "true",
-          })
-          .children(
-            Arr.map(segments, (segment, index) =>
-              h.path.key(String(index)).attrs({
-                d: segment.d,
-                fill: "none",
-                stroke: palette.olive,
-                "stroke-width": "2.2",
-                "stroke-linecap": "round",
-                "stroke-linejoin": "round",
-              }),
-            ),
-          ),
+  const ticks = projected === null ? [] : kilometreTicks(points, projected, route.distanceM);
+  const known = projected === null ? [] : Arr.filter(projected, (point) => point !== null);
+  const start = known[0];
+  const finish = known[known.length - 1];
+  return h.div.class("rr-prep-map").children(
+    h.svg
+      .attrs({
+        viewBox: `0 0 ${MAP_FRAME.width} ${MAP_FRAME.height}`,
+        width: String(MAP_FRAME.width),
+        height: String(MAP_FRAME.height),
+        role: "img",
+        "aria-label": `${route.name} map`,
+      })
+      .children(
+        ...mapGrid(h),
+        ...Arr.flatMap(segments, (segment, index) => [
+          h.path.key(`edge${index}`).attrs({
+            d: segment.d,
+            fill: "none",
+            stroke: palette.surface,
+            "stroke-width": "6",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+          }),
+          h.path.key(`line${index}`).attrs({
+            d: segment.d,
+            fill: "none",
+            stroke: palette.deepOlive,
+            "stroke-width": "2.4",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+          }),
+        ]),
+        ...Arr.flatMap(ticks, (tick) => [
+          h.line.key(`tick-edge${tick.km}`).attrs({
+            x1: tick.x1.toFixed(1),
+            y1: tick.y1.toFixed(1),
+            x2: tick.x2.toFixed(1),
+            y2: tick.y2.toFixed(1),
+            stroke: palette.surface,
+            "stroke-width": "3",
+            "stroke-linecap": "round",
+          }),
+          h.line.key(`tick${tick.km}`).attrs({
+            x1: tick.x1.toFixed(1),
+            y1: tick.y1.toFixed(1),
+            x2: tick.x2.toFixed(1),
+            y2: tick.y2.toFixed(1),
+            stroke: palette.label,
+            "stroke-width": "1.2",
+            "stroke-linecap": "round",
+          }),
+        ]),
+        route.shape !== "loop" && finish !== undefined && finish !== null
+          ? finishMark(h, finish)
+          : null,
+        ...(start === undefined || start === null ? [] : startMark(h, start)),
+      ),
   );
 };
+
+/** The shape glyph of a route, 16 px in the muted colour. */
+const shapeGlyph = <M>(h: Html.H<M>, shape: RouteShape) =>
+  h.svg.attrs({ viewBox: "0 0 16 16", width: "16", height: "16", "aria-hidden": "true" }).children(
+    ...(shape === "loop"
+      ? [
+          h.ellipse.key("loop").attrs({
+            cx: "8.6",
+            cy: "8",
+            rx: "5",
+            ry: "4",
+            fill: "none",
+            stroke: palette.muted,
+            "stroke-width": "1.5",
+          }),
+          h.circle.key("start").attrs({ cx: "3.6", cy: "8", r: "1.9", fill: palette.muted }),
+        ]
+      : shape === "out_and_back"
+        ? [
+            h.path.key("out").attrs({
+              d: "M3 6h9.5M10 3.5 12.5 6 10 8.5M13 10H3.5M6 7.5 3.5 10 6 12.5",
+              fill: "none",
+              stroke: palette.muted,
+              "stroke-width": "1.5",
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+            }),
+          ]
+        : [
+            h.path.key("line").attrs({
+              d: "M3 12.5 13 3.5",
+              fill: "none",
+              stroke: palette.muted,
+              "stroke-width": "1.5",
+              "stroke-linecap": "round",
+            }),
+            h.circle.key("a").attrs({ cx: "3", cy: "12.5", r: "1.9", fill: palette.muted }),
+            h.circle.key("b").attrs({ cx: "13", cy: "3.5", r: "1.9", fill: palette.muted }),
+          ]),
+  );
+
+/** The colour of a surface by its name, as the route cards of the design colour them. */
+const SURFACE_COLORS: Readonly<Record<string, string>> = {
+  asphalt: palette.muted,
+  road: palette.muted,
+  paved: palette.muted,
+  gravel: palette.ochre,
+  trail: palette.olive,
+  dirt: palette.olive,
+};
+
+/** The colours of the shares of a breakdown in rank order, for a name without a fixed colour. */
+const RANK_COLORS: ReadonlyArray<string> = [
+  palette.deepOlive,
+  palette.olive,
+  palette.muted,
+  palette.tick,
+];
+
+/** The colour of one share of a breakdown: the surface colour of its name, or the rank colour. */
+const shareColor = (label: string, rank: number): string =>
+  SURFACE_COLORS[Str.toLowerCase(label)] ?? RANK_COLORS[rank % RANK_COLORS.length] ?? palette.tick;
+
+/**
+ * One breakdown of a route card: the micro label, a legend with the share
+ * of each name, and a 4 px bar of the shares. A route without data shows
+ * `No data` in the legend.
+ */
+const breakdownRow = <M>(
+  h: Html.H<M>,
+  title: string,
+  shares: ReadonlyArray<RouteBreakdownEntry>,
+) => {
+  const known = Arr.filter(shares, (share) => share.pct > 0);
+  const summary =
+    known.length === 0
+      ? `${title}: no data`
+      : `${title}: ${Arr.join(
+          Arr.map(known, (share) => `${share.label} ${Math.round(share.pct)}%`),
+          ", ",
+        )}`;
+  return h.div
+    .class("rr-prep-breakdown")
+    .attr("data-breakdown", title)
+    .children(
+      h.div
+        .class("rr-prep-breakdown-head")
+        .children(
+          h.span.class("rr-micro").children(title),
+          known.length === 0
+            ? h.span.class("rr-prep-legend").children("No data")
+            : h.span
+                .class("rr-prep-legend")
+                .children(
+                  Arr.map(known, (share, rank) =>
+                    h.span
+                      .key(share.label)
+                      .children(
+                        h.i.style({ background: shareColor(share.label, rank) }),
+                        `${share.label} `,
+                        h.b(`${Math.round(share.pct)}%`),
+                      ),
+                  ),
+                ),
+        ),
+      h.div
+        .class("rr-prep-bar")
+        .attrs({ role: "img", "aria-label": summary })
+        .children(
+          Arr.map(known, (share, rank) =>
+            h.span.key(share.label).style({
+              flexGrow: String(share.pct),
+              background: shareColor(share.label, rank),
+            }),
+          ),
+        ),
+    );
+};
+
+/** One fact of a route card: the micro label, the number with its unit, and a muted line. */
+const fact = <M>(h: Html.H<M>, label: string, value: string, unit: string, detail: string | null) =>
+  h.div
+    .class("rr-prep-fact")
+    .children(
+      h.dt.class("rr-micro").children(label),
+      h.dd(value, h.small(` ${unit}`)),
+      detail === null ? null : h.dd.class("rr-prep-fact-detail").children(detail),
+    );
+
+/** The number of Personal Stretches on a route in words. */
+const stretchesText = (count: number): string =>
+  count === 0 ? "No stretches yet" : count === 1 ? "1 stretch" : `${count} stretches`;
 
 /** The Keep button inside the active delete confirmation. */
 const KEEP_ROUTE_BUTTON = Html.ref("RouteDeleteKeep", "button");
@@ -158,8 +507,8 @@ const KEEP_ROUTE_BUTTON = Html.ref("RouteDeleteKeep", "button");
 /** The Delete button of the route whose confirmation was just cancelled. */
 const DELETE_ROUTE_BUTTON = Html.ref("RouteDeleteTrigger", "button");
 
-/** The delete action of a route card: a quiet button, or the confirmation. */
-const deleteControl = (
+/** The foot of a route card: the quiet Delete button, or the delete confirmation. */
+const cardFoot = (
   h: Html.H<RoutesMessage>,
   route: SavedRoute,
   confirming: string | null,
@@ -168,74 +517,85 @@ const deleteControl = (
 ) =>
   confirming === route.id
     ? h.div
-        .class("rr-confirm")
+        .class("rr-prep-card-foot")
         .attr("role", "group")
         .attr("aria-label", `Delete ${route.name}`)
         .children(
           h.b(`Delete ${route.name}?`),
           h.button
             .attr("type", "button")
-            .class("rr-button", "rr-button-danger", "rr-button-sm")
+            .class("rr-button", "rr-button-danger")
             .disabled(deleting === route.id)
             .on("click", RoutesMessage.ConfirmedDelete({ routeId: route.id }))
             .children(deleting === route.id ? "Deleting" : "Delete route"),
           h.button
             .ref(KEEP_ROUTE_BUTTON)
             .attr("type", "button")
-            .class("rr-button", "rr-button-quiet", "rr-button-sm")
+            .class("rr-button", "rr-button-quiet")
             .on("click", RoutesMessage.CancelledDelete())
             .children("Keep"),
         )
-    : (focusRouteId === route.id ? h.button.ref(DELETE_ROUTE_BUTTON) : h.button)
-        .attrs({ type: "button", "aria-label": `Delete ${route.name}` })
-        .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .on("click", RoutesMessage.AskedDelete({ routeId: route.id }))
-        .children(icon(h, "trash", 14), "Delete");
+    : h.div.class("rr-prep-card-foot").children(
+        h.span(),
+        (focusRouteId === route.id ? h.button.ref(DELETE_ROUTE_BUTTON) : h.button)
+          .attrs({ type: "button", "aria-label": `Delete ${route.name}` })
+          .class("rr-button", "rr-button-quiet")
+          .on("click", RoutesMessage.AskedDelete({ routeId: route.id }))
+          .children(icon(h, "trash", 14), "Delete"),
+      );
 
-/** One saved route: the outline, the numbers, the shape, the breakdowns and the delete action. */
+/**
+ * One saved route: the map, the name and shape, the distance with its
+ * Personal Stretches and the climb, the surface and waytype breakdowns,
+ * and the delete action.
+ */
 const routeCard = (
   h: Html.H<RoutesMessage>,
   route: SavedRoute,
+  stretchCount: number | null,
   confirming: string | null,
   deleting: string | null,
   focusRouteId: string | null,
 ) =>
   h.article
     .key(route.id)
-    .class("rr-card", "rr-card-pad", "rr-route-card")
+    .class("rr-card", "rr-prep-route")
     .attr("aria-label", route.name)
     .children(
-      routeOutline(h, route),
+      routeMap(h, route),
       h.div
-        .style({ minWidth: "0" })
+        .class("rr-prep-route-body")
         .children(
-          h.h3(route.name),
-          h.dl
-            .class("rr-stat-line")
+          h.div
+            .class("rr-prep-route-title")
             .children(
-              h.div(h.dt("Distance"), h.dd(`${numberText(route.distanceM / 1000, 2)} km`)),
-              h.div(h.dt("Gain"), h.dd(`${numberText(route.elevationGainM)} m`)),
+              h.h3(route.name),
+              h.p.children(shapeGlyph(h, route.shape), SHAPE_NAMES[route.shape]),
             ),
-          h.span.class("rr-shape").style({ marginTop: "8px" }).children(SHAPE_NAMES[route.shape]),
+          h.dl
+            .class("rr-prep-facts")
+            .children(
+              fact(
+                h,
+                "Distance",
+                numberText(route.distanceM / 1000, 2),
+                "km",
+                stretchCount === null ? null : stretchesText(stretchCount),
+              ),
+              fact(h, "Climb", `+${numberText(route.elevationGainM)}`, "m", null),
+            ),
+          breakdownRow(h, "Surface", route.surfaceBreakdown),
+          breakdownRow(h, "Waytype", route.waytypeBreakdown),
+          cardFoot(h, route, confirming, deleting, focusRouteId),
         ),
-      h.div
-        .class("rr-breakdowns")
-        .children(
-          breakdownBar(h, "Waytype", route.waytypeBreakdown),
-          breakdownBar(h, "Surface", route.surfaceBreakdown),
-        ),
-      h.div
-        .class("rr-card-actions")
-        .children(deleteControl(h, route, confirming, deleting, focusRouteId)),
     );
 
-/** The outcome line of the last write, or `null`. */
+/** The outcome line of a failed write or a delete, or `null`. A saved import shows in the import bar. */
 const noticeLine = <M>(h: Html.H<M>, notice: Notice) => {
   switch (notice._tag) {
     case "None":
-      return null;
     case "Saved":
-      return h.p.attr("role", "status").class("rr-status").children(`Saved: ${notice.name}`);
+      return null;
     case "Deleted":
       return h.p.attr("role", "status").class("rr-status").children("Route deleted.");
     case "Failed":
@@ -243,28 +603,70 @@ const noticeLine = <M>(h: Html.H<M>, notice: Notice) => {
   }
 };
 
-/**
- * The GPX upload: a hidden file input inside a button-styled label. The
- * label text names the input, and the label shows the focus ring of the
- * input.
- */
-const gpxUpload = (h: Html.H<RoutesMessage>, importing: boolean) =>
-  h.label
-    .class("rr-button", "rr-file-button")
-    .attr("aria-busy", ariaFlag(importing))
-    .children(
-      icon(h, "import", 16),
-      importing ? "Importing" : "Import GPX",
-      h.input
-        .attrs({ type: "file", accept: ".gpx,application/gpx+xml" })
-        .value("")
-        .on("change", ({ files }) => RoutesMessage.ChoseGpx({ files })),
-    );
+/** The hidden file input of a GPX import control. */
+const gpxInput = (h: Html.H<RoutesMessage>) =>
+  h.input
+    .attrs({ type: "file", accept: ".gpx,application/gpx+xml" })
+    .value("")
+    .on("change", ({ files }) => RoutesMessage.ChoseGpx({ files }));
 
 /**
- * The route library: each saved route with its outline, distance, gain,
- * shape, and its waytype and surface breakdowns, a GPX import and a delete
- * with a confirmation.
+ * The GPX import bar: a dashed drop zone with a hidden file input over its
+ * whole area, so a click opens the file picker and a dropped file reaches
+ * the input, and the solid `Import GPX` button. The last import of this
+ * visit shows at the end of the drop zone.
+ */
+const gpxImport = (h: Html.H<RoutesMessage>, importing: boolean, notice: Notice) =>
+  h.div.class("rr-prep-import").children(
+    h.div.class("rr-prep-drop").children(
+      h.label
+        .class("rr-prep-drop-zone")
+        .attr("aria-busy", ariaFlag(importing))
+        .children(
+          h.span.class("rr-prep-drop-icon").children(icon(h, "import", 18)),
+          h.span
+            .class("rr-prep-drop-text")
+            .children(
+              h.b(
+                importing ? "Importing" : "Drop .gpx file or ",
+                importing ? null : h.span.class("rr-prep-link").children("browse"),
+              ),
+              h.small("GPX 1.1 tracks and routes."),
+            ),
+          gpxInput(h),
+        ),
+      notice._tag === "Saved"
+        ? h.div
+            .class("rr-prep-drop-last")
+            .children(
+              h.span.class("rr-micro").attr("aria-hidden", "true").children("Last import"),
+              h.b.attr("role", "status").children(`Saved: ${notice.name}`),
+            )
+        : null,
+    ),
+    h.label
+      .class("rr-button", "rr-file-button")
+      .attr("aria-busy", ariaFlag(importing))
+      .children(icon(h, "plus", 14), importing ? "Importing" : "Import GPX", gpxInput(h)),
+  );
+
+/** The number of Personal Stretches on each route, by route id. */
+const stretchCounts = (
+  stretches: ReadonlyArray<{ readonly routeId: string | null }>,
+): ReadonlyMap<string, number> => {
+  const counts = new Map<string, number>();
+  for (const stretch of stretches) {
+    if (stretch.routeId !== null) {
+      counts.set(stretch.routeId, (counts.get(stretch.routeId) ?? 0) + 1);
+    }
+  }
+  return counts;
+};
+
+/**
+ * The route library: a GPX import bar, and a card per saved route with its
+ * map, shape, distance, the number of Personal Stretches on it, climb, the
+ * surface and waytype breakdowns, and a delete with a confirmation.
  */
 export const RoutesLibrary = Html.component({
   name: "RoutesLibrary",
@@ -277,7 +679,10 @@ export const RoutesLibrary = Html.component({
     notice: Notice,
   }),
   message: RoutesMessage,
-  queries: { routes: { query: ListRoutes, args: userQueryArgs } },
+  queries: {
+    routes: { query: ListRoutes, args: userQueryArgs },
+    stretches: { query: ListStretches, args: userQueryArgs },
+  },
 })
   .make({
     init: () => ({
@@ -323,18 +728,15 @@ export const RoutesLibrary = Html.component({
       FailedDelete: ($, { reason }) =>
         $.evolve({ deleting: null, notice: Notice.Failed({ reason }) }),
     },
-    view: (h, model) =>
-      h.section
-        .class("rr-stack")
+    view: (h, model) => {
+      const counts = AsyncResult.isSuccess(h.queries.stretches)
+        ? stretchCounts(h.queries.stretches.value.stretches)
+        : null;
+      return h.section
+        .class("rr-stack", "rr-prep-routes")
         .attr("aria-label", "Routes")
         .children(
-          h.div
-            .class("rr-card-head")
-            .style({ margin: "0" })
-            .children(
-              cardHeading(h, "Saved routes"),
-              h.div.class("rr-actions").children(gpxUpload(h, model.importing)),
-            ),
+          gpxImport(h, model.importing, model.notice),
           noticeLine(h, model.notice),
           AsyncResult.match(h.queries.routes, {
             onInitial: () => loading(h),
@@ -343,15 +745,30 @@ export const RoutesLibrary = Html.component({
               value.routes.length === 0
                 ? h.p.class("rr-muted").children("No saved routes.")
                 : h.div
-                    .class("rr-route-list")
+                    .class("rr-prep-route-grid")
                     .children(
                       Arr.map(value.routes, (route) =>
-                        routeCard(h, route, model.confirming, model.deleting, model.focusRouteId),
+                        routeCard(
+                          h,
+                          route,
+                          counts === null ? null : (counts.get(route.id) ?? 0),
+                          model.confirming,
+                          model.deleting,
+                          model.focusRouteId,
+                        ),
                       ),
                     ),
           }),
-        ),
+        );
+    },
   })
   .pipe(
-    Component.provide(Layer.mergeAll(ListRoutes.layer, ImportGpxRoute.layer, DeleteRoute.layer)),
+    Component.provide(
+      Layer.mergeAll(
+        ListRoutes.layer,
+        ListStretches.layer,
+        ImportGpxRoute.layer,
+        DeleteRoute.layer,
+      ),
+    ),
   );

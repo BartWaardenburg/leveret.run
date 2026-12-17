@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ariaFlag, pageHeading } from "../view.ts";
+import { PrepareRibbon } from "./prepare/PrepareRibbon.ts";
 import { RoutesLibrary } from "./prepare/RoutesLibrary.ts";
 import { StretchesLibrary } from "./prepare/StretchesLibrary.ts";
 import { WorkoutBuilder } from "./prepare/WorkoutBuilder.ts";
@@ -92,7 +93,9 @@ const tabList = (h: Html.H<typeof PrepareMessage.Type>, current: PrepareTab) =>
 /**
  * The prepare workspace: the saved routes with their waytype and surface
  * breakdowns and a GPX import, the Personal Stretches with their attempts,
- * and the workout catalogue with the W' builder.
+ * and the workout catalogue with the W' builder. The page title and the
+ * telemetry ribbon above the page follow the chosen tab, as the separate
+ * screens of the Paper design show them.
  */
 export const PreparePage = Html.component({
   name: "PreparePage",
@@ -119,16 +122,24 @@ export const PreparePage = Html.component({
           return WorkoutBuilder(h, { key: `workouts-${userId}`, props: { userId } });
       }
     })();
-    return h.section.class("rr-page").children(
-      h.div.class("rr-page-head").children(pageHeading(h, "Prepare"), tabList(h, model.tab)),
-      h.div
-        .attrs({
-          role: "tabpanel",
-          id: `prepare-panel-${model.tab}`,
-          "aria-labelledby": `prepare-tab-${model.tab}`,
-        })
-        .class("rr-stack")
-        .children(panel),
+    return h.div.children(
+      PrepareRibbon(h, { key: `prepare-ribbon-${userId}`, props: { userId, tab: model.tab } }),
+      h.section
+        .class("rr-page", "rr-prepare")
+        .attr("data-tab", model.tab)
+        .children(
+          h.div
+            .class("rr-page-head")
+            .children(pageHeading(h, TAB_NAMES[model.tab]), tabList(h, model.tab)),
+          h.div
+            .attrs({
+              role: "tabpanel",
+              id: `prepare-panel-${model.tab}`,
+              "aria-labelledby": `prepare-tab-${model.tab}`,
+            })
+            .class("rr-stack")
+            .children(panel),
+        ),
     );
   },
 });

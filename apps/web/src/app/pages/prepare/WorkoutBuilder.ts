@@ -1,18 +1,17 @@
-import type { Workout } from "@leveret/contract/Workout";
+import type { Workout, WorkoutStep } from "@leveret/contract/Workout";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
-import { WorkoutStripView } from "@leveret/ui/components/WorkoutStripView";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as Str from "effect/String";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { type CpSource, type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
-import { clockText, finite, numberText } from "../../format.ts";
+import type { CpSource } from "../../criticalPower.ts";
+import { clockText, numberText } from "../../format.ts";
 import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "../../leveret.ts";
-import { criticalPowerFit } from "../../runStats.ts";
+import { ariaFlag, familyBadge } from "../../view.ts";
 import {
   applyEdits,
   type BalancePoint,
@@ -22,20 +21,28 @@ import {
   hasRepeat,
   lowestBalance,
   type Physiology,
+  type PlannedBlock,
+  plannedBlocks,
   STARTER_CATALOGUE,
-  stripSteps,
   structureLine,
+  workBandHalfWidth,
   workoutSeconds,
   workoutVerdict,
   wPrimeTrace,
 } from "../../workoutCatalogue.ts";
-import { ariaFlag, cardHeading } from "../../view.ts";
+import { runnerPhysiology } from "./physiology.ts";
 
 /** The label of the CP in the readout, by the source of the CP. */
 const CP_LABELS: Readonly<Record<CpSource | "default", string>> = {
   manual: "CP (manual)",
   fitted: "CP",
   default: "CP (default)",
+};
+
+/** The label of W' in the readout, by whether it comes from the runner's CP fit or the default. */
+const W_PRIME_LABELS: Readonly<Record<"fitted" | "default", string>> = {
+  fitted: "W' (fitted)",
+  default: "W' (default)",
 };
 
 /** The limits of the builder inputs: repeat count, work minutes and work intensity. */
@@ -45,8 +52,11 @@ const LIMITS = {
   workPct: { min: 50, max: 150, step: 1 },
 } as const;
 
-/** The inputs of the builder. */
-const BuilderField = Schema.Literals(["reps", "workMinutes", "workPct"]);
+/**
+ * The inputs of the builder. The work target has a low and a high input.
+ * Both move the middle of the band and keep its width.
+ */
+const BuilderField = Schema.Literals(["reps", "workMinutes", "workLowPct", "workHighPct"]);
 
 type BuilderField = typeof BuilderField.Type;
 
@@ -102,127 +112,788 @@ const builtWorkout = (model: BuilderModel): Workout =>
     workPct: model.workPct,
   });
 
+/** The limits of an input field. */
+const limitOf = (field: BuilderField): { readonly min: number; readonly max: number } =>
+  field === "reps" ? LIMITS.reps : field === "workMinutes" ? LIMITS.workMinutes : LIMITS.workPct;
+
 /** A typed number inside the limits of a field, or `null` for text that is not a number. */
 const fieldValue = (field: BuilderField, text: string): number | null => {
   const value = Number(text);
   if (text === "" || !Number.isFinite(value)) {
     return null;
   }
-  const limit = LIMITS[field];
+  const limit = limitOf(field);
   return Math.min(limit.max, Math.max(limit.min, field === "reps" ? Math.round(value) : value));
 };
 
-/** The size of the W' chart, in pixels. CSS scales it to the column. */
-const CHART = { width: 640, height: 72, pad: 4 };
+/** The model after one typed value: a low or high target moves the middle of the band. */
+const withField = (model: BuilderModel, field: BuilderField, value: number): BuilderModel => {
+  const half = workBandHalfWidth(workoutById(model.workoutId));
+  switch (field) {
+    case "reps":
+      return { ...model, reps: value };
+    case "workMinutes":
+      return { ...model, workMinutes: value };
+    case "workLowPct":
+      return { ...model, workPct: value + half };
+    case "workHighPct":
+      return { ...model, workPct: value - half };
+  }
+};
 
-/** The path of the W' balance over the workout. */
-const balancePath = (trace: ReadonlyArray<BalancePoint>, physiology: Physiology): string => {
-  const total = Arr.reduce(trace, 0, (end, point) => Math.max(end, point.seconds));
-  const x = (seconds: number): number => (total > 0 ? (seconds / total) * CHART.width : 0);
-  const y = (joules: number): number => {
-    const share = Math.min(1, Math.max(0, joules / physiology.wPrimeJoules));
-    return CHART.pad + (1 - share) * (CHART.height - 2 * CHART.pad);
-  };
-  return Arr.join(
-    Arr.map(
-      trace,
-      (point, index) =>
-        `${index === 0 ? "M" : "L"}${x(point.seconds).toFixed(1)} ${y(point.joules).toFixed(1)}`,
-    ),
-    "",
+/** The colour of a step block by its kind. Work above CP takes deep heather. */
+const blockColor = (block: PlannedBlock): string => {
+  switch (block.kind) {
+    case "warm-up":
+      return palette.wheat;
+    case "recovery":
+      return palette.tick;
+    case "cool-down":
+      return palette.heather;
+    case "work":
+      return (blockMiddle(block) ?? 0) > 100 ? palette.deepHeather : palette.deepOlive;
+  }
+};
+
+/** The middle of the target band of a block, in percent of CP, or `null` without a band. */
+const blockMiddle = (block: PlannedBlock): number | null =>
+  block.lowPct === null || block.highPct === null ? null : (block.lowPct + block.highPct) / 2;
+
+/** The share of the W' that a balance in joules keeps, from 0 to 1. */
+const balanceShare = (joules: number, physiology: Physiology): number =>
+  Math.min(1, Math.max(0, joules / physiology.wPrimeJoules));
+
+/** The lowest share of W' below which the design calls a workout tight. */
+const SAFETY_SHARE = 0.25;
+
+/** The tone of the W' check of a workout. */
+type WPrimeTone = "ok" | "tight" | "empty";
+
+/** The W' check of a workout: the tone and the lowest share of W'. */
+const wPrimeCheck = (
+  base: Workout,
+  physiology: Physiology,
+): { readonly tone: WPrimeTone; readonly floor: number } => {
+  const floor = balanceShare(lowestBalance(wPrimeTrace(base, physiology)), physiology);
+  const tone: WPrimeTone = !workoutVerdict(base, physiology).ok
+    ? "empty"
+    : floor < SAFETY_SHARE
+      ? "tight"
+      : "ok";
+  return { tone, floor };
+};
+
+/** A share as a whole percent. */
+const pctText = (share: number): string => `${Math.round(share * 100)}%`;
+
+/** The text of the W' pill of a catalogue card. */
+const wPrimePillText = (base: Workout, tone: WPrimeTone, floor: number): string => {
+  switch (tone) {
+    case "ok":
+      return `W\u2032 OK \u00b7 ${pctText(floor)} min`;
+    case "tight":
+      return `W\u2032 tight \u00b7 ${pctText(floor)} min`;
+    case "empty":
+      return base.family === "test" ? "W\u2032 to 0% \u00b7 by design" : "W\u2032 to 0%";
+  }
+};
+
+/** The size of the strip of a catalogue card, in pixels. CSS scales it to the card. */
+const MINI = { width: 428, height: 34, gap: 1.2, pxPerPct: 0.262 };
+
+/** The strip of a catalogue card: a block per step, as high as its target, under a dashed CP line. */
+const miniStrip = <M>(h: Html.H<M>, base: Workout) => {
+  const blocks = plannedBlocks(base);
+  const total = Arr.reduce(blocks, 0, (sum, block) => sum + block.seconds);
+  const usable = MINI.width - MINI.gap * (blocks.length + 1);
+  let x = MINI.gap / 2;
+  const rects = Arr.map(blocks, (block, index) => {
+    const width = total > 0 ? (block.seconds / total) * usable : 0;
+    const height = Math.min(MINI.height - 2, (blockMiddle(block) ?? 50) * MINI.pxPerPct);
+    const rect = h.rect.key(String(index)).attrs({
+      x: x.toFixed(1),
+      y: (MINI.height - height).toFixed(1),
+      width: width.toFixed(1),
+      height: height.toFixed(1),
+      rx: "1.5",
+      fill: blockColor(block),
+    });
+    x += width + MINI.gap;
+    return rect;
+  });
+  const cpY = (MINI.height - 100 * MINI.pxPerPct).toFixed(1);
+  return h.svg
+    .class("rr-prep-mini")
+    .attrs({
+      viewBox: `0 0 ${MINI.width} ${MINI.height}`,
+      width: String(MINI.width),
+      height: String(MINI.height),
+      "aria-hidden": "true",
+    })
+    .children(
+      h.line.attrs({
+        x1: "0",
+        x2: String(MINI.width),
+        y1: "33.5",
+        y2: "33.5",
+        stroke: palette.border,
+      }),
+      ...rects,
+      h.line.attrs({
+        x1: "0",
+        x2: String(MINI.width),
+        y1: cpY,
+        y2: cpY,
+        stroke: "#1F1D1A59",
+        "stroke-dasharray": "2 3",
+      }),
+    );
+};
+
+/** A W' pill: a dot and the text in the tone of the W' check. */
+const wPrimePill = <M>(h: Html.H<M>, tone: WPrimeTone, text: string) =>
+  h.span
+    .class("rr-prep-wpill")
+    .attr("data-tone", tone)
+    .children(h.i.attr("aria-hidden", "true"), text);
+
+/** Whole minutes as `48 min`. */
+const minutesText = (seconds: number): string => `${Math.round(seconds / 60)} min`;
+
+/** One catalogue card: the name, the family, the time, the W' pill and the strip. */
+const catalogueCard = (
+  h: Html.H<BuilderMessage>,
+  base: Workout,
+  chosen: boolean,
+  physiology: Physiology,
+) => {
+  const { tone, floor } = wPrimeCheck(base, physiology);
+  return h.li.key(base.id).children(
+    h.button
+      .class("rr-prep-workout")
+      .attrs({ type: "button", "aria-pressed": ariaFlag(chosen) })
+      .on("click", BuilderMessage.ChoseWorkout({ workoutId: base.id }))
+      .children(
+        h.span.class("rr-prep-workout-head").children(h.b(base.name), familyBadge(h, base.family)),
+        h.span
+          .class("rr-prep-workout-meta")
+          .children(
+            h.span.class("rr-micro").children("Time"),
+            h.b(minutesText(workoutSeconds(base))),
+            h.span.class("rr-prep-grow"),
+            wPrimePill(h, tone, wPrimePillText(base, tone, floor)),
+          ),
+        miniStrip(h, base),
+      ),
   );
 };
 
-/** The W' chart: a hairline at empty W' and the balance line in olive. */
-const balanceChart = <M>(
-  h: Html.H<M>,
-  trace: ReadonlyArray<BalancePoint>,
-  physiology: Physiology,
-) =>
-  h.div.class("rr-wprime").children(
-    h.svg
-      .attrs({
-        viewBox: `0 0 ${CHART.width} ${CHART.height}`,
-        width: String(CHART.width),
-        height: String(CHART.height),
-        role: "img",
-        "aria-label": "W' balance over the workout",
-        preserveAspectRatio: "none",
-      })
-      .children(
-        h.line.attrs({
-          x1: "0",
-          x2: String(CHART.width),
-          y1: String(CHART.height - CHART.pad),
-          y2: String(CHART.height - CHART.pad),
-          stroke: palette.line,
-          "stroke-width": "1",
-        }),
-        h.path.attrs({
-          d: balancePath(trace, physiology),
-          fill: "none",
-          stroke: palette.olive,
-          "stroke-width": "2",
-          "stroke-linejoin": "round",
-          "vector-effect": "non-scaling-stroke",
-        }),
+/** The catalogue column: the head and one card per starter workout. */
+const catalogueColumn = (h: Html.H<BuilderMessage>, chosen: string, physiology: Physiology) =>
+  h.div
+    .class("rr-prep-catalogue")
+    .children(
+      h.h2.class("rr-prep-catalogue-head").children("Catalogue"),
+      h.ul.children(
+        Arr.map(STARTER_CATALOGUE, (item) =>
+          catalogueCard(h, item, item.id === chosen, physiology),
+        ),
       ),
+    );
+
+/** The size of the step chart, in pixels. CSS scales it to the column. */
+const STEPS = { width: 812, height: 160, base: 158, gap: 2, maxPct: 130 };
+
+/** The x position of each block of the step chart and its width, in pixels. */
+const blockSpans = (
+  blocks: ReadonlyArray<PlannedBlock>,
+): ReadonlyArray<{ readonly x: number; readonly width: number }> => {
+  const total = Arr.reduce(blocks, 0, (sum, block) => sum + block.seconds);
+  const usable = STEPS.width - STEPS.gap * Math.max(0, blocks.length - 1);
+  let x = 0;
+  return Arr.map(blocks, (block) => {
+    const width = total > 0 ? (block.seconds / total) * usable : 0;
+    const span = { x, width };
+    x += width + STEPS.gap;
+    return span;
+  });
+};
+
+/** The height of a target in the step chart: one pixel per percent of CP, capped. */
+const pctHeight = (pct: number | null): number => Math.min(STEPS.maxPct, Math.max(0, pct ?? 0));
+
+/** A percent of the width of a chart, for an HTML label over the chart. */
+const leftPct = (x: number, width: number): string => `${((x / width) * 100).toFixed(2)}%`;
+
+/** The step between two time labels, in minutes, so a chart shows at most five labels. */
+const timeStepMinutes = (totalMinutes: number): number =>
+  Option.getOrElse(
+    Arr.findFirst([5, 10, 12, 15, 20, 30, 60], (step) => totalMinutes / step <= 4),
+    () => 120,
   );
 
-/** One number input of the builder with its label. */
-const numberInput = (
+/** The time labels under a chart: whole steps of minutes from the start to the end. */
+const timeLabels = <M>(h: Html.H<M>, totalSeconds: number) => {
+  const minutes = totalSeconds / 60;
+  const step = timeStepMinutes(minutes);
+  const marks = Arr.filter(
+    Arr.map(Arr.range(0, Math.floor(minutes / step)), (index) => index * step),
+    (mark) => mark <= minutes,
+  );
+  return h.div.class("rr-prep-time").children(
+    Arr.map(marks, (mark, index) =>
+      h.span
+        .key(String(mark))
+        .attr("data-edge", index === 0 ? "start" : mark === minutes ? "end" : undefined)
+        .style({ left: leftPct(mark, minutes) })
+        .children(`${mark}\u2032`),
+    ),
+  );
+};
+
+/** The bracket and the count over the blocks of each repeat of the step chart. */
+const repeatBrackets = <M>(
+  h: Html.H<M>,
+  blocks: ReadonlyArray<PlannedBlock>,
+  spans: ReadonlyArray<{ readonly x: number; readonly width: number }>,
+) => {
+  const repeats = Arr.dedupe(
+    Arr.filter(
+      Arr.map(blocks, (block) => block.repeat),
+      (repeat) => repeat !== null,
+    ),
+  );
+  return Arr.flatMap(repeats, (repeat) => {
+    const inside = Arr.filter(
+      Arr.map(blocks, (block, index) => ({ block, span: spans[index] })),
+      ({ block }) => block.repeat === repeat,
+    );
+    const first = inside[0]?.span;
+    const last = inside[inside.length - 1]?.span;
+    const rounds = Arr.reduce(inside, 0, (high, { block }) => Math.max(high, block.round ?? 0));
+    if (first === undefined || last === undefined) {
+      return [];
+    }
+    const x1 = first.x + 1;
+    const x2 = last.x + last.width - 1;
+    return [
+      {
+        key: String(repeat),
+        path: `M${x1.toFixed(1)} 22V9H${x2.toFixed(1)}V22`,
+        middle: (x1 + x2) / 2,
+        text: `${rounds}x`,
+      },
+    ];
+  });
+};
+
+/** The outline around the first work step of the step chart: the step that the runner edits. */
+const editedOutline = <M>(
+  h: Html.H<M>,
+  blocks: ReadonlyArray<PlannedBlock>,
+  spans: ReadonlyArray<{ readonly x: number; readonly width: number }>,
+) => {
+  const index = Arr.findFirstIndex(blocks, (block) => block.kind === "work");
+  const span = Option.getOrUndefined(Option.flatMap(index, (at) => Arr.get(spans, at)));
+  const block = Option.getOrUndefined(Option.flatMap(index, (at) => Arr.get(blocks, at)));
+  if (span === undefined || block === undefined) {
+    return [];
+  }
+  const top = pctHeight(block.highPct ?? blockMiddle(block)) + 3;
+  return [
+    h.rect.key("edited").attrs({
+      x: (span.x - 2).toFixed(1),
+      y: (STEPS.base - top).toFixed(1),
+      width: (span.width + 4).toFixed(1),
+      height: top.toFixed(1),
+      rx: "4",
+      fill: "none",
+      stroke: palette.ink,
+      "stroke-width": "1.6",
+    }),
+  ];
+};
+
+/**
+ * The step chart of the builder: a block per step on the time axis, as
+ * high as its target in percent of CP with a pale cap for the band, the
+ * dashed CP line, a bracket over each repeat, an outline around the edited
+ * work step, and the names of the first and the last step.
+ */
+const stepChart = <M>(h: Html.H<M>, built: Workout, cpWatts: number) => {
+  const blocks = plannedBlocks(built);
+  const spans = blockSpans(blocks);
+  const total = Arr.reduce(blocks, 0, (sum, block) => sum + block.seconds);
+  const brackets = repeatBrackets(h, blocks, spans);
+  const cpY = STEPS.base - 100;
+  const named = Arr.filter(
+    [0, blocks.length - 1],
+    (index, position) => position === 0 || index > 0,
+  );
+  return h.div
+    .class("rr-prep-steps")
+    .attrs({ role: "img", "aria-label": structureLine(built) })
+    .children(
+      h.svg
+        .attrs({
+          viewBox: `0 0 ${STEPS.width} ${STEPS.height}`,
+          width: String(STEPS.width),
+          height: String(STEPS.height),
+          "aria-hidden": "true",
+        })
+        .children(
+          ...Arr.flatMap(blocks, (block, index) => {
+            const span = spans[index];
+            if (span === undefined) {
+              return [];
+            }
+            const low = pctHeight(block.lowPct ?? blockMiddle(block));
+            const high = pctHeight(block.highPct ?? blockMiddle(block));
+            const color = blockColor(block);
+            return [
+              h.rect.key(`b${index}`).attrs({
+                x: span.x.toFixed(1),
+                y: (STEPS.base - low).toFixed(1),
+                width: span.width.toFixed(1),
+                height: low.toFixed(1),
+                rx: "3",
+                fill: color,
+              }),
+              high > low
+                ? h.rect.key(`c${index}`).attrs({
+                    x: span.x.toFixed(1),
+                    y: (STEPS.base - high).toFixed(1),
+                    width: span.width.toFixed(1),
+                    height: (high - low).toFixed(1),
+                    rx: "2",
+                    fill: `${color}61`,
+                  })
+                : null,
+            ];
+          }),
+          h.line.attrs({
+            x1: "0",
+            x2: String(STEPS.width),
+            y1: String(cpY),
+            y2: String(cpY),
+            stroke: "#1F1D1A8C",
+            "stroke-dasharray": "3 3",
+          }),
+          ...Arr.map(brackets, (bracket) =>
+            h.path.key(`r${bracket.key}`).attrs({
+              d: bracket.path,
+              fill: "none",
+              stroke: palette.deepOlive,
+              "stroke-width": "1.5",
+              "stroke-linejoin": "round",
+            }),
+          ),
+          ...editedOutline(h, blocks, spans),
+        ),
+      ...Arr.map(brackets, (bracket) =>
+        h.span
+          .key(`rc${bracket.key}`)
+          .class("rr-prep-steps-count")
+          .style({ left: leftPct(bracket.middle, STEPS.width) })
+          .children(bracket.text),
+      ),
+      h.span.class("rr-prep-steps-cp").children(`CP ${numberText(cpWatts)} W`),
+      ...Arr.flatMap(named, (index) => {
+        const block = blocks[index];
+        const span = spans[index];
+        return block === undefined || span === undefined || span.width < 100
+          ? []
+          : [
+              h.span
+                .key(`n${index}`)
+                .class("rr-prep-steps-name")
+                .style({ left: leftPct(span.x + 9, STEPS.width) })
+                .children(`${block.name} ${clockText(block.seconds)}`),
+            ];
+      }),
+      timeLabels(h, total),
+    );
+};
+
+/** A number field of the step table: the input and its unit inside one 28 px box. */
+const numberField = (
   h: Html.H<BuilderMessage>,
   field: BuilderField,
   label: string,
   value: number,
-) =>
-  h.label.class("rr-field").children(
-    label,
-    h.input
-      .class("rr-input")
-      .attrs({
-        type: "number",
-        inputmode: "decimal",
-        name: field,
-        min: String(LIMITS[field].min),
-        max: String(LIMITS[field].max),
-        step: String(LIMITS[field].step),
-      })
-      .value(String(value))
-      .on("change", ({ value: text }) => BuilderMessage.UpdatedField({ field, text })),
-  );
-
-/** The catalogue list: one button per starter workout, the chosen one pressed. */
-const catalogueList = (h: Html.H<BuilderMessage>, chosen: string) =>
-  h.div.class("rr-card", "rr-card-pad").children(
-    cardHeading(h, "Catalogue"),
-    h.ul
-      .class("rr-workout-list")
-      .style({ marginTop: "10px" })
-      .children(
-        Arr.map(STARTER_CATALOGUE, (item) =>
-          h.li.key(item.id).children(
-            h.button
-              .attrs({ type: "button", "aria-pressed": ariaFlag(item.id === chosen) })
-              .on("click", BuilderMessage.ChoseWorkout({ workoutId: item.id }))
-              .children(
-                h.b(item.name),
-                h.span.class("rr-muted").children(clockText(workoutSeconds(item))),
-                h.small(structureLine(item)),
-              ),
-          ),
-        ),
-      ),
-  );
-
-/** The label of W' in the readout, by whether it comes from the runner's CP fit or the default. */
-const W_PRIME_LABELS: Readonly<Record<"fitted" | "default", string>> = {
-  fitted: "W' (fitted)",
-  default: "W' (default)",
+  unit: string | null,
+) => {
+  const limit = limitOf(field);
+  return h.span
+    .class("rr-prep-field")
+    .attr("data-field", field)
+    .children(
+      h.input
+        .attrs({
+          type: "number",
+          inputmode: "decimal",
+          name: field,
+          "aria-label": label,
+          min: String(limit.min),
+          max: String(limit.max),
+          step: field === "reps" ? "1" : field === "workMinutes" ? "0.5" : "0.1",
+        })
+        .value(numberText(value, Number.isInteger(value) ? 0 : 1))
+        .on("change", ({ value: text }) => BuilderMessage.UpdatedField({ field, text })),
+      unit === null ? null : h.span.attr("aria-hidden", "true").children(unit),
+    );
 };
 
-/** The W' readout: the verdict of `validateWorkout`, the lowest balance and the inputs used. */
-const wPrimeReadout = <M>(
+/** The watts of a target band at the CP, such as `198–229 W`, or `-` without a band. */
+const wattsText = (item: WorkoutStep, cpWatts: number): string =>
+  item.target.type === "percentCp"
+    ? `${Math.round((cpWatts * item.target.lowPct) / 100)}\u2013${Math.round((cpWatts * item.target.highPct) / 100)} W`
+    : "-";
+
+/** The note of a work step: below or above CP, or `null`. */
+const cpNote = (item: WorkoutStep): string | null => {
+  if (item.kind !== "work" || item.target.type !== "percentCp") {
+    return null;
+  }
+  return item.target.highPct < 100 ? "Below CP" : item.target.lowPct > 100 ? "Above CP" : null;
+};
+
+/** The colour swatch and the name of a step. */
+const kindCell = <M>(h: Html.H<M>, item: WorkoutStep) =>
+  h.span.class("rr-prep-kind").children(
+    h.i.style({
+      background: blockColor({
+        kind: item.kind,
+        name: item.name,
+        startSeconds: 0,
+        seconds: 0,
+        lowPct: item.target.type === "percentCp" ? item.target.lowPct : null,
+        highPct: item.target.type === "percentCp" ? item.target.highPct : null,
+        repeat: null,
+        round: null,
+      }),
+    }),
+    item.name,
+  );
+
+/** The low and the high target of a step as plain text. */
+const targetCell = <M>(h: Html.H<M>, item: WorkoutStep) =>
+  item.target.type === "percentCp"
+    ? h.span
+        .class("rr-prep-target")
+        .children(
+          h.b(numberText(item.target.lowPct, Number.isInteger(item.target.lowPct) ? 0 : 1)),
+          h.span.children("to"),
+          h.b(numberText(item.target.highPct, Number.isInteger(item.target.highPct) ? 0 : 1)),
+          h.small("%"),
+        )
+    : h.span.class("rr-prep-target").children("-");
+
+/**
+ * One row of the step table. The first work step is the edited step: its
+ * duration and its target are inputs, and the row takes the olive tint.
+ */
+const stepRow = (
+  h: Html.H<BuilderMessage>,
+  key: string,
+  item: WorkoutStep,
+  edited: boolean,
+  cpWatts: number,
+) =>
+  h.tr
+    .key(key)
+    .attr("data-edited", edited ? "true" : undefined)
+    .children(
+      h.td(kindCell(h, item)),
+      h.td(
+        edited
+          ? numberField(
+              h,
+              "workMinutes",
+              "Work (min)",
+              item.end.type === "seconds" ? item.end.seconds / 60 : 0,
+              "min",
+            )
+          : h.span
+              .class("rr-prep-plain")
+              .children(
+                item.end.type === "seconds" ? clockText(item.end.seconds) : "-",
+                h.small(" min"),
+              ),
+      ),
+      h.td(
+        edited && item.target.type === "percentCp"
+          ? h.span
+              .class("rr-prep-target")
+              .children(
+                numberField(h, "workLowPct", "Work (% CP)", item.target.lowPct, null),
+                h.span.children("to"),
+                numberField(h, "workHighPct", "Work up to (% CP)", item.target.highPct, "%"),
+              )
+          : targetCell(h, item),
+      ),
+      h.td.class("rr-prep-watts").children(wattsText(item, cpWatts)),
+      h.td.class("rr-prep-note").children(cpNote(item)),
+    );
+
+/** The time of the steps of a repeat block, in seconds. */
+const repeatSeconds = (steps: ReadonlyArray<WorkoutStep>, count: number): number =>
+  count *
+  Arr.reduce(steps, 0, (sum, item) => sum + (item.end.type === "seconds" ? item.end.seconds : 0));
+
+/**
+ * The step table of the builder: a row per step, and a group with the
+ * repeat count and the time of the block for each repeat.
+ */
+const stepTable = (
+  h: Html.H<BuilderMessage>,
+  built: Workout,
+  editsRepeat: boolean,
+  cpWatts: number,
+) => {
+  let editedSeen = false;
+  const isEdited = (item: WorkoutStep): boolean => {
+    if (editedSeen || item.kind !== "work") {
+      return false;
+    }
+    editedSeen = true;
+    return true;
+  };
+  let repeatSeen = false;
+  return h.table
+    .class("rr-prep-step-table")
+    .attr("aria-label", "Workout steps")
+    .children(
+      h.thead(
+        h.tr(
+          h.th.attr("scope", "col").children("Kind"),
+          h.th.attr("scope", "col").children("Duration"),
+          h.th.attr("scope", "col").children("Target %CP"),
+          h.th.attr("scope", "col").children(`At CP ${numberText(cpWatts)} W`),
+          h.th.attr("scope", "col").children(h.span.class("rr-visually-hidden").children("Note")),
+        ),
+      ),
+      ...Arr.map(built.elements, (element, index) => {
+        if (element.type === "step") {
+          return h.tbody
+            .key(`e${index}`)
+            .children(stepRow(h, `s${index}`, element, isEdited(element), cpWatts));
+        }
+        const editable = editsRepeat && !repeatSeen;
+        repeatSeen = true;
+        return h.tbody
+          .key(`e${index}`)
+          .class("rr-prep-repeat")
+          .children(
+            h.tr
+              .class("rr-prep-repeat-head")
+              .children(
+                h.td
+                  .attr("colspan", "5")
+                  .children(
+                    h.span
+                      .class("rr-prep-repeat-chip")
+                      .children(editable ? "Repeat" : `Repeat ${element.count}x`),
+                    editable ? numberField(h, "reps", "Repeats", element.count, "x") : null,
+                    h.span
+                      .class("rr-muted")
+                      .children(
+                        `${clockText(repeatSeconds(element.steps, element.count))} in the block`,
+                      ),
+                  ),
+              ),
+            ...Arr.map(element.steps, (item, inner) =>
+              stepRow(h, `s${index}-${inner}`, item, isEdited(item), cpWatts),
+            ),
+          );
+      }),
+    );
+};
+
+/** The size of the W' chart, in pixels. CSS scales it to the column. */
+const BALANCE = { width: 770, height: 120 };
+
+/** The y position of a share of W' in the W' chart. */
+const shareY = (share: number): number => BALANCE.height * (1 - share);
+
+/** The path of the W' balance over the workout, and the same path closed to the base. */
+const balancePaths = (
+  trace: ReadonlyArray<BalancePoint>,
+  total: number,
+  physiology: Physiology,
+): { readonly line: string; readonly area: string } => {
+  const x = (seconds: number): number => (total > 0 ? (seconds / total) * BALANCE.width : 0);
+  const line = Arr.join(
+    Arr.map(
+      trace,
+      (point, index) =>
+        `${index === 0 ? "M" : "L"}${x(point.seconds).toFixed(1)} ${shareY(balanceShare(point.joules, physiology)).toFixed(1)}`,
+    ),
+    " ",
+  );
+  return { line, area: `${line} L${BALANCE.width} ${BALANCE.height} L0 ${BALANCE.height} Z` };
+};
+
+/** The lowest point of the W' balance, or `null` when the workout does not use W'. */
+const floorPoint = (
+  trace: ReadonlyArray<BalancePoint>,
+  physiology: Physiology,
+): BalancePoint | null => {
+  if (!Arr.isReadonlyArrayNonEmpty(trace)) {
+    return null;
+  }
+  const lowest = Arr.reduce(trace, Arr.headNonEmpty(trace), (low, point) =>
+    point.joules < low.joules ? point : low,
+  );
+  return lowest.joules >= physiology.wPrimeJoules ? null : lowest;
+};
+
+/** The words for the moment of the floor: after a rep, or after a step. */
+const floorMoment = (blocks: ReadonlyArray<PlannedBlock>, seconds: number): string => {
+  const before = Arr.filter(blocks, (block) => block.startSeconds + block.seconds <= seconds + 1);
+  const last = Arr.findLast(before, (block) => block.kind === "work");
+  return Option.match(last, {
+    onNone: () => "",
+    onSome: (block) =>
+      block.round === null ? ` after ${Str.toLowerCase(block.name)}` : ` after rep ${block.round}`,
+  });
+};
+
+/**
+ * The W' chart: the balance in percent of W' over the workout, the work
+ * steps shaded and named, the safety band under 25 %, and the floor with
+ * its tag.
+ */
+const balanceChart = <M>(h: Html.H<M>, built: Workout, physiology: Physiology) => {
+  const blocks = plannedBlocks(built);
+  const total = Arr.reduce(blocks, 0, (sum, block) => sum + block.seconds);
+  const trace = wPrimeTrace(built, physiology);
+  const paths = balancePaths(trace, total, physiology);
+  const floor = floorPoint(trace, physiology);
+  const x = (seconds: number): number => (total > 0 ? (seconds / total) * BALANCE.width : 0);
+  const work = Arr.filter(blocks, (block) => block.kind === "work");
+  const safetyY = shareY(SAFETY_SHARE);
+  const floorShare = floor === null ? 1 : balanceShare(floor.joules, physiology);
+  return h.div.class("rr-prep-balance").children(
+    h.div
+      .class("rr-prep-balance-y")
+      .attr("aria-hidden", "true")
+      .children(
+        Arr.map(["100%", "75%", "50%", "25%", "0%"], (label) => h.span.key(label).children(label)),
+      ),
+    h.div.class("rr-prep-balance-main").children(
+      h.div.class("rr-prep-balance-plot").children(
+        h.svg
+          .attrs({
+            viewBox: `0 0 ${BALANCE.width} ${BALANCE.height}`,
+            width: String(BALANCE.width),
+            height: String(BALANCE.height),
+            role: "img",
+            "aria-label": "W' balance over the workout",
+          })
+          .children(
+            ...Arr.map([0, 0.25, 0.5], (share) =>
+              h.line.key(`g${share}`).attrs({
+                x1: "0",
+                x2: String(BALANCE.width),
+                y1: String(share * BALANCE.height),
+                y2: String(share * BALANCE.height),
+                stroke: palette.border,
+              }),
+            ),
+            ...Arr.map(work, (block, index) =>
+              h.rect.key(`w${index}`).attrs({
+                x: x(block.startSeconds).toFixed(1),
+                y: "0",
+                width: (x(block.startSeconds + block.seconds) - x(block.startSeconds)).toFixed(1),
+                height: String(BALANCE.height),
+                fill: "#56633F17",
+              }),
+            ),
+            h.rect.attrs({
+              x: "0",
+              y: String(safetyY),
+              width: String(BALANCE.width),
+              height: String(BALANCE.height - safetyY),
+              fill: "#C9A9C033",
+            }),
+            h.line.attrs({
+              x1: "0",
+              x2: String(BALANCE.width),
+              y1: String(safetyY),
+              y2: String(safetyY),
+              stroke: palette.deepHeather,
+              "stroke-dasharray": "4 3",
+            }),
+            h.path.attrs({ d: paths.area, fill: "#56633F1F" }),
+            h.path.attrs({
+              d: paths.line,
+              fill: "none",
+              stroke: palette.deepOlive,
+              "stroke-width": "2",
+              "stroke-linejoin": "round",
+            }),
+            ...(floor === null
+              ? []
+              : [
+                  h.line.key("floor-line").attrs({
+                    x1: x(floor.seconds).toFixed(1),
+                    x2: x(floor.seconds).toFixed(1),
+                    y1: "26",
+                    y2: shareY(floorShare).toFixed(1),
+                    stroke: palette.ink,
+                    "stroke-dasharray": "2 2",
+                  }),
+                  h.circle.key("floor-dot").attrs({
+                    cx: x(floor.seconds).toFixed(1),
+                    cy: shareY(floorShare).toFixed(1),
+                    r: "4",
+                    fill: palette.surface,
+                    stroke: palette.ink,
+                    "stroke-width": "1.8",
+                  }),
+                ]),
+          ),
+        ...Arr.flatMap(work, (block, index) =>
+          x(block.startSeconds + block.seconds) - x(block.startSeconds) < 30
+            ? []
+            : [
+                h.span
+                  .key(`rl${index}`)
+                  .class("rr-prep-balance-rep")
+                  .attr("aria-hidden", "true")
+                  .style({
+                    left: leftPct(x(block.startSeconds + block.seconds / 2), BALANCE.width),
+                  })
+                  .children(block.round === null ? block.name : `Rep ${block.round}`),
+              ],
+        ),
+        floor === null
+          ? null
+          : h.span
+              .class("rr-prep-balance-floor")
+              .children(
+                `Floor ${pctText(floorShare)} \u00b7 ${numberText(floor.joules / 1000, 1)} kJ${floorMoment(blocks, floor.seconds)}`,
+              ),
+        h.span
+          .class("rr-prep-balance-safety")
+          .attr("aria-hidden", "true")
+          .children("Safety line 25%"),
+      ),
+      timeLabels(h, total),
+    ),
+  );
+};
+
+/** One readout of the W' card: an uppercase micro label and the value. */
+const readout = <M>(h: Html.H<M>, label: string, value: string) =>
+  h.div.key(label).children(h.dt(label), h.dd(value));
+
+/**
+ * The W' card: the verdict of `validateWorkout`, the CP and W' that the
+ * check uses, the floor and the finish of the balance, and the W' chart.
+ */
+const balanceCard = <M>(
   h: Html.H<M>,
   built: Workout,
   physiology: Physiology,
@@ -232,39 +903,43 @@ const wPrimeReadout = <M>(
   const verdict = workoutVerdict(built, physiology);
   const trace = wPrimeTrace(built, physiology);
   const lowest = Math.max(0, lowestBalance(trace));
-  return h.div
-    .class("rr-stack")
-    .style({ gap: "8px" })
+  const finish = Option.match(Arr.last(trace), {
+    onNone: () => 1,
+    onSome: (point) => balanceShare(point.joules, physiology),
+  });
+  const floorShare = balanceShare(lowest, physiology);
+  return h.section
+    .class("rr-card", "rr-prep-balance-card")
+    .attr("aria-label", "W' balance")
     .children(
-      h.div
-        .class("rr-card-head")
-        .style({ margin: "0" })
+      h.div.class("rr-prep-balance-head").children(
+        h.h3("Live W\u2032 balance"),
+        h.span
+          .class("rr-prep-verdict")
+          .attr("data-ok", String(verdict.ok))
+          .children(
+            icon(h, verdict.ok ? "check" : "target", 12),
+            h.span
+              .attr("role", "status")
+              .children(
+                verdict.ok
+                  ? "Feasible"
+                  : `Not feasible${verdict.stepName === null ? "" : ` at ${verdict.stepName}`}`,
+              ),
+            verdict.ok ? ` \u00b7 W\u2032 floor ${pctText(floorShare)}` : null,
+          ),
+      ),
+      h.dl
+        .class("rr-prep-readouts")
         .children(
-          h.span
-            .class("rr-verdict")
-            .attrs({ role: "status", "data-ok": String(verdict.ok) })
-            .children(
-              icon(h, verdict.ok ? "check" : "target", 15),
-              verdict.ok
-                ? "Feasible"
-                : `Not feasible${verdict.stepName === null ? "" : ` at ${verdict.stepName}`}`,
-            ),
-          h.dl
-            .class("rr-stat-line")
-            .children(
-              h.div(h.dt("Lowest W'"), h.dd(`${numberText(lowest / 1000, 1)} kJ`)),
-              h.div(
-                h.dt("Share"),
-                h.dd(`${numberText((lowest / physiology.wPrimeJoules) * 100)}%`),
-              ),
-              h.div(h.dt(CP_LABELS[cpSource]), h.dd(`${numberText(physiology.cpWatts)} W`)),
-              h.div(
-                h.dt(W_PRIME_LABELS[wPrimeSource]),
-                h.dd(
-                  `${numberText(physiology.wPrimeJoules / 1000, wPrimeSource === "fitted" ? 1 : 0)} kJ`,
-                ),
-              ),
-            ),
+          readout(h, CP_LABELS[cpSource], `${numberText(physiology.cpWatts)} W`),
+          readout(
+            h,
+            W_PRIME_LABELS[wPrimeSource],
+            `${numberText(physiology.wPrimeJoules / 1000, wPrimeSource === "fitted" ? 1 : 0)} kJ`,
+          ),
+          readout(h, "Floor", `${pctText(floorShare)} \u00b7 ${numberText(lowest / 1000, 1)} kJ`),
+          readout(h, "Finish", pctText(finish)),
         ),
       verdict.ok
         ? null
@@ -273,67 +948,48 @@ const wPrimeReadout = <M>(
             .class("rr-alert")
             .style({ margin: "0" })
             .children(verdict.reason),
-      balanceChart(h, trace, physiology),
+      h.div
+        .class("rr-prep-chart-scroll")
+        .attrs({ tabindex: "0", role: "region", "aria-label": "W' balance chart" })
+        .children(balanceChart(h, built, physiology)),
     );
 };
 
-/** The builder card: the strip, the structure line, the inputs and the W' readout. */
-const builderCard = (
-  h: Html.H<BuilderMessage>,
-  model: BuilderModel,
-  cp: EffectiveCp | null,
-  fittedWPrimeJ: number | null,
-) => {
+/** The builder card: the head with the reset, the step chart and the step table. */
+const builderCard = (h: Html.H<BuilderMessage>, model: BuilderModel, physiology: Physiology) => {
   const base = workoutById(model.workoutId);
   const built = builtWorkout(model);
-  const wPrimeSource: "fitted" | "default" = fittedWPrimeJ === null ? "default" : "fitted";
-  const physiology: Physiology = {
-    cpWatts: cp?.watts ?? DEFAULT_CP_WATTS,
-    wPrimeJoules: fittedWPrimeJ ?? DEFAULT_W_PRIME_J,
-  };
-  return h.div.class("rr-card", "rr-card-pad", "rr-stack").children(
-    h.div
-      .class("rr-card-head")
-      .style({ margin: "0" })
-      .children(
-        cardHeading(h, built.name),
+  return h.section
+    .class("rr-card", "rr-prep-builder")
+    .attr("aria-label", built.name)
+    .children(
+      h.div.class("rr-prep-builder-head").children(
+        h.h2(built.name),
         h.span.class("rr-muted").children(clockText(workoutSeconds(built))),
+        h.span.class("rr-prep-grow"),
+        h.button
+          .attr("type", "button")
+          .class("rr-button", "rr-button-quiet")
+          .on("click", BuilderMessage.ResetWorkout())
+          .children(icon(h, "restore", 14), "Reset"),
       ),
-    h.div
-      .class("rr-strip-wrap")
-      .attrs({ tabindex: "0", role: "region", "aria-label": "Workout structure" })
-      .children(
-        WorkoutStripView(h, {
-          key: "strip",
-          props: { steps: stripSteps(built), width: CHART.width, height: 42 },
-        }),
-      ),
-    h.p.class("rr-muted").style({ margin: "0" }).children(structureLine(built)),
-    h.div
-      .class("rr-form")
-      .children(
-        hasRepeat(base) ? numberInput(h, "reps", "Repeats", model.reps) : null,
-        numberInput(h, "workMinutes", "Work (min)", model.workMinutes),
-        numberInput(h, "workPct", "Work (% CP)", model.workPct),
-        h.div
-          .class("rr-form-actions")
-          .children(
-            h.button
-              .attr("type", "button")
-              .class("rr-button", "rr-button-quiet", "rr-button-sm")
-              .on("click", BuilderMessage.ResetWorkout())
-              .children("Reset"),
-          ),
-      ),
-    wPrimeReadout(h, built, physiology, cp?.source ?? "default", wPrimeSource),
-  );
+      h.div
+        .class("rr-prep-steps-wrap")
+        .attrs({ tabindex: "0", role: "region", "aria-label": "Workout structure" })
+        .children(stepChart(h, built, physiology.cpWatts)),
+      h.div
+        .class("rr-prep-step-table-wrap")
+        .children(stepTable(h, built, hasRepeat(base), physiology.cpWatts)),
+    );
 };
 
 /**
- * The workout catalogue and the W' builder: the starter workouts, and the
- * chosen workout as a strip with its repeat count, work duration and work
- * intensity. The readout checks the workout with `validateWorkout` and
- * draws the W' balance for the critical power and fitted W' of the runner.
+ * The workout catalogue and the W' builder: the starter workouts as cards
+ * with their W' check, and the chosen workout as a step chart and a step
+ * table, where the runner edits the repeat count and the duration and the
+ * target of the work step. The W' card checks the workout with
+ * `validateWorkout` and draws the W' balance for the critical power and
+ * fitted W' of the runner.
  */
 export const WorkoutBuilder = Html.component({
   name: "WorkoutBuilder",
@@ -352,29 +1008,34 @@ export const WorkoutBuilder = Html.component({
       ChoseWorkout: ($, { workoutId }) => $.set(modelOf(workoutById(workoutId))),
       UpdatedField: ($, { field, text }) => {
         const value = fieldValue(field, text);
-        return value === null ? $.evolve({}) : $.evolve({ [field]: value });
+        return value === null ? $.evolve({}) : $.set(withField($.model, field, value));
       },
       ResetWorkout: ($) => $.set(modelOf(workoutById($.model.workoutId))),
     },
     view: (h, model) => {
-      const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
-      const fittedCp = AsyncResult.isSuccess(h.queries.fitness)
-        ? finite(h.queries.fitness.value.latestCpWatts)
-        : null;
-      const settings = AsyncResult.isSuccess(h.queries.settings)
-        ? h.queries.settings.value.settings
-        : null;
-      const fit = runs === null || fittedCp === null ? null : criticalPowerFit(runs);
-      const fittedWPrimeJ =
-        fit !== null && Number.isFinite(fit.wPrimeKj) && fit.wPrimeKj > 0
-          ? Math.round(fit.wPrimeKj * 1000)
-          : null;
+      const runner = runnerPhysiology(h.queries.runs, h.queries.fitness, h.queries.settings);
+      const physiology: Physiology = {
+        cpWatts: runner.cp?.watts ?? DEFAULT_CP_WATTS,
+        wPrimeJoules: runner.fittedWPrimeJ ?? DEFAULT_W_PRIME_J,
+      };
+      const built = builtWorkout(model);
       return h.section
-        .class("rr-grid2", "rr-builder")
+        .class("rr-prep-workouts")
         .attr("aria-label", "Workouts")
         .children(
-          catalogueList(h, model.workoutId),
-          builderCard(h, model, effectiveCp(settings, fittedCp), fittedWPrimeJ),
+          catalogueColumn(h, model.workoutId, physiology),
+          h.div
+            .class("rr-prep-builder-column")
+            .children(
+              builderCard(h, model, physiology),
+              balanceCard(
+                h,
+                built,
+                physiology,
+                runner.cp?.source ?? "default",
+                runner.fittedWPrimeJ === null ? "default" : "fitted",
+              ),
+            ),
         );
     },
   })
