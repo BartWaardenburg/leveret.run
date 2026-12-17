@@ -18,6 +18,7 @@ import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
 import { AppRoute } from "./routes.ts";
+import { PlanRibbon } from "./PlanRibbon.ts";
 import { TelemetryRibbon } from "./TelemetryRibbon.ts";
 import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
@@ -120,12 +121,17 @@ const protectedTitle = (route: AppRoute): string | null =>
 
 /**
  * The telemetry ribbon of a page that shows the data of one user, or
- * `null` on a public page and without a session.
+ * `null` on a public page and without a session. The plan page has its own
+ * ribbon, as in the Paper design.
  */
-const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) =>
-  userId === null || protectedTitle(route) === null
-    ? null
+const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
+  if (userId === null || protectedTitle(route) === null) {
+    return null;
+  }
+  return route._tag === "Plan"
+    ? PlanRibbon(h, { key: `plan-ribbon-${userId}`, props: { userId } })
     : TelemetryRibbon(h, { key: `ribbon-${userId}`, props: { userId } });
+};
 
 /** The session of the browser as the `session` query holds it. */
 type SessionResult = AsyncResult.AsyncResult<

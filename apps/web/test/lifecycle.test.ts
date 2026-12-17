@@ -360,7 +360,7 @@ describe("the persisted plan", () => {
           const status = HtmlLocator.role("status");
           yield* play.expect(status).toHaveText("Starter plan");
           yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
-          yield* play.click(HtmlLocator.role("button", { name: "Apply change" }));
+          yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
           yield* play.expect(status).toHaveText("Saved");
 
           const [first] = yield* putBodies(starterApi);
@@ -408,7 +408,7 @@ describe("the persisted plan", () => {
           expect(second.goalRace).toStrictEqual(first.goalRace);
 
           yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
-          yield* play.click(HtmlLocator.role("button", { name: "Apply change" }));
+          yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
           yield* play.expect(status).toHaveText("Saved");
           const bodies = yield* putBodies(starterApi);
           expect(bodies).toHaveLength(3);
@@ -523,7 +523,7 @@ describe("the persisted plan", () => {
         const status = HtmlLocator.role("status");
         yield* play.expect(status).toHaveText("Saved");
         yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
-        yield* play.click(HtmlLocator.role("button", { name: "Apply change" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
         yield* play.expect(status).toHaveText("Saved");
 
         yield* play.type(goal, "xx");
@@ -560,7 +560,7 @@ describe("the persisted plan", () => {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
           yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
-          yield* play.click(HtmlLocator.role("button", { name: "Apply change" }));
+          yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
           yield* play
             .expect(HtmlLocator.role("alert"))
             .toHaveText("Plan not saved. The API does not answer.");
