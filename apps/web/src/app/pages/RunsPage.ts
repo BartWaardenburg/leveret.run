@@ -1,4 +1,10 @@
-import type { CpHistoryEntry, FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
+import {
+  type CpHistoryEntry,
+  type FitnessReportDocument,
+  type RunSummary,
+  RunSurface,
+} from "@leveret/contract/Runs";
+import type { Shoe } from "@leveret/contract/Shoes";
 import { WorkoutFamily } from "@leveret/contract/Workout";
 import { effortMeter, heartRateMicroBar, resultPill } from "@leveret/ui/components/EffortView";
 import { icon } from "@leveret/ui/components/icons";
@@ -6,11 +12,13 @@ import { leveretMark } from "@leveret/ui/components/LeveretMark";
 import { RunSignatureView } from "@leveret/ui/components/RunSignatureView";
 import { effortLevel, heartRateBar } from "@leveret/ui/geometry/effort";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Head, UiSchema } from "effect/ui";
+import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
   clockText,
@@ -24,7 +32,7 @@ import {
   signatureBars,
   timeText,
 } from "../format.ts";
-import { GetFitness, ListRuns } from "../leveret.ts";
+import { GetFitness, ListRuns, ListShoes } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
 import {
   type BestEffort,
@@ -34,37 +42,58 @@ import {
   hoursText,
   matchesFilter,
   personalBest,
+  relativeWeekName,
   type RunFilter,
   type RunLoad,
   runLoads,
   type RunWeek,
+  SURFACE_NAMES,
+  shoeName,
 } from "../runStats.ts";
-import { familyBadge, loading, pageHeading, readFailure } from "../view.ts";
+import { ariaFlag, familyBadge, loading, pageHeading, readFailure } from "../view.ts";
 
-/** The size of the run signature in a row, in pixels. */
-const SIGNATURE = { width: 176, height: 34 };
+/** The size and the number of bars of the run signature in a row, as in the run row of the Paper design. */
+const SIGNATURE = { width: 176, height: 34, bars: 44 };
 
-/** The value of the family filter that shows every family. */
-const ALL_FAMILIES = "all";
+/** The value of a filter that lets every run pass. */
+const ALL = "all";
 
 /** The family filter: one family, or all of them. */
-const FamilyFilter = Schema.Union([WorkoutFamily, Schema.Literal(ALL_FAMILIES)]);
+const FamilyFilter = Schema.Union([WorkoutFamily, Schema.Literal(ALL)]);
+
+/** The surface filter: one surface, or all of them. */
+const SurfaceFilter = Schema.Union([RunSurface, Schema.Literal(ALL)]);
 
 const RunsMessage = UiSchema.TaggedEnum({
   UpdatedQuery: { text: Schema.String },
   ChoseFamily: { value: Schema.String },
+  ChoseShoe: { value: Schema.String },
+  ChoseSurface: { value: Schema.String },
   ToggledBests: { on: Schema.Boolean },
   ClearedFilters: {},
+  ReadClock: { now: Schema.Finite },
 });
 
 type RunsMessage = typeof RunsMessage.Type;
 
+/** Reads the clock of the browser, to name this week and last week. */
+const ReadClock = Command.make("leveret/RunsReadClock", {}, () =>
+  Clock.currentTimeMillis.pipe(Effect.map((now) => RunsMessage.ReadClock({ now }))),
+);
+
 /** The family of a filter choice, or all families for a value that is not a family. */
 const familyChoice = (value: string): typeof FamilyFilter.Type =>
-  Schema.is(WorkoutFamily)(value) ? value : ALL_FAMILIES;
+  Schema.is(WorkoutFamily)(value) ? value : ALL;
 
-/** The text of a missing value. */
-const MISSING = "-";
+/** The surface of a filter choice, or all surfaces for a value that is not a surface. */
+const surfaceChoice = (value: string): typeof SurfaceFilter.Type =>
+  Schema.is(RunSurface)(value) ? value : ALL;
+
+/** The filters of the runs list that no choice narrows. */
+const NO_FILTER: RunFilter = { query: "", family: ALL, shoe: ALL, surface: ALL, bestsOnly: false };
+
+/** The text of a missing value in a row, as the run row of the Paper design shows it. */
+const MISSING = "\u2013";
 
 /** The derived values of the runs list that each row reads. */
 interface ListContext {
@@ -261,7 +290,7 @@ const COLUMN_HEADS: ReadonlyArray<readonly [string, string, boolean]> = [
   ["run", "Run", false],
   ["family", "Family", false],
   ["signature", "Signature", false],
-  ["km", "km", true],
+  ["km", "Km", true],
   ["time", "Time", true],
   ["pace", "Pace /km", true],
   ["power", "Power W", true],
@@ -286,8 +315,11 @@ const columnHead = <M>(h: Html.H<M>) =>
       ),
     );
 
-/** The quiet head bar of a week: its name, its days, and the totals of its runs. */
-const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext) => {
+/**
+ * The head bar of a week: its name and its days in uppercase, and the
+ * number of runs, the distance, the time and the load of its runs.
+ */
+const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext, now: number | null) => {
   const count = week.runs.length;
   const distance = Arr.reduce(week.runs, 0, (sum, run) => sum + (finite(run.distanceM) ?? 0));
   const seconds = Arr.reduce(week.runs, 0, (sum, run) => sum + Math.max(0, run.durationSec));
@@ -296,66 +328,140 @@ const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext) => {
     (value): value is RunLoad => value !== null,
   );
   const load = loads.length === 0 ? null : Arr.reduce(loads, 0, (sum, value) => sum + value.value);
-  return h.div.class("rr-week-head").children(
-    h.h2.attr("id", `week-${week.key}`).children(week.name, " ", h.span(week.range)),
-    h.p
-      .class("rr-week-sum")
-      .style({ margin: "0" })
-      .children(
-        h.span(`${count} ${count === 1 ? "run" : "runs"}`),
-        h.span(h.b(numberText(kilometres(distance), 1)), " km"),
-        h.span(h.b(hoursText(seconds))),
-        load === null ? null : h.span("Load ", h.b(numberText(load))),
-      ),
-  );
+  return h.div
+    .class("rr-week-head")
+    .children(
+      h.h2
+        .attr("id", `week-${week.key}`)
+        .children(relativeWeekName(week, now), " ", h.span(`\u00B7  ${week.range}`)),
+      h.p
+        .class("rr-week-sum")
+        .children(
+          h.span(`${count} ${count === 1 ? "run" : "runs"}  `),
+          h.b(`\u00B7  ${numberText(kilometres(distance), 1)} km  `),
+          h.b(`\u00B7  ${hoursText(seconds)}  `),
+          load === null ? null : h.span(`\u00B7  Load ${numberText(load)}`),
+        ),
+    );
 };
 
 /** One week of runs: the head bar above a card with a row per run. */
-const weekCard = <M>(h: Html.H<M>, week: RunWeek, context: ListContext) =>
+const weekCard = <M>(h: Html.H<M>, week: RunWeek, context: ListContext, now: number | null) =>
   h.section
     .key(week.key)
     .class("rr-week")
     .attr("aria-labelledby", `week-${week.key}`)
     .children(
-      weekHead(h, week, context),
+      weekHead(h, week, context, now),
       h.ul
         .class("rr-card", "rr-week-card")
         .children(Arr.map(week.runs, (run) => runRow(h, run, context))),
     );
 
-/** The search field, the family filter and the PR switch of the runs list. */
-const toolbar = (h: Html.H<RunsMessage>, filter: RunFilter) =>
+/** The choices of the filters of the runs list that the loaded runs can narrow. */
+interface FilterChoices {
+  readonly shoes: ReadonlyArray<readonly [string, string]>;
+  readonly surfaces: ReadonlyArray<RunSurface>;
+}
+
+/**
+ * The shoes and the surfaces of the loaded runs. A shoe needs its name from
+ * the shoe list. A filter without a choice is not shown.
+ */
+const filterChoices = (
+  runs: ReadonlyArray<RunSummary>,
+  shoes: ReadonlyArray<Shoe>,
+): FilterChoices => {
+  const used = new Set(Arr.map(runs, (run) => run.shoeId));
+  const surfaces = new Set(Arr.map(runs, (run) => run.surface));
+  return {
+    shoes: Arr.map(
+      Arr.filter(shoes, (shoe) => used.has(shoe.id)),
+      (shoe): readonly [string, string] => [shoe.id, shoeName(shoe)],
+    ),
+    surfaces: Arr.filter(RunSurface.literals, (surface) => surfaces.has(surface)),
+  };
+};
+
+/** A select of the filter bar: the quiet name, then the choice in ink, with `Any` first. */
+const filterSelect = (
+  h: Html.H<RunsMessage>,
+  name: string,
+  value: string,
+  options: ReadonlyArray<readonly [string, string]>,
+  choose: (value: string) => RunsMessage,
+) =>
+  h.label.class("rr-select-field").children(
+    h.span(name),
+    h.select
+      .class("rr-select")
+      .on("change", ({ value: chosen }) => choose(chosen))
+      .children(
+        h.option
+          .key(ALL)
+          .attr("value", ALL)
+          .selected(value === ALL)
+          .children("Any"),
+        Arr.map(options, ([key, label]) =>
+          h.option
+            .key(key)
+            .attr("value", key)
+            .selected(value === key)
+            .children(label),
+        ),
+      ),
+  );
+
+/** The choices of the family segmented control: all families, then each family. */
+const FAMILY_CHOICES: ReadonlyArray<typeof FamilyFilter.Type> = [ALL, ...WorkoutFamily.literals];
+
+/** The segmented control of the run families, at the right of the page title. */
+const familyTabs = (h: Html.H<RunsMessage>, family: typeof FamilyFilter.Type) =>
+  h.div
+    .class("rr-tabs")
+    .attrs({ role: "group", "aria-label": "Family" })
+    .children(
+      Arr.map(FAMILY_CHOICES, (choice) =>
+        h.button
+          .key(choice)
+          .attrs({ type: "button", "aria-pressed": ariaFlag(family === choice) })
+          .class("rr-tab")
+          .on("click", RunsMessage.ChoseFamily({ value: choice }))
+          .children(choice === ALL ? "All" : FAMILY_NAMES[choice]),
+      ),
+    );
+
+/** The filter bar of the runs list: the search field, the shoe and surface selects, and the PR switch. */
+const toolbar = (h: Html.H<RunsMessage>, filter: RunFilter, choices: FilterChoices) =>
   h.div
     .class("rr-toolbar")
     .attrs({ role: "search", "aria-label": "Filter runs" })
     .children(
       h.label.class("rr-search").children(
-        icon(h, "search", 15),
+        icon(h, "search", 14),
         h.span.class("rr-visually-hidden").children("Search runs"),
         h.input
-          .class("rr-input")
-          .attrs({ type: "search", placeholder: "Search runs", autocomplete: "off" })
+          .attrs({ type: "search", placeholder: "Search runs...", autocomplete: "off" })
           .value(filter.query)
           .on("input", ({ value }) => RunsMessage.UpdatedQuery({ text: value })),
       ),
-      h.select
-        .class("rr-select")
-        .attr("aria-label", "Family")
-        .on("change", ({ value }) => RunsMessage.ChoseFamily({ value }))
-        .children(
-          h.option
-            .key(ALL_FAMILIES)
-            .attr("value", ALL_FAMILIES)
-            .selected(filter.family === ALL_FAMILIES)
-            .children("All families"),
-          Arr.map(WorkoutFamily.literals, (family) =>
-            h.option
-              .key(family)
-              .attr("value", family)
-              .selected(filter.family === family)
-              .children(FAMILY_NAMES[family]),
+      choices.shoes.length === 0
+        ? null
+        : filterSelect(h, "Shoe", filter.shoe, choices.shoes, (value) =>
+            RunsMessage.ChoseShoe({ value }),
           ),
-        ),
+      choices.surfaces.length === 0
+        ? null
+        : filterSelect(
+            h,
+            "Surface",
+            filter.surface,
+            Arr.map(choices.surfaces, (surface): readonly [string, string] => [
+              surface,
+              SURFACE_NAMES[surface],
+            ]),
+            (value) => RunsMessage.ChoseSurface({ value }),
+          ),
       h.label.class("rr-toggle").children(
         h.input
           .attrs({ type: "checkbox", role: "switch" })
@@ -363,35 +469,46 @@ const toolbar = (h: Html.H<RunsMessage>, filter: RunFilter) =>
           .on("change", ({ checked }) => RunsMessage.ToggledBests({ on: checked })),
         "PR only",
       ),
+      h.a
+        .class("rr-button", "rr-button-quiet")
+        .attr("href", AppRoute.Import.href())
+        .children(icon(h, "import", 14), "Import"),
     );
 
 /** `true` when any filter narrows the runs list. */
 const hasActiveFilter = (filter: RunFilter): boolean =>
-  Str.trim(filter.query) !== "" || filter.family !== ALL_FAMILIES || filter.bestsOnly;
+  Str.trim(filter.query) !== "" ||
+  filter.family !== ALL ||
+  filter.shoe !== ALL ||
+  filter.surface !== ALL ||
+  filter.bestsOnly;
 
-/** The count text of the runs header, showing filtered count when a filter is active. */
+/** The count text of the runs list, showing the filtered count when a filter is active. */
 const countLabel = (total: number, shown: number, filtered: boolean): string => {
   const unit = total === 1 ? "run" : "runs";
   return filtered ? `${shown} of ${total} ${unit}` : `${total} ${unit}`;
 };
 
-/** The head of the runs page: the title, the number of runs and the import link. */
-const runsHead = <M>(h: Html.H<M>, total: number | null, shown: number | null, filtered: boolean) =>
+/**
+ * The head of the runs page: the title, and the family segmented control
+ * when the user has runs. The number of shown runs is a status for
+ * assistive technology.
+ */
+const runsHead = (
+  h: Html.H<RunsMessage>,
+  total: number | null,
+  shown: number | null,
+  filter: RunFilter,
+) =>
   h.div.class("rr-page-head").children(
-    h.div
-      .style({ display: "flex", alignItems: "baseline", gap: "12px" })
-      .children(
-        pageHeading(h, "Runs"),
-        total === null || total === 0
-          ? null
-          : h.span.class("rr-page-count").children(countLabel(total, shown ?? total, filtered)),
-      ),
+    pageHeading(h, "Runs"),
+    total === null || total === 0 ? null : familyTabs(h, filter.family),
     total === null || total === 0
       ? null
-      : h.a
-          .class("rr-button", "rr-button-quiet")
-          .attr("href", AppRoute.Import.href())
-          .children(icon(h, "import", 16), "Import"),
+      : h.p
+          .class("rr-visually-hidden", "rr-page-count")
+          .attr("role", "status")
+          .children(countLabel(total, shown ?? total, hasActiveFilter(filter))),
   );
 
 /** One step of the getting-started list. */
@@ -443,9 +560,11 @@ const runsList = (
   shown: ReadonlyArray<RunSummary>,
   context: ListContext,
   filter: RunFilter,
+  choices: FilterChoices,
+  now: number | null,
 ) =>
   h.div.class("rr-runs").children(
-    toolbar(h, filter),
+    toolbar(h, filter, choices),
     shown.length === 0
       ? h.div
           .class("rr-card", "rr-card-pad")
@@ -459,19 +578,20 @@ const runsList = (
               .children("Clear filters"),
           )
       : h.div
-          .class("rr-runs")
+          .class("rr-runs-table")
           .attr("aria-label", "Runs")
           .attr("role", "group")
           .children(
             columnHead(h),
-            Arr.map(groupByWeek(shown), (week) => weekCard(h, week, context)),
+            Arr.map(groupByWeek(shown), (week) => weekCard(h, week, context, now)),
           ),
   );
 
 /**
  * The runs of the user, newest first, in a card per week with one shared
- * column head. A search field, a family filter and a PR switch filter the
- * loaded runs in the browser.
+ * column head, as in the Paper design. A family segmented control, a search
+ * field, shoe and surface selects and a PR switch filter the loaded runs in
+ * the browser.
  */
 export const RunsPage = Html.component({
   name: "RunsPage",
@@ -479,25 +599,33 @@ export const RunsPage = Html.component({
   model: Schema.Struct({
     query: Schema.String,
     family: FamilyFilter,
+    shoe: Schema.String,
+    surface: SurfaceFilter,
     bestsOnly: Schema.Boolean,
+    now: Schema.NullOr(Schema.Finite),
   }),
   message: RunsMessage,
   queries: {
     runs: { query: ListRuns, args: ({ props }) => ({ userId: props.userId }) },
     fitness: { query: GetFitness, args: ({ props }) => ({ userId: props.userId }) },
+    shoes: { query: ListShoes, args: ({ props }) => ({ userId: props.userId }) },
   },
 })
   .make({
-    init: () => ({ query: "", family: ALL_FAMILIES, bestsOnly: false }),
+    init: ($) => $.set({ ...NO_FILTER, now: null }).run(ReadClock.make({})),
     update: {
       UpdatedQuery: ($, { text }) => $.evolve({ query: text }),
       ChoseFamily: ($, { value }) => $.evolve({ family: familyChoice(value) }),
+      ChoseShoe: ($, { value }) => $.evolve({ shoe: value }),
+      ChoseSurface: ($, { value }) => $.evolve({ surface: surfaceChoice(value) }),
       ToggledBests: ($, { on }) => $.evolve({ bestsOnly: on }),
-      ClearedFilters: ($) => $.set({ query: "", family: ALL_FAMILIES, bestsOnly: false }),
+      ClearedFilters: ($) => $.evolve(NO_FILTER),
+      ReadClock: ($, { now }) => $.evolve({ now }),
     },
     head: () => [Head.title("Runs")],
     view: (h, model) => {
       const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
+      const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
       const loaded = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
       const context = loaded === null ? null : listContext(loaded, fitness);
       const shown =
@@ -509,7 +637,7 @@ export const RunsPage = Html.component({
           h,
           loaded === null ? null : loaded.length,
           shown === null ? null : shown.length,
-          hasActiveFilter(model),
+          model,
         ),
         AsyncResult.match(h.queries.runs, {
           onInitial: () => loading(h),
@@ -517,9 +645,9 @@ export const RunsPage = Html.component({
           onSuccess: ({ value }) =>
             value.runs.length === 0 || context === null || shown === null
               ? emptyState(h)
-              : runsList(h, shown, context, model),
+              : runsList(h, shown, context, model, filterChoices(value.runs, shoes), model.now),
         }),
       );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(ListRuns.layer, GetFitness.layer)));
+  .pipe(Component.provide(Layer.mergeAll(ListRuns.layer, GetFitness.layer, ListShoes.layer)));

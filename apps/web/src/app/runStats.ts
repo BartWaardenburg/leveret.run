@@ -5,7 +5,13 @@
  * runs list. Every function gives `null` for a value that a view must show
  * as missing.
  */
-import type { CpHistoryEntry, FitnessDailyPoint, RunSummary } from "@leveret/contract/Runs";
+import type {
+  CpHistoryEntry,
+  FitnessDailyPoint,
+  RunSummary,
+  RunSurface,
+} from "@leveret/contract/Runs";
+import type { Shoe } from "@leveret/contract/Shoes";
 import type { WorkoutFamily } from "@leveret/contract/Workout";
 import { fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
 import * as Arr from "effect/Array";
@@ -127,6 +133,18 @@ export const groupByWeek = (runs: ReadonlyArray<RunSummary>): ReadonlyArray<RunW
     range: weekRangeText(week.monday),
     runs: week.runs,
   }));
+};
+
+/**
+ * The name of a week relative to `now`: `This week`, `Last week`, or the
+ * name of `groupByWeek` for an older week and before the clock is read.
+ */
+export const relativeWeekName = (week: RunWeek, now: number | null): string => {
+  if (now === null) {
+    return week.name;
+  }
+  const weeksAgo = (weekStartDay(now) - Number(week.key)) / 7;
+  return weeksAgo === 0 ? "This week" : weeksAgo === 1 ? "Last week" : week.name;
 };
 
 /** A duration as `2h 06m`, or `48m` below one hour. */
@@ -325,10 +343,27 @@ export const FAMILY_NAMES: Readonly<Record<WorkoutFamily, string>> = {
   test: "Test",
 };
 
-/** The filter of the runs list: the search text, the family and the bests only switch. */
+/** The name of each surface of a run. */
+export const SURFACE_NAMES: Readonly<Record<RunSurface, string>> = {
+  road: "Road",
+  trail: "Trail",
+  track: "Track",
+  treadmill: "Treadmill",
+  mixed: "Mixed",
+};
+
+/** The name of a shoe: the name the runner gave it, else the brand and the model. */
+export const shoeName = (shoe: Shoe): string => shoe.customName ?? `${shoe.brand} ${shoe.model}`;
+
+/**
+ * The filter of the runs list: the search text, the family, the shoe id,
+ * the surface, and the bests only switch. `all` lets every run pass.
+ */
 export interface RunFilter {
   readonly query: string;
   readonly family: WorkoutFamily | "all";
+  readonly shoe: string;
+  readonly surface: RunSurface | "all";
   readonly bestsOnly: boolean;
 }
 
@@ -343,6 +378,12 @@ export const matchesFilter = (
   bests: ReadonlyArray<BestEffort>,
 ): boolean => {
   if (filter.family !== "all" && run.family !== filter.family) {
+    return false;
+  }
+  if (filter.shoe !== "all" && run.shoeId !== filter.shoe) {
+    return false;
+  }
+  if (filter.surface !== "all" && run.surface !== filter.surface) {
     return false;
   }
   if (filter.bestsOnly && personalBest(run, bests) === null) {

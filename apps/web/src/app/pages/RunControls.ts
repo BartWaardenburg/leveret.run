@@ -28,7 +28,7 @@ import {
   userQueryArgs,
 } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
-import { FAMILY_NAMES } from "../runStats.ts";
+import { FAMILY_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
 import { ariaFlag } from "../view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
@@ -182,15 +182,6 @@ export const runPatch = (form: RunForm): UpdateRunRequest => ({
   note: textOrNull(form.note),
 });
 
-/** The name of each surface. */
-const SURFACE_NAMES: Readonly<Record<RunSurface, string>> = {
-  road: "Road",
-  trail: "Trail",
-  track: "Track",
-  treadmill: "Treadmill",
-  mixed: "Mixed",
-};
-
 /** One labelled select of the form with an empty option first. */
 const selectField = (
   h: Html.H<ControlsMessage>,
@@ -223,7 +214,7 @@ const shoeOptions = (
 ): ReadonlyArray<readonly [string, string]> =>
   Arr.map(
     Arr.filter(shoes, (shoe) => shoe.retiredAt === null || shoe.id === current),
-    (shoe) => [shoe.id, shoe.customName ?? `${shoe.brand} ${shoe.model}`] as const,
+    (shoe) => [shoe.id, shoeName(shoe)] as const,
   );
 
 /** The edit form of a run. */

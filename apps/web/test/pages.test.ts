@@ -125,6 +125,7 @@ describe("the server render", () => {
         "http://api.test/fitness",
         "http://api.test/runs",
         "http://api.test/settings",
+        "http://api.test/shoes",
       ]);
       for (const request of api.requests) {
         expect(request.headers["cookie"]).toBe(COOKIE);

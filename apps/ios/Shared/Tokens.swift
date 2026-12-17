@@ -30,8 +30,8 @@ enum Tokens {
         static let line = Tokens.tone(0xE3D6C1, dark: 0x3A3630)
         /// Ochre, `#B08A3E`. Accents. Dark: `#D2AC62`.
         static let ochre = Tokens.tone(0xB08A3E, dark: 0xD2AC62)
-        /// Canvas, `#F5F2EB`. The warm ground of the phone screens. Dark: `#161513`.
-        static let canvas = Tokens.tone(DesignTokens.Palette.canvas, dark: 0x161513)
+        /// Canvas, `#FAFAF8`. The ground of the phone screens, from the ground token. Dark: `#161513`.
+        static let canvas = Tokens.tone(DesignTokens.Palette.ground, dark: 0x161513)
         /// Surface, `#FFFFFF`. The raised cards on the canvas. Dark: `#211F1C`.
         static let surface = Tokens.tone(DesignTokens.Palette.surface, dark: 0x211F1C)
         /// Deep olive, `#37422A`. Work blocks and strong olive text. Dark: `#C3CF9F`.

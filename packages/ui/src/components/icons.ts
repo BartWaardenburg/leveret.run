@@ -130,3 +130,62 @@ export const icon = <M>(h: Html.H<M>, name: IconName, size = 16): Svg<M> =>
     })
     .style({ flex: "none" })
     .children(Arr.map(ICON_PATHS[name], (d) => h.path.key(d).attr("d", d)));
+
+/** The names of the glyphs of the icon rail. */
+export const RailIconName = Schema.Literals(["plan", "routes", "runs", "fitness", "watch"]);
+
+export type RailIconName = typeof RailIconName.Type;
+
+/** One stroke of a rail glyph, with the opacity of a quiet stroke such as a baseline. */
+interface RailStroke {
+  readonly d: string;
+  readonly opacity?: string;
+}
+
+/** The strokes of each rail glyph, on the 20 by 20 grid of the rail items of the Paper design. */
+const RAIL_ICON_STROKES: Readonly<Record<RailIconName, ReadonlyArray<RailStroke>>> = {
+  plan: [
+    {
+      d: "M5.5 4.5h9a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 14V7a2.5 2.5 0 0 1 2.5-2.5z",
+    },
+    { d: "M3 8.5h14M7 2.8v3M13 2.8v3" },
+  ],
+  routes: [
+    { d: "M5 16c0-4 10-3 10-7.5S9 5 9 3.5" },
+    { d: "M6.6 16a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0z" },
+    { d: "M10.6 3.5a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0z" },
+  ],
+  runs: [{ d: "M2.5 10.5h3.2l1.8-4.5 3 9 2.2-6.5 1.3 2h3.5" }],
+  fitness: [{ d: "M3 14.5c2.5 0 3.5-7 7-7s4.5 4 7 4" }, { d: "M3 17h14", opacity: "0.5" }],
+  watch: [
+    {
+      d: "M8 5h4a2.5 2.5 0 0 1 2.5 2.5v5A2.5 2.5 0 0 1 12 15H8a2.5 2.5 0 0 1-2.5-2.5v-5A2.5 2.5 0 0 1 8 5z",
+    },
+    { d: "M7.5 5l.5-2.5h4L12.5 5M7.5 15l.5 2.5h4l.5-2.5" },
+  ],
+};
+
+/** The size of a rail glyph, in pixels. */
+const RAIL_ICON_SIZE = 18;
+
+/** One rail glyph at 18 px with a 1.5 stroke in the current text colour. */
+export const railIcon = <M>(h: Html.H<M>, name: RailIconName): Svg<M> =>
+  h.svg
+    .attrs({
+      viewBox: "0 0 20 20",
+      width: String(RAIL_ICON_SIZE),
+      height: String(RAIL_ICON_SIZE),
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.5",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+      "data-icon": name,
+    })
+    .style({ flex: "none" })
+    .children(
+      Arr.map(RAIL_ICON_STROKES[name], (stroke) =>
+        h.path.key(stroke.d).attrs({ d: stroke.d, opacity: stroke.opacity }),
+      ),
+    );

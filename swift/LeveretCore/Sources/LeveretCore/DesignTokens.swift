@@ -4,12 +4,18 @@
 public enum DesignTokens {
     /// The palette colours.
     public enum Palette {
-        public static let canvas: UInt32 = 0xF5F2EB
+        public static let ground: UInt32 = 0xFAFAF8
         public static let surface: UInt32 = 0xFFFFFF
+        public static let well: UInt32 = 0xEFECE6
+        public static let railActive: UInt32 = 0xF1EEE8
+        public static let border: UInt32 = 0xECE8E0
+        public static let hairline: UInt32 = 0xF0ECE5
         public static let sand: UInt32 = 0xF7EFE2
         public static let paper: UInt32 = 0xFCF7EE
-        public static let ink: UInt32 = 0x2E2A24
+        public static let ink: UInt32 = 0x1F1D1A
         public static let muted: UInt32 = 0x6A6155
+        public static let label: UInt32 = 0x7A7165
+        public static let tick: UInt32 = 0xB9B0A2
         public static let line: UInt32 = 0xE3D6C1
         public static let olive: UInt32 = 0x56633F
         public static let deepOlive: UInt32 = 0x37422A
@@ -25,7 +31,7 @@ public enum DesignTokens {
         public static let reps: UInt32 = 0x7D4470
         public static let long: UInt32 = 0x37422A
         public static let steadyHard: UInt32 = 0x6A6155
-        public static let test: UInt32 = 0x2E2A24
+        public static let test: UInt32 = 0x1F1D1A
     }
 
     /// The text colour on the header field of each run family.
@@ -47,10 +53,10 @@ public enum DesignTokens {
 
     /// The text colour on the block of each step kind.
     public enum StepKindText {
-        public static let warmUp: UInt32 = 0x2E2A24
+        public static let warmUp: UInt32 = 0x1F1D1A
         public static let work: UInt32 = 0xFCF7EE
-        public static let recovery: UInt32 = 0x2E2A24
-        public static let coolDown: UInt32 = 0x2E2A24
+        public static let recovery: UInt32 = 0x1F1D1A
+        public static let coolDown: UInt32 = 0x1F1D1A
     }
 
     /// The luminous watch colours on the black ground.
@@ -85,13 +91,12 @@ public enum DesignTokens {
 
     /// The type scale, in points.
     public enum TypeScale {
+        public static let micro: Double = 10.0
         public static let xs: Double = 12.0
-        public static let sm: Double = 14.0
-        public static let md: Double = 16.0
-        public static let lg: Double = 20.0
-        public static let xl: Double = 28.0
-        public static let xxl: Double = 40.0
-        public static let display: Double = 56.0
+        public static let sm: Double = 13.0
+        public static let readout: Double = 22.0
+        public static let title: Double = 28.0
+        public static let gauge: Double = 36.0
     }
 
     /// The spacing scale, in points.
@@ -112,7 +117,6 @@ public enum DesignTokens {
         public static let sm: Double = 4.0
         public static let md: Double = 8.0
         public static let lg: Double = 12.0
-        public static let xl: Double = 14.0
         public static let full: Double = 9999.0
     }
 }

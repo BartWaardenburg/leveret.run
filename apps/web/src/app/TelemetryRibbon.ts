@@ -1,16 +1,18 @@
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { Component } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "./criticalPower.ts";
-import { finite, numberText, shortDayText } from "./format.ts";
+import { finite, kilometres, numberText, shortDayText } from "./format.ts";
 import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "./leveret.ts";
-import { criticalPowerFit } from "./runStats.ts";
+import { hoursText, isoDate } from "./runStats.ts";
 
 /** The state of the sync of the runs, as the dot of the sync cell shows it. */
 type SyncState = "synced" | "waiting" | "offline";
@@ -22,23 +24,34 @@ const SYNC_TEXT: Readonly<Record<SyncState, string>> = {
   offline: "Offline",
 };
 
-/** One cell of the ribbon: a quiet name and the value with its unit. */
-const cell = <M>(h: Html.H<M>, key: string, label: string, value: string, unit: string) =>
-  h.div
-    .key(key)
-    .class("rr-ribbon-cell")
-    .attr("data-cell", key)
-    .children(h.dt(label), h.dd(value, unit === "" || value === "-" ? null : h.small(` ${unit}`)));
+/** The text of a value that is not loaded yet. */
+const MISSING = "-";
+
+/** One cell of the ribbon: an uppercase micro label and the value in ink. */
+const cell = <M>(h: Html.H<M>, key: string, label: string, value: string) =>
+  h.div.key(key).class("rr-ribbon-cell").attr("data-cell", key).children(h.dt(label), h.dd(value));
 
 /** The text of each readout of the ribbon. A value that is not loaded yet is `-`. */
 interface Readouts {
+  readonly weekKm: string;
+  readonly weekTime: string;
   readonly cp: string;
-  readonly cpFitted: boolean;
-  readonly wPrime: string;
+  readonly weekRuns: string;
+  readonly weekLoad: string;
   readonly form: string;
-  readonly runs: string;
   readonly lastRun: string | null;
 }
+
+/** The length of the window of the first ribbon cells, in milliseconds. */
+const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** A whole number with a true minus sign, such as `−7`, as the ribbon prints it. */
+const wholeText = (value: number | null): string =>
+  value === null
+    ? MISSING
+    : Math.round(value) < 0
+      ? `\u2212${Math.abs(Math.round(value))}`
+      : numberText(value);
 
 /** The form of the newest day of a fitness report, or `null`. */
 const latestForm = (fitness: FitnessReportDocument): number | null =>
@@ -57,59 +70,82 @@ const lastRunText = (runs: ReadonlyArray<RunSummary>): string | null =>
         ),
       );
 
-/** The readouts of the loaded runs, before the fitness report is in. */
-const NO_READOUTS: Readouts = {
-  cp: "-",
-  cpFitted: false,
-  wPrime: "-",
-  form: "-",
-  runs: "-",
-  lastRun: null,
-};
-
-/** Formats W′ from a fit over the loaded runs when a fitted CP exists. */
-const wPrimeText = (runs: ReadonlyArray<RunSummary> | null, fittedCp: number | null): string => {
-  const fit = runs === null || fittedCp === null ? null : criticalPowerFit(runs);
-  return fit === null ? "-" : numberText(fit.wPrimeKj, 1);
+/**
+ * The load of the seven days of a fitness report up to and with the day of
+ * `now`, or `null` for a clock outside the dates of the report.
+ */
+const windowLoad = (fitness: FitnessReportDocument, now: number): number | null => {
+  const before = isoDate(now - WINDOW_MS);
+  const last = isoDate(now);
+  return before === null || last === null
+    ? null
+    : Arr.reduce(fitness.series, 0, (sum, point) =>
+        point.date > before && point.date <= last ? sum + (finite(point.load) ?? 0) : sum,
+      );
 };
 
 /**
- * The readouts of the loaded runs, fitness report, and settings. CP uses the
- * shared effective CP rule so manual CP matches the other pages. W′ comes
- * from a fit over the efforts of the runs when a fitted CP exists.
+ * The readouts of the loaded runs, fitness report, and settings. The first
+ * cells sum the runs of the last seven days before `now`, which is `null`
+ * until the browser has read the clock. CP uses the shared effective CP rule
+ * so manual CP matches the other pages.
  */
-const readouts = (
+export const ribbonReadouts = (
   runs: ReadonlyArray<RunSummary> | null,
   fitness: FitnessReportDocument | null,
   settings: UserSettings | null,
+  now: number | null,
 ): Readouts => {
-  const runCells = runs === null ? {} : { runs: String(runs.length), lastRun: lastRunText(runs) };
+  const recent =
+    runs === null || now === null
+      ? null
+      : Arr.filter(runs, (run) => run.startedAt <= now && run.startedAt > now - WINDOW_MS);
+  const metres =
+    recent === null
+      ? null
+      : Arr.reduce(recent, 0, (sum, run) => sum + (finite(run.distanceM) ?? 0));
+  const seconds =
+    recent === null
+      ? null
+      : Arr.reduce(recent, 0, (sum, run) => sum + Math.max(0, run.durationSec));
   const fittedCp = fitness === null ? null : finite(fitness.latestCpWatts);
   const activeCp = effectiveCp(settings, fittedCp);
-  if (fitness === null && activeCp === null) {
-    return { ...NO_READOUTS, ...runCells };
-  }
-  const form = fitness === null ? null : latestForm(fitness);
   return {
-    ...NO_READOUTS,
-    ...runCells,
-    cp: activeCp === null ? "Not fitted" : numberText(activeCp.watts),
-    cpFitted: activeCp !== null,
-    wPrime: wPrimeText(runs, fittedCp),
-    form: form === null ? "-" : numberText(form, 0),
+    weekKm: metres === null ? MISSING : `${numberText(kilometres(metres), 1)} km`,
+    weekTime: seconds === null ? MISSING : hoursText(seconds),
+    cp:
+      activeCp === null
+        ? fitness === null
+          ? MISSING
+          : "Not fitted"
+        : `${numberText(activeCp.watts)} W`,
+    weekRuns: recent === null ? MISSING : String(recent.length),
+    weekLoad: fitness === null || now === null ? MISSING : numberText(windowLoad(fitness, now)),
+    form: fitness === null ? MISSING : wholeText(latestForm(fitness)),
+    lastRun: runs === null ? null : lastRunText(runs),
   };
 };
 
+const RibbonMessage = UiSchema.TaggedEnum({
+  ReadClock: { now: Schema.Finite },
+});
+
+/** Reads the clock of the browser, for the window of the last seven days. */
+const ReadClock = Command.make("leveret/RibbonReadClock", {}, () =>
+  Clock.currentTimeMillis.pipe(Effect.map((now) => RibbonMessage.ReadClock({ now }))),
+);
+
 /**
- * The quiet telemetry ribbon above each signed-in page: the critical power,
- * W′ from the efforts of the loaded runs, the form, the number of runs, and
- * the sync state of the runs with the day of the newest run.
+ * The telemetry ribbon above each signed-in page, as in the Paper design:
+ * the distance, the time, the number of runs and the load of the last seven
+ * days, the critical power and the form, with the day of the newest run at
+ * the end. The dot of the first cell shows the sync state of the runs.
  */
 export const TelemetryRibbon = Html.component({
   name: "TelemetryRibbon",
   props: Schema.Struct({ userId: Schema.String }),
-  model: Schema.Null,
-  message: Schema.Never,
+  model: Schema.Struct({ now: Schema.NullOr(Schema.Finite) }),
+  message: RibbonMessage,
   queries: {
     runs: { query: ListRuns, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
@@ -117,15 +153,17 @@ export const TelemetryRibbon = Html.component({
   },
 })
   .make({
-    init: () => null,
-    update: ($) => $.model,
-    view: (h) => {
+    init: ($) => $.set({ now: null }).run(ReadClock.make({})),
+    update: {
+      ReadClock: ($, { now }) => $.set({ now }),
+    },
+    view: (h, model) => {
       const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
       const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
       const settings = AsyncResult.isSuccess(h.queries.settings)
         ? h.queries.settings.value.settings
         : null;
-      const values = readouts(runs, fitness, settings);
+      const values = ribbonReadouts(runs, fitness, settings, model.now);
       const sync: SyncState = AsyncResult.isSuccess(h.queries.runs)
         ? "synced"
         : AsyncResult.isFailure(h.queries.runs)
@@ -137,32 +175,27 @@ export const TelemetryRibbon = Html.component({
         .children(
           h.dl(
             h.div
-              .key("cp")
+              .key("weekKm")
               .class("rr-ribbon-cell")
+              .attr("data-cell", "weekKm")
               .children(
-                h.dt(h.span.class("rr-live").attr("aria-hidden", "true"), "CP"),
-                h.dd(values.cp, values.cpFitted ? h.small(" W") : null),
-              ),
-            cell(h, "wPrime", "W′", values.wPrime, "kJ"),
-            cell(h, "form", "Form", values.form, ""),
-            cell(h, "runs", "Runs", values.runs, ""),
-          ),
-          h.dl
-            .class("rr-ribbon-sync")
-            .children(
-              h.div
-                .class("rr-ribbon-cell")
-                .children(
-                  h.dt.class("rr-visually-hidden").children("Sync"),
-                  h.dd
-                    .attr("data-sync", sync)
-                    .children(
-                      h.span.class("rr-live").attrs({ "aria-hidden": "true", "data-state": sync }),
-                      SYNC_TEXT[sync],
-                    ),
+                h.dt(
+                  h.span
+                    .class("rr-live")
+                    .attrs({ role: "img", "aria-label": SYNC_TEXT[sync], "data-state": sync }),
+                  "Last 7 days",
                 ),
-              values.lastRun === null ? null : cell(h, "lastRun", "Last run", values.lastRun, ""),
-            ),
+                h.dd(values.weekKm),
+              ),
+            cell(h, "time", "Time", values.weekTime),
+            cell(h, "cp", "CP", values.cp),
+            cell(h, "runs", "Runs", values.weekRuns),
+            cell(h, "load", "Load", values.weekLoad),
+            cell(h, "form", "Form", values.form),
+          ),
+          values.lastRun === null
+            ? null
+            : h.dl.class("rr-ribbon-end").children(cell(h, "lastRun", "Last run", values.lastRun)),
         );
     },
   })
