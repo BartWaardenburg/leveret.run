@@ -3,6 +3,7 @@ import {
   buildLogSpacedDurations,
   computePowerCurve,
   POWER_CURVE_MODEL_VERSION,
+  STANDARD_POWER_DURATIONS,
 } from "../src/PowerCurve.ts";
 
 /** Deterministic linear congruential generator for repeatable synthetic runs. */
@@ -106,6 +107,16 @@ describe("power curve model", () => {
     expect(durations.length).toBeLessThanOrEqual(100);
     for (let i = 1; i < durations.length; i += 1) {
       expect(durations[i] ?? 0).toBeGreaterThan(durations[i - 1] ?? 0);
+    }
+  });
+
+  it("holds each standard duration as an exact point of the canonical curve", () => {
+    const durations: Array<number> = [];
+    for (const point of computePowerCurve(Array.from({ length: 3600 }, () => 250)).points) {
+      durations.push(point.durationSeconds);
+    }
+    for (const standard of STANDARD_POWER_DURATIONS) {
+      expect(durations).toContain(standard);
     }
   });
 

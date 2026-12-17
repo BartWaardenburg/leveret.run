@@ -3401,6 +3401,9 @@
               }
             ]
           },
+          "load": {
+            "type": "number"
+          },
           "family": {
             "$ref": "#/components/schemas/WorkoutFamily"
           },

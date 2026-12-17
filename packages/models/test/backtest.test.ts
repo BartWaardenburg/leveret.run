@@ -76,7 +76,7 @@ describe("critical power backtest comparison", () => {
   });
 
   it("re-exports all model versions from the package root", () => {
-    expect(POWER_CURVE_MODEL_VERSION).toBe("power-curve-v1");
+    expect(POWER_CURVE_MODEL_VERSION).toBe("power-curve-v2");
     expect(CRITICAL_POWER_MODEL_VERSION).toBe("critical-power-v1");
     expect(LOAD_MODEL_VERSION).toBe("load-v1");
     expect(FITNESS_MODEL_VERSION).toBe("fitness-v1");

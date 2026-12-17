@@ -38,8 +38,8 @@ const ShellPage = Html.component({
         current: h.props.current,
         links: [
           { href: "/runs", label: "Runs", icon: "runs" },
-          { href: "/workouts", label: "Workouts" },
-          { href: "/routes", label: "Routes" },
+          { href: "/workouts", label: "Workouts", icon: "fitness" },
+          { href: "/routes", label: "Routes", icon: "route" },
         ],
       },
       slots: { content: h.h1("Runs") },
@@ -47,7 +47,7 @@ const ShellPage = Html.component({
 });
 
 layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test host", (it) => {
-  it.effect("AppShell shows the mark, the sidebar links and the page content", () =>
+  it.effect("AppShell shows the mark, the icon rail links and the page content", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(ShellPage, { current: "/workouts" });
       yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
@@ -67,7 +67,12 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       expect(play.root.all(Locator.tag("main"))).toHaveLength(1);
       expect(
         Arr.map(play.root.all(Locator.attr("data-icon")), (node) => attr(node, "data-icon")),
-      ).toStrictEqual(["runs"]);
+      ).toStrictEqual(["runs", "fitness", "route"]);
+      expect(
+        Arr.map(links, (link) =>
+          Locator.textOf(Locator.get(link, Locator.className("rr-rail-tip"))),
+        ),
+      ).toStrictEqual(["Runs", "Workouts", "Routes"]);
       const brand = play.root.get(HtmlLocator.role("link", { name: "Leveret" }));
       expect(attr(Locator.get(brand, Locator.tag("svg")), "data-mark")).toBe("small");
     }),

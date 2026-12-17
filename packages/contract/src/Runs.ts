@@ -81,6 +81,11 @@ export const RunSummary = Schema.Struct({
   averageCadenceSpm: NullableNumber,
   elevationGainM: NullableNumber,
   strydCpWatts: NullableNumber,
+  /**
+   * The training load of the run from the load model. A client that reads
+   * an older server gets no load and estimates it from the daily load.
+   */
+  load: Schema.optionalKey(Schema.Finite),
   /** The family of the run. A FIT import and an unstructured watch run have no family. */
   family: Schema.optionalKey(WorkoutFamily),
   title: Schema.optionalKey(Schema.String),

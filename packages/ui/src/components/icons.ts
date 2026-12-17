@@ -24,6 +24,13 @@ export const IconName = Schema.Literals([
   "load",
   "calendar",
   "form",
+  "search",
+  "route",
+  "elevation",
+  "sync",
+  "check",
+  "passkey",
+  "signIn",
 ]);
 
 export type IconName = typeof IconName.Type;
@@ -58,6 +65,22 @@ const ICON_PATHS: Readonly<Record<IconName, ReadonlyArray<string>>> = {
     "M3 11h18",
   ],
   form: ["M3 12h4l3-8 4 16 3-8h4"],
+  search: ["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z", "M20 20l-4-4"],
+  route: [
+    "M6 19c0-5 12-3.5 12-9S11 6 11 4",
+    "M6 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+    "M11 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  ],
+  elevation: ["M3 19l6-9 4 5 3-4 5 8z"],
+  sync: [
+    "M20 11a8 8 0 0 0-14.3-4.9L4 8",
+    "M4 4v4h4",
+    "M4 13a8 8 0 0 0 14.3 4.9L20 16",
+    "M20 20v-4h-4",
+  ],
+  check: ["M5 12.5l4.5 4.5L19 7.5"],
+  passkey: ["M8 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10z", "M12 12l8 8", "M17 17l2-2", "M15 15l1.5-1.5"],
+  signIn: ["M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4", "M10 17l5-5-5-5", "M15 12H3"],
 };
 
 /** An SVG element of a view. */

@@ -1,0 +1,102 @@
+import { describe, expect, it } from "@effect/vitest";
+import * as Arr from "effect/Array";
+import {
+  elevationProfile,
+  kilometreMarks,
+  kilometreStep,
+  MIN_ROUTE_POINTS,
+  projectRoute,
+  routeGeometry,
+  routeSegments,
+} from "../src/geometry/route.ts";
+
+/** A 200 by 100 map with 10 px of padding. */
+const FRAME = { width: 200, height: 100, padding: 10 };
+
+describe("the projection of a GPS trace", () => {
+  it("has no trace with fewer than two positions or all on one spot", () => {
+    expect(MIN_ROUTE_POINTS).toBe(2);
+    expect(projectRoute([52], [4.9], FRAME)).toBeNull();
+    expect(projectRoute([52, 52, 52], [4.9, 4.9, 4.9], FRAME)).toBeNull();
+    expect(projectRoute([null, 0, 91], [null, 0, 4.9], FRAME)).toBeNull();
+  });
+
+  it("keeps the index of each sample and the shape of the trace in the frame", () => {
+    const points = projectRoute([52, null, 52.001], [4.9, 4.9, 4.9], FRAME);
+    expect(points).not.toBeNull();
+    expect(points?.[1]).toBeNull();
+    expect(points?.[0]).toStrictEqual({ x: 100, y: 90 });
+    expect(points?.[2]).toStrictEqual({ x: 100, y: 10 });
+  });
+
+  it("scales both axes with one factor", () => {
+    const points = projectRoute([0.001, 0.001], [10, 10.004], FRAME) ?? [];
+    const [first, second] = points;
+    expect(first?.y).toBe(50);
+    expect(second?.y).toBe(50);
+    expect(first?.x).toBe(10);
+    expect(second?.x).toBe(190);
+  });
+});
+
+describe("the strokes and the kilometre marks of a trace", () => {
+  const points = Arr.makeBy(6, (index) => ({ x: index * 10, y: 0 }));
+
+  it("starts a stroke at each tone change, from the last point of the stroke before", () => {
+    const segments = routeSegments(points, ["easy", "easy", "in", "in", "easy", "easy"]);
+    expect(segments).toStrictEqual([
+      { tone: "easy", d: "M0 0L10 0L20 0" },
+      { tone: "in", d: "M20 0L30 0L40 0" },
+      { tone: "easy", d: "M40 0L50 0" },
+    ]);
+  });
+
+  it("ends a stroke at a sample without a position", () => {
+    const gapped = [
+      points[0] ?? null,
+      points[1] ?? null,
+      null,
+      points[3] ?? null,
+      points[4] ?? null,
+    ];
+    expect(routeSegments(gapped, [])).toStrictEqual([
+      { tone: "run", d: "M0 0L10 0" },
+      { tone: "run", d: "M30 0L40 0" },
+    ]);
+  });
+
+  it("keeps at most twelve kilometre marks on one map", () => {
+    expect(kilometreStep(8)).toBe(1);
+    expect(kilometreStep(21.1)).toBe(2);
+    expect(kilometreStep(42.2)).toBe(5);
+    expect(kilometreStep(5000)).toBe(100);
+  });
+
+  it("marks each whole kilometre before the last one", () => {
+    const marks = kilometreMarks(points, [0, 600, 1200, 1800, 2400, 2900]);
+    expect(marks).toStrictEqual([
+      { km: 1, x: 20, y: 0 },
+      { km: 2, x: 40, y: 0 },
+    ]);
+  });
+
+  it("gives no route to a run without GPS", () => {
+    const columns = { lat: [null, null], lon: [null, null], distanceM: [0, 100] };
+    expect(routeGeometry(columns, [], FRAME)).toBeNull();
+  });
+});
+
+describe("the elevation profile of a run", () => {
+  it("has no profile with fewer than two samples with a distance and an altitude", () => {
+    expect(elevationProfile([0, null], [5, 6], FRAME)).toBeNull();
+    expect(elevationProfile([0, 0], [5, 6], FRAME)).toBeNull();
+  });
+
+  it("keeps a flat run flat on an axis of at least 10 m", () => {
+    const profile = elevationProfile([0, 500, 1000], [4, 4, 4], FRAME);
+    expect(profile?.minM).toBe(4);
+    expect(profile?.maxM).toBe(4);
+    expect(profile?.totalKm).toBe(1);
+    expect(profile?.line).toBe("M10 50L100 50L190 50");
+  });
+});

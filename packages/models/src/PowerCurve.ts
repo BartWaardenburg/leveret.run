@@ -4,7 +4,7 @@
  */
 
 /** Model version tag stored alongside computed power curves. */
-export const POWER_CURVE_MODEL_VERSION = "power-curve-v1";
+export const POWER_CURVE_MODEL_VERSION = "power-curve-v2";
 
 /** Default target count of log-spaced durations in a power curve. */
 export const DEFAULT_POWER_CURVE_DURATION_COUNT = 100;
@@ -71,11 +71,13 @@ export const buildLogSpacedDurations = (
   return durations;
 };
 
-/** Shared canonical duration grid so runs of different lengths align for window aggregation. */
-const CANONICAL_POWER_CURVE_DURATIONS: ReadonlyArray<number> = buildLogSpacedDurations(
-  CANONICAL_MAX_DURATION_SECONDS,
-  DEFAULT_POWER_CURVE_DURATION_COUNT,
-);
+/**
+ * The standard durations of the best efforts and the critical power history:
+ * 1, 3, 5, 12, 20 and 60 minutes. The log-spaced grid does not hold them, so
+ * the canonical grid adds them. Without them, a 3 minute best reads the
+ * 197 second point, and a run with a longer, lower effort can win it.
+ */
+export const STANDARD_POWER_DURATIONS: ReadonlyArray<number> = [60, 180, 300, 720, 1200, 3600];
 
 const normalizeDurations = (
   durationsSeconds: ReadonlyArray<number>,
@@ -103,6 +105,18 @@ const normalizeDurations = (
   }
   return unique;
 };
+
+/**
+ * Shared canonical duration grid so runs of different lengths align for
+ * window aggregation: the log-spaced durations plus the standard durations.
+ */
+const CANONICAL_POWER_CURVE_DURATIONS: ReadonlyArray<number> = normalizeDurations(
+  [
+    ...buildLogSpacedDurations(CANONICAL_MAX_DURATION_SECONDS, DEFAULT_POWER_CURVE_DURATION_COUNT),
+    ...STANDARD_POWER_DURATIONS,
+  ],
+  CANONICAL_MAX_DURATION_SECONDS,
+);
 
 const buildPrefixTables = (samplesWatts: ReadonlyArray<number | null>): PrefixTables => {
   const n = samplesWatts.length;
