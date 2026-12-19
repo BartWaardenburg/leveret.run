@@ -327,7 +327,7 @@ enum WatchFormat {
     /// A time difference with its sign, such as `-0:18` or `+1:05`.
     static func signedClock(_ seconds: Double) -> String {
         let rounded = Int(seconds.rounded())
-        return (rounded < 0 ? "-" : "+") + format(abs(rounded))
+        return (rounded < 0 ? "\u{2212}" : "+") + format(abs(rounded))
     }
 
     /// A pace in minutes and seconds per kilometer, or `--:--` without a pace.
@@ -507,7 +507,7 @@ struct HomeView: View {
                     }
                 } footer: {
                     if model.fetch == .offline {
-                        MicroLabel("Offline · cached runs", size: 11, colour: Tokens.Watch.under)
+                        MicroLabel("Offline, cached runs", size: 11, colour: Tokens.Watch.under)
                     }
                 }
                 if !model.uploads.isEmpty || model.otherAccountRecordings > 0 {

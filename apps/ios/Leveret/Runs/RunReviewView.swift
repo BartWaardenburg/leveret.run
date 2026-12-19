@@ -126,7 +126,7 @@ struct RunReviewView: View {
                 .foregroundStyle(Tokens.Colour.ink)
             RunSignatureView(signature: run.signature64).frame(height: 36)
             if let trim = detail?.trim {
-                Label("Trimmed to \(RunFormat.duration(seconds: Double(trim.startSec)))-\(RunFormat.duration(seconds: Double(trim.endSec)))", systemImage: "timeline.selection")
+                Label("Trimmed to \(RunFormat.duration(seconds: Double(trim.startSec))) to \(RunFormat.duration(seconds: Double(trim.endSec)))", systemImage: "timeline.selection")
                     .font(.system(size: 13).monospacedDigit())
                     .foregroundStyle(Tokens.Colour.muted)
             }
@@ -137,7 +137,7 @@ struct RunReviewView: View {
     private func details(_ run: RunRecord) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "Details")
-            detailRow("Effort", run.effort.map { "\($0) · \(CheckInSheet.effortName($0))" })
+            detailRow("Effort", run.effort.map { "\($0) \(CheckInSheet.effortName($0))" })
             detailRow("Shoe", model.shoe(id: run.shoeId)?.name)
             detailRow("Surface", run.surface?.title)
             detailRow("Heart rate", run.averageHeartRateBpm.map { "\(Int($0)) bpm avg" })
@@ -307,9 +307,9 @@ private struct RepBreakdown: View {
             SectionTitle(title: "Planned and done", trailing: "\(rows.count) work steps")
             HStack {
                 Text("Step").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Target").frame(width: 84, alignment: .trailing)
-                Text("Done").frame(width: 52, alignment: .trailing)
-                Text("Diff").frame(width: 44, alignment: .trailing)
+                Text("Target W").frame(width: 84, alignment: .trailing)
+                Text("Done W").frame(width: 52, alignment: .trailing)
+                Text("Diff W").frame(width: 44, alignment: .trailing)
             }
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(Tokens.Colour.muted)
@@ -337,9 +337,9 @@ private struct RepBreakdown: View {
     }
 
     private func diff(_ row: RunStepResult) -> String {
-        guard let target = row.plannedPowerRange, let power = row.averagePowerW else { return "" }
-        if power > target.upperBound { return "+\(Int((power - target.upperBound).rounded()))" }
-        if power < target.lowerBound { return "-\(Int((target.lowerBound - power).rounded()))" }
+        guard let target = row.plannedPowerRange, let power = row.averagePowerW else { return "-" }
+        if power > target.upperBound { return PlanAdaptationModel.shownChange(from: target.upperBound, to: power) }
+        if power < target.lowerBound { return PlanAdaptationModel.shownChange(from: target.lowerBound, to: power) }
         return "0"
     }
 

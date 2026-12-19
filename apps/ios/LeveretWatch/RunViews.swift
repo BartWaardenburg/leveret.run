@@ -73,9 +73,8 @@ private struct ReadyView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
+                HStack(spacing: 10) {
                     MicroLabel("Armed", size: 13)
-                    MicroLabel("·", size: 13)
                     MicroLabel(
                         session.allLocked ? "Ready" : "Searching",
                         size: 13,
@@ -113,10 +112,10 @@ private struct ReadyView: View {
                     .font(.system(size: 14, weight: .semibold).monospacedDigit())
                     .foregroundStyle(session.plannedPowerSource == .pod ? Tokens.Watch.inTarget : Tokens.Watch.label)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                MicroLabel(
-                    "Auto-pause \(session.autoPauseEnabled ? "on" : "off") · Water lock \(session.settings.waterLockAtStart ? "on" : "off")",
-                    size: 11
-                )
+                HStack(spacing: 10) {
+                    MicroLabel("Auto-pause \(session.autoPauseEnabled ? "on" : "off")", size: 11)
+                    MicroLabel("Water lock \(session.settings.waterLockAtStart ? "on" : "off")", size: 11)
+                }
                 .frame(maxWidth: .infinity)
                 if let lowPower = session.battery.lowPowerText {
                     Text(lowPower)
@@ -161,7 +160,7 @@ private struct ReadyView: View {
     private func raceLine(_ race: RaceGoal) -> String {
         let goal = "Goal \(WatchFormat.clock(race.goalSec))"
         guard let cap = race.powerCapW else { return goal }
-        return "\(goal) · ≤\(Int(cap.rounded())) W"
+        return "\(goal), ≤\(Int(cap.rounded())) W"
     }
 }
 
@@ -292,11 +291,9 @@ private struct LiveRunView: View {
         }
         let work = session.plan.steps.indices.filter { session.plan.steps[$0].kind == .work }
         guard step.kind == .work, work.count > 1, let place = work.firstIndex(of: index) else {
-            return "Now · \(step.name)"
+            return step.name
         }
-        return step.name.contains(where: \.isNumber)
-            ? "Now · \(step.name)"
-            : "Now · Rep \(place + 1) / \(work.count)"
+        return step.name.contains(where: \.isNumber) ? step.name : "Rep \(place + 1) / \(work.count)"
     }
 
     /// The share of the active step that is done, from 0 to 1, or `nil` for a step that ends on a button.
@@ -560,11 +557,18 @@ private struct RaceLiveView: View {
     var body: some View {
         let projection = session.projection
         VStack(alignment: .leading, spacing: 4) {
-            MicroLabel(
-                "\(WatchFormat.kilometers(projection?.distanceM ?? 0, decimals: 1)) km · \(WatchFormat.kilometers(projection?.remainingM ?? 0, decimals: 1)) left",
-                size: 12,
-                colour: Tokens.Watch.label.dimmed(isDimmed)
-            )
+            HStack(spacing: 10) {
+                MicroLabel(
+                    "\(WatchFormat.kilometers(projection?.distanceM ?? 0, decimals: 1)) km",
+                    size: 12,
+                    colour: Tokens.Watch.label.dimmed(isDimmed)
+                )
+                MicroLabel(
+                    "\(WatchFormat.kilometers(projection?.remainingM ?? 0, decimals: 1)) left",
+                    size: 12,
+                    colour: Tokens.Watch.label.dimmed(isDimmed)
+                )
+            }
             .padding(.trailing, 44)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(WatchFormat.clock(projection?.etaSec ?? 0))
@@ -891,7 +895,7 @@ private struct PausedView: View {
 
     private var averageLine: String {
         let pace = session.distance >= 10 ? WatchFormat.pace(session.elapsed / session.distance * 1000) : "--:--"
-        return "Avg \(pace) /km · \(WatchFormat.whole(session.averagePower)) W"
+        return "Avg \(pace) /km, \(WatchFormat.whole(session.averagePower)) W"
     }
 }
 
@@ -1046,7 +1050,9 @@ private struct RunSavedView: View {
                 } else {
                     TotalsGrid(totals: totals)
                 }
-                Text(saveLine)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(saveLines, id: \.self) { Text($0) }
+                }
                     .font(.system(size: 12))
                     .foregroundStyle(queued && healthSaved ? Tokens.Watch.label : Tokens.Watch.over)
                 Button("Done", action: close)
@@ -1061,11 +1067,11 @@ private struct RunSavedView: View {
         (session.finished?.steps ?? []).filter { $0.kind == .work }
     }
 
-    private var saveLine: String {
+    private var saveLines: [String] {
         [
             queued ? "Queued for upload" : "Recording not saved",
             healthSaved ? "Saved to Health" : "Not saved to Health",
-        ].joined(separator: " · ")
+        ]
     }
 }
 
@@ -1099,26 +1105,45 @@ private struct TotalsGrid: View {
 private struct RepLaps: View {
     let reps: [WatchStepSummary]
 
+    private static let place: CGFloat = 34
+    private static let mark: CGFloat = 14
+
+    private func spoken(index: Int, rep: WatchStepSummary) -> String {
+        let zone = rep.powerZone == .inTarget ? "in target" : "not in target"
+        return "Rep \(index + 1), \(WatchFormat.whole(rep.actualAvgPowerW)) watts, \(WatchFormat.pace(rep.averagePaceSecPerKm)) per kilometer, \(zone)"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                MicroLabel("Rep", size: 11).frame(width: Self.place, alignment: .leading)
+                MicroLabel("W", size: 11).frame(maxWidth: .infinity, alignment: .trailing)
+                MicroLabel("/km", size: 11).frame(maxWidth: .infinity, alignment: .trailing)
+                Color.clear.frame(width: Self.mark, height: 1)
+            }
+            .accessibilityHidden(true)
             ForEach(Array(reps.enumerated()), id: \.offset) { index, rep in
-                HStack {
-                    MicroLabel("Rep \(index + 1)", size: 12)
-                        .frame(width: 52, alignment: .leading)
-                    Text("\(WatchFormat.whole(rep.actualAvgPowerW)) W")
+                HStack(spacing: 6) {
+                    MicroLabel("\(index + 1)", size: 12)
+                        .frame(width: Self.place, alignment: .leading)
+                    Text(WatchFormat.whole(rep.actualAvgPowerW))
                         .font(Tokens.Font.watchNumber(size: 17))
                         .foregroundStyle(rep.powerZone == .none ? .white : zoneColour(rep.powerZone))
-                    Spacer(minLength: 2)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     Text(WatchFormat.pace(rep.averagePaceSecPerKm))
-                        .font(Tokens.Font.watchNumber(size: 15))
+                        .font(Tokens.Font.watchNumber(size: 17))
                         .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                     Image(systemName: rep.powerZone == .inTarget ? "checkmark" : "minus")
                         .font(.system(size: 10, weight: .heavy))
                         .foregroundStyle(rep.powerZone == .inTarget ? Tokens.Watch.inTarget : Tokens.Watch.label.opacity(0.5))
+                        .frame(width: Self.mark, alignment: .trailing)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(minHeight: 30)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken(index: index, rep: rep))
                 Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
             }
         }

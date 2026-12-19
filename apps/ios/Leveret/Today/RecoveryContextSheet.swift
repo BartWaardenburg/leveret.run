@@ -25,9 +25,15 @@ struct RecoveryContextSheet: View {
                     if model.recovery.isEmpty {
                         ContentUnavailableView("No Apple Health values", systemImage: "heart.text.square", description: Text("Leveret shows sleep, resting heart rate and HRV here when Apple Health shares them."))
                     } else {
-                        RecoveryRow(title: "Sleep", context: contexts.sleep, when: "Last night", format: Self.sleep)
-                        RecoveryRow(title: "Resting HR", context: contexts.restingHeartRate, when: "This morning", format: { "\(Int($0.rounded())) bpm" })
-                        RecoveryRow(title: "HRV (SDNN)", context: contexts.hrv, when: "Overnight", format: { "\(Int($0.rounded())) ms" })
+                        CompareGrid {
+                            CompareHeader(name: "Measure", columns: RecoveryRow.columns)
+                            RecoveryRow(title: "Sleep", context: contexts.sleep, when: "Last night", format: Self.sleep)
+                            Divider()
+                            RecoveryRow(title: "Resting HR bpm", context: contexts.restingHeartRate, when: "This morning", format: { "\(Int($0.rounded()))" })
+                            Divider()
+                            RecoveryRow(title: "HRV (SDNN) ms", context: contexts.hrv, when: "Overnight", format: { "\(Int($0.rounded()))" })
+                        }
+                        .leveretCard()
                     }
                     Text("Raw values from Apple Health, shown next to each other. Leveret does not merge them into a score.")
                         .font(.system(size: 13))
@@ -49,7 +55,7 @@ struct RecoveryContextSheet: View {
     }
 }
 
-/// One signal: the last value with its time, the band graphic and the band text.
+/// One signal in the grid of the sheet: the last value next to the band limits, the band graphic, the time and the median.
 private struct RecoveryRow: View {
     let title: String
     let context: RecoveryContext
@@ -59,34 +65,31 @@ private struct RecoveryRow: View {
     @Environment(LeveretPhoneModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Tokens.Colour.muted)
-                Text(context.latest?.value.map(format) ?? "-")
-                    .font(.system(size: 24, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Tokens.Colour.ink)
-                Spacer()
-                Text(timeText)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Tokens.Colour.muted)
-            }
-            if let band = context.band, let value = context.latest?.value {
-                BandGraphic(band: band, value: value)
-                    .frame(height: 14)
-                Text("30 days: \(format(band.low)) to \(format(band.high)) · median \(format(band.median))")
-                    .font(.system(size: 13).monospacedDigit())
-                    .foregroundStyle(Tokens.Colour.muted)
+        let band = context.band
+        CompareRow(
+            name: title,
+            columns: Self.columns,
+            values: [context.latest?.value, band?.low, band?.high].map { $0.map(format) ?? "-" },
+            strongColumn: 0
+        )
+        if let band, let value = context.latest?.value {
+            BandGraphic(band: band, value: value)
+                .frame(height: 14)
+        }
+        HStack(alignment: .firstTextBaseline) {
+            Text(timeText)
+            Spacer()
+            if let band {
+                Text("Median \(format(band.median))")
             } else {
-                Text("Range: \(context.validDays) of \(RecoveryBaseline.windowDays) days. A band needs \(RecoveryBaseline.minimumDays).")
-                    .font(.system(size: 13).monospacedDigit())
-                    .foregroundStyle(Tokens.Colour.muted)
+                Text("\(context.validDays) of \(RecoveryBaseline.windowDays) days. A band needs \(RecoveryBaseline.minimumDays).")
             }
         }
-        .leveretCard()
-        .accessibilityElement(children: .combine)
+        .font(.system(size: 13).monospacedDigit())
+        .foregroundStyle(Tokens.Colour.muted)
     }
+
+    static let columns = ["Now", "Low", "High"]
 
     private var timeText: String {
         guard let date = context.latest?.date else { return "" }

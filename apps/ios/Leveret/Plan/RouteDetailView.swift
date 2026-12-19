@@ -38,21 +38,29 @@ struct RouteDetailView: View {
                 if !stretches.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Stretches", trailing: "\(stretches.count)")
+                        EqualColumns(texts: ["Length m", "Grade %", "Runs", "PR"]) { _, text in ColumnLabel(text: text) }
+                            .accessibilityHidden(true)
                         ForEach(stretches) { stretch in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
                                     Text(stretch.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Tokens.Colour.ink)
-                                    Text("\(Int(stretch.distanceM)) m · \(RunFormat.fixed(stretch.avgGradePct, digits: 1)) % · \(stretch.attempts.count) runs")
-                                        .font(.system(size: 13).monospacedDigit())
-                                        .foregroundStyle(Tokens.Colour.muted)
+                                    Spacer()
+                                    Sparkline(values: stretch.attempts.sorted { $0.date < $1.date }.map(\.elapsedSeconds), colour: Tokens.Colour.ochre)
+                                        .frame(width: 64, height: 20)
                                 }
-                                Spacer()
-                                Sparkline(values: stretch.attempts.sorted { $0.date < $1.date }.map(\.elapsedSeconds), colour: Tokens.Colour.ochre)
-                                    .frame(width: 64, height: 24)
-                                Text(stretch.bestSeconds.map { RunFormat.duration(seconds: $0) } ?? "-")
-                                    .font(.system(size: 15, weight: .medium).monospacedDigit())
-                                    .frame(width: 52, alignment: .trailing)
+                                EqualColumns(texts: [
+                                    "\(Int(stretch.distanceM))",
+                                    RunFormat.fixed(stretch.avgGradePct, digits: 1),
+                                    "\(stretch.attempts.count)",
+                                    stretch.bestSeconds.map { RunFormat.duration(seconds: $0) } ?? "-",
+                                ]) { index, text in
+                                    Text(text)
+                                        .font(.system(size: 15, weight: index == 3 ? .semibold : .regular).monospacedDigit())
+                                        .foregroundStyle(index == 3 ? Tokens.Colour.ink : Tokens.Colour.muted)
+                                }
                             }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(stretchLabel(stretch))
                         }
                     }
                     .leveretCard()
@@ -131,9 +139,15 @@ struct RouteDetailView: View {
         .buttonStyle(.plain)
     }
 
+    /// The stretch for VoiceOver, with the units that the column headers show.
+    private func stretchLabel(_ stretch: StretchRecord) -> String {
+        let best = stretch.bestSeconds.map { "PR \(RunFormat.duration(seconds: $0))" } ?? "no PR"
+        return "\(stretch.name), \(Int(stretch.distanceM)) meters, \(RunFormat.fixed(stretch.avgGradePct, digits: 1)) percent, \(stretch.attempts.count) runs, \(best)"
+    }
+
     private func regionText(_ region: OfflineMapRegion?) -> String {
         guard let region else { return "No map region" }
-        return "Estimated \(OfflineMaps.size(region.estimatedBytes)) · Tile packs not yet available"
+        return "Estimated \(OfflineMaps.size(region.estimatedBytes)). Tile packs not yet available."
     }
 
     /// Writes the GPX file of the route to the temporary folder and returns its URL.

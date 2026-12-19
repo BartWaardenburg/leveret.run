@@ -77,9 +77,7 @@ struct AdaptPlanSheet: View {
                         Text("These days are outside the training block.")
                             .foregroundStyle(Tokens.Colour.muted)
                     }
-                    ForEach(changes) { change in
-                        WeekChangeRow(change: change)
-                    }
+                    if model.canSavePlan, !changes.isEmpty { WeekChangeTable(changes: changes) }
                 } header: {
                     Text("Before and after")
                 }
@@ -132,49 +130,54 @@ struct AdaptPlanSheet: View {
     }
 }
 
-/// One changed week with the load and the long run before and after, and the signed change.
-private struct WeekChangeRow: View {
-    let change: PlanWeekChange
+/// The changed weeks with the load and the long run before and after, and the signed change.
+///
+/// All weeks share one grid, so the values of each week stand in the same columns.
+private struct WeekChangeTable: View {
+    let changes: [PlanWeekChange]
+
+    private static let columns = ["Before", "After", "Change"]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Week \(change.weekNumber) · \(DayText.short(change.startDate))")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Tokens.Colour.ink)
-            row("Load", before: "\(Int(change.loadBefore))", after: "\(Int(change.loadAfter))", delta: PlanAdaptationModel.signed(change.loadDelta), unit: "RSS")
-            row(
-                "Long run",
-                before: RunFormat.fixed(change.longRunBefore, digits: 1),
-                after: RunFormat.fixed(change.longRunAfter, digits: 1),
-                delta: PlanAdaptationModel.signed(change.longRunDelta, digits: 1),
-                unit: "km"
-            )
-            if change.becomesBRace {
-                Label("Becomes a B-race week", systemImage: "flag")
-                    .font(.system(size: 15))
+        CompareGrid {
+            CompareHeader(name: "Week", columns: Self.columns)
+            ForEach(changes) { change in
+                Divider()
+                Text("Week \(change.weekNumber), \(DayText.short(change.startDate))")
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Tokens.Colour.ink)
-            }
-            if change.becomesDeload {
-                Label("Becomes a deload week", systemImage: "arrow.down.right")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Tokens.Colour.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                CompareRow(
+                    name: "Load",
+                    columns: Self.columns,
+                    values: [
+                        RunFormat.fixed(change.loadBefore, digits: 0),
+                        RunFormat.fixed(change.loadAfter, digits: 0),
+                        PlanAdaptationModel.shownChange(from: change.loadBefore, to: change.loadAfter),
+                    ],
+                    strongColumn: 2
+                )
+                CompareRow(
+                    name: "Long run km",
+                    columns: Self.columns,
+                    values: [
+                        RunFormat.fixed(change.longRunBefore, digits: 1),
+                        RunFormat.fixed(change.longRunAfter, digits: 1),
+                        PlanAdaptationModel.shownChange(from: change.longRunBefore, to: change.longRunAfter, digits: 1),
+                    ],
+                    strongColumn: 2
+                )
+                if change.becomesBRace { note("Becomes a B-race week", systemImage: "flag") }
+                if change.becomesDeload { note("Becomes a deload week", systemImage: "arrow.down.right") }
             }
         }
         .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
     }
 
-    private func row(_ label: String, before: String, after: String, delta: String, unit: String) -> some View {
-        HStack {
-            Text(label).foregroundStyle(Tokens.Colour.muted)
-            Spacer()
-            Text("\(before) → \(after) \(unit)")
-                .foregroundStyle(Tokens.Colour.ink)
-            Text(delta)
-                .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Tokens.Colour.ink)
-                .frame(width: 64, alignment: .trailing)
-        }
-        .font(.system(size: 15).monospacedDigit())
+    private func note(_ text: String, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(.system(size: 15))
+            .foregroundStyle(Tokens.Colour.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -68,7 +68,7 @@ public struct AccountDeletionCounts: Codable, Hashable, Sendable {
         self.sessions = sessions
     }
 
-    /// The counts as one line, for example `214 runs · 6 routes · 3 stretches · 4 shoes · 3 sessions`.
+    /// The counts as one line, for example `214 runs, 6 routes, 3 stretches, 4 shoes, 3 sessions`.
     public var summary: String {
         [
             Self.count(runs, "run", "runs"),
@@ -76,7 +76,7 @@ public struct AccountDeletionCounts: Codable, Hashable, Sendable {
             Self.count(stretches, "stretch", "stretches"),
             Self.count(shoes, "shoe", "shoes"),
             Self.count(sessions, "session", "sessions"),
-        ].joined(separator: " · ")
+        ].joined(separator: ", ")
     }
 
     private static func count(_ value: Int, _ one: String, _ many: String) -> String {

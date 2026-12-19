@@ -38,6 +38,6 @@ public struct WatchBatteryStatus: Hashable, Sendable {
 
     /// The Low Power line, or `nil` when Low Power Mode is off.
     public var lowPowerText: String? {
-        lowPowerMode ? "Low Power · AOD off" : nil
+        lowPowerMode ? "Low Power, AOD off" : nil
     }
 }

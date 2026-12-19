@@ -21,6 +21,7 @@
 		33BD517C138C1C3D486E3B31 /* LeveretAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 891D015862F8EAF57BAC6A72 /* LeveretAPI */; };
 		3456D19E67D633AE5BAAB46A /* BestEffortsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FEF0525FD3C6EEA52A26578 /* BestEffortsView.swift */; };
 		39043C53763D6E5ACF442DFB /* LeveretAPI in Frameworks */ = {isa = PBXBuildFile; productRef = 58028044682DF1FF4393D90A /* LeveretAPI */; };
+		3A68A060DDB0318E97C01DB6 /* CompareTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 908C7CDD5482CF975A9EB65E /* CompareTable.swift */; };
 		3EA6E79005D950B3D3EE072C /* FitnessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7816615D9F157BD6CF8AB05 /* FitnessView.swift */; };
 		3F8CC20A10D019F4EAC3F6CF /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = C11B99926B357A55FCB8E504 /* LeveretCore */; };
 		4C4FB85AC211CFDE728210EB /* WatchStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60C10E1C2C04271CE7322BF0 /* WatchStorage.swift */; };
@@ -108,6 +109,7 @@
 		71D8C59EB7953ED7C05E58A4 /* WorkoutCatalogue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutCatalogue.swift; sourceTree = "<group>"; };
 		8095BE7C093D209CE8790AA9 /* WatchViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchViews.swift; sourceTree = "<group>"; };
 		8EBF33A1AC875270D6526003 /* SpikeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpikeView.swift; sourceTree = "<group>"; };
+		908C7CDD5482CF975A9EB65E /* CompareTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareTable.swift; sourceTree = "<group>"; };
 		972F58563C58A8DB88831881 /* PlanAndSendSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanAndSendSheet.swift; sourceTree = "<group>"; };
 		9B6193A83EFF81F99C348E93 /* LocationTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationTracker.swift; sourceTree = "<group>"; };
 		9C75F1C39826FC25CDE376A2 /* LeveretApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretApp.swift; sourceTree = "<group>"; };
@@ -302,6 +304,7 @@
 		C3D9BD19EFB7FC1313ACBF7E /* Components */ = {
 			isa = PBXGroup;
 			children = (
+				908C7CDD5482CF975A9EB65E /* CompareTable.swift */,
 				393CACF63DE2ABC16B640F49 /* Graphics.swift */,
 				DD358FAA7CCEDC29919D001B /* PhoneStyle.swift */,
 			);
@@ -435,6 +438,7 @@
 				596A6871206988B83B66AE48 /* AdaptPlanSheet.swift in Sources */,
 				3456D19E67D633AE5BAAB46A /* BestEffortsView.swift in Sources */,
 				7162F2ADB0B2DE19C7951017 /* CheckInSheet.swift in Sources */,
+				3A68A060DDB0318E97C01DB6 /* CompareTable.swift in Sources */,
 				058B9FB891E6F8B841F448A1 /* DemoSeed.swift in Sources */,
 				3EA6E79005D950B3D3EE072C /* FitnessView.swift in Sources */,
 				E9F868F5C67910848A04210C /* Graphics.swift in Sources */,

@@ -184,7 +184,7 @@ private struct RunSettingsView: View {
     private var raceText: String {
         let goal = WatchFormat.clock(store.race.goalSec)
         guard let cap = store.race.powerCapW else { return goal }
-        return "\(goal) · ≤\(Int(cap.rounded())) W"
+        return "\(goal), ≤\(Int(cap.rounded())) W"
     }
 }
 
@@ -199,7 +199,7 @@ private struct WatchStatusView: View {
             SettingsRow(title: "Battery", value: battery.percent.map { "\($0)%" } ?? "--")
             SettingsRow(
                 title: "Low Power",
-                value: battery.lowPowerMode ? "On · AOD off" : "Off",
+                value: battery.lowPowerMode ? "On, AOD off" : "Off",
                 valueColour: battery.lowPowerMode ? Tokens.Watch.under : Tokens.Watch.label
             )
             NavigationLink {

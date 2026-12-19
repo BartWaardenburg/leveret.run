@@ -22,7 +22,7 @@ struct SensorSettingsView: View {
             } label: {
                 SettingsRow(
                     title: "Source",
-                    value: "\(store.settings.powerSource.label) · \(store.settings.powerSmoothing.seconds) s"
+                    value: "\(store.settings.powerSource.label), \(store.settings.powerSmoothing.seconds) s"
                 )
             }
             Button {

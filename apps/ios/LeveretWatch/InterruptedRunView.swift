@@ -32,8 +32,7 @@ struct InterruptedRunView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(WatchFormat.clock(run.elapsedSec + 1))
                             .font(Tokens.Font.watchHero(size: 28))
-                        Text("·")
-                            .foregroundStyle(Tokens.Watch.label)
+                            .padding(.trailing, 8)
                         Text(WatchFormat.kilometers(run.distanceM, decimals: 1))
                             .font(Tokens.Font.watchHero(size: 28))
                         Text("km")

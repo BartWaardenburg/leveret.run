@@ -16,6 +16,14 @@ struct RunTrimSheet: View {
     private var initial: RunTrimRange { detail.trim ?? RunTrimRange(startSec: 0, endSec: timeline) }
     /// The range that a new trim can keep: the current trim, or the full run. Only a restore widens it again.
     private var window: RunTrimRange { RunTrim.clamped(initial, durationSec: timeline) }
+    private static let columns = ["Now", "Trimmed", "Change"]
+
+    /// The change of the duration, or a dash when the runner moved no end.
+    private var changeText: String {
+        let seconds = range.durationSec - window.durationSec
+        return seconds == 0 ? "-" : RunFormat.signedDuration(seconds: Double(seconds))
+    }
+
     private var canApply: Bool {
         RunTrim.isValid(range, durationSec: timeline) && range != window && !RunTrim.isFull(range, durationSec: timeline) && !isSending
     }
@@ -27,14 +35,17 @@ struct RunTrimSheet: View {
                     TrimPreview(detail: detail, range: range, timeline: timeline)
                         .frame(height: 56)
                         .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
-                    HStack(alignment: .firstTextBaseline) {
-                        Readout(value: RunFormat.duration(seconds: Double(range.durationSec)), label: "New duration", size: 28)
-                        Spacer()
-                        Readout(
-                            value: PlanAdaptationModel.signed(Double(range.durationSec - initial.durationSec)) + " s",
-                            label: "Change",
-                            alignment: .trailing,
-                            size: 17
+                    CompareGrid {
+                        CompareHeader(name: "Measure", columns: Self.columns)
+                        CompareRow(
+                            name: "Duration",
+                            columns: Self.columns,
+                            values: [
+                                RunFormat.duration(seconds: Double(window.durationSec)),
+                                RunFormat.duration(seconds: Double(range.durationSec)),
+                                changeText,
+                            ],
+                            strongColumn: 1
                         )
                     }
                 }

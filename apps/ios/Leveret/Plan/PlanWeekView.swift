@@ -108,7 +108,7 @@ private struct BlockWeekCard: View {
                     .fixedSize()
             }
             HStack(alignment: .firstTextBaseline, spacing: 24) {
-                Readout(value: "\(Int(week.loadBudget))", unit: "RSS", label: "Load budget")
+                Readout(value: "\(Int(week.loadBudget))", label: "Load budget")
                 Readout(value: RunFormat.fixed(week.longRunKm, digits: 1), unit: "km", label: "Long run")
                 Spacer()
             }
@@ -117,9 +117,9 @@ private struct BlockWeekCard: View {
     }
 
     private var title: String {
-        let base = "Week \(week.weekNumber) of \(total) · \(week.phase.title)"
-        if week.isBRace { return base + " · B-race" }
-        if week.isDeload { return base + " · Deload" }
+        let base = "Week \(week.weekNumber) of \(total), \(week.phase.title)"
+        if week.isBRace { return base + ", B-race" }
+        if week.isDeload { return base + ", deload" }
         return base
     }
 }
@@ -130,11 +130,10 @@ private struct WeekSummaryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Readout(value: RunFormat.fixed(summary.plannedKm, digits: 0), unit: "km", label: "Planned")
-                Readout(value: RunFormat.fixed(summary.doneKm, digits: 1), unit: "km", label: "Done")
-                Spacer()
-                Readout(value: "\(Int(summary.doneLoad)) / \(Int(summary.loadBudget))", unit: "RSS", label: "Load / budget", alignment: .trailing)
+            CompareGrid {
+                CompareHeader(name: "Measure", columns: Self.columns)
+                row("Km", done: summary.doneKm, planned: summary.plannedKm, digits: 1)
+                row("Load", done: summary.doneLoad, planned: summary.loadBudget, digits: 0)
             }
             VStack(spacing: 6) {
                 HairlineBar(fraction: summary.kmProgress, colour: Tokens.Colour.olive)
@@ -142,6 +141,23 @@ private struct WeekSummaryCard: View {
             }
         }
         .leveretCard()
+    }
+
+    private static let columns = ["Done", "Planned", "Gap"]
+
+    /// One measure of the week. The gap is the part of the plan that is left, and it is negative above the plan.
+    private func row(_ name: String, done: Double, planned: Double, digits: Int) -> CompareRow {
+        let gap = PlanAdaptationModel.shownChange(from: done, to: planned, digits: digits)
+        return CompareRow(
+            name: name,
+            columns: Self.columns,
+            values: [
+                RunFormat.fixed(done, digits: digits),
+                RunFormat.fixed(planned, digits: digits),
+                gap.hasPrefix("+") ? String(gap.dropFirst()) : gap,
+            ],
+            strongColumn: 0
+        )
     }
 }
 
@@ -252,8 +268,9 @@ private struct MoveDaySheet: View {
                     dismiss()
                 } label: {
                     HStack {
-                        Text(DayText.short(target.date)).foregroundStyle(Tokens.Colour.ink)
-                        Spacer()
+                        Text(DayText.short(target.date))
+                            .foregroundStyle(Tokens.Colour.ink)
+                            .frame(width: 100, alignment: .leading)
                         Text(target.title.map { "Swap with \($0)" } ?? "Free")
                             .foregroundStyle(Tokens.Colour.muted)
                     }

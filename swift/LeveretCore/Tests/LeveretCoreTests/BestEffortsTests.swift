@@ -67,7 +67,7 @@ private let tenK = [
     #expect(RunFormat.distance(meters: 12_437) == "12.4")
     #expect(RunFormat.distance(meters: 16_093.44, unit: .mi) == "10.0")
     #expect(RunFormat.signedDuration(seconds: 42) == "+0:42")
-    #expect(RunFormat.signedDuration(seconds: -65) == "-1:05")
+    #expect(RunFormat.signedDuration(seconds: -65) == "\u{2212}1:05")
     #expect(RunFormat.fixed(-0.04, digits: 1) == "0.0")
     #expect(RunFormat.fixed(3.14159, digits: 3) == "3.142")
     #expect(RunFormat.fixed(7.6, digits: 0) == "8")

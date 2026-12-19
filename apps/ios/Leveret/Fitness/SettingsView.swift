@@ -118,7 +118,7 @@ struct ShoesView: View {
 
     var body: some View {
         List {
-            Section("Active") {
+            Section {
                 ForEach(model.activeShoes) { shoe in
                     ShoeRow(shoe: shoe)
                         .swipeActions {
@@ -128,11 +128,15 @@ struct ShoesView: View {
                             .tint(Tokens.Colour.ochre)
                         }
                 }
+            } header: {
+                ShoeColumnsHeader(title: "Active")
             }
             let retired = model.shoes.filter(\.isRetired)
             if !retired.isEmpty {
-                Section("Retired") {
+                Section {
                     ForEach(retired) { ShoeRow(shoe: $0) }
+                } header: {
+                    ShoeColumnsHeader(title: "Retired")
                 }
             }
         }
@@ -149,6 +153,30 @@ struct ShoesView: View {
     }
 }
 
+/// The widths of the kilometer columns of the shoe list.
+private enum ShoeColumns {
+    static let km: CGFloat = 44
+    static let limit: CGFloat = 44
+}
+
+/// The title of a shoe section with the headers of the kilometer columns.
+private struct ShoeColumnsHeader: View {
+    let title: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+            Spacer()
+            Group {
+                ColumnLabel(text: "Km").frame(width: ShoeColumns.km, alignment: .trailing)
+                ColumnLabel(text: "Limit").frame(width: ShoeColumns.limit, alignment: .trailing)
+            }
+            .accessibilityHidden(true)
+        }
+        .textCase(nil)
+    }
+}
+
 private struct ShoeRow: View {
     let shoe: ShoeRecord
 
@@ -156,13 +184,17 @@ private struct ShoeRow: View {
         HStack(spacing: 12) {
             ShoeSilhouette(shoe: shoe).frame(width: 64, height: 28)
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(shoe.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Tokens.Colour.ink)
                     Spacer()
-                    Text(shoe.limitKm.map { "\(Int(shoe.totalKm)) / \(Int($0)) km" } ?? "\(Int(shoe.totalKm)) km")
-                        .font(.system(size: 14).monospacedDigit())
+                    Text("\(Int(shoe.totalKm))")
+                        .foregroundStyle(Tokens.Colour.ink)
+                        .frame(width: ShoeColumns.km, alignment: .trailing)
+                    Text(shoe.limitKm.map { "\(Int($0))" } ?? "-")
                         .foregroundStyle(Tokens.Colour.muted)
+                        .frame(width: ShoeColumns.limit, alignment: .trailing)
                 }
+                .font(.system(size: 14).monospacedDigit())
                 if let wear = shoe.wear {
                     HairlineBar(fraction: wear, colour: wear >= 0.9 ? Tokens.Colour.deepHeather : Tokens.Colour.olive)
                 }
@@ -170,6 +202,13 @@ private struct ShoeRow: View {
         }
         .padding(.vertical, 4)
         .opacity(shoe.isRetired ? 0.6 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private var spoken: String {
+        let limit = shoe.limitKm.map { "limit \(Int($0)) kilometers" } ?? "no limit"
+        return "\(shoe.name), \(Int(shoe.totalKm)) kilometers, \(limit)"
     }
 }
 
@@ -341,7 +380,7 @@ struct SyncCenterView: View {
                         Image(systemName: icon(event.kind)).foregroundStyle(colour(event.kind)).frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(event.text).font(.system(size: 15))
-                            Text("\(label(event.kind)) · \(event.at.formatted(date: .abbreviated, time: .shortened))")
+                            FactLine(label(event.kind), event.at.formatted(date: .abbreviated, time: .shortened))
                                 .font(.system(size: 12))
                                 .foregroundStyle(Tokens.Colour.muted)
                         }

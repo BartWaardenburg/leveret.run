@@ -29,6 +29,6 @@ import Testing
 }
 
 @Test func lowPowerModeTurnsTheAlwaysOnDisplayOff() {
-    #expect(WatchBatteryStatus(level: 0.8, lowPowerMode: true).lowPowerText == "Low Power · AOD off")
+    #expect(WatchBatteryStatus(level: 0.8, lowPowerMode: true).lowPowerText == "Low Power, AOD off")
     #expect(WatchBatteryStatus(level: 0.8, lowPowerMode: false).lowPowerText == nil)
 }

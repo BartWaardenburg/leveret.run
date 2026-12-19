@@ -50,7 +50,7 @@ public enum RunFormat {
     /// Returns a signed time difference, for example `+0:42` or `-1:05`.
     public static func signedDuration(seconds: Double) -> String {
         guard seconds.isFinite else { return "-" }
-        let sign = seconds < 0 ? "-" : "+"
+        let sign = seconds < 0 ? "\u{2212}" : "+"
         return sign + duration(seconds: abs(seconds))
     }
 

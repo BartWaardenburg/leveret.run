@@ -135,34 +135,45 @@ private struct RankedCard: View {
             SectionTitle(title: "Fastest 5")
             if ranked.isEmpty {
                 Text("No effort yet").font(.system(size: 15)).foregroundStyle(Tokens.Colour.muted)
+            } else {
+                EqualColumns(texts: ["Time", "Gap", "Pace /km", "Date"]) { _, text in ColumnLabel(text: text) }
+                    .padding(.leading, Self.placeWidth + 8)
+                    .accessibilityHidden(true)
             }
             ForEach(ranked) { row in
                 NavigationLink(value: row.record.runId) {
-                    HStack(spacing: 12) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("#\(row.rank)")
                             .font(.system(size: 15, weight: .semibold).monospacedDigit())
                             .foregroundStyle(row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.muted)
-                            .frame(width: 28, alignment: .leading)
+                            .frame(width: Self.placeWidth, alignment: .leading)
                         VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(RunFormat.duration(seconds: row.record.elapsedSeconds))
-                                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
-                                    .foregroundStyle(Tokens.Colour.ink)
-                                Text("\(RunFormat.pace(secondsPerKm: row.record.secondsPerKm)) /km")
-                                    .font(.system(size: 13).monospacedDigit())
-                                    .foregroundStyle(Tokens.Colour.muted)
-                                Spacer()
-                                Text(row.rank == 1 ? DayText.short(row.record.date) : RunFormat.signedDuration(seconds: row.gapSeconds))
-                                    .font(.system(size: 13).monospacedDigit())
-                                    .foregroundStyle(Tokens.Colour.muted)
+                            EqualColumns(texts: [
+                                RunFormat.duration(seconds: row.record.elapsedSeconds),
+                                row.rank == 1 ? "-" : RunFormat.signedDuration(seconds: row.gapSeconds),
+                                RunFormat.pace(secondsPerKm: row.record.secondsPerKm),
+                                DayText.short(row.record.date),
+                            ]) { index, text in
+                                Text(text)
+                                    .font(.system(size: index == 0 ? 17 : 13, weight: index == 0 ? .semibold : .regular).monospacedDigit())
+                                    .foregroundStyle(index == 0 ? Tokens.Colour.ink : Tokens.Colour.muted)
                             }
                             HairlineBar(fraction: row.barFraction, colour: row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.olive.opacity(0.55), height: 5)
                         }
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(spoken(row))
                 }
                 .buttonStyle(.plain)
             }
         }
         .leveretCard()
+    }
+
+    private static let placeWidth: CGFloat = 28
+
+    private func spoken(_ row: RankedEffort) -> String {
+        let gap = row.rank == 1 ? "" : ", \(RunFormat.signedDuration(seconds: row.gapSeconds)) to the fastest"
+        return "Number \(row.rank), \(RunFormat.duration(seconds: row.record.elapsedSeconds))\(gap), \(RunFormat.pace(secondsPerKm: row.record.secondsPerKm)) per kilometer, \(DayText.short(row.record.date))"
     }
 }

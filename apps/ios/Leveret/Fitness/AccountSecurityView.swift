@@ -107,7 +107,7 @@ private struct SessionRow: View {
                             .background(Capsule().fill(Tokens.Colour.olive.opacity(0.15)))
                     }
                 }
-                Text("\(session.scope.title) · Last seen \(Self.lastSeen(session.lastSeenAt))")
+                FactLine(session.scope.title, "Last seen \(Self.lastSeen(session.lastSeenAt))")
                     .font(.system(size: 13))
                     .foregroundStyle(Tokens.Colour.muted)
             }
