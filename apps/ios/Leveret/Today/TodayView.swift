@@ -225,6 +225,7 @@ private struct LastRunCard: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Tokens.Colour.line)
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             RunSignatureView(signature: run.signature64).frame(height: 30)

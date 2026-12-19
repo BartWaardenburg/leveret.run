@@ -161,6 +161,7 @@ private struct RankedCard: View {
                             HairlineBar(fraction: row.barFraction, colour: row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.olive.opacity(0.55), height: 5)
                         }
                     }
+                    .contentShape(Rectangle())
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(spoken(row))
                 }

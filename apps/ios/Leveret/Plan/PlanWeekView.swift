@@ -245,6 +245,7 @@ private struct RoutesCard: View {
                             .font(.system(size: 15, weight: .medium).monospacedDigit())
                             .foregroundStyle(Tokens.Colour.ink)
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
