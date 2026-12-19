@@ -1,0 +1,67 @@
+/**
+ * The table for values that a runner compares, such as before and after. Each
+ * value has its own column, so the numbers of all rows line up. The unit is in
+ * the column head or in the row name.
+ */
+import * as Arr from "effect/Array";
+import type { Html } from "effect/ui/html";
+
+/** One row: its name, an optional note after the name, and one text per value column. */
+interface CompareRow {
+  readonly key: string;
+  readonly name: string;
+  readonly note?: string | undefined;
+  readonly cells: ReadonlyArray<string>;
+  /** The state of the row, for its style. */
+  readonly tone?: string | undefined;
+}
+
+interface CompareTable {
+  readonly label: string;
+  /** The head of the name column, then the head of each value column. */
+  readonly columns: readonly [string, ...ReadonlyArray<string>];
+  readonly rows: ReadonlyArray<CompareRow>;
+  /** The value columns that show in ink and bold, from 0. The other columns are muted. */
+  readonly strong: ReadonlyArray<number>;
+}
+
+/** A table of compared values, in a region that scrolls on a narrow screen. */
+export const compareTable = <M>(
+  h: Html.H<M>,
+  table: CompareTable,
+): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> =>
+  h.div
+    .class("rr-table-wrap")
+    .attrs({ tabindex: "0", role: "region", "aria-label": table.label })
+    .children(
+      h.table
+        .class("rr-compare")
+        .attr("aria-label", table.label)
+        .children(
+          h.thead(
+            h.tr(
+              Arr.map(table.columns, (column) =>
+                h.th.key(column).attr("scope", "col").children(column),
+              ),
+            ),
+          ),
+          h.tbody(
+            Arr.map(table.rows, (row) =>
+              h.tr
+                .key(row.key)
+                .attr("data-tone", row.tone)
+                .children(
+                  h.th
+                    .attr("scope", "row")
+                    .children(row.name, row.note === undefined ? null : [" ", h.small(row.note)]),
+                  Arr.map(row.cells, (cell, index) =>
+                    h.td
+                      .key(String(index))
+                      .attr("data-strong", Arr.contains(table.strong, index) ? "true" : undefined)
+                      .children(cell),
+                  ),
+                ),
+            ),
+          ),
+        ),
+    );

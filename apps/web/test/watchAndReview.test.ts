@@ -68,7 +68,7 @@ describe("the watch pairing page", () => {
     it.effect("marks Settings in the sidebar and posts the code in capitals", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        assert.strictEqual(play.root.head().title, "Watch · Leveret");
+        assert.strictEqual(play.root.head().title, "Leveret: Watch");
         // The watch pairing belongs to the settings, so the rail marks Settings.
         const nav = play.root.get(HtmlLocator.role("link", { name: "Settings" }));
         expect(nav.attrs?.["href"]).toBe("/settings");

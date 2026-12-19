@@ -14,7 +14,8 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { type Checked, FormState, submitForm, typedNumber } from "../../forms.ts";
-import { numberText } from "../../format.ts";
+import { compareTable } from "../../compareTable.ts";
+import { numberText, signedWhole } from "../../format.ts";
 import {
   LeveretClient,
   ListRuns,
@@ -200,12 +201,6 @@ const mileage = <M>(h: Html.H<M>, shoe: Shoe) => {
   const total = totalKm(shoe);
   const limit = shoe.limitKm;
   return [
-    h.p
-      .class("rr-set-shoe-km")
-      .children(
-        h.b(`${numberText(total)} km`),
-        limit === null ? null : h.span(`/ ${numberText(limit)}`),
-      ),
     limit === null
       ? null
       : h.div
@@ -226,26 +221,44 @@ const mileage = <M>(h: Html.H<M>, shoe: Shoe) => {
   ];
 };
 
-/** The state line of a shoe: the km that are left or over the limit, and the limit. */
-const shoeState = <M>(h: Html.H<M>, shoe: Shoe, retired: boolean) => {
-  const limit = shoe.limitKm;
-  if (retired) {
-    return h.p.class("rr-set-shoe-meta").children(h.b("Retired"));
-  }
-  if (limit === null) {
-    return h.p.class("rr-set-shoe-meta").children("No limit");
-  }
-  const left = limit - totalKm(shoe);
-  const tone = mileageTone(totalKm(shoe) / limit);
-  return h.p
-    .class("rr-set-shoe-meta")
-    .children(
-      h.b
-        .attr("data-tone", tone)
-        .children(left <= 0 ? "Over limit" : `${numberText(left)} km left`),
-      ` · retire at ${numberText(limit)}`,
-    );
+/** The km that are left as the runner reads them, with a true minus sign for a shoe over its limit. */
+const kmLeftText = (limit: number, total: number): string => {
+  const left = Math.round(limit) - Math.round(total);
+  return left < 0 ? signedWhole(left) : numberText(left);
 };
+
+/** The state of a shoe that its km do not say: retired, without a limit, or over the limit. */
+const limitNote = (shoe: Shoe): string | undefined => {
+  if (shoe.retiredAt !== null) {
+    return "Retired";
+  }
+  if (shoe.limitKm === null) {
+    return "No limit";
+  }
+  return totalKm(shoe) >= shoe.limitKm ? "Over limit" : undefined;
+};
+
+/** The km of each shoe against its limit. The rows have the order of the tiles. */
+const limitTable = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>) =>
+  compareTable(h, {
+    label: "Shoe limits",
+    columns: ["Shoe", "Km", "Limit km", "Left km"],
+    strong: [0, 2],
+    rows: Arr.map(shoes, (shoe) => {
+      const total = totalKm(shoe);
+      return {
+        key: shoe.id,
+        name: shoeName(shoe),
+        note: limitNote(shoe),
+        cells: [
+          numberText(total),
+          numberText(shoe.limitKm),
+          shoe.limitKm === null ? "-" : kmLeftText(shoe.limitKm, total),
+        ],
+        tone: shoe.limitKm === null ? undefined : mileageTone(total / shoe.limitKm),
+      };
+    }),
+  });
 
 /** The default run families of a shoe, as one tag. */
 const defaultsLine = <M>(h: Html.H<M>, shoe: Shoe) =>
@@ -280,7 +293,7 @@ const retireConfirmation = (h: Html.H<ShoesMessage>, shoe: Shoe, runs: number | 
           h.h3(`Retire ${shoeName(shoe)}`),
           h.span(
             `${numberText(totalKm(shoe))} km`,
-            runs === null ? null : ` · ${runs} ${runs === 1 ? "run" : "runs"}`,
+            runs === null ? null : `, ${runs} ${runs === 1 ? "run" : "runs"}`,
           ),
         ),
       h.div.class("rr-set-retire-foot").children(
@@ -331,7 +344,6 @@ const shoeTile = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean) => {
         ? null
         : h.p.class("rr-set-shoe-model").children(`${shoe.brand} ${shoe.model}`),
       mileage(h, shoe),
-      shoeState(h, shoe, retired),
       defaultsLine(h, shoe),
       shoeAction(h, shoe, retired, confirming),
     );
@@ -490,7 +502,7 @@ const shoesFoot = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>) => {
   return h.div
     .class("rr-set-shoes-foot")
     .children(
-      h.span(`${active} active · ${shoes.length - active} retired`),
+      h.span(h.span(`${active} active`), " ", h.span(`${shoes.length - active} retired`)),
       near === null
         ? null
         : h.b(`${shoeName(near.shoe)}: ${numberText(near.left)} km to retirement`),
@@ -598,6 +610,7 @@ export const ShoesCard = Html.component({
                             shoeTile(h, shoe, model.confirming === shoe.id),
                           ),
                         ),
+                      limitTable(h, ordered(value.shoes)),
                       shoesFoot(h, value.shoes),
                     ],
             }),

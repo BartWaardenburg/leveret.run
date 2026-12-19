@@ -65,6 +65,7 @@ In the review, the strip sits above the charts. The step boundaries go through a
 - Compare like with like. The run families are: Easy, Reps, Long, Steady hard and Test. Each family has its own view and its own main comparison.
 - Compare a run with earlier runs of the same family and the same structure. Prefer recent runs. Never compare with all runs.
 - One device everywhere: this run is solid, the earlier run is pale. Show the difference as a number.
+- Put values that a runner compares in a table: one column per value, numbers on the right edge, tabular figures, and the unit in the column head. This applies to before and after, planned and done, and rep by rep.
 - When no comparable run exists, show the run alone.
 
 ## Text
@@ -72,6 +73,7 @@ In the review, the strip sits above the charts. The step boundaries go through a
 - The interface does not explain or advise in sentences.
 - Use an icon and a plain name for each metric. Put the unit next to the number or in the column head.
 - Use a chart title, axis units and a legend when colour has a meaning that is not obvious.
+- Do not put a dot, a pipe, a slash or an arrow between facts. Use a comma, a preposition, or space between separate elements.
 - Do not write a caption that says what the reader can see.
 - Give more explanation only behind an info button.
 

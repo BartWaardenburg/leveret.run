@@ -308,7 +308,7 @@ const METRES_PER_MILE = 1609.344;
 const UNITS_SAMPLE = { paceSecPerKm: 312, tempC: 18, powerW: 242 };
 
 /**
- * The live units sample of the settings, such as `5:12 /km · 18 °C · 242 W · 88% CP`:
+ * The live units sample of the settings, such as `5:12 /km, 18 °C, 242 W, 88% CP`:
  * one pace, temperature and power in the chosen units. The power shows the
  * chosen display first, and the share of CP only with a CP.
  */
@@ -335,5 +335,18 @@ export const unitsSample = (
       : `${Math.round((UNITS_SAMPLE.powerW / cpWatts) * 100)}% CP`;
   const power =
     share === null ? [watts] : units.powerDisplay === "watts" ? [watts, share] : [share, watts];
-  return Arr.join([pace, temperature, ...power], " · ");
+  return Arr.join([pace, temperature, ...power], ", ");
 };
+
+/** A signed whole number with a true minus sign, such as `+3` or `−26`. */
+export const signedWhole = (value: number): string => {
+  const whole = Math.round(value);
+  if (whole === 0) {
+    return "0";
+  }
+  return whole > 0 ? `+${whole}` : `\u2212${Math.abs(whole)}`;
+};
+
+/** The change between two values as the runner reads them, so it agrees with their whole numbers. */
+export const wholeChange = (from: number, to: number): string =>
+  signedWhole(Math.round(to) - Math.round(from));

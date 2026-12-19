@@ -9,6 +9,7 @@ import { icon } from "@leveret/ui/components/icons";
 import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import { compareTable } from "../../compareTable.ts";
 import { clockText, kilometres, numberText } from "../../format.ts";
 import type { RangeSummary } from "../../rangeInspector.ts";
 
@@ -69,6 +70,10 @@ const readout = (h: Html.H<ReviewMessage>, name: string, value: string, unit: st
     .class("rr-selection-cell")
     .children(h.dt(name), h.dd(value, unit === "" || value === "-" ? null : h.small(` ${unit}`)));
 
+/** The time that a trim removes, or a dash for a trim that keeps the full run. */
+const cutText = (seconds: number): string =>
+  Math.round(seconds) <= 0 ? "-" : `\u2212${clockText(seconds)}`;
+
 /**
  * The trim confirmation: the duration before and after, the note that the
  * API keeps the original recording, and the Apply trim and Cancel actions.
@@ -79,15 +84,22 @@ const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim:
     .class("rr-confirm", "rr-trim-confirm")
     .attrs({ role: "group", "aria-label": "Trim run" })
     .children(
-      h.p
-        .class("rr-trim-diff")
-        .children(
-          "Duration ",
-          h.b(clockText(trim.runDurationSec)),
-          h.span.attr("aria-hidden", "true").children(" → "),
-          h.span.class("rr-visually-hidden").children(" to "),
-          h.b(clockText(summary.durationSec)),
-        ),
+      compareTable(h, {
+        label: "Duration before and after the trim",
+        columns: ["Measure", "Now", "Trimmed", "Change"],
+        strong: [1, 2],
+        rows: [
+          {
+            key: "duration",
+            name: "Duration",
+            cells: [
+              clockText(trim.runDurationSec),
+              clockText(summary.durationSec),
+              cutText(trim.runDurationSec - summary.durationSec),
+            ],
+          },
+        ],
+      }),
       h.p.class("rr-muted").children("Original recording is kept."),
       h.div.class("rr-actions").children(
         h.button
@@ -146,18 +158,7 @@ export const selectionStrip = (
       h.div.class("rr-selection-foot").children(
         h.p
           .class("rr-selection-span")
-          .children(
-            h.span
-              .attr("aria-hidden", "true")
-              .children(
-                `${clockText(summary.range.startSec)} \u2192 ${clockText(summary.range.endSec)}`,
-              ),
-            h.span
-              .class("rr-visually-hidden")
-              .children(
-                `${clockText(summary.range.startSec)} to ${clockText(summary.range.endSec)}`,
-              ),
-          ),
+          .children(`${clockText(summary.range.startSec)} to ${clockText(summary.range.endSec)}`),
         h.div.class("rr-actions", "rr-selection-actions").children(
           h.button
             .attr("type", "button")

@@ -26,7 +26,7 @@ import {
   submitForm,
   typedNumber,
 } from "../../forms.ts";
-import { clockText, numberText } from "../../format.ts";
+import { clockText, numberText, signedWhole } from "../../format.ts";
 import {
   LeveretClient,
   ListRoutes,
@@ -218,10 +218,7 @@ const summaryOf = (stretch: PersonalStretch): StretchSummary => {
 };
 
 /** A gap in seconds with its sign, such as `-12 s` or `+3 s`. */
-const gapText = (seconds: number): string => {
-  const rounded = Math.round(seconds);
-  return `${rounded > 0 ? "+" : rounded < 0 ? "\u2212" : ""}${Math.abs(rounded)} s`;
-};
+const gapText = (seconds: number): string => `${signedWhole(seconds)} s`;
 
 /** The gap of the best time to the mean time, or `null` without attempts. */
 const bestGap = (summary: StretchSummary): number | null =>
@@ -233,16 +230,32 @@ const bestGap = (summary: StretchSummary): number | null =>
 const gapTone = (gap: number, average: number): ResultTone =>
   gap <= 0 ? "in" : gap / average <= 0.025 ? "under" : "over";
 
-/** The distance and grade of a stretch, such as `1.2 km · +2.8%` or `2.0 km · Flat`. */
-const stretchShape = (stretch: PersonalStretch): string =>
-  `${numberText(stretch.distanceM / 1000, 1)} km \u00b7 ${
-    Math.abs(stretch.avgGradePct) < 1
-      ? "Flat"
-      : `${stretch.avgGradePct > 0 ? "+" : "\u2212"}${numberText(Math.abs(stretch.avgGradePct), 1)}%`
-  }`;
+/** The grade of a stretch in percent, with a minus sign for a descent. */
+const gradeText = (stretch: PersonalStretch): string =>
+  `${stretch.avgGradePct < 0 ? "\u2212" : ""}${numberText(Math.abs(stretch.avgGradePct), 1)}`;
 
-/** The count of attempts, such as `1 attempt` or `8 attempts`. */
-const attemptsText = (count: number): string => `${count} ${count === 1 ? "attempt" : "attempts"}`;
+/** A value of a stretch row: the number in its column, with words for a screen reader around it. */
+const rowValue = <M>(h: Html.H<M>, before: string, value: string, after: string) =>
+  h.span
+    .key(`${before}${after}`)
+    .children(
+      h.span.class("rr-visually-hidden").children(`, ${before}`),
+      value,
+      h.span.class("rr-visually-hidden").children(after),
+    );
+
+/** The column heads of the stretch list. Each row names its values for a screen reader. */
+const stretchColumns = <M>(h: Html.H<M>) =>
+  h.div
+    .class("rr-prep-stretch-cols")
+    .attr("aria-hidden", "true")
+    .children(
+      h.span("Km"),
+      h.span("Grade %"),
+      h.span("Attempts"),
+      h.span("Last"),
+      h.span("Change s"),
+    );
 
 /** The icon of a stretch row: a climb, or a flat line for a stretch under 1 % grade. */
 const stretchIcon = <M>(h: Html.H<M>, stretch: PersonalStretch) =>
@@ -279,20 +292,21 @@ const stretchRow = (h: Html.H<StretchesMessage>, stretch: PersonalStretch, chose
       .on("click", StretchesMessage.ChoseStretch({ stretchId: stretch.id }))
       .children(
         h.span.class("rr-prep-stretch-icon").children(stretchIcon(h, stretch)),
+        h.b.class("rr-prep-stretch-name").children(stretch.name),
         h.span
-          .class("rr-prep-stretch-name")
-          .children(h.b(stretch.name), h.span(stretchShape(stretch))),
-        h.span
-          .class("rr-prep-stretch-gap")
+          .class("rr-prep-stretch-values")
           .children(
+            rowValue(h, "", numberText(stretch.distanceM / 1000, 1), " km"),
+            rowValue(h, "grade ", gradeText(stretch), "%"),
+            rowValue(h, "", String(stretch.attempts.length), " attempts"),
+            rowValue(h, "last ", newest === undefined ? "-" : shortDate(newest.date), ""),
             h.b
               .attr("data-better", String(gap !== null && gap <= 0))
-              .children(gap === null ? "-" : gapText(gap)),
-            h.span(
-              newest === undefined
-                ? "No attempts"
-                : `${attemptsText(stretch.attempts.length)} \u00b7 ${shortDate(newest.date)}`,
-            ),
+              .children(
+                h.span.class("rr-visually-hidden").children(", best against 90-day average "),
+                gap === null ? "-" : signedWhole(gap),
+                h.span.class("rr-visually-hidden").children(" seconds"),
+              ),
           ),
       ),
   );
@@ -354,9 +368,14 @@ const listCard = (
       state._tag === "Closed" ? null : stretchForm(h, form, state),
       stretches.length === 0
         ? h.p.class("rr-muted", "rr-prep-stretch-empty").children("No stretches yet.")
-        : h.ul.children(
-            Arr.map(stretches, (stretch) => stretchRow(h, stretch, stretch.id === chosen)),
-          ),
+        : [
+            stretchColumns(h),
+            h.ul
+              .key("list")
+              .children(
+                Arr.map(stretches, (stretch) => stretchRow(h, stretch, stretch.id === chosen)),
+              ),
+          ],
     );
 
 /** One number of the detail head: a micro label and a large value. */
@@ -372,14 +391,14 @@ const detailHead = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: StretchS
       h.div(
         h.h2(stretch.name),
         h.p(
-          `${numberText(stretch.distanceM / 1000, 2)} km \u00b7 +${numberText(stretch.elevationGainM)} m \u00b7 ${
+          `${numberText(stretch.distanceM / 1000, 2)} km, +${numberText(stretch.elevationGainM)} m, ${
             stretch.avgGradePct >= 0 ? "+" : "\u2212"
           }${numberText(Math.abs(stretch.avgGradePct), 1)}% avg`,
         ),
       ),
       h.dl.children(
         headStat(h, "Best", clockText(summary.best)),
-        headStat(h, "90d avg", clockText(summary.averageSeconds)),
+        headStat(h, "90-day avg", clockText(summary.averageSeconds)),
         headStat(h, "Vs avg", gap === null ? "-" : gapText(gap)),
       ),
     );
@@ -615,9 +634,9 @@ const efficiencyBlock = <M>(h: Html.H<M>, summary: StretchSummary, width: number
   return h.div.class("rr-prep-eff").children(
     h.div.class("rr-prep-eff-head").children(
       h.div(
-        h.h3.class("rr-micro").children("Efficiency \u00b7 W / bpm"),
+        h.h3.class("rr-micro").children("Efficiency (W/bpm)"),
         h.p(
-          `Last ${points.length} attempts \u00b7 ${shortDate(oldest.date)} to ${shortDate(newest.date)}`,
+          `Last ${points.length} attempts (${shortDate(oldest.date)} to ${shortDate(newest.date)})`,
         ),
       ),
       h.div.class("rr-prep-eff-value").children(
@@ -672,7 +691,7 @@ const rowChip = <M>(h: Html.H<M>, latest: boolean, best: boolean) =>
   latest || best
     ? h.span
         .class("rr-prep-row-chip")
-        .children(latest && best ? "Latest \u00b7 Best" : latest ? "Latest" : "Best")
+        .children(latest && best ? "Latest and best" : latest ? "Latest" : "Best")
     : null;
 
 /** The context that every row of the attempts table shares. */
@@ -752,14 +771,14 @@ const ATTEMPT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
   ["Power W", true],
   ["HR bpm", true],
   ["Efficiency W/bpm", true],
-  ["vs 90d avg", true],
+  ["Vs 90-day avg", true],
 ];
 
-/** The count of attempts in the head of the table, such as `8 in 90 days` or `12 · 8 in 90 days`. */
+/** The count of attempts in the head of the table, such as `8 in 90 days` or `12, 8 in 90 days`. */
 const attemptCount = (summary: StretchSummary): string =>
   summary.all.length === summary.recent.length
     ? `${summary.recent.length} in 90 days`
-    : `${summary.all.length} \u00b7 ${summary.recent.length} in 90 days`;
+    : `${summary.all.length}, ${summary.recent.length} in 90 days`;
 
 /** The attempts block: the head and the table of every attempt, newest first. */
 const attemptsBlock = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: StretchSummary) => {
@@ -773,11 +792,12 @@ const attemptsBlock = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: Stret
     h.div
       .class("rr-prep-attempts-head")
       .children(
-        h.h3.class("rr-micro").children(`Attempts \u00b7 ${attemptCount(summary)}`),
+        h.h3.class("rr-micro").children(`Attempts (${attemptCount(summary)})`),
         summary.averageEfficiency === null
           ? null
           : h.p(
-              `Newest first \u00b7 tick marks 90d avg ${numberText(summary.averageEfficiency, 2)}`,
+              h.span("Newest first"),
+              h.span(`90-day avg ${numberText(summary.averageEfficiency, 2)}`),
             ),
       ),
     summary.all.length === 0
@@ -813,7 +833,7 @@ const attemptsBlock = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: Stret
 const routePanel = <M>(h: Html.H<M>, route: SavedRoute) =>
   h.div
     .class("rr-prep-stretch-route")
-    .children(h.h3.class("rr-micro").children(`Route \u00b7 ${route.name}`), routeMap(h, route));
+    .children(h.h3.class("rr-micro").children(`Route: ${route.name}`), routeMap(h, route));
 
 /**
  * The middle of the detail card. With a known route, the route map sits

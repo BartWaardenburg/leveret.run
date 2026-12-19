@@ -128,7 +128,7 @@ describe("cpDetailText", () => {
 
   it("names the change since the CP before and W\u2032 of a fitted CP", () => {
     expect(cpDetailText("fitted", fitted)).toStrictEqual({
-      text: "+7 W since 1 Oct \u00b7 W\u2032 18.6 kJ",
+      text: "+7 W since 1 Oct, W\u2032 18.6 kJ",
       rising: true,
     });
   });
@@ -143,7 +143,7 @@ describe("cpDetailText", () => {
 
   it("names a manual CP", () => {
     expect(cpDetailText("manual", fitted)).toStrictEqual({
-      text: "Manual \u00b7 W\u2032 18.6 kJ",
+      text: "Manual, W\u2032 18.6 kJ",
       rising: false,
     });
   });

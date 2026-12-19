@@ -42,6 +42,30 @@ describe("scanContent", () => {
     expect(checksOf("docs/note.md", `one ${emDash} two`)).toEqual(["em-dash"]);
   });
 
+  it.each([
+    ["the character", String.fromCodePoint(0xb7)],
+    ["a bullet", String.fromCodePoint(0x2022)],
+    ["a script escape", "\\u00b7"],
+    ["a Swift escape", "\\u{b7}"],
+    ["a bullet operator", String.fromCodePoint(0x2219)],
+    ["a hex escape", "\\xB7"],
+    ["a Swift escape with leading zeros", "\\u{0000b7}"],
+    ["a CSS escape", "\\2022"],
+    ["an entity", "&middot;"],
+    ["a bullet entity", "&bullet;"],
+    ["a decimal entity", "&#183;"],
+    ["a hex entity", "&#x2022;"],
+  ])("finds a dot separator in UI source as %s", (_, dot) => {
+    expect(checksOf("apps/web/src/app/App.ts", `"12 km ${dot} 48 min"`)).toEqual(["dot-separator"]);
+    expect(checksOf("docs/note.md", `12 km ${dot} 48 min`)).toEqual([]);
+  });
+
+  it("allows other characters and escapes in UI source", () => {
+    expect(checksOf("packages/ui/src/styles.ts", 'W\\u2032 18.6 kJ, "\\u2212"')).toEqual([]);
+    expect(checksOf("packages/ui/src/styles.ts", '"\\uB700"')).toEqual([]);
+    expect(checksOf("packages/ui/src/styles.ts", '"\\\\u00b7"')).toEqual([]);
+  });
+
   it("allows package version tokens with .patch or .tgz suffixes", () => {
     expect(checksOf("docs/note.md", "See patches/alchemy@2.0.0-beta.87.patch.")).toEqual([]);
     expect(checksOf("docs/note.md", "Download pkg@1.2.3.tgz")).toEqual([]);

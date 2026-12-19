@@ -711,7 +711,7 @@ const routeLegend = <M>(h: Html.H<M>, tones: ReadonlyArray<RouteTone>) =>
 const routeStat = <M>(h: Html.H<M>, label: string, value: string, unit: string) =>
   h.div.children(h.dt(label), h.dd(h.b(value), value === "-" ? null : h.small(` ${unit}`)));
 
-/** The line after the route heading, such as `10.42 km · +24 m`. */
+/** The line after the route heading, such as `10.42 km, +24 m`. */
 const routeLine = (distanceKm: number | null, gainM: number | null): string =>
   Arr.join(
     Arr.filter(
@@ -721,7 +721,7 @@ const routeLine = (distanceKm: number | null, gainM: number | null): string =>
       ],
       (part) => part !== "",
     ),
-    " · ",
+    ", ",
   );
 
 /**
@@ -884,13 +884,9 @@ const steadyLine = <M>(
         .attr("data-steady", "")
         .children(
           h.span.class("rr-rv-micro").children(steady.name),
-          h.span(
-            "Decoupling ",
-            h.b(`${numberText(steady.decouplingPct, 1)}%`),
-            " · ",
-            h.b(numberText(steady.efficiency, 2)),
-            " W/bpm",
-          ),
+          h.span("Decoupling ", h.b(`${numberText(steady.decouplingPct, 1)}%`)),
+          " ",
+          h.span("Efficiency ", h.b(`${numberText(steady.efficiency, 2)} W/bpm`)),
         );
 };
 
@@ -950,9 +946,9 @@ const inspectorSlot = (
   );
 };
 
-/** The start of a run as `Tue 15 Dec 2026 · 06:42`, in UTC. */
+/** The start of a run as `Tue 15 Dec 2026 at 06:42`, in UTC. */
 const startLine = (epochMs: number): string =>
-  `${rowDayText(epochMs)} ${Str.slice(-4)(shortDayText(epochMs))} · ${timeText(epochMs)}`;
+  `${rowDayText(epochMs)} ${Str.slice(-4)(shortDayText(epochMs))} at ${timeText(epochMs)}`;
 
 const review = (
   h: Html.H<ReviewMessage>,

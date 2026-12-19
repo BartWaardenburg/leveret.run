@@ -334,14 +334,16 @@ const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext, now: num
     .children(
       h.h2
         .attr("id", `week-${week.key}`)
-        .children(relativeWeekName(week, now), " ", h.span(`\u00B7  ${week.range}`)),
+        .children(relativeWeekName(week, now), " ", h.span(week.range)),
       h.p
         .class("rr-week-sum")
         .children(
-          h.span(`${count} ${count === 1 ? "run" : "runs"}  `),
-          h.b(`\u00B7  ${numberText(kilometres(distance), 1)} km  `),
-          h.b(`\u00B7  ${hoursText(seconds)}  `),
-          load === null ? null : h.span(`\u00B7  Load ${numberText(load)}`),
+          h.span(`${count} ${count === 1 ? "run" : "runs"}`),
+          " ",
+          h.b(`${numberText(kilometres(distance), 1)} km`),
+          " ",
+          h.b(hoursText(seconds)),
+          load === null ? null : [" ", h.span(`Load ${numberText(load)}`)],
         ),
     );
 };

@@ -21,6 +21,8 @@ import {
   numberText,
   paceSecPerKm,
   rowDayText,
+  signedWhole,
+  timeText,
 } from "../../format.ts";
 import { GetRun } from "../../leveret.ts";
 import { AppRoute } from "../../routes.ts";
@@ -587,7 +589,7 @@ const gauge = <M>(h: Html.H<M>, readouts: Readouts, target: Range, power: number
 };
 
 /** The size of the bar of one rep in the comparison, in pixels. */
-const REP_BAR = { width: 216, height: 14 } as const;
+const REP_BAR = { width: 120, height: 14 } as const;
 
 /** The watts that the rep bars span: the target with room for every rep. */
 const repDomain = (now: Readouts, before: Readouts): Range | null => {
@@ -672,54 +674,74 @@ interface EarlierRun {
   readonly readouts: Readouts;
 }
 
+/** The day of each run, with the start time when both runs have the same day. */
+const runNames = (now: number, before: number): readonly [string, string] =>
+  dayMonthText(now) === dayMonthText(before)
+    ? [`${dayMonthText(now)} ${timeText(now)}`, `${dayMonthText(before)} ${timeText(before)}`]
+    : [dayMonthText(now), dayMonthText(before)];
+
 /**
  * The reps of this run against the earlier run of the same plan: a row per
- * rep with its bar and the change of its power.
+ * rep with its power in both runs, the change and the bar.
  */
 const comparison = <M>(h: Html.H<M>, now: Readouts, earlier: EarlierRun) => {
   const domain = repDomain(now, earlier.readouts);
-  const before = dayMonthText(earlier.readouts.startedAt);
+  const [today, before] = runNames(now.startedAt, earlier.readouts.startedAt);
   return h.section
     .class("rr-card", "rr-rv-compare")
     .attr("aria-label", `Reps against ${before}`)
     .children(
-      h.div.class("rr-rv-compare-head").children(
-        h.h2
-          .class("rr-card-title")
-          .children(
-            "Reps vs ",
-            h.a
-              .attr("href", AppRoute.RunReview.href({ params: { runId: earlier.runId } }))
-              .children(before),
-            ", same plan",
-          ),
-        h.div
-          .class("rr-rv-compare-key")
-          .attr("aria-hidden", "true")
-          .children(
-            h.span.attr("data-run", "now").children(dayMonthText(now.startedAt)),
-            h.span.attr("data-run", "before").children(before),
-          ),
-      ),
-      h.table.class("rr-rv-compare-rows").children(
-        h.tbody(
-          Arr.map(now.reps, (rep, index) => {
-            const old = earlier.readouts.reps[index]?.powerW ?? null;
-            const delta = rep.powerW === null || old === null ? null : rep.powerW - old;
-            return h.tr
-              .key(String(index))
-              .children(
-                h.th.attr("scope", "row").children(rep.name),
-                h.td.children(
-                  domain === null ? null : repBar(h, domain, rep.target, rep.powerW, old),
-                ),
-                h.td
-                  .attr("data-tone", delta === null ? undefined : changeTone(delta, true))
-                  .children(delta === null ? "-" : changeText(delta, "W")),
-              );
-          }),
+      h.div
+        .class("rr-rv-compare-head")
+        .children(
+          h.h2
+            .class("rr-card-title")
+            .children(
+              "Reps vs ",
+              h.a
+                .attr("href", AppRoute.RunReview.href({ params: { runId: earlier.runId } }))
+                .children(before),
+              ", same plan",
+            ),
+          h.span.class("rr-rv-compare-unit").children("Power W"),
         ),
-      ),
+      h.table
+        .class("rr-rv-compare-rows")
+        .attr("aria-label", "Rep power in W")
+        .children(
+          h.thead(
+            h.tr(
+              h.th
+                .attr("scope", "col")
+                .children(h.span.class("rr-visually-hidden").children("Rep")),
+              h.th.attrs({ scope: "col", "data-run": "now" }).children(today),
+              h.th.attrs({ scope: "col", "data-run": "before" }).children(before),
+              h.th.attr("scope", "col").children("Change"),
+              h.td.attr("aria-hidden", "true"),
+            ),
+          ),
+          h.tbody(
+            Arr.map(now.reps, (rep, index) => {
+              const old = earlier.readouts.reps[index]?.powerW ?? null;
+              const power = rep.powerW;
+              const delta =
+                power === null || old === null ? null : Math.round(power) - Math.round(old);
+              return h.tr
+                .key(String(index))
+                .children(
+                  h.th.attr("scope", "row").children(rep.name),
+                  h.td.children(numberText(rep.powerW)),
+                  h.td.children(numberText(old)),
+                  h.td
+                    .attr("data-tone", delta === null ? undefined : changeTone(delta, true))
+                    .children(delta === null ? "-" : signedWhole(delta)),
+                  h.td.children(
+                    domain === null ? null : repBar(h, domain, rep.target, rep.powerW, old),
+                  ),
+                );
+            }),
+          ),
+        ),
     );
 };
 

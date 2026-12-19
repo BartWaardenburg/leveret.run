@@ -155,7 +155,7 @@ describe("the server render", () => {
   it.effect("renders the runs of the signed-in user with links and signatures", () =>
     Effect.gen(function* () {
       const page = yield* send("/", signedIn().layer, { headers: { cookie: COOKIE } });
-      expect(page.body).toMatch(/<title[^>]*>Runs · Leveret<\/title>/u);
+      expect(page.body).toMatch(/<title[^>]*>Leveret: Runs<\/title>/u);
       expect(page.body).toContain(`href="/runs/${sampleRun.id}"`);
       expect(page.body).toContain("Thu 15 Oct");
       expect(page.body).toContain('datetime="2026-10-15T07:30:00.000Z">07:30</time>');
@@ -222,6 +222,42 @@ describe("the server render", () => {
       expect(page.body).not.toContain('href="/runs/run_easy_1"');
       expect(page.body).not.toContain("NaN");
     }),
+  );
+
+  it.effect(
+    "names two runs of one day by their time and keeps the change equal to the shown watts",
+    () =>
+      Effect.gen(function* () {
+        const withPower = (watts: number) =>
+          Arr.map(workoutDetail.stepResults ?? [], (step) => ({ ...step, averagePowerW: watts }));
+        const routes = {
+          ...workoutRoutes,
+          [`/runs/${workoutRun.id}`]: {
+            status: 200,
+            body: { ...workoutDetail, stepResults: withPower(297.5) },
+          },
+          "/runs/run_reps_1": {
+            status: 200,
+            body: {
+              ...workoutDetail,
+              run: { ...workoutRun, id: "run_reps_1", startedAt: workoutRun.startedAt - 3_600_000 },
+              stepResults: withPower(297),
+            },
+          },
+        };
+        const page = yield* send(`/runs/${workoutRun.id}`, apiRoutes(routes).layer, {
+          headers: { cookie: COOKIE },
+        });
+        const table =
+          /<table[^>]*aria-label="Rep power in W".*?<\/table>/su.exec(page.body)?.[0] ?? "";
+        const cells = Arr.map(
+          Arr.fromIterable(Str.matchAll(/<t[hd][^>]*>([^<]*)</gu)(table)),
+          (match) => match[1],
+        );
+        expect(cells).toEqual(expect.arrayContaining(["298", "297", "+1"]));
+        expect(table).toMatch(/data-run="now"[^>]*>\d+ \w+ 07:30</u);
+        expect(table).toMatch(/data-run="before"[^>]*>\d+ \w+ 06:30</u);
+      }),
   );
 
   it.effect("links the client bundle and embeds the hydration state", () =>

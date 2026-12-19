@@ -196,8 +196,8 @@ describe("the plan page", () => {
           .expect(Locator.inside(season, Locator.attr("aria-label", /^Week 13,/u)))
           .toBeAbsent();
         const plan = HtmlLocator.role("table", { name: "Race power plan" });
-        yield* play.expect(Locator.inside(plan, Locator.text("Gel 1 · 7 km"))).toExist();
-        yield* play.expect(Locator.inside(plan, Locator.text("Gel 2 · 14 km"))).toExist();
+        yield* play.expect(Locator.inside(plan, Locator.text("Gel 1 at 7 km"))).toExist();
+        yield* play.expect(Locator.inside(plan, Locator.text("Gel 2 at 14 km"))).toExist();
       }),
     );
 
@@ -296,6 +296,13 @@ describe("the settings page", () => {
         expect(over.attrs?.["aria-valuemax"]).toBe("700");
         expect(over.attrs?.["aria-valuetext"]).toBe("812 of 700 km");
 
+        const limits = HtmlLocator.role("table", { name: "Shoe limits" });
+        yield* play
+          .expect(limits)
+          .toHaveText(
+            /^ShoeKmLimit kmLeft kmTempo pair512700188Brooks Ghost 15 Retired812700\u2212112$/u,
+          );
+
         yield* play.click(HtmlLocator.role("button", { name: "Add shoe" }));
         yield* play.type(HtmlLocator.label("Brand"), "Hoka");
         yield* play.type(HtmlLocator.label("Model"), "Clifton 9");
@@ -316,7 +323,7 @@ describe("the settings page", () => {
         const retire = HtmlLocator.role("button", { name: "Retire Tempo pair" });
         yield* play.click(retire);
         const confirm = HtmlLocator.role("group", { name: "Retire Tempo pair" });
-        yield* play.expect(Locator.inside(confirm, Locator.text("512 km · 0 runs"))).toExist();
+        yield* play.expect(Locator.inside(confirm, Locator.text("512 km, 0 runs"))).toExist();
         yield* play.click(
           Locator.inside(confirm, HtmlLocator.role("button", { name: "Keep shoe" })),
         );
@@ -370,7 +377,9 @@ describe("the pages with a manual CP", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const goal = HtmlLocator.role("region", { name: "Race goal" });
-        yield* play.expect(Locator.inside(goal, Locator.text("220W", { exact: true }))).toExist();
+        yield* play
+          .expect(Locator.inside(goal, Locator.className("rr-plan-cp")))
+          .toHaveText(/^Now220Target(?:\d+)Gap(?:0|[+\u2212]\d+)$/u);
         yield* play.expect(Locator.inside(goal, Locator.text("288"))).toBeAbsent();
         yield* play
           .expect(
@@ -381,9 +390,13 @@ describe("the pages with a manual CP", () => {
           )
           .toExist();
         const plan = HtmlLocator.role("table", { name: "Race power plan" });
-        const avg = Locator.inside(plan, Locator.text(" avg"));
-        yield* play.expect(avg).toExist();
-        const watts = Number.parseInt(Locator.textOf(play.root.get(avg)), 10);
+        yield* play.expect(Locator.inside(plan, Locator.text("Total and average"))).toExist();
+        const powers = play.root.all(Locator.inside(plan, Locator.className("rr-plan-power")));
+        const average = powers[powers.length - 1];
+        if (average === undefined) {
+          return expect.unreachable("the total row has a mean power");
+        }
+        const watts = Number.parseInt(Locator.textOf(average), 10);
         expect(watts).toBeGreaterThan(0);
         const shares = play.root.all(Locator.inside(plan, Locator.className("rr-plan-share")));
         const totalShare = shares[shares.length - 1];

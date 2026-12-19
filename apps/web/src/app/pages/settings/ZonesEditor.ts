@@ -117,32 +117,22 @@ const boundaryName = (index: number): string => `Z${index + 1} to Z${index + 2}`
 const pctText = (pct: number): string => String(Math.round(pct * 10) / 10);
 
 /**
- * The range of a zone in the unit that the fields do not show: watts beside
+ * A bound of a zone in the unit that the fields do not show: watts beside
  * fields in percent of CP, and percent of CP beside fields in watts. The
- * lower bound of the first zone is 0 and the top zone has no upper bound.
+ * first zone has no lower bound and the top zone has no upper bound.
  */
-const otherRangeText = (
-  lower: number | null,
-  upper: number | null | undefined,
+const otherBoundText = (
+  pct: number | null | undefined,
   unit: BoundaryUnit,
   cpWatts: number | null,
 ): string => {
-  const value = (pct: number): string | null => {
-    if (unit === "watts") {
-      return pctText(pct);
-    }
-    return cpWatts === null ? null : numberText((pct / 100) * cpWatts);
-  };
-  const suffix = unit === "watts" ? "% CP" : " W";
-  const low = lower === null ? null : value(lower);
-  if (upper === undefined) {
-    return low === null ? "-" : `> ${low}${suffix}`;
-  }
-  const high = upper === null ? null : value(upper);
-  if (high === null || low === null) {
+  if (pct === null || pct === undefined || pct === 0) {
     return "-";
   }
-  return lower === 0 ? `< ${high}${suffix}` : `${low}–${high}${suffix}`;
+  if (unit === "watts") {
+    return pctText(pct);
+  }
+  return cpWatts === null ? "-" : numberText((pct / 100) * cpWatts);
 };
 
 /** The text of the lower bound of a zone in the unit of the fields. */
@@ -232,10 +222,13 @@ const zoneTable = (
               h.th.attr("scope", "col").children("Zone"),
               h.th.attr("scope", "col").children("Name"),
               h.th.attr("scope", "col").children(unit === "pct" ? "% CP" : "W"),
-              h.th
-                .attr("scope", "col")
-                .class("rr-set-num")
-                .children(unit === "pct" ? "Watts" : "% CP"),
+              Arr.map(["From", "To"], (bound) =>
+                h.th
+                  .key(bound)
+                  .attr("scope", "col")
+                  .class("rr-set-num")
+                  .children(`${bound} ${unit === "pct" ? "W" : "%"}`),
+              ),
             ),
           ),
           h.tbody(
@@ -264,9 +257,12 @@ const zoneTable = (
                         : boundaryInput(h, index, row.text, row.problem, unit),
                     ),
                 ),
-                h.td
-                  .class("rr-set-num", "rr-set-strong")
-                  .children(otherRangeText(row.lower, row.upper, unit, cp)),
+                Arr.map([row.lower, row.upper], (bound, side) =>
+                  h.td
+                    .key(side === 0 ? "from" : "to")
+                    .class("rr-set-num", "rr-set-strong")
+                    .children(otherBoundText(bound, unit, cp)),
+                ),
               ),
               row.problem === null
                 ? null
@@ -275,7 +271,7 @@ const zoneTable = (
                     .class("rr-set-zone-problem")
                     .children(
                       h.td
-                        .attr("colspan", "4")
+                        .attr("colspan", "5")
                         .children(
                           h.span
                             .class("rr-alert")
@@ -349,11 +345,11 @@ const currentCp = (pendingMode: CpMode | null, props: CpProps): number | null =>
 const cpSourceText = (source: "manual" | "fitted" | null): string => {
   switch (source) {
     case "manual":
-      return "CP · Manual";
+      return "CP (manual)";
     case "fitted":
-      return "CP · Auto-fit";
+      return "CP (auto-fit)";
     case null:
-      return "CP · Not fitted";
+      return "CP (not fitted)";
   }
 };
 

@@ -300,10 +300,18 @@ describe("the fitness page with records and a manual CP", () => {
         const history = HtmlLocator.role("table", { name: "Critical power" });
         yield* play.expect(history).toExist();
         expect(
-          Locator.all(play.root.get(history), Locator.className("rr-fit-effort")),
+          Locator.all(
+            play.root.get(history),
+            HtmlLocator.role("table", { name: /^Contributing efforts/u }),
+          ),
         ).toStrictEqual([]);
         yield* play
-          .expect(Locator.inside(history, Locator.text("Why 288 W · contributing efforts")))
+          .expect(
+            Locator.inside(
+              history,
+              HtmlLocator.role("table", { name: "Contributing efforts for CP 288 W" }),
+            ),
+          )
           .toBeAbsent();
         yield* play
           .expect(Locator.inside(history, Locator.text("Race predictions use this CP.")))
@@ -317,13 +325,11 @@ describe("the fitness page with records and a manual CP", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const card = HtmlLocator.role("region", { name: "CP update" });
-        yield* play.expect(Locator.inside(card, Locator.text("New CP candidate"))).toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("New"))).toExist();
         yield* play.expect(Locator.inside(card, Locator.text("+7 W"))).toExist();
         yield* play.expect(Locator.inside(card, Locator.text("281 W"))).toExist();
         // The loaded runs give no fit of 288 W, so the card names no efforts and no fit error.
-        yield* play
-          .expect(Locator.inside(card, Locator.text("Fitness report · 90 days")))
-          .toExist();
+        yield* play.expect(Locator.inside(card, Locator.text("Fitness report, 90 days"))).toExist();
         const before = sent(api, "PATCH").length;
         yield* play.click(HtmlLocator.role("button", { name: "Keep 281 W" }));
         yield* play.expect(card).toBeAbsent();
@@ -381,7 +387,7 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const history = HtmlLocator.role("table", { name: "Critical power" });
         yield* play
-          .expect(Locator.inside(history, Locator.text("Why 301 W · contributing efforts")))
+          .expect(HtmlLocator.role("table", { name: "Contributing efforts for CP 301 W" }))
           .toExist();
         yield* play
           .expect(
@@ -405,7 +411,7 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
           .expect(
             Locator.inside(
               card,
-              Locator.text("Contributing efforts · 8 in 90 days · fit error 0.0%"),
+              Locator.text("Contributing efforts: 8 in 90 days, fit error 0.0%"),
             ),
           )
           .toExist();
@@ -418,7 +424,7 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
         yield* play
           .expect(HtmlLocator.role("group", { name: "Zone shift preview" }))
           .toHaveText(
-            "Zone shift previewZ4256\u2013275 W\u2192 to 280\u2013301 WApplies to future workouts only",
+            "Zone shift previewRange WNow fromNow toNew fromNew toZ4256275280301Applies to future workouts only",
           );
       }),
     );
@@ -449,7 +455,7 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
         yield* router.navigate(AppRoute.Plan.href());
         yield* play
           .expect(HtmlLocator.role("group", { name: "Zone shift preview" }))
-          .toHaveText(/Z4261\u2013275 W\u2192 to 286\u2013301 W/u);
+          .toHaveText(/Z4261275286301/u);
       }),
     );
   });
@@ -467,7 +473,7 @@ describe("the settings header with the season runs", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play
           .expect(Locator.className("rr-set-status"))
-          .toHaveText(`CP 301 W · W′ ${wPrime} kJ`);
+          .toHaveText(`CP 301 W, W′ ${wPrime} kJ`);
       }),
     );
   });
@@ -504,10 +510,10 @@ describe("the settings depth", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const sample = Locator.attr("data-units-sample");
-        yield* play.expect(sample).toHaveText("5:12 /km · 18 °C · 242 W · 84% CP");
+        yield* play.expect(sample).toHaveText("5:12 /km, 18 °C, 242 W, 84% CP");
         const distance = HtmlLocator.role("group", { name: "Distance" });
         yield* play.click(Locator.inside(distance, HtmlLocator.role("button", { name: "mi" })));
-        yield* play.expect(sample).toHaveText("8:22 /mi · 18 °C · 242 W · 84% CP");
+        yield* play.expect(sample).toHaveText("8:22 /mi, 18 °C, 242 W, 84% CP");
       }),
     );
 
@@ -522,7 +528,7 @@ describe("the settings depth", () => {
           .expect(Locator.text("Applies to this session only. Past reviews keep their zones."))
           .toExist();
         const second = HtmlLocator.label("Z2 to Z3");
-        yield* play.expect(Locator.inside(zones, Locator.text("216–245 W"))).toExist();
+        yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216245/u);
 
         yield* play.type(second, "78");
         yield* play.expect(second).toHaveAttribute("aria-invalid", "true");
@@ -533,13 +539,13 @@ describe("the settings depth", () => {
         yield* play.expect(second).toHaveAttribute("aria-invalid", "false");
         yield* play.click(save);
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
-        yield* play.expect(Locator.inside(zones, Locator.text("216–253 W"))).toExist();
-        yield* play.expect(Locator.inside(zones, Locator.text("253–268 W"))).toExist();
+        yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216253/u);
+        yield* play.expect(zones).toHaveText(/Z3Tempo88toZ3 to Z4253268/u);
 
         yield* play.click(HtmlLocator.role("button", { name: "W" }));
         expect(HtmlLocator.value(play.root.get(second))).toBe("253");
         // The field rounds 88% of 288 W to 253 W, and the boundary stays at 88% CP.
-        yield* play.expect(Locator.inside(zones, Locator.text("75–88% CP"))).toExist();
+        yield* play.expect(zones).toHaveText(/Z2Steady\d*toZ2 to Z37588Z3Tempo/u);
         yield* play.expect(save).toHaveAttribute("disabled", "");
 
         yield* play.click(HtmlLocator.role("button", { name: "Reset to defaults" }));
@@ -568,7 +574,7 @@ describe("the settings depth", () => {
         yield* play.expect(second).toExist();
         expect(HtmlLocator.value(play.root.get(second))).toBe("88");
         const zones = HtmlLocator.role("table", { name: "Power zones" });
-        yield* play.expect(Locator.inside(zones, Locator.text("216–253 W"))).toExist();
+        yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216253/u);
         yield* play
           .expect(HtmlLocator.role("button", { name: "Save zones" }))
           .toHaveAttribute("disabled", "");
@@ -681,7 +687,7 @@ describe("the zones editor when the CP changes", () => {
         yield* play.type(second, "255");
         yield* play.type(HtmlLocator.label("Manual CP (W)"), "320");
         yield* play.click(HtmlLocator.role("button", { name: "Save CP" }));
-        yield* play.expect(Locator.text("CP · Manual")).toExist();
+        yield* play.expect(Locator.text("CP (manual)")).toExist();
         yield* play.expect(Locator.text("320")).toExist();
         // 255 W at 298 W is 85.6% CP, which is 274 W at 320 W.
         expect(HtmlLocator.value(play.root.get(second))).toBe("274");

@@ -8,6 +8,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type { Html } from "effect/ui/html";
 
+import { compareTable } from "../../compareTable.ts";
 import { finite, numberText } from "../../format.ts";
 import { AppRoute } from "../../routes.ts";
 import type { CpRunSource } from "../../runStats.ts";
@@ -95,24 +96,21 @@ const eligibility = <M>(
 const ROLE_TEXT: Readonly<Record<CpEffort["role"], string>> = {
   new: "New",
   maintained: "Maintained",
-  dropped: "Dropped · 90 d",
+  dropped: "Dropped",
 };
 
-/** One effort behind the newest CP: duration and power, source and day, and its role. */
-const effortChip = <M>(h: Html.H<M>, effort: CpEffort) =>
-  h.span
-    .key(`${effort.durationSeconds}-${effort.role}-${effort.date}`)
-    .class("rr-fit-effort")
-    .attr("data-role", effort.role)
-    .children(
-      h.span
-        .class("rr-fit-effort-value")
-        .children(`${Math.round(effort.durationSeconds / 60)} min ${Math.round(effort.watts)} W`),
-      h.span
-        .class("rr-fit-effort-source")
-        .children(`${effort.test ? "Test" : "Auto"} ${dayMonthText(effort.date)}`),
-      h.span.class("rr-fit-effort-role").children(ROLE_TEXT[effort.role]),
-    );
+/** One effort behind the newest CP: its duration, day, source, power and role. */
+const effortRow = (effort: CpEffort) => ({
+  key: `${effort.durationSeconds}-${effort.role}-${effort.date}`,
+  name: `${Math.round(effort.durationSeconds / 60)} min`,
+  cells: [
+    dayMonthText(effort.date),
+    effort.test ? "Test" : "Auto",
+    numberText(effort.watts),
+    ROLE_TEXT[effort.role],
+  ],
+  tone: effort.role,
+});
 
 /** The width of the CP range bar, in pixels. */
 const RANGE_WIDTH = 150;
@@ -182,35 +180,29 @@ const provenanceRow = <M>(h: Html.H<M>, cp: number, columns: number, context: Hi
     .key("provenance")
     .class("rr-fit-why")
     .children(
-      h.td
-        .attr("colspan", String(columns))
-        .children(
+      h.td.attr("colspan", String(columns)).children(
+        h.div.class("rr-fit-why-body").children(
+          context.efforts.length === 0
+            ? null
+            : h.div.class("rr-fit-why-efforts").children(
+                compareTable(h, {
+                  label: `Contributing efforts for CP ${Math.round(cp)} W`,
+                  columns: ["Contributing effort", "Date", "Type", "Power W", "Status"],
+                  strong: [2],
+                  rows: Arr.map(context.efforts, effortRow),
+                }),
+              ),
           h.div
-            .class("rr-fit-why-body")
+            .class("rr-fit-why-checks")
             .children(
-              context.efforts.length === 0
+              h.span.class("rr-micro").children("Prediction eligibility"),
+              eligibility(h, context.checks),
+              context.prediction === null
                 ? null
-                : h.div
-                    .class("rr-fit-why-efforts")
-                    .children(
-                      h.span
-                        .class("rr-micro")
-                        .children(`Why ${Math.round(cp)} W · contributing efforts`),
-                      h.div
-                        .class("rr-fit-effort-list")
-                        .children(Arr.map(context.efforts, (effort) => effortChip(h, effort))),
-                    ),
-              h.div
-                .class("rr-fit-why-checks")
-                .children(
-                  h.span.class("rr-micro").children("Prediction eligibility"),
-                  eligibility(h, context.checks),
-                  context.prediction === null
-                    ? null
-                    : h.span.class("rr-fit-note").children(context.prediction),
-                ),
+                : h.span.class("rr-fit-note").children(context.prediction),
             ),
         ),
+      ),
     );
 
 /** The tone of a CP change: olive for a rise, the label colour for a fall. */
@@ -595,8 +587,8 @@ export const powerDurationCard = <M>(h: Html.H<M>, data: PowerDuration): Section
                 .class("rr-fit-model-value")
                 .children(
                   data.fit === null
-                    ? "2-parameter CP"
-                    : `2-parameter CP · W\u2032 ${numberText(data.fit.wPrimeKj, 1)} kJ`,
+                    ? "2-parameter model"
+                    : `2-parameter model, W\u2032 ${numberText(data.fit.wPrimeKj, 1)} kJ`,
                 ),
             ),
           data.fit === null ? null : h.p.class("rr-fit-note").children(modelNote(data, data.fit)),

@@ -233,18 +233,6 @@ const wPrimeCheck = (
 /** A share as a whole percent. */
 const pctText = (share: number): string => `${Math.round(share * 100)}%`;
 
-/** The text of the W' pill of a catalogue card. */
-const wPrimePillText = (base: Workout, tone: WPrimeTone, floor: number): string => {
-  switch (tone) {
-    case "ok":
-      return `W\u2032 OK \u00b7 ${pctText(floor)} min`;
-    case "tight":
-      return `W\u2032 tight \u00b7 ${pctText(floor)} min`;
-    case "empty":
-      return base.family === "test" ? "W\u2032 to 0% \u00b7 by design" : "W\u2032 to 0%";
-  }
-};
-
 /** The size of the strip of a catalogue card, in pixels. CSS scales it to the card. */
 const MINI = { width: 428, height: 34, gap: 1.2, pxPerPct: 0.262 };
 
@@ -297,17 +285,22 @@ const miniStrip = <M>(h: Html.H<M>, base: Workout) => {
     );
 };
 
-/** A W' pill: a dot and the text in the tone of the W' check. */
-const wPrimePill = <M>(h: Html.H<M>, tone: WPrimeTone, text: string) =>
-  h.span
-    .class("rr-prep-wpill")
-    .attr("data-tone", tone)
-    .children(h.i.attr("aria-hidden", "true"), text);
+/** The state of the W' check for a screen reader. The tone of the number shows it on screen. */
+const wPrimeWords = (base: Workout, tone: WPrimeTone): string => {
+  switch (tone) {
+    case "ok":
+      return "";
+    case "tight":
+      return ", tight";
+    case "empty":
+      return base.family === "test" ? ", empty by design" : ", empty";
+  }
+};
 
-/** Whole minutes as `48 min`. */
-const minutesText = (seconds: number): string => `${Math.round(seconds / 60)} min`;
-
-/** One catalogue card: the name, the family, the time, the W' pill and the strip. */
+/**
+ * One catalogue card: the name, the family, the time, the lowest share of W'
+ * and the strip. The numbers sit in the columns of the catalogue head.
+ */
 const catalogueCard = (
   h: Html.H<BuilderMessage>,
   base: Workout,
@@ -321,14 +314,24 @@ const catalogueCard = (
       .attrs({ type: "button", "aria-pressed": ariaFlag(chosen) })
       .on("click", BuilderMessage.ChoseWorkout({ workoutId: base.id }))
       .children(
-        h.span.class("rr-prep-workout-head").children(h.b(base.name), familyBadge(h, base.family)),
         h.span
-          .class("rr-prep-workout-meta")
+          .class("rr-prep-workout-head")
           .children(
-            h.span.class("rr-micro").children("Time"),
-            h.b(minutesText(workoutSeconds(base))),
-            h.span.class("rr-prep-grow"),
-            wPrimePill(h, tone, wPrimePillText(base, tone, floor)),
+            h.span
+              .class("rr-prep-workout-name")
+              .children(h.b(base.name), familyBadge(h, base.family)),
+            h.b(
+              h.span.class("rr-visually-hidden").children(", time "),
+              numberText(workoutSeconds(base) / 60),
+              h.span.class("rr-visually-hidden").children(" min"),
+            ),
+            h.b
+              .attr("data-tone", tone)
+              .children(
+                h.span.class("rr-visually-hidden").children(", W\u2032 low "),
+                numberText(floor * 100),
+                h.span.class("rr-visually-hidden").children(`%${wPrimeWords(base, tone)}`),
+              ),
           ),
         miniStrip(h, base),
       ),
@@ -341,6 +344,10 @@ const catalogueColumn = (h: Html.H<BuilderMessage>, chosen: string, physiology: 
     .class("rr-prep-catalogue")
     .children(
       h.h2.class("rr-prep-catalogue-head").children("Catalogue"),
+      h.div
+        .class("rr-prep-workout-head", "rr-prep-workout-cols")
+        .attr("aria-hidden", "true")
+        .children(h.span("Workout"), h.span("Time min"), h.span("W\u2032 low %")),
       h.ul.children(
         Arr.map(STARTER_CATALOGUE, (item) =>
           catalogueCard(h, item, item.id === chosen, physiology),
@@ -610,11 +617,14 @@ const numberField = (
     );
 };
 
-/** The watts of a target band at the CP, such as `198–229 W`, or `-` without a band. */
-const wattsText = (item: WorkoutStep, cpWatts: number): string =>
+/** The low and the high watts of a target band at the CP, or `-` without a band. */
+const bandWatts = (item: WorkoutStep, cpWatts: number): readonly [string, string] =>
   item.target.type === "percentCp"
-    ? `${Math.round((cpWatts * item.target.lowPct) / 100)}\u2013${Math.round((cpWatts * item.target.highPct) / 100)} W`
-    : "-";
+    ? [
+        numberText((cpWatts * item.target.lowPct) / 100),
+        numberText((cpWatts * item.target.highPct) / 100),
+      ]
+    : ["-", "-"];
 
 /** The note of a work step: below or above CP, or `null`. */
 const cpNote = (item: WorkoutStep): string | null => {
@@ -707,7 +717,12 @@ const stepRow = (
               )
           : targetCell(h, item),
       ),
-      h.td.class("rr-prep-watts").children(wattsText(item, cpWatts)),
+      Arr.map(bandWatts(item, cpWatts), (watts, index) =>
+        h.td
+          .key(index === 0 ? "from" : "to")
+          .class("rr-prep-watts")
+          .children(watts),
+      ),
       h.td.class("rr-prep-note").children(cpNote(item)),
     );
 
@@ -744,8 +759,9 @@ const stepTable = (
         h.tr(
           h.th.attr("scope", "col").children("Kind"),
           h.th.attr("scope", "col").children("Duration"),
-          h.th.attr("scope", "col").children("Target %CP"),
-          h.th.attr("scope", "col").children(`At CP ${numberText(cpWatts)} W`),
+          h.th.attr("scope", "col").children("Target % CP"),
+          h.th.attr("scope", "col").children("From W"),
+          h.th.attr("scope", "col").children("To W"),
           h.th.attr("scope", "col").children(h.span.class("rr-visually-hidden").children("Note")),
         ),
       ),
@@ -765,7 +781,7 @@ const stepTable = (
               .class("rr-prep-repeat-head")
               .children(
                 h.td
-                  .attr("colspan", "5")
+                  .attr("colspan", "6")
                   .children(
                     h.span
                       .class("rr-prep-repeat-chip")
@@ -958,9 +974,7 @@ const balanceChart = <M>(
           ? null
           : h.span
               .class("rr-prep-balance-floor")
-              .children(
-                `Floor ${pctText(floorShare)} \u00b7 ${numberText(Math.max(0, floor.joules) / 1000, 1)} kJ${floorMoment(blocks, floor.seconds)}`,
-              ),
+              .children(`Floor ${pctText(floorShare)}${floorMoment(blocks, floor.seconds)}`),
         h.span
           .class("rr-prep-balance-safety")
           .attr("aria-hidden", "true")
@@ -1021,14 +1035,16 @@ const balanceCard = <M>(
           .attr("data-ok", String(verdict.ok))
           .children(
             icon(h, verdict.ok ? "check" : "target", 12),
-            h.span
-              .attr("role", "status")
-              .children(
-                verdict.ok
-                  ? "Feasible"
-                  : `Not feasible${verdict.stepName === null ? "" : ` at ${verdict.stepName}`}`,
-              ),
-            " \u00b7 plan targets",
+            h.span(
+              h.span
+                .attr("role", "status")
+                .children(
+                  verdict.ok
+                    ? "Feasible"
+                    : `Not feasible${verdict.stepName === null ? "" : ` at ${verdict.stepName}`}`,
+                ),
+              " for plan targets",
+            ),
           ),
       ),
       h.dl

@@ -2,7 +2,8 @@
  * Content rules for the public Leveret repository. Each rule scans one line of
  * a tracked text file or checks a tracked path. The rules find 1Password `op:`
  * references, numbered `workers.dev` account hosts, non-role e-mail addresses,
- * em-dashes, and private run data or local study paths.
+ * em-dashes, dot separators in UI text, and private run data or local study
+ * paths.
  */
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -13,6 +14,7 @@ type ContentCheckKind =
   | "op-reference"
   | "email"
   | "em-dash"
+  | "dot-separator"
   | "private-data-path";
 
 export interface ContentFinding {
@@ -32,6 +34,31 @@ const EMAIL_PATTERN = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/gu;
 
 /** Em-dash code point, banned in prose and code. */
 const EM_DASH = "\u2014";
+
+/** The code points of the dot separators: middle dot, bullet, hyphenation point, bullet operator and dot operator. */
+const DOT_HEX = "(?:b7|2022|2027|2219|22c5)";
+
+/**
+ * A dot separator as a character, a script or Swift escape, a CSS escape, or
+ * an HTML entity. DESIGN.md bans them in UI text. A backslash that another
+ * backslash escapes starts no script escape.
+ */
+const DOT_SEPARATOR_PATTERN = new RegExp(
+  Arr.join(
+    [
+      "[\\u00b7\\u2022\\u2027\\u2219\\u22c5]",
+      "(?<!\\\\)(?:\\\\\\\\)*\\\\(?:xb7|u(?:00b7|2022|2027|2219|22c5)|u\\{0*" + DOT_HEX + "\\})",
+      "\\\\0{0,2}(?:00b7|2022|2027|2219|22c5)(?![0-9a-f])",
+      "&#(?:0*(?:183|8226|8231|8729|8901)|x0*" + DOT_HEX + ");",
+      "&(?:middot|centerdot|bull|bullet|sdot);",
+    ],
+    "|",
+  ),
+  "iu",
+);
+
+/** The source trees whose text a runner sees. */
+const UI_TEXT_PREFIXES: ReadonlyArray<string> = ["apps/web/src/", "packages/ui/src/"];
 
 /** Tracked path prefixes and file names reserved for private run data and local studies. */
 const PRIVATE_DATA_PREFIXES: ReadonlyArray<string> = [
@@ -168,7 +195,7 @@ const scanEmailsInLine = (
     return [finding];
   });
 
-/** Scans one line for forbidden references, e-mails, and em-dashes. */
+/** Scans one line for forbidden references, e-mails, em-dashes, and dot separators. */
 export const scanContentLine = (
   relativePath: string,
   line: string,
@@ -194,6 +221,16 @@ export const scanContentLine = (
       check: "em-dash",
       path: relativePath,
       detail: `line ${lineNumber}: contains an em-dash`,
+    });
+  }
+  if (
+    Arr.some(UI_TEXT_PREFIXES, (prefix) => Str.startsWith(prefix)(relativePath)) &&
+    DOT_SEPARATOR_PATTERN.test(line)
+  ) {
+    findings.push({
+      check: "dot-separator",
+      path: relativePath,
+      detail: `line ${lineNumber}: contains a dot separator`,
     });
   }
   findings.push(...scanEmailsInLine(relativePath, line, lineNumber));

@@ -262,14 +262,14 @@ describe("the CP consent", () => {
 describe("the live units sample", () => {
   it("shows one pace, temperature and power in the chosen units", () => {
     const units = { distanceUnit: "km", tempUnit: "c", powerDisplay: "watts" } as const;
-    expect(unitsSample(units, 275)).toBe("5:12 /km · 18 °C · 242 W · 88% CP");
+    expect(unitsSample(units, 275)).toBe("5:12 /km, 18 °C, 242 W, 88% CP");
     expect(unitsSample({ ...units, distanceUnit: "mi", tempUnit: "f" }, 275)).toBe(
-      "8:22 /mi · 64 °F · 242 W · 88% CP",
+      "8:22 /mi, 64 °F, 242 W, 88% CP",
     );
     expect(unitsSample({ ...units, powerDisplay: "percent_cp" }, 275)).toBe(
-      "5:12 /km · 18 °C · 88% CP · 242 W",
+      "5:12 /km, 18 °C, 88% CP, 242 W",
     );
-    expect(unitsSample(units, null)).toBe("5:12 /km · 18 °C · 242 W");
+    expect(unitsSample(units, null)).toBe("5:12 /km, 18 °C, 242 W");
   });
 });
 
