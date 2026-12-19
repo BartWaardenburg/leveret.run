@@ -28,7 +28,7 @@ pnpm verify:full
 5. `pnpm check:knowledge-architecture` (verifies root routers, `docs/README.md`, `.agents/`, and fresh-clone rules)
 6. `pnpm check:comment-quality` (scans tracked source files for narration, edit history, and em-dashes)
 7. `pnpm check:hidden-unicode` (scans tracked text files for zero-width and bidi-override code points)
-8. `pnpm content:check` (scans tracked files for 1Password references, personal e-mails, numbered `workers.dev` hosts, private data paths, and em-dashes)
+8. `pnpm content:check` (scans tracked files for 1Password references, personal e-mails, numbered `workers.dev` hosts, private data paths, em-dashes, and dot separators in UI source)
 
 `pnpm verify:full` runs `pnpm verify:fast` plus:
 
