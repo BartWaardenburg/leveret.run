@@ -94,7 +94,7 @@ export const reviewStyle = `
 .rr-rv-compare-rows thead th[data-run]::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; box-sizing: border-box; }
 .rr-rv-compare-rows thead th[data-run="now"]::before { background: var(--color-olive); }
 .rr-rv-compare-rows thead th[data-run="before"]::before { border: 1.3px solid #1F1D1A59; }
-.rr-rv-compare-rows tbody th { padding-left: 0; color: var(--color-ink); font-size: 12px; font-weight: 600; text-align: left; }
+.rr-rv-compare-rows tbody th { padding-left: 0; color: var(--color-ink); font-size: 12px; font-weight: 600; text-align: left; white-space: normal; overflow-wrap: break-word; }
 .rr-rv-compare-rows tbody td { color: var(--color-ink); font-size: 12px; font-weight: 500; font-variant-numeric: var(--font-numeric); }
 .rr-rv-compare-rows tbody td:nth-child(3) { color: var(--color-muted); }
 .rr-rv-compare-rows tbody td:nth-child(4) { color: var(--color-label); font-weight: 600; }

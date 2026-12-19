@@ -224,6 +224,42 @@ describe("the server render", () => {
     }),
   );
 
+  it.effect(
+    "names two runs of one day by their time and keeps the change equal to the shown watts",
+    () =>
+      Effect.gen(function* () {
+        const withPower = (watts: number) =>
+          Arr.map(workoutDetail.stepResults ?? [], (step) => ({ ...step, averagePowerW: watts }));
+        const routes = {
+          ...workoutRoutes,
+          [`/runs/${workoutRun.id}`]: {
+            status: 200,
+            body: { ...workoutDetail, stepResults: withPower(297.5) },
+          },
+          "/runs/run_reps_1": {
+            status: 200,
+            body: {
+              ...workoutDetail,
+              run: { ...workoutRun, id: "run_reps_1", startedAt: workoutRun.startedAt - 3_600_000 },
+              stepResults: withPower(297),
+            },
+          },
+        };
+        const page = yield* send(`/runs/${workoutRun.id}`, apiRoutes(routes).layer, {
+          headers: { cookie: COOKIE },
+        });
+        const table =
+          /<table[^>]*aria-label="Rep power in W".*?<\/table>/su.exec(page.body)?.[0] ?? "";
+        const cells = Arr.map(
+          Arr.fromIterable(Str.matchAll(/<t[hd][^>]*>([^<]*)</gu)(table)),
+          (match) => match[1],
+        );
+        expect(cells).toEqual(expect.arrayContaining(["298", "297", "+1"]));
+        expect(table).toMatch(/data-run="now"[^>]*>\d+ \w+ 07:30</u);
+        expect(table).toMatch(/data-run="before"[^>]*>\d+ \w+ 06:30</u);
+      }),
+  );
+
   it.effect("links the client bundle and embeds the hydration state", () =>
     Effect.gen(function* () {
       const page = yield* send("/", signedIn().layer, { headers: { cookie: COOKIE } });

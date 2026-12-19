@@ -346,3 +346,7 @@ export const signedWhole = (value: number): string => {
   }
   return whole > 0 ? `+${whole}` : `\u2212${Math.abs(whole)}`;
 };
+
+/** The change between two values as the runner reads them, so it agrees with their whole numbers. */
+export const wholeChange = (from: number, to: number): string =>
+  signedWhole(Math.round(to) - Math.round(from));

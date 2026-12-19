@@ -285,6 +285,18 @@ const miniStrip = <M>(h: Html.H<M>, base: Workout) => {
     );
 };
 
+/** The state of the W' check for a screen reader. The tone of the number shows it on screen. */
+const wPrimeWords = (base: Workout, tone: WPrimeTone): string => {
+  switch (tone) {
+    case "ok":
+      return "";
+    case "tight":
+      return ", tight";
+    case "empty":
+      return base.family === "test" ? ", empty by design" : ", empty";
+  }
+};
+
 /**
  * One catalogue card: the name, the family, the time, the lowest share of W'
  * and the strip. The numbers sit in the columns of the catalogue head.
@@ -318,7 +330,7 @@ const catalogueCard = (
               .children(
                 h.span.class("rr-visually-hidden").children(", W\u2032 low "),
                 numberText(floor * 100),
-                h.span.class("rr-visually-hidden").children("%"),
+                h.span.class("rr-visually-hidden").children(`%${wPrimeWords(base, tone)}`),
               ),
           ),
         miniStrip(h, base),

@@ -95,7 +95,7 @@ const zoneShiftBlock = <M>(h: Html.H<M>, shift: ZoneShift) =>
 /** One effort behind the fit: its source and duration, its power, its day and its role. */
 const effortRow = (effort: CpEffort) => ({
   key: `${effort.durationSeconds}-${effort.date}`,
-  name: `${Math.round(effort.durationSeconds / 60)} min${effort.test ? " test" : ""}`,
+  name: `${Math.round(effort.durationSeconds / 60)} min${effort.test ? " test" : " run"}`,
   cells: [
     numberText(effort.watts),
     dayMonthText(effort.date),
@@ -149,20 +149,20 @@ const sideValue = <M>(h: Html.H<M>, label: string, value: string, tone?: "up" | 
     .key(label)
     .class("rr-cp-update-side")
     .children(
-      h.span.class("rr-cp-update-label").children(label),
-      h.span.class("rr-cp-update-current").attr("data-tone", tone).children(value),
+      h.dt.class("rr-cp-update-label").children(label),
+      h.dd.class("rr-cp-update-current").attr("data-tone", tone).children(value),
     );
 
 /** The current CP, the new CP, the change and W′ of the card, on one baseline. */
 const candidate = <M>(h: Html.H<M>, change: CpChange, fit: CpFit | null) =>
-  h.div.class("rr-cp-update-values").children(
+  h.dl.class("rr-cp-update-values").children(
     sideValue(h, "Now", `${change.currentWatts} W`),
     h.div
       .key("New")
       .class("rr-cp-update-new")
       .children(
-        h.span.class("rr-cp-update-label").children("New"),
-        h.span
+        h.dt.class("rr-cp-update-label").children("New"),
+        h.dd
           .class("rr-cp-update-value")
           .children(String(change.fittedWatts), h.span.children(" W")),
       ),

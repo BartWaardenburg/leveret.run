@@ -545,7 +545,7 @@ describe("the settings depth", () => {
         yield* play.click(HtmlLocator.role("button", { name: "W" }));
         expect(HtmlLocator.value(play.root.get(second))).toBe("253");
         // The field rounds 88% of 288 W to 253 W, and the boundary stays at 88% CP.
-        yield* play.expect(zones).toHaveText(/Z2Steady\d*toZ2 to Z37588/u);
+        yield* play.expect(zones).toHaveText(/Z2Steady\d*toZ2 to Z37588Z3Tempo/u);
         yield* play.expect(save).toHaveAttribute("disabled", "");
 
         yield* play.click(HtmlLocator.role("button", { name: "Reset to defaults" }));

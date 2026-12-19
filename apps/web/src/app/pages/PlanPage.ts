@@ -21,7 +21,7 @@ import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
 import { compareTable } from "../compareTable.ts";
-import { clockText, numberText, paceSecPerKm, shortDayText, signedWhole } from "../format.ts";
+import { clockText, numberText, paceSecPerKm, shortDayText, wholeChange } from "../format.ts";
 import {
   GetFitness,
   GetPlan,
@@ -564,22 +564,6 @@ const rangeTrack = <M>(h: Html.H<M>, prediction: RacePrediction, goal: number | 
     );
 };
 
-/** The lightning glyph of the target CP line, as the Paper design draws it. */
-const powerGlyph = <M>(h: Html.H<M>) =>
-  h.svg
-    .attrs({ viewBox: "0 0 20 20", width: "14", height: "14", "aria-hidden": "true" })
-    .style({ flex: "none" })
-    .children(
-      h.path.attrs({
-        d: "M11 2.5L4.5 11h5l-1 6.5L15 9h-5z",
-        fill: "none",
-        stroke: "var(--color-olive)",
-        "stroke-width": "1.6",
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round",
-      }),
-    );
-
 /** The days left until a race, or `null` without a race, a clock, or after the race. */
 const daysLeftOf = (race: GoalRace | null, today: string | null): number | null => {
   const days = race === null || today === null ? null : daysBetween(today, race.date);
@@ -612,16 +596,30 @@ const goalHead = <M>(h: Html.H<M>, model: PlanModel) => {
   ];
 };
 
-/** The note below the predicted range: the midpoint against the goal, or why there is no prediction. */
-const rangeNote = (prediction: RacePrediction | null, goal: number | null): string => {
+/** The facts below the predicted range: the midpoint and its gap to the goal, or why there is no prediction. */
+const rangeFacts = (
+  prediction: RacePrediction | null,
+  goal: number | null,
+): ReadonlyArray<string> => {
   if (prediction === null) {
-    return "No prediction: needs a CP and 3 runs with power.";
+    return ["No prediction: needs a CP and 3 runs with power."];
   }
   const mid = (prediction.lowSeconds + prediction.highSeconds) / 2;
-  return goal === null
-    ? `Midpoint ${clockText(mid)}`
-    : `Midpoint ${clockText(mid)}, ${signedSecondsText(mid - goal)} vs target`;
+  const midpoint = `Midpoint ${clockText(mid)}`;
+  return goal === null ? [midpoint] : [midpoint, `${signedSecondsText(mid - goal)} vs target`];
 };
+
+/** The CP now, the CP that the goal needs, and the gap, with the numbers in one column. */
+const cpRows = (
+  cpWatts: number | null,
+  targetCp: number | null,
+): ReadonlyArray<readonly [string, string]> => [
+  ["Now", numberText(cpWatts)],
+  ...(targetCp === null ? [] : [["Target", numberText(targetCp)] as const]),
+  ...(targetCp === null || cpWatts === null
+    ? []
+    : [["Gap", wholeChange(cpWatts, targetCp)] as const]),
+];
 
 /** Whether a goal time lies inside the predicted range. */
 const goalInRange = (prediction: RacePrediction | null, goal: number | null): boolean =>
@@ -637,62 +635,56 @@ const goalStats = <M>(
   goal: number | null,
   prediction: RacePrediction | null,
   cpWatts: number | null,
+  targetCp: number | null,
 ) =>
-  h.dl
-    .class("rr-plan-goal-stats")
-    .children(
-      h.div.children(
-        h.dt("Target"),
-        h.dd.class("rr-plan-goal-value").children(clockText(goal)),
-        h.dd.children(
-          `${clockText(goal === null ? null : goal / (RACE_METRES[distance] / 1000))} /km`,
+  h.dl.class("rr-plan-goal-stats").children(
+    h.div.children(
+      h.dt("Target"),
+      h.dd.class("rr-plan-goal-value").children(clockText(goal)),
+      h.dd.children(
+        `${clockText(goal === null ? null : goal / (RACE_METRES[distance] / 1000))} /km`,
+      ),
+    ),
+    h.div.children(
+      h.dt("Predicted range"),
+      h.dd
+        .class("rr-plan-goal-value")
+        .children(
+          prediction === null
+            ? "-"
+            : [
+                clockText(prediction.lowSeconds),
+                h.small(" to "),
+                clockText(prediction.highSeconds),
+              ],
         ),
-      ),
-      h.div.children(
-        h.dt("Predicted range"),
-        h.dd
-          .class("rr-plan-goal-value")
-          .children(
-            prediction === null
-              ? "-"
-              : [
-                  clockText(prediction.lowSeconds),
-                  h.small(" to "),
-                  clockText(prediction.highSeconds),
-                ],
+      h.dd
+        .attr("data-tone", goalInRange(prediction, goal) ? "in" : undefined)
+        .class("rr-plan-goal-facts")
+        .children(
+          Arr.map(rangeFacts(prediction, goal), (fact, index) =>
+            h.span.key(String(index)).children(fact),
           ),
-        h.dd
-          .attr("data-tone", goalInRange(prediction, goal) ? "in" : undefined)
-          .children(rangeNote(prediction, goal)),
-      ),
-      h.div.children(
-        h.dt("Critical power now"),
-        h.dd
-          .class("rr-plan-goal-value")
+        ),
+    ),
+    h.div.children(
+      h.dt("CP W"),
+      h.dd.children(
+        h.dl
+          .class("rr-plan-cp")
           .children(
-            numberText(cpWatts),
-            cpWatts === null ? null : h.small.class("rr-plan-unit").children("W"),
+            Arr.map(cpRows(cpWatts, targetCp), ([name, value]) =>
+              h.div.key(name).children(h.dt(name), h.dd(value)),
+            ),
           ),
       ),
-    );
-
-/** The CP that the goal needs, with the gap to the CP now. */
-const targetCpLine = <M>(h: Html.H<M>, targetCp: number, cpWatts: number | null) =>
-  h.div
-    .class("rr-plan-goal-foot")
-    .children(
-      powerGlyph(h),
-      h.p.children(
-        "Target CP: ",
-        h.b(`${numberText(targetCp)} W`),
-        cpWatts === null ? null : h.span.children(` (${signedWhole(targetCp - cpWatts)} W)`),
-      ),
-    );
+    ),
+  );
 
 /**
  * The race goal card: the race and its date, the target with its pace, the
- * predicted range with its midpoint, the CP, the range on a time axis, and
- * the CP that the goal needs.
+ * predicted range with its midpoint, the CP now against the CP that the goal
+ * needs, and the range on a time axis.
  */
 const goalCard = (
   h: Html.H<PlanMessage>,
@@ -710,9 +702,8 @@ const goalCard = (
     .attr("aria-label", "Race goal")
     .children(
       goalHead(h, model),
-      goalStats(h, model.distance, goal, prediction, cpWatts),
+      goalStats(h, model.distance, goal, prediction, cpWatts, targetCp),
       prediction === null ? null : rangeTrack(h, prediction, goal),
-      targetCp === null ? null : targetCpLine(h, targetCp, cpWatts),
     );
 };
 
@@ -1081,7 +1072,7 @@ const diffTable = <M>(
   const cells = (from: number, to: number) => [
     groupedText(from),
     groupedText(to),
-    signedWhole(to - from),
+    wholeChange(from, to),
   ];
   return compareTable(h, {
     label: "Plan change",

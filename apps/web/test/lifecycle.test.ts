@@ -126,7 +126,7 @@ describe("the trim, restore and export of a run review", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Trim to selection" }));
         yield* play
           .expect(confirm)
-          .toHaveText(/^MeasureOriginalTrimmedChangeDuration1:02:054:58\u221257:07Original/u);
+          .toHaveText(/^MeasureNowTrimmedChangeDuration1:02:054:58\u221257:07Original/u);
         yield* play
           .expect(Locator.inside(confirm, Locator.text("Original recording is kept.")))
           .toExist();

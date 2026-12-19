@@ -162,7 +162,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-compare tbody :is(th, td) { border-bottom: 1px solid var(--color-hairline); color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; font-variant-numeric: var(--font-numeric); }
 .rr-compare tbody tr:last-child > * { border-bottom: 0; }
 .rr-compare tbody th { color: var(--color-ink); font-weight: 600; }
-.rr-compare tbody th small { margin-left: 10px; color: var(--color-muted); font-size: 12px; font-weight: 500; }
+.rr-compare tbody th small { margin-left: 7px; color: var(--color-muted); font-size: 12px; font-weight: 500; }
 .rr-compare tbody td[data-strong="true"] { color: var(--color-ink); font-weight: 600; }
 .rr-compare tr[data-tone="near"] td:last-child { color: #7A5E24; }
 .rr-compare tr[data-tone="over"] td:last-child { color: var(--color-deep-heather); }
@@ -493,6 +493,11 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-plan-goal-stats dd { margin: 0; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; }
 .rr-plan-goal-stats dd[data-tone="in"] { color: var(--color-olive); }
 .rr-plan-goal-stats .rr-plan-goal-value { display: flex; align-items: baseline; gap: 4px; color: var(--color-ink); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 32px; white-space: nowrap; }
+.rr-plan-goal-stats .rr-plan-goal-facts { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.rr-plan-goal-stats .rr-plan-cp { display: grid; gap: 4px; width: 120px; margin: 4px 0 0; }
+.rr-plan-cp > div { display: flex; align-items: baseline; justify-content: space-between; }
+.rr-plan-goal-stats .rr-plan-cp dt { color: var(--color-muted); font-size: 12px; letter-spacing: 0; line-height: 16px; text-transform: none; }
+.rr-plan-goal-stats .rr-plan-cp dd { color: var(--color-ink); font-weight: 600; font-variant-numeric: var(--font-numeric); }
 .rr-plan-goal-value small { color: var(--color-muted); font-size: 15px; font-weight: 500; letter-spacing: 0; }
 .rr-plan-goal-value .rr-plan-unit { font-size: 12px; line-height: 14px; }
 .rr-plan-range { position: relative; height: 62px; margin-top: 12px; container-type: inline-size; }
@@ -508,10 +513,6 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-plan-range-goal small { position: absolute; bottom: calc(100% + 5px); left: 50%; display: flex; gap: 5px; transform: translateX(-50%); color: var(--color-ink); font-size: var(--text-micro); font-weight: 600; line-height: 12px; white-space: nowrap; }
 @container (max-width: 560px) { .rr-plan-range-tick[data-major="false"] small { display: none; } }
 .rr-plan-range-goal small span { color: var(--color-label); font-weight: 500; letter-spacing: var(--tracking-micro); text-transform: uppercase; }
-.rr-plan-goal-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--color-hairline); }
-.rr-plan-goal-foot p { margin: 0; color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 18px; font-variant-numeric: var(--font-numeric); }
-.rr-plan-goal-foot b { font-weight: 700; }
-.rr-plan-goal-foot span { color: var(--color-olive); font-weight: 600; }
 .rr-plan-season, .rr-plan-adapt { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px; }
 .rr-plan-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .rr-plan-card-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin: 0; }
@@ -614,6 +615,9 @@ textarea.rr-input { padding: 8px 12px; }
 @media (max-width: ${NARROW_BREAKPOINT}px) {
   .rr-plan-actions { width: 100%; }
   .rr-plan-goal-stats > div, .rr-plan-goal-stats > div:nth-child(2), .rr-plan-goal-stats > div:nth-child(3) { width: auto; }
+  .rr-plan-goal-stats { display: grid; grid-template-columns: auto 1fr; }
+  .rr-plan-goal-stats .rr-plan-goal-value { font-size: 20px; line-height: 24px; }
+  .rr-plan-goal-stats > div:nth-child(3) { grid-column: 1 / -1; }
   .rr-shell { display: block; }
   .rr-rail { position: sticky; top: 0; z-index: 10; height: auto; flex-direction: row; align-items: center; gap: 6px; padding: 8px 10px; background: var(--color-surface); border-right: 0; border-bottom: 1px solid var(--color-border); }
   .rr-nav { flex: 1 1 auto; min-width: 0; }

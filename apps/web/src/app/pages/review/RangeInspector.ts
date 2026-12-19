@@ -70,6 +70,10 @@ const readout = (h: Html.H<ReviewMessage>, name: string, value: string, unit: st
     .class("rr-selection-cell")
     .children(h.dt(name), h.dd(value, unit === "" || value === "-" ? null : h.small(` ${unit}`)));
 
+/** The time that a trim removes, or a dash for a trim that keeps the full run. */
+const cutText = (seconds: number): string =>
+  Math.round(seconds) <= 0 ? "-" : `\u2212${clockText(seconds)}`;
+
 /**
  * The trim confirmation: the duration before and after, the note that the
  * API keeps the original recording, and the Apply trim and Cancel actions.
@@ -82,7 +86,7 @@ const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim:
     .children(
       compareTable(h, {
         label: "Duration before and after the trim",
-        columns: ["Measure", "Original", "Trimmed", "Change"],
+        columns: ["Measure", "Now", "Trimmed", "Change"],
         strong: [1, 2],
         rows: [
           {
@@ -91,7 +95,7 @@ const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim:
             cells: [
               clockText(trim.runDurationSec),
               clockText(summary.durationSec),
-              `\u2212${clockText(trim.runDurationSec - summary.durationSec)}`,
+              cutText(trim.runDurationSec - summary.durationSec),
             ],
           },
         ],

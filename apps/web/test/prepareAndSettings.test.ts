@@ -300,7 +300,7 @@ describe("the settings page", () => {
         yield* play
           .expect(limits)
           .toHaveText(
-            /^ShoeKmLimit kmLeft kmTempo pair512700188Brooks Ghost 15Retired812700\u2212112$/u,
+            /^ShoeKmLimit kmLeft kmTempo pair512700188Brooks Ghost 15 Retired812700\u2212112$/u,
           );
 
         yield* play.click(HtmlLocator.role("button", { name: "Add shoe" }));
@@ -377,7 +377,9 @@ describe("the pages with a manual CP", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const goal = HtmlLocator.role("region", { name: "Race goal" });
-        yield* play.expect(Locator.inside(goal, Locator.text("220W", { exact: true }))).toExist();
+        yield* play
+          .expect(Locator.inside(goal, Locator.className("rr-plan-cp")))
+          .toHaveText(/^Now220Target(?:\d+)Gap(?:0|[+\u2212]\d+)$/u);
         yield* play.expect(Locator.inside(goal, Locator.text("288"))).toBeAbsent();
         yield* play
           .expect(

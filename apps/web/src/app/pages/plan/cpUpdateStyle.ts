@@ -12,7 +12,8 @@ export const cpUpdateStyle = `
 .rr-cp-update .rr-alert { margin: 0; }
 .rr-cp-update { display: flex; flex: 1 1 0; flex-direction: column; gap: 14px; min-width: 0; padding: 16px 20px; }
 .rr-cp-update-title { margin: 0; font-family: var(--font-serif); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 24px; }
-.rr-cp-update-values { display: grid; grid-auto-flow: column; grid-template-rows: auto auto; justify-content: start; column-gap: 28px; row-gap: 4px; }
+.rr-cp-update-values { display: grid; margin: 0; grid-auto-flow: column; grid-template-rows: auto auto; justify-content: start; column-gap: 28px; row-gap: 4px; }
+.rr-cp-update-values dd { margin: 0; }
 .rr-cp-update-new, .rr-cp-update-side { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-items: baseline; }
 .rr-cp-update-label { color: var(--color-label); font-size: 12px; font-weight: 500; line-height: 14px; }
 .rr-cp-update-value { color: var(--color-ink); font-size: 44px; font-weight: 700; letter-spacing: -0.03em; line-height: 46px; font-variant-numeric: var(--font-numeric); white-space: pre; }

@@ -15,7 +15,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { type Checked, FormState, submitForm, typedNumber } from "../../forms.ts";
 import { compareTable } from "../../compareTable.ts";
-import { numberText } from "../../format.ts";
+import { numberText, signedWhole } from "../../format.ts";
 import {
   LeveretClient,
   ListRuns,
@@ -221,16 +221,21 @@ const mileage = <M>(h: Html.H<M>, shoe: Shoe) => {
   ];
 };
 
-/** The km that are left, with a true minus sign for a shoe over its limit. */
-const kmLeftText = (left: number): string =>
-  left < 0 ? `\u2212${numberText(-left)}` : numberText(left);
+/** The km that are left as the runner reads them, with a true minus sign for a shoe over its limit. */
+const kmLeftText = (limit: number, total: number): string => {
+  const left = Math.round(limit) - Math.round(total);
+  return left < 0 ? signedWhole(left) : numberText(left);
+};
 
-/** The state of a shoe that its km do not say: retired, or over the limit. */
+/** The state of a shoe that its km do not say: retired, without a limit, or over the limit. */
 const limitNote = (shoe: Shoe): string | undefined => {
   if (shoe.retiredAt !== null) {
     return "Retired";
   }
-  return shoe.limitKm !== null && totalKm(shoe) >= shoe.limitKm ? "Over limit" : undefined;
+  if (shoe.limitKm === null) {
+    return "No limit";
+  }
+  return totalKm(shoe) >= shoe.limitKm ? "Over limit" : undefined;
 };
 
 /** The km of each shoe against its limit. The rows have the order of the tiles. */
@@ -248,7 +253,7 @@ const limitTable = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>) =>
         cells: [
           numberText(total),
           numberText(shoe.limitKm),
-          shoe.limitKm === null ? "-" : kmLeftText(shoe.limitKm - total),
+          shoe.limitKm === null ? "-" : kmLeftText(shoe.limitKm, total),
         ],
         tone: shoe.limitKm === null ? undefined : mileageTone(total / shoe.limitKm),
       };

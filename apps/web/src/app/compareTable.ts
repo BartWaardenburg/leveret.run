@@ -53,7 +53,7 @@ export const compareTable = <M>(
                 .children(
                   h.th
                     .attr("scope", "row")
-                    .children(row.name, row.note === undefined ? null : h.small(row.note)),
+                    .children(row.name, row.note === undefined ? null : [" ", h.small(row.note)]),
                   Arr.map(row.cells, (cell, index) =>
                     h.td
                       .key(String(index))
