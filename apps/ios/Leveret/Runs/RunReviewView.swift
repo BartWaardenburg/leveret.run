@@ -142,7 +142,7 @@ struct RunReviewView: View {
             detailRow("Surface", run.surface?.title)
             detailRow("Heart rate", run.averageHeartRateBpm.map { "\(Int($0)) bpm avg" })
             detailRow("Climb", run.elevationGainM.map { "\(Int($0)) m" })
-            detailRow("Decoupling", run.decouplingPct.map { "\(RunFormat.fixed($0, digits: 1)) %" })
+            detailRow("Decoupling", run.decouplingPct.map { "\(RunFormat.shown($0, digits: 1)) %" })
             detailRow("Efficiency", run.efficiencyWPerBpm.map { "\(RunFormat.fixed($0, digits: 2)) W/bpm" })
             if let note = run.note, !note.isEmpty {
                 Text(note).font(.system(size: 15)).foregroundStyle(Tokens.Colour.ink).padding(.top, 4)
@@ -320,7 +320,7 @@ private struct RepBreakdown: View {
                         Text(RunFormat.duration(seconds: Double(row.actualDurationSec))).font(.system(size: 12).monospacedDigit()).foregroundStyle(Tokens.Colour.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(row.plannedPowerRange.map { "\(Int($0.lowerBound))-\(Int($0.upperBound))" } ?? "-")
+                    Text(target(row).map { "\(Int($0.lowerBound))-\(Int($0.upperBound))" } ?? "-")
                         .frame(width: 84, alignment: .trailing)
                         .foregroundStyle(Tokens.Colour.muted)
                     Text(row.averagePowerW.map { "\(Int($0.rounded()))" } ?? "-")
@@ -336,15 +336,20 @@ private struct RepBreakdown: View {
         .leveretCard()
     }
 
+    /// The target in whole watts, as the table shows it.
+    private func target(_ row: RunStepResult) -> ClosedRange<Double>? {
+        row.plannedPowerRange.map { $0.lowerBound.rounded()...$0.upperBound.rounded() }
+    }
+
     private func diff(_ row: RunStepResult) -> String {
-        guard let target = row.plannedPowerRange, let power = row.averagePowerW else { return "-" }
+        guard let target = target(row), let power = row.averagePowerW?.rounded() else { return "-" }
         if power > target.upperBound { return PlanAdaptationModel.shownChange(from: target.upperBound, to: power) }
         if power < target.lowerBound { return PlanAdaptationModel.shownChange(from: target.lowerBound, to: power) }
         return "0"
     }
 
     private func colour(_ row: RunStepResult) -> Color {
-        guard let target = row.plannedPowerRange, let power = row.averagePowerW else { return Tokens.Colour.ink }
+        guard let target = target(row), let power = row.averagePowerW?.rounded() else { return Tokens.Colour.ink }
         if power > target.upperBound { return Tokens.Colour.deepHeather }
         if power < target.lowerBound { return Tokens.Colour.ochre }
         return Tokens.Colour.deepOlive

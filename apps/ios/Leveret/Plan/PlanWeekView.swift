@@ -124,7 +124,7 @@ private struct BlockWeekCard: View {
     }
 }
 
-/// The planned and done kilometers and the load against the budget.
+/// The done and planned kilometers and load of the week. The load bar changes colour above the budget.
 private struct WeekSummaryCard: View {
     let summary: PlanWeekSummary
 
@@ -133,7 +133,7 @@ private struct WeekSummaryCard: View {
             CompareGrid {
                 CompareHeader(name: "Measure", columns: Self.columns)
                 row("Km", done: summary.doneKm, planned: summary.plannedKm, digits: 1)
-                row("Load", done: summary.doneLoad, planned: summary.loadBudget, digits: 0)
+                row("Load", done: summary.doneLoad, planned: summary.plannedLoad, digits: 0)
             }
             VStack(spacing: 6) {
                 HairlineBar(fraction: summary.kmProgress, colour: Tokens.Colour.olive)

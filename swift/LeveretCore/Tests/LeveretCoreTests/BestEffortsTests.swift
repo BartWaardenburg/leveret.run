@@ -12,6 +12,20 @@ private let tenK = [
     EffortRecord(distanceM: 10000, elapsedSeconds: 2700, date: "2026-01-04", runId: "g"),
 ]
 
+@Test func theGapMatchesTheShownTimes() {
+    let efforts = [
+        EffortRecord(distanceM: 5000, elapsedSeconds: 1200.4, date: "2026-12-01", runId: "a"),
+        EffortRecord(distanceM: 5000, elapsedSeconds: 1200.6, date: "2026-12-08", runId: "b"),
+    ]
+    #expect(BestEfforts.ranked(efforts).map(\.gapSeconds) == [0, 1])
+}
+
+@Test func theScreenTextHasATrueMinusSignAndDataKeepsTheAsciiSign() {
+    #expect(RunFormat.shown(-2.84, digits: 1) == "\u{2212}2.8")
+    #expect(RunFormat.shown(2.84, digits: 1) == "2.8")
+    #expect(RunFormat.fixed(-2.84, digits: 1) == "-2.8")
+}
+
 @Test func theRankedListHoldsTheFiveFastestWithGapsAndBars() {
     let ranked = BestEfforts.ranked(tenK)
     #expect(ranked.map(\.record.runId) == ["f", "d", "e", "b", "c"])

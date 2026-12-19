@@ -74,8 +74,8 @@ public struct PlanWeekSummary: Hashable, Sendable {
 
     /// The done share of the planned kilometers, from 0 to 1.
     public var kmProgress: Double { Self.fraction(doneKm, of: plannedKm) }
-    /// The done share of the load budget, from 0 to 1.
-    public var loadProgress: Double { Self.fraction(doneLoad, of: loadBudget) }
+    /// The done share of the planned load, from 0 to 1.
+    public var loadProgress: Double { Self.fraction(doneLoad, of: plannedLoad) }
     /// `true` when the done load is over the budget.
     public var isOverBudget: Bool { loadBudget > 0 && doneLoad > loadBudget }
 

@@ -38,6 +38,13 @@ struct PlanAndSendSheet: View {
                     .leveretCard()
 
                     VStack(spacing: 0) {
+                        HStack(spacing: 10) {
+                            ColumnLabel(text: "Step").padding(.leading, 14)
+                            Spacer()
+                            ColumnLabel(text: "Target")
+                            ColumnLabel(text: "Length").frame(width: 64, alignment: .trailing)
+                        }
+                        .accessibilityHidden(true)
                         ForEach(Array(run.steps.enumerated()), id: \.offset) { index, step in
                             HStack(spacing: 10) {
                                 RoundedRectangle(cornerRadius: 2).fill(step.kind.colour).frame(width: 4, height: 28)

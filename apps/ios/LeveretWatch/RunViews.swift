@@ -389,7 +389,7 @@ private struct LowerMetricRows: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
-            HStack(spacing: 0) {
+            HStack(spacing: 6) {
                 MetricCell(label: "Dist km", value: WatchFormat.kilometers(session.distance), unit: nil, size: 18)
                 MetricCell(label: "♥ HR", value: WatchFormat.whole(session.heartRate), unit: nil, size: 18)
                 MetricCell(label: "Elapsed", value: WatchFormat.clock(session.elapsed), unit: nil, size: 18)
@@ -557,31 +557,27 @@ private struct RaceLiveView: View {
     var body: some View {
         let projection = session.projection
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                MicroLabel(
-                    "\(WatchFormat.kilometers(projection?.distanceM ?? 0, decimals: 1)) km",
-                    size: 12,
-                    colour: Tokens.Watch.label.dimmed(isDimmed)
-                )
-                MicroLabel(
-                    "\(WatchFormat.kilometers(projection?.remainingM ?? 0, decimals: 1)) left",
-                    size: 12,
-                    colour: Tokens.Watch.label.dimmed(isDimmed)
-                )
-            }
+            MicroLabel(
+                "\(WatchFormat.kilometers(projection?.distanceM ?? 0, decimals: 1)) km, \(WatchFormat.kilometers(projection?.remainingM ?? 0, decimals: 1)) left",
+                size: 12,
+                colour: Tokens.Watch.label.dimmed(isDimmed)
+            )
             .padding(.trailing, 44)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(WatchFormat.clock(projection?.etaSec ?? 0))
                     .font(Tokens.Font.watchHero(size: 42))
                     .foregroundStyle(deltaColour.dimmed(isDimmed))
                     .contentTransition(.identity)
-                Spacer(minLength: 2)
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(WatchFormat.signedClock(projection?.deltaSec ?? 0))
                         .font(Tokens.Font.watchNumber(size: 18))
                         .foregroundStyle(deltaColour.dimmed(isDimmed))
                     MicroLabel((projection?.deltaSec ?? 0) <= 0 ? "Ahead" : "Behind", size: 9, colour: Tokens.Watch.label.dimmed(isDimmed))
                 }
+                .fixedSize()
+                .layoutPriority(1)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.6)
@@ -613,7 +609,7 @@ private struct RaceLiveView: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
-                    HStack(spacing: 0) {
+                    HStack(spacing: 6) {
                         MetricCell(label: powerLabel, value: WatchFormat.whole(session.livePower), unit: "W", size: 18, colour: powerColour)
                         MetricCell(label: "Elapsed", value: WatchFormat.clock(session.elapsed), unit: nil, size: 18)
                         MetricCell(label: "♥ HR", value: WatchFormat.whole(session.heartRate), unit: nil, size: 18)
@@ -645,11 +641,12 @@ private struct RaceLiveView: View {
         return power > cap ? Tokens.Watch.over : .white
     }
 
-    /// The last kilometer against the goal pace, such as `-2s`.
+    /// The last kilometer against the goal pace, such as `−2s`.
     private var lastKmDelta: String? {
         guard let split = session.splitter.lastSplit, let race = session.race else { return nil }
-        let delta = Int((split.durationSec - race.goalPaceSecPerKm).rounded())
-        return delta <= 0 ? "\(delta)s" : "+\(delta)s"
+        let delta = Int((split.durationSec.rounded() - race.goalPaceSecPerKm.rounded()))
+        if delta == 0 { return "0s" }
+        return delta < 0 ? "\u{2212}\(-delta)s" : "+\(delta)s"
     }
 }
 
@@ -881,7 +878,10 @@ private struct PausedView: View {
                     Button {
                         Task { await session.end() }
                     } label: {
-                        Label("Finish", systemImage: "stop.fill")
+                        ViewThatFits(in: .horizontal) {
+                            Label("Finish", systemImage: "stop.fill")
+                            Text("Finish")
+                        }
                     }
                     .buttonStyle(WatchButtonStyle(.secondary))
                     Button("Discard", action: discard)
@@ -1109,8 +1109,16 @@ private struct RepLaps: View {
     private static let mark: CGFloat = 14
 
     private func spoken(index: Int, rep: WatchStepSummary) -> String {
-        let zone = rep.powerZone == .inTarget ? "in target" : "not in target"
-        return "Rep \(index + 1), \(WatchFormat.whole(rep.actualAvgPowerW)) watts, \(WatchFormat.pace(rep.averagePaceSecPerKm)) per kilometer, \(zone)"
+        var parts = ["Rep \(index + 1)"]
+        if rep.actualAvgPowerW != nil { parts.append("\(WatchFormat.whole(rep.actualAvgPowerW)) watts") }
+        if rep.averagePaceSecPerKm != nil { parts.append("\(WatchFormat.pace(rep.averagePaceSecPerKm)) per kilometer") }
+        switch rep.powerZone {
+        case .under: parts.append("under target")
+        case .inTarget: parts.append("in target")
+        case .over: parts.append("over target")
+        case .none: break
+        }
+        return parts.joined(separator: ", ")
     }
 
     var body: some View {

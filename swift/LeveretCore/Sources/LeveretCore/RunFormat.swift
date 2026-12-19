@@ -68,6 +68,13 @@ public enum RunFormat {
         return "\(sign)\(whole).\(padded)"
     }
 
+    /// Returns `value` for the screen, with a true minus sign.
+    ///
+    /// Use ``fixed(_:digits:)`` for data such as GPX, because a parser needs the ASCII minus sign.
+    public static func shown(_ value: Double, digits: Int) -> String {
+        fixed(value, digits: digits).replacingOccurrences(of: "-", with: "\u{2212}")
+    }
+
     private static func pad(_ value: Int) -> String {
         value < 10 ? "0\(value)" : "\(value)"
     }

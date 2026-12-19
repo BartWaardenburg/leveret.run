@@ -50,7 +50,7 @@ struct RouteDetailView: View {
                                 }
                                 EqualColumns(texts: [
                                     "\(Int(stretch.distanceM))",
-                                    RunFormat.fixed(stretch.avgGradePct, digits: 1),
+                                    RunFormat.shown(stretch.avgGradePct, digits: 1),
                                     "\(stretch.attempts.count)",
                                     stretch.bestSeconds.map { RunFormat.duration(seconds: $0) } ?? "-",
                                 ]) { index, text in
@@ -142,7 +142,7 @@ struct RouteDetailView: View {
     /// The stretch for VoiceOver, with the units that the column headers show.
     private func stretchLabel(_ stretch: StretchRecord) -> String {
         let best = stretch.bestSeconds.map { "PR \(RunFormat.duration(seconds: $0))" } ?? "no PR"
-        return "\(stretch.name), \(Int(stretch.distanceM)) meters, \(RunFormat.fixed(stretch.avgGradePct, digits: 1)) percent, \(stretch.attempts.count) runs, \(best)"
+        return "\(stretch.name), \(Int(stretch.distanceM)) meters, \(RunFormat.shown(stretch.avgGradePct, digits: 1)) percent, \(stretch.attempts.count) runs, \(best)"
     }
 
     private func regionText(_ region: OfflineMapRegion?) -> String {
