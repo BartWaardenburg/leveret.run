@@ -181,7 +181,11 @@ const sessionRow = (h: Html.H<AccountMessage>, session: AccountSession, revoking
             ),
           h.span
             .class("rr-set-row-detail")
-            .children(`${SCOPE_NAMES[session.scope]} · Added ${shortDayText(session.createdAt)}`),
+            .children(
+              h.span(SCOPE_NAMES[session.scope]),
+              " ",
+              h.span(`Added ${shortDayText(session.createdAt)}`),
+            ),
         ),
       session.current
         ? h.span.class("rr-set-session-end").children("Current")
@@ -229,7 +233,7 @@ const signInCard = (
       .class("rr-set-sessions")
       .attr("aria-labelledby", "account-sessions")
       .children(Arr.map([...current, ...others], (session) => sessionRow(h, session, revoking))),
-    h.p.class("rr-set-card-foot").children("No password · No public profile"),
+    h.p.class("rr-set-card-foot").children("No password, no public profile"),
   ];
 };
 
@@ -256,8 +260,8 @@ const storedParts = (counts: AccountDeletionCounts): ReadonlyArray<string> => [
   countText(counts.shoes, "shoe", "shoes"),
 ];
 
-/** The counts of the stored data, as `12 runs · 3 routes · 1 stretch · 2 shoes`. */
-const storedText = (counts: AccountDeletionCounts): string => Arr.join(storedParts(counts), " · ");
+/** The counts of the stored data, as `12 runs, 3 routes, 1 stretch, 2 shoes`. */
+const storedText = (counts: AccountDeletionCounts): string => Arr.join(storedParts(counts), ", ");
 
 /** The privacy card: what Leveret does not share, the stored data, and the export of all data. */
 const privacyCard = <M>(h: Html.H<M>, counts: AccountDeletionCounts | null) =>
@@ -276,7 +280,7 @@ const privacyCard = <M>(h: Html.H<M>, counts: AccountDeletionCounts | null) =>
               h.span.class("rr-set-identity-name").children("Private by default"),
               h.span
                 .class("rr-set-row-detail")
-                .children("No public profile · No social feed · No ads"),
+                .children("No public profile, no social feed, no ads"),
             ),
         ),
       counts === null
@@ -295,14 +299,14 @@ const privacyCard = <M>(h: Html.H<M>, counts: AccountDeletionCounts | null) =>
             .class("rr-set-row-text")
             .children(
               h.b("Export all data"),
-              h.span("JSON archive · runs, routes, plan and shoes"),
+              h.span("One JSON file with runs, routes, plan and shoes"),
             ),
         ),
     );
 
-/** The counts of the data that a deletion removes, as `12 runs · 3 routes · ...`. */
+/** The counts of the data that a deletion removes, as `12 runs, 3 routes, ...`. */
 export const deletionCountsText = (counts: AccountDeletionCounts): string =>
-  Arr.join([...storedParts(counts), countText(counts.sessions, "session", "sessions")], " · ");
+  Arr.join([...storedParts(counts), countText(counts.sessions, "session", "sessions")], ", ");
 
 /** One numbered step of the deletion: the number, the name and detail, and an action. */
 const deletionStep = <M>(
@@ -386,7 +390,7 @@ const deletionCard = (
               .children("Download"),
           ),
           status.scheduledFor === null
-            ? deletionStep(h, 2, "Schedule deletion", "14-day grace · Cancel any time", null)
+            ? deletionStep(h, 2, "Schedule deletion", "14-day grace period. Cancel any time.", null)
             : null,
         ),
       status.scheduledFor === null

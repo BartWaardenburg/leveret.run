@@ -36,7 +36,7 @@ describe("the app on the test host", () => {
     it.effect("lists the runs of the user with a link to each review", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        assert.strictEqual(play.root.head().title, "Runs · Leveret");
+        assert.strictEqual(play.root.head().title, "Leveret: Runs");
         yield* play.expect(HtmlLocator.role("heading", { name: "Runs" })).toExist();
         yield* play.expect(HtmlLocator.role("link", { name: "Tempo" })).toExist();
         const link = play.root.get(HtmlLocator.role("link", { name: "Tempo" }));
@@ -92,7 +92,7 @@ describe("the app on the test host", () => {
       it.effect("shows the readouts and the power, heart rate and pace lanes", () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-          assert.strictEqual(play.root.head().title, "Tempo · Leveret");
+          assert.strictEqual(play.root.head().title, "Leveret: Tempo");
           yield* play
             .expect(HtmlLocator.role("group", { name: "Avg power" }))
             .toHaveText("Avg power281 W");

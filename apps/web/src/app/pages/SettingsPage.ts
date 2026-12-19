@@ -347,7 +347,7 @@ const fittedWPrimeKj = (
 const cpStatusText = (cpWatts: number, wPrimeKj: number | null): string =>
   wPrimeKj === null
     ? `CP ${numberText(cpWatts)} W`
-    : `CP ${numberText(cpWatts)} W · W′ ${numberText(wPrimeKj, 1)} kJ`;
+    : `CP ${numberText(cpWatts)} W, W′ ${numberText(wPrimeKj, 1)} kJ`;
 
 /**
  * The settings of the runner in five tabs. General & Units shows the units

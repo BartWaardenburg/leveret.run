@@ -124,7 +124,9 @@ describe("the trim, restore and export of a run review", () => {
         yield* play.expect(strip).toHaveAttribute("data-range", "102-400");
 
         yield* play.click(HtmlLocator.role("button", { name: "Trim to selection" }));
-        yield* play.expect(confirm).toHaveText(/^Duration 1:02:05 → to 4:58/u);
+        yield* play
+          .expect(confirm)
+          .toHaveText(/^MeasureOriginalTrimmedChangeDuration1:02:054:58\u221257:07Original/u);
         yield* play
           .expect(Locator.inside(confirm, Locator.text("Original recording is kept.")))
           .toExist();
@@ -691,9 +693,9 @@ describe("the account card of the settings", () => {
         const revokePhone = HtmlLocator.role("button", { name: "Sign out iPhone" });
         yield* play.expect(revokePhone).toExist();
         expect(textsOf(play.root.all(Locator.className("rr-set-session")))).toStrictEqual([
-          "Web browserThis deviceFull access · Added 3 Oct 2026Current",
-          "iPhoneFull access · Added 21 Sep 2026Sign out",
-          "Apple WatchWatch access · Added 10 Sep 2026Unpair",
+          "Web browserThis deviceFull access Added 3 Oct 2026Current",
+          "iPhoneFull access Added 21 Sep 2026Sign out",
+          "Apple WatchWatch access Added 10 Sep 2026Unpair",
         ]);
         yield* play
           .expect(HtmlLocator.role("button", { name: "Sign out Web browser" }))
@@ -742,7 +744,7 @@ describe("the account card of the settings", () => {
         const confirm = HtmlLocator.role("group", { name: "Delete account" });
         yield* play
           .expect(Locator.attr("data-counts"))
-          .toHaveText("12 runs · 1 route · 1 stretch · 2 shoes · 3 sessions");
+          .toHaveText("12 runs, 1 route, 1 stretch, 2 shoes, 3 sessions");
 
         yield* play.click(ask);
         yield* play.expect(confirm).toExist();
@@ -772,7 +774,7 @@ describe("the account card of the settings", () => {
 
   it("names the counts of a deletion in the singular and the plural", () => {
     expect(deletionCountsText({ runs: 1, routes: 0, stretches: 2, shoes: 1, sessions: 1 })).toBe(
-      "1 run · 0 routes · 2 stretches · 1 shoe · 1 session",
+      "1 run, 0 routes, 2 stretches, 1 shoe, 1 session",
     );
   });
 });

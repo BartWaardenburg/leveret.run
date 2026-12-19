@@ -262,7 +262,7 @@ export const App = Html.component({
     head: ({ model, queries }) => {
       const title = protectedTitle(model.route);
       return [
-        Head.titleTemplate((text) => `${text} · Leveret`),
+        Head.titleTemplate((text) => `Leveret: ${text}`),
         HtmlHead.lang("en"),
         ...(model.route._tag === "NotFound" ? [Head.title("Not found")] : []),
         ...(title !== null && activeUserId(queries.session) === null ? [Head.title(title)] : []),

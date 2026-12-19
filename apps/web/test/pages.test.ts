@@ -155,7 +155,7 @@ describe("the server render", () => {
   it.effect("renders the runs of the signed-in user with links and signatures", () =>
     Effect.gen(function* () {
       const page = yield* send("/", signedIn().layer, { headers: { cookie: COOKIE } });
-      expect(page.body).toMatch(/<title[^>]*>Runs · Leveret<\/title>/u);
+      expect(page.body).toMatch(/<title[^>]*>Leveret: Runs<\/title>/u);
       expect(page.body).toContain(`href="/runs/${sampleRun.id}"`);
       expect(page.body).toContain("Thu 15 Oct");
       expect(page.body).toContain('datetime="2026-10-15T07:30:00.000Z">07:30</time>');

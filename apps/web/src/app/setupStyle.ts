@@ -57,6 +57,7 @@ const settingsRules = `
 .rr-set-row-name { color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; }
 .rr-set-row-detail { margin: 0; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; font-variant-numeric: var(--font-numeric); }
 
+.rr-set-row-detail span + span, .rr-set-shoes-foot span + span { margin-left: 14px; }
 .rr-set-seg { display: flex; flex: none; padding: 2px; border-radius: 7px; background: var(--color-well); }
 .rr-set-seg[data-width="row"] { width: 180px; }
 .rr-set-seg button { flex: 1 1 0; min-width: 0; padding: 4px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; white-space: nowrap; font-variant-numeric: var(--font-numeric); }
@@ -105,10 +106,11 @@ const settingsRules = `
 .rr-set-zone-table td { padding: 8px 10px 8px 0; border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 16px; white-space: nowrap; vertical-align: middle; }
 .rr-set-zone-table th:first-child, .rr-set-zone-table td:first-child { width: 50px; }
 .rr-set-zone-table th:nth-child(3), .rr-set-zone-table td:nth-child(3) { width: 132px; }
-.rr-set-zone-table th:last-child, .rr-set-zone-table td:last-child { width: 92px; padding-right: 0; }
+.rr-set-zone-table .rr-set-num { width: 56px; }
+.rr-set-zone-table th:last-child, .rr-set-zone-table td:last-child { padding-right: 0; }
 .rr-set-zone-table .rr-set-num { text-align: right; }
 .rr-set-zone-table .rr-set-strong { font-weight: 600; }
-.rr-set-zone-id { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
+.rr-set-zone-id { display: inline-flex; align-items: center; gap: 7px; vertical-align: top; font-weight: 600; }
 .rr-set-zone-bar { width: 3px; height: 16px; flex: none; border-radius: 2px; }
 .rr-set-zone-range { display: inline-flex; align-items: center; gap: 6px; }
 .rr-set-zone-from, .rr-set-zone-input { display: inline-grid; place-items: center; width: 54px; height: 30px; flex: none; border-radius: 6px; font-size: 13px; font-weight: 600; line-height: 16px; font-variant-numeric: var(--font-numeric); }
@@ -136,16 +138,11 @@ const settingsRules = `
 .rr-set-shoe-art svg { max-width: 80%; height: auto; }
 .rr-set-shoe-name { margin: 10px 0 0; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; }
 .rr-set-shoe-model { margin: 2px 0 0; color: var(--color-muted); font-size: 11.5px; font-weight: 500; line-height: 14px; }
-.rr-set-shoe-km { display: flex; gap: 4px; margin: 2px 0 0; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; font-variant-numeric: var(--font-numeric); }
-.rr-set-shoe-km b { color: var(--color-ink); font-weight: 600; }
 .rr-set-shoe-track { display: flex; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--color-well); overflow: hidden; }
 .rr-set-shoe-track > span { display: block; height: 4px; border-radius: 2px; background: var(--color-olive); }
 .rr-set-shoe-track > span[data-tone="near"] { background: var(--color-ochre); }
 .rr-set-shoe-track > span[data-tone="over"] { background: var(--color-deep-heather); }
-.rr-set-shoe-meta { margin: 7px 0 0; color: var(--color-muted); font-size: 11.5px; font-weight: 500; line-height: 14px; font-variant-numeric: var(--font-numeric); }
-.rr-set-shoe-meta b { color: var(--color-ink); font-weight: 600; }
-.rr-set-shoe-meta b[data-tone="near"] { color: ${OCHRE_TEXT}; }
-.rr-set-shoe-meta b[data-tone="over"] { color: var(--color-deep-heather); }
+.rr-set-catalog .rr-compare { margin-top: 14px; }
 .rr-set-shoe-defaults { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; }
 .rr-set-shoe-defaults span { color: var(--color-label); font-size: 9.5px; font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
 .rr-set-shoe-defaults b { padding: 0 6px; border-radius: var(--radius-sm); background: var(--color-well); color: var(--color-ink); font-size: 11px; font-weight: 600; line-height: 18px; }

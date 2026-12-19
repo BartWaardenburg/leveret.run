@@ -15,6 +15,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { type CpChange, cpChange } from "../../criticalPower.ts";
+import { compareTable } from "../../compareTable.ts";
 import { finite, numberText } from "../../format.ts";
 import {
   GetFitness,
@@ -76,33 +77,32 @@ const zoneShiftBlock = <M>(h: Html.H<M>, shift: ZoneShift) =>
     .attrs({ role: "group", "aria-label": "Zone shift preview" })
     .children(
       h.span.class("rr-cp-update-label").children("Zone shift preview"),
-      h.div
-        .class("rr-cp-zone-row")
-        .children(
-          h.span.class("rr-cp-zone-id").children(shift.id),
-          h.span.class("rr-cp-zone-from").children(`${shift.from.min}\u2013${shift.from.max} W`),
-          h.span.class("rr-cp-zone-arrow").attr("aria-hidden", "true").children("\u2192"),
-          h.span.class("rr-visually-hidden").children(" to "),
-          h.span.class("rr-cp-zone-to").children(`${shift.to.min}\u2013${shift.to.max} W`),
-        ),
+      compareTable(h, {
+        label: "Zone shift",
+        columns: ["Range W", "Now from", "Now to", "New from", "New to"],
+        strong: [2, 3],
+        rows: [
+          {
+            key: shift.id,
+            name: shift.id,
+            cells: Arr.map([shift.from.min, shift.from.max, shift.to.min, shift.to.max], String),
+          },
+        ],
+      }),
       h.span.class("rr-cp-zone-note").children("Applies to future workouts only"),
     );
 
-/** One effort behind the fit: a test or a run, its duration, power and day, and its role. */
-const effortRow = <M>(h: Html.H<M>, effort: CpEffort) =>
-  h.div
-    .key(`${effort.durationSeconds}-${effort.date}`)
-    .class("rr-cp-update-effort")
-    .attr("data-test", effort.test ? "true" : undefined)
-    .children(
-      h.span.class("rr-cp-update-kind").children(effort.test ? "Test" : "Run"),
-      h.span
-        .class("rr-cp-update-effort-text")
-        .children(
-          `${Math.round(effort.durationSeconds / 60)} min · ${Math.round(effort.watts)} W · ${dayMonthText(effort.date)}`,
-        ),
-      h.span.class("rr-cp-update-role").children(effort.role === "new" ? "New" : "In fit"),
-    );
+/** One effort behind the fit: its source and duration, its power, its day and its role. */
+const effortRow = (effort: CpEffort) => ({
+  key: `${effort.durationSeconds}-${effort.date}`,
+  name: `${Math.round(effort.durationSeconds / 60)} min${effort.test ? " test" : ""}`,
+  cells: [
+    numberText(effort.watts),
+    dayMonthText(effort.date),
+    effort.role === "new" ? "New" : "In fit",
+  ],
+  tone: effort.role,
+});
 
 /** The values of a CP update: the change, the fit and its efforts, and the zone shift. */
 interface CpUpdate {
@@ -143,35 +143,36 @@ const updateOf = (
   };
 };
 
-/** The candidate, the current CP and W′ of the card. */
+/** One value of the card: the micro label and the value. */
+const sideValue = <M>(h: Html.H<M>, label: string, value: string, tone?: "up" | "down") =>
+  h.div
+    .key(label)
+    .class("rr-cp-update-side")
+    .children(
+      h.span.class("rr-cp-update-label").children(label),
+      h.span.class("rr-cp-update-current").attr("data-tone", tone).children(value),
+    );
+
+/** The current CP, the new CP, the change and W′ of the card, on one baseline. */
 const candidate = <M>(h: Html.H<M>, change: CpChange, fit: CpFit | null) =>
   h.div.class("rr-cp-update-values").children(
-    h.div.class("rr-cp-update-new").children(
-      h.span.class("rr-cp-update-label").children("New CP candidate"),
-      h.div.class("rr-cp-update-number").children(
+    sideValue(h, "Now", `${change.currentWatts} W`),
+    h.div
+      .key("New")
+      .class("rr-cp-update-new")
+      .children(
+        h.span.class("rr-cp-update-label").children("New"),
         h.span
           .class("rr-cp-update-value")
           .children(String(change.fittedWatts), h.span.children(" W")),
-        h.span
-          .class("rr-cp-update-delta")
-          .attr("data-tone", change.deltaWatts > 0 ? "up" : "down")
-          .children(`${changeText(change.deltaWatts)} W`),
       ),
+    sideValue(
+      h,
+      "Change",
+      `${changeText(change.deltaWatts)} W`,
+      change.deltaWatts > 0 ? "up" : "down",
     ),
-    h.div
-      .class("rr-cp-update-side")
-      .children(
-        h.span.class("rr-cp-update-label").children("Current"),
-        h.span.class("rr-cp-update-current").children(`${change.currentWatts} W`),
-      ),
-    fit === null
-      ? null
-      : h.div
-          .class("rr-cp-update-side")
-          .children(
-            h.span.class("rr-cp-update-label").children("W\u2032"),
-            h.span.class("rr-cp-update-wprime").children(`${numberText(fit.wPrimeKj, 1)} kJ`),
-          ),
+    fit === null ? null : sideValue(h, "W\u2032", `${numberText(fit.wPrimeKj, 1)} kJ`),
   );
 
 /** The card of one CP change. */
@@ -186,18 +187,23 @@ const card = (h: Html.H<CpUpdateMessage>, context: CardContext) => {
         .class("rr-cp-update-head")
         .children(h.h2.class("rr-cp-update-title").children("CP update")),
       candidate(h, change, context.fit),
-      h.div
-        .class("rr-cp-update-efforts")
-        .children(
-          h.span
-            .class("rr-cp-update-label")
-            .children(
-              context.fit === null
-                ? "Fitness report · 90 days"
-                : `Contributing efforts · ${context.fit.effortCount} in 90 days · fit error ${numberText(context.fit.standardErrorPct, 1)}%`,
-            ),
-          context.fit === null ? null : Arr.map(used, (effort) => effortRow(h, effort)),
-        ),
+      h.div.class("rr-cp-update-efforts").children(
+        h.span
+          .class("rr-cp-update-label")
+          .children(
+            context.fit === null
+              ? "Fitness report, 90 days"
+              : `Contributing efforts: ${context.fit.effortCount} in 90 days, fit error ${numberText(context.fit.standardErrorPct, 1)}%`,
+          ),
+        context.fit === null
+          ? null
+          : compareTable(h, {
+              label: "Contributing efforts",
+              columns: ["Effort", "Power W", "Date", "Status"],
+              strong: [0],
+              rows: Arr.map(used, effortRow),
+            }),
+      ),
       context.shift === null ? null : zoneShiftBlock(h, context.shift),
       context.failure === null
         ? null

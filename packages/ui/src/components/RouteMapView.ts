@@ -213,7 +213,7 @@ const endLabel = <M>(h: Html.H<M>, geometry: RouteGeometry, frame: RouteFrame) =
       "font-weight": "600",
       "letter-spacing": "0.08em",
     })
-    .children(loop ? "START · FINISH" : "START");
+    .children(loop ? "START AND FINISH" : "START");
 };
 
 /** The plot of the elevation profile inside its drawing, in pixels. */

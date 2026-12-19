@@ -221,7 +221,7 @@ describe("QA polish across web pages", () => {
           const status = HtmlLocator.role("status");
           yield* play.expect(status).toHaveText("Saved");
           yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
-          yield* play.expect(Locator.text("W4 · deload")).toExist();
+          yield* play.expect(Locator.text("W4, deload")).toExist();
           yield* play.expect(Locator.text("B-race")).toExist();
           yield* play.expect(Locator.attr("aria-label", "Week 12, Race, load 170")).toExist();
 

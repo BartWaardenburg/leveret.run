@@ -134,7 +134,11 @@ const recordCell = (
             .class("rr-fit-best-meta")
             .attr("data-new", fresh ? "true" : undefined)
             .attr("href", AppRoute.RunReview.href({ params: { runId: record.runId } }))
-            .children(fresh ? `New · ${dayMonthText(record.date)}` : weekdayText(record.date)),
+            .children(
+              fresh
+                ? [h.b.key("new").children("New"), " ", dayMonthText(record.date)]
+                : weekdayText(record.date),
+            ),
     );
 };
 

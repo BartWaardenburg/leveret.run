@@ -196,7 +196,7 @@ export const ImportPage = Html.component({
             h.span
               .class("rr-imp-detail")
               .attr("aria-hidden", "true")
-              .children("Drop .fit files or choose them · Up to 12 MB each"),
+              .children("Drop .fit files or choose them, up to 12 MB each"),
             h.span.class("rr-imp-choose").attr("aria-hidden", "true").children("Choose files"),
             h.input
               .attrs({

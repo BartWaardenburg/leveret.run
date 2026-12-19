@@ -358,7 +358,7 @@ export const cpDetailText = (
   return parts.length === 0
     ? null
     : {
-        text: Arr.join(parts, " · "),
+        text: Arr.join(parts, ", "),
         rising: source === "fitted" && change !== null && Math.round(change) > 0,
       };
 };

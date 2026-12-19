@@ -76,7 +76,7 @@ describe("the season on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(HtmlLocator.role("heading", { name: "Week 51 ·  14 to 20 Dec", level: 2 }))
+            .expect(HtmlLocator.role("heading", { name: "Week 51 14 to 20 Dec", level: 2 }))
             .toExist();
           const weeks = play.root.all(HtmlLocator.role("heading", { level: 2 }));
           expect(
@@ -85,9 +85,9 @@ describe("the season on the test host", () => {
               Str.startsWith("Week"),
             ),
           ).toStrictEqual([
-            "Week 51 ·  14 to 20 Dec",
-            "Week 50 ·  7 to 13 Dec",
-            "Week 49 ·  30 Nov to 6 Dec",
+            "Week 51 14 to 20 Dec",
+            "Week 50 7 to 13 Dec",
+            "Week 49 30 Nov to 6 Dec",
           ]);
           expect(rowRunIds(play.root.all(RUN_ROW))).toHaveLength(11);
         }),
@@ -97,7 +97,7 @@ describe("the season on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(HtmlLocator.role("heading", { name: "Week 51 ·  14 to 20 Dec", level: 2 }))
+            .expect(HtmlLocator.role("heading", { name: "Week 51 14 to 20 Dec", level: 2 }))
             .toExist();
           yield* play.type(HtmlLocator.label("Search runs"), "long");
           expect(rowRunIds(play.root.all(RUN_ROW))).toStrictEqual(["run_s04", "run_s09"]);
@@ -119,7 +119,7 @@ describe("the season on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           yield* play
-            .expect(HtmlLocator.role("heading", { name: "Week 51 ·  14 to 20 Dec", level: 2 }))
+            .expect(HtmlLocator.role("heading", { name: "Week 51 14 to 20 Dec", level: 2 }))
             .toExist();
           const stats = play.root.all(Locator.className("rr-run-stats"));
           expect(stats).toHaveLength(11);
@@ -167,7 +167,7 @@ describe("the season on the test host", () => {
           yield* play.expect(Locator.attr("data-elevation-label")).toHaveText("Elevation");
           yield* play
             .expect(Locator.attr("data-steady"))
-            .toHaveText(/^Steady repsDecoupling -?\d+\.\d% · \d+\.\d{2} W\/bpm$/u);
+            .toHaveText(/^Steady repsDecoupling -?\d+\.\d% Efficiency \d+\.\d{2} W\/bpm$/u);
         }),
       );
     },

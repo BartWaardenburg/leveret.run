@@ -137,7 +137,7 @@ layer(appTest("/prepare", api.layer), { buildPerTest: true })("the prepare page"
         .toHaveAttribute("preserveAspectRatio", "none");
       const chart = HtmlLocator.role("region", { name: "W' balance chart" });
       yield* play
-        .expect(Locator.inside(chart, Locator.text("Floor 0% \u00b7 0.0 kJ", { exact: false })))
+        .expect(Locator.inside(chart, Locator.text("Floor 0% after ", { exact: false })))
         .toExist();
     }),
   );

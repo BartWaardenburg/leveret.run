@@ -20,7 +20,8 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
-import { clockText, numberText, paceSecPerKm, shortDayText } from "../format.ts";
+import { compareTable } from "../compareTable.ts";
+import { clockText, numberText, paceSecPerKm, shortDayText, signedWhole } from "../format.ts";
 import {
   GetFitness,
   GetPlan,
@@ -374,15 +375,6 @@ const rangeText = (from: string, to: string): string => {
 /** A whole number with thousands separators, such as `3,867`. */
 const groupedText = (value: number): string => Math.round(value).toLocaleString("en-US");
 
-/** A signed whole number with a true minus sign, such as `+3` or `−26`. */
-const signedWhole = (value: number): string => {
-  const whole = Math.round(value);
-  if (whole === 0) {
-    return "0";
-  }
-  return whole > 0 ? `+${whole}` : `\u2212${Math.abs(whole)}`;
-};
-
 /** A signed time difference: seconds below a minute, such as `+7 s`, else `+1:07`. */
 const signedSecondsText = (seconds: number): string => {
   const whole = Math.round(seconds);
@@ -615,7 +607,7 @@ const goalHead = <M>(h: Html.H<M>, model: PlanModel) => {
       .class("rr-plan-goal-name")
       .children(
         h.h2(race?.name ?? RACE_NAMES[model.distance]),
-        race === null ? null : h.span(`· ${dateText(race.date)}`),
+        race === null ? null : h.span(dateText(race.date)),
       ),
   ];
 };
@@ -628,7 +620,7 @@ const rangeNote = (prediction: RacePrediction | null, goal: number | null): stri
   const mid = (prediction.lowSeconds + prediction.highSeconds) / 2;
   return goal === null
     ? `Midpoint ${clockText(mid)}`
-    : `Midpoint ${clockText(mid)} · ${signedSecondsText(mid - goal)} vs target`;
+    : `Midpoint ${clockText(mid)}, ${signedSecondsText(mid - goal)} vs target`;
 };
 
 /** Whether a goal time lies inside the predicted range. */
@@ -785,12 +777,12 @@ const weekTag = (
   change: string | null,
 ): { readonly text: string; readonly tone: string | undefined } => {
   if (change !== null) {
-    return { text: `W${week.week} · ${change}`, tone: "changed" };
+    return { text: `W${week.week}, ${change}`, tone: "changed" };
   }
   if (week.isBRace) {
-    return { text: `W${week.week} · B-race`, tone: "b-race" };
+    return { text: `W${week.week}, B-race`, tone: "b-race" };
   }
-  return { text: week.isDeload ? `W${week.week} · deload` : `W${week.week}`, tone: undefined };
+  return { text: week.isDeload ? `W${week.week}, deload` : `W${week.week}`, tone: undefined };
 };
 
 /** The inputs of one column of the season strip. */
@@ -849,9 +841,7 @@ const weekColumn = <M>(h: Html.H<M>, column: WeekColumn, peak: number) => {
                     .style({ height: barHeight(before.load, peak) }),
               column.current ? h.span.class("rr-plan-now").children("Now") : null,
             ),
-          h.span
-            .class("rr-plan-week-load")
-            .children(before === null ? null : [h.s(String(before.load)), " "], `${week.load} RSS`),
+          h.span.class("rr-plan-week-load").children(`${week.load} load`),
           column.longRun === null
             ? null
             : h.span
@@ -914,6 +904,10 @@ const seasonLegend = <M>(h: Html.H<M>, previewing: boolean) =>
         : null,
     );
 
+/** The load of all weeks of a season. */
+const loadOf = (weeks: ReadonlyArray<SeasonWeek>): number =>
+  Arr.reduce(weeks, 0, (sum, week) => sum + week.load);
+
 /** The season of a block, the change that the editor previews, and the season after it. */
 const seasonPreview = (model: PlanModel, block: PlanBlock) => {
   const applied = seasonOf(block.weeks);
@@ -939,8 +933,6 @@ const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) 
   const covered = coveredWeeks(block.weeks, proposal);
   const currentWeek = activeWeekNumber(block.weeks, model.todayDate);
   const peak = Arr.reduce([...applied, ...preview], 1, (high, week) => Math.max(high, week.load));
-  const loadOf = (weeks: ReadonlyArray<SeasonWeek>) =>
-    Arr.reduce(weeks, 0, (sum, week) => sum + week.load);
   const bands = bandPhases(preview, model.goalRace !== null);
   const longRuns = Arr.some(shownWeeks, (week) => week.longRunKm > 0);
   const longRunOf = (week: number): number | null =>
@@ -972,11 +964,7 @@ const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) 
             .class("rr-plan-card-name")
             .children(
               h.h2("12-week season"),
-              h.span(
-                proposal === null
-                  ? `${groupedText(loadOf(applied))} RSS`
-                  : `${groupedText(loadOf(applied))} \u2192 ${groupedText(loadOf(preview))} RSS`,
-              ),
+              proposal === null ? h.span(`Load ${groupedText(loadOf(applied))}`) : null,
             ),
           seasonLegend(h, proposal !== null),
         ),
@@ -1058,7 +1046,7 @@ const changeTrigger = (
     calendarGlyph(h),
     h.p.children(
       ADAPTATION_NAMES[model.changeKind],
-      days === null ? null : ` · ${days + 1} ${days === 0 ? "day" : "days"}`,
+      days === null ? null : `, ${days + 1} ${days === 0 ? "day" : "days"}`,
       dated ? [" ", h.span(`(${rangeText(proposal.startDate, proposal.endDate)})`)] : null,
     ),
     h.label.class("rr-select-field").children(
@@ -1079,56 +1067,40 @@ const changeTrigger = (
   );
 };
 
-/** The before and after table of a plan change: a row per changed week, with its dates when `dated`. */
+/**
+ * The before and after table of a plan change: the load of the season, and a
+ * row per changed week, with its dates when `dated`.
+ */
 const diffTable = <M>(
   h: Html.H<M>,
   block: PlanBlock,
   dated: boolean,
   before: ReadonlyArray<SeasonWeek>,
   after: ReadonlyArray<SeasonWeek>,
-) =>
-  h.div
-    .class("rr-table-wrap")
-    .attrs({ tabindex: "0", role: "region", "aria-label": "Plan change" })
-    .children(
-      h.table
-        .class("rr-plan-diff")
-        .attr("aria-label", "Plan change")
-        .children(
-          h.thead(
-            h.tr(
-              h.th.attr("scope", "col").children("Item"),
-              h.th.attr("scope", "col").children("Before"),
-              h.td.attr("aria-hidden", "true"),
-              h.th.attr("scope", "col").children("After"),
-              h.th.attr("scope", "col").class("rr-num").children("Change"),
-            ),
-          ),
-          h.tbody(
-            Arr.map(planDiff(before, after), (row) => {
-              const start = dated ? weekStart(block.weeks, row.week) : null;
-              return h.tr
-                .key(String(row.week))
-                .children(
-                  h.td(
-                    `Week ${row.week}`,
-                    start === null ? null : h.span(` · ${rangeText(start, addDays(start, 6))}`),
-                  ),
-                  h.td(`${row.before} RSS`),
-                  h.td.attr("aria-hidden", "true").children("\u2192"),
-                  h.td(`${row.after} RSS`),
-                  h.td
-                    .class("rr-num")
-                    .children(
-                      h.span
-                        .class("rr-plan-chip")
-                        .children(`${signedWhole(row.after - row.before)} RSS`),
-                    ),
-                );
-            }),
-          ),
-        ),
-    );
+) => {
+  const cells = (from: number, to: number) => [
+    groupedText(from),
+    groupedText(to),
+    signedWhole(to - from),
+  ];
+  return compareTable(h, {
+    label: "Plan change",
+    columns: ["Measure", "Before", "After", "Change"],
+    strong: [1, 2],
+    rows: [
+      { key: "season", name: "Season load", cells: cells(loadOf(before), loadOf(after)) },
+      ...Arr.map(planDiff(before, after), (row) => {
+        const start = dated ? weekStart(block.weeks, row.week) : null;
+        return {
+          key: String(row.week),
+          name: `Week ${row.week} load`,
+          note: start === null ? undefined : rangeText(start, addDays(start, 6)),
+          cells: cells(row.before, row.after),
+        };
+      }),
+    ],
+  });
+};
 
 /**
  * The adaptations of the plan. Each adaptation of this visit has a Remove
@@ -1210,7 +1182,6 @@ const adaptActions = (h: Html.H<PlanMessage>, model: PlanModel) => {
 const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) => {
   const { applied, proposal, preview } = seasonPreview(model, block);
   const rows = planDiff(applied, preview);
-  const delta = Arr.reduce(rows, 0, (sum, row) => sum + row.after - row.before);
   return h.section
     .class("rr-card", "rr-plan-adapt")
     .attr("aria-label", "Adapt plan")
@@ -1229,7 +1200,7 @@ const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) =
           h.p.children(
             proposal === null
               ? null
-              : `${rows.length} ${rows.length === 1 ? "week" : "weeks"} · ${signedWhole(delta)} RSS`,
+              : `${rows.length} ${rows.length === 1 ? "week changes" : "weeks change"}`,
           ),
           adaptActions(h, model),
         ),
@@ -1267,7 +1238,7 @@ const SPLIT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
   ["Fuel", false],
   ["Target W", true],
   ["% CP", true],
-  ["Est. pace", true],
+  ["Est. pace /km", true],
   ["Split", true],
   ["Cumulative", true],
 ];
@@ -1316,7 +1287,7 @@ const splitRows = (
         index > 0 && index === splits.length - 1
           ? `${kmEdge(split.fromKm)} km to Finish`
           : `${kmEdge(split.fromKm)} to ${kmEdge(split.toKm)} km`,
-      gels: Arr.map(split.fuelKm, (km) => `Gel ${gels.indexOf(km) + 1} · ${kmEdge(km)} km`),
+      gels: Arr.map(split.fuelKm, (km) => `Gel ${gels.indexOf(km) + 1} at ${kmEdge(km)} km`),
       watts: metrics.watts,
       share: cpShare(metrics.watts, cpWatts),
       speed: metrics.speed,
@@ -1336,7 +1307,7 @@ const splitRow = <M>(h: Html.H<M>, row: SplitRow, index: number) =>
       h.td.children(Arr.map(row.gels, (gel) => h.span.key(gel).class("rr-plan-gel").children(gel))),
       h.td.class("rr-num", "rr-plan-power").children(numberText(row.watts)),
       h.td.class("rr-num", "rr-plan-share").children(shareText(row.share)),
-      h.td.class("rr-num").children(`${paceText(row.speed)} /km`),
+      h.td.class("rr-num").children(paceText(row.speed)),
       h.td.class("rr-num").children(clockText(row.seconds)),
       h.td.class("rr-num", "rr-plan-power").children(clockText(row.cumulative)),
     );
@@ -1354,15 +1325,13 @@ const splitTotal = <M>(
   const known = Arr.every(rows, (row) => row.watts !== null && row.seconds !== null);
   const averageWatts = known && targetSec !== null && targetSec > 0 ? work / targetSec : null;
   const km = RACE_METRES[distance] / 1000;
-  const gelText = gels === 0 ? "" : ` · ${gels} ${gels === 1 ? "gel" : "gels"}`;
+  const gelText = gels === 0 ? "" : `, ${gels} ${gels === 1 ? "gel" : "gels"}`;
   return h.tr(
-    h.th.attr("scope", "row").children("Race total"),
+    h.th.attr("scope", "row").children("Total and average"),
     h.td(`${kmEdge(Math.round(km * 10) / 10)} km${gelText}`),
-    h.td
-      .class("rr-num", "rr-plan-power")
-      .children(averageWatts === null ? "-" : `${numberText(averageWatts)} avg`),
+    h.td.class("rr-num", "rr-plan-power").children(numberText(averageWatts)),
     h.td.class("rr-num", "rr-plan-share").children(shareText(cpShare(averageWatts, cpWatts))),
-    h.td.class("rr-num").children(`${clockText(targetSec === null ? null : targetSec / km)} /km`),
+    h.td.class("rr-num").children(clockText(targetSec === null ? null : targetSec / km)),
     h.td,
     h.td.class("rr-num", "rr-plan-total").children(clockText(targetSec)),
   );
