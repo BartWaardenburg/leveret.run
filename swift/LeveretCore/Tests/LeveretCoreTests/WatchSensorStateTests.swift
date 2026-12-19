@@ -21,8 +21,8 @@ import Testing
 }
 
 @Test func theLockLineNamesTheSourceAndTheWindow() {
-    #expect(RecordingPowerSource.pod.lockLine(smoothing: .tenSeconds) == "Power: Pod · 10 s")
-    #expect(RecordingPowerSource.watch.lockLine(smoothing: .threeSeconds) == "Power: Watch · 3 s")
+    #expect(RecordingPowerSource.pod.lockLine(smoothing: .tenSeconds) == "Power: Pod, 10 s")
+    #expect(RecordingPowerSource.watch.lockLine(smoothing: .threeSeconds) == "Power: Watch, 3 s")
 }
 
 @Test func theSensorsRowShowsThePodBatteryOrTheWatch() {
@@ -48,8 +48,8 @@ import Testing
     #expect(PodConnectionState.none.statusText == "No pod")
     #expect(PodConnectionState.scanning.statusText == "Scanning")
     #expect(PodConnectionState.found([DiscoveredPod(id: "A", name: "Stryd", signal: -60)]).statusText == "Found 1 pod")
-    #expect(PodConnectionState.connected(name: "Stryd", batteryPercent: 86).statusText == "Connected · 86%")
-    #expect(PodConnectionState.connected(name: "Stryd", batteryPercent: nil).statusText == "Connected · Battery --")
+    #expect(PodConnectionState.connected(name: "Stryd", batteryPercent: 86).statusText == "Connected, 86%")
+    #expect(PodConnectionState.connected(name: "Stryd", batteryPercent: nil).statusText == "Connected, Battery --")
 }
 
 @Test func foundPodsSortByTheStrongestSignalFirst() {

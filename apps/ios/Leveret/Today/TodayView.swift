@@ -108,7 +108,7 @@ private struct NextRunCard: View {
             HStack(spacing: 24) {
                 Readout(value: RunFormat.duration(seconds: run.plannedSeconds), label: "Time")
                 Readout(value: RunFormat.fixed(LeveretPhoneModel.estimatedKm(run), digits: 1), unit: "km", label: "Distance")
-                Readout(value: "\(Int(LeveretPhoneModel.estimatedLoad(run)))", unit: "RSS", label: "Load")
+                Readout(value: "\(Int(LeveretPhoneModel.estimatedLoad(run)))", label: "Load")
             }
             Divider().overlay(Tokens.Colour.line)
             HStack {
@@ -144,7 +144,13 @@ private struct VolumeCard: View {
         let totalLoad = days.reduce(0) { $0 + $1.load }
         let maxKm = max(days.map(\.km).max() ?? 1, 1)
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "Last 7 days", trailing: "\(RunFormat.fixed(totalKm, digits: 1)) km · \(Int(totalLoad)) RSS")
+            HStack(alignment: .firstTextBaseline) {
+                SectionTitle(title: "Last 7 days")
+                FactLine("\(RunFormat.fixed(totalKm, digits: 1)) km", "Load \(Int(totalLoad))")
+                    .font(.system(size: 14).monospacedDigit())
+                    .foregroundStyle(Tokens.Colour.muted)
+                    .fixedSize()
+            }
             HStack(alignment: .bottom, spacing: 8) {
                 ForEach(days) { day in
                     VStack(spacing: 4) {
@@ -160,7 +166,7 @@ private struct VolumeCard: View {
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(weekday(day.date)), \(RunFormat.fixed(day.km, digits: 1)) kilometers, \(Int(day.load)) RSS")
+                    .accessibilityLabel("\(weekday(day.date)), \(RunFormat.fixed(day.km, digits: 1)) kilometers, load \(Int(day.load))")
                 }
             }
             .frame(height: 96, alignment: .bottom)
@@ -189,7 +195,11 @@ private struct LastRunCard: View {
                         Text(run.displayTitle)
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(Tokens.Colour.ink)
-                        Text("\(DayText.relative(run.day, today: model.today)) · \(RunFormat.distance(meters: run.distanceM, unit: model.settings.distanceUnit)) \(model.settings.distanceUnit.rawValue) · \(RunFormat.duration(seconds: Double(run.durationSec)))")
+                        FactLine(
+                            DayText.relative(run.day, today: model.today),
+                            "\(RunFormat.distance(meters: run.distanceM, unit: model.settings.distanceUnit)) \(model.settings.distanceUnit.rawValue)",
+                            RunFormat.duration(seconds: Double(run.durationSec))
+                        )
                             .font(.system(size: 14).monospacedDigit())
                             .foregroundStyle(Tokens.Colour.muted)
                     }
@@ -215,6 +225,7 @@ private struct LastRunCard: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Tokens.Colour.line)
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             RunSignatureView(signature: run.signature64).frame(height: 30)
@@ -240,23 +251,26 @@ private struct CpConsentCard: View {
     let proposal: CpProposal
     let fit: CriticalPowerFit
 
+    private static let columns = ["Now", "New", "Change"]
+
     @Environment(LeveretPhoneModel.self) private var model
     @State private var isSending = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("New CP \(proposal.fittedWatts) W")
-                    .font(Tokens.Font.display(size: 24))
-                    .foregroundStyle(Tokens.Colour.ink)
-                Text("(\(PlanAdaptationModel.signed(Double(proposal.deltaWatts))) W)")
-                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Tokens.Colour.muted)
+            Text("New CP")
+                .font(Tokens.Font.display(size: 24))
+                .foregroundStyle(Tokens.Colour.ink)
+            CompareGrid {
+                CompareHeader(name: "Measure", columns: Self.columns)
+                CompareRow(
+                    name: "CP W",
+                    columns: Self.columns,
+                    values: ["\(proposal.currentWatts)", "\(proposal.fittedWatts)", PlanAdaptationModel.signed(Double(proposal.deltaWatts))],
+                    strongColumn: 1
+                )
             }
-            Text("\(fit.effortCount) efforts · 90 days · fit error \(RunFormat.fixed(fit.standardErrorPct, digits: 1)) %")
-                .font(.system(size: 14).monospacedDigit())
-                .foregroundStyle(Tokens.Colour.muted)
-            Text("In use: \(proposal.currentWatts) W")
+            FactLine("\(fit.effortCount) efforts", "90 days", "Fit error \(RunFormat.fixed(fit.standardErrorPct, digits: 1))%")
                 .font(.system(size: 14).monospacedDigit())
                 .foregroundStyle(Tokens.Colour.muted)
             HStack(spacing: 10) {

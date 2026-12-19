@@ -29,6 +29,9 @@ struct RunsListView: View {
             }
             ForEach(months, id: \.title) { month in
                 Section {
+                    RunColumnsRow(unit: unit)
+                        .listRowBackground(Tokens.Colour.surface)
+                        .listRowSeparator(.hidden, edges: .bottom)
                     ForEach(month.runs) { run in
                         NavigationLink(value: run.id) { RunRow(run: run, unit: unit) }
                             .listRowBackground(Tokens.Colour.surface)
@@ -107,6 +110,25 @@ struct RunsListView: View {
     }
 }
 
+/// The measures that the run rows and their column headers share.
+private enum RunLayout {
+    static let day: CGFloat = 30
+    /// The width of the disclosure arrow of a link row with its space.
+    static let disclosure: CGFloat = 20
+}
+
+/// The column headers above the runs of a month.
+private struct RunColumnsRow: View {
+    let unit: DistanceUnitChoice
+
+    var body: some View {
+        EqualColumns(texts: [unit.rawValue, "Time", "/\(unit.rawValue)", "W"]) { _, text in ColumnLabel(text: text) }
+            .padding(.leading, RunLayout.day + 12)
+            .padding(.trailing, RunLayout.disclosure)
+            .accessibilityHidden(true)
+    }
+}
+
 /// One run: the day, the title, tabular numbers, and the family badge in a fixed right column.
 private struct RunRow: View {
     let run: RunRecord
@@ -121,7 +143,7 @@ private struct RunRow: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Tokens.Colour.muted)
             }
-            .frame(width: 30)
+            .frame(width: RunLayout.day)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text(run.displayTitle)
@@ -131,22 +153,34 @@ private struct RunRow: View {
                     Spacer(minLength: 4)
                     FamilyPill(family: run.family)
                 }
-                HStack(spacing: 0) {
-                    Text("\(RunFormat.distance(meters: run.distanceM, unit: unit)) \(unit.rawValue)")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(RunFormat.duration(seconds: Double(run.durationSec)))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(run.paceSecPerKm.map { "\(RunFormat.pace(secondsPerKm: $0, unit: unit)) /\(unit.rawValue)" } ?? "-")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(run.averagePowerW.map { "\(Int($0)) W" } ?? "-")
-                        .frame(width: PhoneLayout.familyPillWidth, alignment: .trailing)
+                EqualColumns(texts: [
+                    RunFormat.distance(meters: run.distanceM, unit: unit),
+                    RunFormat.duration(seconds: Double(run.durationSec)),
+                    run.paceSecPerKm.map { RunFormat.pace(secondsPerKm: $0, unit: unit) } ?? "-",
+                    run.averagePowerW.map { "\(Int($0))" } ?? "-",
+                ]) { _, text in
+                    Text(text)
+                        .font(.system(size: 13).monospacedDigit())
+                        .foregroundStyle(Tokens.Colour.ink)
                 }
-                .lineLimit(1)
-                .font(.system(size: 13).monospacedDigit())
-                .foregroundStyle(Tokens.Colour.muted)
             }
         }
         .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    /// The run for VoiceOver, with the units that the column headers show.
+    private var spoken: String {
+        [
+            DayText.short(run.day),
+            run.displayTitle,
+            run.family?.title,
+            "\(RunFormat.distance(meters: run.distanceM, unit: unit)) \(unit.rawValue)",
+            RunFormat.duration(seconds: Double(run.durationSec)),
+            run.paceSecPerKm.map { "\(RunFormat.pace(secondsPerKm: $0, unit: unit)) per \(unit.rawValue)" },
+            run.averagePowerW.map { "\(Int($0)) watts" },
+        ].compactMap { $0 }.joined(separator: ", ")
     }
 }
 

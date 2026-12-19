@@ -11,14 +11,14 @@ private let utc = TimeZone(identifier: "UTC") ?? .current
     ]
     let lastTry = Date(timeIntervalSince1970: 14 * 3600 + 5 * 60)
     let summary = UploadQueueSummary(entries: entries, lastAttempt: lastTry, otherAccountCount: 0)
-    #expect(summary.header(timeZone: utc) == "2 waiting · 1.3 MB · last try 14:05")
+    #expect(summary.header(timeZone: utc) == "2 waiting, 1.3 MB, last try 14:05")
     #expect(summary.settingsValue == "2 waiting")
     #expect(summary.accountText == nil)
 }
 
 @Test func theHeaderLeavesOutTheLastTryBeforeTheFirstPass() {
     let summary = UploadQueueSummary(waitingCount: 1, byteCount: 40_000, lastAttempt: nil, otherAccountCount: 0)
-    #expect(summary.header(timeZone: utc) == "1 waiting · 0.0 MB")
+    #expect(summary.header(timeZone: utc) == "1 waiting, 0.0 MB")
 }
 
 @Test func anEmptyQueueIsAllSynced() {
@@ -72,5 +72,5 @@ private let utc = TimeZone(identifier: "UTC") ?? .current
     #expect(queue.storedByteCount(of: missing) == 400_000)
     let summary = UploadQueueSummary(entries: [wrong, missing], in: queue, lastAttempt: nil, otherAccountCount: 0)
     #expect(summary.byteCount == 2_900_000)
-    #expect(summary.header(timeZone: utc) == "2 waiting · 2.9 MB")
+    #expect(summary.header(timeZone: utc) == "2 waiting, 2.9 MB")
 }

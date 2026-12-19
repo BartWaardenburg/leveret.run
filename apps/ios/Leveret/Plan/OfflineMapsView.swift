@@ -58,7 +58,7 @@ private struct StorageHeader: View {
                     .font(.system(size: 15))
                     .foregroundStyle(Tokens.Colour.muted)
             }
-            Text("Saved routes · \(routeCount) \(routeCount == 1 ? "route" : "routes")")
+            Text("\(routeCount) \(routeCount == 1 ? "saved route" : "saved routes")")
                 .font(.system(size: 13).monospacedDigit())
                 .foregroundStyle(Tokens.Colour.muted)
         }

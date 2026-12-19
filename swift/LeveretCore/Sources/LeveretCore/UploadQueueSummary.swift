@@ -48,7 +48,7 @@ public struct UploadQueueSummary: Hashable, Sendable {
         isSynced ? "All synced" : "\(waitingCount) waiting"
     }
 
-    /// The header of the upload queue screen, such as `3 waiting · 1.2 MB · last try 14:05`.
+    /// The header of the upload queue screen, such as `3 waiting, 1.2 MB, last try 14:05`.
     ///
     /// The last try shows only after the first upload pass. An empty queue gives `All synced`.
     public func header(timeZone: TimeZone = .current) -> String {
@@ -57,7 +57,7 @@ public struct UploadQueueSummary: Hashable, Sendable {
         if let lastAttempt {
             parts.append("last try \(Self.clock(lastAttempt, timeZone: timeZone))")
         }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: ", ")
     }
 
     /// The line for the recordings of other accounts, such as `2 runs need account`, or `nil` without them.

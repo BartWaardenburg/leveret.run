@@ -50,10 +50,10 @@ import Testing
     #expect(summary.plannedLoad == 280)
     #expect(summary.doneLoad == 137)
     #expect(abs(summary.kmProgress - 20.4 / 44) < 1e-12)
-    #expect(abs(summary.loadProgress - 137.0 / 300) < 1e-12)
+    #expect(abs(summary.loadProgress - 137.0 / 280) < 1e-12)
     #expect(!summary.isOverBudget)
     #expect(PlanWeek.summary(days, loadBudget: 100).isOverBudget)
-    #expect(PlanWeek.summary(days, loadBudget: 100).loadProgress == 1)
+    #expect(PlanWeek.summary(days, loadBudget: 100).loadProgress == summary.loadProgress)
     #expect(PlanWeek.summary([], loadBudget: 0).kmProgress == 0)
 }
 

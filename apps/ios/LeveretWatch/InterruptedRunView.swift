@@ -29,20 +29,18 @@ struct InterruptedRunView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(WatchFormat.clock(run.elapsedSec + 1))
-                            .font(Tokens.Font.watchHero(size: 28))
-                        Text("·")
-                            .foregroundStyle(Tokens.Watch.label)
-                        Text(WatchFormat.kilometers(run.distanceM, decimals: 1))
-                            .font(Tokens.Font.watchHero(size: 28))
-                        Text("km")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Tokens.Watch.label)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            time
+                            distance
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            time
+                            distance
+                        }
                     }
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -75,6 +73,19 @@ struct InterruptedRunView: View {
                 }
             }
             .padding(.horizontal, 4)
+        }
+    }
+
+    private var time: some View {
+        Text(WatchFormat.clock(run.elapsedSec + 1)).font(Tokens.Font.watchHero(size: 28))
+    }
+
+    private var distance: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(WatchFormat.kilometers(run.distanceM, decimals: 1)).font(Tokens.Font.watchHero(size: 28))
+            Text("km")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Tokens.Watch.label)
         }
     }
 }

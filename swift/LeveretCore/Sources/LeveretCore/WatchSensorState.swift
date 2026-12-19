@@ -42,10 +42,10 @@ public enum PowerSourcePreference: String, Codable, CaseIterable, Hashable, Send
 }
 
 extension RecordingPowerSource {
-    /// The locked source and the power window on the pre-run screen, such as `Power: Pod · 10 s`.
+    /// The locked source and the power window on the pre-run screen, such as `Power: Pod, 10 s`.
     public func lockLine(smoothing: PowerSmoothingWindow) -> String {
         let name = self == .pod ? "Pod" : "Watch"
-        return "Power: \(name) · \(smoothing.seconds) s"
+        return "Power: \(name), \(smoothing.seconds) s"
     }
 }
 
@@ -128,15 +128,15 @@ public enum PodConnectionState: Hashable, Sendable {
     /// The watch is paired with a pod. `batteryPercent` is `nil` when the pod did not give a level.
     case connected(name: String, batteryPercent: Int?)
 
-    /// The state as one short line, such as `Connected · 86%` or `Connected · Battery --`.
+    /// The state as one short line, such as `Connected, 86%` or `Connected, Battery --`.
     public var statusText: String {
         switch self {
         case .none: return "No pod"
         case .scanning: return "Scanning"
         case let .found(pods): return pods.count == 1 ? "Found 1 pod" : "Found \(pods.count) pods"
         case let .connected(_, battery):
-            guard let battery = LeveretCore.batteryPercent(battery) else { return "Connected · Battery --" }
-            return "Connected · \(battery)%"
+            guard let battery = LeveretCore.batteryPercent(battery) else { return "Connected, Battery --" }
+            return "Connected, \(battery)%"
         }
     }
 }

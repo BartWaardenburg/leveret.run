@@ -56,7 +56,7 @@ public struct RankedEffort: Hashable, Sendable, Identifiable {
     /// The place in the list, from 1.
     public let rank: Int
     public let record: EffortRecord
-    /// The seconds behind the fastest effort. The fastest effort has 0.
+    /// The whole seconds between the shown times of this effort and the fastest effort. The fastest effort has 0.
     public let gapSeconds: Double
     /// The speed of the effort as a share of the fastest speed, from 0 to 1. The bar length uses it.
     public let barFraction: Double
@@ -101,7 +101,7 @@ public enum BestEfforts {
             RankedEffort(
                 rank: index + 1,
                 record: record,
-                gapSeconds: record.elapsedSeconds - best,
+                gapSeconds: record.elapsedSeconds.rounded() - best.rounded(),
                 barFraction: best / record.elapsedSeconds
             )
         }

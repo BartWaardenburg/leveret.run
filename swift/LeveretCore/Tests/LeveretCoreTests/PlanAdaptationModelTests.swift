@@ -56,6 +56,13 @@ private let block: [PlanBlockWeek] = (0..<4).map { index in
     #expect(PlanAdaptationModel.signed(-4.25, digits: 1) == "\u{2212}4.3")
 }
 
+@Test func theShownChangeAgreesWithTheRoundedValuesNextToIt() {
+    // 32.349 shows as 32.3 and 63.97 as 64.0. The raw difference of 31.621 shows as 31.6.
+    #expect(PlanAdaptationModel.shownChange(from: 32.349, to: 63.97, digits: 1) == "+31.7")
+    #expect(PlanAdaptationModel.shownChange(from: 388.4, to: 309.6) == "\u{2212}78")
+    #expect(PlanAdaptationModel.shownChange(from: 12.2, to: 11.8) == "0")
+}
+
 @Test func aFullCapacityBRaceInTheFinalWeekShowsAsAChange() {
     let race = PlanAdaptation(id: "b", kind: .bRace, startDate: "2027-01-06", endDate: "2027-01-06", capacityPct: 100)
     let after = PlanAdaptationModel.apply(race, to: block)

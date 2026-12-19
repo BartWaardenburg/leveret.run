@@ -50,7 +50,7 @@ public enum RunFormat {
     /// Returns a signed time difference, for example `+0:42` or `-1:05`.
     public static func signedDuration(seconds: Double) -> String {
         guard seconds.isFinite else { return "-" }
-        let sign = seconds < 0 ? "-" : "+"
+        let sign = seconds < 0 ? "\u{2212}" : "+"
         return sign + duration(seconds: abs(seconds))
     }
 
@@ -66,6 +66,13 @@ public enum RunFormat {
         let fraction = String(scaled % Int64(factor))
         let padded = String(repeating: "0", count: places - fraction.count) + fraction
         return "\(sign)\(whole).\(padded)"
+    }
+
+    /// Returns `value` for the screen, with a true minus sign.
+    ///
+    /// Use ``fixed(_:digits:)`` for data such as GPX, because a parser needs the ASCII minus sign.
+    public static func shown(_ value: Double, digits: Int) -> String {
+        fixed(value, digits: digits).replacingOccurrences(of: "-", with: "\u{2212}")
     }
 
     private static func pad(_ value: Int) -> String {

@@ -123,6 +123,15 @@ public enum PlanAdaptationModel {
         return (value < 0 ? "\u{2212}" : "+") + text
     }
 
+    /// Returns the signed change between two values as the runner reads them.
+    ///
+    /// It rounds both values first, so the change always agrees with the two numbers next to it.
+    public static func shownChange(from: Double, to: Double, digits: Int = 0) -> String {
+        guard from.isFinite, to.isFinite else { return "-" }
+        let scale = pow(10, Double(digits))
+        return signed(((to * scale).rounded() - (from * scale).rounded()) / scale, digits: digits)
+    }
+
     private static func scaled(_ week: PlanBlockWeek, by factor: Double) -> PlanBlockWeek {
         var copy = week
         copy.loadBudget = (week.loadBudget * factor).rounded()

@@ -54,7 +54,7 @@ private func decode<Value: Decodable>(_ type: Value.Type, _ json: String) throws
     let idle = try decode(AccountDeletionStatus.self, #"{"version":1,"scheduledFor":null,\#(counts)}"#)
     #expect(idle.scheduledFor == nil)
     #expect(idle.scheduledDate == nil)
-    #expect(idle.counts.summary == "214 runs · 6 routes · 3 stretches · 4 shoes · 1 session")
+    #expect(idle.counts.summary == "214 runs, 6 routes, 3 stretches, 4 shoes, 1 session")
 
     let pending = try decode(AccountDeletionStatus.self, #"{"version":1,"scheduledFor":"2026-12-31T00:00:00.000Z",\#(counts)}"#)
     #expect(pending.scheduledDate == AccountDeletionStatus.parse("2026-12-31T00:00:00Z"))

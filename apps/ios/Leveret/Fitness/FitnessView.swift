@@ -148,6 +148,8 @@ private struct HalfMarathonCard: View {
     @Environment(LeveretPhoneModel.self) private var model
     @State private var editsGoal = false
 
+    private static let columns = ["Fastest", "Likely", "Slowest"]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             SectionTitle(title: "Half marathon")
@@ -172,14 +174,20 @@ private struct HalfMarathonCard: View {
                 .frame(height: 28)
                 .accessibilityElement()
                 .accessibilityLabel("Predicted \(RunFormat.duration(seconds: range.likelySec)), goal \(RunFormat.duration(seconds: goal))")
-                HStack {
-                    Text("Range \(RunFormat.duration(seconds: range.fastestSec))-\(RunFormat.duration(seconds: range.slowestSec))")
-                        .font(.system(size: 13).monospacedDigit())
-                        .foregroundStyle(Tokens.Colour.muted)
-                    Spacer()
-                    Text("\(RunFormat.signedDuration(seconds: range.likelySec - goal)) to goal")
-                        .font(.system(size: 13, weight: .medium).monospacedDigit())
-                        .foregroundStyle(range.likelySec <= goal ? Tokens.Colour.deepOlive : Tokens.Colour.deepHeather)
+                CompareGrid {
+                    CompareHeader(name: "Time", columns: Self.columns)
+                    CompareRow(
+                        name: "Predicted",
+                        columns: Self.columns,
+                        values: [range.fastestSec, range.likelySec, range.slowestSec].map { RunFormat.duration(seconds: $0) },
+                        strongColumn: 1
+                    )
+                    CompareRow(
+                        name: "To goal",
+                        columns: Self.columns,
+                        values: [range.fastestSec, range.likelySec, range.slowestSec].map { RunFormat.signedDuration(seconds: $0.rounded() - goal.rounded()) },
+                        strongColumn: 1
+                    )
                 }
             } else {
                 Text("No best effort from 3 km yet")
@@ -253,34 +261,32 @@ private struct RecoveryCard: View {
                     .font(.system(size: 15))
                     .foregroundStyle(Tokens.Colour.muted)
             } else {
-                metric("Sleep", values: model.recovery.map(\.sleepHours), text: { hoursText($0) }, unit: nil, colour: Tokens.Colour.deepOlive)
-                metric("Resting HR", values: model.recovery.map(\.restingHeartRate), text: { "\(Int($0))" }, unit: "bpm", colour: Tokens.Colour.deepHeather)
-                metric("HRV", values: model.recovery.map(\.hrvMs), text: { "\(Int($0))" }, unit: "ms", colour: Tokens.Colour.ochre)
+                CompareGrid {
+                    CompareHeader(name: "Normal band", columns: Self.columns)
+                    metric("Sleep", values: model.recovery.map(\.sleepHours), text: { hoursText($0) }, colour: Tokens.Colour.deepOlive)
+                    metric("Resting HR bpm", values: model.recovery.map(\.restingHeartRate), text: { "\(Int($0))" }, colour: Tokens.Colour.deepHeather)
+                    metric("HRV ms", values: model.recovery.map(\.hrvMs), text: { "\(Int($0))" }, colour: Tokens.Colour.ochre)
+                }
             }
         }
         .leveretCard()
     }
 
-    private func metric(_ title: String, values: [Double], text: (Double) -> String, unit: String?, colour: Color) -> some View {
+    private static let columns = ["Now", "Low", "High"]
+
+    @ViewBuilder
+    private func metric(_ title: String, values: [Double], text: (Double) -> String, colour: Color) -> some View {
         let mean = values.reduce(0, +) / Double(max(values.count, 1))
         let deviation = (values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(max(values.count, 1))).squareRoot()
-        let last = values.last ?? mean
-        return HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13)).foregroundStyle(Tokens.Colour.muted)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(text(last)).font(.system(size: 22, weight: .semibold).monospacedDigit()).foregroundStyle(Tokens.Colour.ink)
-                    if let unit { Text(unit).font(.system(size: 13)).foregroundStyle(Tokens.Colour.muted) }
-                }
-                Text("normal \(text(mean - deviation))-\(text(mean + deviation))")
-                    .font(.system(size: 12).monospacedDigit())
-                    .foregroundStyle(Tokens.Colour.muted)
-            }
-            .frame(width: 130, alignment: .leading)
-            Sparkline(values: values, colour: colour, band: (mean - deviation)...(mean + deviation))
-                .frame(height: 40)
-        }
-        .accessibilityElement(children: .combine)
+        CompareRow(
+            name: title,
+            columns: Self.columns,
+            values: [values.last ?? mean, mean - deviation, mean + deviation].map(text),
+            strongColumn: 0
+        )
+        Sparkline(values: values, colour: colour, band: (mean - deviation)...(mean + deviation))
+            .frame(height: 32)
+            .accessibilityHidden(true)
     }
 
     private func hoursText(_ hours: Double) -> String {

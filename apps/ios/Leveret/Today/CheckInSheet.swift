@@ -20,7 +20,7 @@ struct CheckInSheet: View {
                         Text(run.displayTitle)
                             .font(Tokens.Font.display(size: 24))
                             .foregroundStyle(Tokens.Colour.ink)
-                        Text("\(RunFormat.distance(meters: run.distanceM)) km · \(RunFormat.duration(seconds: Double(run.durationSec)))")
+                        FactLine("\(RunFormat.distance(meters: run.distanceM)) km", RunFormat.duration(seconds: Double(run.durationSec)))
                             .font(.system(size: 15).monospacedDigit())
                             .foregroundStyle(Tokens.Colour.muted)
                     }

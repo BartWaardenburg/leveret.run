@@ -58,7 +58,12 @@ const DOT_SEPARATOR_PATTERN = new RegExp(
 );
 
 /** The source trees whose text a runner sees. */
-const UI_TEXT_PREFIXES: ReadonlyArray<string> = ["apps/web/src/", "packages/ui/src/"];
+const UI_TEXT_PREFIXES: ReadonlyArray<string> = [
+  "apps/web/src/",
+  "packages/ui/src/",
+  "apps/ios/",
+  "swift/",
+];
 
 /** Tracked path prefixes and file names reserved for private run data and local studies. */
 const PRIVATE_DATA_PREFIXES: ReadonlyArray<string> = [
