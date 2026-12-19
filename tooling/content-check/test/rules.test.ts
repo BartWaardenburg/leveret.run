@@ -57,6 +57,9 @@ describe("scanContent", () => {
     ["a hex entity", "&#x2022;"],
   ])("finds a dot separator in UI source as %s", (_, dot) => {
     expect(checksOf("apps/web/src/app/App.ts", `"12 km ${dot} 48 min"`)).toEqual(["dot-separator"]);
+    expect(checksOf("apps/ios/Leveret/Today/TodayView.swift", `"12 km ${dot} 48 min"`)).toEqual([
+      "dot-separator",
+    ]);
     expect(checksOf("docs/note.md", `12 km ${dot} 48 min`)).toEqual([]);
   });
 
