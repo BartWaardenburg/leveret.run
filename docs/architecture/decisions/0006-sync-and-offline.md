@@ -74,7 +74,7 @@ The ingest workflow has these steps:
 3. Compute the step results.
 4. Compute the stored values of the run.
 5. Find the canonical run (see 0008).
-6. Update fitness and prediction.
+6. Update fitness, and store the first day whose prediction is old. The next read computes the prediction (see 0010).
 
 Each step writes with a condition, so a replay is safe.
 

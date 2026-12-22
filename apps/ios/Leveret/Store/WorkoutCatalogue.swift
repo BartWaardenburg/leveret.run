@@ -7,8 +7,17 @@ struct CatalogueWorkout: Identifiable, Hashable, Sendable {
     let name: String
     let family: RecordingFamily
     let steps: [PreparedStep]
+    /// The length in meters of a workout whose name is its length, for example a long run of 24 km.
+    var lengthM: Double?
 
-    var structure: String { WorkoutStripLayout.structureLine(steps) }
+    /// The name for a person. A length in the name has the unit of the runner.
+    func title(unit: DistanceUnitChoice) -> String { Self.title(name: name, lengthM: lengthM, unit: unit) }
+
+    static func title(name: String, lengthM: Double?, unit: DistanceUnitChoice) -> String {
+        lengthM.map { "\(name) \(unit.stepLength(meters: $0))" } ?? name
+    }
+
+    func structure(unit: DistanceUnitChoice) -> String { WorkoutStripLayout.structureLine(steps, unit: unit) }
     var seconds: Double { WorkoutStripLayout.seconds(steps).reduce(0, +) }
 }
 
@@ -23,8 +32,8 @@ enum WorkoutCatalogue {
             CatalogueWorkout(id: "reps-5x3", name: "5 x 3 min", family: .reps, steps: reps(count: 5, work: .time(seconds: 180), rest: 120, low: 1.05, high: 1.12, cp: cp)),
             CatalogueWorkout(id: "reps-6x800", name: "6 x 800 m", family: .reps, steps: reps(count: 6, work: .distance(meters: 800), rest: 90, low: 1.08, high: 1.15, cp: cp)),
             CatalogueWorkout(id: "steady-3x10", name: "3 x 10 min steady", family: .steadyHard, steps: reps(count: 3, work: .time(seconds: 600), rest: 180, low: 0.95, high: 1.0, cp: cp)),
-            CatalogueWorkout(id: "long-24", name: "Long 24 km", family: .long, steps: long(km: 24, cp: cp)),
-            CatalogueWorkout(id: "long-18", name: "Long 18 km", family: .long, steps: long(km: 18, cp: cp)),
+            CatalogueWorkout(id: "long-24", name: "Long", family: .long, steps: long(km: 24, cp: cp), lengthM: 24_000),
+            CatalogueWorkout(id: "long-18", name: "Long", family: .long, steps: long(km: 18, cp: cp), lengthM: 18_000),
             CatalogueWorkout(id: "test-3-12", name: "CP test 3 and 12", family: .test, steps: test(cp: cp)),
         ]
     }

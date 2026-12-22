@@ -9,6 +9,7 @@ import {
 import type { FitnessReportDocument } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import { icon } from "@leveret/ui/components/icons";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -22,16 +23,22 @@ import { Html } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
 import { compareTable } from "../compareTable.ts";
 import { clockText, numberText, paceSecPerKm, shortDayText, wholeChange } from "../format.ts";
+import { distanceText, paceNumber, shortDistance, unitOf } from "../units.ts";
 import {
   GetFitness,
   GetPlan,
   GetSettings,
+  isOld,
   LeveretClient,
   ListRuns,
   PlanTag,
+  shownRuns,
+  shownSettings,
+  shownValue,
   userQueryArgs,
   writeFailureText,
 } from "../leveret.ts";
+import { asUser } from "../pageUser.ts";
 import {
   activeWeekNumber,
   ADAPTATION_NAMES,
@@ -67,15 +74,27 @@ import {
 } from "../plan.ts";
 import { PlanSave } from "../planSave.ts";
 import { CpUpdateCard } from "./plan/CpUpdateCard.ts";
-import { ariaFlag, loading, pageHeading, readFailure } from "../view.ts";
+import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } from "../view.ts";
 
 const RaceDistanceSchema = Schema.Literals(["5k", "10k", "half", "marathon"]);
 const AdaptationSchema = PlanAdaptationKind;
 
-/** The result of the last save of the plan: nothing to report, saved, or failed. */
-const SaveState = Schema.Literals(["idle", "saved", "failed"]);
+/**
+ * The saves of the plan. Each change of the goal or the block makes a new
+ * edit with the next number, and edit 0 is the plan that the editor opened
+ * with. `shown` is the edit on the screen, `stored` is the edit that the API
+ * has, and `sending` holds the edits on their way. An edit that is neither
+ * stored nor on its way is not saved. `failure` tells why the save of the
+ * shown edit failed.
+ */
+const PlanSaves = Schema.Struct({
+  shown: Schema.Int,
+  stored: Schema.Int,
+  sending: Schema.Array(Schema.Int),
+  failure: Schema.NullOr(Schema.String),
+});
 
-type SaveState = typeof SaveState.Type;
+type PlanSaves = typeof PlanSaves.Type;
 
 /** The block weeks and the adaptations of a plan. */
 const PlanBlockSchema = Schema.Struct({
@@ -106,9 +125,7 @@ const PlanModel = Schema.Struct({
   changeKind: AdaptationSchema,
   changeWeek: Schema.Int,
   previewing: Schema.Boolean,
-  saving: Schema.Int,
-  saveState: SaveState,
-  saveFailure: Schema.NullOr(Schema.String),
+  saves: PlanSaves,
 });
 
 type PlanModel = typeof PlanModel.Type;
@@ -127,14 +144,14 @@ const PlanMessage = UiSchema.TaggedEnum({
   RemovedChange: { index: Schema.Int },
   UndidChanges: {},
   RetriedSave: {},
-  SavedPlan: { document: TrainingPlanDocument },
-  FailedPlan: { reason: Schema.String },
+  SavedPlan: { edit: Schema.Int, document: TrainingPlanDocument },
+  FailedPlan: { edit: Schema.Int, reason: Schema.String },
 });
 
 type PlanMessage = typeof PlanMessage.Type;
 
 /**
- * Saves the whole plan with `PUT /plan`. The saves run one after the other,
+ * Saves the whole plan of one edit with `PUT /plan`. The saves run one after the other,
  * so the API keeps the last change of the runner. The save does not touch
  * the query cache: `StorePlan` writes the saved plan after a success. A
  * failed save leaves the cache as it is, so the page keeps the editor with
@@ -143,6 +160,7 @@ type PlanMessage = typeof PlanMessage.Type;
 class PutPlan extends Command.Service<PutPlan>()("leveret/PutPlan", {
   args: {
     userId: Schema.String,
+    edit: Schema.Int,
     goalRace: Schema.NullOr(GoalRace),
     block: PlanBlockSchema,
   },
@@ -152,12 +170,13 @@ class PutPlan extends Command.Service<PutPlan>()("leveret/PutPlan", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ goalRace, block }) =>
+      return ({ userId, edit, goalRace, block }) =>
         client.plan.put({ payload: planRequest(goalRace, block) }).pipe(
           Effect.match({
-            onSuccess: (document) => PlanMessage.SavedPlan({ document }),
-            onFailure: (error) => PlanMessage.FailedPlan({ reason: writeFailureText(error) }),
+            onSuccess: (document) => PlanMessage.SavedPlan({ edit, document }),
+            onFailure: (error) => PlanMessage.FailedPlan({ edit, reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -194,7 +213,7 @@ const latestFitness = (fitness: FitnessReportDocument | null): number | null => 
 
 /** The fitness of a loaded report, or `null`. */
 const fitnessOf = (fitness: AsyncResult.AsyncResult<FitnessReportDocument, unknown>) =>
-  latestFitness(AsyncResult.isSuccess(fitness) ? fitness.value : null);
+  latestFitness(shownValue(fitness));
 
 /**
  * The current block of a model: the held block, or the starter season from
@@ -220,33 +239,75 @@ const DRAFT_START = "2001-01-01";
 const shownBlock = (model: PlanModel, fitness: number | null): PlanBlock =>
   currentBlock(model, fitness) ?? { weeks: starterWeeks(fitness, DRAFT_START), adaptations: [] };
 
-/** The save fields of a model while one more save is on its way. */
-const savingFields = (model: PlanModel): Pick<PlanModel, "saving" | "saveFailure"> => ({
-  saving: model.saving + 1,
-  saveFailure: null,
+/** The goal race and the block after a new goal time, or `null` when the time changes nothing. */
+const goalEdit = (
+  model: PlanModel,
+  fitness: number | null,
+  goalSec: number,
+): { readonly goalRace: GoalRace | null; readonly block: PlanBlock } | null => {
+  const block = currentBlock(model, fitness);
+  if (block === null || model.startDate === null) {
+    return null;
+  }
+  const goalRace = goalRaceWith(model.goalRace, model.distance, goalSec, model.startDate);
+  return goalRace === model.goalRace ? null : { goalRace, block };
+};
+
+/** The saves of an editor that just opened. */
+const NO_SAVES: PlanSaves = { shown: 0, stored: 0, sending: [], failure: null };
+
+/** The saves after a new edit that no save sends. */
+const withEdit = (saves: PlanSaves): PlanSaves => ({
+  ...saves,
+  shown: saves.shown + 1,
+  failure: null,
 });
 
-/** The save of a goal race and a block. */
-const saveOf = (userId: string, goalRace: GoalRace | null, block: PlanBlock) =>
-  PutPlan.make({ userId, goalRace, block });
+/** The saves while the shown edit is on its way. */
+const withSending = (saves: PlanSaves): PlanSaves => ({
+  ...saves,
+  sending: [...saves.sending, saves.shown],
+  failure: null,
+});
 
-/** Tells the plan ribbon that a save of `goalRace` is on its way. */
-const savingOf = (userId: string, goalRace: GoalRace | null) =>
-  PlanSave.set(userId, { kind: "saving", goalRace });
+/** The edits on their way after the oldest save of an edit ends. */
+const withoutSending = (saves: PlanSaves, edit: number): ReadonlyArray<number> => {
+  const index = saves.sending.indexOf(edit);
+  return Arr.filter(saves.sending, (_, at) => at !== index);
+};
 
-/**
- * Tells the plan ribbon the save state after one save ends: saving while
- * more saves are on their way, else the result of the last save.
- */
-const settledOf = (
-  userId: string,
-  model: Pick<PlanModel, "saving" | "goalRace">,
-  result: "saved" | "failed",
-) =>
-  PlanSave.set(userId, {
-    kind: model.saving > 1 ? "saving" : result,
-    goalRace: model.goalRace,
-  });
+/** The saves after the API stored an edit. */
+const withStored = (saves: PlanSaves, edit: number): PlanSaves => ({
+  ...saves,
+  stored: edit,
+  sending: withoutSending(saves, edit),
+});
+
+/** The saves after the save of an edit failed. The reason shows only for the shown edit. */
+const withFailure = (saves: PlanSaves, edit: number, reason: string): PlanSaves => ({
+  ...saves,
+  sending: withoutSending(saves, edit),
+  failure: edit === saves.shown ? reason : saves.failure,
+});
+
+/** Where the shown edit is: on its way to the API, stored, or not saved. */
+const shownEditState = ({ shown, stored, sending }: PlanSaves): "saving" | "saved" | "failed" => {
+  if (Arr.contains(sending, shown)) {
+    return "saving";
+  }
+  return stored === shown ? "saved" : "failed";
+};
+
+/** Tells the plan ribbon where the shown edit of an editor is. */
+const tellRibbon = (userId: string, saves: PlanSaves, goalRace: GoalRace | null) =>
+  PlanSave.set(userId, { kind: shownEditState(saves), goalRace });
+
+/** The commands that send the shown edit: its save, and the news for the plan ribbon. */
+const sendEdit = (userId: string, saves: PlanSaves, goalRace: GoalRace | null, block: PlanBlock) =>
+  [
+    PutPlan.make({ userId, edit: saves.shown, goalRace, block }),
+    tellRibbon(userId, saves, goalRace),
+  ] as const;
 
 /** The default goal time of each race distance, in seconds. */
 const DEFAULT_GOAL_SEC: Readonly<Record<RaceDistance, number>> = {
@@ -311,9 +372,7 @@ const initialModel = (saved: TrainingPlan | null): PlanModel => ({
   history: [],
   changeKind: "vacation",
   previewing: false,
-  saving: 0,
-  saveState: "idle",
-  saveFailure: null,
+  saves: NO_SAVES,
 });
 
 /** The adaptation that a model previews or applies, from the start of its week. */
@@ -334,11 +393,8 @@ const SEASON_BAR_HEIGHT = 128;
 const isRaceDistance = Schema.is(RaceDistanceSchema);
 const isAdaptation = Schema.is(AdaptationSchema);
 
-/** The pace of a speed per km as `m:ss`, or `-`. */
-const paceText = (speedMps: number | null): string => clockText(paceSecPerKm(speedMps));
-
-/** Formats a distance in km without a trailing `.0`. */
-const kmEdge = (km: number): string => numberText(km, km % 1 === 0 ? 0 : 1);
+/** A plan distance in the unit without a trailing `.0`. A plan stores its distances in km. */
+const planDistance = (km: number, unit: DistanceUnit): string => shortDistance(km * 1000, unit);
 
 /** The CP that the plan uses: the manual CP or the fitted CP, or `null`. */
 const cpOf = (
@@ -388,7 +444,7 @@ const GOAL_PROBLEM =
   "Enter the goal time as H:MM:SS (for example 1:29:00). The plan keeps the last valid goal.";
 
 /** The goal controls of the page head: the race distance and the goal time. */
-const goalControls = (h: Html.H<PlanMessage>, model: PlanModel) => {
+const goalControls = (h: Html.H<PlanMessage>, model: PlanModel, old: boolean) => {
   const typed = parseGoalClock(model.goal, model.distance);
   const problem = model.goalInvalid && typed === null;
   return [
@@ -399,6 +455,7 @@ const goalControls = (h: Html.H<PlanMessage>, model: PlanModel) => {
         "Distance",
         h.select
           .class("rr-select")
+          .disabled(old)
           .on("change", ({ value }) => PlanMessage.ChoseDistance({ value }))
           .children(
             Arr.map(RaceDistanceSchema.literals, (distance) =>
@@ -436,7 +493,7 @@ const goalControls = (h: Html.H<PlanMessage>, model: PlanModel) => {
  * The fields stay open while the goal time does not parse, so the runner
  * can fix it.
  */
-const goalEditor = (h: Html.H<PlanMessage>, model: PlanModel, problem: boolean) => {
+const goalEditor = (h: Html.H<PlanMessage>, model: PlanModel, problem: boolean, old: boolean) => {
   const open = model.editingGoal || problem;
   return [
     h.button
@@ -454,7 +511,7 @@ const goalEditor = (h: Html.H<PlanMessage>, model: PlanModel, problem: boolean) 
           .key("goal-fields")
           .class("rr-plan-goal-fields")
           .attrs({ id: "plan-goal-fields", role: "group", "aria-label": "Goal" })
-          .children(goalControls(h, model))
+          .children(goalControls(h, model, old))
       : null,
   ];
 };
@@ -596,13 +653,13 @@ const goalHead = <M>(h: Html.H<M>, model: PlanModel) => {
   ];
 };
 
-/** The facts below the predicted range: the midpoint and its gap to the goal, or why there is no prediction. */
+/** The facts below the predicted range: the midpoint and its gap to the goal. */
 const rangeFacts = (
   prediction: RacePrediction | null,
   goal: number | null,
 ): ReadonlyArray<string> => {
   if (prediction === null) {
-    return ["No prediction: needs a CP and 3 runs with power."];
+    return ["No prediction"];
   }
   const mid = (prediction.lowSeconds + prediction.highSeconds) / 2;
   const midpoint = `Midpoint ${clockText(mid)}`;
@@ -636,13 +693,14 @@ const goalStats = <M>(
   prediction: RacePrediction | null,
   cpWatts: number | null,
   targetCp: number | null,
+  unit: DistanceUnit,
 ) =>
   h.dl.class("rr-plan-goal-stats").children(
     h.div.children(
       h.dt("Target"),
       h.dd.class("rr-plan-goal-value").children(clockText(goal)),
       h.dd.children(
-        `${clockText(goal === null ? null : goal / (RACE_METRES[distance] / 1000))} /km`,
+        `${paceNumber(goal === null ? null : goal / (RACE_METRES[distance] / 1000), unit)} /${unit}`,
       ),
     ),
     h.div.children(
@@ -691,6 +749,7 @@ const goalCard = (
   model: PlanModel,
   prediction: RacePrediction | null,
   cpWatts: number | null,
+  unit: DistanceUnit,
 ) => {
   const goal = activeGoalOf(model);
   const targetCp =
@@ -702,7 +761,7 @@ const goalCard = (
     .attr("aria-label", "Race goal")
     .children(
       goalHead(h, model),
-      goalStats(h, model.distance, goal, prediction, cpWatts, targetCp),
+      goalStats(h, model.distance, goal, prediction, cpWatts, targetCp, unit),
       prediction === null ? null : rangeTrack(h, prediction, goal),
     );
 };
@@ -794,7 +853,7 @@ const barHeight = (load: number, peak: number): string =>
   `${Math.max(2, Math.round((load / peak) * SEASON_BAR_HEIGHT))}px`;
 
 /** One week of the season strip: the phase band, the load bar, the load and the tag. */
-const weekColumn = <M>(h: Html.H<M>, column: WeekColumn, peak: number) => {
+const weekColumn = <M>(h: Html.H<M>, column: WeekColumn, peak: number, unit: DistanceUnit) => {
   const { week, before } = column;
   const tag = weekTag(week, column.change);
   return h.div
@@ -837,7 +896,9 @@ const weekColumn = <M>(h: Html.H<M>, column: WeekColumn, peak: number) => {
             ? null
             : h.span
                 .class("rr-plan-week-sub")
-                .children(column.longRun > 0 ? `Long ${kmEdge(column.longRun)} km` : ""),
+                .children(
+                  column.longRun > 0 ? `Long ${planDistance(column.longRun, unit)} ${unit}` : "",
+                ),
           h.span.class("rr-plan-week-tag").attr("data-tone", tag.tone).children(tag.text),
         ),
     );
@@ -856,7 +917,7 @@ const raceFlag = <M>(h: Html.H<M>) =>
   );
 
 /** The race at the end of the season strip: its date, distance, goal time and name. */
-const raceColumn = <M>(h: Html.H<M>, race: GoalRace) =>
+const raceColumn = <M>(h: Html.H<M>, race: GoalRace, unit: DistanceUnit) =>
   h.div
     .class("rr-plan-race")
     .attrs({ role: "group", "aria-label": `Race, ${race.name}, ${dateText(race.date)}` })
@@ -869,7 +930,7 @@ const raceColumn = <M>(h: Html.H<M>, race: GoalRace) =>
         .class("rr-plan-week-body")
         .children(
           h.div.class("rr-plan-bar-area").children(raceFlag(h)),
-          h.span.class("rr-plan-week-load").children(`${numberText(race.distanceKm, 1)} km`),
+          h.span.class("rr-plan-week-load").children(distanceText(race.distanceKm * 1000, unit, 1)),
           h.span.class("rr-plan-week-sub").children(clockText(race.targetMinSec)),
           h.span.class("rr-plan-week-tag").attr("data-tone", "race").children(race.name),
         ),
@@ -918,7 +979,12 @@ const seasonPreview = (model: PlanModel, block: PlanBlock) => {
  * a dashed outline of the old load. The strip shows the block weeks as they
  * are: each adaptation is already in them.
  */
-const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) => {
+const seasonCard = (
+  h: Html.H<PlanMessage>,
+  model: PlanModel,
+  block: PlanBlock,
+  unit: DistanceUnit,
+) => {
   const { applied, proposal, preview, weeks: shownWeeks } = seasonPreview(model, block);
   const changed = Arr.map(planDiff(applied, preview), (row) => row.week);
   const covered = coveredWeeks(block.weeks, proposal);
@@ -983,10 +1049,11 @@ const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) 
                       longRun: longRunOf(week.week),
                     },
                     peak,
+                    unit,
                   ),
                 ),
               ),
-            model.goalRace === null ? null : raceColumn(h, model.goalRace),
+            model.goalRace === null ? null : raceColumn(h, model.goalRace, unit),
           ),
         ),
     );
@@ -1098,7 +1165,7 @@ const diffTable = <M>(
  * button. An adaptation that came with the plan is already in the block
  * weeks, and the editor has no block from before it, so it has no button.
  */
-const changeList = (h: Html.H<PlanMessage>, block: PlanBlock, firstNew: number) =>
+const changeList = (h: Html.H<PlanMessage>, block: PlanBlock, firstNew: number, old: boolean) =>
   h.div.class("rr-plan-changes").children(
     h.p.attr("aria-hidden", "true").children("Applied changes"),
     h.ul.attr("aria-label", "Applied changes").children(
@@ -1112,6 +1179,7 @@ const changeList = (h: Html.H<PlanMessage>, block: PlanBlock, firstNew: number) 
             : h.button
                 .attrs({ type: "button", "aria-label": `Remove ${name}` })
                 .class("rr-button", "rr-button-quiet")
+                .disabled(old)
                 .on("click", PlanMessage.RemovedChange({ index }))
                 .children("Remove"),
         );
@@ -1136,13 +1204,14 @@ const changeKindTabs = (h: Html.H<PlanMessage>, model: PlanModel) =>
     );
 
 /** The actions of a plan change: undo, and preview, or cancel and apply while it shows. */
-const adaptActions = (h: Html.H<PlanMessage>, model: PlanModel) => {
+const adaptActions = (h: Html.H<PlanMessage>, model: PlanModel, old: boolean) => {
   const undo = model.history.length;
   const action = (key: string, quiet: boolean, message: PlanMessage, text: string) =>
     h.button
       .key(key)
       .attr("type", "button")
       .class("rr-button", quiet && "rr-button-quiet")
+      .disabled(old && (key === "undo" || key === "apply"))
       .on("click", message)
       .children(text);
   return h.div
@@ -1170,7 +1239,7 @@ const adaptActions = (h: Html.H<PlanMessage>, model: PlanModel) => {
  * the preview of the changed weeks, the applied changes, and the actions.
  * A change applies only after its preview.
  */
-const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) => {
+const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock, old: boolean) => {
   const { applied, proposal, preview } = seasonPreview(model, block);
   const rows = planDiff(applied, preview);
   return h.section
@@ -1184,7 +1253,7 @@ const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) =
       proposal === null ? null : diffTable(h, block, model.startDate !== null, applied, preview),
       block.adaptations.length === 0
         ? null
-        : changeList(h, block, firstNewAdaptation({ block, history: model.history })),
+        : changeList(h, block, firstNewAdaptation({ block, history: model.history }), old),
       h.div
         .class("rr-plan-adapt-foot")
         .children(
@@ -1193,7 +1262,7 @@ const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) =
               ? null
               : `${rows.length} ${rows.length === 1 ? "week changes" : "weeks change"}`,
           ),
-          adaptActions(h, model),
+          adaptActions(h, model, old),
         ),
     );
 };
@@ -1224,12 +1293,12 @@ const cpShare = (watts: number | null, cpWatts: number | null): number | null =>
   watts === null || cpWatts === null || cpWatts <= 0 ? null : (watts / cpWatts) * 100;
 
 /** The column heads of the split targets, with the numeric columns aligned to the right. */
-const SPLIT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
+const splitColumns = (unit: DistanceUnit): ReadonlyArray<readonly [string, boolean]> => [
   ["Segment", false],
   ["Fuel", false],
   ["Target W", true],
   ["% CP", true],
-  ["Est. pace /km", true],
+  [`Est. pace /${unit}`, true],
   ["Split", true],
   ["Cumulative", true],
 ];
@@ -1255,6 +1324,7 @@ const splitRows = (
   targetSec: number | null,
   economy: number | null,
   cpWatts: number | null,
+  unit: DistanceUnit,
 ): ReadonlyArray<SplitRow> => {
   const splits = raceSplits(distance);
   const weightedMetres = Arr.reduce(
@@ -1276,9 +1346,12 @@ const splitRows = (
     return {
       label:
         index > 0 && index === splits.length - 1
-          ? `${kmEdge(split.fromKm)} km to Finish`
-          : `${kmEdge(split.fromKm)} to ${kmEdge(split.toKm)} km`,
-      gels: Arr.map(split.fuelKm, (km) => `Gel ${gels.indexOf(km) + 1} at ${kmEdge(km)} km`),
+          ? `${planDistance(split.fromKm, unit)} ${unit} to Finish`
+          : `${planDistance(split.fromKm, unit)} to ${planDistance(split.toKm, unit)} ${unit}`,
+      gels: Arr.map(
+        split.fuelKm,
+        (km) => `Gel ${gels.indexOf(km) + 1} at ${planDistance(km, unit)} ${unit}`,
+      ),
       watts: metrics.watts,
       share: cpShare(metrics.watts, cpWatts),
       speed: metrics.speed,
@@ -1289,7 +1362,7 @@ const splitRows = (
 };
 
 /** One row of the split targets. A split above the CP shows in deep heather. */
-const splitRow = <M>(h: Html.H<M>, row: SplitRow, index: number) =>
+const splitRow = <M>(h: Html.H<M>, row: SplitRow, index: number, unit: DistanceUnit) =>
   h.tr
     .key(String(index))
     .attr("data-over", row.share !== null && row.share > 100 ? "true" : undefined)
@@ -1298,7 +1371,7 @@ const splitRow = <M>(h: Html.H<M>, row: SplitRow, index: number) =>
       h.td.children(Arr.map(row.gels, (gel) => h.span.key(gel).class("rr-plan-gel").children(gel))),
       h.td.class("rr-num", "rr-plan-power").children(numberText(row.watts)),
       h.td.class("rr-num", "rr-plan-share").children(shareText(row.share)),
-      h.td.class("rr-num").children(paceText(row.speed)),
+      h.td.class("rr-num").children(paceNumber(paceSecPerKm(row.speed), unit)),
       h.td.class("rr-num").children(clockText(row.seconds)),
       h.td.class("rr-num", "rr-plan-power").children(clockText(row.cumulative)),
     );
@@ -1310,6 +1383,7 @@ const splitTotal = <M>(
   rows: ReadonlyArray<SplitRow>,
   targetSec: number | null,
   cpWatts: number | null,
+  unit: DistanceUnit,
 ) => {
   const gels = Arr.reduce(rows, 0, (sum, row) => sum + row.gels.length);
   const work = Arr.reduce(rows, 0, (sum, row) => sum + (row.watts ?? 0) * (row.seconds ?? 0));
@@ -1319,10 +1393,10 @@ const splitTotal = <M>(
   const gelText = gels === 0 ? "" : `, ${gels} ${gels === 1 ? "gel" : "gels"}`;
   return h.tr(
     h.th.attr("scope", "row").children("Total and average"),
-    h.td(`${kmEdge(Math.round(km * 10) / 10)} km${gelText}`),
+    h.td(`${planDistance(km, unit)} ${unit}${gelText}`),
     h.td.class("rr-num", "rr-plan-power").children(numberText(averageWatts)),
     h.td.class("rr-num", "rr-plan-share").children(shareText(cpShare(averageWatts, cpWatts))),
-    h.td.class("rr-num").children(clockText(targetSec === null ? null : targetSec / km)),
+    h.td.class("rr-num").children(paceNumber(targetSec === null ? null : targetSec / km, unit)),
     h.td,
     h.td.class("rr-num", "rr-plan-total").children(clockText(targetSec)),
   );
@@ -1339,9 +1413,10 @@ const powerPlanCard = <M>(
   goalSec: number | null,
   prediction: RacePrediction | null,
   cpWatts: number | null,
+  unit: DistanceUnit,
 ) => {
   const targetSec = goalSec ?? prediction?.seconds ?? null;
-  const rows = splitRows(distance, targetSec, prediction?.economy ?? null, cpWatts);
+  const rows = splitRows(distance, targetSec, prediction?.economy ?? null, cpWatts, unit);
   return h.section
     .class("rr-card", "rr-plan-splits")
     .attr("aria-label", "Race power plan")
@@ -1357,7 +1432,7 @@ const powerPlanCard = <M>(
             .children(
               h.thead(
                 h.tr(
-                  Arr.map(SPLIT_COLUMNS, ([label, numeric]) =>
+                  Arr.map(splitColumns(unit), ([label, numeric]) =>
                     h.th
                       .key(label)
                       .attr("scope", "col")
@@ -1366,8 +1441,8 @@ const powerPlanCard = <M>(
                   ),
                 ),
               ),
-              h.tbody(Arr.map(rows, (row, index) => splitRow(h, row, index))),
-              h.tfoot(splitTotal(h, distance, rows, targetSec, cpWatts)),
+              h.tbody(Arr.map(rows, (row, index) => splitRow(h, row, index, unit))),
+              h.tfoot(splitTotal(h, distance, rows, targetSec, cpWatts, unit)),
             ),
         ),
     );
@@ -1378,19 +1453,17 @@ type SaveView = "saving" | "saved" | "starter" | "invalid" | "failed";
 
 /** The save view of a model. A plan with an invalid goal never shows as saved. */
 const saveView = (
-  model: Pick<PlanModel, "saving" | "saveState" | "goalInvalid" | "goal" | "distance">,
+  model: Pick<PlanModel, "saves" | "goalInvalid" | "goal" | "distance">,
   hasSavedPlan: boolean,
 ): SaveView => {
-  if (model.saving > 0) {
-    return "saving";
-  }
-  if (model.saveState === "failed") {
-    return "failed";
+  const state = shownEditState(model.saves);
+  if (state !== "saved") {
+    return state;
   }
   if (model.goalInvalid || parseGoalClock(model.goal, model.distance) === null) {
     return "invalid";
   }
-  return model.saveState === "saved" || hasSavedPlan ? "saved" : "starter";
+  return model.saves.stored > 0 || hasSavedPlan ? "saved" : "starter";
 };
 
 /** The text and the class of each save view without a failure. */
@@ -1406,11 +1479,9 @@ const SAVE_TEXTS: Readonly<
 /** The save status of the plan: saving, saved, the starter plan, or a failure with a retry. */
 const saveStatus = (
   h: Html.H<PlanMessage>,
-  model: Pick<
-    PlanModel,
-    "saving" | "saveState" | "saveFailure" | "goalInvalid" | "goal" | "distance"
-  >,
+  model: Pick<PlanModel, "saves" | "goalInvalid" | "goal" | "distance">,
   hasSavedPlan: boolean,
+  old: boolean,
 ) => {
   const view = saveView(model, hasSavedPlan);
   if (view === "failed") {
@@ -1421,10 +1492,15 @@ const saveStatus = (
         h.p
           .attr("role", "alert")
           .class("rr-alert")
-          .children(`Plan not saved. ${model.saveFailure ?? ""}`),
+          .children(
+            model.saves.failure === null
+              ? "Plan not saved."
+              : `Plan not saved. ${model.saves.failure}`,
+          ),
         h.button
           .attr("type", "button")
           .class("rr-button", "rr-button-quiet", "rr-button-sm")
+          .disabled(old)
           .on("click", PlanMessage.RetriedSave())
           .children("Retry"),
       );
@@ -1453,11 +1529,17 @@ const saveStatus = (
  * end of the adaptations. Each save sends every field that the runner did
  * not change as the API gave it. Without a saved plan, the editor starts
  * from the starter season. Each applied or removed change, and each new
- * race or goal time, saves the whole plan with `PUT /plan`.
+ * race or goal time, saves the whole plan with `PUT /plan`. `old` tells that
+ * the plan is older than its last read. The editor computes each save from the
+ * plan, so no save starts then, and a new goal time waits for `Retry`.
  */
 const PlanEditor = Html.component({
   name: "PlanEditor",
-  props: Schema.Struct({ userId: Schema.String, saved: Schema.NullOr(TrainingPlan) }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    saved: Schema.NullOr(TrainingPlan),
+    old: Schema.Boolean,
+  }),
   model: PlanModel,
   message: PlanMessage,
   queries: {
@@ -1496,14 +1578,15 @@ const PlanEditor = Html.component({
         }
         const goalSec = DEFAULT_GOAL_SEC[value];
         const goalRace = goalRaceWith($.model.goalRace, value, goalSec, $.model.startDate);
+        const saves = withSending(withEdit($.model.saves));
         return $.evolve({
           distance: value,
           goal: clockText(goalSec),
           goalInvalid: false,
           goalRace,
           block,
-          ...savingFields($.model),
-        }).run(saveOf($.props.userId, goalRace, block), savingOf($.props.userId, goalRace));
+          saves,
+        }).run(...sendEdit($.props.userId, saves, goalRace, block));
       },
       UpdatedGoal: ($, { text }) =>
         $.evolve({
@@ -1512,25 +1595,24 @@ const PlanEditor = Html.component({
         }),
       CommittedGoal: ($) => {
         const goalSec = parseGoalClock($.model.goal, $.model.distance);
-        const block = currentBlock($.model, fitnessOf($.queries.fitness));
         if (goalSec === null) {
           return $.evolve({ goalInvalid: true });
         }
-        if (block === null || $.model.startDate === null) {
+        const edit = goalEdit($.model, fitnessOf($.queries.fitness), goalSec);
+        if (edit === null) {
           return $.evolve({ goalInvalid: false });
         }
-        const goalRace = goalRaceWith(
-          $.model.goalRace,
-          $.model.distance,
-          goalSec,
-          $.model.startDate,
+        const { userId } = $.props;
+        const unsent = withEdit($.model.saves);
+        if ($.props.old || isOld($.queries.fitness)) {
+          return $.evolve({ goalInvalid: false, ...edit, saves: unsent }).run(
+            tellRibbon(userId, unsent, edit.goalRace),
+          );
+        }
+        const saves = withSending(unsent);
+        return $.evolve({ goalInvalid: false, ...edit, saves }).run(
+          ...sendEdit(userId, saves, edit.goalRace, edit.block),
         );
-        return goalRace === $.model.goalRace
-          ? $.evolve({ goalInvalid: false })
-          : $.evolve({ goalInvalid: false, goalRace, block, ...savingFields($.model) }).run(
-              saveOf($.props.userId, goalRace, block),
-              savingOf($.props.userId, goalRace),
-            );
       },
       ToggledGoalEditor: ($) => $.evolve({ editingGoal: !$.model.editingGoal }),
       ChoseChangeKind: ($, { value }) =>
@@ -1547,15 +1629,13 @@ const PlanEditor = Html.component({
           return $.evolve({ previewing: false });
         }
         const next = withAdaptation(block, proposal);
+        const saves = withSending(withEdit($.model.saves));
         return $.evolve({
           previewing: false,
           block: next,
           history: [...$.model.history, block],
-          ...savingFields($.model),
-        }).run(
-          saveOf($.props.userId, $.model.goalRace, next),
-          savingOf($.props.userId, $.model.goalRace),
-        );
+          saves,
+        }).run(...sendEdit($.props.userId, saves, $.model.goalRace, next));
       },
       DiscardedChange: ($) => $.evolve({ previewing: false }),
       RemovedChange: ($, { index }) => {
@@ -1563,58 +1643,52 @@ const PlanEditor = Html.component({
           $.model.block === null
             ? null
             : withoutAdaptation({ block: $.model.block, history: $.model.history }, index);
+        const saves = withSending(withEdit($.model.saves));
         return edit === null
           ? $.evolve({})
-          : $.evolve({ ...edit, previewing: false, ...savingFields($.model) }).run(
-              saveOf($.props.userId, $.model.goalRace, edit.block),
-              savingOf($.props.userId, $.model.goalRace),
+          : $.evolve({ ...edit, previewing: false, saves }).run(
+              ...sendEdit($.props.userId, saves, $.model.goalRace, edit.block),
             );
       },
       UndidChanges: ($) => {
         const [before] = $.model.history;
+        const saves = withSending(withEdit($.model.saves));
         return before === undefined
           ? $.evolve({ previewing: false })
           : $.evolve({
               block: before,
               history: [],
               previewing: false,
-              ...savingFields($.model),
-            }).run(
-              saveOf($.props.userId, $.model.goalRace, before),
-              savingOf($.props.userId, $.model.goalRace),
-            );
+              saves,
+            }).run(...sendEdit($.props.userId, saves, $.model.goalRace, before));
       },
       RetriedSave: ($) => {
         const block = currentBlock($.model, fitnessOf($.queries.fitness));
+        const saves = withSending($.model.saves);
         return block === null
           ? $.evolve({})
-          : $.evolve({ block, ...savingFields($.model) }).run(
-              saveOf($.props.userId, $.model.goalRace, block),
-              savingOf($.props.userId, $.model.goalRace),
+          : $.evolve({ block, saves }).run(
+              ...sendEdit($.props.userId, saves, $.model.goalRace, block),
             );
       },
-      SavedPlan: ($, { document }) =>
-        $.evolve({
-          saving: Math.max(0, $.model.saving - 1),
-          saveState: "saved",
-          saveFailure: null,
-        }).run(
+      SavedPlan: ($, { edit, document }) => {
+        const saves = withStored($.model.saves, edit);
+        return $.evolve({ saves }).run(
           StorePlan.make({ userId: $.props.userId, document }),
-          settledOf($.props.userId, $.model, "saved"),
-        ),
-      FailedPlan: ($, { reason }) =>
-        $.evolve({
-          saving: Math.max(0, $.model.saving - 1),
-          saveState: "failed",
-          saveFailure: reason,
-        }).run(settledOf($.props.userId, $.model, "failed")),
+          tellRibbon($.props.userId, saves, $.model.goalRace),
+        );
+      },
+      FailedPlan: ($, { edit, reason }) => {
+        const saves = withFailure($.model.saves, edit, reason);
+        return $.evolve({ saves }).run(tellRibbon($.props.userId, saves, $.model.goalRace));
+      },
     },
     view: (h, model) => {
-      const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
-      const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : [];
-      const settings = AsyncResult.isSuccess(h.queries.settings)
-        ? h.queries.settings.value.settings
-        : null;
+      const fitness = shownValue(h.queries.fitness);
+      const runs = shownRuns(h.queries.runs) ?? [];
+      const settings = shownSettings(h.queries.settings);
+      const unit = unitOf(h.queries.settings);
+      const old = h.props.old || isOld(h.queries.fitness);
       const block = shownBlock(model, latestFitness(fitness));
       const cpWatts = cpOf(fitness, settings);
       const prediction = predictRace(model.distance, cpWatts, runs);
@@ -1627,26 +1701,29 @@ const PlanEditor = Html.component({
             h.div
               .class("rr-plan-actions")
               .children(
-                saveStatus(h, model, h.props.saved !== null),
-                goalEditor(h, model, problem),
+                saveStatus(h, model, h.props.saved !== null, old),
+                goalEditor(h, model, problem, old),
               ),
           ),
+        h.props.old
+          ? notRefreshed(h)
+          : oldBanner(h, [h.queries.fitness, h.queries.settings, h.queries.runs]),
         problem
           ? h.p
               .class("rr-alert", "rr-plan-problem")
               .attrs({ id: "plan-goal-problem", role: "alert" })
               .children(GOAL_PROBLEM)
           : null,
-        goalCard(h, model, prediction, cpWatts),
-        seasonCard(h, model, block),
+        goalCard(h, model, prediction, cpWatts, unit),
+        seasonCard(h, model, block, unit),
         h.div.class("rr-plan-bottom").children(
-          adaptCard(h, model, block),
+          adaptCard(h, model, block, old),
           CpUpdateCard(h, {
             key: `cp-update-${h.props.userId}`,
             props: { userId: h.props.userId },
           }),
         ),
-        powerPlanCard(h, model.distance, activeGoalOf(model), prediction, cpWatts),
+        powerPlanCard(h, model.distance, activeGoalOf(model), prediction, cpWatts, unit),
       );
     },
   })
@@ -1685,7 +1762,7 @@ export const PlanPage = Html.component({
           onSome: (document) =>
             PlanEditor(h, {
               key: `plan-${h.props.userId}`,
-              props: { userId: h.props.userId, saved: document.plan },
+              props: { userId: h.props.userId, saved: document.plan, old: isOld(h.queries.plan) },
             }),
           onNone: () => [
             pageHeading(h, "Training plan"),

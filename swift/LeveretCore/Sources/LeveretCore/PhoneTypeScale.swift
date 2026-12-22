@@ -87,4 +87,16 @@ public enum PhoneTypeScale {
         if size == .xxxLarge, columnCount >= 5 { return .stacked }
         return .columns
     }
+
+    /// Returns the one layout for a list of rows with equal columns and for its header.
+    ///
+    /// Each row of a list is its own view and cannot see the other rows, so the list decides once for all of them.
+    /// The rows stack when `widestText`, the width of the widest column name or value, does not fit its column.
+    public static func listLayout(
+        widestText: Double, columnCount: Int, availableWidth: Double, spacing: Double, size: TextSize
+    ) -> RowLayout {
+        guard rowLayout(columnCount: columnCount, size: size) == .columns, columnCount > 0 else { return .stacked }
+        let column = (availableWidth - spacing * Double(columnCount - 1)) / Double(columnCount)
+        return widestText <= column ? .columns : .stacked
+    }
 }

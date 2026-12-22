@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { AsyncResult } from "effect/reactivity";
+import * as Struct from "effect/Struct";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockText } from "../format.ts";
@@ -21,15 +21,17 @@ import {
   GetRun,
   LeveretClient,
   ListShoes,
-  RunsTag,
   runExportHref,
+  RunsTag,
   ShoesTag,
-  writeFailureText,
+  shownValue,
   userQueryArgs,
+  writeFailureText,
 } from "../leveret.ts";
+import { asUser } from "../pageUser.ts";
 import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
-import { ariaFlag } from "../view.ts";
+import { ariaFlag, oldBanner } from "../view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -83,19 +85,20 @@ const failedWrite = (error: unknown): ControlsMessage =>
 
 /** Saves the edited fields of a run with `PATCH /runs/:runId`. A changed shoe changes its mileage. */
 class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
-  args: { runId: Schema.String, patch: UpdateRunRequest },
+  args: { userId: Schema.String, runId: Schema.String, patch: UpdateRunRequest },
   success: ControlsMessage,
   invalidates: () => [RunsTag, ShoesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ runId, patch }) =>
+      return ({ userId, runId, patch }) =>
         client.runs.update({ params: { runId }, payload: patch }).pipe(
           Effect.match({
             onSuccess: () => ControlsMessage.SavedRun(),
             onFailure: failedWrite,
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -103,19 +106,20 @@ class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
 
 /** Deletes a run with `DELETE /runs/:runId`. */
 class DeleteRun extends Command.Service<DeleteRun>()("leveret/DeleteRun", {
-  args: { runId: Schema.String },
+  args: { userId: Schema.String, runId: Schema.String },
   success: ControlsMessage,
   invalidates: () => [RunsTag, ShoesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ runId }) =>
+      return ({ userId, runId }) =>
         client.runs.remove({ params: { runId } }).pipe(
           Effect.match({
             onSuccess: () => ControlsMessage.DeletedRun(),
             onFailure: failedWrite,
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -135,13 +139,14 @@ class RestoreRun extends Command.Service<RestoreRun>()("leveret/RestoreRun", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ runId }) =>
+      return ({ userId, runId }) =>
         client.runs.restore({ params: { runId } }).pipe(
           Effect.match({
             onSuccess: (document) => ControlsMessage.RestoredRun({ document }),
             onFailure: (error) =>
               ControlsMessage.FailedRestore({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -172,8 +177,8 @@ const effortOf = (text: string): number | null => {
   return Number.isInteger(value) && value >= 1 && value <= 5 ? value : null;
 };
 
-/** The patch of a filled form: every field, with an empty text as `null`. */
-export const runPatch = (form: RunForm): UpdateRunRequest => ({
+/** The values of a form as the API stores them, with an empty text as `null`. */
+const runValues = (form: RunForm) => ({
   title: textOrNull(form.title),
   family: isFamily(form.family) ? form.family : null,
   shoeId: textOrNull(form.shoeId),
@@ -181,6 +186,19 @@ export const runPatch = (form: RunForm): UpdateRunRequest => ({
   surface: isSurface(form.surface) ? form.surface : null,
   note: textOrNull(form.note),
 });
+
+/**
+ * The patch of an edit: only the fields that differ from the form as it
+ * opened. Another tab can change the other fields while the form is open.
+ */
+export const runPatch = (form: RunForm, opened: RunForm): UpdateRunRequest => {
+  const before = runValues(opened);
+  const after = runValues(form);
+  return Struct.pick(
+    after,
+    Arr.filter(RunField.literals, (field) => after[field] !== before[field]),
+  );
+};
 
 /** One labelled select of the form with an empty option first. */
 const selectField = (
@@ -223,6 +241,7 @@ const editForm = (
   form: RunForm,
   shoes: ReadonlyArray<Shoe>,
   saving: boolean,
+  old: boolean,
 ) =>
   h.form
     .class("rr-card", "rr-form", "rr-rv-edit")
@@ -287,13 +306,13 @@ const editForm = (
         h.button
           .attr("type", "submit")
           .class("rr-button")
-          .disabled(saving)
+          .disabled(saving || old)
           .children(saving ? "Saving" : "Save changes"),
       ),
     );
 
 /** The delete confirmation of a run. */
-const deleteConfirmation = (h: Html.H<ControlsMessage>, deleting: boolean) =>
+const deleteConfirmation = (h: Html.H<ControlsMessage>, deleting: boolean, old: boolean) =>
   h.div
     .class("rr-confirm")
     .attrs({ role: "group", "aria-label": "Delete run" })
@@ -302,7 +321,7 @@ const deleteConfirmation = (h: Html.H<ControlsMessage>, deleting: boolean) =>
       h.button
         .attr("type", "button")
         .class("rr-button", "rr-button-danger", "rr-button-sm")
-        .disabled(deleting)
+        .disabled(deleting || old)
         .on("click", ControlsMessage.ConfirmedDelete())
         .children(deleting ? "Deleting" : "Delete run"),
       h.button
@@ -328,7 +347,12 @@ interface HeadView {
  * The trim state of a trimmed run: a badge with the kept range on the
  * original timeline and the Restore original button.
  */
-const trimRow = (h: Html.H<ControlsMessage>, trim: RunTrimRange | null, restoring: boolean) =>
+const trimRow = (
+  h: Html.H<ControlsMessage>,
+  trim: RunTrimRange | null,
+  restoring: boolean,
+  old: boolean,
+) =>
   h.div
     .class("rr-trim-row")
     .attrs({ role: "group", "aria-label": "Trim" })
@@ -344,7 +368,7 @@ const trimRow = (h: Html.H<ControlsMessage>, trim: RunTrimRange | null, restorin
       h.button
         .attr("type", "button")
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .disabled(restoring)
+        .disabled(restoring || old)
         .on("click", ControlsMessage.ClickedRestore())
         .children(icon(h, "restore", 14), restoring ? "Restoring" : "Restore original"),
     );
@@ -390,14 +414,15 @@ const panelBody = (
   panel: PanelTag,
   form: RunForm,
   shoes: ReadonlyArray<Shoe>,
+  old: boolean,
 ) => {
   switch (panel) {
     case "Editing":
     case "Saving":
-      return editForm(h, form, shoes, panel === "Saving");
+      return editForm(h, form, shoes, panel === "Saving", old);
     case "Confirming":
     case "Deleting":
-      return deleteConfirmation(h, panel === "Deleting");
+      return deleteConfirmation(h, panel === "Deleting", old);
     case "Closed":
       return null;
   }
@@ -415,12 +440,15 @@ export const RunControls = Html.component({
   props: Schema.Struct({
     userId: Schema.String,
     run: RunSummary,
+    old: Schema.Boolean,
     gpx: Schema.Boolean,
     trim: Schema.NullOr(RunTrimRange),
     canRestore: Schema.Boolean,
   }),
   model: Schema.Struct({
     panel: Panel,
+    /** The values of the form when it opened. */
+    opened: RunForm,
     form: RunForm,
     failure: Schema.NullOr(Schema.String),
     saved: Schema.Boolean,
@@ -433,6 +461,7 @@ export const RunControls = Html.component({
   .make({
     init: ({ props }) => ({
       panel: Panel.Closed(),
+      opened: formOf(props.run),
       form: formOf(props.run),
       failure: null,
       saved: false,
@@ -442,6 +471,7 @@ export const RunControls = Html.component({
       OpenedEditor: ($) =>
         $.evolve({
           panel: Panel.Editing(),
+          opened: formOf($.props.run),
           form: formOf($.props.run),
           failure: null,
           saved: false,
@@ -449,18 +479,25 @@ export const RunControls = Html.component({
       ClosedPanel: ($) => $.evolve({ panel: Panel.Closed(), failure: null }),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
-      SubmittedEdit: ($) =>
-        $.model.panel._tag === "Saving"
-          ? $.evolve({})
+      SubmittedEdit: ($) => {
+        if ($.model.panel._tag === "Saving") {
+          return $.evolve({});
+        }
+        const patch = runPatch($.model.form, $.model.opened);
+        return Struct.keys(patch).length === 0
+          ? $.evolve({ panel: Panel.Closed(), failure: null })
           : $.evolve({ panel: Panel.Saving(), failure: null }).run(
-              UpdateRun.make({ runId: $.props.run.id, patch: runPatch($.model.form) }),
-            ),
+              UpdateRun.make({ userId: $.props.userId, runId: $.props.run.id, patch }),
+            );
+      },
       SavedRun: ($) => $.evolve({ panel: Panel.Closed(), saved: true }),
       AskedDelete: ($) => $.evolve({ panel: Panel.Confirming(), failure: null, saved: false }),
       ConfirmedDelete: ($) =>
         $.model.panel._tag === "Deleting"
           ? $.evolve({})
-          : $.evolve({ panel: Panel.Deleting() }).run(DeleteRun.make({ runId: $.props.run.id })),
+          : $.evolve({ panel: Panel.Deleting() }).run(
+              DeleteRun.make({ userId: $.props.userId, runId: $.props.run.id }),
+            ),
       DeletedRun: ($) =>
         $.evolve({ panel: Panel.Closed() }).run(AppNavigation.Runs.push().pipe(Command.asNoop)),
       Failed: ($, { reason }) =>
@@ -479,7 +516,7 @@ export const RunControls = Html.component({
       FailedRestore: ($, { reason }) => $.evolve({ restoring: false, failure: reason }),
     },
     view: (h, model) => {
-      const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
+      const shoes = shownValue(h.queries.shoes)?.shoes ?? [];
       return h.section
         .class("rr-run-controls")
         .attr("aria-label", "Run controls")
@@ -489,8 +526,9 @@ export const RunControls = Html.component({
             saved: model.saved,
             gpx: h.props.gpx,
           }),
-          h.props.canRestore ? trimRow(h, h.props.trim, model.restoring) : null,
-          panelBody(h, model.panel._tag, model.form, shoes),
+          model.panel._tag === "Editing" ? oldBanner(h, [h.queries.shoes]) : null,
+          h.props.canRestore ? trimRow(h, h.props.trim, model.restoring, h.props.old) : null,
+          panelBody(h, model.panel._tag, model.form, shoes, h.props.old),
           model.failure === null
             ? null
             : h.p.attr("role", "alert").class("rr-alert").children(model.failure),

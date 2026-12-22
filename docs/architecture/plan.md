@@ -102,7 +102,7 @@ Done when: the owner needs no file edit to plan a week.
 ## Slice 6: the goal and the prediction
 
 - A goal: a race date, a distance and a target time.
-- The prediction as a range, with its back-test.
+- The prediction as a range, with its back-test. The server has both ([0010](decisions/0010-models.md)). The web and the phone do not show them yet.
 - "What the target time needs."
 - The effect of a run on the prediction, as a small part of the review.
 

@@ -416,6 +416,14 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
+      getPrediction: (userId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .getPrediction(nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       getRecords: (userId, nowMs) =>
         userStores
           .getByName(userId)

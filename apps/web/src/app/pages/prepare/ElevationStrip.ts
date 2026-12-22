@@ -1,15 +1,17 @@
 /**
  * The elevation strip of the route builder: the profile of the route as an
- * area over the distance in kilometres, with the grade bands of the Paper
+ * area over the distance, with the grade bands of the Paper
  * design under the line. A synthetic profile shows the line only and no
  * climb, because it is not terrain.
  */
 import type { ElevationProfile } from "@leveret/contract/Routing";
 import { palette } from "@leveret/tokens/tokens";
-import { kilometreStep } from "@leveret/ui/geometry/route";
+import { distanceStep } from "@leveret/ui/geometry/route";
+import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
+import { distanceText } from "../../units.ts";
 
 /** The drawing frame of the strip, in pixels. CSS scales it to the column. */
 const FRAME = { width: 1000, height: 120, left: 34, right: 8, top: 8, bottom: 20 };
@@ -104,22 +106,22 @@ const bandRuns = (profile: ElevationProfile, count: number): ReadonlyArray<BandR
   return runs;
 };
 
-/** The kilometre ticks of the distance axis. */
-const kilometreTicks = <M>(h: Html.H<M>, plot: Plot) => {
-  const totalKm = plot.totalM / 1000;
-  const step = kilometreStep(totalKm);
+/** The ticks of the distance axis. */
+const distanceTicks = <M>(h: Html.H<M>, plot: Plot, unit: DistanceUnit) => {
+  const total = plot.totalM / METRES_PER_UNIT[unit];
+  const step = distanceStep(total);
   const plotWidth = FRAME.width - FRAME.left - FRAME.right;
-  return Arr.map(Arr.range(0, Math.floor(totalKm / step)), (index) => {
-    const km = index * step;
+  return Arr.map(Arr.range(0, Math.floor(total / step)), (index) => {
+    const distance = index * step;
     return h.svgText
-      .key(`km${km}`)
+      .key(`distance${distance}`)
       .attrs({
-        x: (FRAME.left + ((km * 1000) / plot.totalM) * plotWidth).toFixed(1),
+        x: (FRAME.left + (distance / total) * plotWidth).toFixed(1),
         y: String(FRAME.height - 6),
         "text-anchor": "middle",
         class: "rr-builder-axis",
       })
-      .children(String(km));
+      .children(String(distance));
   });
 };
 
@@ -139,6 +141,7 @@ export const elevationStrip = <M>(
   profile: ElevationProfile | null,
   gainM: number,
   lossM: number,
+  unit: DistanceUnit,
 ): Html.Element<M, never, Html.Events, HTMLElement, "section"> => {
   const synthetic = profile?.source === "synthetic";
   const plot = profile === null ? null : plotOf(profile);
@@ -173,7 +176,7 @@ export const elevationStrip = <M>(
           "aria-label":
             plot === null
               ? "No profile"
-              : `Elevation from ${numberText(plot.lowM)} to ${numberText(plot.highM)} m over ${numberText(plot.totalM / 1000, 2)} km`,
+              : `Elevation from ${numberText(plot.lowM)} to ${numberText(plot.highM)} m over ${distanceText(plot.totalM, unit)}`,
         })
         .children(
           plot === null || profile === null
@@ -202,7 +205,7 @@ export const elevationStrip = <M>(
                 h.svgText
                   .attrs({ x: "2", y: String(BASELINE), class: "rr-builder-axis" })
                   .children(`${numberText(plot.lowM)} m`),
-                ...kilometreTicks(h, plot),
+                ...distanceTicks(h, plot, unit),
               ),
         ),
     );

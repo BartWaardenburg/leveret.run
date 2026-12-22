@@ -5,9 +5,12 @@
  */
 import type { WorkoutFamily } from "@leveret/contract/Workout";
 import { colorValue, runFamilyColors } from "@leveret/tokens/tokens";
+import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import type { AsyncResult } from "effect/reactivity";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import { isOld } from "./leveret.ts";
 import { OfflineBanner } from "./OfflineBanner.ts";
 import { AppRoute } from "./routes.ts";
 import { FAMILY_NAMES } from "./runStats.ts";
@@ -84,7 +87,21 @@ export const signInPrompt = <M>(h: Html.H<M>): Paragraph<M> =>
  * The state of a page when the API does not answer: the offline banner of
  * the Paper state design, with a button that reads the data again.
  */
-export const apiAlert = <M>(h: Html.H<M>): View.Content<M> => OfflineBanner(h, { key: "offline" });
+export const apiAlert = <M>(h: Html.H<M>): View.Content<M> =>
+  OfflineBanner(h, { key: "offline", props: { loss: "missing" } });
+
+/** The mark of old values: the banner with a button that reads the data again. */
+export const notRefreshed = <M>(h: Html.H<M>): View.Content<M> =>
+  OfflineBanner(h, { key: "not-refreshed", props: { loss: "old" } });
+
+/**
+ * The mark of a page or a card that shows old values, because the last read
+ * of one of its queries failed. `null` while each value is of the last read.
+ */
+export const oldBanner = <M>(
+  h: Html.H<M>,
+  results: ReadonlyArray<AsyncResult.AsyncResult<unknown, unknown>>,
+): View.Content<M> | null => (Arr.some(results, isOld) ? notRefreshed(h) : null);
 
 /** The state of a page while its data loads. */
 export const loading = <M>(h: Html.H<M>): Paragraph<M> =>

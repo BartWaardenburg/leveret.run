@@ -6,9 +6,12 @@ import type * as HttpServerError from "effect/http/HttpServerError";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import type * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
-import { apiProxy } from "./apiProxy.ts";
+import * as Str from "effect/String";
+import { API_PREFIX, apiProxy } from "./apiProxy.ts";
 import { pages } from "./pages.ts";
+import { EndedInRender, onSessionEnd } from "./pageUser.ts";
 
 /**
  * The routes of the web Worker: the API proxy under `/api` and the pages on
@@ -30,6 +33,28 @@ const requestApiClient = (
     ? client
     : HttpClient.mapRequest(client, HttpClientRequest.setHeader("cookie", cookie));
 
+/** Runs the routes for the current request. */
+const answerWith = (client: HttpClient.HttpClient) =>
+  webRoutes.pipe(
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+    HttpRouter.toHttpEffect,
+    Effect.flatten,
+  );
+
+/**
+ * Renders a page. The session can end between the session check and a later
+ * read of one render. The page then renders again without the session, so it
+ * offers the sign-in and shows no action of a signed-in user.
+ */
+const answerPage = (client: HttpClient.HttpClient) =>
+  Effect.gen(function* () {
+    const ended = yield* Ref.make(false);
+    const page = yield* answerWith(onSessionEnd(Ref.set(ended, true))(client));
+    return (yield* Ref.get(ended))
+      ? yield* Effect.provideService(answerWith(client), EndedInRender, true)
+      : page;
+  });
+
 /**
  * Answers one request of the web Worker. The routes call the API through
  * `client` with the `cookie` header of the request.
@@ -41,12 +66,7 @@ export const handleWebRequest = (
   HttpServerError.HttpServerError,
   HttpServerRequest.HttpServerRequest | Scope.Scope
 > =>
-  Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-    webRoutes.pipe(
-      Layer.provide(
-        Layer.succeed(HttpClient.HttpClient, requestApiClient(client, request.headers["cookie"])),
-      ),
-      HttpRouter.toHttpEffect,
-      Effect.flatten,
-    ),
-  );
+  Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
+    const api = requestApiClient(client, request.headers["cookie"]);
+    return Str.startsWith(`${API_PREFIX}/`)(request.url) ? answerWith(api) : answerPage(api);
+  });

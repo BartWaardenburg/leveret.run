@@ -6,7 +6,6 @@ import {
   dayText,
   shortDayText,
   timeText,
-  kilometres,
   numberText,
   paceSecPerKm,
   runTitle,
@@ -21,7 +20,6 @@ describe("the view formats", () => {
     expect(numberText(281.4)).toBe("281");
     expect(numberText(null)).toBe("-");
     expect(numberText(Number.NaN)).toBe("-");
-    expect(numberText(kilometres(12_345), 2)).toBe("12.35");
     expect(clockText(3725)).toBe("1:02:05");
     expect(clockText(75)).toBe("1:15");
     expect(clockText(-1)).toBe("-");

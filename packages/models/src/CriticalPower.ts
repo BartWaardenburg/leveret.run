@@ -204,13 +204,20 @@ export const fitCriticalPower = (efforts: ReadonlyArray<PowerCurvePoint>): Criti
   };
 };
 
+/**
+ * Tells if the window that ends on `lastDay` holds `day`, both as epoch days.
+ * The window holds its last day and the `windowDays` days before it. This is
+ * the one definition for critical power, the prediction and the back-test.
+ */
+export const isInCriticalPowerWindow = (
+  day: number,
+  lastDay: number,
+  windowDays: number = CRITICAL_POWER_WINDOW_DAYS,
+): boolean => day <= lastDay && lastDay - day <= windowDays;
+
 const isDateWithinWindow = (date: string, asOfDay: number, windowDays: number): boolean => {
   const runDay = parseIsoDateToEpochDay(date);
-  if (runDay === null) {
-    return false;
-  }
-  const ageDays = asOfDay - runDay;
-  return ageDays >= 0 && ageDays <= windowDays;
+  return runDay !== null && isInCriticalPowerWindow(runDay, asOfDay, windowDays);
 };
 
 /**

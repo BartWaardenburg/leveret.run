@@ -81,6 +81,26 @@ public enum FitnessModel {
         return series + rest
     }
 
+    /// Returns `series` after a change of the load of some days, for example after a trim of a run.
+    ///
+    /// `loadChanges` holds the change of the load for each day. Fitness and fatigue are linear in the load, so the
+    /// change of a day fades over the later days and the earlier days stay as they are.
+    public static func adjusted(_ series: [Day], loadChanges: [String: Double]) -> [Day] {
+        var fitnessChange = 0.0
+        var fatigueChange = 0.0
+        return series.map { day in
+            let change = loadChanges[day.date].map { $0.isFinite ? max($0, -day.load) : 0 } ?? 0
+            fitnessChange = fitnessChange * decayFactor(days: fitnessDays) + change * (1 - decayFactor(days: fitnessDays))
+            fatigueChange = fatigueChange * decayFactor(days: fatigueDays) + change * (1 - decayFactor(days: fatigueDays))
+            var adjusted = day
+            adjusted.load += change
+            adjusted.fitness += fitnessChange
+            adjusted.fatigue += fatigueChange
+            adjusted.form = adjusted.fitness - adjusted.fatigue
+            return adjusted
+        }
+    }
+
     /// Returns the change of fitness from `days` days before the newest day to the newest day.
     ///
     /// Returns `nil` when the series has no day exactly `days` days before its newest day,

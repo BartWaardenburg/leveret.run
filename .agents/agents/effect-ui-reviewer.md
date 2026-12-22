@@ -8,7 +8,7 @@ Review changes to Leveret's web application (`apps/web` and web UI components).
 
 ## What to check
 
-1. **Layer ownership**: An Effect UI component provides its own domain layers. An entry module (`apps/web/src/server.ts` or `apps/web/src/client.ts`) provides only platform layers: the Router and `HttpClient`.
+1. **Layer ownership**: An Effect UI component provides its own domain layers. An entry module (`apps/web/src/server.ts` or `apps/web/src/client.ts`) provides only platform layers: the Router, `HttpClient`, and the Atom registry.
 2. **Effect UI architecture**: Components follow Effect UI's Elm-style model, message, update, and view structure verified against `node_modules/effect/src/ui`. No React imports.
 3. **Server rendering and hydration**: Pages render cleanly on the server host and hydrate without mismatches or unhandled browser-only globals during SSR.
 4. **Design fidelity (`DESIGN.md`)**:

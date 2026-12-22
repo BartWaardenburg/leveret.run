@@ -5,6 +5,7 @@ import * as Str from "effect/String";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -24,19 +25,46 @@ import {
   sent,
   urlsOf,
 } from "./apiFake.ts";
-import { chart, chartKey, dragSlots, mouse } from "./chartInput.ts";
+import { chart, chartHost, chartKey, dragSlots, mouse, pointerAt } from "./chartInput.ts";
 import { seasonRoutes, seasonRuns } from "./seasonFake.ts";
 
 /** What the entry module provides, and a fake of the browser downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api, TestFiles.layer).pipe(
-    Layer.provideMerge(TestHost.layer()),
-  );
+  Layer.mergeAll(
+    Router.memory({ routes: AppRoute, url }),
+    AtomRegistry.layer,
+    api,
+    TestFiles.layer,
+  ).pipe(Layer.provideMerge(chartHost), Layer.provideMerge(TestHost.layer()));
 
 describe("the range inspector of a run review", () => {
   const api = apiRoutes({ ...prepareRoutes, ...gpsRoutes });
 
   layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {
+    it.effect("lets a finger pan the chart until the toggle gives the swipe to a selection", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const toggle = HtmlLocator.role("button", { name: "Select range" });
+        const body = Locator.attr("data-touch");
+        yield* play.expect(toggle).toHaveAttribute("aria-pressed", "false");
+        yield* play.expect(body).toHaveAttribute("data-touch", "pan");
+
+        yield* play.click(toggle);
+        yield* play.expect(toggle).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(body).toHaveAttribute("data-touch", "select");
+
+        // A tap selects nothing, so the toggle stays on. A finished drag turns it off.
+        const slot = Locator.attr("data-slot", "10");
+        yield* play.fire(slot, "pointerdown", pointerAt(0.1, "touch"));
+        yield* play.fire(slot, "pointerup", pointerAt(0.1, "touch"));
+        yield* play.expect(toggle).toHaveAttribute("aria-pressed", "true");
+        yield* dragSlots(play, 10, 50);
+        yield* play.expect(HtmlLocator.role("region", { name: "Selected range" })).toExist();
+        yield* play.expect(toggle).toHaveAttribute("aria-pressed", "false");
+        yield* play.expect(body).toHaveAttribute("data-touch", "pan");
+      }),
+    );
+
     it.effect("selects a range with a drag and shows its numbers and its part of the route", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
@@ -45,9 +73,7 @@ describe("the range inspector of a run review", () => {
         expect(play.root.all(Locator.attr("data-highlight"))).toHaveLength(0);
 
         // 300 samples give 160 slots: slot 10 reads second 19 and slot 50 second 94.
-        yield* play.fire(Locator.attr("data-slot", "10"), "pointerdown", mouse);
-        yield* play.fire(Locator.attr("data-slot", "50"), "pointerenter", mouse);
-        yield* play.fire(Locator.attr("data-slot", "50"), "pointerup", mouse);
+        yield* dragSlots(play, 10, 50);
 
         yield* play.expect(strip).toHaveAttribute("data-range", "19-94");
         const cell = (name: string) =>
@@ -93,6 +119,29 @@ describe("the range inspector of a run review", () => {
         yield* play.expect(strip).toHaveAttribute("data-range", "0-297");
         yield* play.click(Locator.inside(strip, HtmlLocator.role("button", { name: "Clear" })));
         yield* play.expect(strip).toBeAbsent();
+      }),
+    );
+
+    it.effect("opens the strip below the chart, so a drag does not move the chart", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* dragSlots(play, 10, 50);
+        const page = play.root.get(Locator.className("rr-review"));
+        const order = Arr.map(
+          Locator.all(page, Locator.attr("class")),
+          (node) => node.attrs?.["class"] ?? "",
+        );
+        const parts = Arr.filter(
+          Arr.map(order, (name) =>
+            Str.includes("rr-selection")(name)
+              ? "strip"
+              : Str.includes("rr-chart-hit")(name)
+                ? "chart"
+                : null,
+          ),
+          (part) => part !== null,
+        );
+        expect(Arr.dedupe(parts)).toStrictEqual(["chart", "strip"]);
       }),
     );
 
@@ -142,7 +191,7 @@ describe("the range inspector of a run review", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
         const sheet = HtmlLocator.role("region", { name: "Save as stretch" });
         yield* play.expect(sheet).toExist();
-        expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Distance (m)")))).toBe("250");
+        expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Distance (km)")))).toBe("0.25");
         expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Gain (m)")))).toBe("6");
 
         yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
@@ -522,6 +571,9 @@ describe("the settings depth", () => {
         const before = sent(api, "PATCH").length;
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const zones = HtmlLocator.role("table", { name: "Power zones" });
+        // The card and the scroll region inside it have different names.
+        yield* play.expect(HtmlLocator.role("region", { name: "Power zones" })).toHaveCount(1);
+        yield* play.expect(HtmlLocator.role("region", { name: "Zone limits" })).toHaveCount(1);
         const save = HtmlLocator.role("button", { name: "Save zones" });
         yield* play.expect(save).toHaveAttribute("disabled", "");
         yield* play

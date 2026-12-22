@@ -7,6 +7,7 @@ import { routeToneColors } from "@leveret/tokens/mapStyle";
 import { fontStack, palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Str from "effect/String";
 import type { Html } from "effect/ui/html";
 import type { ElevationProfile, RouteFrame, RouteGeometry, RouteTone } from "../geometry/route.ts";
 import type { Svg } from "./icons.ts";
@@ -65,7 +66,7 @@ const northArrow = <M>(h: Html.H<M>, frame: RouteFrame) =>
 /**
  * The map of a run, as the Paper route card draws it: the trace on the well
  * of the map over a white casing, with the start, the finish and the
- * kilometre marks. A work step over its target is deep heather, and under
+ * distance marks. A work step over its target is deep heather, and under
  * it is a dashed ochre line (DESIGN.md). A `highlight` path, such as the
  * part of a selected time range, gets a deep heather casing under the trace.
  */
@@ -139,10 +140,10 @@ export const routeMap = <M>(
         ),
       ),
       h.g.children(
-        Arr.map(geometry.kilometres, (mark) =>
+        Arr.map(geometry.marks, (mark) =>
           h.g
-            .key(`km-${mark.km}`)
-            .attr("data-km", String(mark.km))
+            .key(`distance-${mark.distance}`)
+            .attr("data-distance", String(mark.distance))
             .children(
               h.circle.attrs({
                 cx: String(mark.x),
@@ -161,9 +162,9 @@ export const routeMap = <M>(
                   "font-size": MICRO_FONT,
                   "font-weight": "600",
                   "letter-spacing": "0.04em",
-                  "data-km-label": "",
+                  "data-distance-label": "",
                 })
-                .children(String(mark.km)),
+                .children(String(mark.distance)),
             ),
         ),
       ),
@@ -214,8 +215,8 @@ const endLabel = <M>(h: Html.H<M>, geometry: RouteGeometry, frame: RouteFrame) =
 /** The plot of the elevation profile inside its drawing, in pixels. */
 const ELEVATION_PLOT = { left: 28, top: 12, right: 8, axis: 20 } as const;
 
-/** The steps of the distance axis of the profile, in kilometres. */
-const PROFILE_STEPS_KM = [1, 2, 5, 10, 20, 50, 100];
+/** The steps of the distance axis of the profile, in the distance unit. */
+const PROFILE_STEPS = [1, 2, 5, 10, 20, 50, 100];
 
 /** The most intervals on the distance axis of the profile. */
 const PROFILE_TICKS = 6;
@@ -239,11 +240,11 @@ export const elevationChart = <M>(
   const bottom = ELEVATION_PLOT.top + frame.height;
   const right = ELEVATION_PLOT.left + frame.width;
   const step = Option.getOrElse(
-    Arr.findFirst(PROFILE_STEPS_KM, (candidate) => profile.totalKm / candidate <= PROFILE_TICKS),
+    Arr.findFirst(PROFILE_STEPS, (candidate) => profile.total / candidate <= PROFILE_TICKS),
     () => 100,
   );
   const ticks =
-    profile.totalKm > 0 ? Arr.makeBy(Math.floor(profile.totalKm / step) + 1, (i) => i * step) : [0];
+    profile.total > 0 ? Arr.makeBy(Math.floor(profile.total / step) + 1, (i) => i * step) : [0];
   const micro = (x: number, y: number, anchor: "middle" | "end", text: string, key: string) =>
     h.svgText
       .key(key)
@@ -262,7 +263,7 @@ export const elevationChart = <M>(
       width: String(width),
       height: String(height),
       role: "img",
-      "aria-label": `Elevation: ${profile.minM} to ${profile.maxM} m over ${profile.totalKm} km${
+      "aria-label": `Elevation: ${profile.minM} to ${profile.maxM} m over ${profile.total} ${profile.unit}${
         gainM === null ? "" : `, gain ${Math.round(gainM)} m`
       }`,
       "font-family": fontStack("sans"),
@@ -295,10 +296,10 @@ export const elevationChart = <M>(
           "stroke-linejoin": "round",
         }),
       ),
-      Arr.map(ticks, (km, index) => {
+      Arr.map(ticks, (tick, index) => {
         const x =
-          ELEVATION_PLOT.left + (profile.totalKm > 0 ? (km / profile.totalKm) * frame.width : 0);
-        return h.g.key(`km-${km}`).children(
+          ELEVATION_PLOT.left + (profile.total > 0 ? (tick / profile.total) * frame.width : 0);
+        return h.g.key(`tick-${tick}`).children(
           h.line.attrs({
             x1: String(x),
             y1: String(bottom),
@@ -311,7 +312,9 @@ export const elevationChart = <M>(
             x,
             bottom + 15,
             "middle",
-            index === ticks.length - 1 && index > 0 ? `${km} KM` : String(km),
+            index === ticks.length - 1 && index > 0
+              ? `${tick} ${Str.toUpperCase(profile.unit)}`
+              : String(tick),
             "label",
           ),
         );

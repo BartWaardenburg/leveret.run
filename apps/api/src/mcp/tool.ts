@@ -14,7 +14,8 @@ export interface ToolDefinition<Backend> {
   readonly name: string;
   readonly title: string;
   readonly description: string;
-  readonly scope: McpScope;
+  /** The scopes that a token needs, all of them. */
+  readonly scopes: ReadonlyArray<McpScope>;
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly run: (
     backend: Backend,

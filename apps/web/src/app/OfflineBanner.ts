@@ -23,12 +23,25 @@ class RetryReads extends Command.Service<RetryReads>()("leveret/RetryReads", {
   );
 }
 
+/** What a failed read left on the page: nothing, or the values of the read before. */
+const Loss = Schema.Literals(["missing", "old"]);
+
+/** The label and the button of the banner for each loss. */
+const TEXTS: Readonly<
+  Record<typeof Loss.Type, { readonly label: string; readonly action: string }>
+> = {
+  missing: { label: "The API does not answer.", action: "Try again" },
+  old: { label: "Not refreshed", action: "Retry" },
+};
+
 /**
- * The offline banner of the Paper state design: the API does not answer,
- * and the runner can try again. A banner sits above the page heading.
+ * The offline banner of the Paper state design: a read of the page failed,
+ * and the runner can try again. A banner sits above the content that it is
+ * about.
  */
 export const OfflineBanner = Html.component({
   name: "OfflineBanner",
+  props: Schema.Struct({ loss: Loss }),
   model: Schema.Struct({ retrying: Schema.Boolean }),
   message: BannerMessage,
 })
@@ -44,12 +57,12 @@ export const OfflineBanner = Html.component({
         .attr("data-tone", "offline")
         .class("rr-banner")
         .children(
-          h.b("The API does not answer."),
+          h.b(TEXTS[h.props.loss].label),
           h.button
             .attr("type", "button")
             .disabled(model.retrying)
             .on("click", BannerMessage.ClickedRetry())
-            .children("Try again"),
+            .children(TEXTS[h.props.loss].action),
         ),
   })
   .pipe(Component.provide(RetryReads.layer));

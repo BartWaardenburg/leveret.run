@@ -1,7 +1,8 @@
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
-import { AsyncResult } from "effect/reactivity";
+import type { AsyncResult } from "effect/reactivity";
 import { type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
+import { shownRuns, shownSettings, shownValue } from "../../leveret.ts";
 import { finite } from "../../format.ts";
 import { criticalPowerFit } from "../../runStats.ts";
 
@@ -15,10 +16,6 @@ export interface RunnerPhysiology {
   readonly fittedWPrimeJ: number | null;
 }
 
-/** The value of a query that has loaded, or `null`. */
-const loaded = <A>(result: AsyncResult.AsyncResult<A, unknown>): A | null =>
-  AsyncResult.isSuccess(result) ? result.value : null;
-
 /**
  * The CP and the W' of the runner from the loaded runs, fitness report and
  * settings. The CP follows the shared effective CP rule. The W' comes from
@@ -30,13 +27,13 @@ export const runnerPhysiology = (
   fitness: AsyncResult.AsyncResult<FitnessReportDocument, unknown>,
   settings: AsyncResult.AsyncResult<{ readonly settings: UserSettings }, unknown>,
 ): RunnerPhysiology => {
-  const runList = loaded(runs)?.runs ?? null;
-  const report = loaded(fitness);
+  const runList = shownRuns(runs);
+  const report = shownValue(fitness);
   const fittedCp = report === null ? null : finite(report.latestCpWatts);
   const fit = runList === null || fittedCp === null ? null : criticalPowerFit(runList);
   return {
     runs: runList,
-    cp: effectiveCp(loaded(settings)?.settings ?? null, fittedCp),
+    cp: effectiveCp(shownSettings(settings), fittedCp),
     fittedWPrimeJ:
       fit !== null && Number.isFinite(fit.wPrimeKj) && fit.wPrimeKj > 0
         ? Math.round(fit.wPrimeKj * 1000)

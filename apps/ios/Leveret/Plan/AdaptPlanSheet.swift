@@ -39,14 +39,14 @@ struct AdaptPlanSheet: View {
                         HStack {
                             Text("Capacity")
                             Spacer()
-                            Text("\(Int(capacity))%")
+                            Text("\(RunFormat.whole(capacity))%")
                                 .scaledFont(17, weight: .semibold)
                                 .foregroundStyle(Tokens.Colour.ink)
                         }
                         Slider(value: $capacity, in: 0...100, step: 5)
                             .tint(Tokens.Colour.olive)
                             .accessibilityLabel("Capacity")
-                            .accessibilityValue("\(Int(capacity)) percent")
+                            .accessibilityValue("\(RunFormat.whole(capacity)) percent")
                     }
                 } footer: {
                     Text("The share of your normal training that stays possible on these days.")
@@ -136,6 +136,8 @@ struct AdaptPlanSheet: View {
 private struct WeekChangeTable: View {
     let changes: [PlanWeekChange]
 
+    @Environment(LeveretPhoneModel.self) private var model
+
     private static let columns = ["Before", "After", "Change"]
 
     var body: some View {
@@ -158,12 +160,12 @@ private struct WeekChangeTable: View {
                     strongColumn: 2
                 )
                 CompareRow(
-                    name: "Long run km",
+                    name: "Long run \(model.units.symbol)",
                     columns: Self.columns,
                     values: [
-                        RunFormat.fixed(change.longRunBefore, digits: 1),
-                        RunFormat.fixed(change.longRunAfter, digits: 1),
-                        PlanAdaptationModel.shownChange(from: change.longRunBefore, to: change.longRunAfter, digits: 1),
+                        model.units.number(km: change.longRunBefore),
+                        model.units.number(km: change.longRunAfter),
+                        PlanAdaptationModel.shownChange(from: model.units.value(km: change.longRunBefore), to: model.units.value(km: change.longRunAfter), digits: 1),
                     ],
                     strongColumn: 2
                 )
