@@ -18,6 +18,9 @@
  * the `UserStore` purge. A row in `account_purges` records each completed
  * purge. Every step is idempotent, so a failed purge completes on the next
  * run.
+ *
+ * R2 can still finish a write that the upload gave up. So each run lists the
+ * accounts purged in the last 48 hours again and deletes what it finds.
  */
 import { ConflictError, InternalError } from "@leveret/contract/Errors";
 import * as Arr from "effect/Array";
@@ -40,6 +43,17 @@ const R2_DELETE_BATCH = 1000;
  */
 export const PURGE_SETTLE_MS = 15 * 60 * 1000;
 
+/** The time after a purge in which a run still looks for late objects. */
+const SWEEP_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/** The most purges that the window can hold: one full batch each hour. */
+const MAX_PURGES_IN_WINDOW = 48 * PURGE_BATCH_SIZE;
+
+/** The most purged accounts that one run lists again. More accounts share the hours. */
+const SWEEP_BATCH_SIZE = 100;
+
+const HOUR_MS = 60 * 60 * 1000;
+
 /** The most list and delete rounds of one R2 prefix before the run gives up. */
 const MAX_DRAIN_ROUNDS = 10;
 
@@ -58,16 +72,23 @@ export interface AccountPurgeBackend {
   readonly deleteObjects: (keys: ReadonlyArray<string>) => Effect.Effect<void, InternalError>;
 }
 
+interface PurgeFailure {
+  readonly userId: string;
+  readonly message: string;
+}
+
 /**
  * The outcome of one purge run, one list of user ids per result. `claimed`
  * holds the accounts that this run locked. A later run deletes their data.
+ * `swept` holds the purged accounts with a late object that this run deleted.
  */
 export interface AccountPurgeReport {
   readonly purged: ReadonlyArray<string>;
   readonly claimed: ReadonlyArray<string>;
   readonly cancelled: ReadonlyArray<string>;
   readonly deferred: ReadonlyArray<string>;
-  readonly failed: ReadonlyArray<{ readonly userId: string; readonly message: string }>;
+  readonly swept: ReadonlyArray<string>;
+  readonly failed: ReadonlyArray<PurgeFailure>;
 }
 
 const toInternal = (error: unknown): InternalError =>
@@ -347,12 +368,65 @@ const handleScheduled = (
     return "claimed";
   });
 
+const PurgedRow = Schema.Struct({ purge: Schema.Finite, user_id: Schema.String });
+
+/**
+ * The purged accounts to list again in the hour of `nowMs`. It reads the
+ * latest purges by `rowid`, so the cost does not grow with the older ones.
+ * The `rowid` also spreads a large number of purges over the hours.
+ */
+const listRecentPurges = (
+  sql: AccountsSql,
+  nowMs: number,
+): Effect.Effect<ReadonlyArray<string>, InternalError> =>
+  sql
+    .query(
+      `SELECT purge, user_id FROM (
+         SELECT rowid AS purge, user_id, completed_at FROM account_purges
+         ORDER BY rowid DESC LIMIT ?
+       ) WHERE completed_at > ? AND completed_at < ?`,
+      [MAX_PURGES_IN_WINDOW, nowMs - SWEEP_WINDOW_MS, nowMs],
+    )
+    .pipe(
+      Effect.flatMap((rows) =>
+        Effect.forEach(rows, (row) => Schema.decodeUnknownEffect(PurgedRow)(row)),
+      ),
+      Effect.map((rows) => {
+        const groups = Math.max(1, Math.ceil(rows.length / SWEEP_BATCH_SIZE));
+        const group = Math.floor(nowMs / HOUR_MS) % groups;
+        return Arr.map(
+          Arr.filter(rows, ({ purge }) => purge % groups === group),
+          ({ user_id: userId }) => userId,
+        );
+      }),
+      Effect.mapError(toInternal),
+    );
+
+/** Deletes the objects that landed after the purge of an account. Gives `true` for a late object. */
+const sweepAccount = (
+  backend: AccountPurgeBackend,
+  userId: string,
+): Effect.Effect<boolean, InternalError> =>
+  Effect.gen(function* () {
+    const deleted = yield* drainObjects(backend, `${userId}/`);
+    if (deleted > 0) {
+      yield* backend.sql
+        .execute(
+          "UPDATE account_purges SET objects_deleted = objects_deleted + ? WHERE user_id = ?",
+          [deleted, userId],
+        )
+        .pipe(Effect.mapError(toInternal));
+    }
+    return deleted > 0;
+  });
+
 /**
  * Handles each queued account whose `scheduled_for` is at or before `nowMs`.
  * The user store holds the deletion state, so a cancelled deletion leaves
  * the queue and a moved one waits. A due account is claimed and locked, and
  * a later run deletes its data. A failure of one account leaves its queue
- * row for the next run and does not stop the others.
+ * row for the next run and does not stop the others. The run then deletes the
+ * late objects of the accounts that an earlier run purged.
  */
 export const runAccountPurge = (
   backend: AccountPurgeBackend,
@@ -366,7 +440,7 @@ export const runAccountPurge = (
       cancelled: [],
       deferred: [],
     };
-    const failed: Array<{ readonly userId: string; readonly message: string }> = [];
+    const failed: Array<PurgeFailure> = [];
     for (const row of due) {
       const outcome = yield* Effect.result(
         row.status === "purging"
@@ -379,5 +453,14 @@ export const runAccountPurge = (
         lists[outcome.success].push(row.user_id);
       }
     }
-    return { ...lists, failed };
+    const swept: Array<string> = [];
+    for (const userId of yield* listRecentPurges(backend.sql, nowMs)) {
+      const result = yield* Effect.result(sweepAccount(backend, userId));
+      if (result._tag === "Failure") {
+        failed.push({ userId, message: result.failure.message });
+      } else if (result.success) {
+        swept.push(userId);
+      }
+    }
+    return { ...lists, swept, failed };
   });

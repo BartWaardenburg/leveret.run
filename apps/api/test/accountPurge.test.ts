@@ -15,7 +15,8 @@ import { type AccountsSql, type AccountsStoreError, findActiveSession } from "..
 import { makeMcpTokenService } from "../src/mcp/tokens.ts";
 import { makeAccountsSql, openAccountsDb } from "./support/accounts.ts";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const REQUESTED_MS = Date.UTC(2026, 11, 1);
 const DUE_MS = REQUESTED_MS + 30 * DAY_MS;
 const SETTLED_MS = DUE_MS + PURGE_SETTLE_MS;
@@ -168,7 +169,14 @@ const EMPTY_COUNTS = {
   rate_limits: 0,
 };
 
-const EMPTY_REPORT = { purged: [], claimed: [], cancelled: [], deferred: [], failed: [] };
+const EMPTY_REPORT = {
+  purged: [],
+  claimed: [],
+  cancelled: [],
+  deferred: [],
+  swept: [],
+  failed: [],
+};
 
 const setup = Effect.gen(function* () {
   const sql = makeAccountsSql(yield* openAccountsDb);
@@ -183,6 +191,18 @@ const setup = Effect.gen(function* () {
   yield* enqueueAccountDeletion(sql, "user-1", DUE_MS, REQUESTED_MS);
   return { sql, world };
 });
+
+/** A file of `user-1` that a slow write adds. */
+const LATE_OBJECT = "user-1/runs/run_late/samples.bin";
+
+/** Records purges that ended at `REQUESTED_MS`. */
+const addPurges = (sql: AccountsSql, userIds: ReadonlyArray<string>) =>
+  sql.batch(
+    Arr.map(userIds, (userId) => ({
+      sql: "INSERT INTO account_purges VALUES (?, 1, ?, 0)",
+      params: [userId, REQUESTED_MS],
+    })),
+  );
 
 const queue = (sql: AccountsSql) =>
   sql.query("SELECT user_id, scheduled_for, status FROM account_deletion_queue");
@@ -373,6 +393,91 @@ describe("the scheduled account purge", () => {
       expect(yield* sql.query("SELECT objects_deleted FROM account_purges")).toEqual([
         { objects_deleted: 4 },
       ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("deletes an object that lands during the purge of the user store", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      yield* runAccountPurge(world.backend, DUE_MS);
+      const backend: AccountPurgeBackend = {
+        ...world.backend,
+        purgeUserStore: (userId) =>
+          Effect.tap(world.backend.purgeUserStore(userId), () =>
+            Effect.sync(() => world.objects.add(LATE_OBJECT)),
+          ),
+      };
+
+      yield* runAccountPurge(backend, SETTLED_MS);
+
+      expect(userObjects(world, "user-1")).toEqual([]);
+      expect(yield* sql.query("SELECT objects_deleted FROM account_purges")).toEqual([
+        { objects_deleted: 4 },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("deletes an object that lands after the purge, for 48 hours", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      yield* runAccountPurge(world.backend, DUE_MS);
+      yield* runAccountPurge(world.backend, SETTLED_MS);
+      for (const hours of [1, 47]) {
+        world.objects.add(LATE_OBJECT);
+        const report = yield* runAccountPurge(world.backend, SETTLED_MS + hours * HOUR_MS);
+        expect(userObjects(world, "user-1"), `${hours} hours`).toEqual([]);
+        expect(report).toEqual({ ...EMPTY_REPORT, swept: ["user-1"] });
+      }
+      expect(userObjects(world, "user-2")).toHaveLength(3);
+      expect(yield* sql.query("SELECT objects_deleted FROM account_purges")).toEqual([
+        { objects_deleted: 5 },
+      ]);
+
+      const lists: Array<string> = [];
+      world.afterList = (prefix) => {
+        lists.push(prefix);
+      };
+      yield* runAccountPurge(world.backend, SETTLED_MS + 48 * HOUR_MS);
+      expect(lists).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("goes on with the other purged accounts when one list fails", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      yield* addPurges(sql, ["gone-1", "gone-2"]);
+      world.objects.add("gone-2/runs/run_late/samples.bin");
+      const backend: AccountPurgeBackend = {
+        ...world.backend,
+        listObjectKeys: (prefix) =>
+          prefix === "gone-1/"
+            ? Effect.fail(new InternalError({ message: "R2 is not available." }))
+            : world.backend.listObjectKeys(prefix),
+      };
+      expect(yield* runAccountPurge(backend, REQUESTED_MS + HOUR_MS)).toEqual({
+        ...EMPTY_REPORT,
+        swept: ["gone-2"],
+        failed: [{ userId: "gone-1", message: "R2 is not available." }],
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("lists a limited number of purged accounts in one run, and each of them in time", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      const gone = Arr.map(Arr.range(1, 250), (index) => `gone-${index}`);
+      yield* addPurges(sql, gone);
+      const lists: Array<ReadonlyArray<string>> = [];
+      for (const hour of Arr.range(1, 12)) {
+        const prefixes: Array<string> = [];
+        world.afterList = (prefix) => {
+          prefixes.push(prefix);
+        };
+        yield* runAccountPurge(world.backend, REQUESTED_MS + hour * HOUR_MS);
+        lists.push(prefixes);
+      }
+      expect(Math.max(...Arr.map(lists, ({ length }) => length))).toBeLessThanOrEqual(100);
+      expect(new Set(Arr.flatten(lists))).toEqual(new Set(Arr.map(gone, (id) => `${id}/`)));
     }).pipe(Effect.scoped),
   );
 
