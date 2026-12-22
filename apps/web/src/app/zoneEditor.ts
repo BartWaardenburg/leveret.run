@@ -13,9 +13,6 @@ export type BoundaryUnit = "pct" | "watts";
 /** The names of the five zones, from easy to above CP. */
 const ZONE_NAMES: ReadonlyArray<string> = ["Easy", "Steady", "Tempo", "Threshold", "VO2 max"];
 
-/** The narrowest zone, in percent of CP. */
-const MIN_ZONE_WIDTH_PCT = 5;
-
 /** A boundary in percent of CP from the text that the runner typed, or `null`. */
 export const boundaryPct = (text: string, unit: BoundaryUnit, cpWatts: number): number | null => {
   const trimmed = Str.trim(text);
@@ -49,12 +46,7 @@ const lowerProblem = (
   if (below === null || below === undefined) {
     return null;
   }
-  if (value <= below) {
-    return `Must be above ${boundaryLabel(index - 1)} (${pctLabel(below)}).`;
-  }
-  return value - below < MIN_ZONE_WIDTH_PCT
-    ? `Zone must be at least ${MIN_ZONE_WIDTH_PCT}% CP wide.`
-    : null;
+  return value <= below ? `Must be above ${boundaryLabel(index - 1)} (${pctLabel(below)}).` : null;
 };
 
 /** Checks a boundary against the upper boundary when one exists. */
@@ -67,18 +59,12 @@ const upperProblem = (
   if (above === null || above === undefined) {
     return null;
   }
-  if (value >= above) {
-    return `Must be below ${boundaryLabel(index + 1)} (${pctLabel(above)}).`;
-  }
-  return above - value < MIN_ZONE_WIDTH_PCT
-    ? `Zone must be at least ${MIN_ZONE_WIDTH_PCT}% CP wide.`
-    : null;
+  return value >= above ? `Must be below ${boundaryLabel(index + 1)} (${pctLabel(above)}).` : null;
 };
 
 /**
- * The problem of each boundary, or `null` when it is valid: a number, in
- * the range that the API accepts, and separated by at least `MIN_ZONE_WIDTH_PCT` from its
- * neighboring boundaries so the zones ascend without overlap.
+ * The problem of each boundary, or `null` when the API accepts it: a number
+ * in the range of the API, above the boundary before it.
  */
 export const boundaryProblems = (
   boundaries: ReadonlyArray<number | null>,

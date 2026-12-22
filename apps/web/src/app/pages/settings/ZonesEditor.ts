@@ -31,6 +31,15 @@ const Unit = Schema.Literals(["pct", "watts"]);
 /** The boundaries between the zones in percent of CP. */
 const Boundaries = Schema.Array(Schema.Finite);
 
+/**
+ * The typed boundaries. `null` is a boundary that the runner did not change:
+ * it shows and saves the value of the settings. A `pct` of `null` is a text
+ * that is not a number.
+ */
+const ZoneDraft = Schema.Array(Schema.NullOr(Schema.Struct({ pct: Schema.NullOr(Schema.Finite) })));
+
+type ZoneDraft = typeof ZoneDraft.Type;
+
 /** The save of the zones: none since the last edit, one on its way, a saved one, or a failed one. */
 const ZoneSave = Schema.Union([
   Schema.TaggedStruct("Idle", {}),
@@ -52,43 +61,73 @@ const ZonesMessage = UiSchema.TaggedEnum({
   SubmittedManualCp: {},
   SavedCp: { document: SettingsDocument },
   FailedCp: { reason: Schema.String },
-  SavedZones: { sent: Boundaries, document: SettingsDocument },
+  SavedZones: { sent: ZoneDraft, document: SettingsDocument },
+  /** Another tab changed a boundary, so the boundaries no longer ascend. */
+  StoppedZones: { document: SettingsDocument },
   FailedZones: { reason: Schema.String },
 });
 
 type ZonesMessage = typeof ZonesMessage.Type;
 
-/** Saves the CP mode, the manual CP or the zone boundaries with `PATCH /settings` and writes the answer into the cache. */
-class UpdateZoneSettings extends Command.Service<UpdateZoneSettings>()(
-  "leveret/UpdateZoneSettings",
-  {
-    args: { userId: Schema.String, patch: UpdateSettingsRequest },
-    success: ZonesMessage,
-    mode: "queue",
-    invalidates: () => [SettingsTag],
-    writes: (message, { userId }) =>
-      message._tag === "SavedCp" || message._tag === "SavedZones"
-        ? [GetSettings.set({ userId }, message.document)]
-        : [],
-  },
-) {
+/** Saves the CP mode or the manual CP with `PATCH /settings` and writes the answer into the cache. */
+class UpdateCp extends Command.Service<UpdateCp>()("leveret/UpdateCp", {
+  args: { userId: Schema.String, patch: UpdateSettingsRequest },
+  success: ZonesMessage,
+  mode: "queue",
+  invalidates: () => [SettingsTag],
+  writes: (message, { userId }) =>
+    message._tag === "SavedCp" ? [GetSettings.set({ userId }, message.document)] : [],
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return ({ userId, patch }) =>
         client.settings.update({ payload: patch }).pipe(
           Effect.match({
-            onSuccess: (document) =>
-              patch.zoneBoundariesPct === undefined
-                ? ZonesMessage.SavedCp({ document })
-                : ZonesMessage.SavedZones({ sent: patch.zoneBoundariesPct, document }),
-            onFailure: (error) => {
-              const reason = writeFailureText(error);
-              return patch.zoneBoundariesPct === undefined
-                ? ZonesMessage.FailedCp({ reason })
-                : ZonesMessage.FailedZones({ reason });
-            },
+            onSuccess: (document) => ZonesMessage.SavedCp({ document }),
+            onFailure: (error) => ZonesMessage.FailedCp({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
+        );
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/**
+ * Saves the typed boundaries. The API stores all boundaries at once, so the
+ * command reads the settings first and keeps each boundary that the runner
+ * did not change. A change between that read and the write is lost.
+ */
+class SaveZones extends Command.Service<SaveZones>()("leveret/SaveZones", {
+  args: { userId: Schema.String, draft: ZoneDraft },
+  success: ZonesMessage,
+  mode: "queue",
+  invalidates: () => [SettingsTag],
+  writes: (message, { userId }) =>
+    message._tag === "SavedZones" || message._tag === "StoppedZones"
+      ? [GetSettings.set({ userId }, message.document)]
+      : [],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId, draft }) =>
+        Effect.gen(function* () {
+          const fresh = yield* client.settings.get();
+          const boundaries = validBoundaries(
+            draftBoundaries(draft, fresh.settings.zoneBoundariesPct),
+          );
+          if (boundaries === null) {
+            return ZonesMessage.StoppedZones({ document: fresh });
+          }
+          const document = yield* client.settings.update({
+            payload: { zoneBoundariesPct: boundaries },
+          });
+          return ZonesMessage.SavedZones({ sent: draft, document });
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.succeed(ZonesMessage.FailedZones({ reason: writeFailureText(error) })),
+          ),
           asUser(userId),
         );
     }),
@@ -104,6 +143,9 @@ const afterEdit = (save: ZoneSave): ZoneSave => (save._tag === "Saving" ? save :
 /** No typed text: each field shows its boundary in the unit of the fields. */
 const NO_TEXTS: ReadonlyArray<string | null> = Arr.map(DEFAULT_ZONE_BOUNDARIES_PCT, () => null);
 
+/** No typed boundary: each field shows the boundary of the settings. */
+const NO_DRAFT: ZoneDraft = Arr.map(DEFAULT_ZONE_BOUNDARIES_PCT, () => null);
+
 /** The colour of the bar of each zone, from easy to above CP. */
 const ZONE_COLORS: ReadonlyArray<string> = [
   "var(--color-tick)",
@@ -117,14 +159,17 @@ const ZONE_COLORS: ReadonlyArray<string> = [
 const STRIP_TOP_ZONE_PCT = 15;
 
 /**
- * The boundaries of the fields in percent of CP: the draft, or the saved
- * boundaries while the runner changed nothing. `null` for a field whose
- * text is not a number.
+ * The boundaries of the fields in percent of CP: the typed ones, and the
+ * saved ones for the rest. `null` for a field whose text is not a number.
  */
 const draftBoundaries = (
-  draft: ReadonlyArray<number | null> | null,
+  draft: ZoneDraft,
   saved: ReadonlyArray<number>,
-): ReadonlyArray<number | null> => draft ?? saved;
+): ReadonlyArray<number | null> =>
+  Arr.map(saved, (value, index) => {
+    const typed = draft[index] ?? null;
+    return typed === null ? value : typed.pct;
+  });
 
 /** The boundaries when all are valid, else `null`. */
 const validBoundaries = (values: ReadonlyArray<number | null>): ReadonlyArray<number> | null =>
@@ -137,11 +182,8 @@ const canSave = (valid: ReadonlyArray<number> | null, { _tag }: ZoneSave, old: b
   valid !== null && !old && _tag !== "Saving";
 
 /** `true` when a boundary of the draft differs from the saved boundary. */
-const draftChanged = (
-  draft: ReadonlyArray<number | null> | null,
-  saved: ReadonlyArray<number>,
-): boolean =>
-  draft !== null && Arr.some(draft, (value, index) => value === null || value !== saved[index]);
+const draftChanged = (draft: ZoneDraft, saved: ReadonlyArray<number>): boolean =>
+  Arr.some(draft, (typed, index) => typed !== null && typed.pct !== saved[index]);
 
 /**
  * The text of a field: the text that the runner typed in the current unit,
@@ -377,7 +419,7 @@ const manualCpChanged = (draft: string | null, manualCpWatts: number | null): bo
 
 /** Tells if the editor holds boundaries or a CP that the settings do not hold. */
 const isUnsaved = (
-  model: { readonly draft: ReadonlyArray<number | null> | null; readonly manualCp: string | null },
+  model: { readonly draft: ZoneDraft; readonly manualCp: string | null },
   boundaries: ReadonlyArray<number>,
   manualCpWatts: number | null,
 ): boolean =>
@@ -558,9 +600,10 @@ const zoneActions = (h: Html.H<ZonesMessage>, changed: boolean, valid: boolean) 
  * The power zones: the CP with its mode, and a table of the five zones in
  * which the runner types the four boundaries between them in percent of CP
  * or in watts. Each row shows the range in the other unit. The editor
- * checks that the boundaries ascend and that each zone is at least 5% CP
- * wide. The draft keeps each boundary in percent of CP, so a change of the
- * unit changes no boundary. A save of the boundaries keeps a boundary that
+ * checks that the boundaries ascend. The draft keeps each typed boundary in
+ * percent of CP, so a change of the unit changes no boundary. A boundary that
+ * the runner did not type follows the settings, also after a change in
+ * another tab. A save of the boundaries keeps a boundary that
  * the runner typed after it. The CP mode and the manual CP save at once.
  * Each save goes through `PATCH /settings`. `old` tells that the CP is older than
  * its last read. A boundary in watts depends on the CP, so no save runs then.
@@ -577,7 +620,7 @@ export const ZonesEditor = Html.component({
     shown: Schema.Boolean,
   }),
   model: Schema.Struct({
-    draft: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.Finite))),
+    draft: ZoneDraft,
     texts: Schema.Array(Schema.NullOr(Schema.String)),
     textsCp: Schema.NullOr(Schema.Finite),
     unit: Unit,
@@ -591,7 +634,7 @@ export const ZonesEditor = Html.component({
 })
   .make({
     init: () => ({
-      draft: null,
+      draft: NO_DRAFT,
       texts: NO_TEXTS,
       textsCp: null,
       unit: "pct",
@@ -619,9 +662,7 @@ export const ZonesEditor = Html.component({
         const cp = currentCp($.model.pendingMode, $.props) ?? 0;
         const pct = boundaryPct(text, $.model.unit, cp);
         return $.evolve({
-          draft: Arr.map(draftBoundaries($.model.draft, $.props.boundaries), (value, at) =>
-            at === index ? pct : value,
-          ),
+          draft: Arr.map($.model.draft, (typed, at) => (at === index ? { pct } : typed)),
           texts: Arr.map(visibleTexts($.model, cp), (value, at) => (at === index ? text : value)),
           textsCp: cp,
           zoneSave: afterEdit($.model.zoneSave),
@@ -629,31 +670,33 @@ export const ZonesEditor = Html.component({
       },
       ResetDefaults: ($) =>
         $.evolve({
-          draft: DEFAULT_ZONE_BOUNDARIES_PCT,
+          draft: Arr.map(DEFAULT_ZONE_BOUNDARIES_PCT, (pct) => ({ pct })),
           texts: NO_TEXTS,
           zoneSave: afterEdit($.model.zoneSave),
         }),
       Discarded: ($) =>
-        $.evolve({ draft: null, texts: NO_TEXTS, zoneSave: afterEdit($.model.zoneSave) }),
+        $.evolve({ draft: NO_DRAFT, texts: NO_TEXTS, zoneSave: afterEdit($.model.zoneSave) }),
       Saved: ($) => {
         const boundaries = validBoundaries(draftBoundaries($.model.draft, $.props.boundaries));
-        return boundaries === null || $.model.zoneSave._tag === "Saving"
-          ? $.evolve({})
-          : $.evolve({ zoneSave: { _tag: "Saving" as const } }).run(
-              UpdateZoneSettings.make({
-                userId: $.props.userId,
-                patch: { zoneBoundariesPct: boundaries },
-              }),
-            );
+        return canSave(boundaries, $.model.zoneSave, $.props.old)
+          ? $.evolve({ zoneSave: { _tag: "Saving" as const } }).run(
+              SaveZones.make({ userId: $.props.userId, draft: $.model.draft }),
+            )
+          : $.evolve({});
       },
-      SavedZones: ($, { sent }) =>
-        draftChanged($.model.draft, sent)
-          ? $.evolve({ zoneSave: IDLE })
-          : $.evolve({ draft: null, texts: NO_TEXTS, zoneSave: { _tag: "Saved" as const } }),
+      SavedZones: ($, { sent }) => {
+        const isSent = Arr.map($.model.draft, (typed, index) => typed?.pct === sent[index]?.pct);
+        return $.evolve({
+          draft: Arr.map($.model.draft, (typed, index) => (isSent[index] === true ? null : typed)),
+          texts: Arr.map($.model.texts, (text, index) => (isSent[index] === true ? null : text)),
+          zoneSave: Arr.every(isSent, (is) => is) ? { _tag: "Saved" as const } : IDLE,
+        });
+      },
+      StoppedZones: ($) => $.evolve({ zoneSave: IDLE }),
       FailedZones: ($, { reason }) => $.evolve({ zoneSave: { _tag: "Failed" as const, reason } }),
       ChoseCpMode: ($, { mode }) =>
         $.evolve({ pendingMode: mode, cpFailure: null, cpSaving: $.model.cpSaving + 1 }).run(
-          UpdateZoneSettings.make({ userId: $.props.userId, patch: { cpMode: mode } }),
+          UpdateCp.make({ userId: $.props.userId, patch: { cpMode: mode } }),
         ),
       UpdatedManualCp: ($, { text }) => $.evolve({ manualCp: text }),
       SubmittedManualCp: ($) => {
@@ -664,7 +707,7 @@ export const ZonesEditor = Html.component({
         return patch === null
           ? $.evolve({ cpFailure: "Manual CP must be a positive number of watts." })
           : $.evolve({ cpFailure: null, cpSaving: $.model.cpSaving + 1 }).run(
-              UpdateZoneSettings.make({ userId: $.props.userId, patch }),
+              UpdateCp.make({ userId: $.props.userId, patch }),
             );
       },
       SavedCp: ($, { document }) => {
@@ -726,4 +769,4 @@ export const ZonesEditor = Html.component({
         );
     },
   })
-  .pipe(Component.provide(UpdateZoneSettings.layer));
+  .pipe(Component.provide(Layer.mergeAll(UpdateCp.layer, SaveZones.layer)));

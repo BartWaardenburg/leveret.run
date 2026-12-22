@@ -1,4 +1,5 @@
 import { describe, expect, layer } from "@effect/vitest";
+import { UpdateSettingsRequest } from "@leveret/contract/Settings";
 import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
@@ -6,6 +7,8 @@ import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import { AtomRegistry } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -29,6 +32,8 @@ import {
 } from "./apiFake.ts";
 import { chart, chartHost, chartKey, dragSlots, mouse, pointerAt } from "./chartInput.ts";
 import { seasonRoutes, seasonRuns } from "./seasonFake.ts";
+
+const decodePatch = Schema.decodeEffect(Schema.fromJsonString(UpdateSettingsRequest));
 
 /** What the entry module provides, and a fake of the browser downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
@@ -656,9 +661,9 @@ describe("the boundaries of the power zones", () => {
         yield* play.expect(save).toHaveAttribute("disabled", "");
         yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216245/u);
 
-        yield* play.type(second, "78");
+        yield* play.type(second, "74");
         yield* play.expect(second).toHaveAttribute("aria-invalid", "true");
-        yield* play.expect(Locator.text("Zone must be at least 5% CP wide.")).toExist();
+        yield* play.expect(Locator.text("Must be above Z1 to Z2 (75% CP).")).toExist();
         yield* play.expect(save).toHaveAttribute("disabled", "");
 
         yield* play.type(second, "88");
@@ -684,13 +689,83 @@ describe("the boundaries of the power zones", () => {
         expect(sent(saving, "PATCH")).toHaveLength(1);
       }),
     );
+  });
 
+  /** An API that keeps the boundaries of each save. */
+  const keeping = () => {
+    const state = { boundaries: [75, 85, 93, 100], isDown: false };
+    const answer = () => withZones(state.boundaries);
+    const fake = apiRoutes({
+      ...prepareRoutes,
+      "/settings": answer,
+      "PATCH /settings": ({ body }) => {
+        const patch = Effect.runSync(Effect.orDie(decodePatch(body)));
+        state.boundaries = [...(patch.zoneBoundariesPct ?? state.boundaries)];
+        return answer();
+      },
+    });
+    return { state, fake };
+  };
+
+  const kept = keeping();
+  layer(appTest("/settings", kept.fake.layer), { buildPerTest: true })("a saved boundary", (it) => {
     it.effect("is there in a new visit", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const router = yield* Router.Router;
+        yield* play.type(second, "88");
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        yield* router.navigate(AppRoute.Fitness.href());
+        yield* play.expect(zones).toBeAbsent();
+        const reads = sent(kept.fake, "GET").length;
+        yield* router.navigate(AppRoute.Settings.href());
+        yield* TestClock.adjust("6 minutes");
+        yield* TestHost.setVisible(false);
+        yield* TestHost.setVisible(true);
         yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216253/u);
-        expect(HtmlLocator.value(play.root.get(second))).toBe("88");
+        yield* play.expect(second).toHaveValue("88");
         yield* play.expect(save).toHaveAttribute("disabled", "");
+        expect(
+          Arr.some(Arr.drop(sent(kept.fake, "GET"), reads), ({ url }) =>
+            Str.endsWith("/settings")(url),
+          ),
+        ).toBe(true);
+      }),
+    );
+  });
+
+  const shared = keeping();
+  layer(appTest("/settings", shared.fake.layer), { buildPerTest: true })("another tab", (it) => {
+    it.effect("keeps its boundary when this tab saves another one", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(second, "88");
+        shared.state.boundaries = [70, 85, 93, 104];
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        expect(shared.state.boundaries).toStrictEqual([70, 88, 93, 104]);
+        yield* play.expect(HtmlLocator.label("Z4 to Z5")).toHaveValue("104");
+      }),
+    );
+  });
+
+  const crossed = keeping();
+  layer(appTest("/settings", crossed.fake.layer), { buildPerTest: true })("a new order", (it) => {
+    it.effect("stops a save whose boundary no longer ascends", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(second, "88");
+        crossed.state.boundaries = [75, 80, 87, 100];
+        yield* play.click(save);
+        yield* play.expect(second).toHaveAttribute("aria-invalid", "true");
+        yield* play.expect(second).toHaveValue("88");
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+        expect(sent(crossed.fake, "PATCH")).toHaveLength(0);
+        yield* play.type(second, "86");
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        expect(crossed.state.boundaries).toStrictEqual([75, 86, 87, 100]);
       }),
     );
   });

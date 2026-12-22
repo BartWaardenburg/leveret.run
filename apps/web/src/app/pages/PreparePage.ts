@@ -91,13 +91,19 @@ const tabList = (h: Html.H<typeof PrepareMessage.Type>, current: PrepareTab) =>
       ),
     );
 
+const PrepareModel = Schema.Struct({
+  tab: PrepareTab,
+  /** The tabs that the runner opened. */
+  visited: Schema.Array(PrepareTab),
+});
+
 /** The model on a tab. */
 const onTab = (
-  model: { readonly builderOpen: boolean },
+  { visited }: typeof PrepareModel.Type,
   tab: PrepareTab,
-): { readonly tab: PrepareTab; readonly builderOpen: boolean } => ({
+): typeof PrepareModel.Type => ({
   tab,
-  builderOpen: model.builderOpen || tab === "workouts",
+  visited: Arr.contains(visited, tab) ? visited : [...visited, tab],
 });
 
 /**
@@ -118,14 +124,10 @@ export const PreparePage = Html.component({
     saved: Schema.NullOr(Schema.String),
     shown: Schema.Boolean,
   }),
-  model: Schema.Struct({
-    tab: PrepareTab,
-    /** The workout builder stays mounted after its first visit, so a change of tab keeps its edits. */
-    builderOpen: Schema.Boolean,
-  }),
+  model: PrepareModel,
   message: PrepareMessage,
 }).make({
-  init: () => ({ tab: "routes" as const, builderOpen: false }),
+  init: () => onTab({ tab: "routes", visited: [] }, "routes"),
   update: {
     ChoseTab: ($, { tab }) => $.set(onTab($.model, tab)),
     MovedToTab: ($, { tab }) =>
@@ -139,19 +141,9 @@ export const PreparePage = Html.component({
         RouteBuilder(h, { key: `builder-${userId}`, props: { userId, shown } }),
       );
     }
-    const panel = (() => {
-      switch (model.tab) {
-        case "routes":
-          return RoutesLibrary(h, {
-            key: `routes-${userId}`,
-            props: { userId, saved: h.props.saved, shown },
-          });
-        case "stretches":
-          return StretchesLibrary(h, { key: `stretches-${userId}`, props: { userId, shown } });
-        case "workouts":
-          return null;
-      }
-    })();
+    /** A tab with a form stays mounted and hidden after its first visit, so a change of tab keeps its edits. */
+    const keptTab = (tab: PrepareTab) =>
+      h.div.key(tab).attr("hidden", model.tab === tab ? undefined : "");
     return h.div.children(
       PrepareRibbon(h, { key: `prepare-ribbon-${userId}`, props: { userId, tab: model.tab } }),
       h.section
@@ -169,17 +161,21 @@ export const PreparePage = Html.component({
             })
             .class("rr-stack")
             .children(
-              panel,
-              model.builderOpen
-                ? h.div
-                    .key("workouts")
-                    .attr("hidden", model.tab === "workouts" ? undefined : "")
-                    .children(
-                      WorkoutBuilder(h, {
-                        key: `workouts-${userId}`,
-                        props: { userId, shown },
-                      }),
-                    )
+              model.tab === "routes"
+                ? RoutesLibrary(h, {
+                    key: `routes-${userId}`,
+                    props: { userId, saved: h.props.saved, shown },
+                  })
+                : null,
+              Arr.contains(model.visited, "stretches")
+                ? keptTab("stretches").children(
+                    StretchesLibrary(h, { key: `stretches-${userId}`, props: { userId, shown } }),
+                  )
+                : null,
+              Arr.contains(model.visited, "workouts")
+                ? keptTab("workouts").children(
+                    WorkoutBuilder(h, { key: `workouts-${userId}`, props: { userId, shown } }),
+                  )
                 : null,
             ),
         ),

@@ -1,5 +1,6 @@
 /** The saved workouts of the prepare page: each state of the catalogue and of the builder. */
 import { describe, expect, it, layer } from "@effect/vitest";
+import type { Workout } from "@leveret/contract/Workout";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
 import { instantiate } from "@leveret/workouts";
 import * as Arr from "effect/Array";
@@ -18,6 +19,7 @@ import {
   committed,
   isEdited,
   openFirst,
+  openSaved,
   openTemplate,
   sourceOf,
   withName,
@@ -104,6 +106,32 @@ describe("the name of an edited workout", () => {
     const cleared = withName(typed, "");
     expect(builtWorkout(cleared).name).toBe("7 x 4 min threshold");
     expect(withoutEmptyName(cleared).name).toBeNull();
+  });
+
+  it("changes the repeats of a workout without a work step", () => {
+    const strides: Workout = {
+      version: 1,
+      id: "strides",
+      name: "Strides",
+      family: "easy",
+      elements: [
+        {
+          type: "repeat",
+          count: 4,
+          steps: [
+            {
+              type: "step",
+              kind: "recovery",
+              name: "Float",
+              end: { type: "seconds", seconds: 60 },
+              target: { type: "none" },
+            },
+          ],
+        },
+      ],
+    };
+    const edit = openSaved({ ...savedReps, workout: strides }, 0);
+    expect(builtWorkout(committed(edit, "reps", "6")).elements).toMatchObject([{ count: 6 }]);
   });
 
   it("changes the distance of a long run and keeps the document of a template without an edit", () => {

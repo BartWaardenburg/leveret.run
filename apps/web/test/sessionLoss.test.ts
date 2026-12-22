@@ -365,6 +365,19 @@ describe("a session that ends while a page is open", () => {
       }),
     );
 
+    it.effect("closes the open sheet of the week with its page", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const title = Locator.inside(Locator.className("rr-dialog"), Locator.tag("h2"));
+        yield* play.click(HtmlLocator.role("button", { name: "Add Fri 2" }));
+        yield* play.expect(title).toHaveText("Plan a run");
+        yield* inOtherTab(null);
+        yield* play.expect(title).toBeAbsent();
+        yield* inOtherTab("user-1");
+        yield* play.expect(title).toHaveText("Plan a run");
+      }),
+    );
+
     it.effect("drops the unsaved goal when another user signs in", () =>
       Effect.gen(function* () {
         const play = yield* editGoal;
@@ -555,6 +568,7 @@ describe("a session that ends while a page is open", () => {
         const second = storage.get(MARKER_KEY);
         expect(second).not.toBe(first);
         yield* play.click(signOut);
+        yield* play.click(HtmlLocator.role("button", { name: "Leave" }));
         yield* play.expect(signOut).toBeAbsent();
         expect(storage.get(MARKER_KEY)).not.toBe(second);
         expect(storage.get(MARKER_KEY)).not.toContain("user");

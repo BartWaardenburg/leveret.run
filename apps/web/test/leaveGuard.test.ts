@@ -1,15 +1,19 @@
 /** The question before a runner leaves a page with unsaved changes: each form that has one. */
 import { describe, expect, layer } from "@effect/vitest";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import { AtomRegistry } from "effect/reactivity";
+import * as Str from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { apiRoutes, emptyWeek, pending, prepareRoutes, samplePlan, sampleRun } from "./apiFake.ts";
+import { planServer } from "./planFake.ts";
 
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api).pipe(
@@ -175,20 +179,111 @@ describe("the other pages with unsaved changes", () => {
   });
 });
 
-describe("a session that ends with unsaved changes", () => {
+describe("the guard after Leave", () => {
+  const api = apiRoutes(routes);
+  layer(appTest("/settings", api.layer), { buildPerTest: true })("to the same page", (it) => {
+    it.effect("asks again for the changes that are still there", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        const router = yield* Router.Router;
+        yield* play.type(HtmlLocator.label("Token name"), "Desk");
+        yield* router.navigate(AppRoute.Settings.href());
+        yield* play.click(Locator.inside(question, button("Leave")));
+        yield* play.expect(question).toBeAbsent();
+        yield* play.expect(HtmlLocator.label("Token name")).toHaveValue("Desk");
+        yield* staysThenLeaves(play);
+      }),
+    );
+  });
+});
+
+describe("the prepare page with unsaved changes", () => {
+  const name = HtmlLocator.label("Name");
+  const tab = (text: string) => HtmlLocator.role("tab", { name: text });
+
+  const stretch = apiRoutes(routes);
+  layer(appTest("/prepare", stretch.layer), { buildPerTest: true })("a new stretch", (it) => {
+    it.effect("is there after a visit to another tab", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.click(tab("Stretches"));
+        yield* play.click(button("New stretch"));
+        yield* play.type(name, "Dike");
+        yield* play.click(tab("Routes"));
+        yield* toFitness;
+        yield* play.click(Locator.inside(question, button("Stay")));
+        yield* play.click(tab("Stretches"));
+        yield* play.expect(name).toHaveValue("Dike");
+      }),
+    );
+  });
+
+  const server = planServer([]);
+  const plan = apiRoutes({ ...routes, ...server.routes });
+  const schedule = HtmlLocator.role("dialog", { name: "Schedule" });
+  layer(appTest("/prepare", plan.layer), { buildPerTest: true })("the Schedule sheet", (it) => {
+    it.effect("asks for a chosen day", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.click(tab("Workouts"));
+        yield* play.click(button("Schedule"));
+        yield* play.change(HtmlLocator.label("Date"), "1970-01-05");
+        yield* staysThenLeaves(play);
+      }),
+    );
+
+    it.effect("asks while the plan is on its way", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.click(tab("Workouts"));
+        yield* play.click(button("Schedule"));
+        server.next = "waits";
+        yield* play.click(Locator.inside(schedule, button("Add to week")));
+        yield* toFitness;
+        yield* play.click(Locator.inside(question, button("Stay")));
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(schedule).toBeAbsent();
+        yield* toFitness;
+        yield* play.expect(question).toBeAbsent();
+        yield* play.expect(fitness).toExist();
+      }),
+    );
+  });
+});
+
+describe("a sign-out with unsaved changes", () => {
   const signOut = apiRoutes({
     ...routes,
     "/auth/logout": { status: 200, body: { ok: true } },
   });
-  layer(appTest("/settings", signOut.layer), { buildPerTest: true })("sign-out", (it) => {
-    it.effect("goes to the sign-in page without a question", () =>
+  const loggedOut = () =>
+    Arr.filter(signOut.requests, ({ url }) => Str.endsWith("/auth/logout")(url)).length;
+  layer(appTest("/settings", signOut.layer), { buildPerTest: true })("/settings", (it) => {
+    it.effect("asks before the request, and Leave signs out", () =>
       Effect.gen(function* () {
         const play = yield* open;
-        yield* play.type(HtmlLocator.label("Token name"), "Desk");
+        const token = HtmlLocator.label("Token name");
+        yield* play.type(token, "Desk");
         yield* play.click(button("Sign out"));
+        yield* play.click(Locator.inside(question, button("Stay")));
+        yield* play.expect(token).toHaveValue("Desk");
+        expect(loggedOut()).toBe(0);
+
+        yield* play.click(button("Sign out"));
+        yield* play.click(Locator.inside(question, button("Leave")));
         yield* play.expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" })).toExist();
+        yield* play.expect(question).toBeAbsent();
         const router = yield* Router.Router;
         expect(router.location().route._tag).toBe("SignIn");
+        expect(loggedOut()).toBe(1);
+      }),
+    );
+
+    it.effect("asks nothing without a change", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.click(button("Sign out"));
+        yield* play.expect(HtmlLocator.role("heading", { name: "Welcome to Leveret" })).toExist();
       }),
     );
   });

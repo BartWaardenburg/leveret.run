@@ -145,7 +145,7 @@ const bandHalfWidth = (target: WorkoutStep["target"]): number =>
  */
 const editedStep = (
   original: WorkoutStep,
-  first: WorkoutStep,
+  first: WorkoutStep | undefined,
   edits: WorkoutEdits,
 ): WorkoutStep => {
   if (original !== first) {
@@ -170,9 +170,6 @@ const editedStep = (
 export const applyEdits = (base: Workout, edits: WorkoutEdits): Workout => {
   const first = firstWorkStep(base.elements);
   const repeat = firstRepeat(base.elements);
-  if (first === undefined) {
-    return base;
-  }
   return {
     ...base,
     elements: Arr.map(base.elements, (element): WorkoutElement => {

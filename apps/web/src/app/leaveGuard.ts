@@ -56,7 +56,11 @@ export const leaveDialog = <M>(
 /** The number of forms with unsaved changes on the page that shows. */
 const unsavedForms = Atom.make(0).pipe(Atom.keepAlive);
 
-const UnsavedForms = UiAtom.share(unsavedForms, { name: "UnsavedForms", schema: Schema.Int });
+/** The number of unsaved forms, for a component that asks the question itself. */
+export const UnsavedForms = UiAtom.share(unsavedForms, {
+  name: "UnsavedForms",
+  schema: Schema.Int,
+});
 
 /** Counts a form as long as the subscription runs. */
 const countForm = Subscription.make(
@@ -97,9 +101,29 @@ const LeaveMessage = UiSchema.TaggedEnum({
   Stopped: { attempt: Router.Attempt },
   Stayed: {},
   Left: {},
+  Retried: {},
+  WaitedForPage: {},
 });
 
-/** Guards the page while it is mounted. After `Leave` the guard is off, and the stopped navigation runs again. */
+/** The time in which the browser leaves the page or moves in its history. */
+const LEAVE_TIME = "1 second";
+
+const WaitForPage = Command.make("leveret/WaitForPage", { args: {} }, () =>
+  Effect.sleep(LEAVE_TIME),
+);
+
+/** Sends the stopped navigation again. The router follows a link at once, and the browser does the others later. */
+const retry = (attempt: Router.Attempt) =>
+  Router.Retry.make({ attempt }).pipe(
+    Command.map(() =>
+      attempt._tag === "Navigate" ? LeaveMessage.WaitedForPage() : LeaveMessage.Retried(),
+    ),
+  );
+
+/**
+ * Guards the page while it is mounted. After `Leave` the guard is off for the
+ * stopped navigation only. A navigation that keeps the page keeps its changes.
+ */
 const LeaveQuestion = Html.component({
   name: "LeaveQuestion",
   model: Schema.Struct({ attempt: Schema.NullOr(Router.Attempt), off: Schema.Boolean }),
@@ -112,9 +136,10 @@ const LeaveQuestion = Html.component({
     Left: ($) =>
       $.model.attempt === null
         ? $.evolve({})
-        : $.set({ attempt: null, off: true }).run(
-            Router.Retry.make({ attempt: $.model.attempt }).pipe(Command.asNoop),
-          ),
+        : $.set({ attempt: null, off: true }).run(retry($.model.attempt)),
+    Retried: ($) =>
+      $.evolve({}).run(WaitForPage.make({}).pipe(Command.map(() => LeaveMessage.WaitedForPage()))),
+    WaitedForPage: ($) => $.evolve({ off: false }),
   },
   subscriptions: ({ model }) => [
     !model.off && Router.blocked("unsaved-changes", (attempt) => LeaveMessage.Stopped({ attempt })),

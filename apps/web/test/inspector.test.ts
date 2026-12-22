@@ -267,7 +267,7 @@ describe("the zones editor", () => {
     expect(boundaryProblems(DEFAULT_ZONE_BOUNDARIES_PCT)).toStrictEqual([null, null, null, null]);
   });
 
-  it("asks for ascending boundaries with zones at least 5% CP wide", () => {
+  it("asks for ascending boundaries inside the range of the API", () => {
     expect(boundaryProblems([75, 72, 93, 100])).toStrictEqual([
       "Must be below Z2 to Z3 (72% CP).",
       "Must be above Z1 to Z2 (75% CP).",
@@ -280,9 +280,10 @@ describe("the zones editor", () => {
       "Must be above Z2 to Z3 (96% CP).",
       null,
     ]);
-    expect(boundaryProblems([75, 78, 93, 100])).toStrictEqual([
-      "Zone must be at least 5% CP wide.",
-      "Zone must be at least 5% CP wide.",
+    expect(boundaryProblems([75, 75.5, 93, 100])).toStrictEqual([null, null, null, null]);
+    expect(boundaryProblems([75, 75, 93, 100])).toStrictEqual([
+      "Must be below Z2 to Z3 (75% CP).",
+      "Must be above Z1 to Z2 (75% CP).",
       null,
       null,
     ]);

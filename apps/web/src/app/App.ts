@@ -11,7 +11,7 @@ import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
 import { Html, HtmlHead, HtmlSubscription } from "effect/ui/html";
-import { afterGuard, LeaveGuard } from "./leaveGuard.ts";
+import { afterGuard, leaveDialog, LeaveGuard, UnsavedForms } from "./leaveGuard.ts";
 import {
   askSession,
   endedInRender,
@@ -109,6 +109,8 @@ const currentLink = (route: AppRoute): string =>
 /** The state of the sign-out button. A failure keeps the session and offers a retry. */
 const SignOutState = UiSchema.TaggedEnum({
   Idle: {},
+  /** The page has unsaved changes, so the runner decides first. */
+  Asking: {},
   Working: {},
   Failed: {},
 });
@@ -125,6 +127,8 @@ const AppMessage = UiSchema.TaggedEnum({
   ChangedVisibility: { visible: Schema.Boolean, marker: Marker },
   ReturnedToPage: { marker: Marker },
   ClickedSignOut: {},
+  StayedSignedIn: {},
+  ConfirmedSignOut: {},
   SignedOut: { marker: Marker },
   ClosedPages: {},
   FailedSignOut: {},
@@ -588,6 +592,7 @@ export const App = Html.component({
   }),
   message: AppMessage,
   queries: { session: { query: GetSession, args: () => ({}) } },
+  reads: { forms: UnsavedForms },
 })
   .make({
     init: ($) => ({
@@ -625,7 +630,12 @@ export const App = Html.component({
           : $.evolve({ owner: afterReturn($.model.owner, marker, $.model.route) }).run(
               checkSession(),
             ),
-      ClickedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
+      ClickedSignOut: ($) =>
+        $.reads.forms > 0
+          ? $.evolve({ signOut: SignOutState.Asking() })
+          : $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
+      StayedSignedIn: ($) => $.evolve({ signOut: SignOutState.Idle() }),
+      ConfirmedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
       SignedOut: ($, { marker }) =>
         $.evolve({ signOut: SignOutState.Idle(), owner: PageOwner.Visitor({ marker }) }).run(
           afterGuard(() => AppMessage.ClosedPages()),
@@ -684,7 +694,6 @@ export const App = Html.component({
                 ),
               )
           : null,
-        LeaveGuard(h, { key: "leave-guard" }),
         timeZoneSync(h, shown, route),
         signingIn && keptPages(owner).length === 0
           ? null
@@ -701,6 +710,12 @@ export const App = Html.component({
                   },
                 }),
               ),
+        // The question comes after the pages, so it is above an open sheet of a page.
+        LeaveGuard(h, { key: "leave-guard" }),
+        leaveDialog(h, shown !== null && signOut._tag === "Asking", {
+          stay: AppMessage.StayedSignedIn(),
+          leave: AppMessage.ConfirmedSignOut(),
+        }),
       );
     },
   })
