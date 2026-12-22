@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, layer, vi } from "@effect/vitest";
 import type { TrainingPlan } from "@leveret/contract/Plan";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -16,7 +17,16 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { handleWebRequest } from "../src/app/webRoutes.ts";
-import { apiRoutes, prepareRoutes, samplePlan, sampleRun, unauthorized } from "./apiFake.ts";
+import {
+  apiRoutes,
+  prepareRoutes,
+  sampleDeletion,
+  samplePlan,
+  sampleRun,
+  sampleSettings,
+  unauthorized,
+} from "./apiFake.ts";
+import { chart, chartHost, chartKey } from "./chartInput.ts";
 
 /** A marathon plan whose goal time is `goalSec`. */
 const planWithGoal = (goalSec: number): TrainingPlan => ({
@@ -47,18 +57,27 @@ interface Browser {
   online: boolean;
   session: "answers" | "fails" | "hangs";
   broken: string | null;
+  /** The manual CP of the settings, in watts. */
+  manualCp: number;
   account: string | null;
   passkey: string;
   writes: ReadonlyArray<Write>;
+  /** The paths of the reads that need a session. */
+  reads: ReadonlyArray<string>;
+  /** The day of the scheduled deletion of the account. */
+  deletion: string | null;
 }
 
 const freshBrowser: Browser = {
   online: true,
   session: "answers",
   broken: null,
+  manualCp: 317,
   account: "user-1",
   passkey: "user-1",
   writes: [],
+  reads: [],
+  deletion: null,
 };
 
 const browser: Browser = { ...freshBrowser };
@@ -68,23 +87,39 @@ const notFound = {
   body: { _tag: "@leveret/contract/NotFoundError", message: "Not found." },
 };
 
+/** The answer of an endpoint of the fake API that no test changes. */
+const sampleAnswer = (method: string, path: string) => {
+  const answer = prepareRoutes[`${method} ${path}`] ?? prepareRoutes[path] ?? notFound;
+  return "status" in answer ? answer : (answer[0] ?? notFound);
+};
+
 /** The answer of an endpoint that needs a session. */
-const protectedAnswer = (user: string, method: string, path: string, body: string) => {
-  if (method !== "GET") {
-    browser.writes = [...browser.writes, { user, path, body }];
+const protectedAnswer = (user: string, method: string, path: string) => {
+  if (path === "/account/deletion") {
+    return { status: 200, body: { ...sampleDeletion, scheduledFor: browser.deletion } };
   }
   if (path === "/plan") {
     const plan = planWithGoal(user === "user-1" ? 19_800 : 14_400);
     return { status: 200, body: { version: 1, plan } };
   }
-  const answer = prepareRoutes[`${method} ${path}`] ?? prepareRoutes[path] ?? notFound;
-  return "status" in answer ? answer : (answer[0] ?? notFound);
+  if (path === "/settings") {
+    const settings = { ...sampleSettings, cpMode: "manual", manualCpWatts: browser.manualCp };
+    return { status: 200, body: { version: 1, settings } };
+  }
+  return sampleAnswer(method, path);
 };
 
-const answerOf = (method: string, path: string, body: string) => {
-  if (!browser.online || path === browser.broken) {
-    return { status: 503, body: {} };
+/** Keeps each read, and each write with its user, for the assertions. */
+const record = (user: string | null, method: string, path: string, body: string): void => {
+  if (method === "GET") {
+    browser.reads = [...browser.reads, path];
+  } else if (user !== null) {
+    browser.writes = [...browser.writes, { user, path, body }];
   }
+};
+
+/** The answer of an endpoint of the sign-in, or `null` for another path. */
+const signInAnswer = (path: string) => {
   if (path === "/auth/logout") {
     browser.account = null;
     return { status: 200, body: { ok: true } };
@@ -96,13 +131,26 @@ const answerOf = (method: string, path: string, body: string) => {
   if (path === "/auth/passkey/login/verify") {
     browser.account = browser.passkey;
   }
-  const user = browser.account;
-  if (user === null) {
-    return unauthorized;
+  return Str.startsWith("/auth/")(path) ? sessionAnswer(browser.account) : null;
+};
+
+/** The answer of the session check for a user. */
+const sessionAnswer = (user: string | null) =>
+  user === null
+    ? unauthorized
+    : { status: 200, body: { userId: user, deviceId: "d1", expiresAt: 1_900_000_000_000 } };
+
+const answerOf = (method: string, path: string, body: string) => {
+  if (!browser.online || path === browser.broken) {
+    return { status: 503, body: {} };
   }
-  return Str.startsWith("/auth/")(path)
-    ? { status: 200, body: { userId: user, deviceId: "d1", expiresAt: 1_900_000_000_000 } }
-    : protectedAnswer(user, method, path, body);
+  const signIn = signInAnswer(path);
+  if (signIn !== null) {
+    return signIn;
+  }
+  const user = browser.account;
+  record(user, method, path, body);
+  return user === null ? unauthorized : protectedAnswer(user, method, path);
 };
 
 const bodyText = (request: HttpClientRequest.HttpClientRequest): string =>
@@ -140,26 +188,47 @@ const appTest = (url: string) =>
     AtomRegistry.layer,
     Layer.succeed(HttpClient.HttpClient, tab),
     TestGlobalEvents.layer,
-  ).pipe(Layer.provideMerge(TestHost.layer()));
+  ).pipe(Layer.provideMerge(chartHost), Layer.provideMerge(TestHost.layer()));
 
-/** The `localStorage` that all tabs of the browser share. */
+/** The `localStorage` that all tabs of the browser share. A full one takes no value. */
 const storage = new Map<string, string>();
+const full = { now: false };
 
 const localStorage = {
   getItem: (key: string) => storage.get(key) ?? null,
   setItem: (key: string, value: string) => {
+    if (full.now) {
+      Effect.runSync(Effect.die("QuotaExceededError"));
+    }
     storage.set(key, value);
+  },
+  removeItem: (key: string) => {
+    storage.delete(key);
   },
 };
 
 const MARKER_KEY = "leveret.session-marker";
 
+/** The number of session changes in other tabs. */
+let changes = 0;
+
 /** A sign-in or a sign-out in another tab: the session changes and the tab writes a new marker. */
 const inOtherTab = (account: string | null) =>
   Effect.gen(function* () {
     browser.account = account;
-    storage.set(MARKER_KEY, `0.${storage.size}.${account}`);
+    storage.set(MARKER_KEY, `${(changes += 1)}.${account}`);
     yield* TestGlobalEvents.fireCustomEvent("leveret:session-marker");
+    yield* TestHost.settle;
+  });
+
+/** A sign-in in another tab that finds a full `localStorage`: the marker comes only as a message. */
+const inOtherTabWithoutStorage = (account: string) =>
+  Effect.gen(function* () {
+    full.now = true;
+    browser.account = account;
+    storage.delete(MARKER_KEY);
+    const now = yield* Clock.currentTimeMillis;
+    yield* TestGlobalEvents.fireCustomEvent("leveret:session-marker", { detail: `${now}.7` });
     yield* TestHost.settle;
   });
 
@@ -207,6 +276,7 @@ describe("a session that ends while a page is open", () => {
   beforeEach(() => {
     Object.assign(browser, freshBrowser);
     storage.clear();
+    full.now = false;
     vi.stubGlobal("localStorage", localStorage);
     vi.stubGlobal("PublicKeyCredential", FakeCredential);
     vi.stubGlobal("AuthenticatorAssertionResponse", FakeAssertion);
@@ -393,6 +463,34 @@ describe("a session that ends while a page is open", () => {
       }),
     );
 
+    it.effect("hides the page when the marker does not fit in a full storage", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        browser.session = "fails";
+        yield* inOtherTabWithoutStorage("user-2");
+        expect(isShown(play)).toBe(false);
+        yield* play.expect(signOut).toBeAbsent();
+        yield* play.expect(retry).toExist();
+        browser.session = "answers";
+        yield* play.click(retry);
+        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("4:00:00");
+      }),
+    );
+
+    it.effect("hides the page at a return after a marker that no tab could keep or send", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        full.now = true;
+        browser.session = "fails";
+        browser.account = "user-2";
+        storage.delete(MARKER_KEY);
+        yield* TestGlobalEvents.fire("window", "focus");
+        yield* TestHost.settle;
+        expect(isShown(play)).toBe(false);
+      }),
+    );
+
     it.effect("writes a new marker at a sign-in and at a sign-out", () =>
       Effect.gen(function* () {
         const play = yield* editGoal;
@@ -480,6 +578,110 @@ describe("a session that ends while a page is open", () => {
     );
   });
 
+  layer(appTest("/prepare"), { buildPerTest: true })("/prepare and a session that ends", (it) => {
+    const planTitle = HtmlLocator.role("heading", { name: "Training plan" });
+
+    it.effect("opens the page of the last link after the sign-in in another tab", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* inOtherTab(null);
+        browser.reads = [];
+        yield* goTo(AppRoute.Plan());
+        yield* goTo(AppRoute.Fitness());
+        yield* goTo(AppRoute.Plan());
+        yield* play.expect(signIn).toExist();
+        yield* play.expect(planTitle).toBeAbsent();
+        // A hidden page that read its data would get 401 and start a check of the session.
+        expect(browser.reads).toStrictEqual([]);
+
+        yield* inOtherTab("user-1");
+        yield* play.expect(planTitle).toExist();
+        yield* play.expect(signOut).toExist();
+        yield* play.expect(Locator.text("Signed out")).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+      }),
+    );
+  });
+
+  layer(appTest("/runs"), { buildPerTest: true })("/runs and a session that ends", (it) => {
+    it.effect("reads the runs again after a read that failed for want of a session", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        browser.reads = [];
+        yield* inOtherTab(null);
+        expect(browser.reads).toStrictEqual([]);
+        yield* inOtherTab("user-1");
+        yield* play.expect(signOut).toExist();
+        expect(browser.reads).toContain("/runs");
+        expect(browser.reads).toContain("/fitness");
+      }),
+    );
+
+    it.effect("stops the clock of a hidden page", () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(sampleRun.startedAt);
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const thisWeek = Locator.text("This week");
+        yield* play.expect(thisWeek).toExist();
+        browser.session = "hangs";
+        yield* inOtherTab("user-1");
+        yield* TestClock.adjust("14 days");
+        yield* TestHost.settle;
+        yield* play.expect(thisWeek).toExist();
+        browser.session = "answers";
+        yield* play.click(retry);
+        yield* play.expect(signOut).toExist();
+        yield* play.expect(thisWeek).toBeAbsent();
+      }),
+    );
+  });
+
+  layer(appTest("/signin"), { buildPerTest: true })("/signin beside another tab", (it) => {
+    const create = HtmlLocator.role("button", { name: "Create account with passkey" });
+
+    it.effect("offers no second account after a registration in another tab", () =>
+      Effect.gen(function* () {
+        browser.account = null;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(create).toExist();
+        browser.session = "hangs";
+        yield* inOtherTab("user-2");
+        yield* play.expect(create).toBeAbsent();
+        yield* TestClock.adjust("3 seconds");
+        browser.session = "answers";
+        yield* play.click(retry);
+        yield* play.expect(create).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("link", { name: "Go to runs" })).toExist();
+      }),
+    );
+
+    it.effect("offers the account again when the other tab signs out", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(create).toBeAbsent();
+        yield* inOtherTab(null);
+        yield* play.expect(create).toExist();
+      }),
+    );
+  });
+
+  layer(appTest("/settings"), { buildPerTest: true })("/settings beside another tab", (it) => {
+    it.effect("shows a deletion that another tab schedules and cancels", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+        const scheduled = Locator.text("Deletion scheduled for 31 Dec 2026");
+        yield* play.expect(scheduled).toBeAbsent();
+        browser.deletion = "2026-12-31T08:00:00.000Z";
+        yield* inOtherTab("user-1");
+        yield* play.expect(scheduled).toExist();
+        browser.deletion = null;
+        yield* inOtherTab("user-1");
+        yield* play.expect(scheduled).toBeAbsent();
+      }),
+    );
+  });
+
   layer(appTest("/settings"), { buildPerTest: true })("/settings", (it) => {
     it.effect("keeps the typed shoe when the settings do not load after the sign-in", () =>
       Effect.gen(function* () {
@@ -510,6 +712,120 @@ describe("a session that ends while a page is open", () => {
         yield* play.expect(signOut).toExist();
         expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Brand")))).toBe("Hoka");
         expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Model")))).toBe("Clifton 9");
+      }),
+    );
+  });
+
+  /** Ends the session, and signs the same user in while the API cannot read `path`. */
+  const signInWithout = (path: string) =>
+    Effect.gen(function* () {
+      yield* inOtherTab(null);
+      browser.broken = path;
+      yield* inOtherTab("user-1");
+    });
+
+  const notRefreshed = Locator.text("Not refreshed");
+
+  /** The enabled state of a button. */
+  const isDisabled = (play: Page, name: string): boolean =>
+    play.root.all(Locator.and(HtmlLocator.role("button", { name }), Locator.attr("disabled")))
+      .length > 0;
+
+  layer(appTest("/settings"), { buildPerTest: true })("/settings with an old CP", (it) => {
+    it.effect("keeps a boundary in watts and saves no zone from the old CP", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const boundary = HtmlLocator.label("Z1 to Z2");
+        yield* play.click(HtmlLocator.role("button", { name: "W" }));
+        yield* play.type(boundary, "235");
+        expect(isDisabled(play, "Save zones")).toBe(false);
+        yield* play.expect(notRefreshed).toBeAbsent();
+
+        browser.manualCp = 258;
+        yield* signInWithout("/settings");
+        yield* play.expect(signOut).toExist();
+        yield* play.expect(notRefreshed).toExist();
+        expect(HtmlLocator.value(play.root.get(boundary))).toBe("235");
+        expect(isDisabled(play, "Save zones")).toBe(true);
+
+        browser.broken = null;
+        yield* play.click(retry);
+        yield* play.expect(notRefreshed).toBeAbsent();
+        yield* play.expect(Locator.text("CP 258 W")).toExist();
+        expect(isDisabled(play, "Save zones")).toBe(false);
+      }),
+    );
+  });
+
+  layer(appTest("/plan"), { buildPerTest: true })("/plan with an old plan", (it) => {
+    it.effect("sends no plan that it computes from the old one, and keeps the new goal", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        yield* signInWithout("/plan");
+        yield* play.expect(notRefreshed).toExist();
+        yield* play.change(goal, "5:20:00");
+        expect(browser.writes).toStrictEqual([]);
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
+        yield* play.expect(Locator.text("Plan not saved.")).toExist();
+
+        browser.broken = null;
+        const banner = Locator.attr("data-tone", "offline");
+        yield* play.click(Locator.inside(banner, retry));
+        yield* play.expect(notRefreshed).toBeAbsent();
+        yield* play.click(retry);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        expect(browser.writes).toHaveLength(1);
+        expect(browser.writes[0]?.body).toContain('"targetMinSec":19200');
+      }),
+    );
+  });
+
+  /** The pages that keep their values after a failed read, with the path of the read. */
+  const OLD_PAGES = [
+    ["/runs", "/runs"],
+    ["/fitness", "/fitness"],
+    ["/prepare", "/routes"],
+    [`/runs/${sampleRun.id}`, `/runs/${sampleRun.id}`],
+  ] as const;
+
+  for (const [url, path] of OLD_PAGES) {
+    layer(appTest(url), { buildPerTest: true })(`${url} after a failed read`, (it) => {
+      it.effect("keeps its content and marks it as not refreshed", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const before = play.root.all(Locator.attr("data-cell")).length;
+          const headings = play.root.all(HtmlLocator.role("heading")).length;
+          yield* signInWithout(path);
+          yield* play.expect(signOut).toExist();
+          yield* play.expect(notRefreshed).toExist();
+          expect(play.root.all(HtmlLocator.role("heading"))).toHaveLength(headings);
+          expect(play.root.all(Locator.attr("data-cell"))).toHaveLength(before);
+          browser.broken = null;
+          yield* play.click(retry);
+          yield* play.expect(notRefreshed).toBeAbsent();
+        }),
+      );
+    });
+  }
+
+  layer(appTest(`/runs/${sampleRun.id}`), { buildPerTest: true })("an old run", (it) => {
+    it.effect("selects a range of the shown run, and trims it only after a refresh", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const range = HtmlLocator.role("region", { name: "Selected range" });
+        yield* signInWithout(`/runs/${sampleRun.id}`);
+        yield* play.fire(chart, "keydown", chartKey("Home"));
+        yield* play.fire(chart, "keydown", chartKey("End", true));
+        yield* play.expect(range).toExist();
+        expect(isDisabled(play, "Trim to selection")).toBe(true);
+        expect(isDisabled(play, "Save as stretch")).toBe(true);
+        expect(play.root.head().title).not.toBe("Run");
+
+        browser.broken = null;
+        yield* play.click(retry);
+        yield* play.expect(range).toExist();
+        expect(isDisabled(play, "Trim to selection")).toBe(false);
+        expect(isDisabled(play, "Save as stretch")).toBe(false);
       }),
     );
   });

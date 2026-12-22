@@ -28,9 +28,13 @@ import {
   GetFitness,
   GetPlan,
   GetSettings,
+  isOld,
   LeveretClient,
   ListRuns,
   PlanTag,
+  shownRuns,
+  shownSettings,
+  shownValue,
   userQueryArgs,
   writeFailureText,
 } from "../leveret.ts";
@@ -70,7 +74,7 @@ import {
 } from "../plan.ts";
 import { PlanSave } from "../planSave.ts";
 import { CpUpdateCard } from "./plan/CpUpdateCard.ts";
-import { ariaFlag, loading, pageHeading, readFailure } from "../view.ts";
+import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } from "../view.ts";
 
 const RaceDistanceSchema = Schema.Literals(["5k", "10k", "half", "marathon"]);
 const AdaptationSchema = PlanAdaptationKind;
@@ -198,7 +202,7 @@ const latestFitness = (fitness: FitnessReportDocument | null): number | null => 
 
 /** The fitness of a loaded report, or `null`. */
 const fitnessOf = (fitness: AsyncResult.AsyncResult<FitnessReportDocument, unknown>) =>
-  latestFitness(AsyncResult.isSuccess(fitness) ? fitness.value : null);
+  latestFitness(shownValue(fitness));
 
 /**
  * The current block of a model: the held block, or the starter season from
@@ -223,6 +227,20 @@ const DRAFT_START = "2001-01-01";
 /** The block that the editor shows: the current block, or the starter season before the clock. */
 const shownBlock = (model: PlanModel, fitness: number | null): PlanBlock =>
   currentBlock(model, fitness) ?? { weeks: starterWeeks(fitness, DRAFT_START), adaptations: [] };
+
+/** The goal race and the block after a new goal time, or `null` when the time changes nothing. */
+const goalEdit = (
+  model: PlanModel,
+  fitness: number | null,
+  goalSec: number,
+): { readonly goalRace: GoalRace | null; readonly block: PlanBlock } | null => {
+  const block = currentBlock(model, fitness);
+  if (block === null || model.startDate === null) {
+    return null;
+  }
+  const goalRace = goalRaceWith(model.goalRace, model.distance, goalSec, model.startDate);
+  return goalRace === model.goalRace ? null : { goalRace, block };
+};
 
 /** The save fields of a model while one more save is on its way. */
 const savingFields = (model: PlanModel): Pick<PlanModel, "saving" | "saveFailure"> => ({
@@ -389,7 +407,7 @@ const GOAL_PROBLEM =
   "Enter the goal time as H:MM:SS (for example 1:29:00). The plan keeps the last valid goal.";
 
 /** The goal controls of the page head: the race distance and the goal time. */
-const goalControls = (h: Html.H<PlanMessage>, model: PlanModel) => {
+const goalControls = (h: Html.H<PlanMessage>, model: PlanModel, old: boolean) => {
   const typed = parseGoalClock(model.goal, model.distance);
   const problem = model.goalInvalid && typed === null;
   return [
@@ -400,6 +418,7 @@ const goalControls = (h: Html.H<PlanMessage>, model: PlanModel) => {
         "Distance",
         h.select
           .class("rr-select")
+          .disabled(old)
           .on("change", ({ value }) => PlanMessage.ChoseDistance({ value }))
           .children(
             Arr.map(RaceDistanceSchema.literals, (distance) =>
@@ -437,7 +456,7 @@ const goalControls = (h: Html.H<PlanMessage>, model: PlanModel) => {
  * The fields stay open while the goal time does not parse, so the runner
  * can fix it.
  */
-const goalEditor = (h: Html.H<PlanMessage>, model: PlanModel, problem: boolean) => {
+const goalEditor = (h: Html.H<PlanMessage>, model: PlanModel, problem: boolean, old: boolean) => {
   const open = model.editingGoal || problem;
   return [
     h.button
@@ -455,7 +474,7 @@ const goalEditor = (h: Html.H<PlanMessage>, model: PlanModel, problem: boolean) 
           .key("goal-fields")
           .class("rr-plan-goal-fields")
           .attrs({ id: "plan-goal-fields", role: "group", "aria-label": "Goal" })
-          .children(goalControls(h, model))
+          .children(goalControls(h, model, old))
       : null,
   ];
 };
@@ -1109,7 +1128,7 @@ const diffTable = <M>(
  * button. An adaptation that came with the plan is already in the block
  * weeks, and the editor has no block from before it, so it has no button.
  */
-const changeList = (h: Html.H<PlanMessage>, block: PlanBlock, firstNew: number) =>
+const changeList = (h: Html.H<PlanMessage>, block: PlanBlock, firstNew: number, old: boolean) =>
   h.div.class("rr-plan-changes").children(
     h.p.attr("aria-hidden", "true").children("Applied changes"),
     h.ul.attr("aria-label", "Applied changes").children(
@@ -1123,6 +1142,7 @@ const changeList = (h: Html.H<PlanMessage>, block: PlanBlock, firstNew: number) 
             : h.button
                 .attrs({ type: "button", "aria-label": `Remove ${name}` })
                 .class("rr-button", "rr-button-quiet")
+                .disabled(old)
                 .on("click", PlanMessage.RemovedChange({ index }))
                 .children("Remove"),
         );
@@ -1147,13 +1167,14 @@ const changeKindTabs = (h: Html.H<PlanMessage>, model: PlanModel) =>
     );
 
 /** The actions of a plan change: undo, and preview, or cancel and apply while it shows. */
-const adaptActions = (h: Html.H<PlanMessage>, model: PlanModel) => {
+const adaptActions = (h: Html.H<PlanMessage>, model: PlanModel, old: boolean) => {
   const undo = model.history.length;
   const action = (key: string, quiet: boolean, message: PlanMessage, text: string) =>
     h.button
       .key(key)
       .attr("type", "button")
       .class("rr-button", quiet && "rr-button-quiet")
+      .disabled(old && (key === "undo" || key === "apply"))
       .on("click", message)
       .children(text);
   return h.div
@@ -1181,7 +1202,7 @@ const adaptActions = (h: Html.H<PlanMessage>, model: PlanModel) => {
  * the preview of the changed weeks, the applied changes, and the actions.
  * A change applies only after its preview.
  */
-const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) => {
+const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock, old: boolean) => {
   const { applied, proposal, preview } = seasonPreview(model, block);
   const rows = planDiff(applied, preview);
   return h.section
@@ -1195,7 +1216,7 @@ const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) =
       proposal === null ? null : diffTable(h, block, model.startDate !== null, applied, preview),
       block.adaptations.length === 0
         ? null
-        : changeList(h, block, firstNewAdaptation({ block, history: model.history })),
+        : changeList(h, block, firstNewAdaptation({ block, history: model.history }), old),
       h.div
         .class("rr-plan-adapt-foot")
         .children(
@@ -1204,7 +1225,7 @@ const adaptCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) =
               ? null
               : `${rows.length} ${rows.length === 1 ? "week changes" : "weeks change"}`,
           ),
-          adaptActions(h, model),
+          adaptActions(h, model, old),
         ),
     );
 };
@@ -1428,6 +1449,7 @@ const saveStatus = (
     "saving" | "saveState" | "saveFailure" | "goalInvalid" | "goal" | "distance"
   >,
   hasSavedPlan: boolean,
+  old: boolean,
 ) => {
   const view = saveView(model, hasSavedPlan);
   if (view === "failed") {
@@ -1438,10 +1460,13 @@ const saveStatus = (
         h.p
           .attr("role", "alert")
           .class("rr-alert")
-          .children(`Plan not saved. ${model.saveFailure ?? ""}`),
+          .children(
+            model.saveFailure === null ? "Plan not saved." : `Plan not saved. ${model.saveFailure}`,
+          ),
         h.button
           .attr("type", "button")
           .class("rr-button", "rr-button-quiet", "rr-button-sm")
+          .disabled(old)
           .on("click", PlanMessage.RetriedSave())
           .children("Retry"),
       );
@@ -1470,11 +1495,17 @@ const saveStatus = (
  * end of the adaptations. Each save sends every field that the runner did
  * not change as the API gave it. Without a saved plan, the editor starts
  * from the starter season. Each applied or removed change, and each new
- * race or goal time, saves the whole plan with `PUT /plan`.
+ * race or goal time, saves the whole plan with `PUT /plan`. `old` tells that
+ * the plan is older than its last read. The editor computes each save from the
+ * plan, so no save starts then, and a new goal time waits for `Retry`.
  */
 const PlanEditor = Html.component({
   name: "PlanEditor",
-  props: Schema.Struct({ userId: Schema.String, saved: Schema.NullOr(TrainingPlan) }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    saved: Schema.NullOr(TrainingPlan),
+    old: Schema.Boolean,
+  }),
   model: PlanModel,
   message: PlanMessage,
   queries: {
@@ -1529,24 +1560,22 @@ const PlanEditor = Html.component({
         }),
       CommittedGoal: ($) => {
         const goalSec = parseGoalClock($.model.goal, $.model.distance);
-        const block = currentBlock($.model, fitnessOf($.queries.fitness));
         if (goalSec === null) {
           return $.evolve({ goalInvalid: true });
         }
-        if (block === null || $.model.startDate === null) {
+        const edit = goalEdit($.model, fitnessOf($.queries.fitness), goalSec);
+        if (edit === null) {
           return $.evolve({ goalInvalid: false });
         }
-        const goalRace = goalRaceWith(
-          $.model.goalRace,
-          $.model.distance,
-          goalSec,
-          $.model.startDate,
-        );
-        return goalRace === $.model.goalRace
-          ? $.evolve({ goalInvalid: false })
-          : $.evolve({ goalInvalid: false, goalRace, block, ...savingFields($.model) }).run(
-              saveOf($.props.userId, goalRace, block),
-              savingOf($.props.userId, goalRace),
+        const next = { goalInvalid: false, ...edit };
+        const { userId } = $.props;
+        return $.props.old || isOld($.queries.fitness)
+          ? $.evolve({ ...next, saveState: "failed", saveFailure: null }).run(
+              PlanSave.set(userId, { kind: "failed", goalRace: edit.goalRace }),
+            )
+          : $.evolve({ ...next, ...savingFields($.model) }).run(
+              saveOf(userId, edit.goalRace, edit.block),
+              savingOf(userId, edit.goalRace),
             );
       },
       ToggledGoalEditor: ($) => $.evolve({ editingGoal: !$.model.editingGoal }),
@@ -1627,12 +1656,11 @@ const PlanEditor = Html.component({
         }).run(settledOf($.props.userId, $.model, "failed")),
     },
     view: (h, model) => {
-      const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
-      const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : [];
-      const settings = AsyncResult.isSuccess(h.queries.settings)
-        ? h.queries.settings.value.settings
-        : null;
+      const fitness = shownValue(h.queries.fitness);
+      const runs = shownRuns(h.queries.runs) ?? [];
+      const settings = shownSettings(h.queries.settings);
       const unit = unitOf(h.queries.settings);
+      const old = h.props.old || isOld(h.queries.fitness);
       const block = shownBlock(model, latestFitness(fitness));
       const cpWatts = cpOf(fitness, settings);
       const prediction = predictRace(model.distance, cpWatts, runs);
@@ -1645,10 +1673,13 @@ const PlanEditor = Html.component({
             h.div
               .class("rr-plan-actions")
               .children(
-                saveStatus(h, model, h.props.saved !== null),
-                goalEditor(h, model, problem),
+                saveStatus(h, model, h.props.saved !== null, old),
+                goalEditor(h, model, problem, old),
               ),
           ),
+        h.props.old
+          ? notRefreshed(h)
+          : oldBanner(h, [h.queries.fitness, h.queries.settings, h.queries.runs]),
         problem
           ? h.p
               .class("rr-alert", "rr-plan-problem")
@@ -1658,7 +1689,7 @@ const PlanEditor = Html.component({
         goalCard(h, model, prediction, cpWatts, unit),
         seasonCard(h, model, block, unit),
         h.div.class("rr-plan-bottom").children(
-          adaptCard(h, model, block),
+          adaptCard(h, model, block, old),
           CpUpdateCard(h, {
             key: `cp-update-${h.props.userId}`,
             props: { userId: h.props.userId },
@@ -1703,7 +1734,7 @@ export const PlanPage = Html.component({
           onSome: (document) =>
             PlanEditor(h, {
               key: `plan-${h.props.userId}`,
-              props: { userId: h.props.userId, saved: document.plan },
+              props: { userId: h.props.userId, saved: document.plan, old: isOld(h.queries.plan) },
             }),
           onNone: () => [
             pageHeading(h, "Training plan"),

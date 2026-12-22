@@ -14,11 +14,21 @@ import { Html } from "effect/ui/html";
 import { clockSubscription } from "../clock.ts";
 import { effectiveCp } from "../criticalPower.ts";
 import { clockText, finite, numberText } from "../format.ts";
-import { GetFitness, GetRecords, GetSettings, ListRuns, userQueryArgs } from "../leveret.ts";
+import {
+  GetFitness,
+  GetRecords,
+  GetSettings,
+  keptResult,
+  ListRuns,
+  shownRuns,
+  shownSettings,
+  shownValue,
+  userQueryArgs,
+} from "../leveret.ts";
 import { predictRace } from "../plan.ts";
 import { AppRoute } from "../routes.ts";
 import { effortEligibility, isoDate } from "../runStats.ts";
-import { ariaFlag, loading, pageHeading, readFailure } from "../view.ts";
+import { ariaFlag, loading, oldBanner, pageHeading, readFailure } from "../view.ts";
 import {
   cpHistoryCard,
   type PowerDuration,
@@ -635,22 +645,16 @@ export const FitnessPage = Html.component({
         h.div
           .class("rr-page-head")
           .children(pageHeading(h, "Fitness and critical power"), rangeControl(h, model.range)),
-        AsyncResult.match(h.queries.fitness, {
+        oldBanner(h, [h.queries.fitness, h.queries.runs, h.queries.records, h.queries.settings]),
+        AsyncResult.match(keptResult(h.queries.fitness), {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) =>
-            report(
-              h,
-              value,
-              AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : [],
-              {
-                ...model,
-                records: AsyncResult.isSuccess(h.queries.records) ? h.queries.records.value : null,
-                settings: AsyncResult.isSuccess(h.queries.settings)
-                  ? h.queries.settings.value.settings
-                  : null,
-              },
-            ),
+            report(h, value, shownRuns(h.queries.runs) ?? [], {
+              ...model,
+              records: shownValue(h.queries.records),
+              settings: shownSettings(h.queries.settings),
+            }),
         }),
       ),
   })

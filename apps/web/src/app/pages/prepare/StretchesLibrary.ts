@@ -36,16 +36,17 @@ import {
 } from "../../units.ts";
 import {
   GetSettings,
+  keptResult,
   LeveretClient,
   ListRoutes,
   ListStretches,
+  shownValue,
   StretchesTag,
-  writeFailureText,
   userQueryArgs,
-  keptResult,
+  writeFailureText,
 } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
-import { ariaFlag, loading, readFailure } from "../../view.ts";
+import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
 import { routeMap } from "./RoutesLibrary.ts";
 
 /** The text fields of the new stretch form, and the unit of the distance. */
@@ -981,6 +982,7 @@ export const StretchesLibrary = Html.component({
           model.saved === null
             ? null
             : h.p.attr("role", "status").class("rr-status").children(`Saved: ${model.saved}`),
+          oldBanner(h, [h.queries.stretches, h.queries.routes, h.queries.settings]),
           AsyncResult.match(keptResult(h.queries.stretches), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
@@ -996,12 +998,7 @@ export const StretchesLibrary = Html.component({
                     : detailCard(
                         h,
                         chosen,
-                        stretchRoute(
-                          AsyncResult.isSuccess(h.queries.routes)
-                            ? h.queries.routes.value.routes
-                            : [],
-                          chosen,
-                        ),
+                        stretchRoute(shownValue(h.queries.routes)?.routes ?? [], chosen),
                         unit,
                       ),
                 );

@@ -20,18 +20,20 @@ import { compareTable } from "../../compareTable.ts";
 import { numberText, signedWhole } from "../../format.ts";
 import {
   GetSettings,
+  keptResult,
   LeveretClient,
   ListRuns,
   ListShoes,
   ShoesTag,
-  writeFailureText,
+  shownRuns,
+  shownValue,
   userQueryArgs,
-  keptResult,
+  writeFailureText,
 } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
 import { FAMILY_NAMES } from "../../runStats.ts";
 import { distanceNumber, UNIT_HEADS, unitOf, typedMetres } from "../../units.ts";
-import { ariaFlag, loading, readFailure } from "../../view.ts";
+import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
 /**
@@ -626,9 +628,9 @@ export const ShoesCard = Html.component({
     },
     view: (h, model) => {
       const unit = unitOf(h.queries.settings);
-      const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
+      const shoes = shownValue(h.queries.shoes)?.shoes ?? [];
       const confirming = Arr.findFirst(shoes, (shoe) => shoe.id === model.confirming);
-      const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
+      const runs = shownRuns(h.queries.runs);
       return h.div.class("rr-set-stack").children(
         model.state._tag === "Closed" ? null : shoeForm(h, model.form, model.state),
         h.section
@@ -649,6 +651,7 @@ export const ShoesCard = Html.component({
             model.failure === null
               ? null
               : h.p.attr("role", "alert").class("rr-alert", "rr-set-flush").children(model.failure),
+            oldBanner(h, [h.queries.shoes]),
             AsyncResult.match(keptResult(h.queries.shoes), {
               onInitial: () => loading(h),
               onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),

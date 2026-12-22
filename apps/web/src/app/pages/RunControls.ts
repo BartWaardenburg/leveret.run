@@ -13,7 +13,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockText } from "../format.ts";
@@ -21,16 +20,17 @@ import {
   GetRun,
   LeveretClient,
   ListShoes,
-  RunsTag,
   runExportHref,
+  RunsTag,
   ShoesTag,
-  writeFailureText,
+  shownValue,
   userQueryArgs,
+  writeFailureText,
 } from "../leveret.ts";
 import { asUser } from "../pageUser.ts";
 import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
-import { ariaFlag } from "../view.ts";
+import { ariaFlag, oldBanner } from "../view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
@@ -227,6 +227,7 @@ const editForm = (
   form: RunForm,
   shoes: ReadonlyArray<Shoe>,
   saving: boolean,
+  old: boolean,
 ) =>
   h.form
     .class("rr-card", "rr-form", "rr-rv-edit")
@@ -291,7 +292,7 @@ const editForm = (
         h.button
           .attr("type", "submit")
           .class("rr-button")
-          .disabled(saving)
+          .disabled(saving || old)
           .children(saving ? "Saving" : "Save changes"),
       ),
     );
@@ -394,11 +395,12 @@ const panelBody = (
   panel: PanelTag,
   form: RunForm,
   shoes: ReadonlyArray<Shoe>,
+  old: boolean,
 ) => {
   switch (panel) {
     case "Editing":
     case "Saving":
-      return editForm(h, form, shoes, panel === "Saving");
+      return editForm(h, form, shoes, panel === "Saving", old);
     case "Confirming":
     case "Deleting":
       return deleteConfirmation(h, panel === "Deleting");
@@ -419,6 +421,7 @@ export const RunControls = Html.component({
   props: Schema.Struct({
     userId: Schema.String,
     run: RunSummary,
+    old: Schema.Boolean,
     gpx: Schema.Boolean,
     trim: Schema.NullOr(RunTrimRange),
     canRestore: Schema.Boolean,
@@ -489,7 +492,7 @@ export const RunControls = Html.component({
       FailedRestore: ($, { reason }) => $.evolve({ restoring: false, failure: reason }),
     },
     view: (h, model) => {
-      const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
+      const shoes = shownValue(h.queries.shoes)?.shoes ?? [];
       return h.section
         .class("rr-run-controls")
         .attr("aria-label", "Run controls")
@@ -499,8 +502,9 @@ export const RunControls = Html.component({
             saved: model.saved,
             gpx: h.props.gpx,
           }),
+          model.panel._tag === "Editing" ? oldBanner(h, [h.queries.shoes]) : null,
           h.props.canRestore ? trimRow(h, h.props.trim, model.restoring) : null,
-          panelBody(h, model.panel._tag, model.form, shoes),
+          panelBody(h, model.panel._tag, model.form, shoes, h.props.old),
           model.failure === null
             ? null
             : h.p.attr("role", "alert").class("rr-alert").children(model.failure),

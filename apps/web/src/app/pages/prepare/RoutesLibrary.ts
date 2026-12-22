@@ -31,16 +31,17 @@ import { AppRoute } from "../../routes.ts";
 import { distanceNumber, unitOf } from "../../units.ts";
 import {
   GetSettings,
+  keptResult,
   LeveretClient,
   ListRoutes,
   ListStretches,
   RoutesTag,
-  writeFailureText,
+  shownValue,
   userQueryArgs,
-  keptResult,
+  writeFailureText,
 } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
-import { ariaFlag, loading, readFailure } from "../../view.ts";
+import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 
@@ -712,9 +713,9 @@ const exportedRoute = (
   routes: AsyncResult.AsyncResult<{ readonly routes: ReadonlyArray<SavedRoute> }, unknown>,
   routeId: string | null,
 ): SavedRoute | null =>
-  routeId === null || !AsyncResult.isSuccess(routes)
-    ? null
-    : Option.getOrNull(Arr.findFirst(routes.value.routes, (route) => route.id === routeId));
+  Option.getOrNull(
+    Arr.findFirst(shownValue(routes)?.routes ?? [], (route) => route.id === routeId),
+  );
 
 /** The export of the route with an open export dialog, or `null`. */
 const exportOf = (
@@ -834,15 +835,15 @@ export const RoutesLibrary = Html.component({
     },
     view: (h, model) => {
       const unit = unitOf(h.queries.settings);
-      const counts = AsyncResult.isSuccess(h.queries.stretches)
-        ? stretchCounts(h.queries.stretches.value.stretches)
-        : null;
+      const stretches = shownValue(h.queries.stretches);
+      const counts = stretches === null ? null : stretchCounts(stretches.stretches);
       return h.section
         .class("rr-stack", "rr-prep-routes")
         .attr("aria-label", "Routes")
         .children(
           gpxImport(h, model.importing, model.notice),
           noticeLine(h, model.notice, h.props.saved),
+          oldBanner(h, [h.queries.routes, h.queries.stretches, h.queries.settings]),
           AsyncResult.match(keptResult(h.queries.routes), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),

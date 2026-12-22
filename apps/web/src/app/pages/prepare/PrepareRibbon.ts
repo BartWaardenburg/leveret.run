@@ -16,6 +16,7 @@ import {
   ListRoutes,
   ListRuns,
   ListStretches,
+  shownValue,
   userQueryArgs,
 } from "../../leveret.ts";
 import { distanceText, unitOf } from "../../units.ts";
@@ -163,13 +164,9 @@ export const PrepareRibbon = Html.component({
       const { routes, stretches, runs, fitness, settings } = h.queries;
       const cells =
         tab === "routes"
-          ? routeCells(
-              h,
-              AsyncResult.isSuccess(routes) ? routes.value.routes : null,
-              unitOf(settings),
-            )
+          ? routeCells(h, shownValue(routes)?.routes ?? null, unitOf(settings))
           : tab === "stretches"
-            ? stretchCells(h, AsyncResult.isSuccess(stretches) ? stretches.value.stretches : null)
+            ? stretchCells(h, shownValue(stretches)?.stretches ?? null)
             : workoutCells(h, runnerPhysiology(runs, fitness, settings));
       const live = liveState(tab === "routes" ? routes : tab === "stretches" ? stretches : runs);
       return h.div

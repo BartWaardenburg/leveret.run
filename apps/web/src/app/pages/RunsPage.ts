@@ -33,7 +33,15 @@ import {
   timeText,
 } from "../format.ts";
 import { clockSubscription } from "../clock.ts";
-import { GetFitness, GetSettings, ListRuns, ListShoes } from "../leveret.ts";
+import {
+  GetFitness,
+  GetSettings,
+  keptResult,
+  ListRuns,
+  ListShoes,
+  shownRuns,
+  shownValue,
+} from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
 import {
   type BestEffort,
@@ -52,7 +60,7 @@ import {
   shoeName,
 } from "../runStats.ts";
 import { distanceNumber, distanceText, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
-import { ariaFlag, familyBadge, loading, pageHeading, readFailure } from "../view.ts";
+import { ariaFlag, familyBadge, loading, oldBanner, pageHeading, readFailure } from "../view.ts";
 
 /** The size and the number of bars of the run signature in a row, as in the run row of the Paper design. */
 const SIGNATURE = { width: 176, height: 34, bars: 44 };
@@ -628,9 +636,9 @@ export const RunsPage = Html.component({
       props.shown ? [clockSubscription((now) => RunsMessage.ReadClock({ now }))] : [],
     head: () => [Head.title("Runs")],
     view: (h, model) => {
-      const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
-      const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
-      const loaded = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
+      const fitness = shownValue(h.queries.fitness);
+      const shoes = shownValue(h.queries.shoes)?.shoes ?? [];
+      const loaded = shownRuns(h.queries.runs);
       const context =
         loaded === null ? null : listContext(loaded, fitness, unitOf(h.queries.settings));
       const shown =
@@ -644,7 +652,8 @@ export const RunsPage = Html.component({
           shown === null ? null : shown.length,
           model,
         ),
-        AsyncResult.match(h.queries.runs, {
+        oldBanner(h, [h.queries.runs, h.queries.fitness, h.queries.shoes, h.queries.settings]),
+        AsyncResult.match(keptResult(h.queries.runs), {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) =>

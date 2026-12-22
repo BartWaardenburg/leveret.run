@@ -13,7 +13,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockText, finite, numberText } from "../../format.ts";
-import { GetRun, GetSettings } from "../../leveret.ts";
+import { GetRun, GetSettings, shownValue } from "../../leveret.ts";
 import { FAMILY_NAMES } from "../../runStats.ts";
 import { distanceText, unitOf } from "../../units.ts";
 
@@ -90,12 +90,13 @@ export const RunRibbon = Html.component({
     update: ($) => $.model,
     view: (h) => {
       const result = h.queries.run;
+      const detail = shownValue(result);
       const state = AsyncResult.isSuccess(result)
         ? "synced"
         : AsyncResult.isFailure(result)
           ? "offline"
           : "waiting";
-      const status = state === "synced" ? "Complete" : state === "offline" ? "Not loaded" : MISSING;
+      const status = detail !== null ? "Complete" : state === "offline" ? "Not loaded" : MISSING;
       return h.div
         .class("rr-ribbon")
         .attrs({ role: "region", "aria-label": "Run telemetry", tabindex: "0" })
@@ -112,9 +113,7 @@ export const RunRibbon = Html.component({
                 ),
                 h.dd(status),
               ),
-            ...(AsyncResult.isSuccess(result)
-              ? runCells(h, result.value, unitOf(h.queries.settings))
-              : []),
+            ...(detail === null ? [] : runCells(h, detail, unitOf(h.queries.settings))),
           ),
         );
     },

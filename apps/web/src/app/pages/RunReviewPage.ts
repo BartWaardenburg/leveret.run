@@ -26,7 +26,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Head } from "effect/ui";
+import { Command, Component, Head, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import {
   clockText,
@@ -43,13 +43,16 @@ import { DownloadGpx, gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
 import {
   GetRun,
   GetSettings,
+  isOld,
+  keptResult,
   LeveretClient,
   ListRuns,
   RunsTag,
   ShoesTag,
+  shownRuns,
+  shownValue,
   userQueryArgs,
   writeFailureText,
-  keptResult,
 } from "../leveret.ts";
 import { asUser } from "../pageUser.ts";
 import { distanceNumber, distanceText, paceIn, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
@@ -77,6 +80,7 @@ import {
   familyBadge,
   loading,
   numberCell,
+  oldBanner,
   pageHeading,
   readFailure,
 } from "../view.ts";
@@ -982,6 +986,7 @@ const inspectorSlot = (
   summary: RangeSummary | null,
   model: ReviewModel,
   unit: DistanceUnit,
+  old: boolean,
 ) => {
   const open =
     model.sheet && summary !== null && summary.distanceM !== null && summary.distanceM > 0;
@@ -1001,6 +1006,7 @@ const inspectorSlot = (
               failure: model.trimFailure,
             },
             unit,
+            old,
           ),
       summary === null || !open
         ? null
@@ -1009,6 +1015,7 @@ const inspectorSlot = (
             props: {
               userId,
               unit,
+              old,
               runId: run.id,
               startedAt: run.startedAt,
               durationSec: summary.durationSec,
@@ -1027,6 +1034,12 @@ const inspectorSlot = (
 const startLine = (epochMs: number): string =>
   `${rowDayText(epochMs)} ${Str.slice(-4)(shortDayText(epochMs))} at ${timeText(epochMs)}`;
 
+/** Tells if the run is older than its last read, with the banner that says so. */
+interface Freshness {
+  readonly old: boolean;
+  readonly banner: View.Content<ReviewMessage> | null;
+}
+
 const review = (
   h: Html.H<ReviewMessage>,
   userId: string,
@@ -1034,6 +1047,7 @@ const review = (
   earlier: ReadonlyArray<RunSummary>,
   model: ReviewModel,
   unit: DistanceUnit,
+  freshness: Freshness,
 ) => {
   const run = detail.run;
   const summary = model.selection === null ? null : rangeSummary(detail, model.selection);
@@ -1041,6 +1055,7 @@ const review = (
   const readouts = reviewReadouts(detail, steps);
   const previous = earlier[0];
   return h.article.class("rr-page", "rr-review").children(
+    freshness.banner,
     h.header
       .class("rr-rv-head")
       .attr("data-family", run.family ?? "none")
@@ -1064,6 +1079,7 @@ const review = (
           props: {
             userId,
             run,
+            old: freshness.old,
             gpx: hasGpsTrack(detail.columns.lat, detail.columns.lon),
             trim: detail.trim ?? null,
             canRestore: detail.canRestore === true,
@@ -1089,7 +1105,7 @@ const review = (
           }),
     routeCard(h, detail, steps, summary, unit),
     streamsCard(h, detail, steps, model.selection, model.touch, unit),
-    inspectorSlot(h, userId, run, summary, model, unit),
+    inspectorSlot(h, userId, run, summary, model, unit, freshness.old),
     steps.length === 0 ? null : stepsTable(h, detail, steps, unit),
   );
 };
@@ -1173,7 +1189,8 @@ export const RunReviewPage = Html.component({
     }),
     update: {
       SelectedRange: ($, { startSeconds, endSeconds }) => {
-        const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
+        const shownDetail = shownValue($.queries.run);
+        const total = shownDetail === null ? 0 : reviewSeconds(shownDetail);
         return $.evolve({
           selection: clampRange(startSeconds, endSeconds, total),
           sheet: false,
@@ -1188,10 +1205,11 @@ export const RunReviewPage = Html.component({
           HtmlCommand.scrollIntoView(INSPECTOR_SLOT, () => Component.noop, { block: "nearest" }),
         ),
       AskedTrim: ($) => {
+        const detail = shownValue($.queries.run);
         const summary =
-          AsyncResult.isSuccess($.queries.run) && $.model.selection !== null
-            ? rangeSummary($.queries.run.value, $.model.selection)
-            : null;
+          detail === null || $.model.selection === null
+            ? null
+            : rangeSummary(detail, $.model.selection);
         return summary !== null && canTrim(summary)
           ? $.evolve({ trim: "confirming", trimFailure: null, sheet: false })
           : $.evolve({});
@@ -1199,14 +1217,10 @@ export const RunReviewPage = Html.component({
       CancelledTrim: ($) =>
         $.model.trim === "applying" ? $.evolve({}) : $.evolve({ ...IDLE_TRIM }),
       ConfirmedTrim: ($) => {
-        if (
-          $.model.trim !== "confirming" ||
-          $.model.selection === null ||
-          !AsyncResult.isSuccess($.queries.run)
-        ) {
+        const detail = shownValue($.queries.run);
+        if ($.model.trim !== "confirming" || $.model.selection === null || detail === null) {
           return $.evolve({});
         }
-        const detail = $.queries.run.value;
         return $.evolve({ trim: "applying", trimFailure: null }).run(
           TrimRun.make({
             userId: $.props.userId,
@@ -1219,10 +1233,10 @@ export const RunReviewPage = Html.component({
       FailedTrim: ($, { reason }) => $.evolve({ trim: "confirming", trimFailure: reason }),
       ClosedSheet: ($) => $.evolve({ sheet: false }),
       ExportedGpx: ($) => {
-        if (!AsyncResult.isSuccess($.queries.run)) {
+        const detail = shownValue($.queries.run);
+        if (detail === null) {
           return $.evolve({});
         }
-        const detail = $.queries.run.value;
         const name = runTitle(detail.run);
         const text = gpxFromRun({
           startedAt: detail.run.startedAt,
@@ -1241,9 +1255,10 @@ export const RunReviewPage = Html.component({
             );
       },
     },
-    head: ({ queries }) => [
-      Head.title(AsyncResult.isSuccess(queries.run) ? runTitle(queries.run.value.run) : "Run"),
-    ],
+    head: ({ queries }) => {
+      const detail = shownValue(queries.run);
+      return [Head.title(detail === null ? "Run" : runTitle(detail.run))];
+    },
     view: (h, model) =>
       AsyncResult.match(keptResult(h.queries.run), {
         onInitial: () => h.section.class("rr-page").children(pageHeading(h, "Run"), loading(h)),
@@ -1263,11 +1278,13 @@ export const RunReviewPage = Html.component({
             h,
             h.props.userId,
             value,
-            AsyncResult.isSuccess(h.queries.runs)
-              ? earlierRunsOfFamily(value.run, h.queries.runs.value.runs, 1)
-              : [],
+            earlierRunsOfFamily(value.run, shownRuns(h.queries.runs) ?? [], 1),
             model,
             unitOf(h.queries.settings),
+            {
+              old: isOld(h.queries.run),
+              banner: oldBanner(h, [h.queries.run, h.queries.runs, h.queries.settings]),
+            },
           ),
       }),
   })

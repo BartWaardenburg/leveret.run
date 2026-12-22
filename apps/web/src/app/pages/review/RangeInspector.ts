@@ -82,7 +82,12 @@ const cutText = (seconds: number): string =>
  * The trim confirmation: the duration before and after, the note that the
  * API keeps the original recording, and the Apply trim and Cancel actions.
  */
-const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim: TrimView) => {
+const trimConfirmation = (
+  h: Html.H<ReviewMessage>,
+  summary: RangeSummary,
+  trim: TrimView,
+  old: boolean,
+) => {
   const applying = trim.state === "applying";
   return h.div
     .class("rr-confirm", "rr-trim-confirm")
@@ -109,7 +114,7 @@ const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim:
         h.button
           .attr("type", "button")
           .class("rr-button", "rr-button-sm")
-          .disabled(applying)
+          .disabled(old || applying)
           .on("click", ReviewMessage.ConfirmedTrim())
           .children(applying ? "Trimming" : "Apply trim"),
         h.button
@@ -127,10 +132,13 @@ const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim:
  * it: the distance, time, pace, power, heart rate, efficiency and cadence
  * on a paper strip, then the span with the Clear, Trim to selection and
  * Save as Stretch actions. Trim to selection opens a confirmation with
- * the new duration. A range under 10 seconds cannot be a trim. Escape in the strip clears the range. A range without a distance
- * at its first or last sample has no distance, no pace and no stretch, and
- * the strip says so. `data-sheet` keeps the strip in the page flow while
- * the stretch sheet below it is open, so the sheet is not behind the strip.
+ * the new duration. A range under 10 seconds cannot be a trim. Escape in the
+ * strip clears the range. A range without a distance at its first or last
+ * sample has no distance, no pace and no stretch, and the strip says so. A
+ * range of an `old` run starts no trim and no stretch, because the last read
+ * failed and the run can have another timeline now. `data-sheet` keeps the
+ * strip in the page flow while the stretch sheet below it is open, so the
+ * sheet is not behind the strip.
  */
 export const selectionStrip = (
   h: Html.H<ReviewMessage>,
@@ -138,6 +146,7 @@ export const selectionStrip = (
   sheetOpen: boolean,
   trim: TrimView,
   unit: DistanceUnit,
+  old: boolean,
 ): Section => {
   const hasDistance = summary.distanceM !== null && summary.distanceM > 0;
   return h.section
@@ -176,7 +185,7 @@ export const selectionStrip = (
               "aria-expanded": trim.state === "idle" ? "false" : "true",
             })
             .class("rr-button", "rr-button-quiet", "rr-button-sm")
-            .disabled(!canTrim(summary) || trim.state === "applying")
+            .disabled(old || !canTrim(summary) || trim.state === "applying")
             .on(
               "click",
               trim.state === "idle" ? ReviewMessage.AskedTrim() : ReviewMessage.CancelledTrim(),
@@ -185,12 +194,12 @@ export const selectionStrip = (
           h.button
             .attrs({ type: "button", "aria-expanded": sheetOpen ? "true" : "false" })
             .class("rr-button", "rr-button-sm")
-            .disabled(!hasDistance)
+            .disabled(!hasDistance || (old && !sheetOpen))
             .on("click", sheetOpen ? ReviewMessage.ClosedSheet() : ReviewMessage.OpenedSheet())
             .children(icon(h, "plus", 14), "Save as stretch"),
         ),
       ),
-      trim.state === "idle" ? null : trimConfirmation(h, summary, trim),
+      trim.state === "idle" ? null : trimConfirmation(h, summary, trim, old),
       trim.failure === null
         ? null
         : h.p.attr("role", "alert").class("rr-alert", "rr-selection-note").children(trim.failure),

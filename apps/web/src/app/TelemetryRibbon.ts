@@ -13,7 +13,15 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "./criticalPower.ts";
 import { finite, numberText, rowDayText, shortDayText } from "./format.ts";
-import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "./leveret.ts";
+import {
+  GetFitness,
+  GetSettings,
+  ListRuns,
+  shownRuns,
+  shownSettings,
+  shownValue,
+  userQueryArgs,
+} from "./leveret.ts";
 import { clockSubscription } from "./clock.ts";
 import { newestCpChange } from "./pages/fitness/data.ts";
 import { hoursText } from "./runStats.ts";
@@ -251,11 +259,9 @@ export const TelemetryRibbon = Html.component({
     },
     subscriptions: () => [clockSubscription((now) => RibbonMessage.ReadClock({ now }))],
     view: (h, model) => {
-      const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
-      const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
-      const settings = AsyncResult.isSuccess(h.queries.settings)
-        ? h.queries.settings.value.settings
-        : null;
+      const runs = shownRuns(h.queries.runs);
+      const fitness = shownValue(h.queries.fitness);
+      const settings = shownSettings(h.queries.settings);
       const values = ribbonReadouts(runs, fitness, settings, model.now);
       const sync: SyncState = AsyncResult.isSuccess(h.queries.runs)
         ? "synced"

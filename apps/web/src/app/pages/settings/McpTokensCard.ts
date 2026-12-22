@@ -16,14 +16,14 @@ import { Html } from "effect/ui/html";
 import { shortDayText, timeText } from "../../format.ts";
 import {
   AccountTag,
+  keptResult,
   LeveretClient,
   ListMcpTokens,
   userQueryArgs,
   writeFailureText,
-  keptResult,
 } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
-import { headCell, loading, readFailure } from "../../view.ts";
+import { headCell, loading, oldBanner, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
 /** The scopes of a new token when the runner changes nothing: read only. */
@@ -352,6 +352,7 @@ export const McpTokensCard = Html.component({
             .class("rr-set-card-head")
             .children(settingsTitle(h, "MCP server"), h.span.class("rr-set-chip").children("Beta")),
           model.secret === null ? null : secretBanner(h, model.secret, model.copied),
+          oldBanner(h, [h.queries.tokens]),
           AsyncResult.match(keptResult(h.queries.tokens), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),

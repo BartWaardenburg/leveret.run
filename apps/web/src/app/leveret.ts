@@ -76,16 +76,36 @@ const readError = (error: unknown): SignedOut | ApiUnavailable =>
 const isTemporary = Schema.is(ReadError);
 
 /**
- * The result that a view shows. A read without a session or without an
- * answer keeps the last value on the screen, so the forms below it keep
- * their unsaved changes.
+ * The result that a page shows and that its handlers use. A read without a
+ * session or without an answer keeps the last value, so the forms below it
+ * keep their unsaved changes.
  */
-export const keptResult = <A, E extends { readonly _tag: string }>(
+export const keptResult = <A, E>(
   result: AsyncResult.AsyncResult<A, E>,
 ): AsyncResult.AsyncResult<A, E> =>
   AsyncResult.isFailure(result) && Option.exists(AsyncResult.error(result), isTemporary)
     ? Option.getOrElse(result.previousSuccess, () => result)
     : result;
+
+/** The value that a page shows and that its handlers use, or `null` without one. */
+export const shownValue = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null => {
+  const kept = keptResult(result);
+  return AsyncResult.isSuccess(kept) ? kept.value : null;
+};
+
+/** The shown runs of a run list, or `null` without one. */
+export const shownRuns = (
+  result: AsyncResult.AsyncResult<Pick<RunListDocument, "runs">, unknown>,
+): RunListDocument["runs"] | null => shownValue(result)?.runs ?? null;
+
+/** The shown settings, or `null` without them. */
+export const shownSettings = (
+  result: AsyncResult.AsyncResult<Pick<SettingsDocument, "settings">, unknown>,
+): SettingsDocument["settings"] | null => shownValue(result)?.settings ?? null;
+
+/** Tells if the shown value is older than the last read, because that read failed. */
+export const isOld = (result: AsyncResult.AsyncResult<unknown, unknown>): boolean =>
+  AsyncResult.isFailure(result) && shownValue(result) !== null;
 
 /** The queries that show the session of the user. */
 export const SessionTag = Query.Tag("leveret/session");

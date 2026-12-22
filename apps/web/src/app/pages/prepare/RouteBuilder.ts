@@ -32,6 +32,7 @@ import {
   GetSettings,
   LeveretClient,
   RoutesTag,
+  shownValue,
   userQueryArgs,
   writeFailureText,
 } from "../../leveret.ts";
@@ -40,7 +41,7 @@ import { MapCanvas } from "../../map/MapCanvas.ts";
 import { type MapData, routeMapData } from "../../map/mapData.ts";
 import { AppRoute } from "../../routes.ts";
 import { distanceText, UNIT_HEADS, unitOf } from "../../units.ts";
-import { ariaFlag } from "../../view.ts";
+import { ariaFlag, oldBanner } from "../../view.ts";
 import { builderInspector, type InspectorView } from "./BuilderInspector.ts";
 import {
   addWaypoint,
@@ -544,7 +545,7 @@ const isServiceDown = (
   router: AsyncResult.AsyncResult<{ readonly state: string }, unknown>,
 ): boolean =>
   route === null
-    ? AsyncResult.isSuccess(router) && router.value.state === "unavailable"
+    ? shownValue(router)?.state === "unavailable"
     : route.fallbackReason === "unavailable";
 
 /**
@@ -804,6 +805,7 @@ export const RouteBuilder = Html.component({
             h.div
               .class("rr-builder-main")
               .children(
+                oldBanner(h, [h.queries.settings, h.queries.router]),
                 mapStage(h, model, unit),
                 serviceDown ? serviceDownPanel(h, readyRoute(model) !== null) : null,
                 route === null

@@ -11,7 +11,6 @@ import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import * as Str from "effect/String";
@@ -25,9 +24,10 @@ import {
   timeText,
 } from "../../format.ts";
 import { compareTable } from "../../compareTable.ts";
-import { GetRun, GetSettings } from "../../leveret.ts";
+import { GetRun, GetSettings, shownValue } from "../../leveret.ts";
 import { AppRoute } from "../../routes.ts";
 import { distanceNumber, paceNumber, unitOf } from "../../units.ts";
+import { oldBanner } from "../../view.ts";
 import { reviewSteps, sharedRange, stepAt, stepRange, stepShares, weightedMean } from "./steps.ts";
 
 /** A planned power range, in watts. */
@@ -872,17 +872,16 @@ export const ReviewReadouts = Html.component({
   .make({
     init: () => null,
     update: ($) => $.model,
-    view: (h) =>
-      readoutsRow(
+    view: (h) => {
+      const earlier = shownValue(h.queries.earlier);
+      const banner = oldBanner(h, [h.queries.earlier]);
+      const row = readoutsRow(
         h,
         h.props.readouts,
-        AsyncResult.isSuccess(h.queries.earlier)
-          ? {
-              runId: h.props.earlierRunId,
-              readouts: runReadouts(h.queries.earlier.value),
-            }
-          : null,
+        earlier === null ? null : { runId: h.props.earlierRunId, readouts: runReadouts(earlier) },
         unitOf(h.queries.settings),
-      ),
+      );
+      return banner === null ? row : h.div.class("rr-stack").children(banner, row);
+    },
   })
   .pipe(Component.provide(Layer.mergeAll(GetRun.layer, GetSettings.layer)));

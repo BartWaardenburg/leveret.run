@@ -24,15 +24,16 @@ import {
   AccountTag,
   GetAccountDeletion,
   GetSession,
+  keptResult,
   LeveretClient,
   ListAccountSessions,
+  shownValue,
   userQueryArgs,
   writeFailureText,
-  keptResult,
 } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
 import { changesSession } from "../../sessionMarker.ts";
-import { loading, readFailure } from "../../view.ts";
+import { loading, oldBanner, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
 /** The file name of the data export. */
@@ -482,9 +483,7 @@ export const AccountCard = Html.component({
         }),
     },
     view: (h, model) => {
-      const counts = AsyncResult.isSuccess(h.queries.deletion)
-        ? h.queries.deletion.value.counts
-        : null;
+      const counts = shownValue(h.queries.deletion)?.counts ?? null;
       return h.div.class("rr-set-account").children(
         h.div.class("rr-set-stack").children(
           h.section
@@ -497,6 +496,7 @@ export const AccountCard = Html.component({
                   settingsTitle(h, "Account & sign-in"),
                   h.span.class("rr-set-chip").children("Passkey"),
                 ),
+              oldBanner(h, [h.queries.sessions]),
               AsyncResult.match(keptResult(h.queries.sessions), {
                 onInitial: () => loading(h),
                 onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
@@ -506,6 +506,7 @@ export const AccountCard = Html.component({
         ),
         h.div.class("rr-set-stack").children(
           privacyCard(h, counts),
+          oldBanner(h, [h.queries.deletion]),
           AsyncResult.match(keptResult(h.queries.deletion), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),

@@ -471,7 +471,8 @@ const zoneActions = (h: Html.H<ZonesMessage>, changed: boolean, valid: boolean) 
  * wide. The draft keeps each boundary in percent of CP, so a change of the
  * unit changes no boundary. The API stores no custom zones, so a save keeps
  * the boundaries for the browser session. The CP mode and the manual CP
- * save at once with `PATCH /settings`.
+ * save at once with `PATCH /settings`. `old` tells that the CP is older than
+ * its last read. A boundary in watts depends on the CP, so no save runs then.
  */
 export const ZonesEditor = Html.component({
   name: "ZonesEditor",
@@ -480,6 +481,7 @@ export const ZonesEditor = Html.component({
     cpMode: CpMode,
     manualCpWatts: Schema.NullOr(Schema.Finite),
     fittedCp: Schema.NullOr(Schema.Finite),
+    old: Schema.Boolean,
   }),
   model: Schema.Struct({
     draft: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.Finite))),
@@ -627,7 +629,7 @@ export const ZonesEditor = Html.component({
                   "Applies to this session only. Past reviews keep their zones.",
                 ),
               notice(h, "status", model.status),
-              zoneActions(h, draftChanged(model.draft, saved), valid !== null),
+              zoneActions(h, draftChanged(model.draft, saved), valid !== null && !h.props.old),
             ),
         );
     },

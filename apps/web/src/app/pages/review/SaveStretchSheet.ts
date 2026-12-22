@@ -85,6 +85,7 @@ class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRang
 const SheetProps = Schema.Struct({
   userId: Schema.String,
   unit: DistanceUnitSchema,
+  old: Schema.Boolean,
   runId: Schema.String,
   startedAt: Schema.Finite,
   durationSec: Schema.Finite,
@@ -212,7 +213,7 @@ export const SaveStretchSheet = Html.component({
                     h.button
                       .attr("type", "submit")
                       .class("rr-button")
-                      .disabled(model.state._tag === "Saving")
+                      .disabled(h.props.old || model.state._tag === "Saving")
                       .children(model.state._tag === "Saving" ? "Saving" : "Save stretch"),
                     h.button
                       .attr("type", "button")
