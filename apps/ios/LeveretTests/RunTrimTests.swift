@@ -35,7 +35,8 @@ import Testing
         try await withPhone { phone, server in
             let model = phone.model
             await phone.signIn(as: "a")
-            #expect(await model.detail(for: "alpha-run")?.trim == nil)
+            let full = try #require(await model.detail(for: "alpha-run"))
+            #expect(full.trim == nil && full.columns.elapsedSec.count == 601)
             // Another device trims the run, and this phone reads only the summary.
             server.accounts["a"]?.runs[0].durationSec = 300
             server.accounts["a"]?.runs[0].changeSeq = 2
