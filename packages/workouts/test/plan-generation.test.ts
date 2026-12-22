@@ -5,7 +5,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { planPhases, usualRunDays } from "../src/generate/Calendar.ts";
 import { longRunCapKm } from "../src/generate/LongRun.ts";
-import type { KeptRun } from "../src/generate/Marks.ts";
+import { dayMarks, type KeptRun } from "../src/generate/Marks.ts";
 import { type GeneratedWeek, type PlanInput, raceRefusal } from "../src/generate/Plan.ts";
 import { validateGenerated } from "../src/generate/Validate.ts";
 import {
@@ -215,6 +215,19 @@ describe("the long run", () => {
     const skipped = kept({ day: MONDAY + 6, load: 0, isLong: true, isSkipped: true });
     const [week] = planOf(planInput(16, { kept: [skipped] }));
     expect(Arr.some(week?.runs ?? [], isLongSlot)).toBe(false);
+  });
+});
+
+describe("the marks of an adaptation", () => {
+  it("cover only the days that the rules look at", () => {
+    const endless = {
+      kind: "vacation",
+      startDate: "0001-01-01",
+      endDate: "9999-12-31",
+      capacityPct: 0,
+    } as const;
+    const { closed, easyOnly } = dayMarks([], [], [endless], { first: MONDAY, last: MONDAY + 9 });
+    expect([closed.size, easyOnly.size]).toEqual([10, 10]);
   });
 });
 

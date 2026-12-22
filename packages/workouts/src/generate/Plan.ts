@@ -522,7 +522,10 @@ export const buildPlan = (input: PlanInput): Effect.Effect<ReadonlyArray<Generat
         weekEnds: [...input.weekEndFitness],
         values: new Map(),
         lastDays: new Map(lastDaysOf(input.history)),
-        marks: dayMarks(input.recorded, input.kept, input.adaptations),
+        marks: dayMarks(input.recorded, input.kept, input.adaptations, {
+          first: input.today - DAYS_PER_WEEK,
+          last: input.raceDay + DAYS_PER_WEEK,
+        }),
         usedSlots: new Set(
           Arr.flatMap(input.kept, (run) => (run.slot === undefined ? [] : [run.slot])),
         ),

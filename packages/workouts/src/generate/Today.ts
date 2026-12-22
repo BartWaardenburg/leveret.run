@@ -273,9 +273,12 @@ const withoutCriticalPower = (
 /** At most 3 workouts for a day, the best one first. An empty list is a day of rest. */
 export const suggestToday = (input: TodayInput): Effect.Effect<TodaySuggestion> =>
   Effect.gen(function* () {
-    const { adaptations, fitness, recorded, runner, scheduled, speedMps } = input;
+    const { adaptations, day, fitness, recorded, runner, scheduled, speedMps } = input;
     const loadLeft = loadLeftOf(input);
-    const marks = dayMarks(recorded, scheduled, adaptations);
+    const marks = dayMarks(recorded, scheduled, adaptations, {
+      first: day - DAYS_PER_WEEK,
+      last: day + DAYS_PER_WEEK,
+    });
     if (isRestDay(input, marks)) {
       return { loadLeft, candidates: [] };
     }

@@ -38,10 +38,25 @@ export interface DayMarks {
   readonly easyOnly: Set<number>;
 }
 
-const adaptationDays = ({ endDate, startDate }: Adaptation): ReadonlyArray<number> => {
-  const first = parseIsoDateToEpochDay(startDate);
-  const last = parseIsoDateToEpochDay(endDate);
-  return first === null || last === null || first > last ? [] : Arr.range(first, last);
+/** The first and the last day that the rules look at. */
+export interface DayWindow {
+  readonly first: number;
+  readonly last: number;
+}
+
+/** The days of an adaptation inside the window. Its dates can lie thousands of years apart. */
+const adaptationDays = (
+  { endDate, startDate }: Adaptation,
+  window: DayWindow,
+): ReadonlyArray<number> => {
+  const start = parseIsoDateToEpochDay(startDate);
+  const end = parseIsoDateToEpochDay(endDate);
+  if (start === null || end === null) {
+    return [];
+  }
+  const first = Math.max(start, window.first);
+  const last = Math.min(end, window.last);
+  return first > last ? [] : Arr.range(first, last);
 };
 
 /** The marks that the days of an adaptation get. A B-race is a hard and a long run. */
@@ -60,6 +75,7 @@ export const dayMarks = (
   recorded: ReadonlyArray<RecordedRun>,
   kept: ReadonlyArray<KeptRun>,
   adaptations: ReadonlyArray<Adaptation>,
+  window: DayWindow,
 ): DayMarks => {
   const active = [...recorded, ...Arr.filter(kept, (run) => !run.isSkipped)];
   const daysOf = (runs: ReadonlyArray<{ readonly day: number }>): Set<number> =>
@@ -73,7 +89,7 @@ export const dayMarks = (
   };
   for (const adaptation of adaptations) {
     for (const target of marksOfAdaptation(adaptation, marks)) {
-      for (const day of adaptationDays(adaptation)) {
+      for (const day of adaptationDays(adaptation, window)) {
         target.add(day);
       }
     }
