@@ -19,6 +19,7 @@ import {
   apiRoutes,
   prepareRoutes,
   sampleArchives,
+  samplePlan,
   sampleRun,
   session,
   signedInRoutes,
@@ -83,10 +84,16 @@ const unreachableApi = Layer.succeed(
   ),
 );
 
+/** The pages with a stored plan. */
+const planRoutes = {
+  ...prepareRoutes,
+  "/plan": { status: 200, body: { version: 1, plan: samplePlan } },
+};
+
 describe("the server render", () => {
   it.effect.each(PAGES)("renders %s in Reed Rhythm with no NaN", ([path, text]) =>
     Effect.gen(function* () {
-      const page = yield* send(path, apiRoutes(prepareRoutes).layer, {
+      const page = yield* send(path, apiRoutes(planRoutes).layer, {
         headers: { cookie: COOKIE },
       });
       expect(page.status).toBe(200);
@@ -129,13 +136,13 @@ describe("the server render", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("renders no dates of a starter plan before the browser reads the clock", () =>
+  it.effect("renders no time to the race before the browser reads the clock", () =>
     Effect.gen(function* () {
-      const page = yield* send("/plan", apiRoutes(prepareRoutes).layer, {
+      const page = yield* send("/plan", apiRoutes(planRoutes).layer, {
         headers: { cookie: COOKIE },
       });
       expect(page.body).toContain("Adapt plan");
-      expect(page.body).not.toMatch(/\(\d{1,2}( [A-Z][a-z]{2})? to \d{1,2} [A-Z][a-z]{2}\)/u);
+      expect(page.body).not.toMatch(/days? to go/u);
       expect(page.body).not.toContain("2001");
     }),
   );
@@ -325,7 +332,7 @@ describe("the server render", () => {
     Effect.gen(function* () {
       const page = yield* send("/fitness", unreachableApi);
       expect(page.status).toBe(200);
-      expect(page.body).toContain("The API does not answer.");
+      expect(page.body).toContain("Leveret does not answer.");
     }),
   );
 });

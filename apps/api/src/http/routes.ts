@@ -210,7 +210,7 @@ export interface ApiBackend {
     userId: string,
     runId: string,
     patch: StoredRunPatch,
-  ) => Effect.Effect<StoredRun | null, InternalError>;
+  ) => Effect.Effect<StoredRun | null, PlanWriteError | InternalError>;
   readonly deleteRun: (
     userId: string,
     runId: string,
@@ -229,7 +229,7 @@ export interface ApiBackend {
     userId: string,
     id: string,
     input: StoredCreateShoeInput,
-  ) => Effect.Effect<StoredShoe, InternalError>;
+  ) => Effect.Effect<StoredShoe, PlanWriteError | InternalError>;
   readonly updateShoe: (
     userId: string,
     shoeId: string,
@@ -240,7 +240,7 @@ export interface ApiBackend {
     userId: string,
     id: string,
     input: StoredCreateRouteInput,
-  ) => Effect.Effect<StoredRoute, InternalError>;
+  ) => Effect.Effect<StoredRoute, PlanWriteError | InternalError>;
   readonly deleteRoute: (
     userId: string,
     routeId: string,
@@ -408,7 +408,7 @@ const planReadFailure = (error: PlanWriteError | InternalError): BadRequestError
     ? new BadRequestError({ message: error.message })
     : error;
 
-/** The HTTP error of a write of the whole plan. The store refuses one only for its revision or its token. */
+/** The HTTP error of a write that the store refuses only for its base, its token or its identifier. */
 const planConflict = ({ message }: PlanWriteError): Effect.Effect<never, ConflictError> =>
   Effect.fail(new ConflictError({ message }));
 
@@ -1113,7 +1113,9 @@ export const makeApiRoutes = (
               });
             }
           }
-          const updated = yield* backend.updateRun(session.userId, params.runId, payload);
+          const updated = yield* backend
+            .updateRun(session.userId, params.runId, payload)
+            .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
           if (updated === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
           }
@@ -1484,8 +1486,10 @@ export const makeApiRoutes = (
       .handle("create", ({ payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const id = yield* Effect.sync(() => `shoe_${randomToken(12)}`);
-          const shoe = yield* backend.createShoe(session.userId, id, payload);
+          const { id = yield* Effect.sync(() => `shoe_${randomToken(12)}`), ...input } = payload;
+          const shoe = yield* backend
+            .createShoe(session.userId, id, input)
+            .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
           return {
             version: RUN_DOCUMENT_VERSION,
             shoe,
@@ -1520,8 +1524,10 @@ export const makeApiRoutes = (
       .handle("create", ({ payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const id = yield* Effect.sync(() => `route_${randomToken(12)}`);
-          const route = yield* backend.createRoute(session.userId, id, payload);
+          const { id = yield* Effect.sync(() => `route_${randomToken(12)}`), ...input } = payload;
+          const route = yield* backend
+            .createRoute(session.userId, id, input)
+            .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
           return {
             version: RUN_DOCUMENT_VERSION,
             route,

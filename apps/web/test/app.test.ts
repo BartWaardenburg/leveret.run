@@ -75,9 +75,9 @@ describe("the app on the test host", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           const banner = HtmlLocator.role("alert");
-          yield* play.expect(banner).toHaveText(/The API does not answer\./u);
+          yield* play.expect(banner).toHaveText(/Leveret does not answer\./u);
           const page = play.root.get(Locator.className("rr-page"));
-          expect(Locator.textOf(page)).toMatch(/^The API does not answer\..*Runs$/u);
+          expect(Locator.textOf(page)).toMatch(/^Leveret does not answer\..*Runs$/u);
           yield* play.click(
             Locator.inside(banner, HtmlLocator.role("button", { name: "Try again" })),
           );
@@ -142,9 +142,16 @@ describe("the app on the test host", () => {
           .expect(HtmlLocator.role("region", { name: "Training telemetry" }))
           .toHaveText("CP288 W +7 WLast 7 days0.0 kmRuns0Last test-");
         const history = play.root.get(HtmlLocator.role("table", { name: "Critical power" }));
+        yield* play
+          .expect(HtmlLocator.role("table", { name: "Prediction" }))
+          .toHaveText("PredictionLowPredictedHighHalf marathon1:38:371:41:401:44:43");
+        const inner = Locator.all(
+          history,
+          Locator.inside(Locator.className("rr-compare"), Locator.tag("tr")),
+        );
         const rows = Arr.filter(
           Locator.all(history, Locator.tag("tr")),
-          (row) => row.attrs?.["class"] !== "rr-fit-why",
+          (row) => row.attrs?.["class"] !== "rr-fit-why" && !Arr.contains(inner, row),
         );
         expect(Arr.map(rows, (row) => Locator.textOf(row))).toStrictEqual([
           "DateType3 min W12 min WCP WCP 280\u2013290 WW\u2032 kJChange",

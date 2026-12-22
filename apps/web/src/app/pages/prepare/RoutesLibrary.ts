@@ -39,9 +39,17 @@ import {
   RoutesTag,
   shownValue,
   userQueryArgs,
-  writeFailureText,
 } from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { Writer } from "../../pageUser.ts";
+import {
+  attemptAfter,
+  attemptOf,
+  isRepeat,
+  MakeId,
+  NO_ANSWER,
+  send,
+  writerOf,
+} from "../../write.ts";
 import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
@@ -73,6 +81,8 @@ const RoutesMessage = UiSchema.TaggedEnum({
   ChoseGpx: { files: Schema.Array(Schema.instanceOf(File)) },
   SavedRoute: { name: Schema.String },
   FailedRoute: { reason: Schema.String },
+  /** The identifier is for the route of a file that the page did not send before. */
+  NamedGpx: { id: Schema.String, file: Schema.instanceOf(File) },
   AskedDelete: { routeId: Schema.String },
   CancelledDelete: {},
   ConfirmedDelete: { routeId: Schema.String },
@@ -92,7 +102,7 @@ type RoutesMessage = typeof RoutesMessage.Type;
  * without a profile.
  */
 class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGpxRoute", {
-  args: { userId: Schema.String, file: Schema.instanceOf(File) },
+  args: { writer: Writer, id: Schema.String, file: Schema.instanceOf(File) },
   success: RoutesMessage,
   invalidates: () => [RoutesTag],
 }) {
@@ -111,24 +121,26 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
               Effect.orElseSucceed(() => route),
             )
           : Effect.succeed(route);
-      return ({ userId, file }) =>
-        Effect.gen(function* () {
-          const text = yield* HtmlFiles.readAsText(file);
-          const parsed = routeFromGpx(text, file.name);
-          if (!parsed.ok) {
-            return RoutesMessage.FailedRoute({ reason: parsed.reason });
-          }
-          if (hasNoDistance(parsed.route)) {
-            return RoutesMessage.FailedRoute({ reason: NO_DISTANCE });
-          }
-          const payload = yield* withProfile(parsed.route);
-          const { route } = yield* client.routes.create({ payload });
-          return RoutesMessage.SavedRoute({ name: route.name });
-        }).pipe(
-          Effect.catch((error) =>
-            Effect.succeed(RoutesMessage.FailedRoute({ reason: writeFailureText(error) })),
-          ),
-          asUser(userId),
+      return ({ writer, id, file }) =>
+        send(
+          writer,
+          Effect.gen(function* () {
+            const text = yield* HtmlFiles.readAsText(file);
+            const parsed = routeFromGpx(text, file.name);
+            if (!parsed.ok) {
+              return RoutesMessage.FailedRoute({ reason: parsed.reason });
+            }
+            if (hasNoDistance(parsed.route)) {
+              return RoutesMessage.FailedRoute({ reason: NO_DISTANCE });
+            }
+            const payload = yield* withProfile(parsed.route);
+            const { route } = yield* client.routes.create({ payload: { ...payload, id } });
+            return RoutesMessage.SavedRoute({ name: route.name });
+          }),
+          {
+            stored: (message) => message,
+            refused: (reason) => RoutesMessage.FailedRoute({ reason }),
+          },
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -136,24 +148,25 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
 
 /** Deletes one saved route with `DELETE /routes/:routeId`. */
 class DeleteRoute extends Command.Service<DeleteRoute>()("leveret/DeleteRoute", {
-  args: { userId: Schema.String, routeId: Schema.String },
+  args: { writer: Writer, routeId: Schema.String },
   success: RoutesMessage,
   invalidates: () => [RoutesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, routeId }) =>
-        client.routes.remove({ params: { routeId } }).pipe(
-          Effect.match({
-            onSuccess: () => RoutesMessage.DeletedRoute(),
-            onFailure: (error) => RoutesMessage.FailedDelete({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, routeId }) =>
+        send(writer, client.routes.remove({ params: { routeId } }), {
+          stored: () => RoutesMessage.DeletedRoute(),
+          missing: () => RoutesMessage.DeletedRoute(),
+          refused: (reason) => RoutesMessage.FailedDelete({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
+
+/** What tells two chosen files apart. The browser gives a new `File` each time. */
+const fileKey = ({ name, size, lastModified }: File): string => `${name} ${size} ${lastModified}`;
 
 /** Why a chosen GPX file cannot be read, or `null` when its size is in range. */
 const sizeProblem = (file: File): string | null => {
@@ -756,6 +769,8 @@ export const RoutesLibrary = Html.component({
   }),
   model: Schema.Struct({
     importing: Schema.Boolean,
+    /** The last file that the page sent, by `fileKey`. */
+    attempt: Schema.NullOr(attemptOf(Schema.String)),
     confirming: Schema.NullOr(Schema.String),
     deleting: Schema.NullOr(Schema.String),
     focusRouteId: Schema.NullOr(Schema.String),
@@ -765,6 +780,16 @@ export const RoutesLibrary = Html.component({
     exportOpener: Schema.NullOr(Schema.String),
   }),
   message: RoutesMessage,
+  // After Back or Forward, no command waits for the answer of a write.
+  restore: (model) =>
+    model.importing || model.deleting !== null
+      ? {
+          ...model,
+          importing: false,
+          deleting: null,
+          notice: Notice.Failed({ reason: NO_ANSWER }),
+        }
+      : model,
   queries: {
     routes: { query: ListRoutes, args: userQueryArgs },
     stretches: { query: ListStretches, args: userQueryArgs },
@@ -774,6 +799,7 @@ export const RoutesLibrary = Html.component({
   .make({
     init: () => ({
       importing: false,
+      attempt: null,
       confirming: null,
       deleting: null,
       focusRouteId: null,
@@ -790,13 +816,28 @@ export const RoutesLibrary = Html.component({
         const problem = sizeProblem(file);
         return problem === null
           ? $.evolve({ importing: true, notice: Notice.None() }).run(
-              ImportGpxRoute.make({ userId: $.props.userId, file }),
+              isRepeat($.model.attempt, fileKey(file))
+                ? ImportGpxRoute.make({
+                    writer: writerOf($.props.userId),
+                    id: $.model.attempt.id,
+                    file,
+                  })
+                : MakeId.make().pipe(Command.map((id) => RoutesMessage.NamedGpx({ id, file }))),
             )
           : $.evolve({ notice: Notice.Failed({ reason: problem }) });
       },
-      SavedRoute: ($, { name }) => $.evolve({ importing: false, notice: Notice.Saved({ name }) }),
+      NamedGpx: ($, { id, file }) =>
+        $.evolve({ attempt: () => ({ id, content: fileKey(file) }) }).run(
+          ImportGpxRoute.make({ writer: writerOf($.props.userId), id, file }),
+        ),
+      SavedRoute: ($, { name }) =>
+        $.evolve({ importing: false, attempt: () => null, notice: Notice.Saved({ name }) }),
       FailedRoute: ($, { reason }) =>
-        $.evolve({ importing: false, notice: Notice.Failed({ reason }) }),
+        $.evolve({
+          importing: false,
+          attempt: (attempt) => attemptAfter(attempt, reason),
+          notice: Notice.Failed({ reason }),
+        }),
       AskedDelete: ($, { routeId }) =>
         $.evolve({ confirming: routeId, focusRouteId: routeId, notice: Notice.None() }).run(
           HtmlCommand.focus(KEEP_ROUTE_BUTTON, () => Component.noop),
@@ -808,7 +849,7 @@ export const RoutesLibrary = Html.component({
       ConfirmedDelete: ($, { routeId }) =>
         $.model.deleting === null
           ? $.evolve({ deleting: routeId }).run(
-              DeleteRoute.make({ userId: $.props.userId, routeId }),
+              DeleteRoute.make({ writer: writerOf($.props.userId), routeId }),
             )
           : $.evolve({}),
       DeletedRoute: ($) =>

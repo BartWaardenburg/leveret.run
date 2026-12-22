@@ -18,6 +18,7 @@ import { clockText, numberText } from "../../format.ts";
 import { leaveDialog, unsavedChanges } from "../../leaveGuard.ts";
 import {
   GetFitness,
+  GetPrediction,
   GetSettings,
   ListRoutes,
   ListRuns,
@@ -28,11 +29,7 @@ import {
 } from "../../leveret.ts";
 import { blockColor, blockMiddle } from "../../miniStrip.ts";
 import {
-  afterAnswer,
   isStored,
-  keptWrite,
-  MakeId,
-  NO_ANSWER,
   REFETCH_BUDGET,
   type ScheduleAnswer,
   ScheduleWrite,
@@ -41,6 +38,7 @@ import {
   todayOf,
   WriteSchedule,
 } from "../../scheduled.ts";
+import { afterAnswer, keptWrite, MakeId, NO_ANSWER, writerOf } from "../../write.ts";
 import { oldBanner } from "../../view.ts";
 import {
   type BalancePoint,
@@ -63,6 +61,7 @@ import {
   workLengthUnit,
   workoutSeconds,
   workoutVerdict,
+  timedWorkout,
   wPrimeTrace,
 } from "../../workoutCatalogue.ts";
 import { cancelButton, sheet } from "../plan/scheduleFields.ts";
@@ -801,7 +800,8 @@ const balanceCard = <M>(
   wPrimeSource: "fitted" | "default",
 ) => {
   const verdict = workoutVerdict(built, physiology);
-  const trace = wPrimeTrace(stressCase(built, physiology.cpWatts), physiology);
+  const timed = timedWorkout(built, physiology);
+  const trace = wPrimeTrace(stressCase(timed, physiology.cpWatts), physiology);
   const stress = stressWatts(built, physiology.cpWatts);
   const finish = Option.match(Arr.last(trace), {
     onNone: () => 1,
@@ -846,20 +846,15 @@ const balanceCard = <M>(
                 "Stress case",
                 `${numberText(stress)} W per rep, ${STRESS_OVER_WATTS} W over the band`,
               ),
-          recoveryReadout(h, built, physiology),
+          recoveryReadout(h, timed, physiology),
           readout(h, "Finish", pctText(finish)),
         ),
-      verdict.ok
-        ? null
-        : h.p
-            .attr("role", "alert")
-            .class("rr-alert")
-            .style({ margin: "0" })
-            .children(verdict.reason),
-      h.div
-        .class("rr-prep-chart-scroll")
-        .attrs({ tabindex: "0", role: "region", "aria-label": "W' balance chart" })
-        .children(balanceChart(h, built, trace, physiology)),
+      isTimed(timed)
+        ? h.div
+            .class("rr-prep-chart-scroll")
+            .attrs({ tabindex: "0", role: "region", "aria-label": "W' balance chart" })
+            .children(balanceChart(h, timed, trace, physiology))
+        : null,
     );
 };
 
@@ -1036,10 +1031,11 @@ interface BuilderRunner {
 }
 
 /** The runner of the builder: the measured values, or the defaults. */
-const builderRunner = ({ cp, fittedWPrimeJ }: RunnerPhysiology): BuilderRunner => ({
+const builderRunner = ({ cp, fittedWPrimeJ, speedPerWatt }: RunnerPhysiology): BuilderRunner => ({
   physiology: {
     cpWatts: cp?.watts ?? DEFAULT_CP_WATTS,
     wPrimeJoules: fittedWPrimeJ ?? DEFAULT_W_PRIME_J,
+    ...(speedPerWatt === null ? {} : { speedPerWatt }),
   },
   cpSource: cp?.source ?? "default",
   wPrimeSource: fittedWPrimeJ === null ? "default" : "fitted",
@@ -1047,7 +1043,7 @@ const builderRunner = ({ cp, fittedWPrimeJ }: RunnerPhysiology): BuilderRunner =
 
 /** The W' card, or `null` for a workout whose balance is not known. */
 const builderBalance = <M>(h: Html.H<M>, built: Workout, runner: BuilderRunner) =>
-  hasBalance(built)
+  hasBalance(timedWorkout(built, runner.physiology))
     ? balanceCard(h, built, runner.physiology, runner.cpSource, runner.wPrimeSource)
     : null;
 
@@ -1193,7 +1189,9 @@ const builderBlocks = (
 
 /** Sends a write of the workout. */
 const sendWorkout = (userId: string, submission: WorkoutSubmission) =>
-  WriteWorkout.make({ userId, submission }).pipe(Command.afterRefetch(REFETCH_BUDGET));
+  WriteWorkout.make({ writer: writerOf(userId), submission }).pipe(
+    Command.afterRefetch(REFETCH_BUDGET),
+  );
 
 /** Sends a plan. */
 const sendPlan = (userId: string, submission: typeof Submission.Type) =>
@@ -1224,6 +1222,7 @@ export const WorkoutBuilder = Html.component({
   queries: {
     runs: { query: ListRuns, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
+    prediction: { query: GetPrediction, args: userQueryArgs },
     settings: { query: GetSettings, args: userQueryArgs },
     workouts: { query: ListWorkouts, args: userQueryArgs },
     routes: { query: ListRoutes, args: userQueryArgs },
@@ -1406,9 +1405,9 @@ export const WorkoutBuilder = Html.component({
         ),
     ],
     view: (h, model) => {
-      const { runs, fitness, settings, workouts, routes, day } = h.queries;
+      const { runs, fitness, prediction, settings, workouts, routes, day } = h.queries;
       const { edit } = model;
-      const runner = builderRunner(runnerPhysiology(runs, fitness, settings));
+      const runner = builderRunner(runnerPhysiology(runs, fitness, prediction, settings));
       const source = planSource(edit, workouts);
       return h.section
         .class("rr-prep-workouts")
@@ -1418,7 +1417,7 @@ export const WorkoutBuilder = Html.component({
           h.div
             .class("rr-prep-builder-column")
             .children(
-              oldBanner(h, [runs, fitness, settings, workouts]),
+              oldBanner(h, [runs, fitness, prediction, settings, workouts]),
               builderCard(h, edit, runner.physiology, builderBlocks(model, source, workouts)),
               builderBalance(h, builtWorkout(edit), runner),
             ),
@@ -1443,6 +1442,7 @@ export const WorkoutBuilder = Html.component({
       Layer.mergeAll(
         ListRuns.layer,
         GetFitness.layer,
+        GetPrediction.layer,
         GetSettings.layer,
         ListWorkouts.layer,
         ListRoutes.layer,

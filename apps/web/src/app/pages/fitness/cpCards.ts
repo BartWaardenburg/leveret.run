@@ -6,6 +6,7 @@
 import { fontStack, palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { compareTable } from "../../compareTable.ts";
@@ -170,8 +171,6 @@ interface HistoryContext {
   readonly efforts: ReadonlyArray<CpEffort>;
   readonly checks: ReadonlyArray<{ readonly seconds: number; readonly ok: boolean }>;
   readonly hasRuns: boolean;
-  /** The sentence that names the CP of the race predictions, or `null` without a prediction. */
-  readonly prediction: string | null;
 }
 
 /** The block under the newest CP: the efforts behind it and the efforts that predictions need. */
@@ -197,9 +196,6 @@ const provenanceRow = <M>(h: Html.H<M>, cp: number, columns: number, context: Hi
             .children(
               h.span.class("rr-micro").children("Prediction eligibility"),
               eligibility(h, context.checks),
-              context.prediction === null
-                ? null
-                : h.span.class("rr-fit-note").children(context.prediction),
             ),
         ),
       ),
@@ -262,13 +258,15 @@ const LEGEND_TYPES: ReadonlyArray<CpRunSource> = ["test", "auto", "unknown"];
  * The CP history card: a head with the legend of the point types, and a
  * table of the CPs, newest first. The newest Leveret CP has the efforts
  * behind it in a block below its row. A history without a Leveret CP shows
- * the Stryd CPs.
+ * the Stryd CPs. The predicted race time stands below the table, also for an
+ * empty history.
  */
-export const cpHistoryCard = <M>(
+export const cpHistoryCard = <M, R>(
   h: Html.H<M>,
   rows: ReadonlyArray<CpRow>,
   context: HistoryContext,
-): Section<M> => {
+  prediction: View.Content<M, R> | null,
+): View.Content<M, R> => {
   const source = historySource(rows);
   const range = cpRange(rows, source);
   const newestIndex = Option.getOrElse(
@@ -348,6 +346,7 @@ export const cpHistoryCard = <M>(
                   ),
                 ),
             ),
+      prediction === null ? null : h.div.class("rr-fit-prediction").children(prediction),
     );
 };
 
@@ -544,13 +543,22 @@ const pdChart = <M>(h: Html.H<M>, data: PowerDuration) => {
     );
 };
 
-/** The sentence under the model: the run or the efforts of the fit, and the fit error. */
-const modelNote = (data: PowerDuration, fit: CpFit): string =>
-  `${
-    data.source === "test"
-      ? `Fitted on the ${dayMonthText(data.date)} test.`
-      : `Fitted on ${fit.effortCount} ${fit.effortCount === 1 ? "effort" : "efforts"} in 90 days.`
-  } Fit error ${numberText(fit.standardErrorPct, 1)}%.`;
+/** The facts of the model, each with its label. A test alone gives the fit its day. */
+const modelFacts = (
+  { source, date }: PowerDuration,
+  fit: CpFit | null,
+): ReadonlyArray<readonly [string, string]> => [
+  ["Model", "2 parameters"],
+  ...(fit === null
+    ? []
+    : [
+        ["W\u2032", `${numberText(fit.wPrimeKj, 1)} kJ`] as const,
+        source === "test"
+          ? (["Test", dayMonthText(date)] as const)
+          : (["Efforts in 90 days", String(fit.effortCount)] as const),
+        ["Fit error", `${numberText(fit.standardErrorPct, 1)}%`] as const,
+      ]),
+];
 
 /** The power duration card of the newest CP. */
 export const powerDurationCard = <M>(h: Html.H<M>, data: PowerDuration): Section<M> =>
@@ -576,28 +584,23 @@ export const powerDurationCard = <M>(h: Html.H<M>, data: PowerDuration): Section
             ),
         ),
       h.div.class("rr-fit-pd-plot").children(pdChart(h, data)),
-      h.div
+      h.dl
         .class("rr-fit-model")
         .children(
-          h.div
-            .class("rr-fit-model-line")
-            .children(
-              h.span.class("rr-micro").children("Model"),
-              h.span
-                .class("rr-fit-model-value")
-                .children(
-                  data.fit === null
-                    ? "2-parameter model"
-                    : `2-parameter model, W\u2032 ${numberText(data.fit.wPrimeKj, 1)} kJ`,
-                ),
-            ),
-          data.fit === null ? null : h.p.class("rr-fit-note").children(modelNote(data, data.fit)),
+          Arr.map(modelFacts(data, data.fit), ([label, value]) =>
+            h.div
+              .key(label)
+              .class("rr-fit-model-line")
+              .children(
+                h.dt.class("rr-micro").children(label),
+                h.dd.class("rr-fit-model-value").children(value),
+              ),
+          ),
         ),
     );
 
 /**
- * The power duration card before a CP fit: what the fit needs and the
- * efforts of the last 90 days.
+ * The power duration card before a CP fit, with the efforts of the last 90 days.
  */
 export const unfittedCard = <M>(
   h: Html.H<M>,
@@ -614,11 +617,6 @@ export const unfittedCard = <M>(
         .class("rr-fit-unfitted")
         .children(
           h.h3("Critical power not fitted yet"),
-          h.p
-            .class("rr-fit-note")
-            .children(
-              "Leveret fits CP from hard efforts between 2 and 15 minutes in the last 90 days.",
-            ),
           h.span.class("rr-micro").children("Efforts in 90 days"),
           eligibility(h, checks),
         ),

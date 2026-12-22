@@ -1,4 +1,3 @@
-import type { RunListDocument } from "@leveret/contract/Runs";
 import {
   SettingsDocument,
   UpdateSettingsRequest,
@@ -13,7 +12,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
-import { finite, numberText } from "../format.ts";
+import { numberText } from "../format.ts";
 import { unitsSample } from "../units.ts";
 import {
   GetFitness,
@@ -21,15 +20,13 @@ import {
   isOld,
   keptResult,
   LeveretClient,
-  ListRuns,
   SettingsTag,
   shownValue,
   userQueryArgs,
-  writeFailureText,
 } from "../leveret.ts";
-import { asUser } from "../pageUser.ts";
+import { Writer } from "../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
-import { criticalPowerFit } from "../runStats.ts";
 import { ariaFlag, loading, oldBanner, readFailure } from "../view.ts";
 import { AccountCard } from "./settings/AccountCard.ts";
 import { McpTokensCard } from "./settings/McpTokensCard.ts";
@@ -75,25 +72,21 @@ type SettingsMessage = typeof SettingsMessage.Type;
 
 /** Saves a change of the settings with `PATCH /settings` and writes the answer into the cache. */
 class UpdateSettings extends Command.Service<UpdateSettings>()("leveret/UpdateSettings", {
-  args: { userId: Schema.String, patch: UpdateSettingsRequest },
+  args: { writer: Writer, patch: UpdateSettingsRequest },
   success: SettingsMessage,
   mode: "queue",
   invalidates: () => [SettingsTag],
-  writes: (message, { userId }) =>
+  writes: (message, { writer: { userId } }) =>
     message._tag === "SavedSettings" ? [GetSettings.set({ userId }, message.document)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, patch }) =>
-        client.settings.update({ payload: patch }).pipe(
-          Effect.match({
-            onSuccess: (document) => SettingsMessage.SavedSettings({ document }),
-            onFailure: (error) =>
-              SettingsMessage.FailedSettings({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, patch }) =>
+        send(writer, client.settings.update({ payload: patch }), {
+          stored: (document) => SettingsMessage.SavedSettings({ document }),
+          refused: (reason) => SettingsMessage.FailedSettings({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -337,26 +330,19 @@ const PART_TABS: Readonly<
   account: ["account"],
 };
 
-/**
- * The W′ of the fit that the Fitness page uses: the fit of the loaded runs
- * when the fitness report has a fitted CP. `null` while the runs load or
- * when the runs give no fit.
- */
-const fittedWPrimeKj = (
-  fittedCp: number | null,
-  runs: AsyncResult.AsyncResult<RunListDocument, unknown>,
-): number | null => {
-  const loaded = shownValue(runs);
-  return finite(fittedCp) === null || loaded === null
-    ? null
-    : (criticalPowerFit(loaded.runs)?.wPrimeKj ?? null);
-};
-
 /** The CP of the header, with the W′ of the fit when there is one. */
-const cpStatusText = (cpWatts: number, wPrimeKj: number | null): string =>
-  wPrimeKj === null
+const cpStatusText = (cpWatts: number, wPrimeJoules: number | undefined): string =>
+  wPrimeJoules === undefined
     ? `CP ${numberText(cpWatts)} W`
-    : `CP ${numberText(cpWatts)} W, W′ ${numberText(wPrimeKj, 1)} kJ`;
+    : `CP ${numberText(cpWatts)} W, W′ ${numberText(wPrimeJoules / 1000, 1)} kJ`;
+
+/** The CP in the page head, or nothing without one. */
+const cpStatus = <M>(h: Html.H<M>, cpWatts: number | null, wPrimeJoules: number | undefined) =>
+  cpWatts === null
+    ? null
+    : h.p
+        .class("rr-set-status")
+        .children(h.span.attr("aria-hidden", "true"), cpStatusText(cpWatts, wPrimeJoules));
 
 /**
  * The settings of the runner in five tabs. General & Units shows the units
@@ -377,10 +363,12 @@ export const SettingsPage = Html.component({
     saving: Schema.Int,
   }),
   message: SettingsMessage,
+  // No command waits for the answer after Back or Forward, so the page shows the stored settings.
+  restore: (model) =>
+    model.saving === 0 ? model : { ...model, saving: 0, pending: {}, failure: NO_ANSWER },
   queries: {
     settings: { query: GetSettings, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
-    runs: { query: ListRuns, args: userQueryArgs },
   },
 })
   .make({
@@ -394,7 +382,7 @@ export const SettingsPage = Html.component({
           failure: null,
           pending: { ...$.model.pending, ...patch },
           saving: $.model.saving + 1,
-        }).run(UpdateSettings.make({ userId: $.props.userId, patch })),
+        }).run(UpdateSettings.make({ writer: writerOf($.props.userId), patch })),
       SavedSettings: ($) => {
         const saving = Math.max(0, $.model.saving - 1);
         return $.evolve({ failure: null, saving, pending: saving === 0 ? {} : $.model.pending });
@@ -406,12 +394,12 @@ export const SettingsPage = Html.component({
     },
     head: () => [Head.title("Settings")],
     view: (h, model) => {
-      const fittedCp = shownValue(h.queries.fitness)?.latestCpWatts ?? null;
+      const report = shownValue(h.queries.fitness);
+      const fittedCp = report?.latestCpWatts ?? null;
       const saved = shownValue(h.queries.settings);
       const settingsValue = saved === null ? null : withPending(saved.settings, model.pending);
       const cpWatts =
         settingsValue === null ? null : (effectiveCp(settingsValue, fittedCp)?.watts ?? null);
-      const wPrimeKj = fittedWPrimeKj(fittedCp, h.queries.runs);
       const { userId, shown } = h.props;
       const part = (name: keyof typeof PART_TABS) =>
         h.div
@@ -431,14 +419,10 @@ export const SettingsPage = Html.component({
                 h.h1.class("rr-set-h1").children("Settings"),
                 h.span.class("rr-set-sub").children(TAB_NAMES[model.tab]),
               ),
-            cpWatts === null
-              ? null
-              : h.p
-                  .class("rr-set-status")
-                  .children(h.span.attr("aria-hidden", "true"), cpStatusText(cpWatts, wPrimeKj)),
+            cpStatus(h, cpWatts, report?.latestWPrimeJoules),
           ),
         tabList(h, model.tab),
-        oldBanner(h, [h.queries.settings, h.queries.fitness, h.queries.runs]),
+        oldBanner(h, [h.queries.settings, h.queries.fitness]),
         AsyncResult.match(keptResult(h.queries.settings), {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
@@ -483,7 +467,5 @@ export const SettingsPage = Html.component({
     },
   })
   .pipe(
-    Component.provide(
-      Layer.mergeAll(GetSettings.layer, GetFitness.layer, ListRuns.layer, UpdateSettings.layer),
-    ),
+    Component.provide(Layer.mergeAll(GetSettings.layer, GetFitness.layer, UpdateSettings.layer)),
   );

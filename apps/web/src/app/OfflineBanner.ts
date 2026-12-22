@@ -25,18 +25,19 @@ class RetryReads extends Command.Service<RetryReads>()("leveret/RetryReads", {
 
 /**
  * What a failed read left on the page: nothing, or the values of the read
- * before. `list` and `week` name one part of a page that did not load.
+ * before. `list`, `week` and `prediction` name one part of a page that did not load.
  */
-const Loss = Schema.Literals(["missing", "old", "list", "week"]);
+const Loss = Schema.Literals(["missing", "old", "list", "week", "prediction"]);
 
 /** The label and the button of the banner for each loss. */
 const TEXTS: Readonly<
   Record<typeof Loss.Type, { readonly label: string; readonly action: string }>
 > = {
-  missing: { label: "The API does not answer.", action: "Try again" },
+  missing: { label: "Leveret does not answer.", action: "Try again" },
   old: { label: "Not refreshed", action: "Retry" },
   list: { label: "Not loaded", action: "Retry" },
   week: { label: "Week not loaded", action: "Retry" },
+  prediction: { label: "Prediction not loaded", action: "Retry" },
 };
 
 /**

@@ -354,6 +354,7 @@ const narrowRules = `
   .rr-set-seg[data-width="row"] { width: 100%; }
   .rr-set-zone-table th:nth-child(2), .rr-set-zone-table td.rr-set-zone-name { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .rr-set-cp-controls { align-items: flex-start; }
+  .rr-set-cp-controls .rr-set-seg { max-width: 100%; flex-wrap: wrap; }
   .rr-set-pair { flex-direction: column; }
 }
 `;

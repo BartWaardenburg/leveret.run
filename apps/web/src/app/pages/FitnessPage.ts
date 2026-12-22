@@ -1,6 +1,8 @@
+import type { PredictionDocument } from "@leveret/contract/Prediction";
 import type { DistanceRecords, RecordsDocument } from "@leveret/contract/Records";
 import type { FitnessDailyPoint, FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -12,11 +14,13 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockSubscription } from "../clock.ts";
+import { compareTable } from "../compareTable.ts";
 import { effectiveCp } from "../criticalPower.ts";
 import { dayIn, timeZoneOf } from "../days.ts";
 import { clockText, finite, numberText } from "../format.ts";
 import {
   GetFitness,
+  GetPrediction,
   GetRecords,
   GetSettings,
   keptResult,
@@ -26,7 +30,7 @@ import {
   shownValue,
   userQueryArgs,
 } from "../leveret.ts";
-import { predictRace } from "../plan.ts";
+import { mainPrediction, predictionGap, raceName } from "../prediction.ts";
 import { AppRoute } from "../routes.ts";
 import { effortEligibility } from "../runStats.ts";
 import { ariaFlag, loading, oldBanner, pageHeading, readFailure } from "../view.ts";
@@ -48,7 +52,6 @@ import {
   cpSparkPoints,
   dayMonthText,
   isoDayMs,
-  predictionText,
   reportCpRows,
   type SparkPoint,
   sevenDayChange,
@@ -59,6 +62,7 @@ import {
   wholeText,
   windowDays,
 } from "./fitness/data.ts";
+import { gapView } from "./plan/goalCard.ts";
 import { loadChart } from "./fitness/loadChart.ts";
 
 /** The record list that the Best Efforts strip shows. */
@@ -525,6 +529,7 @@ interface FitnessState {
   readonly range: ChartRange;
   readonly records: RecordsDocument | null;
   readonly settings: UserSettings | null;
+  readonly prediction: AsyncResult.AsyncResult<PredictionDocument, unknown>;
   readonly now: number | null;
 }
 
@@ -555,16 +560,31 @@ const powerDuration = (rows: ReadonlyArray<CpRow>): PowerDuration | null => {
   };
 };
 
-/** The sentence that names the CP of the race predictions under the newest CP, or `null`. */
-const predictionFor = (
-  newest: CpRow | null,
-  active: { readonly watts: number; readonly source: "manual" | "fitted" } | null,
-  runs: ReadonlyArray<RunSummary>,
-): string | null => {
-  const cp = newest === null ? null : finite(newest.provenance.entry.leveretCpWatts);
-  return cp === null
-    ? null
-    : predictionText(cp, active, predictRace("half", active?.watts ?? null, runs) !== null);
+/** The predicted time of the goal distance, or of the half marathon without a goal race. */
+const racePrediction = (
+  h: Html.H<FitnessMessage>,
+  prediction: AsyncResult.AsyncResult<PredictionDocument, unknown>,
+  unit: DistanceUnit,
+) => {
+  const main = mainPrediction(shownValue(prediction));
+  return main === null
+    ? gapView(h, predictionGap(prediction))
+    : compareTable(h, {
+        label: "Prediction",
+        columns: ["Prediction", "Low", "Predicted", "High"],
+        strong: [1],
+        rows: [
+          {
+            key: "prediction",
+            name: raceName(main.distanceM, unit),
+            cells: [
+              clockText(main.lowSeconds),
+              clockText(main.seconds),
+              clockText(main.highSeconds),
+            ],
+          },
+        ],
+      });
 };
 
 const report = (
@@ -582,23 +602,27 @@ const report = (
   const days = windowDays(value.series, state.range);
   const pd = cp === null ? null : powerDuration(rows);
   const active = effectiveCp(state.settings, cp);
-  return h.div.class("rr-fit-body").children(
-    heroCard(h, value, days, active, newestRow),
-    days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state)),
-    dailyTable(h, days),
-    h.div.class("rr-fit-row").children(
-      cpHistoryCard(h, rows, {
-        efforts,
-        checks,
-        hasRuns: runs.length > 0,
-        prediction: predictionFor(newestRow, active, runs),
-      }),
+  return h.div
+    .class("rr-fit-body")
+    .children(
+      heroCard(h, value, days, active, newestRow),
+      days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state)),
+      dailyTable(h, days),
       h.div
-        .class("rr-fit-side")
-        .children(pd === null ? unfittedCard(h, checks) : powerDurationCard(h, pd)),
-    ),
-    state.records === null ? null : recordsStrip(h, state.records, state.scope, state.now),
-  );
+        .class("rr-fit-row")
+        .children(
+          cpHistoryCard(
+            h,
+            rows,
+            { efforts, checks, hasRuns: runs.length > 0 },
+            racePrediction(h, state.prediction, state.settings?.distanceUnit ?? "km"),
+          ),
+          h.div
+            .class("rr-fit-side")
+            .children(pd === null ? unfittedCard(h, checks) : powerDurationCard(h, pd)),
+        ),
+      state.records === null ? null : recordsStrip(h, state.records, state.scope, state.now),
+    );
 };
 
 /** The ISO day of the clock in the zone of the settings, or `null` before the browser read it. */
@@ -625,6 +649,7 @@ export const FitnessPage = Html.component({
     runs: { query: ListRuns, args: userQueryArgs },
     records: { query: GetRecords, args: userQueryArgs },
     settings: { query: GetSettings, args: userQueryArgs },
+    prediction: { query: GetPrediction, args: userQueryArgs },
   },
 })
   .make({
@@ -647,7 +672,13 @@ export const FitnessPage = Html.component({
         h.div
           .class("rr-page-head")
           .children(pageHeading(h, "Fitness and critical power"), rangeControl(h, model.range)),
-        oldBanner(h, [h.queries.fitness, h.queries.runs, h.queries.records, h.queries.settings]),
+        oldBanner(h, [
+          h.queries.fitness,
+          h.queries.runs,
+          h.queries.records,
+          h.queries.settings,
+          h.queries.prediction,
+        ]),
         AsyncResult.match(keptResult(h.queries.fitness), {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
@@ -656,12 +687,19 @@ export const FitnessPage = Html.component({
               ...model,
               records: shownValue(h.queries.records),
               settings: shownSettings(h.queries.settings),
+              prediction: h.queries.prediction,
             }),
         }),
       ),
   })
   .pipe(
     Component.provide(
-      Layer.mergeAll(GetFitness.layer, ListRuns.layer, GetRecords.layer, GetSettings.layer),
+      Layer.mergeAll(
+        GetFitness.layer,
+        ListRuns.layer,
+        GetRecords.layer,
+        GetSettings.layer,
+        GetPrediction.layer,
+      ),
     ),
   );

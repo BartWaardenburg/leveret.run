@@ -159,7 +159,7 @@ describe("the route builder state", () => {
 
   it("drops an answer of an older request", () => {
     const pending = RouteRequest.Pending({ seq: 4 });
-    const failed = RouteRequest.Failed({ reason: "The API does not answer." });
+    const failed = RouteRequest.Failed({ reason: "Leveret does not answer." });
     expect(answered(pending, 3, failed)).toBe(pending);
     expect(answered(pending, 4, failed)).toBe(failed);
     expect(answered(RouteRequest.Idle(), 4, failed)._tag).toBe("Idle");

@@ -334,17 +334,20 @@ export const makeSqliteBackend = (
       mapStoreError(commitWatchRecording(storeOf(userId), input)),
     listRuns: (userId) => mapStoreError(listRuns(storeOf(userId))),
     getRun: (userId, runId) => mapStoreError(getRun(storeOf(userId), runId)),
-    updateRun: (userId, runId, patch) => mapStoreError(updateRun(storeOf(userId), runId, patch)),
+    updateRun: (userId, runId, patch) =>
+      updateRun(storeOf(userId), runId, patch).pipe(Effect.mapError(toPlanFailure)),
     deleteRun: (userId, runId) => mapStoreError(deleteRun(storeOf(userId), runId)),
     getFitnessReport: (userId) => mapStoreError(getFitnessReport(storeOf(userId))),
     getPrediction: (userId, nowMs) => mapStoreError(getPrediction(storeOf(userId), nowMs, model)),
     getRecords: (userId, nowMs) => mapStoreError(getRecords(storeOf(userId), nowMs)),
     listShoes: (userId) => mapStoreError(listShoes(storeOf(userId))),
-    createShoe: (userId, id, input) => mapStoreError(createShoe(storeOf(userId), id, input)),
+    createShoe: (userId, id, input) =>
+      createShoe(storeOf(userId), id, input).pipe(Effect.mapError(toPlanFailure)),
     updateShoe: (userId, shoeId, patch) =>
       mapStoreError(updateShoe(storeOf(userId), shoeId, patch)),
     listRoutes: (userId) => mapStoreError(listRoutes(storeOf(userId))),
-    createRoute: (userId, id, input) => mapStoreError(createRoute(storeOf(userId), id, input)),
+    createRoute: (userId, id, input) =>
+      createRoute(storeOf(userId), id, input).pipe(Effect.mapError(toPlanFailure)),
     deleteRoute: (userId, routeId) => mapStoreError(deleteRoute(storeOf(userId), routeId)),
     listStretches: (userId) => mapStoreError(listStretches(storeOf(userId))),
     createStretch: (userId, id, input) => mapStoreError(createStretch(storeOf(userId), id, input)),

@@ -14,8 +14,9 @@ import { Html } from "effect/ui/html";
 import { type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
 import { numberText } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
-import { GetSettings, LeveretClient, SettingsTag, writeFailureText } from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { GetSettings, LeveretClient, SettingsTag } from "../../leveret.ts";
+import { Writer } from "../../pageUser.ts";
+import { send, writerOf } from "../../write.ts";
 import { ariaFlag } from "../../view.ts";
 import {
   type BoundaryUnit,
@@ -71,24 +72,21 @@ type ZonesMessage = typeof ZonesMessage.Type;
 
 /** Saves the CP mode or the manual CP with `PATCH /settings` and writes the answer into the cache. */
 class UpdateCp extends Command.Service<UpdateCp>()("leveret/UpdateCp", {
-  args: { userId: Schema.String, patch: UpdateSettingsRequest },
+  args: { writer: Writer, patch: UpdateSettingsRequest },
   success: ZonesMessage,
   mode: "queue",
   invalidates: () => [SettingsTag],
-  writes: (message, { userId }) =>
+  writes: (message, { writer: { userId } }) =>
     message._tag === "SavedCp" ? [GetSettings.set({ userId }, message.document)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, patch }) =>
-        client.settings.update({ payload: patch }).pipe(
-          Effect.match({
-            onSuccess: (document) => ZonesMessage.SavedCp({ document }),
-            onFailure: (error) => ZonesMessage.FailedCp({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, patch }) =>
+        send(writer, client.settings.update({ payload: patch }), {
+          stored: (document) => ZonesMessage.SavedCp({ document }),
+          refused: (reason) => ZonesMessage.FailedCp({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -99,11 +97,11 @@ class UpdateCp extends Command.Service<UpdateCp>()("leveret/UpdateCp", {
  * did not change. A change between that read and the write is lost.
  */
 class SaveZones extends Command.Service<SaveZones>()("leveret/SaveZones", {
-  args: { userId: Schema.String, draft: ZoneDraft },
+  args: { writer: Writer, draft: ZoneDraft },
   success: ZonesMessage,
   mode: "queue",
   invalidates: () => [SettingsTag],
-  writes: (message, { userId }) =>
+  writes: (message, { writer: { userId } }) =>
     message._tag === "SavedZones" || message._tag === "StoppedZones"
       ? [GetSettings.set({ userId }, message.document)]
       : [],
@@ -111,24 +109,27 @@ class SaveZones extends Command.Service<SaveZones>()("leveret/SaveZones", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, draft }) =>
-        Effect.gen(function* () {
-          const fresh = yield* client.settings.get();
-          const boundaries = validBoundaries(
-            draftBoundaries(draft, fresh.settings.zoneBoundariesPct),
-          );
-          if (boundaries === null) {
-            return ZonesMessage.StoppedZones({ document: fresh });
-          }
-          const document = yield* client.settings.update({
-            payload: { zoneBoundariesPct: boundaries },
-          });
-          return ZonesMessage.SavedZones({ sent: draft, document });
-        }).pipe(
-          Effect.catch((error) =>
-            Effect.succeed(ZonesMessage.FailedZones({ reason: writeFailureText(error) })),
-          ),
-          asUser(userId),
+      return ({ writer, draft }) =>
+        send(
+          writer,
+          Effect.gen(function* () {
+            const fresh = yield* client.settings.get();
+            const boundaries = validBoundaries(
+              draftBoundaries(draft, fresh.settings.zoneBoundariesPct),
+            );
+            return boundaries === null
+              ? ZonesMessage.StoppedZones({ document: fresh })
+              : ZonesMessage.SavedZones({
+                  sent: draft,
+                  document: yield* client.settings.update({
+                    payload: { zoneBoundariesPct: boundaries },
+                  }),
+                });
+          }),
+          {
+            stored: (message) => message,
+            refused: (reason) => ZonesMessage.FailedZones({ reason }),
+          },
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -687,7 +688,7 @@ export const ZonesEditor = Html.component({
         const boundaries = validBoundaries(draftBoundaries($.model.draft, $.props.boundaries));
         return canSave(boundaries, $.model.zoneSave, $.props.old)
           ? $.evolve({ zoneSave: { _tag: "Saving" as const } }).run(
-              SaveZones.make({ userId: $.props.userId, draft: $.model.draft }),
+              SaveZones.make({ writer: writerOf($.props.userId), draft: $.model.draft }),
             )
           : $.evolve({});
       },
@@ -703,7 +704,7 @@ export const ZonesEditor = Html.component({
       FailedZones: ($, { reason }) => $.evolve({ zoneSave: { _tag: "Failed" as const, reason } }),
       ChoseCpMode: ($, { mode }) =>
         $.evolve({ pendingMode: mode, cpFailure: null, cpSaving: $.model.cpSaving + 1 }).run(
-          UpdateCp.make({ userId: $.props.userId, patch: { cpMode: mode } }),
+          UpdateCp.make({ writer: writerOf($.props.userId), patch: { cpMode: mode } }),
         ),
       UpdatedManualCp: ($, { text }) => $.evolve({ manualCp: text }),
       SubmittedManualCp: ($) => {
@@ -714,7 +715,7 @@ export const ZonesEditor = Html.component({
         return patch === null
           ? $.evolve({ cpFailure: "Manual CP must be a positive number of watts." })
           : $.evolve({ cpFailure: null, cpSaving: $.model.cpSaving + 1 }).run(
-              UpdateCp.make({ userId: $.props.userId, patch }),
+              UpdateCp.make({ writer: writerOf($.props.userId), patch }),
             );
       },
       SavedCp: ($, { document }) => {

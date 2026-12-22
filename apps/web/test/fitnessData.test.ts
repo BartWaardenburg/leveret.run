@@ -10,7 +10,6 @@ import {
   cpRange,
   type CpRow,
   newestCpChange,
-  predictionText,
   sevenDayChange,
   wholeText,
   withCurrentFit,
@@ -216,24 +215,5 @@ describe("zoneShift", () => {
       from: { min: 261, max: 275 },
       to: { min: 286, max: 301 },
     });
-  });
-});
-
-describe("predictionText", () => {
-  it("names this CP when the predictions use it", () => {
-    expect(predictionText(293, { watts: 292.7, source: "fitted" }, true)).toBe(
-      "Race predictions use this CP.",
-    );
-  });
-
-  it("names the manual CP when the predictions use it", () => {
-    expect(predictionText(293, { watts: 298, source: "manual" }, true)).toBe(
-      "Race predictions use the manual CP of 298 W.",
-    );
-  });
-
-  it("gives null without a prediction or a CP", () => {
-    expect(predictionText(293, { watts: 293, source: "fitted" }, false)).toBeNull();
-    expect(predictionText(293, null, true)).toBeNull();
   });
 });

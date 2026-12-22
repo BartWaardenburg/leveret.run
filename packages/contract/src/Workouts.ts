@@ -17,7 +17,7 @@ export const PLAN_ITEMS_VERSION = 1;
 
 const Version = Schema.Literal(PLAN_ITEMS_VERSION).check(Schema.isInt());
 
-/** An identifier that a client makes for a workout or a scheduled run. */
+/** An identifier that a client makes for an item, such as a workout, a scheduled run or a route. */
 export const EntityId = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$/u),
 );

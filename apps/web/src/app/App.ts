@@ -377,7 +377,7 @@ const checkBanner = (h: Html.H<typeof AppMessage.Type>) =>
     .attrs({ role: "alert", "data-tone": "offline" })
     .class("rr-banner")
     .children(
-      h.b("The API does not answer."),
+      h.b("Leveret does not answer."),
       h.button.attr("type", "button").on("click", returned).children("Retry"),
     );
 

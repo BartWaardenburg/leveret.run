@@ -21,9 +21,28 @@ interface CompareTable {
   /** The head of the name column, then the head of each value column. */
   readonly columns: readonly [string, ...ReadonlyArray<string>];
   readonly rows: ReadonlyArray<CompareRow>;
+  /** The row that sums up the others, below them. */
+  readonly foot?: CompareRow | undefined;
   /** The value columns that show in ink and bold, from 0. The other columns are muted. */
   readonly strong: ReadonlyArray<number>;
 }
+
+/** One row of the table. */
+const compareRow = <M>(h: Html.H<M>, row: CompareRow, strong: CompareTable["strong"]) =>
+  h.tr
+    .key(row.key)
+    .attr("data-tone", row.tone)
+    .children(
+      h.th
+        .attr("scope", "row")
+        .children(row.name, row.note === undefined ? null : [" ", h.small(row.note)]),
+      Arr.map(row.cells, (cell, index) =>
+        h.td
+          .key(String(index))
+          .attr("data-strong", Arr.contains(strong, index) ? "true" : undefined)
+          .children(cell),
+      ),
+    );
 
 /** A table of compared values, in a region that scrolls on a narrow screen. */
 export const compareTable = <M>(
@@ -45,23 +64,7 @@ export const compareTable = <M>(
               ),
             ),
           ),
-          h.tbody(
-            Arr.map(table.rows, (row) =>
-              h.tr
-                .key(row.key)
-                .attr("data-tone", row.tone)
-                .children(
-                  h.th
-                    .attr("scope", "row")
-                    .children(row.name, row.note === undefined ? null : [" ", h.small(row.note)]),
-                  Arr.map(row.cells, (cell, index) =>
-                    h.td
-                      .key(String(index))
-                      .attr("data-strong", Arr.contains(table.strong, index) ? "true" : undefined)
-                      .children(cell),
-                  ),
-                ),
-            ),
-          ),
+          h.tbody(Arr.map(table.rows, (row) => compareRow(h, row, table.strong))),
+          table.foot === undefined ? null : h.tfoot(compareRow(h, table.foot, table.strong)),
         ),
     );

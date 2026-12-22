@@ -22,6 +22,7 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
+  PlanWriteError,
   type BestPowerInput,
   type DeletedRun,
   DeletedRunIdError,
@@ -1132,17 +1133,26 @@ const patchedRun = (existing: StoredRun, patch: StoredRunPatch): StoredRun => ({
   isRace: patch.isRace ?? existing.isRace,
 });
 
-/** Updates editable metadata fields on a run and advances `change_seq`. */
+/**
+ * Updates editable metadata fields on a run and advances `change_seq`. With a
+ * base change number, a run that has another number conflicts.
+ */
 export const updateRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
-  patch: StoredRunPatch,
-): Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, R> =>
+  { baseChangeSeq, ...patch }: StoredRunPatch,
+): Effect.Effect<StoredRun | null, PlanWriteError | UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
       const existing = yield* getRun(sql, runId);
       if (existing === null) {
         return null;
+      }
+      if (baseChangeSeq !== undefined && baseChangeSeq !== existing.changeSeq) {
+        return yield* new PlanWriteError({
+          code: "conflict",
+          message: `Run ${runId} changed since this client read it. Read it again.`,
+        });
       }
       const changeSeq = yield* incrementChangeSeq(sql);
       const next: StoredRun = { ...patchedRun(existing, patch), changeSeq };

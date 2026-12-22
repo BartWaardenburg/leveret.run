@@ -220,7 +220,7 @@ export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpCli
                       ),
                 ).pipe(
                   Effect.orElseSucceed(() =>
-                    HttpServerResponse.text("The API does not answer.", { status: 502 }),
+                    HttpServerResponse.text("Leveret does not answer.", { status: 502 }),
                   ),
                 ),
           ),

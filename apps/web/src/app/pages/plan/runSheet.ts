@@ -9,7 +9,8 @@ import { UiSchema, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { miniStrip } from "../../miniStrip.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
-import { type ScheduleWrite, writeFailure } from "../../scheduled.ts";
+import { type ScheduleWrite } from "../../scheduled.ts";
+import { writeFailure } from "../../write.ts";
 import {
   chosenWorkout,
   isChanged,
@@ -31,6 +32,8 @@ export const SheetMessage = UiSchema.TaggedEnum({
   Stored: {},
   Skipped: {},
   Restored: {},
+  /** Lets the next generation of the plan change the run again. */
+  Unlocked: {},
   Removed: {},
   Closed: {},
 });
@@ -139,6 +142,9 @@ const runActions = <M>(
       run.status === "skipped"
         ? action("Restore", SheetMessage.Restored(), off || isChanged(form))
         : action("Skip", SheetMessage.Skipped(), off || isChanged(form)),
+      run.locked === true
+        ? action("Unlock", SheetMessage.Unlocked(), off || isChanged(form))
+        : null,
       action("Remove", SheetMessage.Removed(), off),
     );
 };

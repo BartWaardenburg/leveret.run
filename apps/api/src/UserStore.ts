@@ -175,7 +175,11 @@ interface UserStoreShape {
   readonly updateRun: (
     runId: string,
     patch: StoredRunPatch,
-  ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  ) => Effect.Effect<
+    StoredRun | null,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly deleteRun: (
     runId: string,
   ) => Effect.Effect<DeletedRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
@@ -198,7 +202,11 @@ interface UserStoreShape {
   readonly createShoe: (
     id: string,
     input: StoredCreateShoeInput,
-  ) => Effect.Effect<StoredShoe, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  ) => Effect.Effect<
+    StoredShoe,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly updateShoe: (
     shoeId: string,
     patch: StoredUpdateShoeInput,
@@ -211,7 +219,11 @@ interface UserStoreShape {
   readonly createRoute: (
     id: string,
     input: StoredCreateRouteInput,
-  ) => Effect.Effect<StoredRoute, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  ) => Effect.Effect<
+    StoredRoute,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly deleteRoute: (
     routeId: string,
   ) => Effect.Effect<

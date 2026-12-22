@@ -20,6 +20,7 @@ import {
   gpsRun,
   posted,
   prepareRoutes,
+  samplePlan,
   sampleRun,
   sampleSettings,
   sampleShoe,
@@ -33,6 +34,7 @@ import { chartHost, dragSlots } from "./chartInput.ts";
 const mileRoutes = {
   ...prepareRoutes,
   ...workoutRoutes,
+  "/plan": { status: 200, body: { version: 1, plan: samplePlan } },
   "/settings": {
     status: 200,
     body: { version: 1, settings: { ...sampleSettings, distanceUnit: "mi" } },
@@ -98,7 +100,7 @@ describe("the pages of a runner who chose miles", () => {
   it.effect("keeps the race names of the plan and shows its splits and paces in miles", () =>
     Effect.gen(function* () {
       const text = textOf(yield* markupOf("/plan"));
-      expect(text).toContain("Est. pace /mi");
+      expect(text).toContain("Pace /mi");
       expect(text).toMatch(/0 to 3\.1 mi/u);
       expect(text).toMatch(/mi to Finish/u);
       expect(text).toContain("Half marathon");

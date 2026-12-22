@@ -6995,6 +6995,8 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/CreateRouteRequest`.
         public struct CreateRouteRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/id`.
+            public var id: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/name`.
             public var name: Swift.String
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/distanceM`.
@@ -7008,18 +7010,21 @@ extension Components {
             /// Creates a new `CreateRouteRequest`.
             ///
             /// - Parameters:
+            ///   - id:
             ///   - name:
             ///   - distanceM:
             ///   - elevationGainM:
             ///   - shape:
             ///   - polyline:
             public init(
+                id: Swift.String? = nil,
                 name: Swift.String,
                 distanceM: Swift.Double,
                 elevationGainM: Swift.Double,
                 shape: Components.Schemas.RouteShape,
                 polyline: Swift.String
             ) {
+                self.id = id
                 self.name = name
                 self.distanceM = distanceM
                 self.elevationGainM = elevationGainM
@@ -7027,6 +7032,7 @@ extension Components {
                 self.polyline = polyline
             }
             public enum CodingKeys: String, CodingKey {
+                case id
                 case name
                 case distanceM
                 case elevationGainM
@@ -7035,6 +7041,10 @@ extension Components {
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .id
+                )
                 self.name = try container.decode(
                     Swift.String.self,
                     forKey: .name
@@ -7056,6 +7066,7 @@ extension Components {
                     forKey: .polyline
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
                     "name",
                     "distanceM",
                     "elevationGainM",
@@ -7169,6 +7180,8 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/CreateShoeRequest`.
         public struct CreateShoeRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/CreateShoeRequest/id`.
+            public var id: Swift.String?
             /// - Remark: Generated from `#/components/schemas/CreateShoeRequest/brand`.
             public var brand: Swift.String
             /// - Remark: Generated from `#/components/schemas/CreateShoeRequest/model`.
@@ -7176,21 +7189,29 @@ extension Components {
             /// Creates a new `CreateShoeRequest`.
             ///
             /// - Parameters:
+            ///   - id:
             ///   - brand:
             ///   - model:
             public init(
+                id: Swift.String? = nil,
                 brand: Swift.String,
                 model: Swift.String
             ) {
+                self.id = id
                 self.brand = brand
                 self.model = model
             }
             public enum CodingKeys: String, CodingKey {
+                case id
                 case brand
                 case model
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .id
+                )
                 self.brand = try container.decode(
                     Swift.String.self,
                     forKey: .brand
@@ -7200,6 +7221,7 @@ extension Components {
                     forKey: .model
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
                     "brand",
                     "model"
                 ])
@@ -11031,10 +11053,27 @@ extension Components {
         }
         /// - Remark: Generated from `#/components/schemas/UpdateRunRequest`.
         public struct UpdateRunRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/UpdateRunRequest/baseChangeSeq`.
+            public var baseChangeSeq: Swift.Int?
             /// Creates a new `UpdateRunRequest`.
-            public init() {}
+            ///
+            /// - Parameters:
+            ///   - baseChangeSeq:
+            public init(baseChangeSeq: Swift.Int? = nil) {
+                self.baseChangeSeq = baseChangeSeq
+            }
+            public enum CodingKeys: String, CodingKey {
+                case baseChangeSeq
+            }
             public init(from decoder: any Swift.Decoder) throws {
-                try decoder.ensureNoAdditionalProperties(knownKeys: [])
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.baseChangeSeq = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .baseChangeSeq
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "baseChangeSeq"
+                ])
             }
         }
         /// - Remark: Generated from `#/components/schemas/RunListDocument`.

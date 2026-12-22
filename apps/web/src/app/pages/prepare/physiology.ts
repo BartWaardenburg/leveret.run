@@ -1,10 +1,11 @@
+import type { PredictionDocument } from "@leveret/contract/Prediction";
 import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import type { AsyncResult } from "effect/reactivity";
 import { type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
 import { shownRuns, shownSettings, shownValue } from "../../leveret.ts";
 import { finite } from "../../format.ts";
-import { criticalPowerFit } from "../../runStats.ts";
+import { mainPrediction, speedPerWatt } from "../../prediction.ts";
 
 /** The CP inputs of the workout builder and of the workouts ribbon. */
 export interface RunnerPhysiology {
@@ -12,31 +13,28 @@ export interface RunnerPhysiology {
   readonly runs: ReadonlyArray<RunSummary> | null;
   /** The critical power that the pages use, or `null` without one. */
   readonly cp: EffectiveCp | null;
-  /** The W' of the critical power fit in joules, or `null` without a usable fit. */
+  /** The W' of the fitness report in joules, or `null` without one. */
   readonly fittedWPrimeJ: number | null;
+  /** The metres per second for each watt, or `null` without a prediction. */
+  readonly speedPerWatt: number | null;
 }
 
 /**
- * The CP and the W' of the runner from the loaded runs, fitness report and
- * settings. The CP follows the shared effective CP rule. The W' comes from
- * the critical power fit of the runs, only when the fitness report has a
- * fitted CP.
+ * The CP, the W' and the speed of the runner. The CP follows the shared
+ * effective CP rule. The W' comes from the fitness report, and the speed from
+ * the race prediction.
  */
 export const runnerPhysiology = (
   runs: AsyncResult.AsyncResult<{ readonly runs: ReadonlyArray<RunSummary> }, unknown>,
   fitness: AsyncResult.AsyncResult<FitnessReportDocument, unknown>,
+  prediction: AsyncResult.AsyncResult<PredictionDocument, unknown>,
   settings: AsyncResult.AsyncResult<{ readonly settings: UserSettings }, unknown>,
 ): RunnerPhysiology => {
-  const runList = shownRuns(runs);
   const report = shownValue(fitness);
-  const fittedCp = report === null ? null : finite(report.latestCpWatts);
-  const fit = runList === null || fittedCp === null ? null : criticalPowerFit(runList);
   return {
-    runs: runList,
-    cp: effectiveCp(shownSettings(settings), fittedCp),
-    fittedWPrimeJ:
-      fit !== null && Number.isFinite(fit.wPrimeKj) && fit.wPrimeKj > 0
-        ? Math.round(fit.wPrimeKj * 1000)
-        : null,
+    runs: shownRuns(runs),
+    cp: effectiveCp(shownSettings(settings), report === null ? null : finite(report.latestCpWatts)),
+    fittedWPrimeJ: report === null ? null : finite(report.latestWPrimeJoules),
+    speedPerWatt: speedPerWatt(mainPrediction(shownValue(prediction))),
   };
 };
