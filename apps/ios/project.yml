@@ -19,6 +19,8 @@ settings:
     GENERATE_INFOPLIST_FILE: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: complete
+    # The API address, for example the web origin with the `/api` path. Set it per build.
+    LEVERET_API_BASE_URL: ""
 
 packages:
   LeveretCore:
@@ -33,13 +35,38 @@ targets:
     type: application
     platform: iOS
     sources:
-      - Leveret
-      - Shared
+      - path: Leveret
+        type: syncedFolder
+      - path: PhoneShared
+        type: syncedFolder
+      - path: Shared
+        type: syncedFolder
     dependencies:
       - package: LeveretCore
       - package: LeveretDevice
       - package: LeveretAPI
       - target: LeveretWatch
+      - target: LeveretWidgets
+    info:
+      path: Config/Leveret-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LeveretAPIBaseURL: $(LEVERET_API_BASE_URL)
+        NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLName: run.leveret.app
+            CFBundleURLSchemes:
+              - leveret
+    entitlements:
+      path: Config/Leveret.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.run.leveret.shared
+        com.apple.developer.associated-domains:
+          - webcredentials:leveret.run
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: run.leveret.app
@@ -49,13 +76,50 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_NSHealthShareUsageDescription: Leveret reads your running workouts, routes, heart rate and running power from Apple Health.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: Leveret saves the runs of your Leveret Watch to Apple Health.
+
+  LeveretWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LeveretWidgets
+        type: syncedFolder
+      - path: PhoneShared
+        type: syncedFolder
+      - path: Shared
+        type: syncedFolder
+    dependencies:
+      - package: LeveretCore
+    info:
+      path: Config/LeveretWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: Leveret
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Config/LeveretWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.run.leveret.shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: run.leveret.app.widgets
+        PRODUCT_NAME: LeveretWidgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
 
   LeveretWatch:
     type: application
     platform: watchOS
     sources:
-      - LeveretWatch
-      - Shared
+      - path: LeveretWatch
+        type: syncedFolder
+      - path: Shared
+        type: syncedFolder
     dependencies:
       - package: LeveretCore
       - package: LeveretDevice
@@ -63,25 +127,23 @@ targets:
     # The workout session keeps the application running with the display off (ADR 0005).
     # The application reads the power pod over Bluetooth during that session.
     info:
-      path: LeveretWatch/Info.plist
+      path: Config/LeveretWatch-Info.plist
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        # The API address, for example the web origin with the `/api` path. Set LEVERET_API_BASE_URL per build.
         LeveretAPIBaseURL: $(LEVERET_API_BASE_URL)
         WKBackgroundModes:
           - workout-processing
         UIBackgroundModes:
           - bluetooth-central
     entitlements:
-      path: LeveretWatch/LeveretWatch.entitlements
+      path: Config/LeveretWatch.entitlements
       properties:
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: run.leveret.app.watch
-        LEVERET_API_BASE_URL: ""
         PRODUCT_NAME: LeveretWatch
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: YES
@@ -106,6 +168,14 @@ schemes:
     build:
       targets:
         LeveretWatch: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  LeveretWidgets:
+    build:
+      targets:
+        LeveretWidgets: all
     run:
       config: Debug
     archive:

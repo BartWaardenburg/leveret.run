@@ -71,6 +71,12 @@ final class LeveretPhoneModel {
     private(set) var deletion: AccountDeletionStatus?
     /// The fitted critical power that the runner declined with Keep, or `nil`.
     private(set) var keptCpFit: Double?
+    /// The watch recording that moves through this iPhone, or `nil`.
+    private(set) var relay: RecordingRelayProgress?
+    /// The prepared runs that the watch reported in its cache.
+    private(set) var watchHeldRunIds: Set<String> = []
+    /// Runs after a change of a value that the widgets or the Live Activity show.
+    @ObservationIgnored var sharedStateDidChange: @MainActor () -> Void = {}
     /// The original samples of the trimmed demo runs, so a restore works without a server.
     private var demoOriginals: [String: RunDetail] = [:]
     /// The goal time of the half marathon in seconds.
@@ -146,6 +152,7 @@ final class LeveretPhoneModel {
     func refresh() async {
         guard let api else {
             sync = .synced(now())
+            sharedStateDidChange()
             return
         }
         let epoch = sessionEpoch
@@ -186,6 +193,7 @@ final class LeveretPhoneModel {
             sync = .synced(now())
             log(.refreshed, "\(runs.count) runs, \(nextRuns.count) planned")
         }
+        sharedStateDidChange()
     }
 
     // MARK: Runs
@@ -252,6 +260,7 @@ final class LeveretPhoneModel {
         details[id] = nil
         removeCached(Self.detailKey(id))
         persist(runs, "runs")
+        sharedStateDidChange()
         log(.deleted, title)
         return true
     }
@@ -368,6 +377,7 @@ final class LeveretPhoneModel {
             settings = changed
         }
         persist(settings, "settings")
+        sharedStateDidChange()
         return true
     }
 
@@ -502,6 +512,7 @@ final class LeveretPhoneModel {
         guard watch != nil else { return }
         watch = nil
         persist(watch, "watch")
+        sharedStateDidChange()
     }
 
     /// The counts of the data on this iPhone, for the demo deletion sheet.
@@ -531,8 +542,22 @@ final class LeveretPhoneModel {
             watch = WatchLink(deviceId: "demo-watch", deviceLabel: "Apple Watch Ultra", expiresAt: expiry)
         }
         persist(watch, "watch")
+        sharedStateDidChange()
         log(.edited, "Paired \(watch?.deviceLabel ?? "watch")")
         return nil
+    }
+
+    /// Sets the watch recording that moves through this iPhone, or `nil` when no recording moves.
+    func setRelay(_ progress: RecordingRelayProgress?) {
+        relay = progress
+        sharedStateDidChange()
+    }
+
+    /// Sets the prepared runs that the watch reported in its cache.
+    func setWatchHeldRunIds(_ ids: Set<String>) {
+        guard ids != watchHeldRunIds else { return }
+        watchHeldRunIds = ids
+        sharedStateDidChange()
     }
 
     // MARK: Routes
@@ -591,11 +616,13 @@ final class LeveretPhoneModel {
         if let source = byDate[from] { setDate(of: source, to: to) }
         if let target = byDate[to] { setDate(of: target, to: from) }
         persist(planEdits, "plan-edits")
+        sharedStateDidChange()
     }
 
     func setSkipped(_ skipped: Bool, date: String) {
         if skipped { planEdits.skipped.insert(date) } else { planEdits.skipped.remove(date) }
         persist(planEdits, "plan-edits")
+        sharedStateDidChange()
     }
 
     /// Puts a workout of the catalogue on `date`. It replaces a phone workout of that day.
@@ -607,6 +634,7 @@ final class LeveretPhoneModel {
         ))
         planEdits.skipped.remove(date)
         persist(planEdits, "plan-edits")
+        sharedStateDidChange()
     }
 
     /// The route of a planned run on this iPhone, or `nil`.
@@ -887,6 +915,7 @@ final class LeveretPhoneModel {
             details[updated.id] = detail
         }
         persist(runs, "runs")
+        sharedStateDidChange()
     }
 
     /// Shows the error of a request. A request of an earlier session shows nothing.
@@ -995,6 +1024,7 @@ final class LeveretPhoneModel {
         keptCpFit = cache.load(Double.self, key: "cp-kept")?.value
         planLoadState = .unloaded
         if let saved = cache.load([RunRecord].self, key: "runs")?.savedAt { sync = .offline(saved) }
+        sharedStateDidChange()
     }
 
     private func loadDemo() {
@@ -1023,6 +1053,7 @@ final class LeveretPhoneModel {
         demoOriginals = [:]
         halfGoalSec = 6480
         sync = .synced(now())
+        sharedStateDidChange()
     }
 
     private func clearState() {

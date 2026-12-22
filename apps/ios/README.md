@@ -1,11 +1,29 @@
 # Leveret for iPhone and Apple Watch
 
-This folder holds the Xcode project with two app targets:
+This folder holds the Xcode project with three targets:
 
 - `Leveret`: the iPhone app, bundle identifier `run.leveret.app`.
 - `LeveretWatch`: an independent watch app, bundle identifier `run.leveret.app.watch`. The iPhone app embeds it, but the watch app can also install alone.
+- `LeveretWidgets`: the WidgetKit extension of the iPhone app, bundle identifier `run.leveret.app.widgets`. The iPhone app embeds it. It holds the Home Screen widgets and the Live Activity.
 
-Both targets use the local packages in `swift/LeveretCore`, `swift/LeveretDevice` and `swift/LeveretAPI`.
+The targets use the local packages in `swift/LeveretCore`, `swift/LeveretDevice` and `swift/LeveretAPI`.
+
+## Folders
+
+| Folder | Targets |
+| --- | --- |
+| `Leveret/` | `Leveret` |
+| `LeveretWatch/` | `LeveretWatch` |
+| `LeveretWidgets/` | `LeveretWidgets` |
+| `PhoneShared/` | `Leveret` and `LeveretWidgets` |
+| `Shared/` | All three targets |
+| `Config/` | The `Info.plist` and entitlements files of each target |
+
+Each source folder is a synchronized folder. Xcode compiles each Swift file in the folder, so a new source file needs no project change. Do not put a plist in a source folder: Xcode then also copies it into the bundle as a resource.
+
+The phone and the widget extension share the App Group `group.run.leveret.shared`. The phone writes `shared-snapshot.json` there, and the widgets read it. The phone also has the associated domain `webcredentials:leveret.run` and HealthKit.
+
+A build with `CODE_SIGNING_ALLOWED=NO` has no entitlements. The App Group container, passkeys and HealthKit are then not available, and the app uses its fallbacks.
 
 ## Project file
 
@@ -15,7 +33,13 @@ XcodeGen generates `Leveret.xcodeproj` from `project.yml`. Do not edit the proje
 ./scripts/generate-project.sh
 ```
 
-Commit `project.yml` and the generated project together. XcodeGen also writes `LeveretWatch/Info.plist` and `LeveretWatch/LeveretWatch.entitlements` from `project.yml`.
+Commit `project.yml` and the generated project together. XcodeGen also writes the files in `Config/` from `project.yml`.
+
+To check that the committed project matches `project.yml`, run this command from the root of the repository:
+
+```sh
+apps/ios/scripts/generate-project.sh && git diff --exit-code apps/ios/Leveret.xcodeproj apps/ios/Config
+```
 
 ## Build
 
@@ -26,7 +50,11 @@ xcodebuild -project apps/ios/Leveret.xcodeproj -scheme Leveret \
   -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO
 xcodebuild -project apps/ios/Leveret.xcodeproj -scheme LeveretWatch \
   -destination 'generic/platform=watchOS Simulator' build CODE_SIGNING_ALLOWED=NO
+xcodebuild -project apps/ios/Leveret.xcodeproj -scheme LeveretWidgets \
+  -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO
 ```
+
+A device build needs a paid team. Automatic signing then adds the App Group, Associated Domains and HealthKit to the App IDs.
 
 ## Test
 
@@ -48,7 +76,7 @@ The screen shows the pod state, the pod power, the elapsed time and the longest 
 
 1. Open `apps/ios/Leveret.xcodeproj` in Xcode.
 2. Select the `LeveretWatch` target. On the "Signing & Capabilities" tab, set your team.
-3. Do the same for the `Leveret` target. Xcode makes the provisioning profiles, with the HealthKit capability of the watch target.
+3. Do the same for the `Leveret` and `LeveretWidgets` targets. Xcode makes the provisioning profiles with the capabilities of each target.
 4. Select the `LeveretWatch` scheme and your Apple Watch as the destination. Build and run.
 5. On the watch, allow Bluetooth when the application asks. Allow Health access when you tap Start for the first time.
 
