@@ -35,6 +35,8 @@ public struct InterruptedRun: Hashable, Sendable {
     public let elapsedSec: Double
     /// The distance of the last sample, in meters.
     public let distanceM: Double
+    /// The route of the run, or `nil` for a run without a route.
+    public let route: WatchRouteFile?
 
     public init(
         url: URL,
@@ -43,7 +45,8 @@ public struct InterruptedRun: Hashable, Sendable {
         name: String?,
         sampleCount: Int,
         elapsedSec: Double,
-        distanceM: Double
+        distanceM: Double,
+        route: WatchRouteFile? = nil
     ) {
         self.url = url
         self.identity = identity
@@ -52,6 +55,18 @@ public struct InterruptedRun: Hashable, Sendable {
         self.sampleCount = sampleCount
         self.elapsedSec = elapsedSec
         self.distanceM = distanceM
+        self.route = route
+    }
+}
+
+/// The place of the runner at one moving second of a run.
+public struct RunPosition: Hashable, Sendable {
+    public let elapsedSec: Double
+    public let point: GeoPoint
+
+    public init(elapsedSec: Double, point: GeoPoint) {
+        self.elapsedSec = elapsedSec
+        self.point = point
     }
 }
 
@@ -73,6 +88,8 @@ public struct ResumedRun {
     public let powerGaps: [PowerGap]
     /// The start of the power gap that was open at the interruption, or `nil` without an open gap.
     public let openPowerGapStart: Double?
+    /// The positions of the samples in the journal, in order, so the route page finds its place again.
+    public let positions: [RunPosition]
 
     /// The moving seconds at which the run continues: one second after the last sample, or 0 without a sample.
     public var movingSeconds: Double {
@@ -92,7 +109,7 @@ public struct ResumedRun {
 /// A journal on disk of one run in progress, so a crash of the application loses no sample.
 ///
 /// The journal is a file of JSON lines in ``directory``: the first line holds the identity, the
-/// steps and the distance source of the run. Each next line holds one ``WatchRunSample``, the course
+/// steps, the distance source and the route of the run. Each next line holds one ``WatchRunSample``, the course
 /// marker offset of a race after a marker snap, or a power gap of the locked pod. ``recover(in:into:)`` replays the samples through a new
 /// ``WatchRunRecorder``. The recorder is deterministic, so the replay gives the same recording as
 /// the run. A line that does not decode, such as a line that a crash cut short, is skipped.
@@ -114,6 +131,14 @@ public final class RunJournal {
         let name: String?
         /// The distance source that the run locked. A journal of an older build has no distance source.
         let distanceSource: DistanceSourceLock?
+        /// The route of the run, or `nil` for a run without a route.
+        let routeId: String?
+        let routeHash: String?
+
+        var route: WatchRouteFile? {
+            guard let routeId, let routeHash else { return nil }
+            return WatchRouteFile(routeId: routeId, hash: routeHash)
+        }
     }
 
     /// The line of a course marker snap: the offset between the course and the measured distance.
@@ -161,11 +186,15 @@ public final class RunJournal {
         identity: WatchRunIdentity,
         steps: [PreparedStep],
         name: String? = nil,
-        distanceSource: DistanceSourceLock? = nil
+        distanceSource: DistanceSourceLock? = nil,
+        route: WatchRouteFile? = nil
     ) throws(RunJournalError) -> RunJournal {
         guard UploadQueue.isSafe(runId: identity.runId) else { throw .invalidRunId(identity.runId) }
         let url = directory.appendingPathComponent("\(identity.runId).\(fileExtension)", isDirectory: false)
-        let header = Header(version: 1, identity: identity, steps: steps, name: name, distanceSource: distanceSource)
+        let header = Header(
+            version: 1, identity: identity, steps: steps, name: name, distanceSource: distanceSource,
+            routeId: route?.routeId, routeHash: route?.hash
+        )
         let line = try encodeLine(header)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -250,7 +279,8 @@ public final class RunJournal {
                     name: contents.header.name,
                     sampleCount: contents.samples.count,
                     elapsedSec: last?.elapsedSec ?? 0,
-                    distanceM: last?.distanceM ?? 0
+                    distanceM: last?.distanceM ?? 0,
+                    route: contents.header.route
                 )
             }
             .sorted { $0.identity.startedAt > $1.identity.startedAt }
@@ -337,7 +367,11 @@ public final class RunJournal {
             courseOffsetM: courseOffsetM,
             distanceSource: contents.header.distanceSource,
             powerGaps: powerGaps,
-            openPowerGapStart: openPowerGapStart
+            openPowerGapStart: openPowerGapStart,
+            positions: contents.samples.compactMap { sample in
+                guard let lat = sample.lat, let lon = sample.lon else { return nil }
+                return RunPosition(elapsedSec: sample.elapsedSec, point: GeoPoint(lat: lat, lon: lon))
+            }
         )
     }
 

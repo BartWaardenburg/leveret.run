@@ -374,3 +374,40 @@ private func powerSample(_ second: Int, hasPower: Bool) -> WatchRunSample {
     #expect(resumed.openPowerGapStart == nil)
     #expect(resumed.powerGapTracker().lastReading == 4)
 }
+
+@Suite struct InterruptedRouteTests {
+    private func identity(timeZone: String?) -> WatchRunIdentity {
+        WatchRunIdentity(
+            runId: "run-route", preparedRunId: "sr.week-52-wed.3", family: nil, powerSource: .watch, device: "Apple Watch",
+            startedAt: 1_797_408_000_000, timeZone: timeZone
+        )
+    }
+
+    @Test func anInterruptedRunKeepsItsRouteItsZoneAndItsPositions() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("route-journal-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let route = WatchRouteFile(routeId: "route_heath", hash: "d1783bdef45cfcee")
+        let journal = try RunJournal.start(directory: directory, identity: identity(timeZone: "Europe/Amsterdam"), steps: [], route: route)
+        try journal.append(WatchRunSample(elapsedSec: 0, distanceM: 0, lat: 52, lon: 5))
+        try journal.append(WatchRunSample(elapsedSec: 1, distanceM: 3))
+        try journal.append(WatchRunSample(elapsedSec: 2, distanceM: 6, lat: 52.0001, lon: 5))
+        let run = try #require(RunJournal.interrupted(in: directory).first)
+        #expect(run.route == route)
+        #expect(run.identity.timeZone == "Europe/Amsterdam")
+        #expect(try RunJournal.resume(run).positions == [
+            RunPosition(elapsedSec: 0, point: GeoPoint(lat: 52, lon: 5)), RunPosition(elapsedSec: 2, point: GeoPoint(lat: 52.0001, lon: 5)),
+        ])
+    }
+
+    @Test func aJournalOfABuildWithoutRoutesOpens() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("old-journal-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let journal = try RunJournal.start(directory: directory, identity: identity(timeZone: nil), steps: [])
+        try journal.append(WatchRunSample(elapsedSec: 0, distanceM: 0))
+        let text = try String(contentsOf: journal.url, encoding: .utf8)
+        #expect(!text.contains("routeId") && !text.contains("timeZone"))
+        let run = try #require(RunJournal.interrupted(in: directory).first)
+        #expect(run.route == nil)
+        #expect(run.identity.timeZone == nil)
+    }
+}

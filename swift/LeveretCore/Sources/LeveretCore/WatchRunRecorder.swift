@@ -106,6 +106,8 @@ public struct WatchRunIdentity: Hashable, Sendable, Codable {
     public let device: String
     /// The start of the run in milliseconds since 1970.
     public let startedAt: Int64
+    /// The IANA time zone of the watch at the start, or `nil` when the watch does not know it.
+    public let timeZone: String?
 
     public init(
         runId: String,
@@ -113,7 +115,8 @@ public struct WatchRunIdentity: Hashable, Sendable, Codable {
         family: RecordingFamily?,
         powerSource: RecordingPowerSource,
         device: String,
-        startedAt: Int64
+        startedAt: Int64,
+        timeZone: String? = nil
     ) {
         self.runId = runId
         self.preparedRunId = preparedRunId
@@ -121,6 +124,7 @@ public struct WatchRunIdentity: Hashable, Sendable, Codable {
         self.powerSource = powerSource
         self.device = device
         self.startedAt = startedAt
+        self.timeZone = timeZone
     }
 }
 
@@ -265,6 +269,7 @@ public struct WatchRunRecorder: Sendable {
             powerSource: identity.powerSource,
             device: identity.device,
             startedAt: identity.startedAt,
+            timeZone: identity.timeZone,
             columns: Self.columnNames,
             stepEvents: stepEvents
         )
