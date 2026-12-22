@@ -1,8 +1,10 @@
 /**
  * The page rules of the route builder and the GPX export dialog. At
  * 1440 px the map and the strip fill the left column and the inspector is
- * 340 px wide on the right. Under 720 px the page is one column, the
- * toolbar scrolls sideways, and every target is 44 px or more.
+ * 340 px wide on the right. The toolbar holds the top left corner, the
+ * legend the top right corner, and the zoom buttons the bottom right
+ * corner above the status and the attribution. Under 720 px the page is
+ * one column, the toolbar scrolls sideways, and every target is 44 px or more.
  */
 
 /** The hairline ring and the soft shadow of a floating map panel. */
@@ -30,6 +32,7 @@ export const builderStyle = `
 .rr-builder-legend li[data-kind="selected"] i { background: var(--color-deep-heather); }
 .rr-builder-legend li[data-kind="km"] i { width: 10px; height: 10px; border-radius: 50%; background: var(--color-ink); }
 .rr-builder-legend li[data-kind="waypoint"] i { width: 10px; height: 10px; border-radius: 50%; background: var(--color-surface); border: 2px solid var(--color-deep-olive); box-sizing: border-box; }
+.rr-builder-stage .rr-map-zoom { top: auto; right: 16px; bottom: 56px; }
 .rr-builder-status { position: absolute; left: 50%; bottom: 16px; z-index: 2; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 8px; background: var(--color-ink); color: var(--color-paper); font: 500 12px/16px Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rr-builder-status:empty { opacity: 0; }
 .rr-builder-status[data-state="Failed"] { background: var(--color-deep-heather); }
@@ -82,6 +85,9 @@ export const builderStyle = `
   .rr-builder-toolbar { left: 8px; right: 8px; top: 8px; max-width: none; flex-wrap: nowrap; }
   .rr-builder-toolbar button { min-height: 44px; }
   .rr-builder-legend { display: none; }
+  .rr-builder-stage .rr-map-zoom { right: 8px; }
+  .rr-builder-stage .rr-map-zoom button { width: 44px; height: 44px; }
+  .rr-builder-prefer .rr-set-seg button { min-height: 44px; }
   .rr-builder-inspector { position: static; }
   .rr-builder-row-actions button, .rr-builder-pin, .rr-builder-actions .rr-button, .rr-builder-down .rr-button, .rr-export-actions .rr-button { min-height: 44px; min-width: 44px; }
   .rr-builder-pin { width: 44px; height: 44px; line-height: 44px; }

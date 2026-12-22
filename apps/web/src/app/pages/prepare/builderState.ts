@@ -287,6 +287,8 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   ChoseWaypoint: { id: Schema.String },
   AddedAtCentre: {},
   RemovedSelected: {},
+  MovedCamera: { lon: Schema.Finite, lat: Schema.Finite },
+  Panned: { x: Schema.Finite, y: Schema.Finite },
   ToggledSnap: {},
   Undid: {},
   Redid: {},

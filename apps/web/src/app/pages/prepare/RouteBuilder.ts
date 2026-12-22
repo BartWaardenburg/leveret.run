@@ -4,6 +4,7 @@
  * inspector, the router state, and the GPX export. The draft and its
  * history live in `builderState.ts`. The builder asks `POST /routes/snap`
  * 250 ms after the last change of a draft with two waypoints or more.
+ * Save and Export read only the answer for the current draft.
  */
 import { CreateRouteRequest } from "@leveret/contract/Routes";
 import { SnapRouteRequest, SnapRouteResponse } from "@leveret/contract/Routing";
@@ -73,6 +74,9 @@ const AppNavigation = Router.navigable(AppRoute);
 /** The wait after the last change of the draft before the snap request. */
 const SNAP_DELAY = "250 millis";
 
+/** The pixels of one camera pan with an arrow key, as the MapLibre keyboard step. */
+const PAN_PX = 100;
+
 /** The centre of a new map: the Vondelpark in Amsterdam. */
 const DEFAULT_CENTRE: GeoPoint = { lat: 52.358, lon: 4.868 };
 
@@ -90,8 +94,12 @@ const BuilderModel = Schema.Struct({
   request: RouteRequest,
   /** The sequence number of the last snap request. */
   seq: Schema.Int,
-  /** The last answer, shown while a new request is in flight. */
+  /** The last answer, shown while a new request is in flight. A failure clears it. */
   route: Schema.NullOr(SnapRouteResponse),
+  /** The centre of the live map camera, or `null` before the live map reports one. */
+  camera: Schema.NullOr(Schema.Struct({ lat: Schema.Finite, lon: Schema.Finite })),
+  /** The last keyboard pan of the camera. A new `seq` moves the live map. */
+  pan: Schema.Struct({ seq: Schema.Int, x: Schema.Finite, y: Schema.Finite }),
   name: Schema.String,
   nudging: Schema.NullOr(Schema.String),
   saving: Schema.Boolean,
@@ -146,6 +154,14 @@ class SaveDrawnRoute extends Command.Service<SaveDrawnRoute>()("leveret/SaveDraw
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
+
+/**
+ * The answer for the current draft, or `null`. Each change of the draft
+ * starts a new request, so only a `Ready` request holds the line that the
+ * draft gives. The line of an earlier draft never saves or exports.
+ */
+const readyRoute = (model: BuilderModel): SnapRouteResponse | null =>
+  model.request._tag === "Ready" ? model.request.route : null;
 
 /** The snap request of a draft. */
 const snapRequest = (draft: Draft): SnapRouteRequest => ({
@@ -290,8 +306,8 @@ const builderMapData = (
   };
 };
 
-/** The centre of the map: the middle of the drawn data, or the default centre. */
-const centreOf = (data: MapData): GeoPoint => {
+/** The middle of the drawn data, or the default centre without data. */
+const dataCentre = (data: MapData): GeoPoint => {
   if (data.bounds === null) {
     return DEFAULT_CENTRE;
   }
@@ -299,8 +315,22 @@ const centreOf = (data: MapData): GeoPoint => {
   return { lat: (south + north) / 2, lon: (west + east) / 2 };
 };
 
+/**
+ * The centre where Enter adds a waypoint: the centre of the live map
+ * camera, or, before the live map reports one, the middle of the data.
+ */
+const centreOf = (model: BuilderModel): GeoPoint => {
+  if (model.camera !== null) {
+    return model.camera;
+  }
+  const route = model.route;
+  const line = route === null ? [] : decodePolyline(route.polyline);
+  return dataCentre(builderMapData(model.builder.draft, route, line, null));
+};
+
 /** What the map tells the builder. */
 type MapEvent =
+  | { readonly _tag: "CameraMoved"; readonly lon: number; readonly lat: number }
   | { readonly _tag: "Clicked"; readonly lon: number; readonly lat: number }
   | {
       readonly _tag: "WaypointMoved";
@@ -313,6 +343,8 @@ type MapEvent =
 /** The builder message of a map event. */
 const mapMessage = (event: MapEvent): BuilderMessage => {
   switch (event._tag) {
+    case "CameraMoved":
+      return BuilderMessage.MovedCamera({ lon: event.lon, lat: event.lat });
     case "Clicked":
       return BuilderMessage.ClickedMap({ lon: event.lon, lat: event.lat });
     case "WaypointMoved":
@@ -409,7 +441,7 @@ const toolbar = (h: Html.H<BuilderMessage>, model: BuilderModel) => {
         .key("export")
         .ref(EXPORT_REFS.toolbar)
         .attrs({ type: "button" })
-        .disabled(model.route === null)
+        .disabled(readyRoute(model) === null)
         .on("click", BuilderMessage.OpenedExport({ opener: "toolbar" }))
         .children(glyph(h, GLYPHS.download), "Export GPX"),
     );
@@ -459,18 +491,20 @@ const serviceDownPanel = (h: Html.H<BuilderMessage>, canExport: boolean) =>
       ),
     );
 
-/** The export of the shown route, or `null` without one. */
-const routeExport = (model: BuilderModel): RouteExport | null =>
-  model.route === null
+/** The export of the answer for the current draft, or `null` without one. */
+const routeExport = (model: BuilderModel): RouteExport | null => {
+  const route = readyRoute(model);
+  return route === null
     ? null
     : {
         name: routeName(model.name),
-        polyline: model.route.polyline,
-        distanceM: model.route.distanceM,
-        elevationGainM: model.route.elevationGainM,
+        polyline: route.polyline,
+        distanceM: route.distanceM,
+        elevationGainM: route.elevationGainM,
         controlPoints: Arr.map(model.builder.draft.waypoints, ({ lat, lon }) => ({ lat, lon })),
-        elevation: model.route.elevation,
+        elevation: route.elevation,
       };
+};
 
 /** The shape and the point count of the inspector, or `null` without a route. */
 const shapeText = (model: BuilderModel): string | null => {
@@ -493,13 +527,24 @@ const isServiceDown = (
     ? AsyncResult.isSuccess(router) && router.value.state === "unavailable"
     : route.fallbackReason === "unavailable";
 
-/** The message of a key on the map host: Enter adds a waypoint, Delete removes the selected one. */
-const hostKey = ({ key }: { readonly key: string }): BuilderMessage | undefined => {
-  if (key === "Enter") {
-    return BuilderMessage.AddedAtCentre();
-  }
-  return key === "Delete" || key === "Backspace" ? BuilderMessage.RemovedSelected() : undefined;
-};
+/**
+ * The message of each key on the map host: Enter adds a waypoint at the
+ * centre, Delete and Backspace remove the selected one, and the arrow keys
+ * move the camera.
+ */
+const HOST_KEYS: ReadonlyMap<string, BuilderMessage> = new Map<string, BuilderMessage>([
+  ["Enter", BuilderMessage.AddedAtCentre()],
+  ["Delete", BuilderMessage.RemovedSelected()],
+  ["Backspace", BuilderMessage.RemovedSelected()],
+  ["ArrowLeft", BuilderMessage.Panned({ x: -PAN_PX, y: 0 })],
+  ["ArrowRight", BuilderMessage.Panned({ x: PAN_PX, y: 0 })],
+  ["ArrowUp", BuilderMessage.Panned({ x: 0, y: -PAN_PX })],
+  ["ArrowDown", BuilderMessage.Panned({ x: 0, y: PAN_PX })],
+]);
+
+/** The message of a key on the map host, or `undefined` for a key without one. */
+const hostKey = ({ key }: { readonly key: string }): BuilderMessage | undefined =>
+  HOST_KEYS.get(key);
 
 /** The SVG map under the live map: the drawn line on the grid of the route cards. */
 const fallbackMap = (h: Html.H<BuilderMessage>, model: BuilderModel) => {
@@ -527,6 +572,7 @@ const mapStage = (h: Html.H<BuilderMessage>, model: BuilderModel) => {
         interactive: "edit",
         label: "Route map",
         frame: "builder",
+        pan: model.pan,
       },
       slots: { fallback: fallbackMap(h, model) },
       onEmit: mapMessage,
@@ -564,7 +610,7 @@ const inspectorView = (model: BuilderModel): InspectorView => {
     })),
     selectedId: model.builder.selectedId,
     nudging: model.nudging,
-    canSave: route !== null && model.request._tag !== "Pending",
+    canSave: readyRoute(model) !== null,
     saving: model.saving,
     failure: model.failure,
   };
@@ -588,6 +634,8 @@ export const RouteBuilder = Html.component({
       request: RouteRequest.Idle(),
       seq: 0,
       route: null,
+      camera: null,
+      pan: { seq: 0, x: 0, y: 0 },
       name: "",
       nudging: null,
       saving: false,
@@ -604,12 +652,9 @@ export const RouteBuilder = Html.component({
       DraggedWaypoint: ($, { id, lon, lat }) =>
         edit($, moveWaypoint($.model.builder, id, { lat, lon })),
       ChoseWaypoint: ($, { id }) => $.evolve({ builder: selectWaypoint($.model.builder, id) }),
-      AddedAtCentre: ($) => {
-        const route = $.model.route;
-        const line = route === null ? [] : decodePolyline(route.polyline);
-        const data = builderMapData($.model.builder.draft, route, line, null);
-        return edit($, addWaypoint($.model.builder, centreOf(data)));
-      },
+      AddedAtCentre: ($) => edit($, addWaypoint($.model.builder, centreOf($.model))),
+      MovedCamera: ($, camera) => $.evolve({ camera }),
+      Panned: ($, { x, y }) => $.evolve({ pan: { seq: $.model.pan.seq + 1, x, y } }),
       RemovedSelected: ($) =>
         $.model.builder.selectedId === null
           ? $.evolve({})
@@ -645,8 +690,10 @@ export const RouteBuilder = Html.component({
         const request = answered($.model.request, seq, RouteRequest.Ready({ route }));
         return request === $.model.request ? $.evolve({}) : $.evolve({ request, route });
       },
-      SnapFailed: ($, { seq, reason }) =>
-        $.evolve({ request: answered($.model.request, seq, RouteRequest.Failed({ reason })) }),
+      SnapFailed: ($, { seq, reason }) => {
+        const request = answered($.model.request, seq, RouteRequest.Failed({ reason }));
+        return request === $.model.request ? $.evolve({}) : $.evolve({ request, route: null });
+      },
       Retried: ($) => {
         if (requestWaypoints($.model.builder.draft).length < 2) {
           return $.evolve({});
@@ -656,19 +703,21 @@ export const RouteBuilder = Html.component({
           SnapRoute.make({ seq, request: snapRequest($.model.builder.draft) }),
         );
       },
-      ClickedSave: ($) =>
-        $.model.route === null || $.model.saving
+      ClickedSave: ($) => {
+        const route = readyRoute($.model);
+        return route === null || $.model.saving
           ? $.evolve({})
           : $.evolve({ saving: true, failure: null }).run(
-              SaveDrawnRoute.make({ payload: savePayload($.model, $.model.route) }),
-            ),
+              SaveDrawnRoute.make({ payload: savePayload($.model, route) }),
+            );
+      },
       Saved: ($, { name }) =>
         $.evolve({ saving: false }).run(
           AppNavigation.Prepare.push({ search: { saved: name } }).pipe(Command.asNoop),
         ),
       SaveFailed: ($, { reason }) => $.evolve({ saving: false, failure: reason }),
       OpenedExport: ($, { opener }) =>
-        $.model.route === null ? $.evolve({}) : $.evolve({ exportFrom: opener }),
+        readyRoute($.model) === null ? $.evolve({}) : $.evolve({ exportFrom: opener }),
       ClosedExport: ($) =>
         $.model.exportFrom === null
           ? $.evolve({})
@@ -713,7 +762,7 @@ export const RouteBuilder = Html.component({
               .class("rr-builder-main")
               .children(
                 mapStage(h, model),
-                serviceDown ? serviceDownPanel(h, route !== null) : null,
+                serviceDown ? serviceDownPanel(h, readyRoute(model) !== null) : null,
                 route === null
                   ? elevationStrip(h, null, 0, 0)
                   : elevationStrip(h, route.elevation, route.elevationGainM, route.elevationLossM),

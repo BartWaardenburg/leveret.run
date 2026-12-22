@@ -1,4 +1,9 @@
-import type { RouteBreakdownEntry, RouteShape, SavedRoute } from "@leveret/contract/Routes";
+import type {
+  CreateRouteRequest,
+  RouteBreakdownEntry,
+  RouteShape,
+  SavedRoute,
+} from "@leveret/contract/Routes";
 import { cumulativeDistancesM, decodePolyline } from "@leveret/models/Route";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
@@ -72,7 +77,12 @@ const RoutesMessage = UiSchema.TaggedEnum({
 
 type RoutesMessage = typeof RoutesMessage.Type;
 
-/** Reads one GPX file in the browser and saves its route with `POST /routes`. */
+/**
+ * Reads one GPX file in the browser and saves its route with `POST /routes`.
+ * A file without elevations gets its profile from `POST /routes/elevation`.
+ * A synthetic profile saves no climb. When that call fails, the route saves
+ * without a profile.
+ */
 class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGpxRoute", {
   args: { file: Schema.instanceOf(File) },
   success: RoutesMessage,
@@ -81,6 +91,18 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
+      const withProfile = (route: CreateRouteRequest): Effect.Effect<CreateRouteRequest> =>
+        route.elevation === undefined || route.elevation === null
+          ? client.routes.elevation({ payload: { polyline: route.polyline } }).pipe(
+              Effect.map((answer): CreateRouteRequest => ({
+                ...route,
+                elevation: answer.elevation,
+                elevationGainM:
+                  answer.elevation.source === "synthetic" ? 0 : Math.round(answer.elevationGainM),
+              })),
+              Effect.orElseSucceed(() => route),
+            )
+          : Effect.succeed(route);
       return ({ file }) =>
         Effect.gen(function* () {
           const text = yield* HtmlFiles.readAsText(file);
@@ -88,7 +110,8 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
           if (!parsed.ok) {
             return RoutesMessage.FailedRoute({ reason: parsed.reason });
           }
-          const { route } = yield* client.routes.create({ payload: parsed.route });
+          const payload = yield* withProfile(parsed.route);
+          const { route } = yield* client.routes.create({ payload });
           return RoutesMessage.SavedRoute({ name: route.name });
         }).pipe(
           Effect.catch((error) =>

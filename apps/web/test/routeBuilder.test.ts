@@ -1,4 +1,5 @@
 import { describe, expect, layer } from "@effect/vitest";
+import { CreateRouteRequest } from "@leveret/contract/Routes";
 import type { SnapRouteResponse } from "@leveret/contract/Routing";
 import { encodePolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
@@ -12,6 +13,8 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
+import { gpxFromRoute } from "../src/app/gpx.ts";
+import { LeveretMapMount } from "../src/app/map/MapCanvas.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { apiRoutes, bodiesOf, prepareRoutes, sampleRoute, sent } from "./apiFake.ts";
 
@@ -258,6 +261,208 @@ describe("the route library entry", () => {
           .toExist();
         yield* play.click(Locator.inside(dialog, HtmlLocator.role("button", { name: "Cancel" })));
         yield* play.expect(opener).toBeFocused();
+      }),
+    );
+  });
+});
+
+/** The answer of the API to a snap request that it refuses. */
+const refusedSnap = {
+  status: 400,
+  body: {
+    _tag: "@leveret/contract/BadRequestError",
+    message: "Two waypoints next to each other are more than 50 km apart.",
+  },
+};
+
+/** The decoded bodies of the `POST /routes` requests after `before`. */
+const saveBodies = (api: ReturnType<typeof apiRoutes>, before: number) =>
+  bodiesOf(
+    Arr.filter(Arr.drop(sent(api, "POST"), before), (request) =>
+      Str.endsWith("/routes")(request.url),
+    ),
+  );
+
+describe("the route builder after a newer draft", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "GET /routes/router": ready,
+    "POST /routes/snap": [{ status: 200, body: snapped }, refusedSnap],
+    "POST /routes": { status: 200, body: { version: 1, route: sampleRoute } },
+  });
+
+  layer(appTest("/prepare/routes/new", api.layer), { buildPerTest: true })("stale", (it) => {
+    it.effect("saves and exports only the answer for the current draft", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const save = HtmlLocator.role("button", { name: "Save route" });
+        const exportButton = HtmlLocator.role("button", { name: "Export GPX" });
+        yield* play.keydown(MAP, "Enter");
+        yield* play.keydown(MAP, "Enter");
+        yield* passWait;
+        yield* play.expect(save).toBeDisabled(false);
+        yield* play.expect(exportButton).toBeDisabled(false);
+
+        // A third waypoint makes the answer stale while its request is in flight.
+        yield* play.keydown(MAP, "Enter");
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Updating route");
+        yield* play.expect(save).toBeDisabled(true);
+        yield* play.expect(exportButton).toBeDisabled(true);
+
+        // The API refuses the new draft: no line of the old draft remains.
+        yield* passWait;
+        yield* play
+          .expect(HtmlLocator.role("status"))
+          .toHaveText("Two waypoints next to each other are more than 50 km apart.");
+        yield* play.expect(save).toBeDisabled(true);
+        yield* play.expect(exportButton).toBeDisabled(true);
+        yield* play.expect(Locator.text("Route 1.00 km, +12 m climb")).toBeAbsent();
+        expect(yield* saveBodies(api, before)).toStrictEqual([]);
+      }),
+    );
+  });
+});
+
+/** A manifest of an API that serves tiles, so the builder mounts the live map. */
+const tilesAnswer = {
+  status: 200,
+  body: {
+    version: 1,
+    available: true,
+    labels: false,
+    tileUrlTemplate: null,
+    minZoom: 0,
+    maxZoom: 15,
+    bounds: { west: 3.2, south: 50.7, east: 7.3, north: 53.6 },
+    tilesetId: '"archive-1"',
+  },
+};
+
+const PanArgs = Schema.Struct({ panSeq: Schema.Int, panX: Schema.Finite, panY: Schema.Finite });
+
+/** The pan args of the live builder map that `TestHost` recorded. */
+const panArgs = Effect.gen(function* () {
+  const test = yield* TestHost.TestHost;
+  const mounts = Arr.filter(test.host.mounts(), (record) => record.mount.name === "LeveretMap");
+  return yield* Effect.forEach(mounts, (record) =>
+    Schema.decodeUnknownEffect(PanArgs)(record.mount.args),
+  );
+});
+
+describe("the route builder on a live map", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "/map/manifest": tilesAnswer,
+    "GET /routes/router": ready,
+    "POST /routes/snap": { status: 200, body: snapped },
+  });
+
+  layer(appTest("/prepare/routes/new", api.layer), { buildPerTest: true })("camera", (it) => {
+    it.effect("adds each waypoint at the camera centre after an arrow key pans the map", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.mounted(LeveretMapMount, { type: "ready" });
+        yield* play.mounted(LeveretMapMount, {
+          type: "moved",
+          metresPerPixel: 2,
+          center: { lon: 4.9, lat: 52.37 },
+        });
+        yield* play.keydown(MAP, "Enter");
+        yield* play.keydown(MAP, "ArrowRight");
+        expect(yield* panArgs).toStrictEqual([{ panSeq: 1, panX: 100, panY: 0 }]);
+        // The live map pans and reports its new centre when the move ends.
+        yield* play.mounted(LeveretMapMount, {
+          type: "moved",
+          metresPerPixel: 2,
+          center: { lon: 4.9029, lat: 52.37 },
+        });
+        yield* play.keydown(MAP, "Enter");
+        yield* passWait;
+        const [body] = yield* snapBodies(api, before);
+        expect(body?.waypoints).toStrictEqual([
+          { lat: 52.37, lon: 4.9 },
+          { lat: 52.37, lon: 4.9029 },
+        ]);
+      }),
+    );
+  });
+});
+
+/** A GPX file of the snapped line, with a rising `ele` on each point when `withEle` is true. */
+const gpxFile = (withEle: boolean): File =>
+  new File(
+    [
+      gpxFromRoute({
+        name: "Canal",
+        points: Arr.map(LINE, (point, index) => ({
+          ...point,
+          ele: withEle ? 4 + index * 5 : null,
+        })),
+        controlPoints: [],
+      }),
+    ],
+    "canal.gpx",
+    { type: "application/gpx+xml" },
+  );
+
+/** The answer of `POST /routes/elevation` in a stack without terrain data. */
+const syntheticElevation = {
+  status: 200,
+  body: {
+    version: 1,
+    routingSource: "direct",
+    fallbackReason: "unconfigured",
+    elevationGainM: 9,
+    elevationLossM: 3,
+    elevation: { source: "synthetic", distanceM: [0, 500, 1000.8], elevationM: [11, 20, 17] },
+  },
+};
+
+describe("the GPX import of the route library", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "POST /routes/elevation": syntheticElevation,
+    "POST /routes": { status: 200, body: { version: 1, route: sampleRoute } },
+  });
+  const fileInput = Locator.attr("type", "file");
+
+  /** The `POST` requests after `before` to a path that ends with `path`. */
+  const postsTo = (before: number, path: string) =>
+    Arr.filter(Arr.drop(sent(api, "POST"), before), (request) => Str.endsWith(path)(request.url));
+
+  layer(appTest("/prepare", api.layer), { buildPerTest: true })("import", (it) => {
+    it.effect("keeps the file elevations and asks the API for none", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.change(fileInput, { files: [gpxFile(true)] });
+        yield* TestHost.settle;
+        expect(postsTo(before, "/routes/elevation")).toStrictEqual([]);
+        const [body] = yield* bodiesOf(postsTo(before, "/routes"));
+        const saved = yield* Schema.decodeUnknownEffect(CreateRouteRequest)(body);
+        expect(saved.elevationGainM).toBe(10);
+        expect(saved.elevation?.source).toBe("file");
+        // The profile runs from the first to the last file elevation at the 30 m step.
+        expect(saved.elevation?.elevationM[0]).toBe(4);
+        expect(saved.elevation?.elevationM.at(-1)).toBe(14);
+      }),
+    );
+
+    it.effect("asks the API for the profile of a file without elevations and saves no climb", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.change(fileInput, { files: [gpxFile(false)] });
+        yield* TestHost.settle;
+        const [asked] = yield* bodiesOf(postsTo(before, "/routes/elevation"));
+        expect(asked).toStrictEqual({ polyline: encodePolyline(LINE) });
+        const [body] = yield* bodiesOf(postsTo(before, "/routes"));
+        expect(body).toMatchObject({
+          elevationGainM: 0,
+          elevation: syntheticElevation.body.elevation,
+        });
       }),
     );
   });

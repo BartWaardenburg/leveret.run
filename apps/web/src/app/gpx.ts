@@ -1,11 +1,19 @@
 /**
  * The GPX import of the route library: the track points of a GPX file, the
- * distance, the elevation gain and the shape of the route, and the encoded
- * polyline that the API stores. A GPX file holds no waytype or surface
- * data, so an imported route has no breakdown.
+ * distance, the elevation gain, the elevation profile and the shape of the
+ * route, and the encoded polyline that the API stores. A GPX file holds no
+ * waytype or surface data, so an imported route has no breakdown.
  */
 import type { CreateRouteRequest } from "@leveret/contract/Routes";
-import { elevationGainM, encodePolyline, pathDistanceM, routeShape } from "@leveret/models/Route";
+import type { ElevationProfile } from "@leveret/contract/Routing";
+import {
+  elevationGainM,
+  elevationSamples,
+  encodePolyline,
+  pathDistanceM,
+  resampleProfile,
+  routeShape,
+} from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -111,13 +119,31 @@ const fileTitle = (filename: string): string => {
   return title === "" ? "Route" : title;
 };
 
-/** The route of a GPX file, ready for `POST /routes`, or the reason that it cannot be one. */
+/**
+ * The elevation profile of the file at the 30 m step, from every point
+ * with an `ele`, or `null` when fewer than two points have one.
+ */
+const fileProfile = (points: ReadonlyArray<TrackPoint>): ElevationProfile | null => {
+  const samples = elevationSamples(points);
+  if (samples.length < MIN_POINTS) {
+    return null;
+  }
+  const columns = resampleProfile(samples);
+  return { source: "file", distanceM: columns.distanceM, elevationM: columns.elevationM };
+};
+
+/**
+ * The route of a GPX file, ready for `POST /routes`, or the reason that it
+ * cannot be one. A file with elevations gives a `file` profile. A file
+ * without them gives no profile, so the caller asks `POST /routes/elevation`.
+ */
 export const routeFromGpx = (text: string, filename: string): GpxImport => {
   const points = gpxPoints(text);
   if (points.length < MIN_POINTS) {
     return { ok: false, reason: "The file has no track." };
   }
   const distanceM = pathDistanceM(points);
+  const elevation = fileProfile(points);
   return {
     ok: true,
     route: {
@@ -126,6 +152,7 @@ export const routeFromGpx = (text: string, filename: string): GpxImport => {
       elevationGainM: Math.round(elevationGainM(Arr.map(points, (point) => point.ele))),
       shape: routeShape(points, distanceM),
       polyline: encodePolyline(thinned(points)),
+      ...(elevation === null ? {} : { elevation }),
     },
   };
 };
@@ -269,9 +296,10 @@ const positionAttributes = (point: { readonly lat: number; readonly lon: number 
   `lat="${point.lat.toFixed(7)}" lon="${point.lon.toFixed(7)}"`;
 
 /**
- * A route as a GPX 1.1 file: one `trk` with every point of the line and
- * its elevation, and one `rte` with the control waypoints. The import
- * reads the track first, so a round trip keeps the line.
+ * A route as a GPX 1.1 file: one `rte` with the control waypoints, and one
+ * `trk` with every point of the line and its elevation. The GPX 1.1 schema
+ * puts `rte` before `trk`. The import reads the track first, so a round
+ * trip keeps the line.
  */
 export const gpxFromRoute = (route: RouteTrack): string => {
   const name = xmlText(route.name);
@@ -289,12 +317,12 @@ export const gpxFromRoute = (route: RouteTrack): string => {
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<gpx version="1.1" creator="Leveret" xmlns="http://www.topografix.com/GPX/1/1">',
       `<metadata><name>${name}</name></metadata>`,
-      `<trk><name>${name}</name><type>running</type><trkseg>`,
-      ...trackPoints,
-      "</trkseg></trk>",
       `<rte><name>${name}</name>`,
       ...routePoints,
       "</rte>",
+      `<trk><name>${name}</name><type>running</type><trkseg>`,
+      ...trackPoints,
+      "</trkseg></trk>",
       "</gpx>",
       "",
     ],
