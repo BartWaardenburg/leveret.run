@@ -20,6 +20,7 @@ import { rankBestEfforts } from "@leveret/models/bestEfforts";
 import { computeEfficiency } from "@leveret/models/Load";
 import { decodePolyline, encodePolyline, simplifyPolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -47,8 +48,15 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
+import { FIRST_PREDICTION_DAY, markPredictionsStale, recordCpSetting } from "./predictionState.ts";
 import { releaseRoute } from "./runLink.ts";
-import { decodeRow, incrementChangeSeq, migrateStore, readTimeZone } from "./store.ts";
+import {
+  advanceGoalRuns,
+  decodeRow,
+  incrementChangeSeq,
+  migrateStore,
+  readTimeZone,
+} from "./store.ts";
 import { fillRunZones, freshFillRuns, type ZoneFill } from "./zoneFill.ts";
 
 const NullableFinite = Schema.NullOr(Schema.Finite);
@@ -804,6 +812,10 @@ export const updateSettings = <R>(
         ],
       );
       yield* fillRunZones(sql, fillRuns, next.timeZone, changeSeq, fill?.loads ?? []);
+      if (next.cpMode !== current.cpMode || next.manualCpWatts !== current.manualCpWatts) {
+        const today = localDateOf(yield* Clock.currentTimeMillis, next.timeZone);
+        yield* recordCpSetting(sql, today, next);
+      }
 
       return next;
     }),
@@ -844,6 +856,10 @@ export const getPlan = <R>(
     };
   });
 
+/** Two goals with the same day and distance. The target time and the name can differ. */
+const isSameRace = (a: StoredPlan["goalRace"], b: StoredPlan["goalRace"]): boolean =>
+  a?.date === b?.date && a?.distanceKm === b?.distanceKm;
+
 /** Replaces the user's persisted training plan and advances `change_seq`. */
 export const putPlan = <R>(
   sql: UserStoreSql<R>,
@@ -852,7 +868,7 @@ export const putPlan = <R>(
 ): Effect.Effect<StoredPlan, UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
-      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const previousGoal = (yield* getPlan(sql))?.goalRace ?? null;
       const changeSeq = yield* incrementChangeSeq(sql);
       const goalRaceJson =
         input.goalRace === null
@@ -881,6 +897,10 @@ export const putPlan = <R>(
           change_seq = excluded.change_seq`,
         [goalRaceJson, blockWeeksJson, adaptationsJson, nowMs, changeSeq],
       );
+      if (!isSameRace(input.goalRace, previousGoal)) {
+        yield* advanceGoalRuns(sql, previousGoal, input.goalRace, changeSeq);
+        yield* markPredictionsStale(sql, FIRST_PREDICTION_DAY);
+      }
 
       return {
         goalRace: input.goalRace,

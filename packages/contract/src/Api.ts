@@ -51,6 +51,7 @@ import {
 } from "./Mcp.ts";
 import { MapManifest } from "./Maps.ts";
 import { PutTrainingPlanRequest, TrainingPlanDocument } from "./Plan.ts";
+import { PredictionDocument } from "./Prediction.ts";
 import { PreparedRuns } from "./PreparedRun.ts";
 import { OPEN_DOCUMENT_SCHEMAS, PreparedRunSet } from "./PreparedRunV2.ts";
 import { UploadRecordingReceipt, UploadRecordingRequest } from "./Recording.ts";
@@ -353,6 +354,16 @@ export class FitnessGroup extends HttpApiGroup.make("fitness")
   )
   .middleware(SessionAuth) {}
 
+/** The race prediction of the runner. */
+export class PredictionGroup extends HttpApiGroup.make("prediction")
+  .add(
+    HttpApiEndpoint.get("get", "/prediction", {
+      success: PredictionDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
 /** Best Efforts records endpoints. */
 export class RecordsGroup extends HttpApiGroup.make("records")
   .add(
@@ -592,6 +603,7 @@ export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(WorkoutsGroup)
   .add(ScheduledRunsGroup)
   .add(FitnessGroup)
+  .add(PredictionGroup)
   .add(RecordsGroup)
   .add(ShoesGroup)
   .add(RoutesGroup)

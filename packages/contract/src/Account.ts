@@ -5,6 +5,7 @@
 import * as Schema from "effect/Schema";
 import { SessionScope } from "./Auth.ts";
 import { TrainingPlan } from "./Plan.ts";
+import { PredictionPoint } from "./Prediction.ts";
 import { SavedRoute } from "./Routes.ts";
 import { RunSummary } from "./Runs.ts";
 import { StoredScheduledRun } from "./ScheduledRuns.ts";
@@ -67,6 +68,11 @@ export const AccountExportDocument = Schema.Struct({
   /** The saved workouts with the deleted ones. */
   workouts: Schema.Array(SavedWorkout),
   scheduledRuns: Schema.Array(StoredScheduledRun),
+  /**
+   * The stored predictions for each distance, oldest first. The archive of
+   * an older server has none.
+   */
+  predictions: Schema.optionalKey(Schema.Array(PredictionPoint)),
 }).annotate({ identifier: "AccountExportDocument" });
 
 export type AccountExportDocument = typeof AccountExportDocument.Type;

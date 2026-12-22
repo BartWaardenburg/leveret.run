@@ -19,6 +19,8 @@ export const MCP_TOKEN_PREFIX = "lvr_mcp_";
  * - `read_runs`: list runs, read one run, and read the fitness report;
  * - `read_plan`: read the training plan, the workouts and the scheduled runs;
  * - `write_plan`: replace the training plan, and write workouts and scheduled runs.
+ *
+ * The race prediction holds values of the runs and of the plan, so it needs both read permissions.
  */
 export const McpScope = Schema.Literals(["read_runs", "read_plan", "write_plan"]).annotate({
   identifier: "McpScope",

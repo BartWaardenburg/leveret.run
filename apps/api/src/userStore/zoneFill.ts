@@ -3,11 +3,12 @@
  * settings gives each of them its local date. Each stored value is then the
  * value of an ingest in that zone.
  */
-import { type DatedPowerCurve, fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
+import type { DatedPowerCurve } from "@leveret/models/CriticalPower";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
+import { FIRST_PREDICTION_DAY, markPredictionsStale } from "./predictionState.ts";
 import {
   StaleZoneFillError,
   type UserStoreError,
@@ -16,10 +17,11 @@ import {
 } from "./schema.ts";
 import {
   decodeRow,
+  fitStoredCp,
   migrateStore,
   readMetaInteger,
   recomputeFitnessDaily,
-  rescaledLoad,
+  storedRunLoad,
   type StoredLoad,
 } from "./store.ts";
 
@@ -29,7 +31,7 @@ const FillRow = Schema.Struct({
   id: Schema.String,
   started_at: Schema.Finite,
   local_date: Schema.NullOr(Schema.String),
-  load: Schema.Finite,
+  load_base: NullableFinite,
   duration_sec: Schema.Finite,
   stryd_cp_watts: NullableFinite,
   average_power_w: NullableFinite,
@@ -55,10 +57,10 @@ export interface ZoneFillRun extends StoredLoad {
   readonly trimEndSec: number | null;
 }
 
-/** The load of a run for a fitted critical power, computed from its samples. */
+/** The load base of a run, computed from its samples. `null` without power. */
 export interface ZoneFillLoad {
   readonly runId: string;
-  readonly load: number;
+  readonly loadBase: number | null;
 }
 
 /** The runs whose loads a fill needs, and the `change_seq` of the store at the read. */
@@ -79,6 +81,7 @@ interface FilledRun extends ZoneFillRun {
   /** The run gets the zone. Another run in the list keeps its own zone. */
   readonly takesZone: boolean;
   readonly previousCpWatts: number | null;
+  readonly wPrimeJoules: number | null;
 }
 
 const readCurvePoints = <R>(
@@ -100,11 +103,6 @@ const readCurvePoints = <R>(
     return pointsByRun;
   });
 
-const fittedCpWatts = (curves: ReadonlyArray<DatedPowerCurve>, date: string): number | null => {
-  const fit = fitCriticalPowerFromWindow(curves, date);
-  return fit.status === "fitted" ? Math.round(fit.cpWatts * 10) / 10 : null;
-};
-
 /** The first day that the fill changes: the earliest old or new day of a run without a zone. */
 const firstChangedDay = (
   rows: ReadonlyArray<typeof FillRow.Type>,
@@ -123,8 +121,7 @@ const firstChangedDay = (
 
 /**
  * The runs from the first changed day on, with the critical power that an
- * ingest in the zone gives them. An ingest fits a run with the runs that the
- * store already holds, so the order is the order of the inserts (`rowid`).
+ * ingest in the zone gives them: the fit of their day with all runs up to it.
  */
 const planFill = <R>(
   sql: UserStoreSql<R>,
@@ -133,7 +130,7 @@ const planFill = <R>(
   Effect.gen(function* () {
     const rows = yield* Effect.forEach(
       yield* sql.exec(
-        `SELECT r.id, r.started_at, r.local_date, r.load, r.duration_sec, r.stryd_cp_watts,
+        `SELECT r.id, r.started_at, r.local_date, r.load_base, r.duration_sec, r.stryd_cp_watts,
                 r.average_power_w, r.sample_object_key, r.trim_start_sec, r.trim_end_sec,
                 c.leveret_cp_watts
          FROM runs r
@@ -147,19 +144,25 @@ const planFill = <R>(
       return [];
     }
     const pointsByRun = yield* readCurvePoints(sql);
-    const curves: Array<DatedPowerCurve> = [];
+    const dateOf = (row: typeof FillRow.Type): string =>
+      row.local_date ?? localDateOf(row.started_at, timeZone);
+    const curves: ReadonlyArray<DatedPowerCurve> = Arr.map(rows, (row) => ({
+      date: dateOf(row),
+      points: pointsByRun.get(row.id) ?? [],
+    }));
     const filled: Array<FilledRun> = [];
     for (const row of rows) {
-      const date = row.local_date ?? localDateOf(row.started_at, timeZone);
-      curves.push({ date, points: pointsByRun.get(row.id) ?? [] });
+      const date = dateOf(row);
       if (date >= firstDay) {
+        const { cpWatts, wPrimeJoules } = fitStoredCp(curves, date);
         filled.push({
           runId: row.id,
           date,
           takesZone: row.local_date === null,
           previousCpWatts: row.leveret_cp_watts,
-          leveretCpWatts: fittedCpWatts(curves, date),
-          load: row.load,
+          leveretCpWatts: cpWatts,
+          wPrimeJoules,
+          loadBase: row.load_base,
           durationSec: row.duration_sec,
           strydCpWatts: row.stryd_cp_watts,
           averagePowerW: row.average_power_w,
@@ -205,15 +208,6 @@ export const freshFillRuns = <R>(
     return runs;
   });
 
-/**
- * The load of a run after the fill. A run without a load from its samples
- * takes the stored load for the new critical power.
- */
-const filledLoad = (run: FilledRun, loads: ReadonlyMap<string, number>): number =>
-  run.previousCpWatts === run.leveretCpWatts
-    ? run.load
-    : (loads.get(run.runId) ?? rescaledLoad(run, run.previousCpWatts, run.leveretCpWatts));
-
 const writeZone = <R>(
   sql: UserStoreSql<R>,
   { date, runId }: FilledRun,
@@ -242,15 +236,22 @@ export const fillRunZones = <R>(
   loads: ReadonlyArray<ZoneFillLoad>,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
-    const loadByRun = new Map(Arr.map(loads, (entry) => [entry.runId, entry.load] as const));
+    const baseByRun = new Map(Arr.map(loads, (entry) => [entry.runId, entry.loadBase] as const));
     for (const run of runs) {
-      const load = filledLoad(run, loadByRun);
+      // A run whose samples cannot be read keeps its stored base.
+      const read = baseByRun.get(run.runId);
+      const loadBase = read === undefined ? run.loadBase : read;
       if (run.takesZone) {
         yield* writeZone(sql, run, timeZone);
       }
+      yield* sql.exec("UPDATE cp_history SET w_prime_joules = ? WHERE run_id = ?", [
+        run.wPrimeJoules,
+        run.runId,
+      ]);
       if (run.takesZone || run.previousCpWatts !== run.leveretCpWatts) {
-        yield* sql.exec("UPDATE runs SET load = ?, change_seq = ? WHERE id = ?", [
-          load,
+        yield* sql.exec("UPDATE runs SET load = ?, load_base = ?, change_seq = ? WHERE id = ?", [
+          storedRunLoad({ ...run, loadBase }, run.leveretCpWatts),
+          loadBase,
           changeSeq,
           run.runId,
         ]);
@@ -261,6 +262,7 @@ export const fillRunZones = <R>(
       }
     }
     if (runs.length > 0) {
+      yield* markPredictionsStale(sql, FIRST_PREDICTION_DAY);
       yield* recomputeFitnessDaily(sql, changeSeq);
     }
   });

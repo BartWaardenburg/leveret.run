@@ -3,6 +3,7 @@
  * on it for route tests. `TOKENS` holds the bearer tokens of the test users.
  */
 import { InternalError, Unauthorized } from "@leveret/contract/Errors";
+import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
@@ -35,6 +36,7 @@ import {
   updateSettings,
   updateShoe,
 } from "../../src/userStore/entities.ts";
+import { getPrediction } from "../../src/userStore/predictions.ts";
 import {
   applyScheduledRuns,
   getPlanContext,
@@ -263,6 +265,7 @@ export const makeSqliteBackend = (
     "accountsSql" | "mcpTokens" | "weather"
   > = unusedAccountBackendParts,
   objects: Map<string, Uint8Array> = new Map(),
+  model: PredictionModel = PREDICTION_MODEL,
 ): ApiBackend => {
   const storeOf = (userId: string): UserStoreSql =>
     typeof store === "function" ? store(userId) : store;
@@ -312,6 +315,7 @@ export const makeSqliteBackend = (
     updateRun: (userId, runId, patch) => mapStoreError(updateRun(storeOf(userId), runId, patch)),
     deleteRun: (userId, runId) => mapStoreError(deleteRun(storeOf(userId), runId)),
     getFitnessReport: (userId) => mapStoreError(getFitnessReport(storeOf(userId))),
+    getPrediction: (userId, nowMs) => mapStoreError(getPrediction(storeOf(userId), nowMs, model)),
     getRecords: (userId, nowMs) => mapStoreError(getRecords(storeOf(userId), nowMs)),
     listShoes: (userId) => mapStoreError(listShoes(storeOf(userId))),
     createShoe: (userId, id, input) => mapStoreError(createShoe(storeOf(userId), id, input)),
@@ -328,11 +332,11 @@ export const makeSqliteBackend = (
     updateSettings: (userId, patch, fill) =>
       updateSettings(storeOf(userId), patch, fill).pipe(Effect.mapError(toSettingsFailure)),
     updateRunMetrics: (userId, runId, update, nowMs) =>
-      mapStoreError(updateRunMetrics(storeOf(userId), runId, update, nowMs)),
+      mapStoreError(updateRunMetrics(storeOf(userId), runId, update, nowMs, model)),
     getRecordingHash: (userId, runId) => mapStoreError(getRecordingHash(storeOf(userId), runId)),
     getRunDocument: (userId, runId, nowMs) =>
-      mapStoreError(getRunDocument(storeOf(userId), runId, nowMs)),
-    getExportSource: (userId) => mapStoreError(getExportSource(storeOf(userId))),
+      mapStoreError(getRunDocument(storeOf(userId), runId, nowMs, model)),
+    getExportSource: (userId) => mapStoreError(getExportSource(storeOf(userId), model)),
     getPlan: (userId) => mapStoreError(getPlan(storeOf(userId))),
     putPlan: (userId, input, nowMs) => mapStoreError(putPlan(storeOf(userId), input, nowMs)),
     getAccountDeletion: (userId) => mapStoreError(getAccountDeletion(storeOf(userId))),
