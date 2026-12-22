@@ -19,13 +19,18 @@ struct LeveretApp: App {
                 .task { await launch() }
         }
         .onChange(of: scenePhase) { _, phase in
+            guard !Self.hostsTests else { return }
             surfaces.scenePhaseChanged(phase, model: model)
             if phase == .active { bridges.sceneBecameActive(model: model) }
         }
     }
 
+    /// `true` while the app only hosts the unit tests. The app then reads no session and starts no link.
+    private static let hostsTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
     /// Connects the system surfaces and the bridges to the store, then loads the store.
     private func launch() async {
+        guard !Self.hostsTests else { return }
         let surfaces = surfaces
         model.sharedStateDidChange = { [weak model] in
             guard let model else { return }

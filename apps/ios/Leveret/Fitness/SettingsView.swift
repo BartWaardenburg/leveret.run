@@ -451,7 +451,7 @@ struct SyncCenterView: View {
             }
             Section("Account") {
                 if model.mode == .live {
-                    LabeledContent("Server", value: PhoneCredentials.serverURL?.host() ?? "-")
+                    LabeledContent("Server", value: PhoneCredentials.device.serverURL?.host() ?? "-")
                     LabeledContent("Sign-in", value: model.session?.method == .passkey ? "Passkey" : "Sign-in code")
                     Button("Sync now") { Task { await model.refresh() } }
                         .disabled(model.isSyncing)
