@@ -208,7 +208,7 @@ public enum WorkoutStripLayout {
                 var count = 1
                 var cursor = index + 1
                 while cursor + 1 < steps.count,
-                      steps[cursor].kind == .recovery, steps[cursor + 1].kind == .work,
+                      steps[cursor].kind == .recovery, steps[cursor].end == steps[index + 1].end, steps[cursor + 1].kind == .work,
                       steps[cursor + 1].end == step.end {
                     count += 1
                     cursor += 2
@@ -216,7 +216,9 @@ public enum WorkoutStripLayout {
                 if count > 1 {
                     parts.append("\(count) x \(endText(step.end, unit))")
                     parts.append("\(endText(steps[index + 1].end, unit)) \(kindText(.recovery))")
-                    index = cursor
+                    // The server also gives the last rep a recovery. It belongs to the group.
+                    let endsWithRecovery = cursor < steps.count && steps[cursor].kind == .recovery && steps[cursor].end == steps[index + 1].end
+                    index = endsWithRecovery ? cursor + 1 : cursor
                     continue
                 }
                 parts.append(endText(step.end, unit))

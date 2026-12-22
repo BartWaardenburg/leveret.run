@@ -95,6 +95,21 @@ private let intervals: [PreparedStep] = [
     #expect(WorkoutStripLayout.structureLine(intervals) == "15 min warm-up, 3 x 3 min, 2 min easy, 2.4 km cool-down")
 }
 
+@Test func theStructureLineTakesTheRecoveryAfterTheLastRep() {
+    func line(lastRecovery seconds: Double) -> String {
+        let last = PreparedStep(name: "Easy", kind: .recovery, end: .time(seconds: seconds), target: .none)
+        return WorkoutStripLayout.structureLine(Array(intervals.dropLast()) + [last] + intervals.suffix(1))
+    }
+    #expect(line(lastRecovery: 120) == "15 min warm-up, 3 x 3 min, 2 min easy, 2.4 km cool-down")
+    #expect(line(lastRecovery: 300) == "15 min warm-up, 3 x 3 min, 2 min easy, 5 min easy, 2.4 km cool-down")
+}
+
+@Test func theStructureLineShowsARecoveryWithAnotherEnd() {
+    var steps = Array(intervals[1...5])
+    steps[3] = PreparedStep(name: "Easy", kind: .recovery, end: .time(seconds: 240), target: .none)
+    #expect(WorkoutStripLayout.structureLine(steps) == "2 x 3 min, 2 min easy, 4 min easy, 3 min")
+}
+
 @Test func thePlannedDistanceCountsTimeAtThePace() {
     let meters = WorkoutStripLayout.plannedMeters(intervals, paceSecPerKm: 300)
     // 1680 s of time steps at 300 s/km is 5.6 km, plus the 2.4 km cool-down.
