@@ -111,9 +111,12 @@ A generation stores its course: the state that each week started from, its runs 
 
 A plan that starts again below 0.5 stores the earlier level of the runner in its course (`earlier`): a normal load, a long run and the last Monday at that load. Without it, the plan holds the low load after the break until 24 weeks before the race.
 
-- Below the earlier load, a normal week rises by 6 percent at any time before the race. At that load the plan holds again until the last 24 weeks. The deload weeks and both limits on the rise of fitness stay.
+- The first normal week has 80 percent of the load that holds the fitness (7 times the fitness), or the start load of a first plan when that is higher. It is never above the earlier load. The mean of the last 4 weeks counts the empty weeks, so it gives a start that lets the fitness fall for months. After 3 weeks off, a runner with 315 a week has a fitness of 27. Then 190 a week holds it, the mean gives 80 and this rule gives 151.
+- After a long break the fitness gives less than the start load of a first plan, and that start load counts. For the same runner this is so after 12 weeks.
+- Below the earlier load, each normal week after the first rises by 10 percent, at any time before the race. The body had this load before, so the rise is larger than the 6 percent of new load. At the earlier load the normal rules apply again: the plan holds until the last 24 weeks. The deload weeks, the adaptations and both limits on the rise of fitness stay and come last.
+- With a short history the start uses the fitness as it is, without the correction for its start at 0. That value is too low, so the start is never above the training of the runner. A week with a short history has no limit on the rise of fitness. It therefore rises by 6 percent on the way back, not by 10.
 - Below the earlier long run, each full week adds 2 km. The limits of the long run stay.
-- The hard runs wait for the same base as in a first plan.
+- The hard runs wait for the same fitness as in a first plan, and always for the 3 weeks without a hard run. The count of the last 28 days does not apply here. After 3 weeks off, a runner with 6 run days still has 6 runs in it, all from the week before the break. With the higher start load that gave a tempo run in the first week back. A new start during the way back waits again.
 - The level comes from training that the runner did, not from the plan alone. It is the highest of two values: the start load of the course, and the mean of 4 weeks in a row. Each week counts its normal load times the part that the runner did, 1 at most.
 - The long run of the level is the longest one that the runner did inside the plan, or the start value of the course.
 - Only the last 26 weeks count. A second break on the way back keeps the earlier level for that time. A runner who does a lower plan for 26 weeks has that lower level.

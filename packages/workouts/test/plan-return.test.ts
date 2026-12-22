@@ -1,8 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
+import { formatEpochDayToIsoDate } from "@leveret/models/IsoDate";
 import * as Arr from "effect/Array";
 import type { CourseWeek } from "../src/generate/Course.ts";
 import type { GeneratedRun, PlanInput } from "../src/generate/Plan.ts";
-import { isHardTemplate, MONDAY, planInput } from "./support/generation.ts";
+import { isHardTemplate, isLongSlot, MONDAY, planInput } from "./support/generation.ts";
 import { type Rebuild, replay, shapeOf } from "./support/replay.ts";
 
 /** The load of a week and the longest run of the runner before the break. */
@@ -45,22 +46,25 @@ describe("a runner who comes back from a break", () => {
   });
   const restart = restartedAt(rebuilds, 6);
 
-  it("starts from the real training", () => {
-    expect(restart.plan.course.startMonday).toBe(mondayAt(6));
-    expect(restart.plan.weeks[0]?.loadBudget).toBeLessThan(LOAD * 0.35);
+  it("starts at 80 % of the load that holds the fitness", () => {
+    const { course, weeks } = restart.plan;
+    expect(course.startMonday).toBe(mondayAt(6));
+    // 3 weeks without a run bring the fitness from 44.7 to 27.1.
+    const fitness = 44.7 * Math.exp(-21 / 42);
+    expect((weeks[0]?.loadBudget ?? 0) / (0.8 * 7 * fitness)).toBeCloseTo(1, 1);
+    expect(weeks[0]?.loadBudget).toBe(Math.floor(course.weeks[0]?.normalLoad ?? 0));
   });
 
-  it("rises by at most 6 % for each normal week, back to the load before the break", () => {
+  it("rises by at most 10 % for each normal week, back to the load before the break", () => {
     const normal = Arr.filter(restart.plan.weeks, ({ isDeload }) => !isDeload);
     const way = Arr.takeWhile(normal, (week) => week.loadBudget < LOAD * 0.95);
-    expect(way.length).toBeLessThan(26);
+    expect(way.length).toBeLessThan(10);
     for (const [index, { loadBudget }] of way.slice(1).entries()) {
       const before = way[index]?.loadBudget ?? 0;
-      expect(loadBudget, `normal week ${index + 2}`).toBeLessThanOrEqual(before * 1.06);
-      expect(loadBudget, `normal week ${index + 2}`).toBeGreaterThanOrEqual(before);
+      expect(loadBudget, `normal week ${index + 2}`).toBeLessThanOrEqual(before * 1.1);
+      expect(loadBudget, `normal week ${index + 2}`).toBeGreaterThan(before);
     }
-    // 80 a week needs 24 normal weeks for 315. Only 22 weeks are more than 24 weeks before the race.
-    expect(highestHeld(restart)).toBeGreaterThan(80 * 1.06 ** 14);
+    expect(highestHeld(restart)).toBe(LOAD);
   });
 
   it("holds at the load before the break until 24 weeks before the race", () => {
@@ -124,6 +128,108 @@ describe("a runner who comes back from a break", () => {
   });
 });
 
+describe("the length of a break", () => {
+  /** The first plan of a runner who ran nothing in the `weeks` before it, and the replay. */
+  const after = (
+    weeks: number,
+  ): { readonly all: ReadonlyArray<Rebuild>; readonly plan: Rebuild } => {
+    const isOff = breakOf(3, 3 + weeks);
+    const all = replay(YEAR, { rebuildOn: [0], shareOf: (run) => (isOff(run) ? 0 : 1) });
+    // A break of 2 weeks shows below half of the plan one week later.
+    return { all, plan: restartedAt(all, Math.max(6, 3 + weeks)) };
+  };
+  const startOf = ({ plan }: Rebuild): number => plan.course.weeks[0]?.normalLoad ?? 0;
+
+  it("gives a lower start, down to the lowest load of a plan", () => {
+    const starts = Arr.map([2, 3, 6, 12], (weeks) => startOf(after(weeks).plan));
+    const [two = 0, three = 0, six = 0, twelve = 0] = starts;
+    expect(two).toBeLessThan(LOAD);
+    expect(three).toBeLessThan(two);
+    expect(six).toBeLessThan(three);
+    expect(six).toBeGreaterThan(80);
+    expect(twelve).toBe(80);
+  });
+
+  it.each([2, 3, 6, 12])("of %i weeks gives a way back that keeps each limit", (weeks) => {
+    const { all, plan } = after(weeks);
+    const { course } = plan.plan;
+    expect(course.startMonday).toBe(plan.today);
+    expect(course.earlier?.normalLoad).toBeCloseTo(LOAD, 6);
+    expect(Math.max(...Arr.map(plan.plan.weeks, (week) => week.loadBudget))).toBeGreaterThan(LOAD);
+    expect(Math.max(...Arr.map(plan.plan.weeks, (week) => week.fitnessRise))).toBeLessThanOrEqual(
+      5,
+    );
+    const full = Arr.filter(plan.plan.weeks.slice(0, -3), ({ isDeload }) => !isDeload);
+    for (const [index, { longRunKm, start }] of full.slice(1).entries()) {
+      expect(longRunKm - (full[index]?.longRunKm ?? 0), `${start}`).toBeLessThanOrEqual(2);
+    }
+    for (const { loadBudget, runs } of plan.plan.weeks.slice(0, -1)) {
+      const long = Arr.filter(runs, isLongSlot);
+      expect(Math.max(0, ...Arr.map(long, ({ load }) => load))).toBeLessThanOrEqual(
+        loadBudget * 0.5 + 1,
+      );
+    }
+    for (const later of Arr.filter(all, ({ today }) => today > plan.today)) {
+      const expected = Arr.filter(plan.plan.weeks, ({ start }) => start >= later.today);
+      expect(Arr.map(later.plan.weeks, (week) => shapeOf(week, later.today))).toEqual(
+        Arr.map(expected, (week) => shapeOf(week, later.today)),
+      );
+    }
+  });
+
+  it("counts after an illness, and the weeks after an illness stay lighter", () => {
+    const illness = {
+      kind: "illness" as const,
+      startDate: formatEpochDayToIsoDate(mondayAt(3)),
+      endDate: formatEpochDayToIsoDate(mondayAt(5) - 1),
+      capacityPct: 0,
+    };
+    const isOff = breakOf(3, 8);
+    const all = replay(YEAR, {
+      rebuildOn: [0],
+      shareOf: (run) => (isOff(run) ? 0 : 1),
+      adaptationsOn: () => [illness],
+    });
+    const { course, weeks } = restartedAt(all, 8).plan;
+    expect(course.startMonday).toBe(mondayAt(8));
+    expect(course.earlier?.normalLoad).toBeCloseTo(LOAD, 6);
+    expect(weeks[0]?.loadBudget).toBeLessThan(LOAD * 0.5);
+    // An illness at the start of the way back takes its part from the first week.
+    const ill = {
+      ...illness,
+      startDate: formatEpochDayToIsoDate(mondayAt(6)),
+      endDate: formatEpochDayToIsoDate(mondayAt(6) + 2),
+    };
+    const late = replay(YEAR, {
+      rebuildOn: [0],
+      shareOf: (run) => (firstBreak(run) ? 0 : 1),
+      adaptationsOn: (today) => (today >= mondayAt(6) ? [ill] : []),
+    });
+    const back = restartedAt(late, 6).plan;
+    expect(back.course.startMonday).toBe(mondayAt(6));
+    expect(back.weeks[0]?.loadBudget).toBeLessThanOrEqual(
+      (back.course.weeks[0]?.normalLoad ?? 0) * (4 / 7),
+    );
+  });
+
+  it("does not raise a short history faster than a first plan does", () => {
+    const short = planInput(52, {
+      firstRunDay: MONDAY - 21,
+      meanWeeklyLoad: 300,
+      weekEndFitness: [0, 6.6, 12, 16.9],
+    });
+    const all = replay(short, {
+      rebuildOn: [0],
+      shareOf: (run) => (firstBreak(run) ? 0 : 1),
+    });
+    const { course, weeks } = restartedAt(all, 6).plan;
+    expect(course.earlier?.normalLoad).toBe(300);
+    expect(course.weeks[0]?.normalLoad).toBeLessThan(300 * 0.35);
+    // The history is short up to day 70, the first week of the way back is on day 63.
+    expect(weeks[0]?.loadBudget).toBe(Math.floor(course.weeks[0]?.normalLoad ?? 0));
+  });
+});
+
 describe("the level before a break", () => {
   it("is absent without a break", () => {
     for (const share of [1, 0.95, 0.7]) {
@@ -139,7 +245,16 @@ describe("the level before a break", () => {
       rebuildOn: [0],
       shareOf: (run) => (firstBreak(run) || secondBreak(run) ? 0 : 1),
     });
-    const { course } = restartedAt(rebuilds, 19).plan;
+    const { course, weeks } = restartedAt(rebuilds, 19).plan;
+    expect(course.weeks[0]?.normalLoad).toBeLessThan(
+      restartedAt(rebuilds, 6).plan.course.weeks[0]?.normalLoad ?? 0,
+    );
+    for (const { plan, today } of rebuilds.slice(20)) {
+      const expected = Arr.filter(weeks, ({ start }) => start >= today);
+      expect(Arr.map(plan.weeks, (week) => shapeOf(week, today))).toEqual(
+        Arr.map(expected, (week) => shapeOf(week, today)),
+      );
+    }
     expect(course.startMonday).toBe(mondayAt(19));
     expect(course.earlier).toEqual(restartedAt(rebuilds, 6).plan.course.earlier);
     expect(course.earlier?.normalLoad).toBeCloseTo(LOAD, 6);

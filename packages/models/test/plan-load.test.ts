@@ -8,6 +8,7 @@ import {
   askedLoad,
   fitnessAfter,
   hasShortHistory,
+  returnStartLoad,
   returnTo,
   settledAverage,
   startLoadPath,
@@ -79,17 +80,25 @@ describe("the load that a week asks for", () => {
 
   it("rises back to the load before a break at any time, and then holds", () => {
     const early = { kind: "normal", weeksToRace: 40 } as const;
-    const back = returnTo(path, 220);
-    expect(askedLoad(back, early)).toBeCloseTo(212, 9);
-    expect(askedLoad({ ...back, normalLoad: 212 }, early)).toBe(220);
-    expect(askedLoad({ ...back, normalLoad: 230 }, early)).toBe(230);
-    expect(askedLoad({ ...back, normalLoad: 220 }, { ...early, weeksToRace: 24 })).toBeCloseTo(
-      233.2,
-      9,
-    );
+    const back = returnTo(path, 250);
+    expect(askedLoad(back, early)).toBeCloseTo(220, 9);
+    expect(askedLoad({ ...back, normalLoad: 240 }, early)).toBe(250);
+    expect(askedLoad({ ...back, normalLoad: 260 }, early)).toBe(260);
+    // In the last 24 weeks the higher of the two rises counts.
+    const late = { kind: "normal", weeksToRace: 24 } as const;
+    expect(askedLoad(back, late)).toBeCloseTo(220, 9);
+    expect(askedLoad({ ...back, normalLoad: 250 }, late)).toBeCloseTo(265, 9);
+    // Without a limit on fitness the way back takes the normal rise.
+    expect(askedLoad(back, early, true)).toBeCloseTo(212, 9);
     // The way back does not stop at the highest load of the distance.
     expect(returnTo(path, 500).ceiling).toBeCloseTo(550, 9);
     expect(returnTo(path, 0)).toEqual(path);
+  });
+
+  it("starts the way back at 80 % of the load that holds the fitness", () => {
+    expect(returnStartLoad(80, 27, 315)).toBeCloseTo(0.8 * 7 * 27, 9);
+    expect(returnStartLoad(80, 10, 315)).toBe(80);
+    expect(returnStartLoad(80, 60, 315)).toBe(315);
   });
 
   it("falls to the shares of the deload, taper and race weeks", () => {

@@ -29,6 +29,12 @@ export const MIN_START_LOAD = 80;
 /** The load of a normal week over the normal week before it. A choice. */
 const NORMAL_WEEK_GROWTH = 1.06;
 
+/** The same on the way back to the load before a break. A choice. */
+const RETURN_WEEK_GROWTH = 1.1;
+
+/** The part of the load that holds the fitness, at the start of the way back. A choice. */
+const RETURN_START_SHARE = 0.8;
+
 /** The weeks before the race in which the load rises. Earlier weeks hold their load, or rise back to the load before a break. A choice. */
 export const BUILD_UP_WEEKS = 24;
 
@@ -93,24 +99,34 @@ export const returnTo = (path: LoadPath, earlierLoad: number): LoadPath => ({
   earlierLoad,
 });
 
+/**
+ * The load of the first normal week after a break. The mean load of the last
+ * weeks counts the empty weeks, so the fitness that is left can give a higher
+ * start. The start is never above the load before the break.
+ */
+export const returnStartLoad = (startLoad: number, fitness: number, earlierLoad: number): number =>
+  Math.max(startLoad, Math.min(earlierLoad, RETURN_START_SHARE * fitness * DAYS_PER_WEEK));
+
 /** The load of the next normal week. */
 const normalWeekLoad = (
   { ceiling, earlierLoad, normalLoad }: LoadPath,
   weeksToRace: number,
+  isShortHistory: boolean,
 ): number => {
-  const raised = normalLoad * NORMAL_WEEK_GROWTH;
-  const isBuildUp = weeksToRace <= BUILD_UP_WEEKS;
-  return Math.min(
-    ceiling,
-    isBuildUp ? raised : Math.max(normalLoad, Math.min(earlierLoad, raised)),
-  );
+  const growth = weeksToRace > BUILD_UP_WEEKS ? 1 : NORMAL_WEEK_GROWTH;
+  const backGrowth = isShortHistory ? NORMAL_WEEK_GROWTH : RETURN_WEEK_GROWTH;
+  const back = Math.min(earlierLoad, normalLoad * backGrowth);
+  return Math.min(ceiling, Math.max(normalLoad * growth, back));
 };
 
-/** The load that a week asks for before its limit. */
-export const askedLoad = (path: LoadPath, role: WeekRole): number => {
+/**
+ * The load that a week asks for before its limit. A week with a short history
+ * has no limit on the rise of fitness, so its way back is slower.
+ */
+export const askedLoad = (path: LoadPath, role: WeekRole, isShortHistory = false): number => {
   switch (role.kind) {
     case "normal":
-      return normalWeekLoad(path, role.weeksToRace);
+      return normalWeekLoad(path, role.weeksToRace, isShortHistory);
     case "deload":
       return path.normalLoad * DELOAD_SHARE;
     case "taper":

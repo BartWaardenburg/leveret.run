@@ -403,9 +403,13 @@ const placeLongRun = (work: PlanWork, draft: WeekDraft): Effect.Effect<number> =
     return longRunKmOf(made);
   });
 
-/** The number of hard runs to add to a week. */
+/**
+ * The number of hard runs to add to a week. The runs from before a break do
+ * not count as a base: 6 of them can lie in the one full week before it.
+ */
 const hardRunCount = (work: PlanWork, { readiness, week }: WeekDraft): number => {
-  const { recentRuns, runDays, startMonday } = work.basis.course;
+  const { earlier, runDays, startMonday, ...course } = work.basis.course;
+  const recentRuns = earlier === undefined ? course.recentRuns : 0;
   const weeksOfPlan = (week.start - startMonday) / DAYS_PER_WEEK;
   if (!hasBaseForHardRuns({ ...readiness, recentRuns, weeksOfPlan })) {
     return 0;
@@ -532,8 +536,10 @@ const placeEasyRuns = (work: PlanWork, draft: WeekDraft): Effect.Effect<boolean>
  */
 const askedOf = ({ basis, firstNormalWeek, state }: PlanWork, week: WeekPlan): number => {
   const { firstRunDay = null } = basis.course;
-  const asked = askedLoad(state.path, week.role);
-  const isHeld = week.start <= firstNormalWeek && hasShortHistory(firstRunDay, week.start);
+  const isShort = hasShortHistory(firstRunDay, week.start);
+  const asked = askedLoad(state.path, week.role, isShort);
+  const isReturn = state.path.normalLoad < state.path.earlierLoad;
+  const isHeld = week.start <= firstNormalWeek && (isReturn || isShort);
   return Math.floor((isHeld ? Math.min(asked, state.path.normalLoad) : asked) * week.factor);
 };
 
@@ -844,6 +850,7 @@ const basisOf = (input: PlanInput, weeks: ReadonlyArray<WeekPlan>): OpenCourse =
         weeks: [],
       },
       state: stateOf(path, long),
+      fitness,
     },
   });
 };

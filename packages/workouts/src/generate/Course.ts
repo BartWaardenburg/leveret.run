@@ -6,7 +6,12 @@
  * Each number in this file is a choice of Leveret.
  */
 import { type Adaptation, adaptationOfWeek } from "@leveret/models/PlanAdaptation";
-import { DAYS_PER_WEEK, type LoadPath, MIN_START_LOAD } from "@leveret/models/PlanLoad";
+import {
+  DAYS_PER_WEEK,
+  type LoadPath,
+  MIN_START_LOAD,
+  returnStartLoad,
+} from "@leveret/models/PlanLoad";
 import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -206,8 +211,12 @@ export interface CourseInput {
   readonly stored: PlanCourse | null;
   /** Tells if the stored course is for the race of now. Only then can it go on. */
   readonly isSameRace: boolean;
-  /** The course from the real training, without weeks, and its state. */
-  readonly fresh: { readonly course: PlanCourse; readonly state: CourseState };
+  /** The course from the real training, without weeks, its state and the fitness at its start. */
+  readonly fresh: {
+    readonly course: PlanCourse;
+    readonly state: CourseState;
+    readonly fitness: number;
+  };
   readonly past: ReadonlyArray<PastWeek>;
   readonly adaptations: ReadonlyArray<Adaptation>;
 }
@@ -215,18 +224,34 @@ export interface CourseInput {
 const weekAt = (weeks: ReadonlyArray<CourseWeek>, start: number): CourseWeek | null =>
   Option.getOrNull(Arr.findFirst(weeks, (week) => week.start === start));
 
+/**
+ * The state at the start of a new course. The fitness counts as it is, also
+ * for a short history. It is then too low, and the start stays careful.
+ */
+const startState = (
+  { fitness, state }: CourseInput["fresh"],
+  earlier: EarlierLevel | undefined,
+): CourseState => {
+  if (earlier === undefined) {
+    return state;
+  }
+  const normalLoad = returnStartLoad(state.normalLoad, fitness, earlier.normalLoad);
+  return { ...state, normalLoad, highestLoad: Math.max(state.highestLoad, normalLoad) };
+};
+
 /** Tells if a new course would start as the stored one did, so its first week can go on. */
 const startsTheSame = (
   stored: PlanCourse,
   current: CourseWeek,
-  { course, state }: CourseInput["fresh"],
+  fresh: CourseInput["fresh"],
 ): boolean => {
   const { highestKm, highestLoad, lastKm, normalLoad } = current;
   return (
     Equal.equals(
       { ...stored, earlier: undefined, historyFrom: 0, weeks: [] },
-      { ...course, earlier: undefined, historyFrom: 0 },
-    ) && Equal.equals({ highestKm, highestLoad, lastKm, normalLoad }, state)
+      { ...fresh.course, earlier: undefined, historyFrom: 0 },
+    ) &&
+    Equal.equals({ highestKm, highestLoad, lastKm, normalLoad }, startState(fresh, stored.earlier))
   );
 };
 
@@ -313,12 +338,9 @@ const earlierLevel = (
   return Option.getOrUndefined(Option.map(last, ({ seen }) => ({ normalLoad, longKm, seen })));
 };
 
-const newCourse = (
-  { course, state }: CourseInput["fresh"],
-  earlier: EarlierLevel | undefined,
-): OpenCourse => ({
-  course: { ...course, ...(earlier === undefined ? {} : { earlier }) },
-  state,
+const newCourse = (fresh: CourseInput["fresh"], earlier: EarlierLevel | undefined): OpenCourse => ({
+  course: { ...fresh.course, ...(earlier === undefined ? {} : { earlier }) },
+  state: startState(fresh, earlier),
   current: null,
   next: null,
   isContinued: false,
