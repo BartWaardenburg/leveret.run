@@ -50,8 +50,8 @@ const changeSeqOf = (sql: UserStoreSql) =>
   Effect.map(readSnapshot(sql), (snapshot) => snapshot.changeSeq);
 
 const only = (sql: UserStoreSql, id: string) =>
-  Effect.map(listScheduledRuns(sql, null), (runs): StoredScheduledRun | undefined =>
-    Arr.filter(runs, (run) => run.id === id).at(0),
+  Effect.map(listScheduledRuns(sql, null), ({ items }): StoredScheduledRun | undefined =>
+    Arr.filter(items, (run) => run.id === id).at(0),
   );
 
 /** A store with the saved workout `w-1` of 5 repeats. */
@@ -85,7 +85,7 @@ describe("the write rules of a scheduled run", () => {
       expect(answers[1]).toEqual(answers[0]);
       expect(answers[2]).toEqual(answers[0]);
       expect(answers[0]?.[0]?.changeSeq).toBe(changeSeq);
-      expect(yield* listScheduledRuns(sql, null)).toHaveLength(1);
+      expect((yield* listScheduledRuns(sql, null)).items).toHaveLength(1);
     }),
   );
 
@@ -134,7 +134,7 @@ describe("the write rules of a scheduled run", () => {
     Effect.gen(function* () {
       const sql = yield* openPlanStore;
       yield* put(sql, "s-1", runRequest(TOMORROW, null));
-      const before = yield* listScheduledRuns(sql, null);
+      const before = (yield* listScheduledRuns(sql, null)).items;
       const changeSeq = yield* changeSeqOf(sql);
       const good: ScheduledRunOperation = {
         type: "put",
@@ -156,7 +156,7 @@ describe("the write rules of a scheduled run", () => {
         run: runRequest("2026-02-30", null),
       };
       expect(yield* refusal(applyScheduledRuns(sql, [good, invalid], NOW))).toBe("invalid");
-      expect(yield* listScheduledRuns(sql, null)).toEqual(before);
+      expect((yield* listScheduledRuns(sql, null)).items).toEqual(before);
       expect(yield* changeSeqOf(sql)).toBe(changeSeq);
     }),
   );
@@ -196,7 +196,7 @@ describe("the write rules of a scheduled run", () => {
       yield* put(sql, "s-1", runRequest(TODAY, null));
       const first = yield* remove(sql, "s-1", 1);
       expect(yield* remove(sql, "s-1", 1)).toEqual(first);
-      expect(yield* listScheduledRuns(sql, null)).toEqual([]);
+      expect((yield* listScheduledRuns(sql, null)).items).toEqual([]);
     }),
   );
 
@@ -241,7 +241,7 @@ describe("the write rules of a saved workout", () => {
       const retried = yield* putWorkout(sql, "w-1", workoutRequest(six, 1), NOW);
       expect(retried.workout).toEqual(changed.workout);
       expect(yield* refusal(putWorkout(sql, "w-1", workoutRequest(five, 1), NOW))).toBe("conflict");
-      expect(yield* listWorkouts(sql, true)).toHaveLength(1);
+      expect((yield* listWorkouts(sql, true)).items).toHaveLength(1);
     }),
   );
 
@@ -263,8 +263,10 @@ describe("the write rules of a saved workout", () => {
       const deleted = yield* deleteWorkout(sql, "w-1", 1, NOW);
       expect(yield* deleteWorkout(sql, "w-1", 1, NOW + 1)).toEqual(deleted);
       expect(yield* deleteWorkout(sql, "w-none", 1, NOW)).toBeNull();
-      expect(yield* listWorkouts(sql, false)).toEqual([]);
-      expect(yield* listWorkouts(sql, true)).toMatchObject([{ deleted: true, revision: 2 }]);
+      expect((yield* listWorkouts(sql, false)).items).toEqual([]);
+      expect((yield* listWorkouts(sql, true)).items).toMatchObject([
+        { deleted: true, revision: 2 },
+      ]);
 
       // The scheduled run keeps its snapshot, also when it moves.
       const [moved] = yield* put(sql, "s-1", runRequest(TODAY, 1));
@@ -306,7 +308,7 @@ describe("the write rules of a saved workout", () => {
           putWorkout(sql, "w-1", workoutRequest({ ...long, elements: wide }, null), NOW),
         ),
       ).toBe("invalid");
-      expect(yield* listWorkouts(sql, true)).toEqual([]);
+      expect((yield* listWorkouts(sql, true)).items).toEqual([]);
     }),
   );
 
@@ -338,7 +340,7 @@ describe("an edit of a saved workout", () => {
       yield* put(sql, "done", runRequest(TODAY, null, { link: { type: "run", runId: "run-1" } }));
       const edited = yield* putWorkout(sql, "w-1", workoutRequest(repeatWorkout("w-1", 6), 1), NOW);
       expect(Arr.fromIterable(edited.updatedScheduledRunIds).sort()).toEqual(["today", "tomorrow"]);
-      const runs = yield* listScheduledRuns(sql, null);
+      const runs = (yield* listScheduledRuns(sql, null)).items;
       expect(Arr.map(runs, (run) => [run.id, countOf(run), run.revision])).toEqual([
         ["past", 5, 1],
         ["done", 5, 1],
@@ -429,7 +431,7 @@ describe("the link of a recording to its scheduled run", () => {
           recording(`run-${index}`, identifier, `2026-12-21T0${index}:00:00Z`),
         ),
       );
-      const runs = yield* listRuns(sql);
+      const runs = (yield* listRuns(sql)).items;
       expect(runs).toHaveLength(5);
       expect(Arr.filter(runs, (run) => run.scheduledRunId !== null)).toEqual([]);
 

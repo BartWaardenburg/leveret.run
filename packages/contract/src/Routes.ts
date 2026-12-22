@@ -2,8 +2,10 @@
  * Saved GPX route schemas shared across the API Worker, web app, and Swift clients.
  */
 import * as Schema from "effect/Schema";
+import { UnreadableIds } from "./Lists.ts";
 import { ElevationProfile, RouteCoordinate, RoutePreference } from "./Routing.ts";
 import { RUN_DOCUMENT_VERSION } from "./Runs.ts";
+import { EntityId } from "./Workouts.ts";
 
 const Version = Schema.Literal(RUN_DOCUMENT_VERSION).check(Schema.isInt());
 const NonNegative = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
@@ -52,12 +54,19 @@ export type SavedRoute = typeof SavedRoute.Type;
 export const RouteListDocument = Schema.Struct({
   version: Version,
   routes: Schema.Array(SavedRoute),
+  unreadableIds: UnreadableIds,
 }).annotate({ identifier: "RouteListDocument" });
 
 export type RouteListDocument = typeof RouteListDocument.Type;
 
 /** Request payload for `POST /routes`. */
 export const CreateRouteRequest = Schema.Struct({
+  /**
+   * The identifier of the client for the new route. A repeat with the same
+   * content gives the stored route, and other content conflicts. The server
+   * makes an identifier when it is absent.
+   */
+  id: Schema.optionalKey(EntityId),
   name: Schema.NonEmptyString,
   distanceM: NonNegative,
   elevationGainM: NonNegative,

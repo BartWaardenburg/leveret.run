@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -8,7 +9,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Layer from "effect/Layer";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
-import { PAGE_USER_HEADER } from "./pageUser.ts";
+import { PAGE_USER_HEADER, PAGE_USER_PARAMETER } from "./pageUser.ts";
 
 /** The path prefix under which the browser reaches the API. */
 export const API_PREFIX = "/api";
@@ -74,9 +75,22 @@ const isCrossOrigin = (request: HttpServerRequest.HttpServerRequest): boolean =>
   return origin !== undefined && origin !== new URL(request.originalUrl).origin;
 };
 
+/** The parts of a request URL, which has no origin. */
+const partsOf = (url: string): URL => new URL(url, "http://proxy.invalid");
+
+/** The path and the query for the API, without the user of the page. */
+const forwardedUrl = (url: string): string => {
+  const { pathname, searchParams } = partsOf(url);
+  if (!searchParams.has(PAGE_USER_PARAMETER)) {
+    return url;
+  }
+  searchParams.delete(PAGE_USER_PARAMETER);
+  return searchParams.size === 0 ? pathname : `${pathname}?${searchParams.toString()}`;
+};
+
 /**
  * The request to the API for one browser request: the same method, path,
- * query and body. A `GET` has no body. A write without a body, such as a
+ * query and body, without `PAGE_USER_PARAMETER`. A `GET` has no body. A write without a body, such as a
  * `DELETE`, reaches the API without a body and without a content type.
  */
 const apiRequest = (
@@ -84,13 +98,14 @@ const apiRequest = (
   method: ProxiedMethod,
 ): Effect.Effect<HttpClientRequest.HttpClientRequest, unknown> => {
   const headers = forwardedHeaders(request.headers);
+  const url = forwardedUrl(request.url);
   if (method === "GET") {
-    return Effect.succeed(HttpClientRequest.get(request.url, { headers }));
+    return Effect.succeed(HttpClientRequest.get(url, { headers }));
   }
   return Effect.map(request.arrayBuffer, (body) =>
     body.byteLength === 0
-      ? HttpClientRequest.make(method)(request.url, { headers })
-      : HttpClientRequest.make(method)(request.url, { headers }).pipe(
+      ? HttpClientRequest.make(method)(url, { headers })
+      : HttpClientRequest.make(method)(url, { headers }).pipe(
           HttpClientRequest.bodyUint8Array(
             new Uint8Array(body),
             headers["content-type"] ?? "application/json",
@@ -128,15 +143,20 @@ const SessionUser = Schema.Struct({ userId: Schema.String });
 /**
  * Tells if a request comes from a page of another user than the user of the
  * session. All tabs of a browser share one session cookie, so a page can
- * outlive the session of its user. A request without `PAGE_USER_HEADER`
- * does not come from a page of the app.
+ * outlive the session of its user. A read or a write names the user of its
+ * page in `PAGE_USER_HEADER`, and a download link in `PAGE_USER_PARAMETER`. A
+ * request without both does not come from a page of the app.
  */
 const isOtherUser = (
   client: HttpClient.HttpClient,
   request: HttpServerRequest.HttpServerRequest,
 ): Effect.Effect<boolean, unknown> => {
-  const pageUser = request.headers[PAGE_USER_HEADER];
-  if (pageUser === undefined) {
+  const header = request.headers[PAGE_USER_HEADER];
+  const pageUsers = [
+    ...(header === undefined ? [] : [header]),
+    ...partsOf(request.url).searchParams.getAll(PAGE_USER_PARAMETER),
+  ];
+  if (Arr.isArrayEmpty(pageUsers)) {
     return Effect.succeed(false);
   }
   const cookie = request.headers["cookie"];
@@ -150,9 +170,8 @@ const isOtherUser = (
       Effect.flatMap((response) =>
         response.status === 401
           ? Effect.succeed(true)
-          : Effect.map(
-              HttpClientResponse.schemaBodyJson(SessionUser)(response),
-              ({ userId }) => userId !== pageUser,
+          : Effect.map(HttpClientResponse.schemaBodyJson(SessionUser)(response), ({ userId }) =>
+              Arr.some(pageUsers, (pageUser) => pageUser !== userId),
             ),
       ),
     );
@@ -163,9 +182,6 @@ const otherUserAnswer = HttpServerResponse.json(
   { _tag: "@leveret/contract/Unauthorized", message: "The session belongs to another user." },
   { status: 401 },
 );
-
-/** The path of a request URL without its query. */
-const pathOf = (url: string): string => new URL(url, "http://proxy.invalid").pathname;
 
 /**
  * Forwards the browser requests under `/api` to the API. The browser has no
@@ -199,12 +215,12 @@ export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpCli
                     : apiRequest(request, method).pipe(
                         Effect.flatMap(client.execute),
                         Effect.flatMap((response) =>
-                          browserResponse(pathOf(request.url), response),
+                          browserResponse(partsOf(request.url).pathname, response),
                         ),
                       ),
                 ).pipe(
                   Effect.orElseSucceed(() =>
-                    HttpServerResponse.text("The API does not answer.", { status: 502 }),
+                    HttpServerResponse.text("Leveret does not answer.", { status: 502 }),
                   ),
                 ),
           ),

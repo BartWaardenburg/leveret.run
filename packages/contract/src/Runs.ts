@@ -4,6 +4,7 @@
  * (ADR 0002, ADR 0003, ADR 0008, ADR 0010).
  */
 import * as Schema from "effect/Schema";
+import { IncompleteIds, UnreadableIds } from "./Lists.ts";
 import { PredictionEffect } from "./Prediction.ts";
 import { StepKind } from "./PreparedRun.ts";
 import { PlannedForRun } from "./ScheduledRuns.ts";
@@ -144,6 +145,11 @@ export const UpdateRunRequest = Schema.Struct({
   surface: Schema.optional(Schema.NullOr(RunSurface)),
   /** The choice of the runner. It holds after each later change of the goal or the run. */
   isRace: Schema.optional(Schema.Boolean),
+  /**
+   * The `changeSeq` of the run that the edit starts from. Another stored
+   * number conflicts. An absent value writes on each stored run.
+   */
+  baseChangeSeq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 }).annotate({ identifier: "UpdateRunRequest" });
 
 export type UpdateRunRequest = typeof UpdateRunRequest.Type;
@@ -169,6 +175,8 @@ export type DeleteRunResponse = typeof DeleteRunResponse.Type;
 export const RunListDocument = Schema.Struct({
   version: Version,
   runs: Schema.Array(RunSummary),
+  unreadableIds: UnreadableIds,
+  incompleteIds: IncompleteIds,
 }).annotate({ identifier: "RunListDocument" });
 
 export type RunListDocument = typeof RunListDocument.Type;

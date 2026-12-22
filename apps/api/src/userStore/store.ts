@@ -4,7 +4,7 @@
  * executes in the Durable Object and in unit tests.
  */
 import { StepKind } from "@leveret/contract/PreparedRun";
-import { RunSignature64, type RunStepResult, RunSurface, RunWeather } from "@leveret/contract/Runs";
+import { RunSignature64, RunStepResult, RunSurface, RunWeather } from "@leveret/contract/Runs";
 import { isDuplicateRun } from "@leveret/ingest/Duplicate";
 import {
   type DatedPowerCurve,
@@ -18,8 +18,11 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
+  PlanWriteError,
   type BestPowerInput,
   type DeletedRun,
   DeletedRunIdError,
@@ -32,9 +35,12 @@ import {
   type StoredCpHistory,
   type StoredFitnessDaily,
   type StoredFitnessReport,
+  type StoredList,
   type StoredRun,
+  type StoredRunList,
   type StoredRunMetricsUpdate,
   type StoredRunPatch,
+  type SqlParam,
   type SqlRow,
   USER_STORE_MIGRATIONS,
   UserStoreError,
@@ -42,10 +48,11 @@ import {
   type UserStoreSnapshot,
   type UserStoreSql,
 } from "./schema.ts";
-import { markPredictionsStale, recordCpSetting } from "./predictionState.ts";
+import { FIRST_PREDICTION_DAY, markPredictionsStale, recordCpSetting } from "./predictionState.ts";
 import { isRaceRun, RaceChoice, type RaceGoal, readRaceGoal } from "./raceMark.ts";
+import { closeUserStore } from "./closed.ts";
 import { linkRecording, releaseRun } from "./runLink.ts";
-import { DEFAULT_TIME_ZONE, isTimeZone, localDateOf } from "../time/localDate.ts";
+import { DEFAULT_TIME_ZONE, isTimeZone, localDateOf, StoredMoment } from "../time/localDate.ts";
 
 const MetaValueRow = Schema.Struct({ value: Schema.Finite });
 
@@ -55,7 +62,7 @@ const RawRunRow = Schema.Struct({
   id: Schema.String,
   source_id: Schema.String,
   filename: Schema.String,
-  started_at: Schema.Finite,
+  started_at: StoredMoment,
   duration_sec: Schema.Finite,
   distance_m: Schema.Finite,
   average_power_w: NullableFinite,
@@ -187,6 +194,17 @@ export const decodeRow = <S extends Schema.Top>(
     ),
   );
 
+/** The value of a read, or none for a read that fails. The log names the read, without stored data. */
+export const orLogged = <A, E, R>(
+  read: Effect.Effect<A, E | UserStoreError, R>,
+): Effect.Effect<Option.Option<A>, E, R> =>
+  read.pipe(
+    Effect.asSome,
+    Effect.catchIf(Schema.is(UserStoreError), ({ operation }) =>
+      Effect.as(Effect.logError("A stored value does not read", { operation }), Option.none()),
+    ),
+  );
+
 /** The value of a row, or none for a row that does not decode. */
 export const readableRow = <A, R>(
   row: SqlRow,
@@ -213,6 +231,27 @@ export const readableRows = <A, R>(
   Effect.map(
     Effect.forEach(rows, (row) => readableRow(row, decode)),
     Arr.getSomes,
+  );
+
+/** The text of a column, or an empty text for another type. */
+const textOf = (value: SqlParam | undefined): string => (Predicate.isString(value) ? value : "");
+
+/** The rows of a list that decode, and the `id` of each row that does not. */
+export const readableList = <A, R>(
+  rows: ReadonlyArray<SqlRow>,
+  decode: (row: SqlRow) => Effect.Effect<A, UserStoreError, R>,
+): Effect.Effect<StoredList<A>, never, R> =>
+  Effect.map(
+    Effect.forEach(rows, (row) =>
+      Effect.map(
+        readableRow(row, decode),
+        Result.fromOption(() => textOf(row["id"])),
+      ),
+    ),
+    (results) => {
+      const [items, unreadableIds] = Arr.partition(results, (result) => result);
+      return { items, unreadableIds };
+    },
   );
 
 export const readMetaInteger = <R>(
@@ -350,12 +389,12 @@ const resolveRunZone = <R>(
 
 const RunDateRow = Schema.Struct({
   id: Schema.String,
-  started_at: Schema.Finite,
+  started_at: StoredMoment,
   local_date: Schema.NullOr(Schema.String),
 });
 
 const RunStoredLoadRow = Schema.Struct({
-  started_at: Schema.Finite,
+  started_at: StoredMoment,
   local_date: Schema.NullOr(Schema.String),
   load: Schema.Finite,
 });
@@ -365,7 +404,31 @@ interface StoredPowerCurve extends DatedPowerCurve {
   readonly runId: string;
 }
 
-/** The power curve of each run, in the order of the inserts. */
+/**
+ * The points of the power curve of each run. A point that does not decode is
+ * not in its curve, so it never stops a write of another run.
+ */
+export const readCurvePoints = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<ReadonlyMap<string, DatedPowerCurve["points"]>, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const points = yield* readableRows(
+      yield* sql.exec(
+        `SELECT run_id AS id, run_id, duration_sec, watts FROM run_best_powers
+         ORDER BY duration_sec ASC`,
+      ),
+      (raw) => decodeRow(RawBestPowerRow, "readCurvePoints", raw),
+    );
+    const byRun = new Map<string, Array<DatedPowerCurve["points"][number]>>();
+    for (const point of points) {
+      const list = byRun.get(point.run_id) ?? [];
+      list.push({ durationSeconds: point.duration_sec, watts: point.watts });
+      byRun.set(point.run_id, list);
+    }
+    return byRun;
+  });
+
+/** The power curve of each run whose day reads, in the order of the inserts. */
 const loadDatedPowerCurves = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<ReadonlyArray<StoredPowerCurve>, UserStoreError, R> =>
@@ -374,31 +437,15 @@ const loadDatedPowerCurves = <R>(
     const runRows = yield* sql.exec(
       "SELECT id, started_at, local_date FROM runs ORDER BY rowid ASC",
     );
-    const bpRows = yield* sql.exec(
-      "SELECT run_id, duration_sec, watts FROM run_best_powers ORDER BY duration_sec ASC",
+    const pointsByRun = yield* readCurvePoints(sql);
+    const runs = yield* readableRows(runRows, (raw) =>
+      decodeRow(RunDateRow, "loadDatedPowerCurves.runs", raw),
     );
-
-    const pointsByRun = new Map<
-      string,
-      Array<{ readonly durationSeconds: number; readonly watts: number }>
-    >();
-    for (const raw of bpRows) {
-      const bp = yield* decodeRow(RawBestPowerRow, "loadDatedPowerCurves.bestPowers", raw);
-      const list = pointsByRun.get(bp.run_id) ?? [];
-      list.push({ durationSeconds: bp.duration_sec, watts: bp.watts });
-      pointsByRun.set(bp.run_id, list);
-    }
-
-    const curves: Array<StoredPowerCurve> = [];
-    for (const raw of runRows) {
-      const row = yield* decodeRow(RunDateRow, "loadDatedPowerCurves.runs", raw);
-      curves.push({
-        runId: row.id,
-        date: runDayOf(row, settingsZone),
-        points: pointsByRun.get(row.id) ?? [],
-      });
-    }
-    return curves;
+    return Arr.map(runs, (row) => ({
+      runId: row.id,
+      date: runDayOf(row, settingsZone),
+      points: pointsByRun.get(row.id) ?? [],
+    }));
   });
 
 /** The values of a fit as `cp_history` holds them. Both are `null` for a refused fit. */
@@ -482,7 +529,7 @@ const computeStoredRunLoad = (
   return { base, load: storedRunLoad({ ...input, loadBase: base }, leveretCpWatts) };
 };
 
-/** Computes the daily load, fitness, fatigue and form of all runs again. */
+/** Computes the daily load, fitness, fatigue and form again, from the runs that read. */
 export const recomputeFitnessDaily = <R>(
   sql: UserStoreSql<R>,
   changeSeq: number,
@@ -490,16 +537,15 @@ export const recomputeFitnessDaily = <R>(
   Effect.gen(function* () {
     const settingsZone = yield* readTimeZone(sql);
     const runRows = yield* sql.exec(
-      "SELECT started_at, local_date, load FROM runs ORDER BY started_at ASC",
+      "SELECT id, started_at, local_date, load FROM runs ORDER BY started_at ASC",
     );
-    const dailyLoads: Array<DailyLoadInput> = [];
-    for (const raw of runRows) {
-      const row = yield* decodeRow(RunStoredLoadRow, "recomputeFitnessDaily", raw);
-      dailyLoads.push({
-        date: runDayOf(row, settingsZone),
-        load: row.load,
-      });
-    }
+    const loads = yield* readableRows(runRows, (raw) =>
+      decodeRow(RunStoredLoadRow, "recomputeFitnessDaily", raw),
+    );
+    const dailyLoads: ReadonlyArray<DailyLoadInput> = Arr.map(loads, (row) => ({
+      date: runDayOf(row, settingsZone),
+      load: row.load,
+    }));
 
     yield* sql.exec("DELETE FROM fitness_daily");
     const series = computeFitnessSeries(dailyLoads);
@@ -710,7 +756,7 @@ const findDeletedRun = <R>(
 /**
  * The identifier for an import: `baseId`, or after a delete the first of
  * `<baseId>_2`, `<baseId>_3` and so on without a tombstone. The same store
- * gives the same identifier, so a repeated import meets its own objects.
+ * gives the same identifier.
  */
 export const getImportRunId = <R>(
   sql: UserStoreSql<R>,
@@ -751,8 +797,10 @@ export const recordRun = <R>(
       const existingRows = yield* sql.exec(
         "SELECT id, source_id, started_at, duration_sec, change_seq FROM runs",
       );
-      for (const raw of existingRows) {
-        const candidate = yield* decodeRow(RawRunCandidateRow, "recordRun.candidates", raw);
+      const candidates = yield* readableRows(existingRows, (raw) =>
+        decodeRow(RawRunCandidateRow, "recordRun.candidates", raw),
+      );
+      for (const candidate of candidates) {
         if (
           isDuplicateRun(
             {
@@ -879,6 +927,12 @@ const toStepResult = (row: typeof RawStepResultRow.Type): RunStepResult => ({
   inTargetPct: row.in_target_pct,
 });
 
+/** Reads a step of a run and checks it against the contract. */
+export const decodeStepResult = (raw: SqlRow): Effect.Effect<RunStepResult, UserStoreError> =>
+  Effect.flatMap(decodeRow(RawStepResultRow, "stepResults.row", raw), (row) =>
+    decodeRow(Schema.toType(RunStepResult), "stepResults.document", toStepResult(row)),
+  );
+
 const hydrateRun = (
   raw: typeof RawRunRow.Type,
   goal: RaceGoal | null,
@@ -952,37 +1006,48 @@ const hydrateRun = (
     };
   });
 
-/** Lists all runs for the user, newest first, with their 64-point signature and best powers. */
+/**
+ * Lists all runs for the user, newest first, with their 64-point signature and
+ * best powers. A run stays in the list without a best power or a step that
+ * does not decode, and `incompleteIds` then names the run.
+ */
 export const listRuns = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<ReadonlyArray<StoredRun>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredRunList, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
     const runRows = yield* sql.exec("SELECT * FROM runs ORDER BY started_at DESC");
     const bpRows = yield* sql.exec(
-      "SELECT run_id, duration_sec, watts FROM run_best_powers ORDER BY duration_sec ASC",
+      `SELECT run_id AS id, run_id, duration_sec, watts FROM run_best_powers
+       ORDER BY duration_sec ASC`,
     );
-    const stepRows = yield* sql.exec("SELECT * FROM run_step_results ORDER BY step_index ASC");
+    const stepRows = yield* sql.exec(
+      "SELECT *, run_id AS id FROM run_step_results ORDER BY step_index ASC",
+    );
     const settingsZone = yield* readTimeZone(sql);
     const goal = yield* readRaceGoal(sql);
 
     const bpByRun = new Map<string, Array<BestPowerInput>>();
-    for (const raw of bpRows) {
-      const bp = yield* decodeRow(RawBestPowerRow, "listRuns.bestPowers", raw);
+    const bestPowers = yield* readableList(bpRows, (raw) =>
+      decodeRow(RawBestPowerRow, "listRuns.bestPowers", raw),
+    );
+    for (const bp of bestPowers.items) {
       const list = bpByRun.get(bp.run_id) ?? [];
       list.push({ durationSec: bp.duration_sec, watts: bp.watts });
       bpByRun.set(bp.run_id, list);
     }
 
     const stepsByRun = new Map<string, Array<RunStepResult>>();
-    for (const raw of stepRows) {
-      const step = yield* decodeRow(RawStepResultRow, "listRuns.stepResults", raw);
-      const list = stepsByRun.get(step.run_id) ?? [];
-      list.push(toStepResult(step));
-      stepsByRun.set(step.run_id, list);
+    const steps = yield* readableList(stepRows, (raw) =>
+      Effect.map(decodeStepResult(raw), (step) => ({ runId: textOf(raw["run_id"]), step })),
+    );
+    for (const { runId, step } of steps.items) {
+      const list = stepsByRun.get(runId) ?? [];
+      list.push(step);
+      stepsByRun.set(runId, list);
     }
 
-    return yield* Effect.forEach(runRows, (raw) =>
+    const runs = yield* readableList(runRows, (raw) =>
       Effect.flatMap(decodeRow(RawRunRow, "listRuns.runs", raw), (decoded) =>
         hydrateRun(
           decoded,
@@ -993,6 +1058,10 @@ export const listRuns = <R>(
         ),
       ),
     );
+    return {
+      ...runs,
+      incompleteIds: Arr.dedupe([...bestPowers.unreadableIds, ...steps.unreadableIds]),
+    };
   });
 
 /** Reads a single run by id from the user store, or `null` when absent. */
@@ -1012,7 +1081,7 @@ export const getRun = <R>(
       "SELECT run_id, duration_sec, watts FROM run_best_powers WHERE run_id = ? ORDER BY duration_sec ASC",
       [runId],
     );
-    const bestPowers = yield* Effect.forEach(bpRows, (raw) =>
+    const bestPowers = yield* readableRows(bpRows, (raw) =>
       Effect.map(decodeRow(RawBestPowerRow, "getRun.bestPowers", raw), (bp) => ({
         durationSec: bp.duration_sec,
         watts: bp.watts,
@@ -1022,9 +1091,7 @@ export const getRun = <R>(
       "SELECT * FROM run_step_results WHERE run_id = ? ORDER BY step_index ASC",
       [runId],
     );
-    const stepResults = yield* Effect.forEach(stepRows, (raw) =>
-      Effect.map(decodeRow(RawStepResultRow, "getRun.stepResults", raw), toStepResult),
-    );
+    const stepResults = yield* readableRows(stepRows, decodeStepResult);
     return yield* hydrateRun(
       decoded,
       yield* readRaceGoal(sql),
@@ -1066,17 +1133,26 @@ const patchedRun = (existing: StoredRun, patch: StoredRunPatch): StoredRun => ({
   isRace: patch.isRace ?? existing.isRace,
 });
 
-/** Updates editable metadata fields on a run and advances `change_seq`. */
+/**
+ * Updates editable metadata fields on a run and advances `change_seq`. With a
+ * base change number, a run that has another number conflicts.
+ */
 export const updateRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
-  patch: StoredRunPatch,
-): Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, R> =>
+  { baseChangeSeq, ...patch }: StoredRunPatch,
+): Effect.Effect<StoredRun | null, PlanWriteError | UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
       const existing = yield* getRun(sql, runId);
       if (existing === null) {
         return null;
+      }
+      if (baseChangeSeq !== undefined && baseChangeSeq !== existing.changeSeq) {
+        return yield* new PlanWriteError({
+          code: "conflict",
+          message: `Run ${runId} changed since this client read it. Read it again.`,
+        });
       }
       const changeSeq = yield* incrementChangeSeq(sql);
       const next: StoredRun = { ...patchedRun(existing, patch), changeSeq };
@@ -1109,7 +1185,7 @@ export const updateRun = <R>(
 
 const RunCpRecomputeRow = Schema.Struct({
   id: Schema.String,
-  started_at: Schema.Finite,
+  started_at: StoredMoment,
   local_date: Schema.NullOr(Schema.String),
   load_base: NullableFinite,
   duration_sec: Schema.Finite,
@@ -1199,9 +1275,11 @@ const recomputeCpAndLoadFromDate = <R>(
        LEFT JOIN cp_history c ON c.run_id = r.id
        ORDER BY r.started_at ASC`,
     );
+    const rows = yield* readableRows(runRows, (raw) =>
+      decodeRow(RunCpRecomputeRow, "recomputeCpAndLoadFromDate", raw),
+    );
     let changed = false;
-    for (const raw of runRows) {
-      const row = yield* decodeRow(RunCpRecomputeRow, "recomputeCpAndLoadFromDate", raw);
+    for (const row of rows) {
       const runDate = runDayOf(row, settingsZone);
       if (isReachedFrom(runDate, fromDate)) {
         const wrote = yield* writeRefit(sql, row, fitStoredCp(curves, runDate), changeSeq);
@@ -1213,7 +1291,7 @@ const recomputeCpAndLoadFromDate = <R>(
 
 const GoalRunRow = Schema.Struct({
   id: Schema.String,
-  started_at: Schema.Finite,
+  started_at: StoredMoment,
   local_date: Schema.NullOr(Schema.String),
   distance_m: Schema.Finite,
   race_choice: Schema.NullOr(RaceChoice),
@@ -1231,11 +1309,12 @@ export const advanceGoalRuns = <R>(
 ): Effect.Effect<boolean, UserStoreError, R> =>
   Effect.gen(function* () {
     const settingsZone = yield* readTimeZone(sql);
+    const rows = yield* readableRows(
+      yield* sql.exec("SELECT id, started_at, local_date, distance_m, race_choice FROM runs"),
+      (raw) => decodeRow(GoalRunRow, "advanceGoalRuns", raw),
+    );
     let changed = false;
-    for (const raw of yield* sql.exec(
-      "SELECT id, started_at, local_date, distance_m, race_choice FROM runs",
-    )) {
-      const row = yield* decodeRow(GoalRunRow, "advanceGoalRuns", raw);
+    for (const row of rows) {
       const run = {
         choice: row.race_choice,
         date: runDayOf(row, settingsZone),
@@ -1270,8 +1349,9 @@ const fillLoadBases = <R>(sql: UserStoreSql<R>): Effect.Effect<void, UserStoreEr
       `SELECT r.id, r.load, r.duration_sec, r.stryd_cp_watts, r.average_power_w, c.leveret_cp_watts
        FROM runs r LEFT JOIN cp_history c ON c.run_id = r.id`,
     );
-    for (const raw of rows) {
-      const row = yield* decodeRow(LoadBaseRow, "fillLoadBases", raw);
+    for (const row of yield* readableRows(rows, (raw) =>
+      decodeRow(LoadBaseRow, "fillLoadBases", raw),
+    )) {
       const cpWatts = resolveEffectiveCpForLoad(row.leveret_cp_watts, {
         strydCpWatts: row.stryd_cp_watts,
         averagePowerW: row.average_power_w,
@@ -1325,6 +1405,27 @@ const completeVersion11 = <R>(sql: UserStoreSql<R>): Effect.Effect<void, UserSto
   });
 
 /**
+ * Marks the files of a deleted run. The next cleanup removes what the delete
+ * request leaves. A run from before version 13 gets its rows here, without a
+ * size, because nothing reads the size of a dropped file.
+ */
+const dropRunFiles = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  nowMs: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.asVoid(
+    sql.exec(
+      `INSERT INTO run_files (key, bytes, sha256, state, delete_after)
+       SELECT original_object_key, 0, original_sha256, 'dropped', ? FROM runs WHERE id = ?
+       UNION ALL
+       SELECT sample_object_key, 0, sample_sha256, 'dropped', ? FROM runs WHERE id = ?
+       ON CONFLICT (key) DO UPDATE SET state = 'dropped', delete_after = excluded.delete_after`,
+      [nowMs, runId, nowMs, runId],
+    ),
+  );
+
+/**
  * Deletes a run and its derived rows, plans its scheduled run again,
  * recomputes CP, load, and `fitness_daily`, and advances `change_seq`. The
  * tombstone keeps the hash of the original for a late repeat of the upload. A
@@ -1344,9 +1445,14 @@ export const deleteRun = <R>(
       if (existingRows.length === 0) {
         return yield* findDeletedRun(sql, runId);
       }
-      const deletedRow = yield* decodeRow(RunDateRow, "deleteRun.existing", existingRows[0]);
-      const deletedDate = runDayOf(deletedRow, yield* readTimeZone(sql));
+      const settingsZone = yield* readTimeZone(sql);
+      const [deletedRow] = yield* readableRows(existingRows, (raw) =>
+        decodeRow(RunDateRow, "deleteRun.existing", raw),
+      );
+      // A run whose day does not read can touch each day.
+      const deletedDate = deletedRow === undefined ? null : runDayOf(deletedRow, settingsZone);
       const changeSeq = yield* incrementChangeSeq(sql);
+      const deletedAtMs = yield* Clock.currentTimeMillis;
       yield* releaseRun(sql, runId, changeSeq);
       yield* sql.exec("DELETE FROM stretch_attempts WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM best_efforts WHERE run_id = ?", [runId]);
@@ -1359,11 +1465,12 @@ export const deleteRun = <R>(
          )
          SELECT id, original_sha256, original_object_key, sample_object_key, ?, ?
          FROM runs WHERE id = ?`,
-        [yield* Clock.currentTimeMillis, changeSeq, runId],
+        [deletedAtMs, changeSeq, runId],
       );
+      yield* dropRunFiles(sql, runId, deletedAtMs);
       yield* sql.exec("DELETE FROM runs WHERE id = ?", [runId]);
       yield* recomputeCpAndLoadFromDate(sql, deletedDate, changeSeq);
-      yield* markPredictionsStale(sql, deletedDate);
+      yield* markPredictionsStale(sql, deletedDate ?? FIRST_PREDICTION_DAY);
       yield* recomputeFitnessDaily(sql, changeSeq);
       return yield* findDeletedRun(sql, runId);
     }),
@@ -1660,18 +1767,20 @@ const CHILD_TABLES: ReadonlyArray<string> = [
 const TableNameRow = Schema.Struct({ name: Schema.String });
 
 /**
- * Drops every table of the user store, the child tables first, and returns
- * the number of runs that the store held. A purged store is empty: the next
- * call that migrates it creates empty tables again.
+ * Closes the user store, drops its tables, the child tables first, and gives
+ * the number of runs that it held. Only the time of the close stays, in
+ * `store_meta`. A repeated purge finds no other table and does nothing.
  */
 export const purgeUserStoreData = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<{ readonly runs: number }, UserStoreError, R> =>
   sql.transaction(
     Effect.gen(function* () {
+      yield* closeUserStore(sql, yield* Clock.currentTimeMillis);
       const rows = yield* sql.exec(
         `SELECT name FROM sqlite_master
-         WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'`,
+         WHERE type = 'table' AND name <> 'store_meta'
+           AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'`,
       );
       const names = yield* Effect.forEach(rows, (row) =>
         Effect.map(decodeRow(TableNameRow, "purgeUserStoreData.tables", row), (r) => r.name),
@@ -1686,6 +1795,7 @@ export const purgeUserStoreData = <R>(
       for (const name of ordered) {
         yield* sql.exec(`DROP TABLE IF EXISTS "${name}"`);
       }
+      yield* sql.exec("DELETE FROM store_meta WHERE key <> 'closed_at'");
       return { runs };
     }),
   );

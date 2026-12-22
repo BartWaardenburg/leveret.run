@@ -3,6 +3,7 @@
  * the API Worker, web app, and Swift clients.
  */
 import * as Schema from "effect/Schema";
+import { UnreadableIds } from "./Lists.ts";
 import { RUN_DOCUMENT_VERSION } from "./Runs.ts";
 
 const Version = Schema.Literal(RUN_DOCUMENT_VERSION).check(Schema.isInt());
@@ -54,6 +55,7 @@ export type PersonalStretch = typeof PersonalStretch.Type;
 export const StretchListDocument = Schema.Struct({
   version: Version,
   stretches: Schema.Array(PersonalStretch),
+  unreadableIds: UnreadableIds,
 }).annotate({ identifier: "StretchListDocument" });
 
 export type StretchListDocument = typeof StretchListDocument.Type;

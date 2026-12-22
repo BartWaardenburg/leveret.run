@@ -85,7 +85,7 @@ describe("the identifier of a deleted scheduled run", () => {
       expect(yield* refusal(apply(sql, create("s", TOMORROW)))).toBe("conflict");
       expect(yield* refusal(apply(sql, create("s")))).toBe("conflict");
       expect(yield* refusal(apply(sql, create("s-2"), create("s")))).toBe("conflict");
-      expect(yield* listScheduledRuns(sql, null)).toEqual([]);
+      expect((yield* listScheduledRuns(sql, null)).items).toEqual([]);
     }).pipe(Effect.scoped),
   );
 
@@ -112,9 +112,11 @@ describe("the identifier of a deleted scheduled run", () => {
         runInput("run-1", `${TODAY}T07:00:00Z`, { preparedRunId: "sr.s.1" }),
       );
       expect((yield* getRun(sql, "run-1"))?.scheduledRunId).toBeNull();
-      expect(yield* listScheduledRuns(sql, null)).toEqual([]);
+      expect((yield* listScheduledRuns(sql, null)).items).toEqual([]);
       yield* purgeUserStoreData(sql);
-      expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([]);
+      expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([
+        { name: "store_meta" },
+      ]);
     }).pipe(Effect.scoped),
   );
 });
@@ -127,7 +129,7 @@ describe("a repeated delete of a saved workout", () => {
       expect(yield* deleteWorkout(sql, "w-1", 1, NOW + 1)).toEqual(first);
       yield* putWorkout(sql, "w-1", workoutRequest(repeatWorkout("w-1", 5), 2), NOW);
       expect(yield* refusal(deleteWorkout(sql, "w-1", 1, NOW))).toBe("conflict");
-      expect(yield* listWorkouts(sql, false)).toMatchObject([{ id: "w-1", revision: 3 }]);
+      expect((yield* listWorkouts(sql, false)).items).toMatchObject([{ id: "w-1", revision: 3 }]);
     }).pipe(Effect.scoped),
   );
 });
@@ -229,6 +231,12 @@ describe("the size of a workout", () => {
   );
 });
 
+/** The list holds `ids` in any order. */
+const sameIds =
+  (ids: ReadonlyArray<string>) =>
+  (value: unknown): boolean =>
+    Arr.isArray(value) && value.length === ids.length && Arr.every(ids, (id) => value.includes(id));
+
 describe("a bad stored row", () => {
   it.effect("leaves the other rows in each list and in the prepared runs", () =>
     Effect.gen(function* () {
@@ -275,11 +283,18 @@ describe("a bad stored row", () => {
       );
 
       const reads = [
-        { token: FULL, path: "/workouts", part: { workouts: [{ id: "w-1" }] } },
+        {
+          token: FULL,
+          path: "/workouts",
+          part: { unreadableIds: expect.toSatisfy(sameIds(["w-text"])) },
+        },
         {
           token: FULL,
           path: `/scheduled-runs?from=${today}&to=${today}`,
-          part: { runs: [{ id: "good" }, { id: "route" }] },
+          part: {
+            runs: [{ id: "good" }, { id: "route" }],
+            unreadableIds: expect.toSatisfy(sameIds(["date", "huge", "text"])),
+          },
         },
         { token: WATCH, path: "/runs/next", part: {} },
         { token: WATCH, path: "/prepared-runs", part: { routes: [] } },
@@ -287,9 +302,7 @@ describe("a bad stored row", () => {
       for (const { part, path, token } of reads) {
         const reply = yield* call(token, "GET", path);
         expect(reply.status, path).toBe(200);
-        if (path !== "/workouts") {
-          expect(reply.body, path).toMatchObject(part);
-        }
+        expect(reply.body, path).toMatchObject(part);
       }
       const { body } = yield* call(FULL, "GET", "/workouts");
       expect(body).toMatchObject({
@@ -339,4 +352,88 @@ describe("the zone of a new run", () => {
       expect(yield* getRun(sql, "second")).toEqual(before);
     }).pipe(Effect.scoped),
   );
+});
+
+describe("a saved workout whose stored row does not decode", () => {
+  it.effect("takes a delete of its revision, and refuses each other write with a reason", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openPlanApi;
+      const put = (base: number | null) =>
+        call(FULL, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 3), base));
+      expect((yield* put(null)).status).toBe(200);
+      yield* call(FULL, "PUT", "/scheduled-runs/s", runRequest("2026-12-21", null));
+      yield* Effect.orDie(sql.exec("UPDATE workouts SET document = '{'"));
+      expect((yield* call(FULL, "GET", "/workouts")).body).toMatchObject({
+        workouts: [],
+        unreadableIds: ["w-1"],
+      });
+
+      const change = yield* put(1);
+      expect(change.status).toBe(400);
+      expect(change.body).toMatchObject({ message: expect.stringContaining("revision 1") });
+      const schedule = yield* call(
+        FULL,
+        "PUT",
+        "/scheduled-runs/new",
+        runRequest("2026-12-22", null),
+      );
+      expect(schedule.status).toBe(400);
+      expect(schedule.body).toMatchObject({ message: expect.stringContaining("w-1") });
+      // A planned run keeps its own copy of the workout, so it can still move.
+      const move = yield* call(FULL, "PUT", "/scheduled-runs/s", runRequest("2026-12-23", 1));
+      expect(move.status).toBe(200);
+
+      const stale = yield* call(FULL, "DELETE", "/workouts/w-1?baseRevision=2");
+      expect(stale.status).toBe(409);
+      const first = yield* call(FULL, "DELETE", "/workouts/w-1?baseRevision=1");
+      expect(first).toMatchObject({ status: 200, body: { deletedWorkoutId: "w-1" } });
+      expect(yield* call(FULL, "DELETE", "/workouts/w-1?baseRevision=1")).toEqual(first);
+      expect((yield* call(FULL, "GET", "/workouts")).body).not.toHaveProperty("unreadableIds");
+      expect((yield* put(2)).status).toBe(400);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("a scheduled run whose stored row does not decode", () => {
+  const CORRUPT = [
+    ["snapshot", "UPDATE scheduled_runs SET workout_json = '{' WHERE id = 's'"],
+    ["source", "UPDATE scheduled_runs SET source_json = '{}' WHERE id = 's'"],
+  ];
+
+  for (const [name = "", statement = ""] of CORRUPT) {
+    it.effect(
+      `with a corrupt ${name} takes a delete of its revision, and refuses a stale delete and a change`,
+      () =>
+        Effect.gen(function* () {
+          const { call, sql } = yield* openPlanApi;
+          yield* call(FULL, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 2), null));
+          yield* Effect.orDie(recordRun(sql, runInput("run-1", "2026-12-21T07:00:00Z")));
+          const link = { type: "run" as const, runId: "run-1" };
+          yield* call(FULL, "PUT", "/scheduled-runs/s", runRequest("2026-12-21", null, { link }));
+          yield* Effect.orDie(sql.exec(statement));
+
+          const change = yield* call(
+            FULL,
+            "PUT",
+            "/scheduled-runs/s",
+            runRequest("2026-12-22", 1, { link }),
+          );
+          expect(change.status).toBe(400);
+          // The answer names the revision, because no list shows this row.
+          expect(change.body).toMatchObject({ message: expect.stringContaining("revision 1") });
+
+          const stale = yield* call(FULL, "DELETE", "/scheduled-runs/s?baseRevision=7");
+          expect(stale.status).toBe(409);
+          expect(yield* Effect.orDie(sql.exec("SELECT id FROM scheduled_runs"))).toHaveLength(1);
+
+          const removed = yield* call(FULL, "DELETE", "/scheduled-runs/s?baseRevision=1");
+          expect(removed.status).toBe(200);
+          expect(yield* Effect.orDie(sql.exec("SELECT id FROM scheduled_runs"))).toEqual([]);
+          expect(yield* Effect.orDie(sql.exec("SELECT scheduled_run_id FROM runs"))).toEqual([
+            { scheduled_run_id: null },
+          ]);
+          expect(yield* call(FULL, "DELETE", "/scheduled-runs/s?baseRevision=1")).toEqual(removed);
+        }).pipe(Effect.scoped),
+    );
+  }
 });

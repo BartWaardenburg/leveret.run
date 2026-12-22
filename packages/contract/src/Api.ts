@@ -18,6 +18,7 @@ import {
   AccountSessionsDocument,
   RevokeSessionResponse,
 } from "./Account.ts";
+import { ExportArchivesDocument } from "./AccountExport.ts";
 import {
   AuthSessionResponse,
   LogoutResponse,
@@ -234,7 +235,7 @@ export class RunsGroup extends HttpApiGroup.make("runs")
       params: { runId: Schema.NonEmptyString },
       payload: UpdateRunRequest,
       success: UpdateRunResponse,
-      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
     }),
   )
   .add(
@@ -401,7 +402,7 @@ export class ShoesGroup extends HttpApiGroup.make("shoes")
     HttpApiEndpoint.post("create", "/shoes", {
       payload: CreateShoeRequest,
       success: ShoeResponse,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .add(
@@ -426,7 +427,7 @@ export class RoutesGroup extends HttpApiGroup.make("routes")
     HttpApiEndpoint.post("create", "/routes", {
       payload: CreateRouteRequest,
       success: RouteResponse,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .add(
@@ -527,6 +528,11 @@ export class PlanGroup extends HttpApiGroup.make("plan")
   )
   .middleware(SessionAuth) {}
 
+const ArchiveIndexFromString = Schema.FiniteFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
 /**
  * Account lifecycle endpoints: active sessions, data export, scheduled
  * deletion, and MCP access tokens.
@@ -549,6 +555,19 @@ export class AccountGroup extends HttpApiGroup.make("account")
     HttpApiEndpoint.get("exportData", "/account/export", {
       success: AccountExportDocument,
       error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("exportArchives", "/account/export/archives", {
+      success: ExportArchivesDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("exportFiles", "/account/export/files", {
+      query: { archive: ArchiveIndexFromString },
+      success: HttpApiSchema.StreamUint8Array({ contentType: "application/zip" }),
+      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
     }),
   )
   .add(

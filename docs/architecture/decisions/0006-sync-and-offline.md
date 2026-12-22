@@ -47,7 +47,7 @@ The first path that arrives wins. The second gets the same answer.
 | Step                                                                                                       | Why a second run of the step changes nothing                                                           |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | The Worker checks the hash of the body.                                                                    | A damaged body gets a refusal, and the watch sends again.                                              |
-| The Worker writes the file to R2 at a key with the run identifier and the hash, with `onlyIf` "no object". | The second write does nothing.                                                                         |
+| The Worker writes the file to R2 at a new key of this upload, after the user store recorded the key.       | The upload with the first commit keeps its files. The files of the other uploads go.                                                                         |
 | The Worker inserts the run row in D1 with the run identifier as the key, `ON CONFLICT DO NOTHING`.         | One row per run.                                                                                       |
 | The Worker starts the ingest workflow with the run identifier as the idempotency key.                      | A second start returns the same workflow run. This is the method of the scan workflow in isagentready. |
 | The Worker answers with a receipt: the run identifier and the stored hash.                                 | The same receipt each time.                                                                            |
@@ -66,6 +66,8 @@ A deleted run stays deleted, also when the watch or the phone sends its recordin
 - The identifier of an import is `run_<hash of the source>`. After a delete it is the first of `run_<hash>_2`, `run_<hash>_3` and so on without a tombstone.
 - The Worker asks the store for this identifier before it writes the objects. When a delete closes the identifier before the store write, the store refuses the run. The Worker then removes its objects and asks again, 3 attempts at most.
 - The purge of the account removes the tombstones.
+- Before the purge removes files, it closes the user store for good. A late upload then gets an error, and only the time of the close stays.
+- For 48 hours after the purge, the hourly cron lists the files of the account again and removes a late one. One run lists at most 100 accounts.
 
 The ingest workflow has these steps:
 
@@ -156,8 +158,20 @@ Each saved workout and each scheduled run has a revision. The client makes the i
 The training plan is one row with a revision. `PUT /plan` and the MCP tool `update_plan` take an optional `baseRevision`:
 
 - With the key, the rules of the table above count. A write from an old revision gives 409.
+- The value 0 means that no plan exists. When a plan with other content exists, the server gives 409. So the first save needs no read before it.
 - Without the key, the write replaces each stored plan. Clients from before the key work in this way.
 - A generation ([0011](0011-workouts-catalogue-and-generation.md)) raises the same revision. A plan that changed after the dry run gives 409.
+
+`POST /routes` and `POST /shoes` take an optional `id` from the client:
+
+- A repeat with the same identifier and the same content gives the stored item, and the server writes nothing.
+- The same identifier with other content gives 409. A deleted route also gives 409: the delete keeps a mark in `store_meta`.
+- Without the key, the server makes the identifier. A retry then makes a second item.
+
+`PATCH /runs/:runId` takes an optional `baseChangeSeq`, the `changeSeq` of the run that the client read. Another number gives 409. The number also goes up without an edit, for example after a new zone calculation. So after a 409 the client reads the run again and compares the edited fields:
+
+- When each field has the value that the runner started from, or the new value, the client sends the change again with the new number.
+- When another client changed a field, the client shows both values and the runner chooses.
 
 The identifier of a scheduled run is never used again:
 

@@ -1,7 +1,7 @@
 /**
  * The account tab of the settings: the passkey and the active sessions
  * with a sign out for each other device, the privacy summary with the
- * export of all data, and the scheduled deletion of the account with its
+ * export of all data and the archives of the recordings, and the scheduled deletion of the account with its
  * 14-day grace period.
  */
 import {
@@ -9,6 +9,7 @@ import {
   AccountDeletionStatus,
   type AccountSession,
 } from "@leveret/contract/Account";
+import type { ExportArchive, OversizedRun } from "@leveret/contract/AccountExport";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -16,23 +17,25 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { shortDayText } from "../../format.ts";
+import { fileSizeText, shortDayText } from "../../format.ts";
 import {
-  ACCOUNT_EXPORT_HREF,
+  accountExportHref,
   AccountTag,
+  exportArchiveHref,
   GetAccountDeletion,
   GetSession,
   isOld,
   keptResult,
   LeveretClient,
   ListAccountSessions,
+  ListExportArchives,
   shownValue,
   userQueryArgs,
-  writeFailureText,
 } from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { Writer } from "../../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../../write.ts";
 import { changesSession } from "../../sessionMarker.ts";
 import { loading, oldBanner, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
@@ -60,21 +63,19 @@ type AccountMessage = typeof AccountMessage.Type;
 
 /** Revokes one session of another device with `DELETE /account/sessions/:sessionId`. */
 class RevokeSession extends Command.Service<RevokeSession>()("leveret/RevokeSession", {
-  args: { userId: Schema.String, sessionId: Schema.String },
+  args: { writer: Writer, sessionId: Schema.String },
   success: AccountMessage,
   invalidates: () => [AccountTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, sessionId }) =>
-        client.account.revokeSession({ params: { sessionId } }).pipe(
-          Effect.match({
-            onSuccess: () => AccountMessage.RevokedSession(),
-            onFailure: (error) => AccountMessage.Failed({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, sessionId }) =>
+        send(writer, client.account.revokeSession({ params: { sessionId } }), {
+          stored: () => AccountMessage.RevokedSession(),
+          missing: () => AccountMessage.RevokedSession(),
+          refused: (reason) => AccountMessage.Failed({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -86,24 +87,24 @@ class RevokeSession extends Command.Service<RevokeSession>()("leveret/RevokeSess
  * deletion, so each tab of the browser checks its session again.
  */
 class ChangeDeletion extends Command.Service<ChangeDeletion>()("leveret/ChangeDeletion", {
-  args: { userId: Schema.String, schedule: Schema.Boolean },
+  args: { writer: Writer, schedule: Schema.Boolean },
   success: AccountMessage,
   invalidates: () => [AccountTag, GetSession],
-  writes: (message, { userId }) =>
+  writes: (message, { writer: { userId } }) =>
     message._tag === "ChangedDeletion" ? [GetAccountDeletion.set({ userId }, message.status)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, schedule }) =>
-        (schedule ? client.account.scheduleDeletion() : client.account.cancelDeletion()).pipe(
-          Effect.match({
-            onSuccess: (status) => AccountMessage.ChangedDeletion({ status }),
-            onFailure: (error) => AccountMessage.Failed({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-          changesSession,
-        );
+      return ({ writer, schedule }) =>
+        send(
+          writer,
+          schedule ? client.account.scheduleDeletion() : client.account.cancelDeletion(),
+          {
+            stored: (status) => AccountMessage.ChangedDeletion({ status }),
+            refused: (reason) => AccountMessage.Failed({ reason }),
+          },
+        ).pipe(changesSession);
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -266,23 +267,72 @@ const DOWNLOAD_PATHS: ReadonlyArray<string> = [
   "M10 3v9.5M6 8.5l4 4 4-4M3.5 14.5v1A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-1",
 ];
 
-/** One count with its noun, as `1 run` or `12 runs`. */
+/** One count with its noun, as `1 run` or `12 runs`. No line breaks between the two. */
 const countText = (count: number, one: string, many: string): string =>
-  `${count} ${count === 1 ? one : many}`;
+  `${count}\u00A0${count === 1 ? one : many}`;
 
 /** The counts of the stored data, one text per kind. */
 const storedParts = (counts: AccountDeletionCounts): ReadonlyArray<string> => [
   countText(counts.runs, "run", "runs"),
   countText(counts.routes, "route", "routes"),
+  countText(counts.workouts, "workout", "workouts"),
+  countText(counts.scheduledRuns, "scheduled run", "scheduled runs"),
   countText(counts.stretches, "stretch", "stretches"),
   countText(counts.shoes, "shoe", "shoes"),
 ];
 
-/** The counts of the stored data, as `12 runs, 3 routes, 1 stretch, 2 shoes`. */
+/** The counts of the stored data, as `12 runs, 3 routes, 9 workouts`. */
 const storedText = (counts: AccountDeletionCounts): string => Arr.join(storedParts(counts), ", ");
 
+/** The name of an archive, as `Recordings 1 of 3`, or `Recordings` for the only one. */
+const archiveName = (archive: ExportArchive, count: number): string =>
+  count === 1 ? "Recordings" : `Recordings ${archive.index + 1} of ${count}`;
+
+/** One download link for each archive of the recordings, with its size. */
+const archiveLinks = <M>(h: Html.H<M>, archives: ReadonlyArray<ExportArchive>, userId: string) =>
+  Arr.isReadonlyArrayEmpty(archives)
+    ? null
+    : h.ul
+        .class("rr-set-archives")
+        .children(
+          Arr.map(archives, (archive) =>
+            h.li
+              .key(String(archive.index))
+              .children(
+                h.a
+                  .attrs({ href: exportArchiveHref(archive, userId), download: "" })
+                  .children(
+                    glyph(h, DOWNLOAD_PATHS),
+                    h.b(archiveName(archive, archives.length)),
+                    h.span(fileSizeText(archive.bytes)),
+                  ),
+              ),
+          ),
+        );
+
+/** The runs whose files no archive can hold, with the size of these files. */
+const oversizedFact = <M>(h: Html.H<M>, runs: ReadonlyArray<OversizedRun>) =>
+  Arr.isReadonlyArrayEmpty(runs)
+    ? null
+    : h.dl
+        .class("rr-set-facts")
+        .children(
+          h.div(
+            h.dt("Too large to download"),
+            h.dd(
+              `${countText(runs.length, "run", "runs")}, ${fileSizeText(Arr.reduce(runs, 0, (sum, { bytes }) => sum + bytes))}`,
+            ),
+          ),
+        );
+
 /** The privacy card: what Leveret does not share, the stored data, and the export of all data. */
-const privacyCard = <M>(h: Html.H<M>, counts: AccountDeletionCounts | null) =>
+const privacyCard = <M>(
+  h: Html.H<M>,
+  userId: string,
+  counts: AccountDeletionCounts | null,
+  archives: View.Content<M> | null,
+  oversizedRuns: ReadonlyArray<OversizedRun>,
+) =>
   h.section
     .class("rr-set-card")
     .attr("aria-label", "Privacy & data")
@@ -306,9 +356,9 @@ const privacyCard = <M>(h: Html.H<M>, counts: AccountDeletionCounts | null) =>
         : h.dl.class("rr-set-facts").children(h.div(h.dt("Stored"), h.dd(storedText(counts)))),
       h.a
         .attrs({
-          href: ACCOUNT_EXPORT_HREF,
+          href: accountExportHref(userId),
           download: EXPORT_FILENAME,
-          "aria-label": "Export all data",
+          "aria-label": "Export data",
         })
         .class("rr-set-export")
         .children(
@@ -316,10 +366,12 @@ const privacyCard = <M>(h: Html.H<M>, counts: AccountDeletionCounts | null) =>
           h.span
             .class("rr-set-row-text")
             .children(
-              h.b("Export all data"),
-              h.span("One JSON file with runs, routes, plan and shoes"),
+              h.b("Export data"),
+              h.span("JSON file: runs, routes, workouts, plan and shoes"),
             ),
         ),
+      archives,
+      oversizedFact(h, oversizedRuns),
     );
 
 /** The counts of the data that a deletion removes, as `12 runs, 3 routes, ...`. */
@@ -378,6 +430,7 @@ const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep, old
  */
 const deletionCard = (
   h: Html.H<AccountMessage>,
+  userId: string,
   status: AccountDeletionStatus,
   step: DeletionStep,
   old: boolean,
@@ -395,23 +448,21 @@ const deletionCard = (
             .attr("data-counts", "")
             .children(deletionCountsText(status.counts)),
         ),
-      h.ol
-        .class("rr-set-steps")
-        .children(
-          deletionStep(
-            h,
-            1,
-            "Export archive",
-            "All data as one JSON file",
-            h.a
-              .attrs({ href: ACCOUNT_EXPORT_HREF, download: EXPORT_FILENAME })
-              .class("rr-set-btn", "rr-set-btn-sm")
-              .children("Download"),
-          ),
-          status.scheduledFor === null
-            ? deletionStep(h, 2, "Schedule deletion", "14-day grace period. Cancel any time.", null)
-            : null,
+      h.ol.class("rr-set-steps").children(
+        deletionStep(
+          h,
+          1,
+          "Export data",
+          "JSON file, recordings above",
+          h.a
+            .attrs({ href: accountExportHref(userId), download: EXPORT_FILENAME })
+            .class("rr-set-btn", "rr-set-btn-sm")
+            .children("Download"),
         ),
+        status.scheduledFor === null
+          ? deletionStep(h, 2, "Schedule deletion", "14-day grace period. Cancel any time.", null)
+          : null,
+      ),
       status.scheduledFor === null
         ? step === "confirming" || step === "scheduling"
           ? deletionConfirmation(h, step, old)
@@ -442,7 +493,7 @@ const deletionCard = (
 /**
  * The account tab: the passkey and the sessions of `GET /account/sessions`
  * with a sign out or unpair for each other device, the export
- * of all data from `GET /account/export`, and the deletion of the account
+ * of all data from `GET /account/export` with its archives, and the deletion of the account
  * with the counts of `GET /account/deletion`. A deletion needs two steps
  * and keeps a 14-day grace period, in which the runner can cancel it.
  */
@@ -455,9 +506,19 @@ export const AccountCard = Html.component({
     failure: Schema.NullOr(Schema.String),
   }),
   message: AccountMessage,
+  // After Back or Forward, no command waits for the answer of a write.
+  restore: ({ revoking, step, failure }) => {
+    const isWaiting = revoking !== null || step === "scheduling" || step === "cancelling";
+    return {
+      revoking: null,
+      step: isWaiting ? "idle" : step,
+      failure: isWaiting ? NO_ANSWER : failure,
+    };
+  },
   queries: {
     sessions: { query: ListAccountSessions, args: userQueryArgs },
     deletion: { query: GetAccountDeletion, args: userQueryArgs },
+    archives: { query: ListExportArchives, args: userQueryArgs },
   },
 })
   .make({
@@ -466,7 +527,7 @@ export const AccountCard = Html.component({
       ClickedRevoke: ($, { sessionId }) =>
         $.model.revoking === null
           ? $.evolve({ revoking: sessionId, failure: null }).run(
-              RevokeSession.make({ userId: $.props.userId, sessionId }),
+              RevokeSession.make({ writer: writerOf($.props.userId), sessionId }),
             )
           : $.evolve({}),
       RevokedSession: ($) => $.evolve({ revoking: null }),
@@ -475,13 +536,13 @@ export const AccountCard = Html.component({
       ConfirmedDeletion: ($) =>
         $.model.step === "confirming"
           ? $.evolve({ step: "scheduling", failure: null }).run(
-              ChangeDeletion.make({ userId: $.props.userId, schedule: true }),
+              ChangeDeletion.make({ writer: writerOf($.props.userId), schedule: true }),
             )
           : $.evolve({}),
       ClickedCancelDeletion: ($) =>
         $.model.step === "idle"
           ? $.evolve({ step: "cancelling", failure: null }).run(
-              ChangeDeletion.make({ userId: $.props.userId, schedule: false }),
+              ChangeDeletion.make({ writer: writerOf($.props.userId), schedule: false }),
             )
           : $.evolve({}),
       ChangedDeletion: ($) => $.evolve({ step: "idle" }),
@@ -506,22 +567,33 @@ export const AccountCard = Html.component({
                   settingsTitle(h, "Account & sign-in"),
                   h.span.class("rr-set-chip").children("Passkey"),
                 ),
-              oldBanner(h, [h.queries.sessions]),
+              oldBanner(h, [h.queries.sessions], "sessions-old"),
               AsyncResult.match(keptResult(h.queries.sessions), {
                 onInitial: () => loading(h),
-                onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
+                onFailure: (failure) => readFailure(h, AsyncResult.error(failure), "sessions"),
                 onSuccess: ({ value }) =>
                   signInCard(h, value.sessions, model.revoking, isOld(h.queries.sessions)),
               }),
             ),
         ),
         h.div.class("rr-set-stack").children(
-          privacyCard(h, counts),
-          oldBanner(h, [h.queries.deletion]),
+          privacyCard(
+            h,
+            h.props.userId,
+            counts,
+            AsyncResult.match(keptResult(h.queries.archives), {
+              onInitial: () => loading(h),
+              onFailure: (failure) => readFailure(h, AsyncResult.error(failure), "archives"),
+              onSuccess: ({ value }) => archiveLinks(h, value.archives, h.props.userId),
+            }),
+            shownValue(h.queries.archives)?.oversizedRuns ?? [],
+          ),
+          oldBanner(h, [h.queries.deletion, h.queries.archives], "data-old"),
           AsyncResult.match(keptResult(h.queries.deletion), {
             onInitial: () => loading(h),
-            onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
-            onSuccess: ({ value }) => deletionCard(h, value, model.step, isOld(h.queries.deletion)),
+            onFailure: (failure) => readFailure(h, AsyncResult.error(failure), "deletion"),
+            onSuccess: ({ value }) =>
+              deletionCard(h, h.props.userId, value, model.step, isOld(h.queries.deletion)),
           }),
           model.failure === null
             ? null
@@ -535,6 +607,7 @@ export const AccountCard = Html.component({
       Layer.mergeAll(
         ListAccountSessions.layer,
         GetAccountDeletion.layer,
+        ListExportArchives.layer,
         RevokeSession.layer,
         ChangeDeletion.layer,
       ),

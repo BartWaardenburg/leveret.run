@@ -25,6 +25,7 @@ import {
   gpsRun,
   pending,
   prepareRoutes,
+  samplePlan,
   sampleRecords,
   sampleSettings,
   sent,
@@ -462,6 +463,7 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
     ...seasonRoutes,
     "/records": { status: 200, body: sampleRecords },
     "/settings": { status: 200, body: { version: 1, settings: manual } },
+    "/plan": { status: 200, body: { version: 1, plan: samplePlan } },
   });
 
   layer(appTest("/fitness", api.layer), { buildPerTest: true })("/fitness", (it) => {
@@ -480,17 +482,15 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
       }),
     );
 
-    it.effect("credits the efforts to the fitted CP and names the CP of the predictions", () =>
+    it.effect("credits the efforts to the fitted CP and shows the race prediction", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const history = HtmlLocator.role("table", { name: "Critical power" });
+        const history = HtmlLocator.role("region", { name: "Critical power history" });
         yield* play
           .expect(HtmlLocator.role("table", { name: "Contributing efforts for CP 301 W" }))
           .toExist();
         yield* play
-          .expect(
-            Locator.inside(history, Locator.text("Race predictions use the manual CP of 275 W.")),
-          )
+          .expect(Locator.inside(history, HtmlLocator.role("table", { name: "Prediction" })))
           .toExist();
       }),
     );
@@ -645,6 +645,7 @@ describe("the settings depth", () => {
         yield* play.expect(form).toBeAbsent();
         expect(yield* bodiesOf(Arr.drop(sent(api, "POST"), before))).toStrictEqual([
           {
+            id: expect.any(String),
             brand: "Hoka",
             model: "Mach 6",
             customName: null,
@@ -807,7 +808,7 @@ describe("the boundaries of the power zones", () => {
         yield* play.click(save);
         yield* play
           .expect(HtmlLocator.role("alert"))
-          .toHaveText("Not saved. The API does not answer.");
+          .toHaveText("Not saved. Leveret does not answer.");
         expect(HtmlLocator.value(play.root.get(second))).toBe("88");
         yield* play.click(HtmlLocator.role("button", { name: "Retry" }));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");

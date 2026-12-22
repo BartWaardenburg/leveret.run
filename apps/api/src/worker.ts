@@ -172,17 +172,21 @@ export default class Api extends Cloudflare.Worker<Api>()(
           ),
     });
 
-    const listRunObjectKeys = (
+    const listRunObjectsUnder = (
       prefix: string,
       cursor?: string,
-    ): Effect.Effect<ReadonlyArray<string>, InternalError, RuntimeContext> =>
+    ): Effect.Effect<
+      ReadonlyArray<{ readonly key: string; readonly size: number }>,
+      InternalError,
+      RuntimeContext
+    > =>
       runSamples.list(cursor === undefined ? { prefix } : { prefix, cursor }).pipe(
         Effect.mapError((error) => new InternalError({ message: String(error) })),
         Effect.flatMap((page) => {
-          const keys = Arr.map(page.objects, (object) => object.key);
+          const objects = Arr.map(page.objects, ({ key, size }) => ({ key, size }));
           return page.truncated
-            ? Effect.map(listRunObjectKeys(prefix, page.cursor), (rest) => [...keys, ...rest])
-            : Effect.succeed(keys);
+            ? Effect.map(listRunObjectsUnder(prefix, page.cursor), (rest) => [...objects, ...rest])
+            : Effect.succeed(objects);
         }),
       );
 
@@ -196,6 +200,14 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
+      closeUserStore: (userId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .close(nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       purgeUserStore: (userId) =>
         userStores
           .getByName(userId)
@@ -204,7 +216,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
-      listObjectKeys: (prefix) => listRunObjectKeys(prefix).pipe(Effect.provideContext(context)),
+      listObjectKeys: (prefix) =>
+        listRunObjectsUnder(prefix).pipe(
+          Effect.map(Arr.map(({ key }) => key)),
+          Effect.provideContext(context),
+        ),
       deleteObjects: (keys) =>
         runSamples.delete(Arr.fromIterable(keys)).pipe(
           Effect.mapError((error) => new InternalError({ message: String(error) })),
@@ -341,6 +357,30 @@ export default class Api extends Cloudflare.Worker<Api>()(
           Effect.mapError((error) => new InternalError({ message: String(error) })),
           Effect.provideContext(context),
         ),
+      openUpload: (userId, files) =>
+        userStores
+          .getByName(userId)
+          .openUpload(files)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      releaseUpload: (userId, keys) =>
+        userStores
+          .getByName(userId)
+          .releaseUpload(keys)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      forgetFiles: (userId, keys) =>
+        userStores
+          .getByName(userId)
+          .forgetFiles(keys)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       getImportRunId: (userId, baseId) =>
         userStores
           .getByName(userId)
@@ -401,6 +441,19 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
+      listRunObjectSizes: (userId) =>
+        listRunObjectsUnder(`${userId}/runs/`).pipe(
+          Effect.map((objects) => new Map(Arr.map(objects, ({ key, size }) => [key, size]))),
+          Effect.provideContext(context),
+        ),
+      listRunObjects: (userId) =>
+        userStores
+          .getByName(userId)
+          .listRunObjects()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       getExportSource: (userId) =>
         userStores
           .getByName(userId)
@@ -413,10 +466,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
         userStores
           .getByName(userId)
           .updateRun(runId, patch)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       deleteRun: (userId, runId) =>
         userStores
           .getByName(userId)
@@ -461,10 +511,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
         userStores
           .getByName(userId)
           .createShoe(id, input)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       updateShoe: (userId, shoeId, patch) =>
         userStores
           .getByName(userId)
@@ -485,10 +532,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
         userStores
           .getByName(userId)
           .createRoute(id, input)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       deleteRoute: (userId, routeId) =>
         userStores
           .getByName(userId)

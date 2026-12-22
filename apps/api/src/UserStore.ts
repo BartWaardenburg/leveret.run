@@ -56,11 +56,13 @@ import {
   type StoredCreateShoeInput,
   type StoredCreateStretchInput,
   type StoredFitnessReport,
+  type StoredList,
   type StoredPlan,
   type StoredPutPlanInput,
   type StoredRecordsReport,
   type StoredRoute,
   type StoredRun,
+  type StoredRunList,
   type StoredRunMetricsUpdate,
   type StoredRunPatch,
   type StoredSettings,
@@ -83,11 +85,19 @@ import {
   migrateStore,
   purgeUserStoreData,
   readSnapshot,
-  recordRun,
-  recordWatchRecording,
   setRunWeather,
   updateRun,
 } from "./userStore/store.ts";
+import { closeUserStore, refuseWhenClosed } from "./userStore/closed.ts";
+import {
+  commitRun,
+  commitWatchRecording,
+  forgetFiles,
+  openUpload,
+  releaseUpload,
+  type UploadFile,
+} from "./userStore/runFiles.ts";
+import { listRunObjects, type StoredRunObjects } from "./userStore/runObjects.ts";
 import { deleteWorkout, listWorkouts, putWorkout } from "./userStore/workouts.ts";
 import { listZoneFillRuns, type ZoneFill, type ZoneFillPlan } from "./userStore/zoneFill.ts";
 
@@ -102,6 +112,23 @@ interface UserStoreShape {
   readonly getImportRunId: (
     baseId: string,
   ) => Effect.Effect<string, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly openUpload: (
+    files: ReadonlyArray<UploadFile>,
+  ) => Effect.Effect<
+    ReadonlyArray<string>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly releaseUpload: (
+    keys: ReadonlyArray<string>,
+  ) => Effect.Effect<
+    ReadonlyArray<string>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly forgetFiles: (
+    keys: ReadonlyArray<string>,
+  ) => Effect.Effect<void, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly recordRun: (
     input: RecordRunInput,
   ) => Effect.Effect<
@@ -117,7 +144,7 @@ interface UserStoreShape {
     RuntimeContext
   >;
   readonly listRuns: () => Effect.Effect<
-    ReadonlyArray<StoredRun>,
+    StoredRunList,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -135,6 +162,11 @@ interface UserStoreShape {
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
+  readonly listRunObjects: () => Effect.Effect<
+    ReadonlyArray<StoredRunObjects>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly getExportSource: () => Effect.Effect<
     ExportSource,
     UserStoreError | UserStoreMigrationError,
@@ -143,7 +175,11 @@ interface UserStoreShape {
   readonly updateRun: (
     runId: string,
     patch: StoredRunPatch,
-  ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  ) => Effect.Effect<
+    StoredRun | null,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly deleteRun: (
     runId: string,
   ) => Effect.Effect<DeletedRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
@@ -159,27 +195,35 @@ interface UserStoreShape {
     nowMs: number,
   ) => Effect.Effect<StoredRecordsReport, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly listShoes: () => Effect.Effect<
-    ReadonlyArray<StoredShoe>,
+    StoredList<StoredShoe>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
   readonly createShoe: (
     id: string,
     input: StoredCreateShoeInput,
-  ) => Effect.Effect<StoredShoe, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  ) => Effect.Effect<
+    StoredShoe,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly updateShoe: (
     shoeId: string,
     patch: StoredUpdateShoeInput,
   ) => Effect.Effect<StoredShoe | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly listRoutes: () => Effect.Effect<
-    ReadonlyArray<StoredRoute>,
+    StoredList<StoredRoute>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
   readonly createRoute: (
     id: string,
     input: StoredCreateRouteInput,
-  ) => Effect.Effect<StoredRoute, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  ) => Effect.Effect<
+    StoredRoute,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly deleteRoute: (
     routeId: string,
   ) => Effect.Effect<
@@ -188,7 +232,7 @@ interface UserStoreShape {
     RuntimeContext
   >;
   readonly listStretches: () => Effect.Effect<
-    ReadonlyArray<StoredStretch>,
+    StoredList<StoredStretch>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -270,7 +314,7 @@ interface UserStoreShape {
   readonly listWorkouts: (
     includeDeleted: boolean,
   ) => Effect.Effect<
-    ReadonlyArray<SavedWorkout>,
+    StoredList<SavedWorkout>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -295,7 +339,7 @@ interface UserStoreShape {
   readonly listScheduledRuns: (
     range: DateRange | null,
   ) => Effect.Effect<
-    ReadonlyArray<StoredScheduledRun>,
+    StoredList<StoredScheduledRun>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -313,6 +357,8 @@ interface UserStoreShape {
   readonly getPreparedSource: (
     nowMs: number,
   ) => Effect.Effect<PreparedSource, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  /** Closes the store for good, and gives the time of the first close. */
+  readonly close: (nowMs: number) => Effect.Effect<number, UserStoreError, RuntimeContext>;
   readonly purgeData: () => Effect.Effect<
     { readonly runs: number },
     UserStoreError,
@@ -368,13 +414,17 @@ const durableSqlOf = (storage: DurableStorage): UserStoreSql<RuntimeContext> => 
 export const UserStoreLive = UserStore.make(
   Effect.succeed(
     Effect.map(Cloudflare.DurableObjectState, (state): UserStoreShape => {
-      const sql = durableSqlOf(state.storage);
+      const store = durableSqlOf(state.storage);
+      const sql = refuseWhenClosed(store);
       return {
         migrate: (targetVersion) => migrateStore(sql, targetVersion),
         snapshot: (targetVersion) => readSnapshot(sql, targetVersion),
         getImportRunId: (baseId) => getImportRunId(sql, baseId),
-        recordRun: (input) => recordRun(sql, input),
-        recordWatchRecording: (input) => recordWatchRecording(sql, input),
+        openUpload: (files) => openUpload(sql, files),
+        releaseUpload: (keys) => releaseUpload(store, keys),
+        forgetFiles: (keys) => forgetFiles(sql, keys),
+        recordRun: (input) => commitRun(sql, input),
+        recordWatchRecording: (input) => commitWatchRecording(sql, input),
         listRuns: () => listRuns(sql),
         getRun: (runId) => getRun(sql, runId),
         updateRun: (runId, patch) => updateRun(sql, runId, patch),
@@ -396,6 +446,7 @@ export const UserStoreLive = UserStore.make(
         updateRunMetrics: (runId, update, nowMs) => updateRunMetrics(sql, runId, update, nowMs),
         getRecordingHash: (runId) => getRecordingHash(sql, runId),
         getRunDocument: (runId, nowMs) => getRunDocument(sql, runId, nowMs),
+        listRunObjects: () => listRunObjects(sql),
         getExportSource: () => getExportSource(sql),
         getPlan: () => getPlan(sql),
         putPlan: (input, nowMs) => putPlan(sql, input, nowMs),
@@ -413,7 +464,8 @@ export const UserStoreLive = UserStore.make(
         applyScheduledRuns: (operations, nowMs) => applyScheduledRuns(sql, operations, nowMs),
         getPlanContext: (nowMs) => getPlanContext(sql, nowMs),
         getPreparedSource: (nowMs) => getPreparedSource(sql, nowMs),
-        purgeData: () => purgeUserStoreData(sql),
+        close: (nowMs) => closeUserStore(store, nowMs),
+        purgeData: () => purgeUserStoreData(store),
       };
     }),
   ),

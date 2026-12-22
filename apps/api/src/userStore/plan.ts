@@ -2,6 +2,7 @@
  * The training plan of the runner: the goal race, the block weeks, the
  * adaptations, and what the last generation started from.
  */
+import { type ExportedPlan, PlanCourse } from "@leveret/contract/AccountExport";
 import { GENERATION_RULES_VERSION } from "@leveret/contract/Generation";
 import {
   GoalRace,
@@ -38,43 +39,6 @@ import {
 
 const NullableString = Schema.NullOr(Schema.String);
 
-const CourseWeekRecord = Schema.Struct({
-  start: Schema.Finite,
-  factor: Schema.Finite,
-  asked: Schema.Finite,
-  budget: Schema.Finite,
-  longKm: Schema.Finite,
-  planned: Schema.Finite,
-  longestKm: Schema.Finite,
-  runs: Schema.Array(
-    Schema.Struct({ slot: Schema.String, day: Schema.Finite, load: Schema.Finite }),
-  ),
-  kept: Schema.Finite,
-});
-
-/** The course of a plan (`PlanCourse` in `@leveret/workouts`). Each day is an epoch day. */
-const CourseRecord = Schema.Struct({
-  startMonday: Schema.Finite,
-  startDay: Schema.Finite,
-  historyFrom: Schema.Finite,
-  firstRunDay: Schema.optionalKey(Schema.Finite),
-  recentRuns: Schema.Finite,
-  runDays: Schema.Struct({ weekdays: Schema.Array(Schema.Finite), longDay: Schema.Finite }),
-  startLoad: Schema.Finite,
-  fitness: Schema.Finite,
-  level: Schema.Finite,
-  longestKm: Schema.Finite,
-  full: Schema.Array(
-    Schema.Struct({
-      start: Schema.Finite,
-      load: Schema.Finite,
-      planned: Schema.Finite,
-      longKm: Schema.Finite,
-    }),
-  ),
-  weeks: Schema.Array(CourseWeekRecord),
-});
-
 /** What the last generation of a plan started from. */
 const GenerationRecord = Schema.Struct({
   generatedAt: Schema.Finite,
@@ -88,7 +52,7 @@ const GenerationRecord = Schema.Struct({
   raceDistanceKm: Schema.Finite,
   adaptations: Schema.Array(PlanAdaptation),
   /** What the next generation for the same race goes on from. */
-  course: Schema.optionalKey(CourseRecord),
+  course: Schema.optionalKey(PlanCourse),
 });
 
 type GenerationRecord = typeof GenerationRecord.Type;
@@ -247,6 +211,27 @@ export const getPlan = <R>(
     return plan === null ? null : yield* presentPlan(sql, plan);
   });
 
+/** Reads the plan with all that its generation stored, or `null` when none is saved. */
+export const getExportedPlan = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<ExportedPlan | null, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    const plan = yield* readPlan(sql);
+    if (plan === null) {
+      return null;
+    }
+    const { generation, ...stored } = plan;
+    return generation === null
+      ? stored
+      : {
+          ...stored,
+          generation: {
+            ...generation,
+            ...(yield* presentGeneration(sql, plan, generation)),
+          },
+        };
+  });
+
 /** Two goals with the same day and distance. The target time and the name can differ. */
 const isSameRace = (a: StoredPlan["goalRace"], b: StoredPlan["goalRace"]): boolean =>
   a?.date === b?.date && a?.distanceKm === b?.distanceKm;
@@ -334,8 +319,8 @@ const nextRecord = (
 /**
  * Replaces the plan of the runner and keeps its generation. With a base
  * revision, a repeat of a write that landed writes nothing, and a write that
- * starts from another revision conflicts. Without one, the write replaces
- * each stored plan.
+ * starts from another revision conflicts. Revision 0 stands for no plan.
+ * Without a base revision, the write replaces each stored plan.
  */
 export const putPlan = <R>(
   sql: UserStoreSql<R>,
@@ -349,7 +334,7 @@ export const putPlan = <R>(
         if (stored !== null && isSamePlan(input, stored)) {
           return yield* presentPlan(sql, stored);
         }
-        if (baseRevision !== stored?.revision) {
+        if (baseRevision !== (stored?.revision ?? 0)) {
           return yield* new PlanWriteError({
             code: "conflict",
             message: "The plan changed since this client read it. Read it again.",

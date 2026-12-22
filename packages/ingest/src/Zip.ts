@@ -28,16 +28,16 @@ export interface ZipEntry {
   readonly localHeaderOffset: number;
 }
 
-const EOCD_SIGNATURE = 0x06054b50;
+export const EOCD_SIGNATURE = 0x06054b50;
 const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
 const ZIP64_EOCD_SIGNATURE = 0x06064b50;
-const CENTRAL_SIGNATURE = 0x02014b50;
-const LOCAL_SIGNATURE = 0x04034b50;
+export const CENTRAL_SIGNATURE = 0x02014b50;
+export const LOCAL_SIGNATURE = 0x04034b50;
 const EOCD_MIN_LENGTH = 22;
 const MAX_COMMENT_LENGTH = 0xffff;
-const U32_SENTINEL = 0xffffffff;
-const U16_SENTINEL = 0xffff;
-const METHOD_STORED = 0;
+export const U32_SENTINEL = 0xffffffff;
+export const U16_SENTINEL = 0xffff;
+export const METHOD_STORED = 0;
 const METHOD_DEFLATE = 8;
 
 /** A source over bytes that are already in memory. */

@@ -11,11 +11,12 @@ import { icon } from "@leveret/ui/components/icons";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { clockText } from "../format.ts";
 import { unsavedChanges } from "../leaveGuard.ts";
 import {
@@ -27,16 +28,17 @@ import {
   ShoesTag,
   shownValue,
   userQueryArgs,
-  writeFailureText,
 } from "../leveret.ts";
-import { asUser } from "../pageUser.ts";
+import { compareTable } from "../compareTable.ts";
+import { Writer } from "../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
 import { ariaFlag, oldBanner } from "../view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
-/** The text fields of the edit form. An empty text clears the field. */
+/** The fields of the edit form. An empty text clears its field. */
 const RunForm = Schema.Struct({
   title: Schema.String,
   family: Schema.String,
@@ -44,114 +46,13 @@ const RunForm = Schema.Struct({
   effort: Schema.String,
   surface: Schema.String,
   note: Schema.String,
+  isRace: Schema.Boolean,
 });
 
 type RunForm = typeof RunForm.Type;
 
+/** The fields that the form holds as text. */
 const RunField = Schema.Literals(["title", "family", "shoeId", "effort", "surface", "note"]);
-
-/** The panel state: closed, the edit form, or the delete confirmation. */
-const Panel = UiSchema.TaggedEnum({
-  Closed: {},
-  Editing: {},
-  Saving: {},
-  Confirming: {},
-  Deleting: {},
-});
-
-const ControlsMessage = UiSchema.TaggedEnum({
-  OpenedEditor: {},
-  ClosedPanel: {},
-  UpdatedField: { field: RunField, text: Schema.String },
-  SubmittedEdit: {},
-  SavedRun: {},
-  AskedDelete: {},
-  ConfirmedDelete: {},
-  DeletedRun: {},
-  Failed: { reason: Schema.String },
-  ClickedExport: {},
-  ClickedRestore: {},
-  RestoredRun: { document: RunDetailDocument },
-  FailedRestore: { reason: Schema.String },
-});
-
-type ControlsMessage = typeof ControlsMessage.Type;
-
-/** What the controls tell the review: the runner asked for the GPX file of the run. */
-const ControlsEvents = UiSchema.TaggedEnum({ ExportedGpx: {} });
-
-/** The message of a failed edit or delete: the reason that the panel shows. */
-const failedWrite = (error: unknown): ControlsMessage =>
-  ControlsMessage.Failed({ reason: writeFailureText(error) });
-
-/** Saves the edited fields of a run with `PATCH /runs/:runId`. A changed shoe changes its mileage. */
-class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
-  args: { userId: Schema.String, runId: Schema.String, patch: UpdateRunRequest },
-  success: ControlsMessage,
-  invalidates: () => [RunsTag, ShoesTag],
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* LeveretClient;
-      return ({ userId, runId, patch }) =>
-        client.runs.update({ params: { runId }, payload: patch }).pipe(
-          Effect.match({
-            onSuccess: () => ControlsMessage.SavedRun(),
-            onFailure: failedWrite,
-          }),
-          asUser(userId),
-        );
-    }),
-  ).pipe(Layer.provide(LeveretClient.layer));
-}
-
-/** Deletes a run with `DELETE /runs/:runId`. */
-class DeleteRun extends Command.Service<DeleteRun>()("leveret/DeleteRun", {
-  args: { userId: Schema.String, runId: Schema.String },
-  success: ControlsMessage,
-  invalidates: () => [RunsTag, ShoesTag],
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* LeveretClient;
-      return ({ userId, runId }) =>
-        client.runs.remove({ params: { runId } }).pipe(
-          Effect.match({
-            onSuccess: () => ControlsMessage.DeletedRun(),
-            onFailure: failedWrite,
-          }),
-          asUser(userId),
-        );
-    }),
-  ).pipe(Layer.provide(LeveretClient.layer));
-}
-
-/**
- * Restores the original recording of a trimmed run with
- * `POST /runs/:runId/restore` and writes the new detail into the cache.
- */
-class RestoreRun extends Command.Service<RestoreRun>()("leveret/RestoreRun", {
-  args: { userId: Schema.String, runId: Schema.String },
-  success: ControlsMessage,
-  invalidates: () => [RunsTag, ShoesTag],
-  writes: (message, { userId, runId }) =>
-    message._tag === "RestoredRun" ? [GetRun.set({ userId, runId }, message.document)] : [],
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* LeveretClient;
-      return ({ userId, runId }) =>
-        client.runs.restore({ params: { runId } }).pipe(
-          Effect.match({
-            onSuccess: (document) => ControlsMessage.RestoredRun({ document }),
-            onFailure: (error) =>
-              ControlsMessage.FailedRestore({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
-    }),
-  ).pipe(Layer.provide(LeveretClient.layer));
-}
 
 /** The form of a run as it is now. */
 const formOf = (run: RunSummary): RunForm => ({
@@ -161,6 +62,7 @@ const formOf = (run: RunSummary): RunForm => ({
   effort: run.effort === undefined ? "" : String(run.effort),
   surface: run.surface ?? "",
   note: run.note ?? "",
+  isRace: run.isRace ?? false,
 });
 
 const isFamily = Schema.is(WorkoutFamily);
@@ -186,20 +88,191 @@ const runValues = (form: RunForm) => ({
   effort: effortOf(form.effort),
   surface: isSurface(form.surface) ? form.surface : null,
   note: textOrNull(form.note),
+  isRace: form.isRace,
 });
+
+/** The fields of the form, in its order, with their names. */
+const EDIT_FIELDS = [
+  ["title", "Title"],
+  ["family", "Family"],
+  ["shoeId", "Shoe"],
+  ["effort", "Effort"],
+  ["surface", "Surface"],
+  ["note", "Note"],
+  ["isRace", "Race"],
+] as const;
+
+type EditField = (typeof EDIT_FIELDS)[number][0];
+
+/** The fields in which two forms store another value. */
+const differingFields = (left: RunForm, right: RunForm): ReadonlyArray<EditField> => {
+  const before = runValues(left);
+  const after = runValues(right);
+  return Arr.filter(
+    Arr.map(EDIT_FIELDS, ([field]) => field),
+    (field) => before[field] !== after[field],
+  );
+};
 
 /**
  * The patch of an edit: only the fields that differ from the form as it
  * opened. Another tab can change the other fields while the form is open.
  */
-export const runPatch = (form: RunForm, opened: RunForm): UpdateRunRequest => {
-  const before = runValues(opened);
-  const after = runValues(form);
-  return Struct.pick(
-    after,
-    Arr.filter(RunField.literals, (field) => after[field] !== before[field]),
-  );
-};
+export const runPatch = (form: RunForm, opened: RunForm): UpdateRunRequest =>
+  Struct.pick(runValues(form), differingFields(opened, form));
+
+/** An edit of a run: the values and the change number that the form opened with, and the form. */
+const RunEdit = Schema.Struct({
+  opened: RunForm,
+  /** The `changeSeq` of the run of `opened`. */
+  base: Schema.Int,
+  form: RunForm,
+});
+
+type RunEdit = typeof RunEdit.Type;
+
+/** The edited fields that a newer run does not hold yet. */
+const missingFields = ({ opened, form }: RunEdit, newer: RunSummary): ReadonlyArray<EditField> =>
+  Arr.intersection(differingFields(opened, form), differingFields(formOf(newer), form));
+
+/** The edited fields that another device changed to a third value. */
+const contestedFields = (edit: RunEdit, newer: RunSummary): ReadonlyArray<EditField> =>
+  Arr.intersection(missingFields(edit, newer), differingFields(edit.opened, formOf(newer)));
+
+/** The edit on top of a newer run: it keeps the values of the runner in `fields`. */
+const onNewerRun = (
+  { form }: RunEdit,
+  newer: RunSummary,
+  fields: ReadonlyArray<EditField>,
+): RunEdit => ({
+  opened: formOf(newer),
+  base: newer.changeSeq,
+  form: { ...formOf(newer), ...Struct.pick(form, fields) },
+});
+
+/** The panel state: closed, the edit form, or the delete confirmation. */
+const Panel = UiSchema.TaggedEnum({
+  Closed: {},
+  Editing: {},
+  Saving: {},
+  /** Another device changed an edited field first. The runner chooses. */
+  Conflicted: { newer: RunSummary },
+  Confirming: {},
+  Deleting: {},
+});
+
+const ControlsMessage = UiSchema.TaggedEnum({
+  OpenedEditor: {},
+  ClosedPanel: {},
+  UpdatedField: { field: RunField, text: Schema.String },
+  ToggledRace: { isRace: Schema.Boolean },
+  SubmittedEdit: {},
+  SavedRun: {},
+  ConflictedRun: { newer: RunSummary },
+  TookNewer: {},
+  KeptMine: {},
+  AskedDelete: {},
+  ConfirmedDelete: {},
+  DeletedRun: {},
+  Failed: { reason: Schema.String },
+  ClickedExport: {},
+  ClickedRestore: {},
+  RestoredRun: { document: RunDetailDocument },
+  FailedRestore: { reason: Schema.String },
+});
+
+type ControlsMessage = typeof ControlsMessage.Type;
+
+/** What the controls tell the review: the runner asked for the GPX file of the run. */
+const ControlsEvents = UiSchema.TaggedEnum({ ExportedGpx: {} });
+
+/**
+ * Saves the edited fields of a run with `PATCH /runs/:runId`, from the
+ * change number that the form opened with. The number also goes up without an
+ * edit, so a conflict first reads the run again. The edit then goes again by
+ * itself while no other device changed an edited field.
+ */
+class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
+  args: { writer: Writer, runId: Schema.String, edit: RunEdit },
+  success: ControlsMessage,
+  invalidates: () => [RunsTag, ShoesTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ writer, runId, edit }) => {
+        const patch = runPatch(edit.form, edit.opened);
+        const save = (baseChangeSeq: number) =>
+          Effect.as(
+            client.runs.update({ params: { runId }, payload: { ...patch, baseChangeSeq } }),
+            ControlsMessage.SavedRun(),
+          );
+        const saveAgain = Effect.gen(function* () {
+          const { run } = yield* client.runs.detail({ params: { runId } });
+          if (missingFields(edit, run).length === 0) {
+            return ControlsMessage.SavedRun();
+          }
+          return contestedFields(edit, run).length === 0
+            ? yield* save(run.changeSeq)
+            : ControlsMessage.ConflictedRun({ newer: run });
+        });
+        return send(
+          writer,
+          save(edit.base).pipe(
+            Effect.catchTag("@leveret/contract/ConflictError", () => saveAgain),
+            Effect.catchTag("@leveret/contract/ConflictError", () => saveAgain),
+          ),
+          {
+            stored: (message) => message,
+            refused: (reason) => ControlsMessage.Failed({ reason }),
+          },
+        );
+      };
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** Deletes a run with `DELETE /runs/:runId`. */
+class DeleteRun extends Command.Service<DeleteRun>()("leveret/DeleteRun", {
+  args: { writer: Writer, runId: Schema.String },
+  success: ControlsMessage,
+  invalidates: () => [RunsTag, ShoesTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ writer, runId }) =>
+        send(writer, client.runs.remove({ params: { runId } }), {
+          stored: () => ControlsMessage.DeletedRun(),
+          missing: () => ControlsMessage.DeletedRun(),
+          refused: (reason) => ControlsMessage.Failed({ reason }),
+        });
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/**
+ * Restores the original recording of a trimmed run with
+ * `POST /runs/:runId/restore` and writes the new detail into the cache.
+ */
+class RestoreRun extends Command.Service<RestoreRun>()("leveret/RestoreRun", {
+  args: { writer: Writer, runId: Schema.String },
+  success: ControlsMessage,
+  invalidates: () => [RunsTag, ShoesTag],
+  writes: (message, { writer: { userId }, runId }) =>
+    message._tag === "RestoredRun" ? [GetRun.set({ userId, runId }, message.document)] : [],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ writer, runId }) =>
+        send(writer, client.runs.restore({ params: { runId } }), {
+          stored: (document) => ControlsMessage.RestoredRun({ document }),
+          refused: (reason) => ControlsMessage.FailedRestore({ reason }),
+        });
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
 
 /** One labelled select of the form with an empty option first. */
 const selectField = (
@@ -298,6 +371,13 @@ const editForm = (
               ControlsMessage.UpdatedField({ field: "note", text: value }),
             ),
         ),
+      h.label.class("rr-rv-race").children(
+        h.input
+          .attrs({ type: "checkbox", role: "switch", name: "isRace" })
+          .checked(form.isRace)
+          .on("change", ({ checked }) => ControlsMessage.ToggledRace({ isRace: checked })),
+        "Race",
+      ),
       h.div.class("rr-form-actions").children(
         h.button
           .attr("type", "button")
@@ -335,10 +415,12 @@ const deleteConfirmation = (h: Html.H<ControlsMessage>, deleting: boolean, old: 
 type PanelTag = (typeof Panel.Type)["_tag"];
 
 /** `true` while the edit form is open. */
-const isEditing = (panel: PanelTag): boolean => panel === "Editing" || panel === "Saving";
+const isEditing = (panel: PanelTag): boolean =>
+  panel === "Editing" || panel === "Saving" || panel === "Conflicted";
 
 /** What the head of the controls shows besides the panel. */
 interface HeadView {
+  readonly userId: string;
   readonly runId: string;
   readonly saved: boolean;
   readonly gpx: boolean;
@@ -374,6 +456,9 @@ const trimRow = (
         .children(icon(h, "restore", 14), restoring ? "Restoring" : "Restore original"),
     );
 
+/** The button that opens the edit form, so a closed form gives the focus back. */
+const EDIT_RUN_REF = Html.ref("EditRun", "button");
+
 /**
  * The buttons of the controls, and the status after a save. A run without
  * GPS has no GPX export. Every run has the export of its original recording.
@@ -382,6 +467,7 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
   h.div.class("rr-rv-actions").children(
     h.div.class("rr-actions").children(
       h.button
+        .ref(EDIT_RUN_REF)
         .attrs({ type: "button", "aria-expanded": ariaFlag(isEditing(panel)) })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
         .on(
@@ -402,36 +488,172 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
             .children(icon(h, "route", 14), "Export GPX")
         : null,
       h.a
-        .attrs({ href: runExportHref(view.runId), download: "" })
+        .attrs({ href: runExportHref(view.runId, view.userId), download: "" })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
         .children(icon(h, "download", 14), "Export original"),
     ),
     view.saved ? h.p.attr("role", "status").class("rr-status").children("Run saved.") : null,
   );
 
-/** The open part of the controls: the edit form, the delete confirmation, or nothing. */
+/** The two versions of a run, so a conflict can take the focus. */
+const VERSIONS_REF = Html.ref("RunVersions", "section");
+
+/** The text of a value that a run can miss. */
+const orNone = (text: string | null | undefined): string => text ?? "None";
+
+/** The text of each value of a form as the API stores it. */
+const fieldTexts = (
+  form: RunForm,
+  shoes: ReadonlyArray<Shoe>,
+): Readonly<Record<EditField, string>> => {
+  const { family, surface, effort, shoeId, title, note, isRace } = runValues(form);
+  const shoe = Option.map(
+    Arr.findFirst(shoes, ({ id }) => id === shoeId),
+    shoeName,
+  );
+  return {
+    title: orNone(title),
+    family: orNone(family === null ? null : FAMILY_NAMES[family]),
+    shoeId: orNone(Option.getOrNull(shoe)),
+    effort: orNone(effort === null ? null : `${effort} of 5`),
+    surface: orNone(surface === null ? null : SURFACE_NAMES[surface]),
+    note: orNone(note),
+    isRace: isRace ? "Yes" : "No",
+  };
+};
+
+/** The fields that both the runner and another device changed, and the choice between them. */
+const versionsCard = (
+  h: Html.H<ControlsMessage>,
+  edit: RunEdit,
+  newer: RunSummary,
+  shoes: ReadonlyArray<Shoe>,
+) => {
+  const contested = contestedFields(edit, newer);
+  const mine = fieldTexts(edit.form, shoes);
+  const theirs = fieldTexts(formOf(newer), shoes);
+  return h.section
+    .ref(VERSIONS_REF)
+    .class("rr-card", "rr-form", "rr-rv-edit")
+    .attrs({ "aria-label": "Changed elsewhere", tabindex: "-1" })
+    .children(
+      h.h2.class("rr-rv-edit-title").children("Changed elsewhere"),
+      h.div.style({ gridColumn: "1 / -1" }).children(
+        compareTable(h, {
+          label: "Run versions",
+          columns: ["Field", "Yours", "Newer"],
+          strong: [0, 1],
+          rows: Arr.map(
+            Arr.filter(EDIT_FIELDS, ([field]) => Arr.contains(contested, field)),
+            ([field, name]) => ({
+              key: field,
+              name,
+              cells: [mine[field], theirs[field]],
+            }),
+          ),
+        }),
+      ),
+      h.div
+        .class("rr-form-actions")
+        .children(
+          h.button
+            .attr("type", "button")
+            .class("rr-button", "rr-button-quiet")
+            .on("click", ControlsMessage.TookNewer())
+            .children("Use newer values"),
+          h.button
+            .attr("type", "button")
+            .class("rr-button")
+            .on("click", ControlsMessage.KeptMine())
+            .children("Use my change"),
+        ),
+    );
+};
+
+const ControlsModel = Schema.Struct({
+  panel: Panel,
+  edit: RunEdit,
+  failure: Schema.NullOr(Schema.String),
+  saved: Schema.Boolean,
+  restoring: Schema.Boolean,
+});
+
+type ControlsModel = typeof ControlsModel.Type;
+
+/** The run of the controls and its user. */
+interface RunKey {
+  readonly userId: string;
+  readonly runId: string;
+}
+
+/** An edit that changes nothing yet. */
+const editOf = (run: RunSummary): RunEdit => ({
+  opened: formOf(run),
+  base: run.changeSeq,
+  form: formOf(run),
+});
+
+/** The controls that the history keeps: no command waits for an answer after Back or Forward. */
+const keptControls = (model: ControlsModel): ControlsModel => {
+  const { panel, restoring } = model;
+  if (panel._tag !== "Saving" && panel._tag !== "Deleting" && !restoring) {
+    return model;
+  }
+  return {
+    ...model,
+    panel:
+      panel._tag === "Saving"
+        ? Panel.Editing()
+        : panel._tag === "Deleting"
+          ? Panel.Confirming()
+          : panel,
+    restoring: false,
+    failure: NO_ANSWER,
+  };
+};
+
+/** The open part of the controls: the edit form, a conflict, the delete confirmation, or nothing. */
 const panelBody = (
   h: Html.H<ControlsMessage>,
-  panel: PanelTag,
-  form: RunForm,
+  { panel, edit }: ControlsModel,
   shoes: ReadonlyArray<Shoe>,
   old: boolean,
 ) => {
-  switch (panel) {
+  switch (panel._tag) {
     case "Editing":
     case "Saving":
-      return editForm(h, form, shoes, panel === "Saving", old);
+      return editForm(h, edit.form, shoes, panel._tag === "Saving", old);
+    case "Conflicted":
+      return versionsCard(h, edit, panel.newer, shoes);
     case "Confirming":
     case "Deleting":
-      return deleteConfirmation(h, panel === "Deleting", old);
+      return deleteConfirmation(h, panel._tag === "Deleting", old);
     case "Closed":
       return null;
   }
 };
 
+type ControlsStep<L> = Component.Step<
+  ControlsModel,
+  ControlsMessage,
+  typeof ControlsEvents.Type,
+  never,
+  L
+>;
+
+/** The step that sends an edit, or closes the form when nothing is left to change. */
+const saveEdit = <L>($: ControlsStep<L>, { userId, runId }: RunKey, edit: RunEdit) =>
+  differingFields(edit.opened, edit.form).length === 0
+    ? $.evolve({ panel: () => Panel.Closed(), edit: () => edit, failure: null }).run(
+        HtmlCommand.focus(EDIT_RUN_REF, () => Component.noop),
+      )
+    : $.evolve({ panel: () => Panel.Saving(), edit: () => edit, failure: null }).run(
+        UpdateRun.make({ writer: writerOf(userId), runId, edit }),
+      );
+
 /**
  * The controls of a run review: an edit form for the title, family, shoe,
- * effort, surface and note, saved with `PATCH /runs/:runId`, a delete with
+ * effort, surface, note and race mark, saved with `PATCH /runs/:runId`, a delete with
  * a confirmation that goes back to the runs list, the GPX export of a run
  * with a GPS track, which the review builds and downloads, the download of
  * the original recording, and the restore of a trimmed run.
@@ -447,24 +669,16 @@ export const RunControls = Html.component({
     trim: Schema.NullOr(RunTrimRange),
     canRestore: Schema.Boolean,
   }),
-  model: Schema.Struct({
-    panel: Panel,
-    /** The values of the form when it opened. */
-    opened: RunForm,
-    form: RunForm,
-    failure: Schema.NullOr(Schema.String),
-    saved: Schema.Boolean,
-    restoring: Schema.Boolean,
-  }),
+  model: ControlsModel,
   message: ControlsMessage,
+  restore: keptControls,
   events: ControlsEvents,
   queries: { shoes: { query: ListShoes, args: userQueryArgs } },
 })
   .make({
     init: ({ props }) => ({
       panel: Panel.Closed(),
-      opened: formOf(props.run),
-      form: formOf(props.run),
+      edit: editOf(props.run),
       failure: null,
       saved: false,
       restoring: false,
@@ -473,32 +687,59 @@ export const RunControls = Html.component({
       OpenedEditor: ($) =>
         $.evolve({
           panel: Panel.Editing(),
-          opened: formOf($.props.run),
-          form: formOf($.props.run),
+          edit: editOf($.props.run),
           failure: null,
           saved: false,
         }),
-      ClosedPanel: ($) => $.evolve({ panel: Panel.Closed(), failure: null }),
+      ClosedPanel: ($) =>
+        $.evolve({ panel: Panel.Closed(), failure: null }).run(
+          HtmlCommand.focus(EDIT_RUN_REF, () => Component.noop),
+        ),
       UpdatedField: ($, { field, text }) =>
-        $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
-      SubmittedEdit: ($) => {
-        if ($.model.panel._tag === "Saving") {
+        $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, [field]: text } }) }),
+      ToggledRace: ($, { isRace }) =>
+        $.evolve({ edit: (edit) => ({ ...edit, form: { ...edit.form, isRace } }) }),
+      SubmittedEdit: ($) =>
+        $.model.panel._tag === "Editing"
+          ? saveEdit($, { userId: $.props.userId, runId: $.props.run.id }, $.model.edit)
+          : $.evolve({}),
+      SavedRun: ($) =>
+        $.evolve({ panel: Panel.Closed(), saved: true }).run(
+          HtmlCommand.focus(EDIT_RUN_REF, () => Component.noop),
+        ),
+      ConflictedRun: ($, { newer }) =>
+        $.evolve({ panel: Panel.Conflicted({ newer }) }).run(
+          HtmlCommand.focus(VERSIONS_REF, () => Component.noop),
+        ),
+      TookNewer: ($) => {
+        const { panel, edit } = $.model;
+        if (panel._tag !== "Conflicted") {
           return $.evolve({});
         }
-        const patch = runPatch($.model.form, $.model.opened);
-        return Struct.keys(patch).length === 0
-          ? $.evolve({ panel: Panel.Closed(), failure: null })
-          : $.evolve({ panel: Panel.Saving(), failure: null }).run(
-              UpdateRun.make({ userId: $.props.userId, runId: $.props.run.id, patch }),
-            );
+        const contested = contestedFields(edit, panel.newer);
+        const mine = Arr.difference(missingFields(edit, panel.newer), contested);
+        return saveEdit(
+          $,
+          { userId: $.props.userId, runId: $.props.run.id },
+          onNewerRun(edit, panel.newer, mine),
+        );
       },
-      SavedRun: ($) => $.evolve({ panel: Panel.Closed(), saved: true }),
+      KeptMine: ($) => {
+        const { panel, edit } = $.model;
+        return panel._tag === "Conflicted"
+          ? saveEdit(
+              $,
+              { userId: $.props.userId, runId: $.props.run.id },
+              onNewerRun(edit, panel.newer, missingFields(edit, panel.newer)),
+            )
+          : $.evolve({});
+      },
       AskedDelete: ($) => $.evolve({ panel: Panel.Confirming(), failure: null, saved: false }),
       ConfirmedDelete: ($) =>
         $.model.panel._tag === "Deleting"
           ? $.evolve({})
           : $.evolve({ panel: Panel.Deleting() }).run(
-              DeleteRun.make({ userId: $.props.userId, runId: $.props.run.id }),
+              DeleteRun.make({ writer: writerOf($.props.userId), runId: $.props.run.id }),
             ),
       DeletedRun: ($) =>
         $.evolve({ panel: Panel.Closed() }).run(AppNavigation.Runs.push().pipe(Command.asNoop)),
@@ -512,7 +753,7 @@ export const RunControls = Html.component({
         $.model.restoring
           ? $.evolve({})
           : $.evolve({ restoring: true, failure: null, saved: false }).run(
-              RestoreRun.make({ userId: $.props.userId, runId: $.props.run.id }),
+              RestoreRun.make({ writer: writerOf($.props.userId), runId: $.props.run.id }),
             ),
       RestoredRun: ($) => $.evolve({ restoring: false }),
       FailedRestore: ($, { reason }) => $.evolve({ restoring: false, failure: reason }),
@@ -524,21 +765,22 @@ export const RunControls = Html.component({
         .attr("aria-label", "Run controls")
         .children(
           controlsHead(h, model.panel._tag, {
+            userId: h.props.userId,
             runId: h.props.run.id,
             saved: model.saved,
             gpx: h.props.gpx,
           }),
           model.panel._tag === "Editing" ? oldBanner(h, [h.queries.shoes]) : null,
           h.props.canRestore ? trimRow(h, h.props.trim, model.restoring, h.props.old) : null,
-          panelBody(h, model.panel._tag, model.form, shoes, h.props.old),
+          panelBody(h, model, shoes, h.props.old),
           model.failure === null
             ? null
             : h.p.attr("role", "alert").class("rr-alert").children(model.failure),
           unsavedChanges(
             h,
             h.props.shown &&
-              (model.panel._tag === "Editing" || model.panel._tag === "Saving") &&
-              Struct.keys(runPatch(model.form, model.opened)).length > 0,
+              isEditing(model.panel._tag) &&
+              differingFields(model.edit.opened, model.edit.form).length > 0,
           ),
         );
     },

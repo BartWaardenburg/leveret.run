@@ -21,7 +21,7 @@ const toRacePrediction = (row: StoredPrediction): RacePrediction => ({
 });
 
 /** A stored prediction as one point of a history. */
-export const toPredictionPoint = (row: StoredPrediction): PredictionPoint => ({
+const toPredictionPoint = (row: StoredPrediction): PredictionPoint => ({
   date: row.date,
   distanceM: row.distanceM,
   seconds: row.seconds,

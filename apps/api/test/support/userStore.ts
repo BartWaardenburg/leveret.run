@@ -2,12 +2,23 @@
  * A `UserStore` on an in-memory `node:sqlite` database, and an API backend
  * on it for route tests. `TOKENS` holds the bearer tokens of the test users.
  */
+import {
+  commitRun,
+  commitWatchRecording,
+  forgetFiles,
+  openUpload,
+  releaseUpload,
+} from "../../src/userStore/runFiles.ts";
+import { refuseWhenClosed } from "../../src/userStore/closed.ts";
+import { listRunObjects } from "../../src/userStore/runObjects.ts";
 import { InternalError, PlanRefusedError, Unauthorized } from "@leveret/contract/Errors";
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import type * as Scope from "effect/Scope";
 import { DatabaseSync } from "node:sqlite";
 import type { ApiBackend } from "../../src/http/routes.ts";
@@ -61,8 +72,6 @@ import {
   getRecordingHash,
   getRun,
   listRuns,
-  recordRun,
-  recordWatchRecording,
   setRunWeather,
   updateRun,
 } from "../../src/userStore/store.ts";
@@ -70,9 +79,10 @@ import { deleteWorkout, listWorkouts, putWorkout } from "../../src/userStore/wor
 import { listZoneFillRuns } from "../../src/userStore/zoneFill.ts";
 import { unusedAccountBackendParts } from "./accounts.ts";
 
+/** SQLite also stores and gives an infinite number, as the Durable Object does. */
 const SqlCellSchema = Schema.Union([
   Schema.String,
-  Schema.Finite,
+  Schema.declare(Predicate.isNumber),
   Schema.Null,
   Schema.instanceOf(ArrayBuffer),
 ]);
@@ -275,8 +285,9 @@ export const makeSqliteBackend = (
   objects: Map<string, Uint8Array> = new Map(),
   model: PredictionModel = PREDICTION_MODEL,
 ): ApiBackend => {
-  const storeOf = (userId: string): UserStoreSql =>
+  const openStoreOf = (userId: string): UserStoreSql =>
     typeof store === "function" ? store(userId) : store;
+  const storeOf = (userId: string): UserStoreSql => refuseWhenClosed(openStoreOf(userId));
   return {
     ...accountParts,
     plan: makeMemoryPlan(storeOf),
@@ -313,24 +324,30 @@ export const makeSqliteBackend = (
         objects.delete(key);
         deletedKeys?.push(key);
       }),
+    openUpload: (userId, files) => mapStoreError(openUpload(storeOf(userId), files)),
+    releaseUpload: (userId, keys) => mapStoreError(releaseUpload(openStoreOf(userId), keys)),
+    forgetFiles: (userId, keys) => mapStoreError(forgetFiles(storeOf(userId), keys)),
     getImportRunId: (userId, baseId) => mapStoreError(getImportRunId(storeOf(userId), baseId)),
     recordRun: (userId, input) =>
-      recordRun(storeOf(userId), input).pipe(Effect.mapError(toRecordFailure)),
+      commitRun(storeOf(userId), input).pipe(Effect.mapError(toRecordFailure)),
     recordWatchRecording: (userId, input) =>
-      mapStoreError(recordWatchRecording(storeOf(userId), input)),
+      mapStoreError(commitWatchRecording(storeOf(userId), input)),
     listRuns: (userId) => mapStoreError(listRuns(storeOf(userId))),
     getRun: (userId, runId) => mapStoreError(getRun(storeOf(userId), runId)),
-    updateRun: (userId, runId, patch) => mapStoreError(updateRun(storeOf(userId), runId, patch)),
+    updateRun: (userId, runId, patch) =>
+      updateRun(storeOf(userId), runId, patch).pipe(Effect.mapError(toPlanFailure)),
     deleteRun: (userId, runId) => mapStoreError(deleteRun(storeOf(userId), runId)),
     getFitnessReport: (userId) => mapStoreError(getFitnessReport(storeOf(userId))),
     getPrediction: (userId, nowMs) => mapStoreError(getPrediction(storeOf(userId), nowMs, model)),
     getRecords: (userId, nowMs) => mapStoreError(getRecords(storeOf(userId), nowMs)),
     listShoes: (userId) => mapStoreError(listShoes(storeOf(userId))),
-    createShoe: (userId, id, input) => mapStoreError(createShoe(storeOf(userId), id, input)),
+    createShoe: (userId, id, input) =>
+      createShoe(storeOf(userId), id, input).pipe(Effect.mapError(toPlanFailure)),
     updateShoe: (userId, shoeId, patch) =>
       mapStoreError(updateShoe(storeOf(userId), shoeId, patch)),
     listRoutes: (userId) => mapStoreError(listRoutes(storeOf(userId))),
-    createRoute: (userId, id, input) => mapStoreError(createRoute(storeOf(userId), id, input)),
+    createRoute: (userId, id, input) =>
+      createRoute(storeOf(userId), id, input).pipe(Effect.mapError(toPlanFailure)),
     deleteRoute: (userId, routeId) => mapStoreError(deleteRoute(storeOf(userId), routeId)),
     listStretches: (userId) => mapStoreError(listStretches(storeOf(userId))),
     createStretch: (userId, id, input) => mapStoreError(createStretch(storeOf(userId), id, input)),
@@ -344,6 +361,17 @@ export const makeSqliteBackend = (
     getRecordingHash: (userId, runId) => mapStoreError(getRecordingHash(storeOf(userId), runId)),
     getRunDocument: (userId, runId, nowMs) =>
       mapStoreError(getRunDocument(storeOf(userId), runId, nowMs, model)),
+    listRunObjectSizes: (userId) =>
+      Effect.sync(
+        () =>
+          new Map(
+            Arr.map(
+              Arr.filter([...objects], ([key]) => Str.startsWith(`${userId}/runs/`)(key)),
+              ([key, bytes]) => [key, bytes.byteLength],
+            ),
+          ),
+      ),
+    listRunObjects: (userId) => mapStoreError(listRunObjects(storeOf(userId))),
     getExportSource: (userId) => mapStoreError(getExportSource(storeOf(userId), model)),
     getPlan: (userId) => mapStoreError(getPlan(storeOf(userId))),
     putPlan: (userId, input, nowMs) =>

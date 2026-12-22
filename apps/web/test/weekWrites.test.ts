@@ -142,7 +142,7 @@ describe("a write that failed", () => {
         yield* play.change(date, "2026-12-27");
         server.next = "fails";
         yield* play.click(inSheet("Move"));
-        yield* play.expect(alert).toHaveText("The API does not answer.");
+        yield* play.expect(alert).toHaveText("Leveret does not answer.");
         change(server, thursday.id, { date: "2026-12-23" });
         yield* play.click(inSheet("Retry"));
         yield* play.expect(changed).toHaveText("Changed elsewhere");

@@ -7,7 +7,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { UserStoreError, type UserStoreSql } from "./schema.ts";
+import type { UserStoreError, UserStoreSql } from "./schema.ts";
 
 /** What the runner said about a run. The store has `null` for a run without a choice. */
 export const RaceChoice = Schema.Literals(["yes", "no"]);
@@ -44,7 +44,7 @@ export const isRaceRun = (
   return Math.abs(distanceM - goalM) <= GOAL_DISTANCE_TOLERANCE * goalM;
 };
 
-/** Reads the day and the distance of the goal race, or `null` without one. */
+/** Reads the day and the distance of the goal race, or `null` without one that reads. */
 export const readRaceGoal = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<RaceGoal | null, UserStoreError, R> =>
@@ -53,14 +53,8 @@ export const readRaceGoal = <R>(
       yield* sql.exec(
         `SELECT json_extract(goal_race, '$.date') AS date,
                 json_extract(goal_race, '$.distanceKm') AS distanceKm
-         FROM training_plan WHERE id = 1 AND goal_race IS NOT NULL`,
+         FROM training_plan WHERE id = 1 AND json_valid(goal_race)`,
       ),
     );
-    return Option.isNone(first)
-      ? null
-      : yield* Schema.decodeUnknownEffect(RaceGoal)(first.value).pipe(
-          Effect.mapError(
-            (error) => new UserStoreError({ operation: "readRaceGoal", message: String(error) }),
-          ),
-        );
+    return Option.flatMap(first, Schema.decodeUnknownOption(RaceGoal)).pipe(Option.getOrNull);
   });

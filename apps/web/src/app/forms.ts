@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type Renderer, UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import { NO_ANSWER } from "./write.ts";
 
 /** The state of an add form: closed, open, saving, or open with the reason of a failure. */
 export const FormState = UiSchema.TaggedEnum({
@@ -12,6 +13,10 @@ export const FormState = UiSchema.TaggedEnum({
 });
 
 export type FormState = typeof FormState.Type;
+
+/** The form that the history keeps: no command waits for its answer after Back or Forward. */
+export const keptForm = (state: FormState): FormState =>
+  state._tag === "Saving" ? FormState.Failed({ reason: NO_ANSWER }) : state;
 
 /** A label element of a form. */
 type Label<M> = Html.Element<M, never, Html.Events, HTMLLabelElement, "label">;

@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import { updateRunMetrics } from "../src/userStore/documents.ts";
 import { getPrediction } from "../src/userStore/predictions.ts";
 import type {
+  PlanWriteError,
   StaleZoneFillError,
   UserStoreError,
   UserStoreMigrationError,
@@ -43,7 +44,7 @@ const nightRace = seasonRace(41, 3000, {
 const markOf = (sql: UserStoreSql, id: string) =>
   Effect.gen(function* () {
     const run = yield* getRun(sql, id);
-    const listed = Arr.filter(yield* listRuns(sql), (entry) => entry.id === id);
+    const listed = Arr.filter((yield* listRuns(sql)).items, (entry) => entry.id === id);
     const { backtest } = yield* getPrediction(sql, NOW, MADE_MODEL);
     const marks = [
       run?.isRace,
@@ -82,7 +83,10 @@ const markAfter = (
   writes: ReadonlyArray<
     (
       sql: UserStoreSql,
-    ) => Effect.Effect<unknown, StaleZoneFillError | UserStoreError | UserStoreMigrationError>
+    ) => Effect.Effect<
+      unknown,
+      PlanWriteError | StaleZoneFillError | UserStoreError | UserStoreMigrationError
+    >
   >,
 ) =>
   Effect.gen(function* () {

@@ -14,6 +14,7 @@ import { newestRun, runClock } from "../../days.ts";
 import { numberText, shortDayText } from "../../format.ts";
 import {
   GetFitness,
+  GetPrediction,
   GetSettings,
   ListRoutes,
   ListRuns,
@@ -150,6 +151,7 @@ export const PrepareRibbon = Html.component({
     stretches: { query: ListStretches, args: userQueryArgs },
     runs: { query: ListRuns, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
+    prediction: { query: GetPrediction, args: userQueryArgs },
     settings: { query: GetSettings, args: userQueryArgs },
   },
 })
@@ -158,13 +160,13 @@ export const PrepareRibbon = Html.component({
     update: ($) => $.model,
     view: (h) => {
       const tab = h.props.tab;
-      const { routes, stretches, runs, fitness, settings } = h.queries;
+      const { routes, stretches, runs, fitness, prediction, settings } = h.queries;
       const cells =
         tab === "routes"
           ? routeCells(h, shownValue(routes)?.routes ?? null, unitOf(settings))
           : tab === "stretches"
             ? stretchCells(h, shownValue(stretches)?.stretches ?? null)
-            : workoutCells(h, runnerPhysiology(runs, fitness, settings));
+            : workoutCells(h, runnerPhysiology(runs, fitness, prediction, settings));
       const live = liveState(tab === "routes" ? routes : tab === "stretches" ? stretches : runs);
       return h.div
         .class("rr-ribbon")
@@ -195,6 +197,7 @@ export const PrepareRibbon = Html.component({
         ListStretches.layer,
         ListRuns.layer,
         GetFitness.layer,
+        GetPrediction.layer,
         GetSettings.layer,
       ),
     ),

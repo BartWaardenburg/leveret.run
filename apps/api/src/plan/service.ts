@@ -9,6 +9,7 @@ import {
   type DeleteScheduledRunResponse,
   MAX_SCHEDULE_RANGE_DAYS,
   type PutScheduledRunRequest,
+  ScheduledRun,
   type ScheduledRunBatchResponse,
   type ScheduledRunListDocument,
   type ScheduledRunOperation,
@@ -20,7 +21,7 @@ import {
   type DeleteWorkoutResponse,
   PLAN_ITEMS_VERSION,
   type PutWorkoutRequest,
-  type SavedWorkout,
+  SavedWorkout,
   type WorkoutCatalogueDocument,
   type WorkoutListDocument,
   type WorkoutResponse,
@@ -31,6 +32,7 @@ import { plannedTotals } from "@leveret/workouts/Totals";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import { identity } from "effect/Function";
 import * as Option from "effect/Option";
 import { daysBetween, isCalendarDate } from "../time/localDate.ts";
 import {
@@ -41,7 +43,9 @@ import {
   type PreparedSource,
   PlanWriteError,
   type PutWorkoutResult,
+  type StoredList,
 } from "../userStore/schema.ts";
+import { presentList } from "../http/documents.ts";
 import { stepsOf, toScheduledRun } from "./present.ts";
 
 /** The plan storage of the user store, scoped by the authenticated user. */
@@ -49,7 +53,7 @@ export interface PlanBackend {
   readonly listWorkouts: (
     userId: string,
     includeDeleted: boolean,
-  ) => Effect.Effect<ReadonlyArray<SavedWorkout>, InternalError>;
+  ) => Effect.Effect<StoredList<SavedWorkout>, InternalError>;
   readonly putWorkout: (
     userId: string,
     workoutId: string,
@@ -66,7 +70,7 @@ export interface PlanBackend {
   readonly listScheduledRuns: (
     userId: string,
     range: DateRange | null,
-  ) => Effect.Effect<ReadonlyArray<StoredScheduledRun>, InternalError>;
+  ) => Effect.Effect<StoredList<StoredScheduledRun>, InternalError>;
   readonly applyScheduledRuns: (
     userId: string,
     operations: ReadonlyArray<ScheduledRunOperation>,
@@ -99,10 +103,10 @@ export const workoutList = (
   plan: PlanBackend,
   userId: string,
 ): Effect.Effect<WorkoutListDocument, InternalError> =>
-  Effect.map(plan.listWorkouts(userId, false), (workouts) => ({
-    version: PLAN_ITEMS_VERSION,
-    workouts,
-  }));
+  Effect.map(plan.listWorkouts(userId, false), (workouts) => {
+    const { items, unreadable } = presentList(workouts, SavedWorkout, identity);
+    return { version: PLAN_ITEMS_VERSION, workouts: items, ...unreadable };
+  });
 
 /** The critical power key of a document. A runner without a critical power has no key. */
 const cpWattsOf = ({ cpWatts }: PlanContext): { readonly cpWatts?: number } =>
@@ -205,12 +209,15 @@ export const scheduledRunList = (
     }
     const context = yield* plan.getPlanContext(userId, yield* Clock.currentTimeMillis);
     const stored = yield* plan.listScheduledRuns(userId, range);
+    const runs = yield* Effect.forEach(stored.items, (run) => toScheduledRun(run, context));
+    const { items, unreadable } = presentList({ ...stored, items: runs }, ScheduledRun, identity);
     return {
       version: PLAN_ITEMS_VERSION,
       today: context.today,
       timeZone: context.timeZone,
       ...cpWattsOf(context),
-      runs: yield* Effect.forEach(stored, (run) => toScheduledRun(run, context)),
+      runs: items,
+      ...unreadable,
     };
   });
 

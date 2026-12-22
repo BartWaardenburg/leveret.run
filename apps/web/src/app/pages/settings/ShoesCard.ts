@@ -16,7 +16,7 @@ import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { type Checked, FormState, submitForm } from "../../forms.ts";
+import { type Checked, FormState, keptForm, submitForm } from "../../forms.ts";
 import { compareTable } from "../../compareTable.ts";
 import { numberText, signedWhole } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
@@ -31,9 +31,9 @@ import {
   shownRuns,
   shownValue,
   userQueryArgs,
-  writeFailureText,
 } from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { Writer } from "../../pageUser.ts";
+import { attemptAfter, attemptOf, isRepeat, MakeId, send, writerOf } from "../../write.ts";
 import { FAMILY_NAMES } from "../../runStats.ts";
 import { distanceNumber, UNIT_HEADS, unitOf, typedMetres } from "../../units.ts";
 import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
@@ -78,6 +78,8 @@ const ShoesMessage = UiSchema.TaggedEnum({
   UpdatedField: { field: ShoeField, text: Schema.String },
   ToggledFamily: { family: WorkoutFamily },
   SubmittedForm: {},
+  /** The identifier is for a shoe that has none. */
+  NamedShoe: { id: Schema.String, content: CreateShoeRequest },
   SavedShoe: {},
   FailedShoe: { reason: Schema.String },
   AskedRetire: { shoeId: Schema.String },
@@ -89,49 +91,49 @@ const ShoesMessage = UiSchema.TaggedEnum({
 
 type ShoesMessage = typeof ShoesMessage.Type;
 
+/** A new shoe that the runner sent. */
+const ShoeAttempt = attemptOf(CreateShoeRequest);
+
 /** Adds one shoe with `POST /shoes`. */
 class CreateShoe extends Command.Service<CreateShoe>()("leveret/CreateShoe", {
-  args: { userId: Schema.String, payload: CreateShoeRequest },
+  args: { writer: Writer, attempt: ShoeAttempt },
   success: ShoesMessage,
   invalidates: () => [ShoesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, payload }) =>
-        client.shoes.create({ payload }).pipe(
-          Effect.match({
-            onSuccess: () => ShoesMessage.SavedShoe(),
-            onFailure: (error) => ShoesMessage.FailedShoe({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, attempt: { id, content } }) =>
+        send(writer, client.shoes.create({ payload: { ...content, id } }), {
+          stored: () => ShoesMessage.SavedShoe(),
+          refused: (reason) => ShoesMessage.FailedShoe({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
 /** Retires a shoe at the current time, or puts it back in use, with `PATCH /shoes/:shoeId`. */
 class SetShoeRetired extends Command.Service<SetShoeRetired>()("leveret/SetShoeRetired", {
-  args: { userId: Schema.String, shoeId: Schema.String, retire: Schema.Boolean },
+  args: { writer: Writer, shoeId: Schema.String, retire: Schema.Boolean },
   success: ShoesMessage,
   invalidates: () => [ShoesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, shoeId, retire }) =>
-        Clock.currentTimeMillis.pipe(
-          Effect.flatMap((now) =>
+      return ({ writer, shoeId, retire }) =>
+        send(
+          writer,
+          Effect.flatMap(Clock.currentTimeMillis, (now) =>
             client.shoes.update({
               params: { shoeId },
               payload: { retiredAt: retire ? now : null },
             }),
           ),
-          Effect.match({
-            onSuccess: () => ShoesMessage.ChangedShoe(),
-            onFailure: (error) => ShoesMessage.FailedChange({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
+          {
+            stored: () => ShoesMessage.ChangedShoe(),
+            refused: (reason) => ShoesMessage.FailedChange({ reason }),
+          },
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -580,8 +582,11 @@ export const ShoesCard = Html.component({
     state: FormState,
     failure: Schema.NullOr(Schema.String),
     confirming: Schema.NullOr(Schema.String),
+    /** The last shoe that the form sent. */
+    attempt: Schema.NullOr(ShoeAttempt),
   }),
   message: ShoesMessage,
+  restore: (model) => ({ ...model, state: keptForm(model.state) }),
   queries: {
     shoes: { query: ListShoes, args: userQueryArgs },
     runs: { query: ListRuns, args: userQueryArgs },
@@ -594,6 +599,7 @@ export const ShoesCard = Html.component({
       state: FormState.Closed(),
       failure: null,
       confirming: null,
+      attempt: null,
     }),
     update: {
       OpenedForm: ($) =>
@@ -618,23 +624,36 @@ export const ShoesCard = Html.component({
       SubmittedForm: ($) =>
         submitForm($.model.state, shoeRequest($.model.form), {
           ignore: () => $.evolve({}),
-          send: (request) =>
-            $.evolve({ state: FormState.Saving() }).run(
-              CreateShoe.make({ userId: $.props.userId, payload: request }),
-            ),
+          send: (content) => {
+            const next = $.evolve({ state: FormState.Saving() });
+            const { attempt } = $.model;
+            return isRepeat(attempt, content)
+              ? next.run(CreateShoe.make({ writer: writerOf($.props.userId), attempt }))
+              : next.run(
+                  MakeId.make().pipe(Command.map((id) => ShoesMessage.NamedShoe({ id, content }))),
+                );
+          },
           fail: (reason) => $.evolve({ state: FormState.Failed({ reason }) }),
         }),
+      NamedShoe: ($, { id, content }) =>
+        $.evolve({ attempt: () => ({ id, content }) }).run(
+          CreateShoe.make({ writer: writerOf($.props.userId), attempt: { id, content } }),
+        ),
       SavedShoe: ($) =>
-        $.evolve({ state: FormState.Closed() }).run(
+        $.evolve({ state: FormState.Closed(), attempt: () => null }).run(
           HtmlCommand.focus(ADD_BUTTON, () => Component.noop),
         ),
-      FailedShoe: ($, { reason }) => $.evolve({ state: FormState.Failed({ reason }) }),
+      FailedShoe: ($, { reason }) =>
+        $.evolve({
+          state: FormState.Failed({ reason }),
+          attempt: (attempt) => attemptAfter(attempt, reason),
+        }),
       AskedRetire: ($, { shoeId }) =>
         $.evolve({ confirming: $.model.confirming === shoeId ? null : shoeId, failure: null }),
       KeptShoe: ($) => $.evolve({ confirming: null }),
       ToggledRetired: ($, args) =>
         $.evolve({ failure: null, confirming: null }).run(
-          SetShoeRetired.make({ userId: $.props.userId, ...args }),
+          SetShoeRetired.make({ writer: writerOf($.props.userId), ...args }),
         ),
       ChangedShoe: ($) => $.evolve({ failure: null }),
       FailedChange: ($, { reason }) => $.evolve({ failure: reason }),

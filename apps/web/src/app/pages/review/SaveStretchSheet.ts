@@ -9,11 +9,11 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { formInput } from "../../forms.ts";
 import { clockText, numberText } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
-import { LeveretClient, StretchesTag, writeFailureText } from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { LeveretClient, StretchesTag } from "../../leveret.ts";
+import { Writer } from "../../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../../write.ts";
 import { stretchDraft, stretchFromRange } from "../../rangeInspector.ts";
 import { AppRoute } from "../../routes.ts";
-import { NO_ANSWER } from "../../scheduled.ts";
 
 /** The text fields of the sheet, and the unit of the distance. */
 const Draft = Schema.Struct({
@@ -65,21 +65,18 @@ const SHEET_ERROR_ID = "stretch-sheet-error";
 
 /** Saves a Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRangeStretch", {
-  args: { userId: Schema.String, payload: CreateStretchRequest },
+  args: { writer: Writer, payload: CreateStretchRequest },
   success: SheetMessage,
   invalidates: () => [StretchesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, payload }) =>
-        client.stretches.create({ payload }).pipe(
-          Effect.match({
-            onSuccess: ({ stretch }) => SheetMessage.SavedStretch({ name: stretch.name }),
-            onFailure: (error) => SheetMessage.FailedStretch({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, payload }) =>
+        send(writer, client.stretches.create({ payload }), {
+          stored: ({ stretch }) => SheetMessage.SavedStretch({ name: stretch.name }),
+          refused: (reason) => SheetMessage.FailedStretch({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -168,7 +165,7 @@ export const SaveStretchSheet = Html.component({
         });
         return checked.ok
           ? $.evolve({ state: SheetState.Saving() }).run(
-              CreateStretch.make({ userId: $.props.userId, payload: checked.request }),
+              CreateStretch.make({ writer: writerOf($.props.userId), payload: checked.request }),
             )
           : $.evolve({
               state: SheetState.Failed({ field: checked.field, reason: checked.reason }),

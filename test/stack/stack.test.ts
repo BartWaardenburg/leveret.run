@@ -60,6 +60,7 @@ import { PreparedRunSet } from "../../packages/contract/src/PreparedRunV2.ts";
 import { THRESHOLD_5X4M_WORKOUT } from "../../packages/workouts/src/Catalogue.ts";
 import { StretchListDocument, StretchResponse } from "../../packages/contract/src/Stretches.ts";
 import { encodeRecording } from "../../packages/ingest/src/RecordingCodec.ts";
+import { readZipEntries, zipSourceFromBytes } from "../../packages/ingest/src/Zip.ts";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -158,6 +159,14 @@ const sendText = (request: HttpClientRequest.HttpClientRequest) =>
     const response = yield* client.execute(request);
     const text = yield* response.text;
     return { status: response.status, text, headers: response.headers };
+  }).pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie);
+
+const sendBytes = (request: HttpClientRequest.HttpClientRequest) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+    const response = yield* client.execute(request);
+    const bytes = new Uint8Array(yield* response.arrayBuffer);
+    return { status: response.status, bytes, headers: response.headers };
   }).pipe(Effect.provide(FetchHttpClient.layer), Effect.orDie);
 
 const sendJson = <S extends Schema.Top>(request: HttpClientRequest.HttpClientRequest, schema: S) =>
@@ -260,6 +269,30 @@ const buildSyntheticFitBase64 = (
 
   return bytesToBase64(encoder.close());
 };
+
+/** Downloads the first archive. It has the listed size, and it holds the files of the first run. */
+const expectFirstArchive = (
+  apiUrl: string,
+  headers: Readonly<Record<string, string>>,
+  document: AccountExportDocument,
+) =>
+  Effect.gen(function* () {
+    const archive = document.archives?.[0];
+    const files = yield* sendBytes(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.get(`${apiUrl}${archive?.href ?? "/no-archive"}`),
+        headers,
+      ),
+    );
+    expect(files.status).toBe(200);
+    expect(files.bytes.byteLength).toBe(archive?.bytes);
+    const entries = yield* Effect.orDie(readZipEntries(zipSourceFromBytes(files.bytes)));
+    expect(Arr.map(entries, (entry) => entry.path)).toStrictEqual([
+      "README.txt",
+      ...Arr.map(document.runs[0]?.files ?? [], (file) => file.name),
+      "files-1.json",
+    ]);
+  });
 
 test(
   "serves /health on API and renders the SSR home page on Web",
@@ -1504,7 +1537,7 @@ test(
 test(
   "supports Wave 3 run trim/restore/export, training plan persistence, and account lifecycle",
   Effect.gen(function* () {
-    const { apiUrl } = yield* context;
+    const { apiUrl, webUrl } = yield* context;
     const authenticator = yield* makeSoftwareAuthenticator;
     const regOpts = yield* postJson(
       `${apiUrl}/auth/passkey/register/options`,
@@ -1687,6 +1720,22 @@ test(
     expect(exportDoc.status).toBe(200);
     expect(exportDoc.data.plan?.goalRace?.name).toBe("Berlin Marathon");
     expect(exportDoc.data.runs).toHaveLength(1);
+
+    yield* expectFirstArchive(apiUrl, headers, exportDoc.data);
+
+    // A download link of the web page works only for the user that the page shows.
+    const cookie = { cookie: `${SESSION_COOKIE_NAME}=${regVerify.data.sessionToken}` };
+    for (const path of ["/account/export?", "/account/export/files?archive=0&"]) {
+      const download = (userId: string) =>
+        sendBytes(
+          HttpClientRequest.setHeaders(
+            HttpClientRequest.get(`${webUrl}/api${path}page-user=${userId}`),
+            cookie,
+          ),
+        );
+      expect((yield* download(regVerify.data.userId)).status, path).toBe(200);
+      expect((yield* download("another-user")).status, path).toBe(401);
+    }
 
     // Account deletion schedule (revokes watch) and cancel
     const scheduled = yield* postJson(

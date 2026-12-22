@@ -45,9 +45,10 @@ import {
   shownValue,
   StretchesTag,
   userQueryArgs,
-  writeFailureText,
 } from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { keptForm } from "../../forms.ts";
+import { Writer } from "../../pageUser.ts";
+import { send, writerOf } from "../../write.ts";
 import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
 import { routeMap } from "./RoutesLibrary.ts";
 
@@ -88,22 +89,18 @@ type StretchesMessage = typeof StretchesMessage.Type;
 
 /** Saves one Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateStretch", {
-  args: { userId: Schema.String, payload: CreateStretchRequest },
+  args: { writer: Writer, payload: CreateStretchRequest },
   success: StretchesMessage,
   invalidates: () => [StretchesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, payload }) =>
-        client.stretches.create({ payload }).pipe(
-          Effect.match({
-            onSuccess: ({ stretch }) => StretchesMessage.SavedStretch({ name: stretch.name }),
-            onFailure: (error) =>
-              StretchesMessage.FailedStretch({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, payload }) =>
+        send(writer, client.stretches.create({ payload }), {
+          stored: ({ stretch }) => StretchesMessage.SavedStretch({ name: stretch.name }),
+          refused: (reason) => StretchesMessage.FailedStretch({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -945,6 +942,7 @@ export const StretchesLibrary = Html.component({
     chosen: Schema.NullOr(Schema.String),
   }),
   message: StretchesMessage,
+  restore: (model) => ({ ...model, state: keptForm(model.state) }),
   queries: {
     stretches: { query: ListStretches, args: userQueryArgs },
     routes: { query: ListRoutes, args: userQueryArgs },
@@ -968,7 +966,7 @@ export const StretchesLibrary = Html.component({
           ignore: () => $.evolve({}),
           send: (request) =>
             $.evolve({ state: FormState.Saving() }).run(
-              CreateStretch.make({ userId: $.props.userId, payload: request }),
+              CreateStretch.make({ writer: writerOf($.props.userId), payload: request }),
             ),
           fail: (reason) => $.evolve({ state: FormState.Failed({ reason }) }),
         }),

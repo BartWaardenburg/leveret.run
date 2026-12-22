@@ -1,4 +1,3 @@
-import type { RunSummary } from "@leveret/contract/Runs";
 import type { Workout } from "@leveret/contract/Workout";
 import { instantiate, TEMPLATES, THRESHOLD_5X4M_WORKOUT } from "@leveret/workouts";
 import { describe, expect, it } from "@effect/vitest";
@@ -7,15 +6,12 @@ import * as Effect from "effect/Effect";
 import { decodePolyline, elevationGainM, encodePolyline, routeShape } from "@leveret/models/Route";
 import { routeFromGpx } from "../src/app/gpx.ts";
 import {
-  applyAdaptation,
   newAdaptation,
   parseClock,
   planDiff,
-  predictRace,
   raceSplits,
   seasonOf,
-  seasonWeeks,
-  starterWeeks,
+  withAdaptation,
 } from "../src/app/plan.ts";
 import { TEMPLATE_WORKOUTS } from "../src/app/pages/prepare/workoutEdit.ts";
 import {
@@ -29,9 +25,10 @@ import {
   workLengthUnit,
   workoutSeconds,
   workoutVerdict,
+  timedWorkout,
   wPrimeTrace,
 } from "../src/app/workoutCatalogue.ts";
-import { sampleRun } from "./apiFake.ts";
+import { blockWeeks } from "./blockWeeks.ts";
 
 /** A track point without elevation. */
 const at = (lat: number, lon: number) => ({ lat, lon, ele: null });
@@ -115,14 +112,6 @@ describe("the GPX import", () => {
   });
 });
 
-/** A run with a speed per watt of `economy` at 250 W. */
-const runAt = (id: string, economy: number): RunSummary => ({
-  ...sampleRun,
-  id,
-  averagePowerW: 250,
-  averageSpeedMps: 250 * economy,
-});
-
 describe("the training plan", () => {
   it("reads h:mm:ss and mm:ss and refuses other text", () => {
     expect(parseClock("1:45:00")).toBe(6300);
@@ -132,52 +121,14 @@ describe("the training plan", () => {
     expect(parseClock("fast")).toBeNull();
   });
 
-  it("predicts a race only with a CP and 3 runs with power, inside its range", () => {
-    const runs = [runAt("a", 0.0128), runAt("b", 0.0132), runAt("c", 0.0136)];
-    expect(predictRace("half", null, runs)).toBeNull();
-    expect(predictRace("half", 280, Arr.take(runs, 2))).toBeNull();
-    const prediction = predictRace("half", 280, runs);
-    expect(prediction).not.toBeNull();
-    if (prediction !== null) {
-      expect(prediction.lowSeconds).toBeLessThan(prediction.seconds);
-      expect(prediction.seconds).toBeLessThan(prediction.highSeconds);
-      expect(prediction.powerWatts).toBeLessThan(280);
-      expect(prediction.economy).toBeCloseTo(0.0132, 6);
-    }
-    const fiveK = predictRace("5k", 280, runs);
-    expect(fiveK?.powerWatts ?? 0).toBeGreaterThan(prediction?.powerWatts ?? Infinity);
-  });
-
-  it("builds 12 weeks of base, build, peak and taper from the fitness", () => {
-    const weeks = seasonWeeks(50);
-    expect(weeks).toHaveLength(12);
-    expect(weeks[0]).toStrictEqual({
-      week: 1,
-      phase: "base",
-      load: 350,
-      isDeload: false,
-      isBRace: false,
-    });
-    expect(weeks[3]?.isDeload).toBe(true);
-    expect(weeks[7]?.isDeload).toBe(true);
-    expect(Arr.dedupe(Arr.map(weeks, (week) => week.phase))).toStrictEqual([
-      "base",
-      "build",
-      "peak",
-      "taper",
-    ]);
-    expect(seasonWeeks(null)[0]?.load).toBe(280);
-  });
-
   it("changes only the weeks of a plan change and lists them in the diff", () => {
-    const weeks = starterWeeks(50, "2026-12-14");
+    const weeks = blockWeeks("2026-12-14");
     const before = seasonOf(weeks);
     const vacation = newAdaptation("vacation", "2027-01-11", "vacation");
-    const after = seasonOf(applyAdaptation(vacation, weeks));
-    expect(before).toStrictEqual(seasonWeeks(50));
+    const after = seasonOf(withAdaptation({ weeks, adaptations: [] }, vacation).weeks);
     expect(planDiff(before, after)).toStrictEqual([
-      { week: 5, phase: "build", before: 402, after: 121 },
-      { week: 6, phase: "build", before: 424, after: 360 },
+      { week: 5, phase: "build", before: 380, after: 114 },
+      { week: 6, phase: "build", before: 400, after: 340 },
     ]);
     expect(planDiff(before, before)).toStrictEqual([]);
   });
@@ -193,6 +144,35 @@ describe("the training plan", () => {
 
 describe("the workout builder", () => {
   const physiology = { cpWatts: 250, wPrimeJoules: 20_000 };
+
+  it("checks a distance step above the CP with the speed of the runner", () => {
+    const interval: Workout = {
+      ...THRESHOLD_5X4M_WORKOUT,
+      elements: [
+        {
+          type: "step",
+          kind: "work",
+          name: "Fast kilometre",
+          end: { type: "meters", meters: 1000 },
+          target: { type: "watts", minWatts: 300, maxWatts: 300 },
+        },
+      ],
+    };
+    expect(hasBalance(timedWorkout(interval, physiology))).toBe(false);
+
+    // 300 W at 0.0125 m/s per watt is 3.75 m/s, so the step takes 267 s and 13.3 kJ.
+    const fast = { ...physiology, speedPerWatt: 0.0125 };
+    expect(hasBalance(timedWorkout(interval, fast))).toBe(true);
+    expect(workoutVerdict(interval, fast)).toStrictEqual({ ok: true });
+    expect(lowestBalance(wPrimeTrace(timedWorkout(interval, fast), fast))).toBeCloseTo(6666.7, 0);
+
+    // The same distance takes a slower runner 417 s, more than the W' of 20 kJ holds.
+    const slow = { ...physiology, speedPerWatt: 0.008 };
+    expect(workoutVerdict(interval, slow)).toMatchObject({
+      ok: false,
+      stepName: "Fast kilometre",
+    });
+  });
   const templateOf = (id: string): Workout => Effect.runSync(Effect.orDie(instantiate(id, {})));
   const easy = templateOf("easy");
 

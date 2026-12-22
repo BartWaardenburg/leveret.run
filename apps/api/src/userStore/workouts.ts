@@ -27,6 +27,7 @@ import {
   type DeleteEntityResult,
   PlanWriteError,
   type PutWorkoutResult,
+  type StoredList,
   type UserStoreError,
   type UserStoreMigrationError,
   type UserStoreSql,
@@ -35,7 +36,8 @@ import {
   decodeRow,
   incrementChangeSeq,
   migrateStore,
-  readableRows,
+  readableList,
+  readableRow,
   readTimeZone,
 } from "./store.ts";
 
@@ -69,28 +71,63 @@ const decodeWorkout = (raw: unknown): Effect.Effect<SavedWorkout, UserStoreError
     }),
   );
 
-/** Reads one saved workout, also a deleted one. */
+/** The columns that a delete needs. They hold no JSON, so they decode also in a corrupt row. */
+const RawVersionRow = Schema.Struct({
+  revision: Schema.Finite,
+  deleted_at: Schema.NullOr(Schema.Finite),
+  change_seq: Schema.Finite,
+});
+
+/** The values of a stored workout that a delete checks. */
+interface WorkoutVersion {
+  readonly revision: number;
+  readonly deleted: boolean;
+  readonly changeSeq: number;
+}
+
+/** A row before a write. A row that does not decode takes only a delete. */
+type StoredWorkoutRow =
+  | { readonly state: "none" }
+  | { readonly state: "readable"; readonly version: SavedWorkout }
+  | { readonly state: "unreadable"; readonly version: WorkoutVersion };
+
+/** Reads one saved workout, also a deleted one. A failure of the query still fails. */
 export const readWorkout = <R>(
   sql: UserStoreSql<R>,
   id: string,
-): Effect.Effect<SavedWorkout | null, UserStoreError, R> =>
+): Effect.Effect<StoredWorkoutRow, UserStoreError, R> =>
   Effect.gen(function* () {
     const first = Arr.head(yield* sql.exec("SELECT * FROM workouts WHERE id = ?", [id]));
-    return Option.isNone(first) ? null : yield* decodeWorkout(first.value);
+    if (Option.isNone(first)) {
+      return { state: "none" };
+    }
+    const workout = yield* readableRow(first.value, decodeWorkout);
+    if (Option.isSome(workout)) {
+      return { state: "readable", version: workout.value };
+    }
+    const row = yield* decodeRow(RawVersionRow, "workouts.version", first.value);
+    return {
+      state: "unreadable",
+      version: {
+        revision: row.revision,
+        deleted: row.deleted_at !== null,
+        changeSeq: row.change_seq,
+      },
+    };
   });
 
 /** Lists the saved workouts, the latest change first. */
 export const listWorkouts = <R>(
   sql: UserStoreSql<R>,
   includeDeleted: boolean,
-): Effect.Effect<ReadonlyArray<SavedWorkout>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredList<SavedWorkout>, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql);
     const rows = yield* sql.exec(
       `SELECT * FROM workouts ${includeDeleted ? "" : "WHERE deleted_at IS NULL"}
        ORDER BY updated_at DESC, id ASC`,
     );
-    return yield* readableRows(rows, decodeWorkout);
+    return yield* readableList(rows, decodeWorkout);
   });
 
 const invalid = (message: string): PlanWriteError =>
@@ -273,7 +310,15 @@ export const putWorkout = <R>(
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql);
-      const stored = yield* readWorkout(sql, id);
+      const row = yield* readWorkout(sql, id);
+      if (row.state === "unreadable") {
+        return yield* invalid(
+          row.version.deleted
+            ? `Workout ${id} was deleted and does not read. Save a new workout.`
+            : `Workout ${id} does not read. Delete its revision ${row.version.revision} and save a new workout.`,
+        );
+      }
+      const stored = row.state === "readable" ? row.version : null;
       const content = contentOf(request, stored);
       const json = yield* checkedJson(id, content.workout);
       if (stored !== null && isSameContent(content, stored)) {
@@ -289,7 +334,8 @@ export const putWorkout = <R>(
   );
 
 /**
- * Marks a workout as deleted. A scheduled run keeps its snapshot. A repeat
+ * Marks a workout as deleted, also one whose document does not decode. A
+ * scheduled run keeps its snapshot. A repeat
  * gives the same answer, and a workout that never existed gives `null`. A
  * repeat after a restore names an old revision and conflicts.
  */
@@ -306,11 +352,14 @@ export const deleteWorkout = <R>(
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql);
-      const stored = yield* readWorkout(sql, id);
-      if (stored === null || stored.deleted) {
-        return stored === null ? null : { deletedId: id, changeSeq: stored.changeSeq };
+      const row = yield* readWorkout(sql, id);
+      if (row.state === "none") {
+        return null;
       }
-      if (stored.revision !== baseRevision) {
+      if (row.version.deleted) {
+        return { deletedId: id, changeSeq: row.version.changeSeq };
+      }
+      if (row.version.revision !== baseRevision) {
         return yield* conflict(id);
       }
       const changeSeq = yield* incrementChangeSeq(sql);
