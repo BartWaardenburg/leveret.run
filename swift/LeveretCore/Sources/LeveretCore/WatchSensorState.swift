@@ -139,4 +139,16 @@ public enum PodConnectionState: Hashable, Sendable {
             return "Connected, \(battery)%"
         }
     }
+
+    /// The state without the battery, such as `Connected` or `Found 2 pods`, for a screen that shows the battery apart.
+    public var title: String {
+        if case .connected = self { return "Connected" }
+        return statusText
+    }
+
+    /// The battery of a connected pod, such as `86%` or `Battery --`, or `nil` without a connected pod.
+    public var batteryText: String? {
+        guard case let .connected(_, battery) = self else { return nil }
+        return LeveretCore.batteryPercent(battery).map { "\($0)%" } ?? "Battery --"
+    }
 }

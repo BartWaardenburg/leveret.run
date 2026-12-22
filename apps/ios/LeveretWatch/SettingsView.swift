@@ -44,28 +44,53 @@ struct SettingsView: View {
     }
 }
 
-/// A full-width settings row, 56 points high: the title, and the current value at the trailing edge.
+/// A full-width settings row, at least 56 points high: the title, and the current value at the trailing edge.
+///
+/// A `detail` is a second value, such as the power window next to the power source, in its own text.
+/// The value moves under the title when the row does not fit the width, for example at a large text size.
 struct SettingsRow: View {
     let title: String
     let value: String
+    var detail: String?
     var valueColour: Color = Tokens.Watch.label
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            Text(value)
-                .font(Tokens.Font.watchNumber(size: 16))
-                .foregroundStyle(valueColour)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                titleText
+                Spacer(minLength: 4)
+                valueText
+                    .multilineTextAlignment(.trailing)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                titleText
+                valueText
+            }
         }
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.primaryTarget, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .watchFont(.text(.semibold), size: 17)
+            .foregroundStyle(.white)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var valueText: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(value)
+                .foregroundStyle(valueColour)
+            if let detail {
+                Text(detail)
+                    .foregroundStyle(Tokens.Watch.label)
+            }
+        }
+        .watchFont(.number, size: 16)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -79,9 +104,8 @@ struct SettingsLabel: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 13, weight: .semibold))
+            .watchFont(.text(.semibold), size: 14)
             .foregroundStyle(Tokens.Watch.label)
-            .lineLimit(1)
     }
 }
 
@@ -100,10 +124,10 @@ struct OptionSegments<Value: Hashable>: View {
                     choose(option)
                 } label: {
                     Text(label(option))
-                        .font(.system(size: 15, weight: .bold).monospacedDigit())
+                        .watchFont(.text(.bold), size: 15)
                         .foregroundStyle(selected ? Tokens.Watch.ground : Tokens.Watch.label)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.touchTarget)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -132,7 +156,7 @@ private struct RunSettingsView: View {
                 ) { store.settings.powerSmoothing = $0 }
                 .listRowBackground(Color.clear)
             } header: {
-                SettingsLabel("Power shown")
+                SettingsLabel("Power smoothing")
             }
             Section {
                 OptionSegments(
@@ -145,7 +169,7 @@ private struct RunSettingsView: View {
                 SettingsLabel("Auto-pause")
             } footer: {
                 Text(autoPauseFooter)
-                    .font(.system(size: 12))
+                    .watchFont(.text(.regular), size: 13)
                     .foregroundStyle(Tokens.Watch.label)
             }
             Section {
@@ -176,15 +200,16 @@ private struct RunSettingsView: View {
     private var autoPauseFooter: String {
         switch store.settings.autoPause {
         case .off: return "The clock never stops by itself."
-        case .easyRuns: return "Easy runs only. Workouts and races keep counting."
+        case .easyRuns: return "Easy runs only."
         case .always: return "Every run except a race."
         }
     }
 
+    /// The goal time, and the power cap on a second line when the goal has one.
     private var raceText: String {
         let goal = WatchFormat.clock(store.race.goalSec)
         guard let cap = store.race.powerCapW else { return goal }
-        return "\(goal), ≤\(Int(cap.rounded())) W"
+        return "\(goal)\n≤\(Int(cap.rounded())) W"
     }
 }
 
@@ -199,7 +224,7 @@ private struct WatchStatusView: View {
             SettingsRow(title: "Battery", value: battery.percent.map { "\($0)%" } ?? "--")
             SettingsRow(
                 title: "Low Power",
-                value: battery.lowPowerMode ? "On, AOD off" : "Off",
+                value: battery.lowPowerMode ? "On\nAOD off" : "Off",
                 valueColour: battery.lowPowerMode ? Tokens.Watch.under : Tokens.Watch.label
             )
             NavigationLink {
@@ -234,7 +259,9 @@ private struct RaceGoalView: View {
             VStack(alignment: .leading, spacing: 8) {
                 SettingsLabel("Goal time")
                 Text(WatchFormat.clock(goalMinutes * 60))
-                    .font(Tokens.Font.watchHero(size: 38))
+                    .watchFont(.hero, size: 38)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .foregroundStyle(.white)
                     .focusable()
                     .digitalCrownRotation(
@@ -246,23 +273,21 @@ private struct RaceGoalView: View {
                         isContinuous: false,
                         isHapticFeedbackEnabled: true
                     )
-                HStack(spacing: 8) {
-                    Button("-1 min") { goalMinutes = max(goalMinutes - 1, RaceSettings.goalRange.lowerBound / 60) }
-                        .buttonStyle(WatchButtonStyle(.secondary))
-                    Button("+1 min") { goalMinutes = min(goalMinutes + 1, RaceSettings.goalRange.upperBound / 60) }
-                        .buttonStyle(WatchButtonStyle(.secondary))
-                }
+                StepButtons(
+                    lower: ("-1 min", { goalMinutes = max(goalMinutes - 1, RaceSettings.goalRange.lowerBound / 60) }),
+                    raise: ("+1 min", { goalMinutes = min(goalMinutes + 1, RaceSettings.goalRange.upperBound / 60) })
+                )
                 SettingsLabel("Power cap")
                     .padding(.top, 6)
-                Text(capWatts > 0 ? "≤\(Int(capWatts)) W" : "Off")
-                    .font(Tokens.Font.watchHero(size: 30))
+                Text(capWatts > 0 ? "≤\(Int(capWatts)) W" : "No cap")
+                    .watchFont(.hero, size: 30)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .foregroundStyle(.white)
-                HStack(spacing: 8) {
-                    Button("-5 W") { capWatts = stepCap(by: -5) }
-                        .buttonStyle(WatchButtonStyle(.secondary))
-                    Button("+5 W") { capWatts = stepCap(by: 5) }
-                        .buttonStyle(WatchButtonStyle(.secondary))
-                }
+                StepButtons(
+                    lower: ("\u{2212}5 W", { capWatts = stepCap(by: -5) }),
+                    raise: ("+5 W", { capWatts = stepCap(by: 5) })
+                )
                 Button("No cap") { capWatts = 0 }
                     .buttonStyle(WatchButtonStyle(.outline))
             }
@@ -287,5 +312,25 @@ private struct RaceGoalView: View {
         let next = capWatts + delta
         if next < RaceSettings.powerCapRange.lowerBound { return 0 }
         return min(next, RaceSettings.powerCapRange.upperBound)
+    }
+}
+
+/// Two secondary buttons that step a value down and up. They stack when they do not fit side by side.
+struct StepButtons: View {
+    let lower: (title: String, action: () -> Void)
+    let raise: (title: String, action: () -> Void)
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { buttons }
+            VStack(spacing: 8) { buttons }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button(lower.title, action: lower.action)
+            .buttonStyle(WatchButtonStyle(.secondary))
+        Button(raise.title, action: raise.action)
+            .buttonStyle(WatchButtonStyle(.secondary))
     }
 }

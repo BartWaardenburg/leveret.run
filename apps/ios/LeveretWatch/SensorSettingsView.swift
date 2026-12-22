@@ -21,8 +21,9 @@ struct SensorSettingsView: View {
                 SourcePowerView(store: store)
             } label: {
                 SettingsRow(
-                    title: "Source",
-                    value: "\(store.settings.powerSource.label), \(store.settings.powerSmoothing.seconds) s"
+                    title: "Power",
+                    value: store.settings.powerSource.label,
+                    detail: "\(store.settings.powerSmoothing.seconds) s"
                 )
             }
             Button {
@@ -58,14 +59,17 @@ private struct PodPairingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                Text(scanner.state.statusText)
-                    .font(.system(size: 20, weight: .bold).monospacedDigit())
-                    .foregroundStyle(statusColour)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) { statusTexts }
+                    VStack(alignment: .leading, spacing: 2) { statusTexts }
+                }
+                .watchFont(.text(.bold), size: 22)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityElement(children: .combine)
                 if let problem = scanner.problem {
                     Text(problem)
-                        .font(.system(size: 13, weight: .semibold))
+                        .watchFont(.text(.semibold), size: 15)
                         .foregroundStyle(Tokens.Watch.over)
                 }
                 content
@@ -76,11 +80,21 @@ private struct PodPairingView: View {
         .onDisappear { scanner.stop() }
     }
 
+    /// The state and the battery side by side. They stack when the row does not fit the width.
+    @ViewBuilder private var statusTexts: some View {
+        Text(scanner.state.title)
+            .foregroundStyle(statusColour)
+        if let battery = scanner.state.batteryText {
+            Text(battery)
+                .foregroundStyle(Tokens.Watch.label)
+        }
+    }
+
     @ViewBuilder private var content: some View {
         switch scanner.state {
         case .none:
-            Text("Pair a pod for power, pace and distance.")
-                .font(.system(size: 14))
+            Text("Pair power pod for power and pace.")
+                .watchFont(.text(.regular), size: 15)
                 .foregroundStyle(Tokens.Watch.label)
             Button("Scan") { scanner.scan() }
                 .buttonStyle(WatchButtonStyle(.primary))
@@ -88,7 +102,7 @@ private struct PodPairingView: View {
             HStack(spacing: 8) {
                 ProgressView().tint(Tokens.Watch.inTarget).frame(width: 24)
                 Text("Move the pod to wake it.")
-                    .font(.system(size: 14))
+                    .watchFont(.text(.regular), size: 15)
                     .foregroundStyle(Tokens.Watch.label)
             }
             Button("Stop") { scanner.cancelScan() }
@@ -108,9 +122,9 @@ private struct PodPairingView: View {
         case let .connected(name, _):
             HStack(spacing: 8) {
                 Text(name)
-                    .font(.system(size: 17, weight: .semibold))
+                    .watchFont(.text(.semibold), size: 17)
                     .foregroundStyle(.white)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Spacer(minLength: 4)
                 if scanner.pairingId != nil {
                     ProgressView().tint(Tokens.Watch.inTarget).frame(width: 24)
@@ -149,12 +163,12 @@ private struct FoundPodRow: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(pod.name)
-                    .font(.system(size: 17, weight: .bold))
+                    .watchFont(.text(.bold), size: 17)
                     .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                 Text(signalText)
-                    .font(.system(size: 12))
+                    .watchFont(.text(.regular), size: 13)
                     .foregroundStyle(Tokens.Watch.label)
             }
             Spacer(minLength: 4)
@@ -162,11 +176,12 @@ private struct FoundPodRow: View {
                 ProgressView().tint(Tokens.Watch.inTarget).frame(width: 24)
             } else {
                 Text("Pair")
-                    .font(.system(size: 15, weight: .bold))
+                    .watchFont(.text(.bold), size: 15)
                     .foregroundStyle(Tokens.Watch.inTarget)
             }
         }
         .padding(.horizontal, 12)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.primaryTarget)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Tokens.Watch.raised))
         .contentShape(Rectangle())
@@ -220,7 +235,9 @@ private struct CalibrationView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
                 Text(CalibrationFactor(factor).text)
-                    .font(Tokens.Font.watchHero(size: 46))
+                    .watchFont(.hero, size: 46)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .foregroundStyle(field == .factor ? .white : Tokens.Watch.label)
                     .frame(maxWidth: .infinity)
                     .focusable()
@@ -236,10 +253,10 @@ private struct CalibrationView: View {
                     .accessibilityLabel("Calibration factor")
                     .accessibilityValue(CalibrationFactor(factor).text)
                 HStack(spacing: 8) {
-                    Button { step(by: -1) } label: { Text("-").font(.system(size: 24, weight: .bold)) }
+                    Button { step(by: -1) } label: { Text("-").watchFont(.text(.bold), size: 24) }
                         .buttonStyle(WatchButtonStyle(.secondary, minHeight: 52))
                         .accessibilityLabel("Lower")
-                    Button { step(by: 1) } label: { Text("+").font(.system(size: 24, weight: .bold)) }
+                    Button { step(by: 1) } label: { Text("+").watchFont(.text(.bold), size: 24) }
                         .buttonStyle(WatchButtonStyle(.secondary, minHeight: 52))
                         .accessibilityLabel("Raise")
                 }
@@ -260,8 +277,8 @@ private struct CalibrationView: View {
                 }
                 .buttonStyle(WatchButtonStyle(.outline))
                 .padding(.top, 4)
-                Text("Next run uses \(CalibrationFactor(factor).text)")
-                    .font(.system(size: 12))
+                Text("Applies next run")
+                    .watchFont(.text(.regular), size: 14)
                     .foregroundStyle(Tokens.Watch.label)
                     .frame(maxWidth: .infinity)
             }
@@ -330,13 +347,15 @@ private struct HelperRow: View {
         Button(action: action) {
             HStack {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .watchFont(.text(.semibold), size: 15)
                     .foregroundStyle(.white)
                 Spacer(minLength: 4)
                 Text(value)
-                    .font(Tokens.Font.watchNumber(size: 17))
+                    .watchFont(.number, size: 17)
                     .foregroundStyle(selected ? Tokens.Watch.inTarget : Tokens.Watch.label)
             }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: Tokens.Watch.touchTarget)
             .background(
@@ -363,11 +382,9 @@ private struct SourcePowerView: View {
                     selection: store.settings.powerSource
                 ) { store.settings.powerSource = $0 }
                 .listRowBackground(Color.clear)
-            } header: {
-                SettingsLabel("Sensor")
             } footer: {
                 Text(sourceFooter)
-                    .font(.system(size: 12))
+                    .watchFont(.text(.regular), size: 13)
                     .foregroundStyle(Tokens.Watch.label)
             }
             Section {
@@ -378,17 +395,17 @@ private struct SourcePowerView: View {
                 ) { store.settings.powerSmoothing = $0 }
                 .listRowBackground(Color.clear)
             } header: {
-                SettingsLabel("Power shown")
+                SettingsLabel("Power smoothing")
             }
         }
-        .navigationTitle("Source")
+        .navigationTitle("Power source")
         .tint(Tokens.Watch.inTarget)
     }
 
     private var sourceFooter: String {
         switch store.settings.powerSource {
-        case .auto: return "Pod when it is connected at the start. A run keeps one source."
-        case .pod: return "The start waits for the pod. A run keeps one source."
+        case .auto: return "Uses pod if connected. One source per run."
+        case .pod: return "Waits for the pod. One source per run."
         case .watch: return "Watch power, also with a pod."
         }
     }

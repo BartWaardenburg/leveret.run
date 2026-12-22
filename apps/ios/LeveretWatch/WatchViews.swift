@@ -1,3 +1,4 @@
+import LeveretAPI
 import LeveretCore
 import SwiftUI
 
@@ -207,11 +208,13 @@ struct WatchButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .bold))
+            .watchFont(.text(.bold), size: 17)
             .foregroundStyle(foreground)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .minimumScaleFactor(0.8)
             .padding(.horizontal, 10)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, minHeight: minHeight)
             .background(Capsule().fill(fill))
             .overlay(Capsule().strokeBorder(stroke, lineWidth: 1.5))
@@ -254,9 +257,10 @@ struct HoldToConfirmButton: View {
     let accessibilityHint: String
     let action: () -> Void
     @State private var progress = 0.0
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 10) {
+        layout {
             ZStack {
                 Circle().stroke(Color.white.opacity(0.3), lineWidth: 3)
                 Circle().trim(from: 0, to: progress)
@@ -264,15 +268,19 @@ struct HoldToConfirmButton: View {
                     .rotationEffect(.degrees(-90))
             }
             .frame(width: 24, height: 24)
+            // The title wraps to as many lines as the text size needs, so no word of the action drops.
             Text(title)
-                .font(.system(size: 16, weight: .bold))
+                .watchFont(.text(.bold), size: 16)
                 .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.primaryTarget)
-        .background(Capsule().fill(fill))
-        .contentShape(Capsule())
+        .background(shape.fill(fill))
+        .contentShape(shape)
         .onLongPressGesture(minimumDuration: Self.holdSeconds) {
             action()
         } onPressingChanged: { pressing in
@@ -288,27 +296,45 @@ struct HoldToConfirmButton: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { action() }
     }
+
+    /// The ring sits before the title. At an accessibility text size the ring sits above it, so a long word of the
+    /// title keeps the full width of the button.
+    private var layout: AnyLayout {
+        textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 10))
+    }
+
+    /// A capsule at one line. A taller button keeps the same corner radius, so a wrapped title stays inside the fill.
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Tokens.Watch.primaryTarget / 2, style: .circular)
+    }
 }
 
-/// An uppercase monospaced micro label.
+/// A monospaced micro label in uppercase styling: the name of a screen or of a metric, such as `LAP PACE`.
+///
+/// VoiceOver reads the text in sentence case. A live label keeps its place, so it grows only a little with the text size.
 struct MicroLabel: View {
     let text: String
-    var size: CGFloat = 12
-    var colour: Color = Tokens.Watch.label
+    let size: CGFloat
+    let colour: Color
+    let role: WatchTextRole
 
-    init(_ text: String, size: CGFloat = 12, colour: Color = Tokens.Watch.label) {
+    init(_ text: String, size: CGFloat = 12, colour: Color = Tokens.Watch.label, role: WatchTextRole = .content) {
         self.text = text
         self.size = size
         self.colour = colour
+        self.role = role
     }
 
     var body: some View {
         Text(text.uppercased())
-            .font(Tokens.Font.watchMicro(size: size))
+            .watchFont(.micro, size: size, role: role)
             .tracking(0.6)
             .foregroundStyle(colour)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
+            .accessibilityLabel(text)
     }
 }
 
@@ -391,60 +417,90 @@ func stepKindColour(_ kind: PreparedStepKind) -> Color {
     }
 }
 
-/// Shows the six-character pairing code on the black ground until a runner claims it on the web.
+/// The pairing screens on the black ground: Pair Watch, the code until a runner claims it, and the problems.
 struct PairingView: View {
     let model: WatchModel
 
     var body: some View {
-        VStack(spacing: 8) {
-            switch model.pairing {
-            case .noServer:
-                LeveretMark().frame(width: 36, height: 36)
-                Text("No server")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Tokens.Watch.over)
-            case .unpaired, .paired:
-                LeveretMark().frame(width: 44, height: 44)
-                Text("Leveret")
-                    .font(.system(size: 26, weight: .heavy))
-                    .foregroundStyle(Tokens.Watch.label)
-                Button("Pair") { model.startPairing() }
-                    .buttonStyle(WatchButtonStyle(.primary))
-                    .padding(.top, 4)
-            case .requesting:
-                ProgressView().tint(Tokens.Watch.inTarget)
-            case let .showing(code):
-                HStack(spacing: 6) {
-                    LeveretMark().frame(width: 16, height: 16)
-                    MicroLabel("Pair watch", size: 13)
-                    Spacer()
+        ScrollView {
+            VStack(spacing: 8) {
+                switch model.pairing {
+                case .noServer:
+                    LeveretMark().frame(width: 36, height: 36)
+                    Text("Cannot reach Leveret")
+                        .watchFont(.text(.semibold), size: 17)
+                        .foregroundStyle(Tokens.Watch.over)
+                        .multilineTextAlignment(.center)
+                case .unpaired, .paired:
+                    LeveretMark().frame(width: 44, height: 44)
+                    Text("Leveret")
+                        .watchFont(.text(.heavy), size: 26)
+                        .foregroundStyle(Tokens.Watch.label)
+                    Button("Pair Watch") { model.startPairing() }
+                        .buttonStyle(WatchButtonStyle(.primary))
+                        .padding(.top, 4)
+                case .requesting:
+                    ProgressView().tint(Tokens.Watch.inTarget)
+                case let .showing(code):
+                    PairingCodePanel(model: model, code: code)
+                case let .failed(message):
+                    Text(message)
+                        .watchFont(.text(.semibold), size: 17)
+                        .foregroundStyle(Tokens.Watch.over)
+                        .multilineTextAlignment(.center)
+                    Button("New code") { model.startPairing() }
+                        .buttonStyle(WatchButtonStyle(.primary))
                 }
-                Text(code.code)
-                    .font(Tokens.Font.watchHero(size: 40))
-                    .tracking(2)
-                    .foregroundStyle(.white)
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-                    .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
-                Text("Open Leveret on iPhone or the web")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Tokens.Watch.label)
-                    .multilineTextAlignment(.center)
-                Button("Cancel") { model.cancelPairing() }
-                    .buttonStyle(WatchButtonStyle(.outline))
-            case let .failed(message):
-                Text(message)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Tokens.Watch.over)
-                    .multilineTextAlignment(.center)
-                Button("New code") { model.startPairing() }
-                    .buttonStyle(WatchButtonStyle(.primary))
             }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 160)
         }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Tokens.Watch.ground)
         .onDisappear { model.cancelPairing() }
+    }
+}
+
+/// The pairing code with the time left, where to enter it, the wait state and Cancel.
+private struct PairingCodePanel: View {
+    let model: WatchModel
+    let code: WatchPairingCode
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                LeveretMark().frame(width: 16, height: 16)
+                MicroLabel("Pair watch", size: 13)
+                Spacer()
+            }
+            Text(WatchPairingText.grouped(code.code))
+                .watchFont(.hero, size: 40)
+                .foregroundStyle(.white)
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+                .accessibilityLabel(code.code.map(String.init).joined(separator: " "))
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                if let left = WatchPairingText.timeLeft(
+                    expiresAtMs: code.expiresAt,
+                    nowMs: Int64(context.date.timeIntervalSince1970 * 1000)
+                ) {
+                    Text(left)
+                        .watchFont(.number, size: 15)
+                        .foregroundStyle(.white)
+                }
+            }
+            Text("Open Leveret on iPhone\nor leveret.run/watch")
+                .watchFont(.text(.regular), size: 14)
+                .foregroundStyle(Tokens.Watch.label)
+                .multilineTextAlignment(.center)
+            Text("Waiting...")
+                .watchFont(.text(.medium), size: 13)
+                .foregroundStyle(Tokens.Watch.label)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Tokens.Watch.raised))
+            Button("Cancel") { model.cancelPairing() }
+                .buttonStyle(WatchButtonStyle(.outline))
+        }
     }
 }
 
@@ -476,7 +532,7 @@ struct HomeView: View {
                         Button { start(plan) } label: {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text(plan.name)
-                                    .font(.system(size: 17, weight: .bold))
+                                    .watchFont(.text(.bold), size: 17)
                                     .foregroundStyle(.white)
                                     .lineLimit(2)
                                 WorkoutStrip(plan: plan, activeIndex: nil, progress: nil)
@@ -486,12 +542,12 @@ struct HomeView: View {
                         }
                     }
                     Button { start(.unstructured) } label: {
-                        LauncherRow(title: "Free Run", detail: "Open pace & power", trailing: nil)
+                        LauncherRow(title: "Open run", detail: "Pace and power", trailing: nil)
                     }
                     Button { start(.halfMarathon) } label: {
                         LauncherRow(
-                            title: "Half Marathon",
-                            detail: "Race mode",
+                            title: "Half marathon",
+                            detail: nil,
                             trailing: WatchFormat.clock(settings.race.goalSec)
                         )
                     }
@@ -507,7 +563,9 @@ struct HomeView: View {
                     }
                 } footer: {
                     if model.fetch == .offline {
-                        MicroLabel("Offline, cached runs", size: 11, colour: Tokens.Watch.under)
+                        Text("Cannot reach Leveret")
+                            .watchFont(.text(.semibold), size: 13)
+                            .foregroundStyle(Tokens.Watch.under)
                     }
                 }
                 if !model.uploads.isEmpty || model.otherAccountRecordings > 0 {
@@ -543,9 +601,9 @@ private struct TodayPlanCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            MicroLabel("Today's plan", size: 12, colour: Tokens.Watch.inTarget)
+            MicroLabel("Today", size: 12, colour: Tokens.Watch.inTarget)
             Text(plan.name)
-                .font(.system(size: 19, weight: .bold))
+                .watchFont(.text(.bold), size: 19)
                 .foregroundStyle(.white)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
@@ -553,7 +611,7 @@ private struct TodayPlanCard: View {
                 .frame(height: 7)
             if let seconds = plan.plannedSeconds {
                 Text("\(Int((seconds / 60).rounded())) min")
-                    .font(Tokens.Font.watchNumber(size: 14))
+                    .watchFont(.number, size: 14)
                     .foregroundStyle(Tokens.Watch.label)
             }
         }
@@ -572,19 +630,21 @@ private struct LauncherRow: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 18, weight: .semibold))
+                    .watchFont(.text(.semibold), size: 18)
                     .foregroundStyle(.white)
                 if let detail {
                     Text(detail)
-                        .font(.system(size: 13))
+                        .watchFont(.text(.regular), size: 13)
                         .foregroundStyle(Tokens.Watch.label)
                 }
             }
             Spacer(minLength: 4)
             if let trailing {
                 Text(trailing)
-                    .font(Tokens.Font.watchNumber(size: 17))
+                    .watchFont(.number, size: 17)
                     .foregroundStyle(Tokens.Watch.label)
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
         }
         .frame(minHeight: Tokens.Watch.touchTarget)

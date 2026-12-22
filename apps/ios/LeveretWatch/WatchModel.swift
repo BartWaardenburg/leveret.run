@@ -353,7 +353,7 @@ final class WatchModel {
         switch error as? WatchServiceError {
         case .rateLimited: return "Too many codes. Wait a minute."
         case .unauthorized: return "Not allowed"
-        case .unavailable, nil: return "No connection"
+        case .unavailable, nil: return "Cannot reach Leveret"
         }
     }
 }

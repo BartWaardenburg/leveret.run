@@ -13,18 +13,24 @@ struct UploadQueueView: View {
         let summary = model.uploadSummary
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                Text(summary.header())
-                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(summary.isSynced ? Tokens.Watch.inTarget : .white)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) { headerFields(summary) }
+                    VStack(alignment: .leading, spacing: 0) { headerFields(summary) }
+                }
+                .watchFont(.text(.semibold), size: 17)
+                .lineLimit(1)
+                if let lastTry = summary.lastTryText() {
+                    Text(lastTry)
+                        .watchFont(.text(.regular), size: 13)
+                        .foregroundStyle(Tokens.Watch.label)
+                }
                 if let account = summary.accountText {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(account)
-                            .font(.system(size: 15, weight: .semibold))
+                            .watchFont(.text(.semibold), size: 15)
                             .foregroundStyle(Tokens.Watch.under)
-                        Text("Pair the watch with the account that recorded them.")
-                            .font(.system(size: 12))
+                        Text("Pair Watch with the account that recorded them.")
+                            .watchFont(.text(.regular), size: 13)
                             .foregroundStyle(Tokens.Watch.label)
                     }
                     .accessibilityElement(children: .combine)
@@ -46,6 +52,13 @@ struct UploadQueueView: View {
         .navigationTitle("Uploads")
     }
 
+    @ViewBuilder private func headerFields(_ summary: UploadQueueSummary) -> some View {
+        ForEach(Array(summary.headerFields.enumerated()), id: \.offset) { index, field in
+            Text(field)
+                .foregroundStyle(summary.isSynced ? Tokens.Watch.inTarget : (index == 0 ? .white : Tokens.Watch.label))
+        }
+    }
+
     private var isUploading: Bool {
         model.uploadStates.values.contains(.uploading)
     }
@@ -58,19 +71,21 @@ private struct UploadQueueRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(colour)
-                Spacer(minLength: 4)
-                Text(UploadQueueSummary.megabytes(entry.byteCount))
-                    .font(Tokens.Font.watchNumber(size: 14))
-                    .foregroundStyle(Tokens.Watch.label)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    titleText
+                    Spacer(minLength: 4)
+                    sizeText
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    titleText
+                    sizeText
+                }
             }
             Text(detail)
-                .font(.system(size: 12).monospacedDigit())
+                .watchFont(.text(.regular), size: 14)
                 .foregroundStyle(Tokens.Watch.label)
-                .lineLimit(2)
+                .lineLimit(3)
         }
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.touchTarget, alignment: .leading)
@@ -78,6 +93,18 @@ private struct UploadQueueRow: View {
             Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .watchFont(.text(.semibold), size: 17)
+            .foregroundStyle(colour)
+    }
+
+    private var sizeText: some View {
+        Text(UploadQueueSummary.megabytes(entry.byteCount))
+            .watchFont(.number, size: 15)
+            .foregroundStyle(Tokens.Watch.label)
     }
 
     private var title: String {
