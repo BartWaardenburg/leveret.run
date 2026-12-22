@@ -12,13 +12,13 @@
       "rows": []
     }
   },
-  "notCalibrated": {
+  "tooFewRuns": {
     "version": 1,
     "modelVersion": "prediction-v1",
     "computedAt": 1782907200000,
-    "cpWatts": 276,
+    "cpWatts": 273,
     "cpSource": "fitted",
-    "refusal": "not-calibrated",
+    "refusal": "too-few-runs",
     "standard": [],
     "history": [],
     "backtest": {
@@ -29,7 +29,7 @@
   },
   "withoutGoal": {
     "version": 1,
-    "modelVersion": "made-v1",
+    "modelVersion": "prediction-v1",
     "computedAt": 1782907200000,
     "cpWatts": 276,
     "cpSource": "fitted",
@@ -37,32 +37,32 @@
       {
         "distanceM": 5000,
         "seconds": 1389.2726754654861,
-        "lowSeconds": 1361.4872219561764,
-        "highSeconds": 1417.0581289747959,
+        "lowSeconds": 1278.1308614282473,
+        "highSeconds": 1500.4144895027252,
         "powerWatts": 286.488,
         "rangeSource": "published"
       },
       {
         "distanceM": 10000,
         "seconds": 2884.1300742663493,
-        "lowSeconds": 2826.4474727810225,
-        "highSeconds": 2941.812675751676,
+        "lowSeconds": 2653.3996683250416,
+        "highSeconds": 3114.8604802076575,
         "powerWatts": 276,
         "rangeSource": "published"
       },
       {
         "distanceM": 21097.5,
         "seconds": 6432.045662368976,
-        "lowSeconds": 6303.404749121596,
-        "highSeconds": 6560.686575616356,
+        "lowSeconds": 5917.482009379458,
+        "highSeconds": 6946.609315358494,
         "powerWatts": 261.0993567567567,
         "rangeSource": "published"
       },
       {
         "distanceM": 42195,
         "seconds": 13536.636356931444,
-        "lowSeconds": 12995.170902654185,
-        "highSeconds": 14078.101811208702,
+        "lowSeconds": 11912.239994099671,
+        "highSeconds": 15161.032719763218,
         "powerWatts": 248.1270739336493,
         "rangeSource": "published"
       }
@@ -72,48 +72,48 @@
         "date": "2026-06-07",
         "distanceM": 21097.5,
         "seconds": 6442.730123602148,
-        "lowSeconds": 6313.875521130105,
-        "highSeconds": 6571.58472607419,
+        "lowSeconds": 5927.311713713976,
+        "highSeconds": 6958.14853349032,
         "runId": "run-6"
       },
       {
         "date": "2026-06-10",
         "distanceM": 21097.5,
         "seconds": 6421.396580146512,
-        "lowSeconds": 6292.968648543581,
-        "highSeconds": 6549.8245117494425,
+        "lowSeconds": 5907.684853734791,
+        "highSeconds": 6935.108306558233,
         "runId": "run-9"
       },
       {
         "date": "2026-06-13",
         "distanceM": 21097.5,
         "seconds": 6421.396580146511,
-        "lowSeconds": 6292.9686485435805,
-        "highSeconds": 6549.824511749442,
+        "lowSeconds": 5907.6848537347905,
+        "highSeconds": 6935.1083065582325,
         "runId": "run-12"
       },
       {
         "date": "2026-06-16",
         "distanceM": 21097.5,
         "seconds": 6432.045662368976,
-        "lowSeconds": 6303.404749121596,
-        "highSeconds": 6560.686575616356,
+        "lowSeconds": 5917.482009379458,
+        "highSeconds": 6946.609315358494,
         "runId": "run-15"
       },
       {
         "date": "2026-06-19",
         "distanceM": 21097.5,
         "seconds": 6421.396580146511,
-        "lowSeconds": 6292.9686485435805,
-        "highSeconds": 6549.824511749442,
+        "lowSeconds": 5907.6848537347905,
+        "highSeconds": 6935.1083065582325,
         "runId": "run-18"
       },
       {
         "date": "2026-06-22",
         "distanceM": 21097.5,
         "seconds": 6432.045662368976,
-        "lowSeconds": 6303.404749121596,
-        "highSeconds": 6560.686575616356,
+        "lowSeconds": 5917.482009379458,
+        "highSeconds": 6946.609315358494,
         "runId": "run-21"
       }
     ],
@@ -125,7 +125,7 @@
   },
   "withGoal": {
     "version": 1,
-    "modelVersion": "made-v1",
+    "modelVersion": "prediction-v1",
     "computedAt": 1782907200000,
     "cpWatts": 290,
     "cpSource": "manual",
@@ -139,8 +139,8 @@
     "goal": {
       "distanceM": 21097.5,
       "seconds": 6121.533113151163,
-      "lowSeconds": 5999.102450888139,
-      "highSeconds": 6243.963775414187,
+      "lowSeconds": 5631.8104640990705,
+      "highSeconds": 6611.255762203256,
       "powerWatts": 274.343527027027,
       "rangeSource": "published",
       "riegelSeconds": 6308.690425872592,
@@ -150,14 +150,14 @@
       "targetSeconds": 6500,
       "requiredCpWatts": 273.11455427905184,
       "gapWatts": -16.885445720948155,
-      "insideRange": false
+      "insideRange": true
     },
     "standard": [
       {
         "distanceM": 5000,
         "seconds": 1322.2043394085317,
-        "lowSeconds": 1295.7602526203611,
-        "highSeconds": 1348.6484261967023,
+        "lowSeconds": 1216.4279922558492,
+        "highSeconds": 1427.9806865612143,
         "powerWatts": 301.02,
         "rangeSource": "published",
         "riegelSeconds": 1371.3950133127225,
@@ -166,8 +166,8 @@
       {
         "distanceM": 10000,
         "seconds": 2744.8962086121114,
-        "lowSeconds": 2689.998284439869,
-        "highSeconds": 2799.7941327843537,
+        "lowSeconds": 2525.3045119231424,
+        "highSeconds": 2964.4879053010804,
         "powerWatts": 290,
         "rangeSource": "published",
         "riegelSeconds": 2859.264691933534,
@@ -176,8 +176,8 @@
       {
         "distanceM": 21097.5,
         "seconds": 6121.533113151163,
-        "lowSeconds": 5999.102450888139,
-        "highSeconds": 6243.963775414187,
+        "lowSeconds": 5631.8104640990705,
+        "highSeconds": 6611.255762203256,
         "powerWatts": 274.343527027027,
         "rangeSource": "published",
         "riegelSeconds": 6308.690425872592,
@@ -186,8 +186,8 @@
       {
         "distanceM": 42195,
         "seconds": 12883.143567286479,
-        "lowSeconds": 12367.81782459502,
-        "highSeconds": 13398.469309977938,
+        "lowSeconds": 11337.1663392121,
+        "highSeconds": 14429.120795360857,
         "powerWatts": 260.7132298578199,
         "rangeSource": "published",
         "riegelSeconds": 13153.18752943674,
@@ -199,77 +199,77 @@
         "date": "2026-06-07",
         "distanceM": 21097.5,
         "seconds": 6442.730123602148,
-        "lowSeconds": 6313.875521130105,
-        "highSeconds": 6571.58472607419,
+        "lowSeconds": 5927.311713713976,
+        "highSeconds": 6958.14853349032,
         "runId": "run-6"
       },
       {
         "date": "2026-06-10",
         "distanceM": 21097.5,
         "seconds": 6421.396580146512,
-        "lowSeconds": 6292.968648543581,
-        "highSeconds": 6549.8245117494425,
+        "lowSeconds": 5907.684853734791,
+        "highSeconds": 6935.108306558233,
         "runId": "run-9"
       },
       {
         "date": "2026-06-13",
         "distanceM": 21097.5,
         "seconds": 6421.396580146511,
-        "lowSeconds": 6292.9686485435805,
-        "highSeconds": 6549.824511749442,
+        "lowSeconds": 5907.6848537347905,
+        "highSeconds": 6935.1083065582325,
         "runId": "run-12"
       },
       {
         "date": "2026-06-16",
         "distanceM": 21097.5,
         "seconds": 6432.045662368976,
-        "lowSeconds": 6303.404749121596,
-        "highSeconds": 6560.686575616356,
+        "lowSeconds": 5917.482009379458,
+        "highSeconds": 6946.609315358494,
         "runId": "run-15"
       },
       {
         "date": "2026-06-19",
         "distanceM": 21097.5,
         "seconds": 6421.396580146511,
-        "lowSeconds": 6292.9686485435805,
-        "highSeconds": 6549.824511749442,
+        "lowSeconds": 5907.6848537347905,
+        "highSeconds": 6935.1083065582325,
         "runId": "run-18"
       },
       {
         "date": "2026-06-22",
         "distanceM": 21097.5,
         "seconds": 6432.045662368976,
-        "lowSeconds": 6303.404749121596,
-        "highSeconds": 6560.686575616356,
+        "lowSeconds": 5917.482009379458,
+        "highSeconds": 6946.609315358494,
         "runId": "run-21"
       },
       {
         "date": "2026-06-23",
         "distanceM": 21097.5,
         "seconds": 6421.396580146511,
-        "lowSeconds": 6292.9686485435805,
-        "highSeconds": 6549.824511749442,
+        "lowSeconds": 5907.6848537347905,
+        "highSeconds": 6935.1083065582325,
         "runId": "run-22"
       },
       {
         "date": "2026-06-26",
         "distanceM": 21097.5,
         "seconds": 6432.045662368976,
-        "lowSeconds": 6303.404749121596,
-        "highSeconds": 6560.686575616356,
+        "lowSeconds": 5917.482009379458,
+        "highSeconds": 6946.609315358494,
         "runId": "run-25"
       },
       {
         "date": "2026-07-01",
         "distanceM": 21097.5,
         "seconds": 6121.533113151163,
-        "lowSeconds": 5999.102450888139,
-        "highSeconds": 6243.963775414187
+        "lowSeconds": 5631.8104640990705,
+        "highSeconds": 6611.255762203256
       }
     ],
     "backtest": {
       "raceCount": 1,
-      "heldCount": 0,
+      "heldCount": 1,
       "medianAbsErrorPct": 7.662999999999998,
       "riegelMedianAbsErrorPct": 8.419483119055782,
       "danielsMedianAbsErrorPct": 8.878596725776555,
@@ -280,10 +280,10 @@
           "distanceM": 10000,
           "actualSeconds": 3100,
           "predictedSeconds": 2879.355024474518,
-          "lowSeconds": 2821.7679239850277,
-          "highSeconds": 2936.942124964008,
+          "lowSeconds": 2649.0066225165565,
+          "highSeconds": 3109.7034264324793,
           "errorPct": 7.662999999999998,
-          "held": false
+          "held": true
         }
       ]
     }

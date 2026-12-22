@@ -260,7 +260,7 @@ describe("the points of a history", () => {
       cp: { watts: CP_WATTS, source: "fitted" },
       refusal: "too-few-runs",
     });
-    expect(predictionHistory(historyOf({})).current.refusal).toBe("not-calibrated");
+    expect(predictionHistory(historyOf({})).current.refusal).toBeNull();
   });
 
   it("leaves out a run without a calendar day", () => {

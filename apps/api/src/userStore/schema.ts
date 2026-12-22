@@ -778,7 +778,7 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       `CREATE TABLE prediction_state (
         id INTEGER PRIMARY KEY NOT NULL,
         stale_from TEXT,
-        model_stamp TEXT,
+        model_version TEXT,
         computed_at INTEGER NOT NULL DEFAULT 0,
         cp_watts REAL,
         cp_source TEXT,

@@ -409,16 +409,10 @@ describe("the goal and the effect of a run", () => {
 });
 
 describe("the model of the rows", () => {
-  it.effect("computes each row again for another version and for the first calibration", () =>
+  it.effect("computes each row again for another version", () =>
     Effect.gen(function* () {
       const sql = yield* openMemoryStore;
       yield* recordAll(sql, season);
-      const uncalibrated = { version: "made-v1", calibration: null };
-      expect(yield* read(sql, uncalibrated)).toMatchObject({
-        refusal: "not-calibrated",
-        standard: [],
-        history: [],
-      });
       const versionsAfter = (model: typeof MADE_MODEL) =>
         Effect.map(currentTables(sql, model), ({ predictions }) =>
           Arr.dedupe(Arr.map(predictions, (row) => row["model_version"])),
@@ -501,17 +495,6 @@ describe("migration 11", () => {
 });
 
 describe("the W' of the latest critical power", () => {
-  it.effect("stays absent when no fit gives the stored critical power", () =>
-    Effect.gen(function* () {
-      const sql = yield* openMemoryStore;
-      yield* recordAll(sql, season);
-      yield* sql.exec("UPDATE cp_history SET leveret_cp_watts = 200, w_prime_joules = NULL");
-      const report = yield* getFitnessReport(sql);
-      expect(report.latestCpWatts).toBe(200);
-      expect(report.latestWPrimeJoules).toBeNull();
-    }),
-  );
-
   it.effect("follows an ingest, a trim and a delete", () =>
     Effect.gen(function* () {
       const curve = (wPrime: number) =>

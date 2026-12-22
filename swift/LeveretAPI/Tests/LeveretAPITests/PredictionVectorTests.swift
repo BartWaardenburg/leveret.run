@@ -33,9 +33,9 @@ private func document(_ name: String) throws -> Document {
     #expect(noCp.cpWatts == nil)
     #expect(noCp.cpSource == nil)
     #expect(noCp.backtest.medianAbsErrorPct == nil)
-    let notCalibrated = try document("notCalibrated")
-    #expect(notCalibrated.refusal == .notCalibrated)
-    #expect(notCalibrated.cpWatts == 276)
+    let tooFewRuns = try document("tooFewRuns")
+    #expect(tooFewRuns.refusal == .tooFewRuns)
+    #expect(tooFewRuns.cpWatts == 273)
 }
 
 @Test func aPredictionWithoutAGoalDecodes() throws {

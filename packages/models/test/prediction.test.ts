@@ -203,9 +203,14 @@ describe("the predicted time", () => {
     expect(reasonOf({ distanceM: 50_000 })).toBe("predicted");
   });
 
-  it("refuses each prediction while no source gives the calibration", () => {
-    expect(PREDICTION_MODEL.calibration).toBeNull();
-    expect(predictRace(inputOf())).toEqual({ status: "refused", reason: "not-calibrated" });
+  it.each([
+    [10_000, 1, 1.04],
+    [21_097.5, 0.94, 0.98],
+    [42_195, 0.88, 0.93],
+  ])("has a power for %d m in the published range of Palladino", (distanceM, low, high) => {
+    const share = predicted(inputOf({ distanceM }), PREDICTION_MODEL).powerWatts / 280;
+    expect(share).toBeGreaterThanOrEqual(low);
+    expect(share).toBeLessThanOrEqual(high);
   });
 });
 
@@ -226,6 +231,13 @@ describe("the range", () => {
     const marathon = predicted(inputOf({ distanceM: 42_195 }));
     expect(marathon.lowSeconds / marathon.seconds).toBeCloseTo(0.8, 10);
     expect(marathon.highSeconds / marathon.seconds).toBeCloseTo(1.2, 10);
+  });
+
+  it("has the published error share of the server model before 5 own races", () => {
+    const half = predicted(inputOf(), PREDICTION_MODEL);
+    expect(half.highSeconds / half.seconds).toBeCloseTo(1.08, 10);
+    const marathon = predicted(inputOf({ distanceM: 42_195 }), PREDICTION_MODEL);
+    expect(marathon.lowSeconds / marathon.seconds).toBeCloseTo(0.88, 10);
   });
 
   it("holds the predicted time when each own race was slower", () => {

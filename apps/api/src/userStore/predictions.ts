@@ -88,7 +88,7 @@ const CpSource = Schema.Literals(["manual", "fitted"]);
 
 const StateRow = Schema.Struct({
   stale_from: Schema.NullOr(Schema.String),
-  model_stamp: Schema.NullOr(Schema.String),
+  model_version: Schema.NullOr(Schema.String),
   computed_at: Schema.Finite,
   cp_watts: NullableFinite,
   cp_source: Schema.NullOr(CpSource),
@@ -226,7 +226,7 @@ const readGoalRace = <R>(
 const predictionValues = (
   prediction: Prediction,
   cp: CpChoice,
-  stamp: string,
+  modelVersion: string,
 ): ReadonlyArray<SqlParam> => [
   prediction.seconds,
   prediction.lowSeconds,
@@ -237,7 +237,7 @@ const predictionValues = (
   prediction.rangeSource,
   prediction.riegelSeconds,
   prediction.danielsSeconds,
-  stamp,
+  modelVersion,
 ];
 
 const PREDICTION_COLUMNS = `seconds, low_seconds, high_seconds, power_watts, cp_watts, cp_source,
@@ -246,7 +246,7 @@ const PREDICTION_COLUMNS = `seconds, low_seconds, high_seconds, power_watts, cp_
 const writeHistory = <R>(
   sql: UserStoreSql<R>,
   { points, races }: PredictionHistory,
-  stamp: string,
+  modelVersion: string,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
     for (const { cp, date, distanceM, prediction, run } of points) {
@@ -259,7 +259,7 @@ const writeHistory = <R>(
           distanceM,
           run?.id ?? null,
           run?.startedAtMs ?? 0,
-          ...predictionValues(prediction, cp, stamp),
+          ...predictionValues(prediction, cp, modelVersion),
         ],
       );
     }
@@ -267,7 +267,7 @@ const writeHistory = <R>(
       yield* sql.exec(
         `INSERT INTO race_predictions (run_id, date, distance_m, actual_seconds, ${PREDICTION_COLUMNS})
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [runId, date, distanceM, actualSeconds, ...predictionValues(prediction, cp, stamp)],
+        [runId, date, distanceM, actualSeconds, ...predictionValues(prediction, cp, modelVersion)],
       );
     }
   });
@@ -294,19 +294,15 @@ const readState = <R>(
 ): Effect.Effect<typeof StateRow.Type, UserStoreError, R> =>
   Effect.flatMap(
     sql.exec(
-      `SELECT stale_from, model_stamp, computed_at, cp_watts, cp_source, refusal
+      `SELECT stale_from, model_version, computed_at, cp_watts, cp_source, refusal
        FROM prediction_state WHERE id = 1`,
     ),
     (rows) => decodeRow(StateRow, "predictions.state", rows[0]),
   );
 
-/** The model of a row. The first calibration changes it, also without a new version. */
-const modelStamp = (model: PredictionModel): string =>
-  model.calibration === null ? `${model.version}-uncalibrated` : model.version;
-
 /** The first day to compute, or `null` when each row is current. */
-const firstStaleDay = (state: typeof StateRow.Type, stamp: string): string | null =>
-  state.model_stamp === stamp ? state.stale_from : FIRST_PREDICTION_DAY;
+const firstStaleDay = (state: typeof StateRow.Type, version: string): string | null =>
+  state.model_version === version ? state.stale_from : FIRST_PREDICTION_DAY;
 
 /**
  * Computes the rows from the first old day on. A store with current rows
@@ -318,8 +314,7 @@ const refreshPredictions = <R>(
   model: PredictionModel,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
-    const stamp = modelStamp(model);
-    const from = firstStaleDay(yield* readState(sql), stamp);
+    const from = firstStaleDay(yield* readState(sql), model.version);
     if (from === null) {
       return;
     }
@@ -341,13 +336,19 @@ const refreshPredictions = <R>(
     );
     yield* sql.exec("DELETE FROM predictions WHERE date >= ?", [from]);
     yield* sql.exec("DELETE FROM race_predictions WHERE date >= ?", [from]);
-    yield* writeHistory(sql, history, stamp);
+    yield* writeHistory(sql, history, model.version);
     const { cp, refusal } = history.current;
     yield* sql.exec(
       `UPDATE prediction_state
-       SET stale_from = NULL, model_stamp = ?, computed_at = ?, cp_watts = ?, cp_source = ?, refusal = ?
+       SET stale_from = NULL, model_version = ?, computed_at = ?, cp_watts = ?, cp_source = ?, refusal = ?
        WHERE id = 1`,
-      [stamp, yield* Clock.currentTimeMillis, cp?.watts ?? null, cp?.source ?? null, refusal],
+      [
+        model.version,
+        yield* Clock.currentTimeMillis,
+        cp?.watts ?? null,
+        cp?.source ?? null,
+        refusal,
+      ],
     );
   });
 
@@ -403,10 +404,7 @@ const targetOf = (
 ): PredictionSource["target"] => {
   const targetSeconds = (goalRace.targetMinSec + goalRace.targetMaxSec) / 2;
   const speedPerWatt = goal.distanceM / (goal.seconds * goal.powerWatts);
-  const required =
-    calibration === null
-      ? null
-      : requiredCpWatts(goal.distanceM, targetSeconds, speedPerWatt, calibration);
+  const required = requiredCpWatts(goal.distanceM, targetSeconds, speedPerWatt, calibration);
   return required === null
     ? null
     : {

@@ -5476,7 +5476,6 @@ extension Components {
         @frozen public enum PredictionRefusal: String, Codable, Hashable, Sendable, CaseIterable {
             case noCp = "no-cp"
             case tooFewRuns = "too-few-runs"
-            case notCalibrated = "not-calibrated"
         }
         /// - Remark: Generated from `#/components/schemas/FitnessReportDocument`.
         public struct FitnessReportDocument: Codable, Hashable, Sendable {

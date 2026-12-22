@@ -7620,8 +7620,7 @@
         "type": "string",
         "enum": [
           "no-cp",
-          "too-few-runs",
-          "not-calibrated"
+          "too-few-runs"
         ]
       },
       "FitnessReportDocument": {

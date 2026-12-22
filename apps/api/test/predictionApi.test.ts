@@ -45,34 +45,28 @@ const encode = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
 describe("GET /prediction", () => {
   it.effect("answers with the documents of the shared vector", () =>
     Effect.gen(function* () {
-      const production = yield* openApi();
-      const calibrated = yield* openApi(MADE_MODEL);
-      const read = (api: typeof production) =>
-        Effect.gen(function* () {
-          const reply = yield* api.call("full-token", "GET", "/prediction");
-          expect(reply.status).toBe(200);
-          yield* strict(PredictionDocument, reply.body);
-          return reply.body;
-        });
+      const { call, sql } = yield* openApi();
+      const read = Effect.gen(function* () {
+        const reply = yield* call("full-token", "GET", "/prediction");
+        expect(reply.status).toBe(200);
+        yield* strict(PredictionDocument, reply.body);
+        return reply.body;
+      });
+      const runs = Arr.map(season, (run) => ({ ...run, bestEfforts: [] }));
 
-      const noCp = yield* read(production);
-      yield* recordAll(production.sql, season);
-      const notCalibrated = yield* read(production);
+      const noCp = yield* read;
+      yield* recordAll(sql, Arr.take(runs, 2));
+      const tooFewRuns = yield* read;
+      yield* recordAll(sql, Arr.drop(runs, 2));
+      const withoutGoal = yield* read;
 
-      yield* recordAll(
-        calibrated.sql,
-        Arr.map(season, (run) => ({ ...run, bestEfforts: [] })),
-      );
-      const withoutGoal = yield* read(calibrated);
-
-      const { call, sql } = calibrated;
       yield* recordAll(sql, [seasonRun(22), seasonRace(25, 3100)]);
       yield* call("full-token", "PATCH", "/runs/run-25", { isRace: true });
       yield* call("full-token", "PUT", "/plan", planOf(GOAL));
       yield* call("full-token", "PATCH", "/settings", { cpMode: "manual", manualCpWatts: 290 });
-      const withGoal = yield* read(calibrated);
+      const withGoal = yield* read;
 
-      const documents = { noCp, notCalibrated, withoutGoal, withGoal };
+      const documents = { noCp, tooFewRuns, withoutGoal, withGoal };
       expect(yield* encode(documents)).not.toContain("null");
       expect(documents).toEqual(vector);
     }).pipe(Effect.scoped),

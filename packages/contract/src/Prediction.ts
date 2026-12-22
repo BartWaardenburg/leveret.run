@@ -95,11 +95,9 @@ export const PredictionBacktest = Schema.Struct({
 export type PredictionBacktest = typeof PredictionBacktest.Type;
 
 /** Why a runner has no prediction. */
-export const PredictionRefusal = Schema.Literals([
-  "no-cp",
-  "too-few-runs",
-  "not-calibrated",
-]).annotate({ identifier: "PredictionRefusal" });
+export const PredictionRefusal = Schema.Literals(["no-cp", "too-few-runs"]).annotate({
+  identifier: "PredictionRefusal",
+});
 
 /** Response returned by `GET /prediction`. */
 export const PredictionDocument = Schema.Struct({

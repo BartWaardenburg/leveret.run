@@ -57,6 +57,7 @@ import { THRESHOLD_5X4M_WORKOUT } from "../../packages/workouts/src/Catalogue.ts
 import { StretchListDocument, StretchResponse } from "../../packages/contract/src/Stretches.ts";
 import { encodeRecording } from "../../packages/ingest/src/RecordingCodec.ts";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -1783,7 +1784,12 @@ test(
     expect(empty.status).toBe(200);
     expect(empty.data).toMatchObject({ refusal: "no-cp", standard: [], history: [] });
 
-    const runIds = yield* Effect.forEach(["2026-11-10", "2026-11-12", "2026-11-14"], (day) =>
+    // The prediction counts the runs of the last 90 days.
+    const now = yield* Clock.currentTimeMillis;
+    const days = Arr.map([14, 12, 10], (daysAgo) =>
+      DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now - daysAgo * 86_400_000)),
+    );
+    const runIds = yield* Effect.forEach(days, (day) =>
       Effect.map(
         postJson(
           `${apiUrl}/imports/fit`,
@@ -1806,7 +1812,7 @@ test(
     expect(marked.data.run.isRace).toBe(true);
     const goalRace = {
       name: "Goal",
-      date: "2027-04-18",
+      date: DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now + 100 * 86_400_000)),
       distanceKm: 10,
       targetMinSec: 2700,
       targetMaxSec: 2900,
@@ -1830,11 +1836,16 @@ test(
       cpWatts: 280,
       cpSource: "manual",
       goalRace,
-      // The published model has no calibration, so it refuses each prediction.
-      refusal: expect.any(String),
-      standard: [],
+      // 10 km is at the critical power itself, and the range has the published error share.
+      goal: { distanceM: 10_000, powerWatts: 280, rangeSource: "published" },
+      target: { targetSeconds: 2800 },
+      // The race has no critical power before its day.
       backtest: { raceCount: 0 },
     });
+    expect(prediction.data).not.toHaveProperty("refusal");
+    expect(prediction.data.standard).toHaveLength(4);
+    const { highSeconds = 0, seconds = 1 } = prediction.data.goal ?? {};
+    expect(highSeconds / seconds).toBeCloseTo(1.08, 6);
     expect(prediction.data.computedAt).toBeGreaterThan(empty.data.computedAt);
   }),
 );

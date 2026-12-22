@@ -49,21 +49,39 @@ export interface PredictionCalibration {
   };
 }
 
-/** A version of the model with its published numbers. */
+/** A version of the model with its published numbers. Other numbers need another version. */
 export interface PredictionModel {
   readonly version: string;
-  /** `null` when no source gives the numbers. The model then refuses each prediction. */
-  readonly calibration: PredictionCalibration | null;
+  readonly calibration: PredictionCalibration;
 }
 
 /**
- * The model that the server runs. The sources of ADR 0010 give the race power
- * relative to 10 km, and not relative to critical power, and they give no
- * error share. The model has no calibration until a source gives both.
+ * The model that the server runs.
+ *
+ * `tenKmShareOfCp`, both sources read on 2026-12-22:
+ * - https://scientifictriathlon.com/tts143/ gives the rows of the race power
+ *   table as "% of FTP (or 10k power)", with 10 km at 100 %.
+ * - https://www.triathlete.com/training/why-and-how-to-run-with-a-power-meter/
+ *   gives the ranges of Palladino in percent of CP/FTP for a fresh race: 10 km
+ *   100 to 104, half marathon 94 to 98, marathon 88 to 93.
+ *
+ * `publishedErrorShare` comes from the open data of Vickers and Vertosick
+ * 2016, https://doi.org/10.1186/s13102-016-0052-y, Additional file 2, read on
+ * 2026-12-22. It is the 80 % quantile of `|actual / predicted - 1|`. Riegel
+ * predicts each race from the longest shorter race of the same runner:
+ * - 0.0825 for 10 km, 10 miles and the half marathon;
+ * - 0.1203 for the marathon.
+ *
+ * These are the errors of a prediction from race to race on the data of 2303
+ * runners, and not the errors of this model. They hold until the runner has
+ * `MIN_OWN_RACES` own races.
  */
 export const PREDICTION_MODEL: PredictionModel = {
   version: PREDICTION_MODEL_VERSION,
-  calibration: null,
+  calibration: {
+    tenKmShareOfCp: 1,
+    publishedErrorShare: { toHalfMarathon: 0.08, aboveHalfMarathon: 0.12 },
+  },
 };
 
 /** A run that can give a speed per watt. */
@@ -95,11 +113,7 @@ export interface PredictionInput {
 }
 
 /** Why the model gives no prediction. */
-export type PredictionRefusal =
-  | "distance-out-of-range"
-  | "no-cp"
-  | "too-few-runs"
-  | "not-calibrated";
+export type PredictionRefusal = "distance-out-of-range" | "no-cp" | "too-few-runs";
 
 /** Where the range of a prediction comes from. */
 export type PredictionRangeSource = "own-races" | "published";
@@ -296,9 +310,6 @@ export const predictRace = (
   const speedPerWatt = asOfDay === null ? null : speedPerWattOf(input.runs, asOfDay, cpWatts);
   if (asOfDay === null || speedPerWatt === null) {
     return refused("too-few-runs");
-  }
-  if (model.calibration === null) {
-    return refused("not-calibrated");
   }
   const powerWatts = cpWatts * raceShareOfCp(distanceM, model.calibration);
   const seconds = distanceM / (speedPerWatt * powerWatts);
