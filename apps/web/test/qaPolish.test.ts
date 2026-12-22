@@ -336,7 +336,15 @@ describe("QA polish across web pages", () => {
             body: {
               version: 1,
               scheduledFor: null,
-              counts: { runs: 2, routes: 1, stretches: 1, shoes: 1, sessions: 1 },
+              counts: {
+                runs: 2,
+                routes: 1,
+                stretches: 1,
+                shoes: 1,
+                workouts: 0,
+                scheduledRuns: 0,
+                sessions: 1,
+              },
             },
           },
           {
@@ -344,7 +352,15 @@ describe("QA polish across web pages", () => {
             body: {
               version: 1,
               scheduledFor: null,
-              counts: { runs: 2, routes: 1, stretches: 1, shoes: 2, sessions: 1 },
+              counts: {
+                runs: 2,
+                routes: 1,
+                stretches: 1,
+                shoes: 2,
+                workouts: 0,
+                scheduledRuns: 0,
+                sessions: 1,
+              },
             },
           },
         ],

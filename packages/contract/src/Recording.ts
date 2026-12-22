@@ -45,6 +45,8 @@ export const RecordingHeader = Schema.Struct({
   powerSource: PowerSource,
   device: Schema.NonEmptyString,
   startedAt: EpochMillis,
+  /** The IANA time zone of the watch at the start. It gives the local date of the run. */
+  timeZone: Schema.optionalKey(Schema.NonEmptyString),
   sampleRateHz: Schema.Int.check(Schema.isGreaterThan(0)),
   columns: Schema.Array(Schema.NonEmptyString),
   stepEvents: Schema.Array(RecordingStepEvent),

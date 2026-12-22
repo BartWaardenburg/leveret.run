@@ -25,6 +25,7 @@ import {
   resampleProfile,
   routeShape,
   simplifyPolyline,
+  simplifyToLimit,
   syntheticElevationM,
 } from "../src/Route.ts";
 
@@ -300,5 +301,52 @@ describe("the route geometry", () => {
       null,
       null,
     ]);
+  });
+});
+
+describe("simplifyToLimit", () => {
+  const start = { lat: 52.3, lon: 4.9 };
+  /** A zigzag whose teeth are 12 to 36 m wide, so a small tolerance keeps each point. */
+  const zigzag = Arr.map(Arr.range(0, 4999), (index) =>
+    offsetPoint(start, index * 10, index % 2 === 0 ? 0 : 12 + (index % 7) * 4),
+  );
+
+  it("keeps each point of a long line within the final tolerance", () => {
+    const { points, toleranceM } = simplifyToLimit(zigzag, 1500);
+    expect(points.length).toBeLessThanOrEqual(1500);
+    expect(points[0]).toEqual(zigzag[0]);
+    expect(points.at(-1)).toEqual(zigzag.at(-1));
+    const farthest = Math.max(
+      ...Arr.map(zigzag, (point) => nearestSegment(point, points)?.distanceM ?? Infinity),
+    );
+    expect(farthest).toBeLessThanOrEqual(toleranceM + 0.01);
+  });
+
+  it("keeps the first tolerance for a line inside the limit", () => {
+    const line = Arr.take(zigzag, 10);
+    expect(simplifyToLimit(line, 1500, 1)).toEqual({ points: line, toleranceM: 1 });
+  });
+
+  it("ends for a line that goes back to its start and for a limit below 2", () => {
+    const loop = [...Arr.take(zigzag, 50), start];
+    expect(simplifyToLimit(loop, 2).points).toHaveLength(2);
+    expect(simplifyToLimit(zigzag, 0).points).toHaveLength(2);
+    expect(simplifyToLimit([], 5).points).toEqual([]);
+  });
+
+  it("ends for each tolerance and each limit", () => {
+    const numbers = [0, -1, Number.NaN, Number.MIN_VALUE, Infinity, -Infinity];
+    const line = Arr.take(zigzag, 60);
+    for (const tolerance of numbers) {
+      const { points, toleranceM } = simplifyToLimit(line, 10, tolerance);
+      expect(points.length).toBeLessThanOrEqual(10);
+      expect(toleranceM).toBeGreaterThan(0);
+    }
+    for (const limit of [Number.NaN, -1, 2.5]) {
+      expect(simplifyToLimit(line, limit, 0).points).toHaveLength(2);
+    }
+    const broken = [...line, { lat: Number.NaN, lon: 4.9 }, { lat: Infinity, lon: 4.9 }, start];
+    expect(simplifyToLimit(broken, 5, 0).points.length).toBeLessThanOrEqual(5);
+    expect(simplifyToLimit(line, 100, 0)).toEqual({ points: line, toleranceM: 0 });
   });
 });

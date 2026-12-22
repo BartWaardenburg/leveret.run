@@ -33,6 +33,23 @@ Option 2 for the types, and a rule that keeps logic off the devices.
 - The Swift package `LeveretAPI` holds the client and the types that Apple's Swift OpenAPI Generator writes from that file. CI fails when the Swift code is older than the file.
 - Each document has a `version` field.
 
+### A document that can grow
+
+The generated Swift types refuse an unknown field when a schema has `additionalProperties: false`. `openapi.json` sets that keyword on each object. One new field then breaks each installed watch build.
+
+Spike D1-0 (measured, 2026-12-22) gave this result:
+
+- `Schema.StructWithRest` with a rest of `Schema.Unknown` writes an `allOf` beside the properties. It does not write a plain open object.
+- `OpenApi.Transform` on `LeveretApi` can remove the keyword from named schemas. The Swift types then ignore an unknown field. The watch needs no hand-written type.
+- The Swift generator skips a property with a `null` type and gives only a warning. The property is then absent from the Swift type.
+
+The rules that follow:
+
+- `OPEN_DOCUMENT_SCHEMAS` in `PreparedRunV2.ts` names the open schemas: `PreparedRunSet`, `PreparedRunV2` and `WatchRoute`.
+- A document that a generated Swift type reads uses an absent key for an absent value, and never `null`.
+- `PreparedStep` stays closed, because version 1 shares it. A new field in a step needs a new version.
+- `PreparedRunSetVectorTests` decodes `prepared-run-set.json` with one extra key at each open level.
+
 ### Logic
 
 The server is the only place for the models (see 0010). A device shows what the server computed.

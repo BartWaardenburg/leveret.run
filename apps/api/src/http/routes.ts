@@ -14,7 +14,6 @@ import {
   Unauthorized,
 } from "@leveret/contract/Errors";
 import { PLAN_DOCUMENT_VERSION } from "@leveret/contract/Plan";
-import { PREPARED_RUN_VERSION } from "@leveret/contract/PreparedRun";
 import { RECORDING_FORMAT_VERSION } from "@leveret/contract/Recording";
 import {
   RUN_DOCUMENT_VERSION,
@@ -23,6 +22,7 @@ import {
   type StravaActivityUpload,
   type StravaImportResult,
 } from "@leveret/contract/Runs";
+import type { PlannedForRun } from "@leveret/contract/ScheduledRuns";
 import { DEFAULT_MCP_SCOPES, MCP_DOCUMENT_VERSION } from "@leveret/contract/Mcp";
 import {
   decodeSampleColumns,
@@ -44,8 +44,6 @@ import {
   trimRunSamples,
   validateTrimRange,
 } from "@leveret/models/Trim";
-import { THRESHOLD_5X4M_WORKOUT } from "@leveret/workouts/Catalogue";
-import { compileWorkout } from "@leveret/workouts/Compiler";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -76,15 +74,35 @@ import { type AccountsSql, AccountsStoreError } from "../auth/store.ts";
 import { noMapTiles } from "../maps/backend.ts";
 import { makeRouteService, type RouteService } from "../routing/service.ts";
 import type { McpTokenService } from "../mcp/tokens.ts";
+import { preparedRunSet, preparedRunsV1 } from "../plan/prepared.ts";
+import {
+  applyBatch,
+  type PlanBackend,
+  removeScheduledRun,
+  removeWorkout,
+  saveWorkout,
+  scheduledRunList,
+  scheduleRun,
+  workoutCatalogue,
+  workoutList,
+} from "../plan/service.ts";
+import { toPlannedForRun } from "../plan/present.ts";
 import { noWeather, type WeatherLookup } from "../weather/WeatherKit.ts";
-import { planInputProblem, toRunSummary } from "./documents.ts";
+import { planInputProblem, settingsInputProblem, toRunSummary } from "./documents.ts";
 import type { TileBackend } from "./tileRoutes.ts";
+import { DeletedRunIdError } from "../userStore/schema.ts";
 import type {
+  DeletedRun,
   DeleteEntityResult,
+  ExportSource,
   OriginalRunSummary,
+  PlannedSource,
+  PlanWriteError,
   RecordRunInput,
   RecordRunResult,
   RecordWatchRecordingResult,
+  RunDocumentSource,
+  StaleZoneFillError,
   StoredAccountDeletionState,
   StoredCreateRouteInput,
   StoredCreateShoeInput,
@@ -103,6 +121,8 @@ import type {
   StoredUpdateSettingsInput,
   StoredUpdateShoeInput,
 } from "../userStore/schema.ts";
+import type { ZoneFill, ZoneFillPlan } from "../userStore/zoneFill.ts";
+import { saveSettings } from "./zoneFillLoads.ts";
 
 /** Cloud-agnostic backend capabilities injected by `worker.ts` or tests. */
 export interface ApiBackend {
@@ -114,10 +134,12 @@ export interface ApiBackend {
   ) => Effect.Effect<void, InternalError>;
   readonly getRunObject: (key: string) => Effect.Effect<Uint8Array | null, InternalError>;
   readonly deleteRunObject: (key: string) => Effect.Effect<void, InternalError>;
+  /** The identifier for an import. It is never one of a deleted run. */
+  readonly getImportRunId: (userId: string, baseId: string) => Effect.Effect<string, InternalError>;
   readonly recordRun: (
     userId: string,
     input: RecordRunInput,
-  ) => Effect.Effect<RecordRunResult, InternalError>;
+  ) => Effect.Effect<RecordRunResult, DeletedRunIdError | InternalError>;
   readonly recordWatchRecording: (
     userId: string,
     input: RecordRunInput,
@@ -127,6 +149,17 @@ export interface ApiBackend {
     userId: string,
     runId: string,
   ) => Effect.Effect<StoredRun | null, InternalError>;
+  /** The hash of the original of a stored or a deleted run. */
+  readonly getRecordingHash: (
+    userId: string,
+    runId: string,
+  ) => Effect.Effect<string | null, InternalError>;
+  readonly getRunDocument: (
+    userId: string,
+    runId: string,
+    nowMs: number,
+  ) => Effect.Effect<RunDocumentSource | null, InternalError>;
+  readonly getExportSource: (userId: string) => Effect.Effect<ExportSource, InternalError>;
   readonly updateRun: (
     userId: string,
     runId: string,
@@ -135,11 +168,11 @@ export interface ApiBackend {
   readonly deleteRun: (
     userId: string,
     runId: string,
-  ) => Effect.Effect<DeleteEntityResult | null, InternalError>;
+  ) => Effect.Effect<DeletedRun | null, InternalError>;
   readonly getFitnessReport: (userId: string) => Effect.Effect<StoredFitnessReport, InternalError>;
   readonly getRecords: (
     userId: string,
-    year: number,
+    nowMs: number,
   ) => Effect.Effect<StoredRecordsReport, InternalError>;
   readonly listShoes: (userId: string) => Effect.Effect<ReadonlyArray<StoredShoe>, InternalError>;
   readonly createShoe: (
@@ -171,15 +204,22 @@ export interface ApiBackend {
     input: StoredCreateStretchInput,
   ) => Effect.Effect<StoredStretch, InternalError>;
   readonly getSettings: (userId: string) => Effect.Effect<StoredSettings, InternalError>;
+  /** The runs whose load changes when the runs without a zone get `timeZone`. */
+  readonly listZoneFillRuns: (
+    userId: string,
+    timeZone: string,
+  ) => Effect.Effect<ZoneFillPlan, InternalError>;
   readonly updateSettings: (
     userId: string,
     patch: StoredUpdateSettingsInput,
-  ) => Effect.Effect<StoredSettings, InternalError>;
-  readonly applyRunMetricsUpdate: (
+    fill: ZoneFill | null,
+  ) => Effect.Effect<StoredSettings, StaleZoneFillError | InternalError>;
+  readonly updateRunMetrics: (
     userId: string,
     runId: string,
     update: StoredRunMetricsUpdate,
-  ) => Effect.Effect<StoredRun | null, InternalError>;
+    nowMs: number,
+  ) => Effect.Effect<RunDocumentSource | null, InternalError>;
   readonly getPlan: (userId: string) => Effect.Effect<StoredPlan | null, InternalError>;
   readonly putPlan: (
     userId: string,
@@ -199,6 +239,8 @@ export interface ApiBackend {
     runId: string,
     weather: RunWeather,
   ) => Effect.Effect<boolean, InternalError>;
+  /** The saved workouts and the scheduled runs. */
+  readonly plan: PlanBackend;
   /** The accounts database: the purge queue of scheduled deletions. */
   readonly accountsSql: AccountsSql;
   readonly mcpTokens: McpTokenService;
@@ -225,6 +267,8 @@ const deletionStatus = (
     routes: state.counts.routes,
     stretches: state.counts.stretches,
     shoes: state.counts.shoes,
+    workouts: state.counts.workouts,
+    scheduledRuns: state.counts.scheduledRuns,
     sessions,
   },
 });
@@ -284,6 +328,35 @@ const requireFullSession = Effect.filterOrFail(
       message: "Watch-scoped credentials cannot access this endpoint.",
     }),
 );
+
+/** The `planned` key of a run detail. A run without a plan has no key. */
+const plannedKey = (planned: PlannedSource | null): { readonly planned?: PlannedForRun } =>
+  planned === null ? {} : { planned: toPlannedForRun(planned) };
+
+/** Reads a run with its scheduled run, or fails for an unknown run. */
+const requireRunDocument = (
+  backend: ApiBackend,
+  userId: string,
+  runId: string,
+): Effect.Effect<RunDocumentSource, NotFoundError | InternalError> =>
+  Effect.gen(function* () {
+    const document = yield* backend.getRunDocument(userId, runId, yield* Clock.currentTimeMillis);
+    return document ?? (yield* new NotFoundError({ message: `Run ${runId} not found.` }));
+  });
+
+/** The HTTP error of a plan read. A read has no revision, so it cannot conflict. */
+const planReadFailure = (error: PlanWriteError | InternalError): BadRequestError | InternalError =>
+  error._tag === "@leveret/api/PlanWriteError"
+    ? new BadRequestError({ message: error.message })
+    : error;
+
+/** The HTTP error of a plan write that the store refused. */
+const planWriteFailure = (
+  error: PlanWriteError | InternalError,
+): BadRequestError | ConflictError | InternalError =>
+  error._tag === "@leveret/api/PlanWriteError" && error.code === "conflict"
+    ? new ConflictError({ message: error.message })
+    : planReadFailure(error);
 
 const makeSessionAuthLayer = (auth: PasskeyAuthService): Layer.Layer<SessionAuth> =>
   Layer.succeed(SessionAuth, {
@@ -367,6 +440,8 @@ const buildWatchRecordInput = (
     sampleSha256,
     originalObjectKey,
     originalSha256,
+    timeZone: decoded.header.timeZone ?? null,
+    preparedRunId: decoded.header.preparedRunId,
   };
 };
 
@@ -420,6 +495,9 @@ const enrichRunWeather = (
     );
 };
 
+/** The number of times that an import asks for another identifier after a delete of its run. */
+const DELETED_RUN_ID_RETRIES = 2;
+
 /** The original file of an imported run: its bytes and its file ending, for example `fit.gz`. */
 interface ImportedOriginal {
   readonly bytes: Uint8Array;
@@ -429,7 +507,8 @@ interface ImportedOriginal {
 /**
  * Stores a parsed run: the original file and the column samples in R2, and
  * the summary in the user store, which applies the ADR 0008 duplicate rule.
- * A new run gets its weather.
+ * A new run gets its weather. A delete can close the identifier before the
+ * store write: the import then removes its objects and takes the next one.
  */
 const ingestParsedRun = (
   backend: ApiBackend,
@@ -440,6 +519,7 @@ const ingestParsedRun = (
     readonly filename: string;
     readonly title?: string;
     readonly strydCpWatts: number | null;
+    readonly timeZone: string | null;
   },
 ): Effect.Effect<RecordRunResult, InternalError> =>
   Effect.gen(function* () {
@@ -452,34 +532,9 @@ const ingestParsedRun = (
     const sourceHash = yield* sha256HexString(parsed.sourceId).pipe(
       Effect.mapError((error) => new InternalError({ message: error.message })),
     );
-    const runId = `run_${Str.slice(0, 16)(sourceHash)}`;
-    const originalObjectKey = `${userId}/runs/${runId}/${originalSha256}.${original.extension}`;
-    const sampleObjectKey = `${userId}/runs/${runId}/${encoded.sha256}.bin`;
-
-    yield* backend.putRunObjectCreateOnly(
-      originalObjectKey,
-      original.bytes,
-      "application/octet-stream",
-    );
-    yield* backend.putRunObjectCreateOnly(
-      sampleObjectKey,
-      encoded.bytes,
-      "application/octet-stream",
-    );
-
-    const runDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(parsed.startedAtMs));
-    const bestEfforts = extractRunBestEfforts({
-      runId,
-      date: runDate,
-      elapsedSec: parsed.columns.elapsedSec,
-      distanceM: parsed.columns.distanceM,
-      powerW: parsed.columns.powerW,
-      heartRateBpm: parsed.columns.heartRateBpm,
-    });
     const steady = computeSteadyEfficiency(parsed.columns.powerW, parsed.columns.heartRateBpm);
 
-    const stored = yield* backend.recordRun(userId, {
-      id: runId,
+    const summary = {
       sourceId: parsed.sourceId,
       filename: options.filename,
       startedAt: parsed.startedAtMs,
@@ -495,16 +550,63 @@ const ingestParsedRun = (
       strydCpWatts: options.strydCpWatts,
       signature64: parsed.signature64,
       bestPowers: parsed.bestPowers,
-      bestEfforts,
       decouplingPct: steady?.decouplingPct ?? null,
       efficiencyWPerBpm: steady?.efficiencyWPerBpm ?? null,
       ...(options.title === undefined ? {} : { title: options.title }),
       powerW: parsed.columns.powerW,
-      sampleObjectKey,
       sampleSha256: encoded.sha256,
-      originalObjectKey,
       originalSha256,
+      timeZone: options.timeZone,
+    };
+
+    const attempt = Effect.gen(function* () {
+      const runId = yield* backend.getImportRunId(userId, `run_${Str.slice(0, 16)(sourceHash)}`);
+      const originalObjectKey = `${userId}/runs/${runId}/${originalSha256}.${original.extension}`;
+      const sampleObjectKey = `${userId}/runs/${runId}/${encoded.sha256}.bin`;
+      yield* backend.putRunObjectCreateOnly(
+        originalObjectKey,
+        original.bytes,
+        "application/octet-stream",
+      );
+      yield* backend.putRunObjectCreateOnly(
+        sampleObjectKey,
+        encoded.bytes,
+        "application/octet-stream",
+      );
+      const bestEfforts = extractRunBestEfforts({
+        runId,
+        date: DateTime.formatIsoDateUtc(DateTime.makeUnsafe(parsed.startedAtMs)),
+        elapsedSec: parsed.columns.elapsedSec,
+        distanceM: parsed.columns.distanceM,
+        powerW: parsed.columns.powerW,
+        heartRateBpm: parsed.columns.heartRateBpm,
+      });
+      return yield* backend
+        .recordRun(userId, {
+          ...summary,
+          id: runId,
+          bestEfforts,
+          sampleObjectKey,
+          originalObjectKey,
+        })
+        .pipe(
+          Effect.tapError((error) =>
+            Schema.is(DeletedRunIdError)(error)
+              ? Effect.forEach([originalObjectKey, sampleObjectKey], backend.deleteRunObject, {
+                  discard: true,
+                })
+              : Effect.void,
+          ),
+        );
     });
+    const stored = yield* attempt.pipe(
+      Effect.retry({ times: DELETED_RUN_ID_RETRIES, while: Schema.is(DeletedRunIdError) }),
+      Effect.mapError((error) =>
+        Schema.is(DeletedRunIdError)(error)
+          ? new InternalError({ message: "The run changed during this request. Try again." })
+          : error,
+      ),
+    );
     if (!stored.deduplicated) {
       yield* enrichRunWeather(backend, userId, stored.runId, parsed.columns, parsed.startedAtMs);
     }
@@ -567,6 +669,17 @@ const readStravaActivity = (
     ),
   );
 
+/** The ingest options of an activity: its file name, zone and title. */
+const stravaIngestOptions = (activity: StravaActivityUpload) => {
+  const title = Str.trim(activity.name ?? "");
+  return {
+    filename: baseName(activity.path),
+    strydCpWatts: null,
+    timeZone: activity.timeZone ?? null,
+    ...(title === "" ? {} : { title }),
+  };
+};
+
 /**
  * Imports one activity of a Strava export. An activity that is not a run is
  * skipped: the CSV row or the GPX `<type>` tells the sport. A run that
@@ -598,18 +711,13 @@ const importStravaActivity = (
     if (duplicate._tag === "Some") {
       return stravaResult(activity, "duplicate", duplicate.value.id, null);
     }
-    const title = Str.trim(activity.name ?? "");
     const stored = yield* Effect.result(
       ingestParsedRun(
         backend,
         userId,
         parsed,
         { bytes, extension: fileExtension(activity.path) },
-        {
-          filename: baseName(activity.path),
-          strydCpWatts: null,
-          ...(title === "" ? {} : { title }),
-        },
+        stravaIngestOptions(activity),
       ),
     );
     if (stored._tag === "Failure") {
@@ -781,7 +889,11 @@ export const makeApiRoutes = (
             session.userId,
             parsed,
             { bytes: fitBytes, extension: "fit" },
-            { filename: payload.filename, strydCpWatts: payload.strydCpWatts ?? null },
+            {
+              filename: payload.filename,
+              strydCpWatts: payload.strydCpWatts ?? null,
+              timeZone: payload.timeZone ?? null,
+            },
           );
 
           return {
@@ -799,18 +911,9 @@ export const makeApiRoutes = (
       .handle("next", () =>
         Effect.gen(function* () {
           const session = yield* CurrentSession;
-          const fitness = yield* backend.getFitnessReport(session.userId);
-          if (fitness.latestCpWatts === null || fitness.latestCpWatts <= 0) {
-            return { version: PREPARED_RUN_VERSION, runs: [] };
-          }
           const nowMs = yield* Clock.currentTimeMillis;
-          const today = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(nowMs));
-          const compiled = yield* compileWorkout(THRESHOLD_5X4M_WORKOUT, {
-            cpWatts: fitness.latestCpWatts,
-            runId: `${THRESHOLD_5X4M_WORKOUT.id}-${today}`,
-            scheduledAt: today,
-          }).pipe(Effect.mapError((error) => new InternalError({ message: error.message })));
-          return { version: PREPARED_RUN_VERSION, runs: [compiled] };
+          const source = yield* backend.plan.getPreparedSource(session.userId, nowMs);
+          return yield* preparedRunsV1(source);
         }),
       )
       .handle("uploadRecording", ({ params, payload }) =>
@@ -842,9 +945,9 @@ export const makeApiRoutes = (
             });
           }
 
-          const existing = yield* backend.getRun(session.userId, params.runId);
-          if (existing !== null) {
-            if (existing.originalSha256 === computedSha256) {
+          const knownSha256 = yield* backend.getRecordingHash(session.userId, params.runId);
+          if (knownSha256 !== null) {
+            if (knownSha256 === computedSha256) {
               return {
                 version: RECORDING_FORMAT_VERSION,
                 runId: params.runId,
@@ -889,6 +992,10 @@ export const makeApiRoutes = (
             ),
           );
 
+          if (recorded.status !== "created" && recorded.deleted) {
+            yield* backend.deleteRunObject(sampleObjectKey);
+            yield* backend.deleteRunObject(originalObjectKey);
+          }
           if (recorded.status === "conflict") {
             return yield* new ConflictError({
               message: `Run ${params.runId} already exists with a different recording hash.`,
@@ -925,10 +1032,7 @@ export const makeApiRoutes = (
       .handle("detail", ({ params }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const run = yield* backend.getRun(session.userId, params.runId);
-          if (run === null) {
-            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
-          }
+          const { planned, run } = yield* requireRunDocument(backend, session.userId, params.runId);
           const bytes = yield* backend.getRunObject(run.sampleObjectKey);
           if (bytes === null) {
             return yield* new InternalError({
@@ -954,6 +1058,7 @@ export const makeApiRoutes = (
             stepResults: Arr.fromIterable(run.stepResults),
             trim: hasTrim ? { startSec: run.trimStartSec, endSec: run.trimEndSec } : null,
             canRestore: hasTrim,
+            ...plannedKey(planned),
           };
         }),
       )
@@ -981,18 +1086,11 @@ export const makeApiRoutes = (
       .handle("remove", ({ params }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const existing = yield* backend.getRun(session.userId, params.runId);
-          if (existing === null) {
-            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
-          }
           const deleted = yield* backend.deleteRun(session.userId, params.runId);
           if (deleted === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
           }
-          yield* backend.deleteRunObject(existing.sampleObjectKey);
-          if (existing.originalObjectKey !== existing.sampleObjectKey) {
-            yield* backend.deleteRunObject(existing.originalObjectKey);
-          }
+          yield* Effect.forEach(deleted.objectKeys, backend.deleteRunObject, { discard: true });
           return {
             version: RUN_DOCUMENT_VERSION,
             deletedRunId: deleted.deletedId,
@@ -1003,10 +1101,11 @@ export const makeApiRoutes = (
       .handle("trim", ({ params, payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const existing = yield* backend.getRun(session.userId, params.runId);
-          if (existing === null) {
-            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
-          }
+          const { run: existing } = yield* requireRunDocument(
+            backend,
+            session.userId,
+            params.runId,
+          );
           const bytes = yield* backend.getRunObject(existing.sampleObjectKey);
           if (bytes === null) {
             return yield* new InternalError({
@@ -1035,17 +1134,16 @@ export const makeApiRoutes = (
             startSec: validation.startSec,
             endSec: validation.endSec,
           });
-          const runDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(existing.startedAt));
           const bestEfforts = extractRunBestEfforts({
             runId: existing.id,
-            date: runDate,
+            date: existing.localDate,
             elapsedSec: trimmed.columns.elapsedSec,
             distanceM: trimmed.columns.distanceM,
             powerW: trimmed.columns.powerW,
             heartRateBpm: trimmed.columns.heartRateBpm,
           });
 
-          const updated = yield* backend.applyRunMetricsUpdate(session.userId, existing.id, {
+          const update: StoredRunMetricsUpdate = {
             durationSec: trimmed.durationSec,
             distanceM: trimmed.distanceM,
             averagePowerW: trimmed.averagePowerW,
@@ -1067,27 +1165,35 @@ export const makeApiRoutes = (
             trimStartSec: validation.startSec,
             trimEndSec: validation.endSec,
             originalDurationSec,
-          });
+          };
+          const updated = yield* backend.updateRunMetrics(
+            session.userId,
+            existing.id,
+            update,
+            yield* Clock.currentTimeMillis,
+          );
           if (updated === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
           }
           return {
             version: RUN_DOCUMENT_VERSION,
-            run: toRunSummary(updated),
+            run: toRunSummary(updated.run),
             columns: toContractColumns(trimmed.columns),
-            stepResults: Arr.fromIterable(updated.stepResults),
+            stepResults: Arr.fromIterable(updated.run.stepResults),
             trim: { startSec: validation.startSec, endSec: validation.endSec },
             canRestore: true,
+            ...plannedKey(updated.planned),
           };
         }),
       )
       .handle("restore", ({ params }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const existing = yield* backend.getRun(session.userId, params.runId);
-          if (existing === null) {
-            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
-          }
+          const { planned, run: existing } = yield* requireRunDocument(
+            backend,
+            session.userId,
+            params.runId,
+          );
           const bytes = yield* backend.getRunObject(existing.sampleObjectKey);
           if (bytes === null) {
             return yield* new InternalError({
@@ -1105,6 +1211,7 @@ export const makeApiRoutes = (
               stepResults: Arr.fromIterable(existing.stepResults),
               trim: null,
               canRestore: false,
+              ...plannedKey(planned),
             };
           }
           const lastElapsed =
@@ -1117,17 +1224,16 @@ export const makeApiRoutes = (
             durationSec: originalDurationSec,
           });
           const summary = pickRestoredSummary(existing.originalSummary, restored);
-          const runDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(existing.startedAt));
           const bestEfforts = extractRunBestEfforts({
             runId: existing.id,
-            date: runDate,
+            date: existing.localDate,
             elapsedSec: originalColumns.elapsedSec,
             distanceM: originalColumns.distanceM,
             powerW: originalColumns.powerW,
             heartRateBpm: originalColumns.heartRateBpm,
           });
 
-          const updated = yield* backend.applyRunMetricsUpdate(session.userId, existing.id, {
+          const update: StoredRunMetricsUpdate = {
             durationSec: summary.durationSec,
             distanceM: summary.distanceM,
             averagePowerW: summary.averagePowerW,
@@ -1149,17 +1255,24 @@ export const makeApiRoutes = (
             trimStartSec: null,
             trimEndSec: null,
             originalDurationSec,
-          });
+          };
+          const updated = yield* backend.updateRunMetrics(
+            session.userId,
+            existing.id,
+            update,
+            yield* Clock.currentTimeMillis,
+          );
           if (updated === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
           }
           return {
             version: RUN_DOCUMENT_VERSION,
-            run: toRunSummary(updated),
+            run: toRunSummary(updated.run),
             columns: originalColumns,
-            stepResults: Arr.fromIterable(updated.stepResults),
+            stepResults: Arr.fromIterable(updated.run.stepResults),
             trim: null,
             canRestore: false,
+            ...plannedKey(updated.planned),
           };
         }),
       )
@@ -1191,6 +1304,86 @@ export const makeApiRoutes = (
       ),
   );
 
+  const preparedRunsHandlers = HttpApiBuilder.group(LeveretApi, "preparedRuns", (group) =>
+    group.handle("list", () =>
+      Effect.gen(function* () {
+        const session = yield* CurrentSession;
+        const nowMs = yield* Clock.currentTimeMillis;
+        const source = yield* backend.plan.getPreparedSource(session.userId, nowMs);
+        return yield* preparedRunSet(source, nowMs);
+      }),
+    ),
+  );
+
+  const workoutsHandlers = HttpApiBuilder.group(LeveretApi, "workouts", (group) =>
+    group
+      .handle("list", () =>
+        Effect.flatMap(requireFullSession, (session) => workoutList(backend.plan, session.userId)),
+      )
+      .handle("catalogue", () =>
+        Effect.flatMap(requireFullSession, (session) =>
+          workoutCatalogue(backend.plan, session.userId),
+        ),
+      )
+      .handle("put", ({ params, payload }) =>
+        Effect.flatMap(requireFullSession, (session) =>
+          saveWorkout(backend.plan, session.userId, params.workoutId, payload).pipe(
+            Effect.mapError(planWriteFailure),
+          ),
+        ),
+      )
+      .handle("remove", ({ params, query }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const deleted = yield* removeWorkout(
+            backend.plan,
+            session.userId,
+            params.workoutId,
+            query.baseRevision,
+          ).pipe(Effect.mapError(planWriteFailure));
+          if (deleted === null) {
+            return yield* new NotFoundError({ message: `Workout ${params.workoutId} not found.` });
+          }
+          return deleted;
+        }),
+      ),
+  );
+
+  const scheduledRunsHandlers = HttpApiBuilder.group(LeveretApi, "scheduledRuns", (group) =>
+    group
+      .handle("list", ({ query }) =>
+        Effect.flatMap(requireFullSession, (session) =>
+          scheduledRunList(backend.plan, session.userId, query).pipe(
+            Effect.mapError(planReadFailure),
+          ),
+        ),
+      )
+      .handle("put", ({ params, payload }) =>
+        Effect.flatMap(requireFullSession, (session) =>
+          scheduleRun(backend.plan, session.userId, params.scheduledRunId, payload).pipe(
+            Effect.mapError(planWriteFailure),
+          ),
+        ),
+      )
+      .handle("remove", ({ params, query }) =>
+        Effect.flatMap(requireFullSession, (session) =>
+          removeScheduledRun(
+            backend.plan,
+            session.userId,
+            params.scheduledRunId,
+            query.baseRevision,
+          ).pipe(Effect.mapError(planWriteFailure)),
+        ),
+      )
+      .handle("batch", ({ payload }) =>
+        Effect.flatMap(requireFullSession, (session) =>
+          applyBatch(backend.plan, session.userId, payload.operations).pipe(
+            Effect.mapError(planWriteFailure),
+          ),
+        ),
+      ),
+  );
+
   const fitnessHandlers = HttpApiBuilder.group(LeveretApi, "fitness", (group) =>
     group.handle("report", () =>
       Effect.gen(function* () {
@@ -1211,8 +1404,7 @@ export const makeApiRoutes = (
       Effect.gen(function* () {
         const session = yield* requireFullSession;
         const nowMs = yield* Clock.currentTimeMillis;
-        const year = DateTime.getPartUtc(DateTime.makeUnsafe(nowMs), "year");
-        const report = yield* backend.getRecords(session.userId, year);
+        const report = yield* backend.getRecords(session.userId, nowMs);
         return {
           version: RUN_DOCUMENT_VERSION,
           year: report.year,
@@ -1379,7 +1571,11 @@ export const makeApiRoutes = (
       .handle("update", ({ payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const settings = yield* backend.updateSettings(session.userId, payload);
+          const problem = settingsInputProblem(payload);
+          if (problem !== null) {
+            return yield* new BadRequestError({ message: problem });
+          }
+          const settings = yield* saveSettings(backend, session.userId, payload);
           return {
             version: RUN_DOCUMENT_VERSION,
             settings,
@@ -1447,14 +1643,8 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const nowMs = yield* Clock.currentTimeMillis;
-          const [settings, shoes, routes, stretches, plan, runs] = yield* Effect.all([
-            backend.getSettings(session.userId),
-            backend.listShoes(session.userId),
-            backend.listRoutes(session.userId),
-            backend.listStretches(session.userId),
-            backend.getPlan(session.userId),
-            backend.listRuns(session.userId),
-          ]);
+          const { plan, routes, runs, scheduledRuns, settings, shoes, stretches, workouts } =
+            yield* backend.getExportSource(session.userId);
           return {
             version: ACCOUNT_DOCUMENT_VERSION,
             exportedAt: toIsoDateTime(nowMs),
@@ -1464,6 +1654,8 @@ export const makeApiRoutes = (
             stretches: Arr.fromIterable(stretches),
             plan,
             runs: Arr.map(runs, toRunSummary),
+            workouts,
+            scheduledRuns,
           };
         }),
       )
@@ -1571,6 +1763,9 @@ export const makeApiRoutes = (
       authHandlers,
       importsHandlers,
       runsHandlers,
+      preparedRunsHandlers,
+      workoutsHandlers,
+      scheduledRunsHandlers,
       fitnessHandlers,
       recordsHandlers,
       shoesHandlers,
@@ -1585,7 +1780,20 @@ export const makeApiRoutes = (
   );
 };
 
+const planNotConfigured = Effect.fail(
+  new InternalError({ message: "UserStore backend not configured." }),
+);
+
 const unauthenticatedBackend: ApiBackend = {
+  plan: {
+    listWorkouts: () => planNotConfigured,
+    putWorkout: () => planNotConfigured,
+    deleteWorkout: () => planNotConfigured,
+    listScheduledRuns: () => planNotConfigured,
+    applyScheduledRuns: () => planNotConfigured,
+    getPlanContext: () => planNotConfigured,
+    getPreparedSource: () => planNotConfigured,
+  },
   auth: {
     secureCookie: false,
     beginRegister: () =>
@@ -1617,11 +1825,19 @@ const unauthenticatedBackend: ApiBackend = {
     Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
   deleteRunObject: () =>
     Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
+  getImportRunId: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   recordRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   recordWatchRecording: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   listRuns: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  getRecordingHash: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  getRunDocument: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  getExportSource: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   updateRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   deleteRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getFitnessReport: () =>
@@ -1645,9 +1861,11 @@ const unauthenticatedBackend: ApiBackend = {
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getSettings: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  listZoneFillRuns: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   updateSettings: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
-  applyRunMetricsUpdate: () =>
+  updateRunMetrics: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getPlan: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   putPlan: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),

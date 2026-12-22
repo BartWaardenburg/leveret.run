@@ -17,8 +17,8 @@ export const MCP_TOKEN_PREFIX = "lvr_mcp_";
 /**
  * One permission of an MCP token:
  * - `read_runs`: list runs, read one run, and read the fitness report;
- * - `read_plan`: read the training plan;
- * - `write_plan`: replace the training plan.
+ * - `read_plan`: read the training plan, the workouts and the scheduled runs;
+ * - `write_plan`: replace the training plan, and write workouts and scheduled runs.
  */
 export const McpScope = Schema.Literals(["read_runs", "read_plan", "write_plan"]).annotate({
   identifier: "McpScope",

@@ -41,7 +41,6 @@ import {
   listStretches,
   putPlan,
   setAccountDeletion,
-  updateSettings,
   updateShoe,
 } from "../src/userStore/entities.ts";
 import {
@@ -51,7 +50,6 @@ import {
   type UserStoreSql,
 } from "../src/userStore/schema.ts";
 import {
-  applyRunMetricsUpdate,
   deleteRun,
   getFitnessReport,
   getRun,
@@ -60,6 +58,7 @@ import {
   recordWatchRecording,
   updateRun,
 } from "../src/userStore/store.ts";
+import { makeMemoryPlan, makeSqliteBackend } from "./support/userStore.ts";
 import { sha256HexString } from "../src/auth/crypto.ts";
 import { noMapTiles } from "../src/maps/backend.ts";
 import { makeRouteService } from "../src/routing/service.ts";
@@ -243,7 +242,9 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
       });
 
       const backend: ApiBackend = {
+        ...makeSqliteBackend(sql),
         ...unusedAccountBackendParts,
+        plan: makeMemoryPlan(() => sql),
         tiles: noMapTiles,
         routing: makeRouteService({ valhalla: null }),
         auth: {
@@ -288,7 +289,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         updateRun: (_u, runId, patch) => mapStoreError(updateRun(sql, runId, patch)),
         deleteRun: (_u, runId) => mapStoreError(deleteRun(sql, runId)),
         getFitnessReport: () => mapStoreError(getFitnessReport(sql)),
-        getRecords: (_u, year) => mapStoreError(getRecords(sql, year)),
+        getRecords: (_u, nowMs) => mapStoreError(getRecords(sql, nowMs)),
         listShoes: () => mapStoreError(listShoes(sql)),
         createShoe: (_u, id, input) => mapStoreError(createShoe(sql, id, input)),
         updateShoe: (_u, shoeId, patch) => mapStoreError(updateShoe(sql, shoeId, patch)),
@@ -298,9 +299,6 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         listStretches: () => mapStoreError(listStretches(sql)),
         createStretch: (_u, id, input) => mapStoreError(createStretch(sql, id, input)),
         getSettings: () => mapStoreError(getSettings(sql)),
-        updateSettings: (_u, patch) => mapStoreError(updateSettings(sql, patch)),
-        applyRunMetricsUpdate: (_u, runId, update) =>
-          mapStoreError(applyRunMetricsUpdate(sql, runId, update)),
         getPlan: () => mapStoreError(getPlan(sql)),
         putPlan: (_u, input, nowMs) => mapStoreError(putPlan(sql, input, nowMs)),
         getAccountDeletion: () => mapStoreError(getAccountDeletion(sql)),
@@ -488,7 +486,9 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
       });
 
       const backend: ApiBackend = {
+        ...makeSqliteBackend(userSql),
         ...accountBackendParts(accountsSql),
+        plan: makeMemoryPlan(() => userSql),
         tiles: noMapTiles,
         routing: makeRouteService({ valhalla: null }),
         auth,
@@ -502,7 +502,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         updateRun: (_u, runId, patch) => mapStoreError(updateRun(userSql, runId, patch)),
         deleteRun: (_u, runId) => mapStoreError(deleteRun(userSql, runId)),
         getFitnessReport: () => mapStoreError(getFitnessReport(userSql)),
-        getRecords: (_u, year) => mapStoreError(getRecords(userSql, year)),
+        getRecords: (_u, nowMs) => mapStoreError(getRecords(userSql, nowMs)),
         listShoes: () => mapStoreError(listShoes(userSql)),
         createShoe: (_u, id, input) => mapStoreError(createShoe(userSql, id, input)),
         updateShoe: (_u, shoeId, patch) => mapStoreError(updateShoe(userSql, shoeId, patch)),
@@ -512,9 +512,6 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         listStretches: () => mapStoreError(listStretches(userSql)),
         createStretch: (_u, id, input) => mapStoreError(createStretch(userSql, id, input)),
         getSettings: () => mapStoreError(getSettings(userSql)),
-        updateSettings: (_u, patch) => mapStoreError(updateSettings(userSql, patch)),
-        applyRunMetricsUpdate: (_u, runId, update) =>
-          mapStoreError(applyRunMetricsUpdate(userSql, runId, update)),
         getPlan: () => mapStoreError(getPlan(userSql)),
         putPlan: (_u, input, ts) => mapStoreError(putPlan(userSql, input, ts)),
         getAccountDeletion: () => mapStoreError(getAccountDeletion(userSql)),

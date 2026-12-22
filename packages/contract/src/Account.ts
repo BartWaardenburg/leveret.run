@@ -7,10 +7,12 @@ import { SessionScope } from "./Auth.ts";
 import { TrainingPlan } from "./Plan.ts";
 import { SavedRoute } from "./Routes.ts";
 import { RunSummary } from "./Runs.ts";
+import { StoredScheduledRun } from "./ScheduledRuns.ts";
 import { UserSettings } from "./Settings.ts";
 import { Shoe } from "./Shoes.ts";
 import { PersonalStretch } from "./Stretches.ts";
 import { EpochMillis } from "./Time.ts";
+import { SavedWorkout } from "./Workouts.ts";
 
 /** Version of account lifecycle documents. */
 export const ACCOUNT_DOCUMENT_VERSION = 1;
@@ -62,6 +64,9 @@ export const AccountExportDocument = Schema.Struct({
   stretches: Schema.Array(PersonalStretch),
   plan: Schema.NullOr(TrainingPlan),
   runs: Schema.Array(RunSummary),
+  /** The saved workouts with the deleted ones. */
+  workouts: Schema.Array(SavedWorkout),
+  scheduledRuns: Schema.Array(StoredScheduledRun),
 }).annotate({ identifier: "AccountExportDocument" });
 
 export type AccountExportDocument = typeof AccountExportDocument.Type;
@@ -72,6 +77,9 @@ export const AccountDeletionCounts = Schema.Struct({
   routes: Schema.Int,
   stretches: Schema.Int,
   shoes: Schema.Int,
+  /** The saved workouts without the deleted ones. */
+  workouts: Schema.Int,
+  scheduledRuns: Schema.Int,
   sessions: Schema.Int,
 }).annotate({ identifier: "AccountDeletionCounts" });
 

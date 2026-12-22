@@ -46,6 +46,13 @@ import {
 } from "../../packages/contract/src/Runs.ts";
 import { SettingsDocument } from "../../packages/contract/src/Settings.ts";
 import { ShoeListDocument, ShoeResponse } from "../../packages/contract/src/Shoes.ts";
+import {
+  ScheduledRunListDocument,
+  ScheduledRunResponse,
+} from "../../packages/contract/src/ScheduledRuns.ts";
+import { WorkoutResponse } from "../../packages/contract/src/Workouts.ts";
+import { PreparedRunSet } from "../../packages/contract/src/PreparedRunV2.ts";
+import { THRESHOLD_5X4M_WORKOUT } from "../../packages/workouts/src/Catalogue.ts";
 import { StretchListDocument, StretchResponse } from "../../packages/contract/src/Stretches.ts";
 import { encodeRecording } from "../../packages/ingest/src/RecordingCodec.ts";
 import * as Arr from "effect/Array";
@@ -57,15 +64,16 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { FitBaseType, FitEncoder } from "fit-file-parser";
 import Stack from "../../alchemy.run.ts";
 import { PURGE_SETTLE_MS } from "../../apps/api/src/account/purge.ts";
 import {
+  LATEST_SCHEMA_VERSION,
   MigrateResult,
   UserStoreSnapshot,
-  WriteResult,
 } from "../../apps/api/src/userStore/schema.ts";
 import { makeSoftwareAuthenticator } from "./support/softwareAuthenticator.ts";
 
@@ -441,7 +449,7 @@ test(
 );
 
 test(
-  "upgrades a per-user SQLite Durable Object from v1 to v2 to v3 while preserving rows and monotonic change_seq",
+  "upgrades a per-user SQLite Durable Object step by step and keeps the stores of two users apart",
   Effect.gen(function* () {
     const { apiUrl } = yield* context;
     const userA = "runner-spike-1";
@@ -455,39 +463,12 @@ test(
     expect(init.status).toBe(200);
     expect(init.data).toEqual({ previousVersion: 0, currentVersion: 1 });
 
-    const write1 = yield* postJson(
-      `${apiUrl}/internal/test/user-store/${userA}/workouts`,
-      {
-        id: "w-1",
-        title: "Easy 8k",
-        createdAt: 1_700_000_000_000,
-        targetVersion: 1,
-      },
-      WriteResult,
-    );
-    expect(write1.status).toBe(200);
-    expect(write1.data).toEqual({ schemaVersion: 1, changeSeq: 1 });
-
-    const write2 = yield* postJson(
-      `${apiUrl}/internal/test/user-store/${userA}/planned-runs`,
-      {
-        id: "pr-1",
-        workoutId: "w-1",
-        scheduledAt: 1_700_086_400_000,
-        targetVersion: 1,
-      },
-      WriteResult,
-    );
-    expect(write2.status).toBe(200);
-    expect(write2.data).toEqual({ schemaVersion: 1, changeSeq: 2 });
-
     const v1Snapshot = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userA}/snapshot?targetVersion=1`),
       UserStoreSnapshot,
     );
     expect(v1Snapshot.status).toBe(200);
-    expect(v1Snapshot.data.schemaVersion).toBe(1);
-    expect(v1Snapshot.data.changeSeq).toBe(2);
+    expect(v1Snapshot.data).toEqual({ schemaVersion: 1, changeSeq: 0 });
 
     const v2Snapshot = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userA}/snapshot?targetVersion=2`),
@@ -495,60 +476,21 @@ test(
     );
     expect(v2Snapshot.status).toBe(200);
     expect(v2Snapshot.data.schemaVersion).toBe(2);
-    expect(v2Snapshot.data.workouts[0]?.family).toBe("easy");
 
-    // Default targetVersion upgrades the store from v2 to v6.
+    // The default targetVersion upgrades the store to the latest version.
     const upgraded = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userA}/snapshot`),
       UserStoreSnapshot,
     );
     expect(upgraded.status).toBe(200);
-    expect(upgraded.data).toEqual({
-      schemaVersion: 9,
-      changeSeq: 2,
-      workouts: [
-        {
-          id: "w-1",
-          title: "Easy 8k",
-          createdAt: 1_700_000_000_000,
-          family: "easy",
-          changeSeq: 1,
-        },
-      ],
-      plannedRuns: [
-        {
-          id: "pr-1",
-          workoutId: "w-1",
-          scheduledAt: 1_700_086_400_000,
-          changeSeq: 2,
-        },
-      ],
-    });
-
-    const write3 = yield* postJson(
-      `${apiUrl}/internal/test/user-store/${userA}/workouts`,
-      {
-        id: "w-2",
-        title: "6x1k intervals",
-        createdAt: 1_700_172_800_000,
-        family: "reps",
-      },
-      WriteResult,
-    );
-    expect(write3.status).toBe(200);
-    expect(write3.data).toEqual({ schemaVersion: 9, changeSeq: 3 });
+    expect(upgraded.data).toEqual({ schemaVersion: LATEST_SCHEMA_VERSION, changeSeq: 0 });
 
     const otherUser = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userB}/snapshot`),
       UserStoreSnapshot,
     );
     expect(otherUser.status).toBe(200);
-    expect(otherUser.data).toEqual({
-      schemaVersion: 9,
-      changeSeq: 0,
-      workouts: [],
-      plannedRuns: [],
-    });
+    expect(otherUser.data).toEqual({ schemaVersion: LATEST_SCHEMA_VERSION, changeSeq: 0 });
   }),
 );
 
@@ -1018,7 +960,7 @@ test(
 );
 
 test(
-  "compiles the starter threshold workout on GET /runs/next for a watch token once critical power is fitted",
+  "takes a saved workout from the plan to the watch and links the recording in the review",
   Effect.gen(function* () {
     const { apiUrl } = yield* context;
     const authenticator = yield* makeSoftwareAuthenticator;
@@ -1075,16 +1017,27 @@ test(
 
     // 2. Import a 10-minute run whose power profile follows P(t) = 300 + 15000 / t exactly
     // (120s at 425 W followed by 480s at 300 W), fitting CP = 300 W.
-    const cpFitBase64 = buildSyntheticFitBase64("2026-10-18T07:30:00.000Z", 600, (second) =>
+    const cpFitBase64 = buildSyntheticFitBase64("2026-10-18T22:30:00.000Z", 600, (second) =>
       second < 120 ? 425 : 300,
     );
     const imported = yield* postJson(
       `${apiUrl}/imports/fit`,
-      { filename: "cp-fit.fit", fitBase64: cpFitBase64 },
+      { filename: "cp-fit.fit", fitBase64: cpFitBase64, timeZone: "Europe/Amsterdam" },
       ImportFitResponse,
       fullHeaders,
     );
     expect(imported.status).toBe(200);
+    const importedRun = yield* sendJson(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.get(`${apiUrl}/runs/${imported.data.runId}`),
+        fullHeaders,
+      ),
+      RunDetailDocument,
+    );
+    expect(importedRun.data.run).toMatchObject({
+      timeZone: "Europe/Amsterdam",
+      localDate: "2026-10-19",
+    });
 
     const fitness = yield* sendJson(
       HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/fitness`), fullHeaders),
@@ -1093,7 +1046,87 @@ test(
     expect(fitness.status).toBe(200);
     expect(fitness.data.latestCpWatts).toBe(300);
 
-    // 3. Watch fetches GET /runs/next and receives the compiled starter workout
+    // 3. Save the threshold workout, make a route and schedule both for today.
+    const planItemUrl = (path: string): string => `${apiUrl}${path}`;
+    const saved = yield* putJson(
+      planItemUrl("/workouts/w-threshold"),
+      {
+        workout: { ...THRESHOLD_5X4M_WORKOUT, id: "w-threshold", name: "Mine" },
+        autoName: true,
+      },
+      WorkoutResponse,
+      fullHeaders,
+    );
+    expect(saved.status).toBe(200);
+    expect(saved.data.workout).toMatchObject({
+      revision: 1,
+      workout: { name: "5 x 4 min threshold" },
+    });
+
+    const route = yield* postJson(
+      planItemUrl("/routes"),
+      {
+        name: "Plan Loop",
+        distanceM: 5000,
+        elevationGainM: 10,
+        shape: "loop",
+        polyline: "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+      },
+      RouteResponse,
+      fullHeaders,
+    );
+    const { today } = (yield* sendJson(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.get(planItemUrl("/scheduled-runs?from=2026-01-01&to=2026-01-02")),
+        fullHeaders,
+      ),
+      ScheduledRunListDocument,
+    )).data;
+    const schedule = {
+      date: today,
+      source: { type: "saved", workoutId: "w-threshold" },
+      routeId: route.data.route.id,
+      status: "planned",
+    };
+    const scheduled = yield* putJson(
+      planItemUrl("/scheduled-runs/s-1"),
+      schedule,
+      ScheduledRunResponse,
+      fullHeaders,
+    );
+    expect(scheduled.data.run).toMatchObject({ id: "s-1", revision: 1, status: "planned" });
+
+    // The Durable Object returns the reason of a refused write through its RPC.
+    const stale = yield* putRaw(
+      planItemUrl("/scheduled-runs/s-1"),
+      { ...schedule, status: "skipped" },
+      fullHeaders,
+    );
+    expect(stale.status).toBe(409);
+    const invalid = yield* putRaw(
+      planItemUrl("/scheduled-runs/s-2"),
+      { ...schedule, routeId: "route_none" },
+      fullHeaders,
+    );
+    expect(invalid.status).toBe(400);
+    const refusedWatch = yield* putRaw(planItemUrl("/scheduled-runs/s-2"), schedule, watchHeaders);
+    expect(refusedWatch.status).toBe(403);
+
+    // 4. The watch reads the plan in both versions.
+    const prepared = yield* sendJson(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.get(planItemUrl("/prepared-runs")),
+        watchHeaders,
+      ),
+      PreparedRunSet,
+    );
+    expect(prepared.status).toBe(200);
+    expect(prepared.data).toMatchObject({
+      version: 2,
+      runs: [{ id: "sr.s-1.1", scheduledRunId: "s-1", routeId: route.data.route.id }],
+      routes: [{ id: route.data.route.id }],
+    });
+
     const nextRuns = yield* sendJson(
       HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs/next`), watchHeaders),
       PreparedRuns,
@@ -1129,6 +1162,82 @@ test(
       kind: "coolDown",
       end: { type: "time", seconds: 600 },
       target: { type: "power", minWatts: 195, maxWatts: 225 },
+    });
+
+    // 5. Two clients write from one revision at the same time, and one of them gets the conflict.
+    const later = { ...schedule, date: "2027-01-05" };
+    yield* putRaw(planItemUrl("/scheduled-runs/s-race"), later, fullHeaders);
+    const race = yield* Effect.all(
+      Arr.map(["2027-01-06", "2027-01-07"], (date) =>
+        putRaw(
+          planItemUrl("/scheduled-runs/s-race"),
+          { ...later, date, baseRevision: 1 },
+          fullHeaders,
+        ),
+      ),
+      { concurrency: "unbounded" },
+    );
+    expect(
+      Arr.sort(
+        Arr.map(race, (reply) => reply.status),
+        Order.Number,
+      ),
+    ).toEqual([200, 409]);
+
+    // 6. The recording of the watch links the scheduled run, one time.
+    const runId = "0195b6e0-7c00-7000-8000-0000000000d1";
+    const recording = yield* encodeRecording({
+      header: {
+        version: RECORDING_FORMAT_VERSION,
+        runId,
+        preparedRunId: "sr.s-1.1",
+        family: "reps",
+        powerSource: "pod",
+        device: "Apple Watch Ultra 2",
+        startedAt: DateTime.toEpochMillis(yield* DateTime.now),
+        timeZone: "Europe/Amsterdam",
+        sampleRateHz: 1,
+        columns: ["elapsedSec", "powerW", "heartRateBpm", "speedMps", "distanceM"],
+        stepEvents: [],
+      },
+      samples: {
+        elapsedSec: Array.from({ length: 60 }, (_, second) => second),
+        powerW: Array.from({ length: 60 }, () => 250),
+        heartRateBpm: Array.from({ length: 60 }, () => 150),
+        speedMps: Array.from({ length: 60 }, () => 3),
+        cadenceSpm: Array.from({ length: 60 }, () => 176),
+        altitudeM: Array.from({ length: 60 }, () => 10),
+        distanceM: Array.from({ length: 60 }, (_, second) => second * 3),
+        lat: Array.from({ length: 60 }, () => 52.3),
+        lon: Array.from({ length: 60 }, () => 4.9),
+      },
+    }).pipe(Effect.orDie);
+    const upload = {
+      sha256: recording.sha256,
+      recordingBase64: bytesToBase64(recording.bytes),
+    };
+    for (const deduplicated of [false, true]) {
+      const receipt = yield* putJson(
+        planItemUrl(`/runs/${runId}/recording`),
+        upload,
+        UploadRecordingReceipt,
+        watchHeaders,
+      );
+      expect(receipt.data).toMatchObject({ runId, deduplicated });
+    }
+
+    const review = yield* sendJson(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.get(planItemUrl(`/runs/${runId}`)),
+        fullHeaders,
+      ),
+      RunDetailDocument,
+    );
+    expect(review.data.run).toMatchObject({ scheduledRunId: "s-1", timeZone: "Europe/Amsterdam" });
+    expect(review.data.planned).toMatchObject({
+      scheduledRunId: "s-1",
+      workout: { name: "5 x 4 min threshold" },
+      route: { name: "Plan Loop" },
     });
   }),
 );

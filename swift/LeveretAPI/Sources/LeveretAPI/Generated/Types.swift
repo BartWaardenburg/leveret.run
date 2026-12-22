@@ -72,6 +72,33 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /runs/{runId}/export`.
     /// - Remark: Generated from `#/paths//runs/{runId}/export/get(runs.export)`.
     func runs_export(_ input: Operations.Runs_export.Input) async throws -> Operations.Runs_export.Output
+    /// - Remark: HTTP `GET /prepared-runs`.
+    /// - Remark: Generated from `#/paths//prepared-runs/get(preparedRuns.list)`.
+    func preparedRuns_list(_ input: Operations.PreparedRuns_list.Input) async throws -> Operations.PreparedRuns_list.Output
+    /// - Remark: HTTP `GET /workouts`.
+    /// - Remark: Generated from `#/paths//workouts/get(workouts.list)`.
+    func workouts_list(_ input: Operations.Workouts_list.Input) async throws -> Operations.Workouts_list.Output
+    /// - Remark: HTTP `GET /workouts/catalogue`.
+    /// - Remark: Generated from `#/paths//workouts/catalogue/get(workouts.catalogue)`.
+    func workouts_catalogue(_ input: Operations.Workouts_catalogue.Input) async throws -> Operations.Workouts_catalogue.Output
+    /// - Remark: HTTP `PUT /workouts/{workoutId}`.
+    /// - Remark: Generated from `#/paths//workouts/{workoutId}/put(workouts.put)`.
+    func workouts_put(_ input: Operations.Workouts_put.Input) async throws -> Operations.Workouts_put.Output
+    /// - Remark: HTTP `DELETE /workouts/{workoutId}`.
+    /// - Remark: Generated from `#/paths//workouts/{workoutId}/delete(workouts.remove)`.
+    func workouts_remove(_ input: Operations.Workouts_remove.Input) async throws -> Operations.Workouts_remove.Output
+    /// - Remark: HTTP `GET /scheduled-runs`.
+    /// - Remark: Generated from `#/paths//scheduled-runs/get(scheduledRuns.list)`.
+    func scheduledRuns_list(_ input: Operations.ScheduledRuns_list.Input) async throws -> Operations.ScheduledRuns_list.Output
+    /// - Remark: HTTP `PUT /scheduled-runs/{scheduledRunId}`.
+    /// - Remark: Generated from `#/paths//scheduled-runs/{scheduledRunId}/put(scheduledRuns.put)`.
+    func scheduledRuns_put(_ input: Operations.ScheduledRuns_put.Input) async throws -> Operations.ScheduledRuns_put.Output
+    /// - Remark: HTTP `DELETE /scheduled-runs/{scheduledRunId}`.
+    /// - Remark: Generated from `#/paths//scheduled-runs/{scheduledRunId}/delete(scheduledRuns.remove)`.
+    func scheduledRuns_remove(_ input: Operations.ScheduledRuns_remove.Input) async throws -> Operations.ScheduledRuns_remove.Output
+    /// - Remark: HTTP `POST /scheduled-runs/batch`.
+    /// - Remark: Generated from `#/paths//scheduled-runs/batch/post(scheduledRuns.batch)`.
+    func scheduledRuns_batch(_ input: Operations.ScheduledRuns_batch.Input) async throws -> Operations.ScheduledRuns_batch.Output
     /// - Remark: HTTP `GET /fitness`.
     /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.
     func fitness_report(_ input: Operations.Fitness_report.Input) async throws -> Operations.Fitness_report.Output
@@ -356,6 +383,95 @@ extension APIProtocol {
         try await runs_export(Operations.Runs_export.Input(
             path: path,
             headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /prepared-runs`.
+    /// - Remark: Generated from `#/paths//prepared-runs/get(preparedRuns.list)`.
+    public func preparedRuns_list(headers: Operations.PreparedRuns_list.Input.Headers = .init()) async throws -> Operations.PreparedRuns_list.Output {
+        try await preparedRuns_list(Operations.PreparedRuns_list.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /workouts`.
+    /// - Remark: Generated from `#/paths//workouts/get(workouts.list)`.
+    public func workouts_list(headers: Operations.Workouts_list.Input.Headers = .init()) async throws -> Operations.Workouts_list.Output {
+        try await workouts_list(Operations.Workouts_list.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /workouts/catalogue`.
+    /// - Remark: Generated from `#/paths//workouts/catalogue/get(workouts.catalogue)`.
+    public func workouts_catalogue(headers: Operations.Workouts_catalogue.Input.Headers = .init()) async throws -> Operations.Workouts_catalogue.Output {
+        try await workouts_catalogue(Operations.Workouts_catalogue.Input(headers: headers))
+    }
+    /// - Remark: HTTP `PUT /workouts/{workoutId}`.
+    /// - Remark: Generated from `#/paths//workouts/{workoutId}/put(workouts.put)`.
+    public func workouts_put(
+        path: Operations.Workouts_put.Input.Path,
+        headers: Operations.Workouts_put.Input.Headers = .init(),
+        body: Operations.Workouts_put.Input.Body
+    ) async throws -> Operations.Workouts_put.Output {
+        try await workouts_put(Operations.Workouts_put.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `DELETE /workouts/{workoutId}`.
+    /// - Remark: Generated from `#/paths//workouts/{workoutId}/delete(workouts.remove)`.
+    public func workouts_remove(
+        path: Operations.Workouts_remove.Input.Path,
+        query: Operations.Workouts_remove.Input.Query,
+        headers: Operations.Workouts_remove.Input.Headers = .init()
+    ) async throws -> Operations.Workouts_remove.Output {
+        try await workouts_remove(Operations.Workouts_remove.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /scheduled-runs`.
+    /// - Remark: Generated from `#/paths//scheduled-runs/get(scheduledRuns.list)`.
+    public func scheduledRuns_list(
+        query: Operations.ScheduledRuns_list.Input.Query,
+        headers: Operations.ScheduledRuns_list.Input.Headers = .init()
+    ) async throws -> Operations.ScheduledRuns_list.Output {
+        try await scheduledRuns_list(Operations.ScheduledRuns_list.Input(
+            query: query,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `PUT /scheduled-runs/{scheduledRunId}`.
+    /// - Remark: Generated from `#/paths//scheduled-runs/{scheduledRunId}/put(scheduledRuns.put)`.
+    public func scheduledRuns_put(
+        path: Operations.ScheduledRuns_put.Input.Path,
+        headers: Operations.ScheduledRuns_put.Input.Headers = .init(),
+        body: Operations.ScheduledRuns_put.Input.Body
+    ) async throws -> Operations.ScheduledRuns_put.Output {
+        try await scheduledRuns_put(Operations.ScheduledRuns_put.Input(
+            path: path,
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `DELETE /scheduled-runs/{scheduledRunId}`.
+    /// - Remark: Generated from `#/paths//scheduled-runs/{scheduledRunId}/delete(scheduledRuns.remove)`.
+    public func scheduledRuns_remove(
+        path: Operations.ScheduledRuns_remove.Input.Path,
+        query: Operations.ScheduledRuns_remove.Input.Query,
+        headers: Operations.ScheduledRuns_remove.Input.Headers = .init()
+    ) async throws -> Operations.ScheduledRuns_remove.Output {
+        try await scheduledRuns_remove(Operations.ScheduledRuns_remove.Input(
+            path: path,
+            query: query,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `POST /scheduled-runs/batch`.
+    /// - Remark: Generated from `#/paths//scheduled-runs/batch/post(scheduledRuns.batch)`.
+    public func scheduledRuns_batch(
+        headers: Operations.ScheduledRuns_batch.Input.Headers = .init(),
+        body: Operations.ScheduledRuns_batch.Input.Body
+    ) async throws -> Operations.ScheduledRuns_batch.Output {
+        try await scheduledRuns_batch(Operations.ScheduledRuns_batch.Input(
+            headers: headers,
+            body: body
         ))
     }
     /// - Remark: HTTP `GET /fitness`.

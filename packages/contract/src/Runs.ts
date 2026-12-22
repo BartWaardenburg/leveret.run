@@ -5,8 +5,10 @@
  */
 import * as Schema from "effect/Schema";
 import { StepKind } from "./PreparedRun.ts";
+import { PlannedForRun } from "./ScheduledRuns.ts";
 import { EpochMillis } from "./Time.ts";
 import { WorkoutFamily } from "./Workout.ts";
+import { EntityId, IsoDate } from "./Workouts.ts";
 
 /** Version of the runs, import, and fitness documents. */
 export const RUN_DOCUMENT_VERSION = 1;
@@ -113,6 +115,12 @@ export const RunSummary = Schema.Struct({
   efficiencyWPerBpm: Schema.optionalKey(Schema.Finite),
   /** The weather at the start. A run without a position, or a server without WeatherKit, has none. */
   weather: Schema.optionalKey(RunWeather),
+  /** The scheduled run that this run completed. */
+  scheduledRunId: Schema.optionalKey(EntityId),
+  /** The calendar day of the start in `timeZone`. */
+  localDate: Schema.optionalKey(IsoDate),
+  /** The IANA time zone of the run. */
+  timeZone: Schema.optionalKey(Schema.NonEmptyString),
   signature64: RunSignature64,
   bestPowers: Schema.Array(BestPowerEntry),
   changeSeq: Schema.Int,
@@ -202,6 +210,8 @@ export const RunDetailDocument = Schema.Struct({
   stepResults: Schema.optional(Schema.Array(RunStepResult)),
   trim: Schema.optionalKey(Schema.NullOr(RunTrimRange)),
   canRestore: Schema.optionalKey(Schema.Boolean),
+  /** The scheduled run that this run completed. Absent for a run without a plan. */
+  planned: Schema.optionalKey(PlannedForRun),
 }).annotate({ identifier: "RunDetailDocument" });
 
 export type RunDetailDocument = typeof RunDetailDocument.Type;
@@ -214,6 +224,8 @@ export const ImportFitRequest = Schema.Struct({
   filename: Schema.NonEmptyString,
   fitBase64: Schema.NonEmptyString.check(Schema.isMaxLength(MAX_FIT_BASE64_LENGTH)),
   strydCpWatts: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+  /** The IANA time zone of the client that sends the file. */
+  timeZone: Schema.optional(Schema.NonEmptyString),
 }).annotate({ identifier: "ImportFitRequest" });
 
 export type ImportFitRequest = typeof ImportFitRequest.Type;
@@ -242,6 +254,8 @@ export const StravaActivityUpload = Schema.Struct({
   activityId: Schema.optionalKey(Schema.String),
   name: Schema.optionalKey(Schema.String),
   activityType: Schema.optionalKey(Schema.String),
+  /** The IANA time zone of the client that sends the file. */
+  timeZone: Schema.optional(Schema.NonEmptyString),
 }).annotate({ identifier: "StravaActivityUpload" });
 
 export type StravaActivityUpload = typeof StravaActivityUpload.Type;

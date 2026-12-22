@@ -1,10 +1,12 @@
 /**
- * Built-in starter workout catalogue (ADR 0011).
+ * The fixed threshold workout of the shared step vectors and of the web
+ * builder. The catalogue is in `catalogue/`: the default of its
+ * `reps-threshold` template has the same steps.
  */
 import { WORKOUT_VERSION, type Workout } from "@leveret/contract/Workout";
 
 /**
- * Starter interval workout for Slice 2:
+ * A threshold interval workout:
  * 10 min warm-up + 5 x (4 min work at 98-102% CP, 2 min recovery at 65-75% CP) + 10 min cool-down.
  */
 export const THRESHOLD_5X4M_WORKOUT: Workout = {
@@ -48,18 +50,4 @@ export const THRESHOLD_5X4M_WORKOUT: Workout = {
       target: { type: "percentCp", lowPct: 65, highPct: 75 },
     },
   ],
-};
-
-/** Ordered list of starter workouts shipped in the repository. */
-export const STARTER_WORKOUTS: ReadonlyArray<Workout> = [THRESHOLD_5X4M_WORKOUT];
-
-/** Looks up a starter workout by its identifier. */
-export const findStarterWorkout = (id: string): Workout | undefined => {
-  for (let i = 0; i < STARTER_WORKOUTS.length; i += 1) {
-    const workout = STARTER_WORKOUTS[i];
-    if (workout !== undefined && workout.id === id) {
-      return workout;
-    }
-  }
-  return undefined;
 };

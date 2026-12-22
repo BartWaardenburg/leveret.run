@@ -210,6 +210,9 @@ importers:
       '@leveret/contract':
         specifier: workspace:*
         version: link:../contract
+      '@leveret/models':
+        specifier: workspace:*
+        version: link:../models
       effect:
         specifier: 'catalog:'
         version: 4.2.0
