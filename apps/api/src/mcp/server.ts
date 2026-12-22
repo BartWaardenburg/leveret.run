@@ -119,7 +119,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     title: "List runs",
     description:
       "Lists the most recent runs, newest first, with distance, duration, power, and load.",
-    scope: "read_runs",
+    scopes: ["read_runs"],
     inputSchema: {
       type: "object",
       properties: {
@@ -139,7 +139,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     name: "get_run",
     title: "Get run",
     description: "Returns the summary and the workout step results of one run.",
-    scope: "read_runs",
+    scopes: ["read_runs"],
     inputSchema: {
       type: "object",
       properties: { runId: { type: "string", description: "The id of the run." } },
@@ -163,7 +163,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     title: "Get fitness",
     description:
       "Returns the latest critical power, the last 42 days of fitness, fatigue, and form, and the CP history.",
-    scope: "read_runs",
+    scopes: ["read_runs"],
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     run: (backend, userId, args) =>
       decodeArguments(NoArguments, args, () =>
@@ -182,7 +182,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     name: "get_plan",
     title: "Get plan",
     description: "Returns the training plan: the goal race, the block weeks, and the adaptations.",
-    scope: "read_plan",
+    scopes: ["read_plan"],
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     run: (backend, userId, args) =>
       decodeArguments(NoArguments, args, () =>
@@ -194,7 +194,8 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     title: "Get prediction",
     description:
       "Returns the predicted race times with their ranges, the goal race, the history, and the back-test on earlier races. A refusal gives the reason when there is no prediction.",
-    scope: "read_plan",
+    // The document holds the goal of the plan, and critical power and race times from the runs.
+    scopes: ["read_runs", "read_plan"],
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     run: (backend, userId, args) =>
       decodeArguments(NoArguments, args, () =>
@@ -210,7 +211,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     title: "Update plan",
     description:
       "Replaces the training plan. Send the full plan: goalRace (or null), blockWeeks, and adaptations.",
-    scope: "write_plan",
+    scopes: ["write_plan"],
     inputSchema: {
       type: "object",
       properties: {
@@ -236,8 +237,11 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
   ...PLAN_TOOLS,
 ];
 
-const hasScope = (principal: McpPrincipal, scope: McpScope): boolean =>
-  Arr.contains(principal.scopes, scope);
+/** The scopes of a tool that the token does not have. */
+const missingScopes = (
+  principal: McpPrincipal,
+  tool: ToolDefinition<McpBackend>,
+): ReadonlyArray<McpScope> => Arr.difference(tool.scopes, principal.scopes);
 
 const reply = (
   status: number,
@@ -299,13 +303,14 @@ const callTool = (
     if (Option.isNone(tool)) {
       return yield* rpcError(400, id, RpcCode.invalidParams, `Unknown tool: ${name}.`);
     }
-    if (!hasScope(principal, tool.value.scope)) {
+    const missing = missingScopes(principal, tool.value);
+    if (missing.length > 0) {
       yield* backend.mcpTokens.recordCall(principal, name, "denied").pipe(Effect.ignore);
       return yield* rpcError(
         403,
         id,
         RpcCode.forbidden,
-        `The token lacks the ${tool.value.scope} scope for ${name}.`,
+        `The token lacks the ${Arr.join(missing, " and ")} scope for ${name}.`,
       );
     }
     const outcome = yield* tool.value
@@ -340,7 +345,7 @@ const dispatch = (
     case "tools/list":
       return rpcResult(id, {
         tools: Arr.map(
-          Arr.filter(TOOLS, (tool) => hasScope(principal, tool.scope)),
+          Arr.filter(TOOLS, (tool) => missingScopes(principal, tool).length === 0),
           (tool) => ({
             name: tool.name,
             title: tool.title,

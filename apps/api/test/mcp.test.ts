@@ -496,7 +496,11 @@ describe("the MCP endpoint", () => {
         const { rpc, createToken } = yield* setup;
         const reader = yield* createToken({ label: "Reader", scopes: ["read_plan"] });
         const writer = yield* createToken({ label: "Writer", scopes: ["write_plan"] });
+        const runner = yield* createToken({ label: "Runner", scopes: ["read_runs"] });
         const cases = [
+          // The prediction holds values of the plan and of the runs.
+          { token: reader.plaintext, tool: "get_prediction" },
+          { token: runner.plaintext, tool: "get_prediction" },
           { token: writer.plaintext, tool: "list_workouts" },
           { token: writer.plaintext, tool: "list_catalogue" },
           { token: writer.plaintext, tool: "list_scheduled_runs" },
