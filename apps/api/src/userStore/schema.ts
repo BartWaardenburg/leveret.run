@@ -438,6 +438,11 @@ export interface StoredList<A> {
   readonly unreadableIds: ReadonlyArray<string>;
 }
 
+/** The runs that read, and the ones among them that lack a best power or a step. */
+export interface StoredRunList extends StoredList<StoredRun> {
+  readonly incompleteIds: ReadonlyArray<string>;
+}
+
 interface UserStoreMigration {
   readonly version: number;
   readonly statements: ReadonlyArray<string>;

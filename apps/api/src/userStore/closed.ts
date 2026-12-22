@@ -25,16 +25,6 @@ const readClosedAt = <R>(sql: UserStoreSql<R>): Effect.Effect<number | null, Use
     return row.value;
   });
 
-/** Fails for a closed store. Each call reaches this check through the migration. */
-export const refuseClosedStore = <R>(
-  sql: UserStoreSql<R>,
-): Effect.Effect<void, UserStoreError, R> =>
-  Effect.flatMap(readClosedAt(sql), (closedAt) =>
-    closedAt === null
-      ? Effect.void
-      : Effect.fail(new UserStoreError({ operation: "open", message: "The store is closed." })),
-  );
-
 /** `true` for a closed store. A store without a table is open. */
 export const isStoreClosed = <R>(sql: UserStoreSql<R>): Effect.Effect<boolean, UserStoreError, R> =>
   Effect.gen(function* () {
@@ -45,7 +35,22 @@ export const isStoreClosed = <R>(sql: UserStoreSql<R>): Effect.Effect<boolean, U
   });
 
 /**
- * Closes the store for each later call and gives the time of the first close.
+ * A store that refuses each statement once it is closed, a read too. This is
+ * the only check, so each call of a user must use this store. Only the close,
+ * the purge and the release of an upload use the store without it.
+ */
+export const refuseWhenClosed = <R>(sql: UserStoreSql<R>): UserStoreSql<R> => ({
+  exec: (query, params) =>
+    Effect.flatMap(isStoreClosed(sql), (isClosed) =>
+      isClosed
+        ? Effect.fail(new UserStoreError({ operation: "open", message: "The store is closed." }))
+        : sql.exec(query, params),
+    ),
+  transaction: (effect) => sql.transaction(effect),
+});
+
+/**
+ * Closes the store and gives the time of the first close.
  * It needs no migrated store, so it also closes an account without data.
  */
 export const closeUserStore = <R>(

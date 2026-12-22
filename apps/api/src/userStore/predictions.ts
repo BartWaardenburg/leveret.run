@@ -31,7 +31,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { effectiveCpWatts } from "../plan/effectiveCp.ts";
-import { addDays, localDateOf } from "../time/localDate.ts";
+import { addDays, localDateOf, StoredMoment } from "../time/localDate.ts";
 import { getPlan } from "./plan.ts";
 import { FIRST_PREDICTION_DAY } from "./predictionState.ts";
 import { isRaceRun, RaceChoice } from "./raceMark.ts";
@@ -71,7 +71,7 @@ const NullablePositive = Schema.NullOr(Positive);
 
 const RunRow = Schema.Struct({
   id: Schema.String,
-  started_at: Schema.Finite,
+  started_at: StoredMoment,
   local_date: Schema.NullOr(IsoDate),
   duration_sec: Schema.Finite,
   distance_m: Schema.Finite,

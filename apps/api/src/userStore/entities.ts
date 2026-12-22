@@ -223,7 +223,9 @@ const loadShoeMileageById = <R>(
 ): Effect.Effect<Map<string, number>, UserStoreError, R> =>
   Effect.gen(function* () {
     const rows = yield* sql.exec(
-      "SELECT shoe_id, SUM(distance_m) AS total_distance_m FROM runs WHERE shoe_id IS NOT NULL GROUP BY shoe_id",
+      // An infinite distance would hide each shoe.
+      `SELECT shoe_id, SUM(distance_m) AS total_distance_m FROM runs
+       WHERE shoe_id IS NOT NULL AND abs(distance_m) < 9e999 GROUP BY shoe_id`,
     );
     const map = new Map<string, number>();
     for (const raw of rows) {

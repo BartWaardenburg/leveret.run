@@ -9,6 +9,7 @@ import {
   openUpload,
   releaseUpload,
 } from "../../src/userStore/runFiles.ts";
+import { refuseWhenClosed } from "../../src/userStore/closed.ts";
 import { listRunObjects } from "../../src/userStore/runObjects.ts";
 import { InternalError, PlanRefusedError, Unauthorized } from "@leveret/contract/Errors";
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
@@ -284,8 +285,9 @@ export const makeSqliteBackend = (
   objects: Map<string, Uint8Array> = new Map(),
   model: PredictionModel = PREDICTION_MODEL,
 ): ApiBackend => {
-  const storeOf = (userId: string): UserStoreSql =>
+  const openStoreOf = (userId: string): UserStoreSql =>
     typeof store === "function" ? store(userId) : store;
+  const storeOf = (userId: string): UserStoreSql => refuseWhenClosed(openStoreOf(userId));
   return {
     ...accountParts,
     plan: makeMemoryPlan(storeOf),
@@ -323,7 +325,7 @@ export const makeSqliteBackend = (
         deletedKeys?.push(key);
       }),
     openUpload: (userId, files) => mapStoreError(openUpload(storeOf(userId), files)),
-    releaseUpload: (userId, keys) => mapStoreError(releaseUpload(storeOf(userId), keys)),
+    releaseUpload: (userId, keys) => mapStoreError(releaseUpload(openStoreOf(userId), keys)),
     forgetFiles: (userId, keys) => mapStoreError(forgetFiles(storeOf(userId), keys)),
     getImportRunId: (userId, baseId) => mapStoreError(getImportRunId(storeOf(userId), baseId)),
     recordRun: (userId, input) =>

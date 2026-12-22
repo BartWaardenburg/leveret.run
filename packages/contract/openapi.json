@@ -11113,6 +11113,12 @@
             "items": {
               "type": "string"
             }
+          },
+          "incompleteIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

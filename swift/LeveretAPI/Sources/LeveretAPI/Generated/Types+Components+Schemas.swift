@@ -11049,25 +11049,31 @@ extension Components {
             public var runs: [Components.Schemas.RunSummary]
             /// - Remark: Generated from `#/components/schemas/RunListDocument/unreadableIds`.
             public var unreadableIds: [Swift.String]?
+            /// - Remark: Generated from `#/components/schemas/RunListDocument/incompleteIds`.
+            public var incompleteIds: [Swift.String]?
             /// Creates a new `RunListDocument`.
             ///
             /// - Parameters:
             ///   - version:
             ///   - runs:
             ///   - unreadableIds:
+            ///   - incompleteIds:
             public init(
                 version: Components.Schemas.RunListDocument.VersionPayload,
                 runs: [Components.Schemas.RunSummary],
-                unreadableIds: [Swift.String]? = nil
+                unreadableIds: [Swift.String]? = nil,
+                incompleteIds: [Swift.String]? = nil
             ) {
                 self.version = version
                 self.runs = runs
                 self.unreadableIds = unreadableIds
+                self.incompleteIds = incompleteIds
             }
             public enum CodingKeys: String, CodingKey {
                 case version
                 case runs
                 case unreadableIds
+                case incompleteIds
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -11083,10 +11089,15 @@ extension Components {
                     [Swift.String].self,
                     forKey: .unreadableIds
                 )
+                self.incompleteIds = try container.decodeIfPresent(
+                    [Swift.String].self,
+                    forKey: .incompleteIds
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "runs",
-                    "unreadableIds"
+                    "unreadableIds",
+                    "incompleteIds"
                 ])
             }
         }

@@ -354,6 +354,46 @@ describe("the zone of a new run", () => {
   );
 });
 
+describe("a saved workout whose stored row does not decode", () => {
+  it.effect("takes a delete of its revision, and refuses each other write with a reason", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openPlanApi;
+      const put = (base: number | null) =>
+        call(FULL, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 3), base));
+      expect((yield* put(null)).status).toBe(200);
+      yield* call(FULL, "PUT", "/scheduled-runs/s", runRequest("2026-12-21", null));
+      yield* Effect.orDie(sql.exec("UPDATE workouts SET document = '{'"));
+      expect((yield* call(FULL, "GET", "/workouts")).body).toMatchObject({
+        workouts: [],
+        unreadableIds: ["w-1"],
+      });
+
+      const change = yield* put(1);
+      expect(change.status).toBe(400);
+      expect(change.body).toMatchObject({ message: expect.stringContaining("revision 1") });
+      const schedule = yield* call(
+        FULL,
+        "PUT",
+        "/scheduled-runs/new",
+        runRequest("2026-12-22", null),
+      );
+      expect(schedule.status).toBe(400);
+      expect(schedule.body).toMatchObject({ message: expect.stringContaining("w-1") });
+      // A planned run keeps its own copy of the workout, so it can still move.
+      const move = yield* call(FULL, "PUT", "/scheduled-runs/s", runRequest("2026-12-23", 1));
+      expect(move.status).toBe(200);
+
+      const stale = yield* call(FULL, "DELETE", "/workouts/w-1?baseRevision=2");
+      expect(stale.status).toBe(409);
+      const first = yield* call(FULL, "DELETE", "/workouts/w-1?baseRevision=1");
+      expect(first).toMatchObject({ status: 200, body: { deletedWorkoutId: "w-1" } });
+      expect(yield* call(FULL, "DELETE", "/workouts/w-1?baseRevision=1")).toEqual(first);
+      expect((yield* call(FULL, "GET", "/workouts")).body).not.toHaveProperty("unreadableIds");
+      expect((yield* put(2)).status).toBe(400);
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("a scheduled run whose stored row does not decode", () => {
   const CORRUPT = [
     ["snapshot", "UPDATE scheduled_runs SET workout_json = '{' WHERE id = 's'"],

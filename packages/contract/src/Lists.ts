@@ -7,3 +7,10 @@ import * as Schema from "effect/Schema";
  * when the list holds each item.
  */
 export const UnreadableIds = Schema.optionalKey(Schema.Array(Schema.String));
+
+/**
+ * The items of the list with a stored part that the server could not read,
+ * for example one best power of a run. The item stands in the list without
+ * that part. Absent when each item is complete.
+ */
+export const IncompleteIds = Schema.optionalKey(Schema.Array(Schema.String));

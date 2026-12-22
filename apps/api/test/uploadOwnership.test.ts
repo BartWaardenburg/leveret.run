@@ -9,6 +9,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
 import {
   type AccountPurgeBackend,
   enqueueAccountDeletion,
@@ -16,8 +17,10 @@ import {
   runAccountPurge,
 } from "../src/account/purge.ts";
 import type { ApiBackend } from "../src/http/routes.ts";
-import { closeUserStore } from "../src/userStore/closed.ts";
+import { uploadRun } from "../src/http/runUpload.ts";
+import { closeUserStore, refuseWhenClosed } from "../src/userStore/closed.ts";
 import { getAccountDeletion, setAccountDeletion } from "../src/userStore/entities.ts";
+import { releaseUpload } from "../src/userStore/runFiles.ts";
 import type { UserStoreSql } from "../src/userStore/schema.ts";
 import { getRun, listRuns, purgeUserStoreData, recordRun } from "../src/userStore/store.ts";
 import { makeAccountsSql, openAccountsDb } from "./support/accounts.ts";
@@ -100,6 +103,9 @@ const openApi = Effect.gen(function* () {
 
 type Api = Effect.Success<typeof openApi>;
 
+const mapFailure = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, InternalError> =>
+  Effect.mapError(effect, (error) => new InternalError({ message: String(error) }));
+
 /** Each stored run has its two files, and the object store has no other file. */
 const expectOnlyOwnedFiles = ({ call, objects, sql }: Api, runs: number) =>
   Effect.gen(function* () {
@@ -178,6 +184,88 @@ describe("the files of an upload", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect(
+    "are refused when the commit comes after the upload was stopped, and a retry works",
+    () =>
+      Effect.gen(function* () {
+        const api = yield* openApi;
+        const upload = yield* recordingUpload("run-1", "sr.none.1", STARTED_AT);
+        // The upload stops and its files go, while its commit is still on the way to the store.
+        api.at(
+          "commit",
+          Effect.gen(function* () {
+            const keys = [...api.objects.keys()];
+            expect(keys).toHaveLength(2);
+            expect(yield* mapFailure(releaseUpload(api.sql, keys))).toEqual(keys);
+            api.objects.clear();
+          }),
+        );
+        expect((yield* api.call(WATCH, "PUT", RECORDING, upload)).status).toBe(500);
+        yield* expectOnlyOwnedFiles(api, 0);
+        expect(yield* api.call(WATCH, "PUT", RECORDING, upload)).toMatchObject({
+          status: 200,
+          body: { deduplicated: false },
+        });
+        yield* expectOnlyOwnedFiles(api, 1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("stay when another upload starts and ends before their commit", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const upload = yield* recordingUpload("run-1", "sr.none.1", STARTED_AT);
+      api.at("commit", api.importFit(STARTED_AT + 5 * HOUR_MS));
+      expect((yield* api.call(WATCH, "PUT", RECORDING, upload)).status).toBe(200);
+      yield* expectOnlyOwnedFiles(api, 2);
+    }).pipe(Effect.scoped),
+  );
+
+  for (const isListed of [true, false]) {
+    it.effect(`go at a later upload when a delete failed, with a list of files: ${isListed}`, () =>
+      Effect.gen(function* () {
+        const api = yield* openApi;
+        const { runId } = yield* api.importFit(STARTED_AT);
+        if (!isListed) {
+          // A run from before version 13 of the store has no row for its files.
+          yield* api.sql.exec("DELETE FROM run_files");
+        }
+        api.at("remove", r2Down);
+        expect((yield* api.call(FULL, "DELETE", `/runs/${runId}`)).status).toBe(500);
+        expect(api.objects.size).toBe(2);
+        yield* api.importFit(STARTED_AT + 5 * HOUR_MS);
+        yield* expectOnlyOwnedFiles(api, 1);
+      }).pipe(Effect.scoped),
+    );
+  }
+
+  it.effect("are written in a time that ends well before the purge deletes the files", () =>
+    Effect.gen(function* () {
+      const released: Array<ReadonlyArray<string>> = [];
+      const file = { bytes: Uint8Array.of(1), sha256: "1" };
+      const upload = yield* uploadRun(
+        {
+          putRunObjectCreateOnly: () => Effect.never,
+          deleteRunObject: () => Effect.void,
+          openUpload: () => Effect.succeed([]),
+          releaseUpload: (_userId, keys) =>
+            Effect.sync(() => {
+              released.push(keys);
+              return keys;
+            }),
+          forgetFiles: () => Effect.void,
+        },
+        "user-1",
+        "run-1",
+        { original: { ...file, extension: "fit" }, samples: file },
+        () => Effect.succeed("created"),
+        () => true,
+      ).pipe(Effect.exit, Effect.forkChild);
+      yield* TestClock.adjust(PURGE_SETTLE_MS - 5 * 60 * 1000);
+      expect(upload.pollUnsafe()).toMatchObject({ _tag: "Success", value: { _tag: "Failure" } });
+      expect(released).toHaveLength(1);
+    }),
+  );
+
   it.effect("go with a deleted run whose keys are from before the list of files", () =>
     Effect.gen(function* () {
       const { call, objects, open, sql } = yield* openApi;
@@ -240,9 +328,6 @@ describe("the files of an upload", () => {
   );
 });
 
-const mapFailure = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, InternalError> =>
-  Effect.mapError(effect, (error) => new InternalError({ message: String(error) }));
-
 /** Schedules the deletion of `user-1` and gives the purge runs around its end. */
 const openPurge = (sql: UserStoreSql, objects: Map<string, Uint8Array>) =>
   Effect.gen(function* () {
@@ -290,15 +375,54 @@ describe("an upload that resumes after the purge of its account", () => {
     );
   }
 
+  it.effect("finds a store that answers no call and stays as it is", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const { runId } = yield* api.importFit(STARTED_AT);
+      const runPath = `/runs/${runId}`;
+      const dump = Effect.forEach(
+        ["predictions", "prediction_state", "runs", "run_files", "store_meta"],
+        (table) => api.sql.exec(`SELECT * FROM ${table}`),
+      );
+      yield* closeUserStore(api.sql, NOW_MS);
+      const closed = yield* dump;
+      const calls = [
+        ["GET", "/prediction"],
+        ["GET", "/runs"],
+        ["GET", runPath],
+        ["GET", "/records"],
+        ["GET", "/fitness"],
+        ["GET", "/shoes"],
+        ["GET", "/routes"],
+        ["GET", "/stretches"],
+        ["GET", "/settings"],
+        ["GET", "/workouts"],
+        ["GET", "/scheduled-runs?from=2026-12-01&to=2026-12-31"],
+        ["GET", "/plan"],
+        ["GET", "/account/export"],
+        ["GET", "/account/export/archives"],
+        ["PATCH", runPath, { note: "Late" }],
+        ["PATCH", "/settings", { distanceUnit: "mi" }],
+        ["POST", "/shoes", { brand: "Made", model: "Late" }],
+        ["DELETE", runPath],
+      ] as const;
+      for (const [method, path, body] of calls) {
+        expect((yield* api.call(FULL, method, path, body)).status, `${method} ${path}`).toBe(500);
+      }
+      expect(yield* dump).toEqual(closed);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("finds a store that stays closed and holds only the time of the close", () =>
     Effect.gen(function* () {
       const { objects, sql } = yield* openApi;
       const { purge } = yield* openPurge(sql, objects);
       yield* purge;
+      const store = refuseWhenClosed(sql);
       for (const read of [
-        Effect.asVoid(listRuns(sql)),
-        Effect.asVoid(getRun(sql, "run-1")),
-        Effect.asVoid(getAccountDeletion(sql)),
+        Effect.asVoid(listRuns(store)),
+        Effect.asVoid(getRun(store, "run-1")),
+        Effect.asVoid(getAccountDeletion(store)),
       ]) {
         expect((yield* Effect.flip(read)).message).toContain("closed");
       }

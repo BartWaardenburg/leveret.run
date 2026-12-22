@@ -2,8 +2,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
-import { openPlanApi } from "./support/plan.ts";
+import { openPlanApi, openPlanApiWith } from "./support/plan.ts";
 import { recordAll, seasonRun } from "./support/prediction.ts";
+import { recordingUpload } from "./support/runs.ts";
 
 const FULL = "full-token";
 
@@ -55,6 +56,12 @@ const openLists = Effect.gen(function* () {
 const BROKEN = [
   ["/runs", "runs", "UPDATE runs SET effort = 99 WHERE id = 'run-101'"],
   ["/runs", "runs", "UPDATE runs SET signature_64 = '{' WHERE id = 'run-101'"],
+  ["/runs", "runs", "UPDATE runs SET started_at = 9000000000000000 WHERE id = 'run-101'"],
+  [
+    "/runs",
+    "runs",
+    "UPDATE runs SET started_at = 9000000000000000, local_date = NULL WHERE id = 'run-101'",
+  ],
   ["/routes", "routes", "UPDATE routes SET name = '' WHERE name = 'One'"],
   ["/routes", "routes", "UPDATE routes SET control_points = '{' WHERE name = 'One'"],
   ["/shoes", "shoes", "UPDATE shoes SET limit_km = -1 WHERE model = 'One'"],
@@ -108,6 +115,7 @@ describe("a list with a stored row that does not read", () => {
       expect(status).toBe(200);
       expect(body).not.toHaveProperty("unreadableIds");
       expect(body).toMatchObject({
+        incompleteIds: ["run-101"],
         runs: [
           { id: "run-102" },
           {
@@ -121,12 +129,77 @@ describe("a list with a stored row that does not read", () => {
   );
 });
 
+describe("the shoes", () => {
+  it.effect("show the distance of the other runs when one distance does not read", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openLists;
+      yield* Effect.orDie(
+        sql.exec("UPDATE runs SET shoe_id = (SELECT id FROM shoes WHERE model = 'One')"),
+      );
+      yield* Effect.orDie(sql.exec("UPDATE runs SET distance_m = 9e999 WHERE id = 'run-101'"));
+      const { body, status } = yield* call(FULL, "GET", "/shoes");
+      expect(status).toBe(200);
+      expect(body).toMatchObject({
+        shoes: expect.arrayContaining([
+          expect.objectContaining({ model: "One", loggedKm: expect.toSatisfy((km) => km > 0) }),
+        ]),
+      });
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("the writes of a store with a value that does not read", () => {
+  for (const statement of [
+    "UPDATE run_best_powers SET watts = 9e999 WHERE run_id = 'run-101' AND duration_sec = 300",
+    "UPDATE runs SET load = 9e999 WHERE id = 'run-101'",
+    "UPDATE runs SET started_at = 9000000000000000, local_date = NULL WHERE id = 'run-101'",
+  ]) {
+    it.effect(`go on, and the list names the run: ${statement}`, () =>
+      Effect.gen(function* () {
+        const { call, sql } = yield* openPlanApiWith({ objects: new Map() });
+        const startedAt = Date.parse("2026-12-18T07:00:00Z");
+        const send = (method: string, path: string, body?: unknown) =>
+          Effect.map(call(FULL, method, path, body), ({ status }) =>
+            expect(status, `${method} ${path}`).toBe(200),
+          );
+        const upload = (id: string, at: number) =>
+          Effect.gen(function* () {
+            const body = yield* recordingUpload(id, `sr.none.${id}`, at);
+            const { status } = yield* call("watch-token", "PUT", `/runs/${id}/recording`, body);
+            expect(status, id).toBe(200);
+          });
+        yield* recordAll(
+          sql,
+          Arr.map([100, 101, 102], (index) => seasonRun(index)),
+        );
+        yield* upload("run-1", startedAt);
+        yield* Effect.orDie(sql.exec(statement));
+
+        const { body } = yield* call(FULL, "GET", "/runs");
+        const { incompleteIds = [], unreadableIds = [] } = Object(body);
+        expect([...incompleteIds, ...unreadableIds]).toEqual(["run-101"]);
+
+        yield* upload("run-2", startedAt + 86_400_000);
+        yield* send("POST", "/runs/run-1/trim", { startSec: 5, endSec: 55 });
+        yield* send("PATCH", "/settings", { timeZone: "Europe/Amsterdam" });
+        yield* send("DELETE", "/runs/run-100");
+        yield* send("DELETE", "/runs/run-101");
+        const { body: after } = yield* call(FULL, "GET", "/runs");
+        expect(after).not.toHaveProperty("incompleteIds");
+        expect(after).not.toHaveProperty("unreadableIds");
+        expect(Object(after).runs).toHaveLength(3);
+      }).pipe(Effect.scoped),
+    );
+  }
+});
+
 describe("the prediction with stored rows that do not read", () => {
   for (const statement of [
     "UPDATE predictions SET range_source = 'moon' WHERE rowid = (SELECT min(rowid) FROM predictions)",
     "UPDATE predictions SET seconds = 9e999 WHERE rowid = (SELECT min(rowid) FROM predictions)",
     "UPDATE prediction_state SET cp_source = 'moon'",
     "UPDATE runs SET race_choice = 'maybe' WHERE id = 'run-101'",
+    "UPDATE runs SET started_at = 9000000000000000, local_date = NULL WHERE id = 'run-101'",
   ]) {
     it.effect(`answers from the other rows: ${statement}`, () =>
       Effect.gen(function* () {
@@ -137,6 +210,7 @@ describe("the prediction with stored rows that do not read", () => {
         );
         expect((yield* call(FULL, "GET", "/prediction")).status).toBe(200);
         yield* Effect.orDie(sql.exec(statement));
+        yield* Effect.orDie(sql.exec("UPDATE prediction_state SET stale_from = '0001-01-01'"));
         const { body, status } = yield* call(FULL, "GET", "/prediction");
         expect(status).toBe(200);
         expect(body).toMatchObject({

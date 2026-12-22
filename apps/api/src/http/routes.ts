@@ -132,6 +132,7 @@ import type {
   StoredRecordsReport,
   StoredRoute,
   StoredRun,
+  StoredRunList,
   StoredRunMetricsUpdate,
   StoredRunPatch,
   StoredSettings,
@@ -181,7 +182,7 @@ export interface ApiBackend {
     userId: string,
     input: RecordRunInput,
   ) => Effect.Effect<RecordWatchRecordingResult, InternalError>;
-  readonly listRuns: (userId: string) => Effect.Effect<StoredList<StoredRun>, InternalError>;
+  readonly listRuns: (userId: string) => Effect.Effect<StoredRunList, InternalError>;
   readonly getRun: (
     userId: string,
     runId: string,
@@ -1056,7 +1057,15 @@ export const makeApiRoutes = (
           const session = yield* requireFullSession;
           const runs = yield* backend.listRuns(session.userId);
           const { items, unreadable } = presentList(runs, RunSummary, toRunSummary);
-          return { version: RUN_DOCUMENT_VERSION, runs: items, ...unreadable };
+          const incompleteIds = Arr.filter(runs.incompleteIds, (id) =>
+            Arr.some(items, (run) => run.id === id),
+          );
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            runs: items,
+            ...unreadable,
+            ...(incompleteIds.length === 0 ? {} : { incompleteIds }),
+          };
         }),
       )
       .handle("detail", ({ params }) =>

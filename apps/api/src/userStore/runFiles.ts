@@ -9,8 +9,8 @@
  * `delete_after` of an upload lies far after the time that an upload can
  * write, so a cleanup never meets a write. A commit after it is refused.
  *
- * Runs from before version 13 have no row here. Their keys are never used
- * again, so a delete of such a run can remove them at once.
+ * Runs from before version 13 have no row here until their delete. Their
+ * keys are never used again.
  */
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";

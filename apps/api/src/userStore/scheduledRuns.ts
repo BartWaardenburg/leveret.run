@@ -262,14 +262,18 @@ const snapshotOf = <R>(
       return { workout };
     }
     const saved = yield* readWorkout(sql, source.workoutId);
-    return saved === null || saved.deleted
-      ? yield* invalid(id, `workout ${source.workoutId} does not exist.`)
-      : { workout: saved.workout, workoutRevision: saved.revision };
+    if (saved.state === "none" || saved.version.deleted) {
+      return yield* invalid(id, `workout ${source.workoutId} does not exist.`);
+    }
+    return saved.state === "unreadable"
+      ? yield* invalid(id, `workout ${source.workoutId} does not read. Save a new workout.`)
+      : { workout: saved.version.workout, workoutRevision: saved.version.revision };
   });
 
 /**
  * The snapshot of an unchanged source. A run that follows its workout takes
- * the current workout. A deleted workout leaves the snapshot as it is.
+ * the current workout. A workout that is deleted or does not read leaves the
+ * snapshot as it is.
  */
 const keptSnapshot = <R>(
   sql: UserStoreSql<R>,
@@ -281,9 +285,9 @@ const keptSnapshot = <R>(
       return stored;
     }
     const saved = yield* readWorkout(sql, stored.source.workoutId);
-    return saved === null || saved.deleted
+    return saved.state !== "readable" || saved.version.deleted
       ? stored
-      : { workout: saved.workout, workoutRevision: saved.revision };
+      : { workout: saved.version.workout, workoutRevision: saved.version.revision };
   });
 
 const assertRoute = <R>(

@@ -62,6 +62,7 @@ import {
   type StoredRecordsReport,
   type StoredRoute,
   type StoredRun,
+  type StoredRunList,
   type StoredRunMetricsUpdate,
   type StoredRunPatch,
   type StoredSettings,
@@ -87,7 +88,7 @@ import {
   setRunWeather,
   updateRun,
 } from "./userStore/store.ts";
-import { closeUserStore } from "./userStore/closed.ts";
+import { closeUserStore, refuseWhenClosed } from "./userStore/closed.ts";
 import {
   commitRun,
   commitWatchRecording,
@@ -143,7 +144,7 @@ interface UserStoreShape {
     RuntimeContext
   >;
   readonly listRuns: () => Effect.Effect<
-    StoredList<StoredRun>,
+    StoredRunList,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -401,13 +402,14 @@ const durableSqlOf = (storage: DurableStorage): UserStoreSql<RuntimeContext> => 
 export const UserStoreLive = UserStore.make(
   Effect.succeed(
     Effect.map(Cloudflare.DurableObjectState, (state): UserStoreShape => {
-      const sql = durableSqlOf(state.storage);
+      const store = durableSqlOf(state.storage);
+      const sql = refuseWhenClosed(store);
       return {
         migrate: (targetVersion) => migrateStore(sql, targetVersion),
         snapshot: (targetVersion) => readSnapshot(sql, targetVersion),
         getImportRunId: (baseId) => getImportRunId(sql, baseId),
         openUpload: (files) => openUpload(sql, files),
-        releaseUpload: (keys) => releaseUpload(sql, keys),
+        releaseUpload: (keys) => releaseUpload(store, keys),
         forgetFiles: (keys) => forgetFiles(sql, keys),
         recordRun: (input) => commitRun(sql, input),
         recordWatchRecording: (input) => commitWatchRecording(sql, input),
@@ -450,8 +452,8 @@ export const UserStoreLive = UserStore.make(
         applyScheduledRuns: (operations, nowMs) => applyScheduledRuns(sql, operations, nowMs),
         getPlanContext: (nowMs) => getPlanContext(sql, nowMs),
         getPreparedSource: (nowMs) => getPreparedSource(sql, nowMs),
-        close: (nowMs) => closeUserStore(sql, nowMs),
-        purgeData: () => purgeUserStoreData(sql),
+        close: (nowMs) => closeUserStore(store, nowMs),
+        purgeData: () => purgeUserStoreData(store),
       };
     }),
   ),

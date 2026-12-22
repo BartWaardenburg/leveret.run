@@ -41,7 +41,8 @@ export const listRunObjects = <R>(
     yield* migrateStore(sql);
     const rows = yield* sql.exec(
       `SELECT r.id, r.started_at, r.original_object_key, r.original_sha256, r.sample_object_key,
-              r.sample_sha256, o.bytes AS original_bytes, s.bytes AS sample_bytes
+              r.sample_sha256, CASE WHEN o.bytes >= 0 THEN o.bytes END AS original_bytes,
+              CASE WHEN s.bytes >= 0 THEN s.bytes END AS sample_bytes
        FROM runs r
        LEFT JOIN run_files o ON o.key = r.original_object_key
        LEFT JOIN run_files s ON s.key = r.sample_object_key
