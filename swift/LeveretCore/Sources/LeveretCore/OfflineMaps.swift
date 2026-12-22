@@ -70,8 +70,10 @@ public struct OfflineStorageBreakdown: Hashable, Sendable {
 
 /// The size estimate of offline map regions.
 public enum OfflineMaps {
-    /// The zoom levels that a region keeps: from the town view to the street view.
-    public static let zoomLevels: ClosedRange<Int> = 10...16
+    /// The zoom levels that a region keeps.
+    ///
+    /// The tile archive stops at zoom 15. Zoom 8 fits a long route on a phone screen.
+    public static let zoomLevels: ClosedRange<Int> = 8...15
     /// The average size of one vector map tile in bytes.
     public static let bytesPerTile = 18_000
 
@@ -101,13 +103,17 @@ public enum OfflineMaps {
         return "\(kilobytes) KB"
     }
 
-    private static func tileX(_ lon: Double, zoom: Int) -> Int {
+    /// The Web Mercator tile column of `lon` at `zoom`, clamped to the tiles of that zoom.
+    public static func tileX(_ lon: Double, zoom: Int) -> Int {
         let count = Double(1 << zoom)
         let x = Int(((lon + 180) / 360 * count).rounded(.down))
         return min(max(0, x), Int(count) - 1)
     }
 
-    private static func tileY(_ lat: Double, zoom: Int) -> Int {
+    /// The Web Mercator tile row of `lat` at `zoom`, clamped to the tiles of that zoom.
+    ///
+    /// Row 0 is the north edge. A latitude past 85.0511 degrees counts as the edge.
+    public static func tileY(_ lat: Double, zoom: Int) -> Int {
         let count = Double(1 << zoom)
         let radians = min(85.0511, max(-85.0511, lat)) * .pi / 180
         let y = Int(((1 - log(tan(radians) + 1 / cos(radians)) / .pi) / 2 * count).rounded(.down))
