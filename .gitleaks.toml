@@ -8,3 +8,10 @@ useDefault = true
 description = "Swift OpenAPI generated CodingKeys decode call for signature64"
 paths = ['''swift/LeveretAPI/Sources/LeveretAPI/Generated/.*\.swift$''']
 regexes = ['''forKey:\s*\.signature64''']
+
+[[allowlists]]
+description = "SHA-256 hash of a synthetic plan difference in the shared test vectors"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^packages/contract/vectors/generation-api\.json$''']
+regexes = ['''applyToken":\s*"[0-9a-f]{64}"''']

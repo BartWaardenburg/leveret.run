@@ -22,7 +22,9 @@ import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
 import { compareTable } from "../compareTable.ts";
-import { clockText, numberText, paceSecPerKm, shortDayText, wholeChange } from "../format.ts";
+import { dateText, dayMonthText, rangeText } from "../dateText.ts";
+import { DeviceTimeZone, wallClock } from "../days.ts";
+import { clockText, numberText, paceSecPerKm, wholeChange } from "../format.ts";
 import { distanceText, paceNumber, shortDistance, unitOf } from "../units.ts";
 import {
   GetFitness,
@@ -43,7 +45,6 @@ import {
   activeWeekNumber,
   ADAPTATION_NAMES,
   addDays,
-  dateMillis,
   daysBetween,
   firstNewAdaptation,
   firstWeekStart,
@@ -72,8 +73,10 @@ import {
   withAdaptation,
   withoutAdaptation,
 } from "../plan.ts";
+import { unsavedChanges } from "../leaveGuard.ts";
 import { PlanSave } from "../planSave.ts";
 import { CpUpdateCard } from "./plan/CpUpdateCard.ts";
+import { WeekTable } from "./plan/WeekTable.ts";
 import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } from "../view.ts";
 
 const RaceDistanceSchema = Schema.Literals(["5k", "10k", "half", "marathon"]);
@@ -196,13 +199,12 @@ class StorePlan extends Command.Service<StorePlan>()("leveret/StorePlan", {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
 }
 
-/** Gives the start of a starter season and today's UTC date. */
+/** Gives the start of a starter season and the date of today in the time zone of the browser. */
 const StartSeason = Command.make("leveret/StartSeason", {}, () =>
-  Clock.currentTimeMillis.pipe(
-    Effect.map((now) =>
-      PlanMessage.StartedSeason({ startDate: mondayOf(now), todayDate: isoDateOf(now) }),
-    ),
-  ),
+  Effect.gen(function* () {
+    const now = wallClock(yield* Clock.currentTimeMillis, yield* DeviceTimeZone);
+    return PlanMessage.StartedSeason({ startDate: mondayOf(now), todayDate: isoDateOf(now) });
+  }),
 );
 
 /** The fitness of the latest day of a report, or `null`. */
@@ -297,6 +299,16 @@ const shownEditState = ({ shown, stored, sending }: PlanSaves): "saving" | "save
   }
   return stored === shown ? "saved" : "failed";
 };
+
+/** Tells if the editor holds an edit or a goal time that the API did not store. */
+const isUnsaved = ({
+  saves,
+  goal,
+  goalRace,
+  distance,
+}: Pick<PlanModel, "saves" | "goal" | "goalRace" | "distance">): boolean =>
+  shownEditState(saves) !== "saved" ||
+  parseGoalClock(goal, distance) !== (goalRace?.targetMinSec ?? DEFAULT_GOAL_SEC[distance]);
 
 /** Tells the plan ribbon where the shown edit of an editor is. */
 const tellRibbon = (userId: string, saves: PlanSaves, goalRace: GoalRace | null) =>
@@ -405,28 +417,6 @@ const cpOf = (
 /** The goal time of the editor: the typed time, else the goal that the plan keeps, in seconds. */
 const activeGoalOf = (model: PlanModel): number | null =>
   parseGoalClock(model.goal, model.distance) ?? model.goalRace?.targetMinSec ?? null;
-
-/** A `YYYY-MM-DD` date as `14 Feb 2027`. A text that does not parse stays as it is. */
-const dateText = (date: string): string => {
-  const millis = dateMillis(date);
-  return millis === null ? date : shortDayText(millis);
-};
-
-/** The day and the month of a `YYYY-MM-DD` date, such as `14 Feb`. */
-const dayMonthText = (date: string): string =>
-  Arr.join(Arr.take(Str.split(" ")(dateText(date)), 2), " ");
-
-/** Two dates as `18 to 24 Jan`, `29 Jan to 4 Feb`, or one date when they are the same day. */
-const rangeText = (from: string, to: string): string => {
-  if (from === to) {
-    return dayMonthText(from);
-  }
-  const [fromDay, fromMonth] = Str.split(" ")(dayMonthText(from));
-  const end = dayMonthText(to);
-  return fromMonth !== undefined && Str.endsWith(` ${fromMonth}`)(end)
-    ? `${fromDay ?? ""} to ${end}`
-    : `${dayMonthText(from)} to ${end}`;
-};
 
 /** A whole number with thousands separators, such as `3,867`. */
 const groupedText = (value: number): string => Math.round(value).toLocaleString("en-US");
@@ -1539,6 +1529,7 @@ const PlanEditor = Html.component({
     userId: Schema.String,
     saved: Schema.NullOr(TrainingPlan),
     old: Schema.Boolean,
+    shown: Schema.Boolean,
   }),
   model: PlanModel,
   message: PlanMessage,
@@ -1714,6 +1705,10 @@ const PlanEditor = Html.component({
               .attrs({ id: "plan-goal-problem", role: "alert" })
               .children(GOAL_PROBLEM)
           : null,
+        WeekTable(h, {
+          key: `week-${h.props.userId}`,
+          props: { userId: h.props.userId, weeks: model.block?.weeks ?? [], shown: h.props.shown },
+        }),
         goalCard(h, model, prediction, cpWatts, unit),
         seasonCard(h, model, block, unit),
         h.div.class("rr-plan-bottom").children(
@@ -1724,6 +1719,7 @@ const PlanEditor = Html.component({
           }),
         ),
         powerPlanCard(h, model.distance, activeGoalOf(model), prediction, cpWatts, unit),
+        unsavedChanges(h, h.props.shown && isUnsaved(model)),
       );
     },
   })
@@ -1747,7 +1743,7 @@ const PlanEditor = Html.component({
  */
 export const PlanPage = Html.component({
   name: "PlanPage",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Null,
   message: Schema.Never,
   queries: { plan: { query: GetPlan, args: userQueryArgs } },
@@ -1762,7 +1758,12 @@ export const PlanPage = Html.component({
           onSome: (document) =>
             PlanEditor(h, {
               key: `plan-${h.props.userId}`,
-              props: { userId: h.props.userId, saved: document.plan, old: isOld(h.queries.plan) },
+              props: {
+                userId: h.props.userId,
+                saved: document.plan,
+                old: isOld(h.queries.plan),
+                shown: h.props.shown,
+              },
             }),
           onNone: () => [
             pageHeading(h, "Training plan"),

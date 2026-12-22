@@ -30,7 +30,6 @@ import {
   writeFailureText,
 } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
-import { SavedZones } from "../../savedZones.ts";
 import {
   changeText,
   type CpEffort,
@@ -129,11 +128,10 @@ const updateOf = (
   report: FitnessReportDocument | null,
   runs: ReadonlyArray<RunSummary>,
   settings: UserSettings | null,
-  zones: ReadonlyArray<number>,
 ): CpUpdate | null => {
   const cp = report === null ? null : finite(report.latestCpWatts);
   const change = cpChange(settings, cp);
-  if (report === null || change === null) {
+  if (report === null || settings === null || change === null) {
     return null;
   }
   const newest = newestFitted(reportCpRows(report.cpHistory, runs, cp));
@@ -141,7 +139,7 @@ const updateOf = (
     change,
     fit: newest?.fit ?? null,
     efforts: newestEfforts(runs, newest),
-    shift: zoneShift(zones, change.currentWatts, change.fittedWatts),
+    shift: zoneShift(settings.zoneBoundariesPct, change.currentWatts, change.fittedWatts),
   };
 };
 
@@ -257,7 +255,6 @@ export const CpUpdateCard = Html.component({
     failure: Schema.NullOr(Schema.String),
   }),
   message: CpUpdateMessage,
-  reads: { zones: { owner: SavedZones, select: (_model, props) => props.userId } },
   queries: {
     fitness: { query: GetFitness, args: userQueryArgs },
     runs: { query: ListRuns, args: userQueryArgs },
@@ -283,7 +280,6 @@ export const CpUpdateCard = Html.component({
         shownValue(h.queries.fitness),
         shownRuns(h.queries.runs) ?? [],
         shownSettings(h.queries.settings),
-        h.reads.zones,
       );
       const change = update?.change ?? null;
       return h.div.class("rr-cp-update-slot").children(

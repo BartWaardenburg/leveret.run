@@ -4,6 +4,7 @@
  */
 import * as Schema from "effect/Schema";
 import { EpochMillis } from "./Time.ts";
+import { BaseRevision, Revision } from "./Workouts.ts";
 
 /** Version of the training plan document. */
 export const PLAN_DOCUMENT_VERSION = 1;
@@ -67,6 +68,21 @@ export const PlanAdaptation = Schema.Struct({
 
 export type PlanAdaptation = typeof PlanAdaptation.Type;
 
+/** The last time that the server made the weeks and the runs of the plan. */
+export const PlanGeneration = Schema.Struct({
+  generatedAt: EpochMillis,
+  rulesVersion: Schema.NonEmptyString,
+  /** The number of the generation, from 1. */
+  revision: Revision,
+  /**
+   * The goal race or an adaptation changed, or the done load of a week left
+   * its budget. A new generation then fits better.
+   */
+  stale: Schema.Boolean,
+}).annotate({ identifier: "PlanGeneration" });
+
+export type PlanGeneration = typeof PlanGeneration.Type;
+
 /** Persisted per-user training plan. */
 export const TrainingPlan = Schema.Struct({
   goalRace: Schema.NullOr(GoalRace),
@@ -74,6 +90,10 @@ export const TrainingPlan = Schema.Struct({
   adaptations: Schema.Array(PlanAdaptation),
   updatedAt: EpochMillis,
   changeSeq: Schema.Int,
+  /** The server always sends it. A write that changes the plan adds one. */
+  revision: Schema.optionalKey(Revision),
+  /** Absent for a plan that no generation made. */
+  generation: Schema.optionalKey(PlanGeneration),
 }).annotate({ identifier: "TrainingPlan" });
 
 export type TrainingPlan = typeof TrainingPlan.Type;
@@ -83,6 +103,8 @@ export const PutTrainingPlanRequest = Schema.Struct({
   goalRace: Schema.NullOr(GoalRace),
   blockWeeks: Schema.Array(PlanBlockWeek),
   adaptations: Schema.Array(PlanAdaptation),
+  /** The revision that the change starts from. An absent value replaces each stored plan. */
+  baseRevision: BaseRevision,
 }).annotate({ identifier: "PutTrainingPlanRequest" });
 
 export type PutTrainingPlanRequest = typeof PutTrainingPlanRequest.Type;

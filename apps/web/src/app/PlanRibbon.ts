@@ -10,6 +10,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockSubscription } from "./clock.ts";
 import { effectiveCp } from "./criticalPower.ts";
+import { dayIn, timeZoneOf } from "./days.ts";
 import { clockText, numberText } from "./format.ts";
 import {
   GetFitness,
@@ -21,7 +22,7 @@ import {
   shownValue,
   userQueryArgs,
 } from "./leveret.ts";
-import { daysBetween, isoDateOf, predictRace, RACE_NAMES, raceDistanceOf } from "./plan.ts";
+import { daysBetween, predictRace, RACE_NAMES, raceDistanceOf } from "./plan.ts";
 import { PlanSave, type PlanSaveState } from "./planSave.ts";
 
 /** The text of a value that is not loaded yet. */
@@ -61,7 +62,8 @@ export const planReadouts = (
   const distance = raceDistanceOf(race);
   const cp = effectiveCp(settings, fitness?.latestCpWatts ?? null)?.watts ?? null;
   const prediction = runs === null ? null : predictRace(distance, cp, runs);
-  const days = race === null || now === null ? null : daysBetween(isoDateOf(now), race.date);
+  const today = now === null ? null : dayIn(now, timeZoneOf(settings));
+  const days = race === null || today === null ? null : daysBetween(today, race.date);
   return {
     goal: race === null ? MISSING : RACE_NAMES[distance],
     raceIn: days === null || days < 0 ? MISSING : raceInText(days),

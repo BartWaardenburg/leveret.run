@@ -3,18 +3,21 @@
  * tool decodes its arguments with the contract schema and calls the function
  * that the HTTP endpoint calls.
  */
-import type { InternalError } from "@leveret/contract/Errors";
+import { type InternalError, PlanRefusedError } from "@leveret/contract/Errors";
+import { TodaySuggestionRequest } from "@leveret/contract/Generation";
 import { PutScheduledRunRequest } from "@leveret/contract/ScheduledRuns";
 import { EntityId, IsoDate, PutWorkoutRequest, Revision } from "@leveret/contract/Workouts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
+  generateRunnerPlan,
   type PlanBackend,
   removeScheduledRun,
   removeWorkout,
   saveWorkout,
   scheduledRunList,
   scheduleRun,
+  suggestWorkouts,
   workoutCatalogue,
   workoutList,
 } from "../plan/service.ts";
@@ -37,19 +40,27 @@ const DeleteScheduledRunArguments = Schema.Struct({
   baseRevision: Revision,
 });
 
+const GeneratePlanArguments = Schema.Struct({
+  /** `true` writes the plan. Else the tool gives the difference and writes nothing. */
+  apply: Schema.optionalKey(Schema.Boolean),
+});
+
 /** The JSON Schema of the arguments, with the shared parts under `$defs`. */
 const inputSchemaOf = (schema: Schema.Top): Readonly<Record<string, unknown>> => {
   const document = Schema.toJsonSchemaDocument(schema);
   return { ...document.schema, $defs: document.definitions };
 };
 
+/** The errors that tell the client what to do. */
+const Refusal = Schema.Union([PlanWriteError, PlanRefusedError]);
+
 /** Gives the client the reason of a refused write. */
-const toOutcome = <A>(
-  effect: Effect.Effect<A, PlanWriteError | InternalError>,
+export const toOutcome = <A>(
+  effect: Effect.Effect<A, PlanRefusedError | PlanWriteError | InternalError>,
 ): Effect.Effect<ToolOutcome, InternalError> =>
   effect.pipe(
     Effect.map((data): ToolOutcome => ({ ok: true, data })),
-    Effect.catchIf(Schema.is(PlanWriteError), ({ message }) =>
+    Effect.catchIf(Schema.is(Refusal), ({ message }) =>
       Effect.succeed<ToolOutcome>({ ok: false, message }),
     ),
   );
@@ -86,6 +97,39 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
     run: ({ plan }, userId, args) =>
       decodeArguments(ListScheduledRunsArguments, args, (range) =>
         toOutcome(scheduledRunList(plan, userId, range)),
+      ),
+  },
+  {
+    name: "suggest_workout",
+    title: "Suggest workout",
+    description:
+      "Suggests at most 3 workouts for today or for a later date, the best one first. It writes nothing. An empty list means that the day has its run, or that rest fits better.",
+    // The answer holds the form and the load that follow from the runs.
+    scopes: ["read_runs", "read_plan"],
+    inputSchema: inputSchemaOf(TodaySuggestionRequest),
+    run: ({ plan }, userId, args) =>
+      decodeArguments(TodaySuggestionRequest, args, ({ date }) =>
+        toOutcome(suggestWorkouts(plan, userId, date)),
+      ),
+  },
+  {
+    name: "generate_plan",
+    title: "Generate plan",
+    description:
+      "Builds the weeks and the runs to the goal race from the training of the runner. Without apply it gives the difference and writes nothing. With apply: true it writes the plan. It never changes a run that the runner made, edited, skipped or did.",
+    // The answer holds the stored plan, and loads that follow from the runs.
+    scopes: ["read_runs", "read_plan", "write_plan"],
+    inputSchema: inputSchemaOf(GeneratePlanArguments),
+    run: ({ plan }, userId, args) =>
+      decodeArguments(GeneratePlanArguments, args, ({ apply }) =>
+        toOutcome(
+          Effect.gen(function* () {
+            const dryRun = yield* generateRunnerPlan(plan, userId, undefined);
+            return apply === true
+              ? yield* generateRunnerPlan(plan, userId, dryRun.applyToken)
+              : dryRun;
+          }),
+        ),
       ),
   },
   {

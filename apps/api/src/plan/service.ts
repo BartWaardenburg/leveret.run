@@ -3,7 +3,8 @@
  * The HTTP API and the MCP tools call these functions, so both give the same
  * documents and the same refusals.
  */
-import { InternalError } from "@leveret/contract/Errors";
+import { InternalError, type PlanRefusedError } from "@leveret/contract/Errors";
+import type { GeneratePlanResponse, TodaySuggestionDocument } from "@leveret/contract/Generation";
 import {
   type DeleteScheduledRunResponse,
   MAX_SCHEDULE_RANGE_DAYS,
@@ -79,6 +80,18 @@ export interface PlanBackend {
     userId: string,
     nowMs: number,
   ) => Effect.Effect<PreparedSource, InternalError>;
+  /** A dry run without a token, or the write of the dry run with that token. */
+  readonly generatePlan: (
+    userId: string,
+    applyToken: string | null,
+    nowMs: number,
+  ) => Effect.Effect<GeneratePlanResponse, PlanRefusedError | PlanWriteError | InternalError>;
+  /** The workouts for a day, or for today with `null`. The answer is `null` for a day before today. */
+  readonly suggestForDay: (
+    userId: string,
+    date: string | null,
+    nowMs: number,
+  ) => Effect.Effect<TodaySuggestionDocument | null, InternalError>;
 }
 
 /** The saved workouts without the deleted ones. */
@@ -243,4 +256,38 @@ export const removeScheduledRun = (
       nowMs,
     );
     return { version: PLAN_ITEMS_VERSION, deletedScheduledRunId: id, changeSeq };
+  });
+
+/** Makes a dry run of the plan, or writes the dry run with the token. */
+export const generateRunnerPlan = (
+  plan: PlanBackend,
+  userId: string,
+  applyToken: string | undefined,
+): Effect.Effect<GeneratePlanResponse, PlanRefusedError | PlanWriteError | InternalError> =>
+  Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    return yield* plan.generatePlan(userId, applyToken ?? null, nowMs);
+  });
+
+/** Suggests workouts for a day from today to the last day of a list request. */
+export const suggestWorkouts = (
+  plan: PlanBackend,
+  userId: string,
+  date: string | undefined,
+): Effect.Effect<TodaySuggestionDocument, PlanWriteError | InternalError> =>
+  Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    if (date !== undefined) {
+      const { today } = yield* plan.getPlanContext(userId, nowMs);
+      if (!isCalendarDate(date) || daysBetween(today, date) > MAX_SCHEDULE_RANGE_DAYS) {
+        return yield* new PlanWriteError({
+          code: "invalid",
+          message: `date must be a day of the calendar, at most ${MAX_SCHEDULE_RANGE_DAYS} days from today.`,
+        });
+      }
+    }
+    const suggestion = yield* plan.suggestForDay(userId, date ?? null, nowMs);
+    return suggestion === null
+      ? yield* new PlanWriteError({ code: "invalid", message: "date must not be before today." })
+      : suggestion;
   });

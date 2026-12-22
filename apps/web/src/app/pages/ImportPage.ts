@@ -10,6 +10,7 @@ import * as Str from "effect/String";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlFiles } from "effect/ui/html";
 import { bytesToBase64 } from "../base64.ts";
+import { DeviceTimeZone } from "../days.ts";
 import { LeveretClient, RunsTag, writeFailureText } from "../leveret.ts";
 import { asUser } from "../pageUser.ts";
 import { AppRoute } from "../routes.ts";
@@ -94,6 +95,7 @@ class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitF
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
+      const timeZone = yield* DeviceTimeZone;
       return ({ userId, key, file, strydCpWatts }) =>
         HtmlFiles.readAsBytes(file).pipe(
           Effect.map(bytesToBase64),
@@ -102,6 +104,7 @@ class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitF
               payload: {
                 filename: file.name === "" ? "run.fit" : file.name,
                 fitBase64,
+                timeZone,
                 ...(strydCpWatts === null ? {} : { strydCpWatts }),
               },
             }),
@@ -132,9 +135,12 @@ class ImportStravaFile extends Command.Service<ImportStravaFile>()("leveret/Impo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
+      const timeZone = yield* DeviceTimeZone;
       return ({ userId, file }) =>
         importStravaArchive(fileZipSource(file), (activities) =>
-          client.imports.importStrava({ payload: { activities } }),
+          client.imports.importStrava({
+            payload: { activities: Arr.map(activities, (activity) => ({ ...activity, timeZone })) },
+          }),
         ).pipe(
           Effect.match({
             onSuccess: (totals) => ImportMessage.ImportedStrava(totals),

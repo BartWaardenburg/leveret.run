@@ -16,8 +16,10 @@ import {
   ListMcpTokens,
   ListRoutes,
   ListRuns,
+  ListScheduledRuns,
   ListShoes,
   ListStretches,
+  ListWorkouts,
 } from "./leveret.ts";
 import type { AppRoute } from "./routes.ts";
 
@@ -31,9 +33,9 @@ export const PAGE_READS: Readonly<Record<AppRoute["_tag"], ReadonlyArray<Query.T
   RunReview: [GetRun, ListRuns, GetSettings, ListShoes],
   Import: RIBBON,
   Fitness: [...RIBBON, GetRecords],
-  Prepare: [...RIBBON, ListRoutes, ListStretches],
+  Prepare: [...RIBBON, ListRoutes, ListStretches, ListWorkouts, ListScheduledRuns],
   RouteBuilder: [GetRouterStatus, GetSettings],
-  Plan: [...RIBBON, GetPlan],
+  Plan: [...RIBBON, GetPlan, ListScheduledRuns, ListWorkouts, ListRoutes],
   Settings: [...RIBBON, ListShoes, ListAccountSessions, GetAccountDeletion, ListMcpTokens],
   Watch: RIBBON,
   SignIn: [],

@@ -1559,7 +1559,7 @@ export const readCpHistory = <R>(
 const LatestFitRow = Schema.Struct({ w_prime_joules: NullableFinite });
 
 /** The W' of the entry that gives the latest critical power. */
-const readLatestWPrime = <R>(
+export const readLatestWPrime = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<number | null, UserStoreError, R> =>
   Effect.gen(function* () {

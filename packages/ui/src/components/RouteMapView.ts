@@ -47,6 +47,9 @@ export const ROUTE_HIGHLIGHT = {
   coreWidth: 6,
 } as const;
 
+/** The pale line of a planned route, under the trace of the run. */
+export const PLANNED_ROUTE = { color: palette.tick, width: 5 } as const;
+
 /** The north arrow in the top right corner of the map: the map is north up. */
 const northArrow = <M>(h: Html.H<M>, frame: RouteFrame) =>
   h.g.attrs({ transform: `translate(${frame.width - 24} 22)`, "aria-hidden": "true" }).children(
@@ -95,6 +98,17 @@ export const routeMap = <M>(
         height: String(frame.height),
         fill: ROUTE_HIGHLIGHT.ground,
       }),
+      geometry.planned === null
+        ? null
+        : h.path.attrs({
+            d: geometry.planned,
+            fill: "none",
+            stroke: PLANNED_ROUTE.color,
+            "stroke-width": String(PLANNED_ROUTE.width),
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            "data-planned": "",
+          }),
       h.path.attrs({
         d: Arr.join(
           Arr.map(geometry.segments, (segment) => segment.d),

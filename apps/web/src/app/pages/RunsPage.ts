@@ -33,6 +33,7 @@ import {
   timeText,
 } from "../format.ts";
 import { clockSubscription } from "../clock.ts";
+import { runClock, timeZoneOf } from "../days.ts";
 import {
   GetFitness,
   GetSettings,
@@ -40,6 +41,7 @@ import {
   ListRuns,
   ListShoes,
   shownRuns,
+  shownSettings,
   shownValue,
 } from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
@@ -112,6 +114,7 @@ interface ListContext {
   readonly cpByRun: ReadonlyMap<string, CpHistoryEntry>;
   readonly highestHeartRate: number | null;
   readonly unit: DistanceUnit;
+  readonly timeZone: string;
 }
 
 /** The highest heart rate of the loaded runs: the top of the heart rate micro-bar. */
@@ -130,6 +133,7 @@ const listContext = (
   runs: ReadonlyArray<RunSummary>,
   fitness: FitnessReportDocument | null,
   unit: DistanceUnit,
+  timeZone: string,
 ): ListContext => ({
   loads: runLoads(runs, fitness === null ? [] : fitness.series),
   bests: bestEfforts(runs),
@@ -141,6 +145,7 @@ const listContext = (
   ),
   highestHeartRate: highestHeartRate(runs),
   unit,
+  timeZone,
 });
 
 /**
@@ -229,10 +234,10 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
         .class("rr-cell", "rr-cell-date")
         .attr("data-col", "date")
         .children(
-          h.b(rowDayText(run.startedAt)),
+          h.b(rowDayText(runClock(run))),
           h.time
             .attr("datetime", isoText(run.startedAt) ?? undefined)
-            .children(timeText(run.startedAt)),
+            .children(timeText(runClock(run))),
         ),
       h.div
         .class("rr-cell")
@@ -347,7 +352,7 @@ const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext, now: num
     .children(
       h.h2
         .attr("id", `week-${week.key}`)
-        .children(relativeWeekName(week, now), " ", h.span(week.range)),
+        .children(relativeWeekName(week, now, context.timeZone), " ", h.span(week.range)),
       h.p
         .class("rr-week-sum")
         .children(
@@ -640,7 +645,14 @@ export const RunsPage = Html.component({
       const shoes = shownValue(h.queries.shoes)?.shoes ?? [];
       const loaded = shownRuns(h.queries.runs);
       const context =
-        loaded === null ? null : listContext(loaded, fitness, unitOf(h.queries.settings));
+        loaded === null
+          ? null
+          : listContext(
+              loaded,
+              fitness,
+              unitOf(h.queries.settings),
+              timeZoneOf(shownSettings(h.queries.settings)),
+            );
       const shown =
         loaded === null || context === null
           ? null

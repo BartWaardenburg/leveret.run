@@ -18,6 +18,7 @@ import { distanceMarks } from "@leveret/ui/geometry/route";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -27,6 +28,7 @@ import { Command, Component, Router } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { DownloadGpx } from "../../gpx.ts";
+import { afterGuard, unsavedChanges } from "../../leaveGuard.ts";
 import {
   GetRouterStatus,
   GetSettings,
@@ -50,7 +52,7 @@ import {
   BuilderState,
   clear,
   clickWaypoint,
-  type Draft,
+  Draft,
   ExportOpener,
   initialBuilder,
   moveWaypoint,
@@ -109,12 +111,19 @@ const BuilderModel = Schema.Struct({
   name: Schema.String,
   nudging: Schema.NullOr(Schema.String),
   saving: Schema.Boolean,
+  /** The draft and the name that the last save sent, or `null` before a save and after a failed one. */
+  sent: Schema.NullOr(Schema.Struct({ draft: Draft, name: Schema.String })),
   failure: Schema.NullOr(Schema.String),
   /** The control that opened the export dialog, or `null` while it is closed. */
   exportFrom: Schema.NullOr(ExportOpener),
 });
 
 type BuilderModel = typeof BuilderModel.Type;
+
+/** Tells if the runner drew or named a route that no save holds. */
+const isUnsaved = ({ builder: { draft }, name, sent, saving }: BuilderModel): boolean =>
+  (draft.waypoints.length > 0 || Str.trim(name) !== "") &&
+  (saving || !Equal.equals(sent, { draft, name }));
 
 /** Waits `SNAP_DELAY`, then says that the request with `seq` is due. */
 const WaitForSnap = Command.make("leveret/WaitForSnap", { args: { seq: Schema.Int } }, ({ seq }) =>
@@ -671,6 +680,7 @@ export const RouteBuilder = Html.component({
       name: "",
       nudging: null,
       saving: false,
+      sent: null,
       failure: null,
       exportFrom: null,
     }),
@@ -749,15 +759,21 @@ export const RouteBuilder = Html.component({
         const route = readyRoute($.model);
         return route === null || $.model.saving
           ? $.evolve({})
-          : $.evolve({ saving: true, failure: null }).run(
+          : $.evolve({
+              saving: true,
+              sent: () => ({ draft: $.model.builder.draft, name: $.model.name }),
+              failure: null,
+            }).run(
               SaveDrawnRoute.make({ userId: $.props.userId, payload: savePayload($.model, route) }),
             );
       },
       Saved: ($, { name }) =>
-        $.evolve({ saving: false }).run(
+        $.evolve({ saving: false }).run(afterGuard(() => BuilderMessage.Finished({ name }))),
+      Finished: ($, { name }) =>
+        $.evolve({}).run(
           AppNavigation.Prepare.push({ search: { saved: name } }).pipe(Command.asNoop),
         ),
-      SaveFailed: ($, { reason }) => $.evolve({ saving: false, failure: reason }),
+      SaveFailed: ($, { reason }) => $.evolve({ saving: false, sent: () => null, failure: reason }),
       OpenedExport: ($, { opener }) =>
         readyRoute($.model) === null ? $.evolve({}) : $.evolve({ exportFrom: opener }),
       ClosedExport: ($) =>
@@ -829,6 +845,7 @@ export const RouteBuilder = Html.component({
           },
           unit,
         ),
+        unsavedChanges(h, h.props.shown && isUnsaved(model)),
       );
     },
   })

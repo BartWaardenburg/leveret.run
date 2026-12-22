@@ -24,6 +24,7 @@ import {
   timeText,
 } from "../../format.ts";
 import { compareTable } from "../../compareTable.ts";
+import { runClock } from "../../days.ts";
 import { GetRun, GetSettings, shownValue } from "../../leveret.ts";
 import { AppRoute } from "../../routes.ts";
 import { distanceNumber, paceNumber, unitOf } from "../../units.ts";
@@ -59,6 +60,7 @@ const Rep = Schema.Struct({
 
 /** The numbers of the readouts row of one run. */
 const Readouts = Schema.Struct({
+  /** The start on the wall clock of the run. */
   startedAt: Schema.Finite,
   distanceM: Schema.NullOr(Schema.Finite),
   paceSecPerKm: Schema.NullOr(Schema.Finite),
@@ -178,7 +180,7 @@ export const reviewReadouts = (
   const split = stepShares(detail, work);
   const shares = split.in === null ? null : { ...split, in: split.in };
   return {
-    startedAt: run.startedAt,
+    startedAt: runClock(run),
     distanceM: finite(run.distanceM),
     paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
     durationSec: run.durationSec,
@@ -212,7 +214,7 @@ export const runReadouts = (detail: RunDetailDocument): Readouts =>
  * and no samples, so the other readouts are `null`.
  */
 export const summaryReadouts = (run: RunSummary): Readouts => ({
-  startedAt: run.startedAt,
+  startedAt: runClock(run),
   distanceM: finite(run.distanceM),
   paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
   durationSec: run.durationSec,

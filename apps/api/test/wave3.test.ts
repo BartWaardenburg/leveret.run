@@ -33,16 +33,15 @@ import {
   createStretch,
   deleteRoute,
   getAccountDeletion,
-  getPlan,
   getRecords,
   getSettings,
   listRoutes,
   listShoes,
   listStretches,
-  putPlan,
   setAccountDeletion,
   updateShoe,
 } from "../src/userStore/entities.ts";
+import { getPlan, putPlan } from "../src/userStore/plan.ts";
 import {
   type SqlParam,
   type SqlRow,

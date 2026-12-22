@@ -29,6 +29,25 @@ export class BadRequestError extends Schema.TaggedError<BadRequestError>()(
   },
 ) {}
 
+/** The server cannot make a plan for the goal race (400). A client chooses its text by `reason`. */
+export class PlanRefusedError extends Schema.TaggedError<PlanRefusedError>()(
+  "@leveret/contract/PlanRefusedError",
+  {
+    /**
+     * `no-goal`: the plan has no goal race. `race-in-past`: its date is before today.
+     * `race-too-far`: the plan would have more than 52 weeks. `no-cp`: no critical power is known.
+     * `invalid-date`: the goal race or an adaptation of the stored plan has a day that does not
+     * exist, or an adaptation ends before it starts.
+     */
+    reason: Schema.Literals(["no-goal", "race-in-past", "race-too-far", "no-cp", "invalid-date"]),
+    message: Schema.String,
+  },
+  {
+    identifier: "PlanRefusedError",
+    httpApiStatus: 400,
+  },
+) {}
+
 /** Authenticated session lacks the scope required for this endpoint (403). */
 export class ForbiddenError extends Schema.TaggedError<ForbiddenError>()(
   "@leveret/contract/ForbiddenError",

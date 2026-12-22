@@ -32,6 +32,7 @@ Option 2 for the types, and a rule that keeps logic off the devices.
 - The API application writes `openapi.json` from it. CI compares it with the committed file.
 - The Swift package `LeveretAPI` holds the client and the types that Apple's Swift OpenAPI Generator writes from that file. CI fails when the Swift code is older than the file.
 - Each document has a `version` field.
+- A request that does not decode gets a 400 with the body of `BadRequestError` on each endpoint. The message names the invalid part, for example `payload.date`.
 
 ### A document that can grow
 

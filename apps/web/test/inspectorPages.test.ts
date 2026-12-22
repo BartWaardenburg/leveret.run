@@ -1,4 +1,5 @@
 import { describe, expect, layer } from "@effect/vitest";
+import { UpdateSettingsRequest } from "@leveret/contract/Settings";
 import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
@@ -6,10 +7,13 @@ import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import { AtomRegistry } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
+import { DeviceTimeZone } from "../src/app/days.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { numberText } from "../src/app/format.ts";
 import { criticalPowerFit } from "../src/app/runStats.ts";
@@ -19,6 +23,7 @@ import {
   gpsDetail,
   gpsRoutes,
   gpsRun,
+  pending,
   prepareRoutes,
   sampleRecords,
   sampleSettings,
@@ -28,6 +33,8 @@ import {
 import { chart, chartHost, chartKey, dragSlots, mouse, pointerAt } from "./chartInput.ts";
 import { seasonRoutes, seasonRuns } from "./seasonFake.ts";
 
+const decodePatch = Schema.decodeEffect(Schema.fromJsonString(UpdateSettingsRequest));
+
 /** What the entry module provides, and a fake of the browser downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(
@@ -35,9 +42,33 @@ const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
     AtomRegistry.layer,
     api,
     TestFiles.layer,
+    Layer.succeed(DeviceTimeZone, "UTC"),
   ).pipe(Layer.provideMerge(chartHost), Layer.provideMerge(TestHost.layer()));
 
 describe("the range inspector of a run review", () => {
+  const lost = apiRoutes({ ...prepareRoutes, ...gpsRoutes, "POST /stretches": pending });
+
+  layer(appTest(`/runs/${gpsRun.id}`, lost.layer), { buildPerTest: true })("a lost save", (it) => {
+    it.effect("can be sent again after the runner left the page and came back", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const router = yield* Router.Router;
+        yield* dragSlots(play, 10, 50);
+        yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
+        yield* play.type(HtmlLocator.label("Name"), "Dike climb");
+        yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
+        yield* play.expect(HtmlLocator.role("button", { name: "Saving" })).toExist();
+        yield* router.navigate(AppRoute.Runs.href());
+        yield* play.click(HtmlLocator.role("button", { name: "Leave" }));
+        yield* router.back;
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(HtmlLocator.role("alert")).toHaveText("No answer");
+        yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
+        expect(sent(lost, "POST")).toHaveLength(2);
+      }),
+    );
+  });
+
   const api = apiRoutes({ ...prepareRoutes, ...gpsRoutes });
 
   layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {
@@ -180,6 +211,24 @@ describe("the range inspector of a run review", () => {
         yield* play
           .expect(HtmlLocator.role("region", { name: "Selected range" }))
           .toHaveAttribute("data-sheet", "open");
+      }),
+    );
+
+    it.effect("asks before the runner leaves a stretch without a save", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const router = yield* Router.Router;
+        yield* dragSlots(play, 10, 50);
+        yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
+        yield* play.type(HtmlLocator.label("Name"), "Dike climb");
+        yield* router.navigate(AppRoute.Runs.href());
+        const question = HtmlLocator.role("dialog", { name: "Unsaved changes" });
+        yield* play.click(Locator.inside(question, HtmlLocator.role("button", { name: "Stay" })));
+        yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved: Water tower climb");
+        yield* router.navigate(AppRoute.Runs.href());
+        yield* play.expect(question).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Runs", level: 1 })).toExist();
       }),
     );
 
@@ -493,15 +542,19 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
     );
   });
 
-  layer(appTest("/settings", api.layer), { buildPerTest: true })("/settings", (it) => {
-    it.effect("previews the zone shift with the zones of the session", () =>
+  const shifted = apiRoutes({
+    ...prepareRoutes,
+    ...seasonRoutes,
+    "/settings": {
+      status: 200,
+      body: { version: 1, settings: { ...manual, zoneBoundariesPct: [75, 85, 95, 100] } },
+    },
+  });
+
+  layer(appTest("/plan", shifted.layer), { buildPerTest: true })("/plan with own zones", (it) => {
+    it.effect("previews the zone shift with the boundaries of the settings", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        yield* play.type(HtmlLocator.label("Z3 to Z4"), "95");
-        yield* play.click(HtmlLocator.role("button", { name: "Save zones" }));
-        yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
-        const router = yield* Router.Router;
-        yield* router.navigate(AppRoute.Plan.href());
         yield* play
           .expect(HtmlLocator.role("group", { name: "Zone shift preview" }))
           .toHaveText(/Z4261275286301/u);
@@ -566,73 +619,6 @@ describe("the settings depth", () => {
       }),
     );
 
-    it.effect("checks the zone boundaries, saves them for the session, and resets them", () =>
-      Effect.gen(function* () {
-        const before = sent(api, "PATCH").length;
-        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const zones = HtmlLocator.role("table", { name: "Power zones" });
-        // The card and the scroll region inside it have different names.
-        yield* play.expect(HtmlLocator.role("region", { name: "Power zones" })).toHaveCount(1);
-        yield* play.expect(HtmlLocator.role("region", { name: "Zone limits" })).toHaveCount(1);
-        const save = HtmlLocator.role("button", { name: "Save zones" });
-        yield* play.expect(save).toHaveAttribute("disabled", "");
-        yield* play
-          .expect(Locator.text("Applies to this session only. Past reviews keep their zones."))
-          .toExist();
-        const second = HtmlLocator.label("Z2 to Z3");
-        yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216245/u);
-
-        yield* play.type(second, "78");
-        yield* play.expect(second).toHaveAttribute("aria-invalid", "true");
-        yield* play.expect(Locator.text("Zone must be at least 5% CP wide.")).toExist();
-        yield* play.expect(save).toHaveAttribute("disabled", "");
-
-        yield* play.type(second, "88");
-        yield* play.expect(second).toHaveAttribute("aria-invalid", "false");
-        yield* play.click(save);
-        yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
-        yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216253/u);
-        yield* play.expect(zones).toHaveText(/Z3Tempo88toZ3 to Z4253268/u);
-
-        yield* play.click(HtmlLocator.role("button", { name: "W" }));
-        expect(HtmlLocator.value(play.root.get(second))).toBe("253");
-        // The field rounds 88% of 288 W to 253 W, and the boundary stays at 88% CP.
-        yield* play.expect(zones).toHaveText(/Z2Steady\d*toZ2 to Z37588Z3Tempo/u);
-        yield* play.expect(save).toHaveAttribute("disabled", "");
-
-        yield* play.click(HtmlLocator.role("button", { name: "Reset to defaults" }));
-        expect(HtmlLocator.value(play.root.get(second))).toBe("245");
-        yield* play.click(HtmlLocator.role("button", { name: "Discard" }));
-        expect(HtmlLocator.value(play.root.get(second))).toBe("253");
-        expect(Arr.drop(sent(api, "PATCH"), before)).toStrictEqual([]);
-      }),
-    );
-
-    it.effect("keeps the saved zones when the runner leaves the settings and comes back", () =>
-      Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const second = HtmlLocator.label("Z2 to Z3");
-        yield* play.type(second, "88");
-        yield* play.click(HtmlLocator.role("button", { name: "Save zones" }));
-        yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
-
-        const router = yield* Router.Router;
-        yield* router.navigate(AppRoute.Fitness.href());
-        yield* play
-          .expect(HtmlLocator.role("link", { name: "Fitness" }))
-          .toHaveAttribute("aria-current", "page");
-        yield* play.expect(second).toBeAbsent();
-        yield* router.navigate(AppRoute.Settings.href());
-        yield* play.expect(second).toExist();
-        expect(HtmlLocator.value(play.root.get(second))).toBe("88");
-        const zones = HtmlLocator.role("table", { name: "Power zones" });
-        yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216253/u);
-        yield* play
-          .expect(HtmlLocator.role("button", { name: "Save zones" }))
-          .toHaveAttribute("disabled", "");
-      }),
-    );
-
     it.effect("adds a shoe with a starting km, a retirement limit and default families", () =>
       Effect.gen(function* () {
         const before = sent(api, "POST").length;
@@ -667,6 +653,203 @@ describe("the settings depth", () => {
             defaultFamilies: ["easy", "long"],
           },
         ]);
+      }),
+    );
+  });
+});
+
+describe("the boundaries of the power zones", () => {
+  const withZones = (zoneBoundariesPct: ReadonlyArray<number>) => ({
+    status: 200,
+    body: { version: 1, settings: { ...sampleSettings, zoneBoundariesPct } },
+  });
+  const own = withZones([75, 88, 93, 100]);
+  const zones = HtmlLocator.role("table", { name: "Power zones" });
+  const save = HtmlLocator.role("button", { name: "Save zones" });
+  const second = HtmlLocator.label("Z2 to Z3");
+
+  const saving = apiRoutes({
+    ...prepareRoutes,
+    "/settings": [withZones([75, 85, 93, 100]), own],
+    "PATCH /settings": own,
+  });
+
+  layer(appTest("/settings", saving.layer), { buildPerTest: true })("a save", (it) => {
+    it.effect("goes to the settings, and a reload shows the saved boundaries", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        // The card and the scroll region inside it have different names.
+        yield* play.expect(HtmlLocator.role("region", { name: "Power zones" })).toHaveCount(1);
+        yield* play.expect(HtmlLocator.role("region", { name: "Zone limits" })).toHaveCount(1);
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+        yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216245/u);
+
+        yield* play.type(second, "74");
+        yield* play.expect(second).toHaveAttribute("aria-invalid", "true");
+        yield* play.expect(Locator.text("Must be above Z1 to Z2 (75% CP).")).toExist();
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+
+        yield* play.type(second, "88");
+        yield* play.expect(second).toHaveAttribute("aria-invalid", "false");
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        expect(yield* bodiesOf(sent(saving, "PATCH"))).toStrictEqual([
+          { zoneBoundariesPct: [75, 88, 93, 100] },
+        ]);
+        yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216253/u);
+        yield* play.expect(zones).toHaveText(/Z3Tempo88toZ3 to Z4253268/u);
+
+        yield* play.click(HtmlLocator.role("button", { name: "W" }));
+        expect(HtmlLocator.value(play.root.get(second))).toBe("253");
+        // The field rounds 88% of 288 W to 253 W, and the boundary stays at 88% CP.
+        yield* play.expect(zones).toHaveText(/Z2Steady\d*toZ2 to Z37588Z3Tempo/u);
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+
+        yield* play.click(HtmlLocator.role("button", { name: "Reset to defaults" }));
+        expect(HtmlLocator.value(play.root.get(second))).toBe("245");
+        yield* play.click(HtmlLocator.role("button", { name: "Discard" }));
+        expect(HtmlLocator.value(play.root.get(second))).toBe("253");
+        expect(sent(saving, "PATCH")).toHaveLength(1);
+      }),
+    );
+  });
+
+  /** An API that keeps the boundaries of each save. */
+  const keeping = () => {
+    const state = { boundaries: [75, 85, 93, 100], isDown: false };
+    const answer = () => withZones(state.boundaries);
+    const fake = apiRoutes({
+      ...prepareRoutes,
+      "/settings": answer,
+      "PATCH /settings": ({ body }) => {
+        const patch = Effect.runSync(Effect.orDie(decodePatch(body)));
+        state.boundaries = [...(patch.zoneBoundariesPct ?? state.boundaries)];
+        return answer();
+      },
+    });
+    return { state, fake };
+  };
+
+  const kept = keeping();
+  layer(appTest("/settings", kept.fake.layer), { buildPerTest: true })("a saved boundary", (it) => {
+    it.effect("is there in a new visit", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const router = yield* Router.Router;
+        yield* play.type(second, "88");
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        yield* router.navigate(AppRoute.Fitness.href());
+        yield* play.expect(zones).toBeAbsent();
+        const reads = sent(kept.fake, "GET").length;
+        yield* router.navigate(AppRoute.Settings.href());
+        yield* TestClock.adjust("6 minutes");
+        yield* TestHost.setVisible(false);
+        yield* TestHost.setVisible(true);
+        yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216253/u);
+        yield* play.expect(second).toHaveValue("88");
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+        expect(
+          Arr.some(Arr.drop(sent(kept.fake, "GET"), reads), ({ url }) =>
+            Str.endsWith("/settings")(url),
+          ),
+        ).toBe(true);
+      }),
+    );
+  });
+
+  const shared = keeping();
+  layer(appTest("/settings", shared.fake.layer), { buildPerTest: true })("another tab", (it) => {
+    it.effect("keeps its boundary when this tab saves another one", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(second, "88");
+        shared.state.boundaries = [70, 85, 93, 104];
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        expect(shared.state.boundaries).toStrictEqual([70, 88, 93, 104]);
+        yield* play.expect(HtmlLocator.label("Z4 to Z5")).toHaveValue("104");
+      }),
+    );
+  });
+
+  const crossed = keeping();
+  layer(appTest("/settings", crossed.fake.layer), { buildPerTest: true })("a new order", (it) => {
+    it.effect("stops a save whose boundary no longer ascends", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(second, "88");
+        crossed.state.boundaries = [75, 80, 87, 100];
+        yield* play.click(save);
+        yield* play.expect(second).toHaveAttribute("aria-invalid", "true");
+        yield* play.expect(second).toHaveValue("88");
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+        expect(sent(crossed.fake, "PATCH")).toHaveLength(0);
+        yield* play.type(second, "86");
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        expect(crossed.state.boundaries).toStrictEqual([75, 86, 87, 100]);
+      }),
+    );
+  });
+
+  const failing = apiRoutes({
+    ...prepareRoutes,
+    "/settings": [withZones([75, 85, 93, 100]), own],
+    "PATCH /settings": [{ status: 503, body: {} }, own],
+  });
+
+  layer(appTest("/settings", failing.layer), { buildPerTest: true })("a failed save", (it) => {
+    it.effect("keeps the edit and goes out again with Retry", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(second, "88");
+        yield* play.click(save);
+        yield* play
+          .expect(HtmlLocator.role("alert"))
+          .toHaveText("Not saved. The API does not answer.");
+        expect(HtmlLocator.value(play.root.get(second))).toBe("88");
+        yield* play.click(HtmlLocator.role("button", { name: "Retry" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
+      }),
+    );
+  });
+
+  const slow = apiRoutes({ ...prepareRoutes, "PATCH /settings": pending });
+
+  layer(appTest("/settings", slow.layer), { buildPerTest: true })("a save on its way", (it) => {
+    it.effect("starts no second save", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(second, "88");
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saving");
+        yield* play.type(second, "87");
+        yield* play.submit(HtmlLocator.role("form", { name: "Zone boundaries" }));
+        expect(sent(slow, "PATCH")).toHaveLength(1);
+      }),
+    );
+  });
+
+  const unanswered = apiRoutes({ ...prepareRoutes, "PATCH /settings": pending });
+
+  layer(appTest("/settings", unanswered.layer), { buildPerTest: true })("a lost save", (it) => {
+    it.effect("can be sent again after the runner left the page and came back", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const router = yield* Router.Router;
+        const save = HtmlLocator.role("button", { name: "Save zones" });
+        yield* play.type(HtmlLocator.label("Z2 to Z3"), "80");
+        yield* play.click(save);
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+        yield* router.navigate(AppRoute.Fitness.href());
+        yield* play.click(HtmlLocator.role("button", { name: "Leave" }));
+        yield* router.back;
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(HtmlLocator.label("Z2 to Z3")).toHaveValue("80");
+        yield* play.click(save);
+        expect(sent(unanswered, "PATCH")).toHaveLength(2);
       }),
     );
   });
@@ -743,9 +926,8 @@ describe("the zones editor when the CP changes", () => {
         yield* play.expect(Locator.text("320")).toExist();
         // 255 W at 298 W is 85.6% CP, which is 274 W at 320 W.
         expect(HtmlLocator.value(play.root.get(second))).toBe("274");
-        yield* play.click(HtmlLocator.role("button", { name: "Save zones" }));
-        yield* play.expect(HtmlLocator.role("status")).toHaveText("Zones saved for this session.");
-        expect(HtmlLocator.value(play.root.get(second))).toBe("274");
+        const save = play.root.get(HtmlLocator.role("button", { name: "Save zones" }));
+        expect(save.attrs?.["disabled"]).toBeUndefined();
       }),
     );
   });

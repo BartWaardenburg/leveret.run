@@ -55,6 +55,13 @@ export const WorkoutSource = Schema.Union([SavedWorkoutSource, TemplateSource], 
 
 export type WorkoutSource = typeof WorkoutSource.Type;
 
+/** Who made a scheduled run: the runner, or a generation of the plan. */
+export const ScheduledRunOrigin = Schema.Literals(["user", "plan"]).annotate({
+  identifier: "ScheduledRunOrigin",
+});
+
+export type ScheduledRunOrigin = typeof ScheduledRunOrigin.Type;
+
 /** A scheduled run as the server stores it. */
 export const StoredScheduledRun = Schema.Struct({
   id: EntityId,
@@ -69,6 +76,10 @@ export const StoredScheduledRun = Schema.Struct({
   status: ScheduledRunStatus,
   /** The recorded run of a `done` run. */
   runId: Schema.optionalKey(Schema.NonEmptyString),
+  /** The server always sends it. */
+  origin: Schema.optionalKey(ScheduledRunOrigin),
+  /** A generation does not change a locked run. The server always sends it. */
+  locked: Schema.optionalKey(Schema.Boolean),
   revision: Revision,
   updatedAt: EpochMillis,
   changeSeq: Schema.Int,
@@ -111,6 +122,8 @@ export const PutScheduledRunRequest = Schema.Struct({
   status: Schema.Literals(["planned", "skipped"]),
   /** An absent value keeps the link to the recorded run. */
   link: Schema.optionalKey(RunLinkChange),
+  /** An absent value locks a run of the plan when this write changes it. `false` gives it back to the plan. */
+  locked: Schema.optionalKey(Schema.Boolean),
   baseRevision: BaseRevision,
 }).annotate({ identifier: "PutScheduledRunRequest" });
 

@@ -104,9 +104,9 @@ describe("the name of a week of the runs list", () => {
   });
 
   it("names this week and last week from the clock, and older weeks by number", () => {
-    expect(relativeWeekName(week("2026-12-14"), NOW)).toBe("This week");
-    expect(relativeWeekName(week("2026-12-07"), NOW)).toBe("Last week");
-    expect(relativeWeekName(week("2026-11-30"), NOW)).toBe("Week 50");
-    expect(relativeWeekName(week("2026-12-14"), null)).toBe("Week 50");
+    expect(relativeWeekName(week("2026-12-14"), NOW, "UTC")).toBe("This week");
+    expect(relativeWeekName(week("2026-12-07"), NOW, "UTC")).toBe("Last week");
+    expect(relativeWeekName(week("2026-11-30"), NOW, "UTC")).toBe("Week 50");
+    expect(relativeWeekName(week("2026-12-14"), null, "UTC")).toBe("Week 50");
   });
 });

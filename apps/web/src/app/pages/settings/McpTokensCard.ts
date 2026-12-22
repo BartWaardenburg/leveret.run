@@ -7,6 +7,7 @@
 import { type McpAuditEntry, McpScope, type McpToken } from "@leveret/contract/Mcp";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -14,6 +15,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { shortDayText, timeText } from "../../format.ts";
+import { unsavedChanges } from "../../leaveGuard.ts";
 import {
   AccountTag,
   isOld,
@@ -272,7 +274,7 @@ const auditTable = (h: Html.H<McpMessage>, audit: ReadonlyArray<McpAuditEntry>) 
  */
 export const McpTokensCard = Html.component({
   name: "McpTokensCard",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Struct({
     label: Schema.String,
     scopes: Schema.Array(McpScope),
@@ -354,6 +356,11 @@ export const McpTokensCard = Html.component({
             .children(settingsTitle(h, "MCP server"), h.span.class("rr-set-chip").children("Beta")),
           model.secret === null ? null : secretBanner(h, model.secret, model.copied),
           oldBanner(h, [h.queries.tokens]),
+          unsavedChanges(
+            h,
+            h.props.shown &&
+              (Str.trim(model.label) !== "" || !Equal.equals(model.scopes, INITIAL_SCOPES)),
+          ),
           AsyncResult.match(keptResult(h.queries.tokens), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
