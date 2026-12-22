@@ -16,6 +16,7 @@ import {
   HALF_MARATHON,
   openTrainedStore,
   runsOfDay,
+  setPlan,
   sizeOf,
   TODAY,
 } from "./support/generation.ts";
@@ -40,6 +41,13 @@ const doRun = (sql: UserStoreSql, run: StoredScheduledRun, share: number) => {
   );
 };
 
+/** Does each planned run of a day at a part of its planned time. */
+const doDay = Effect.fnUntraced(function* (sql: UserStoreSql, date: string, share: number) {
+  for (const run of runsOfDay(yield* allRuns(sql), date)) {
+    yield* doRun(sql, run, share);
+  }
+});
+
 const morningOf = (date: string): number => Date.parse(`${date}T06:00:00.000Z`);
 
 const openRunnerStore = Effect.gen(function* () {
@@ -47,6 +55,9 @@ const openRunnerStore = Effect.gen(function* () {
   yield* updateSettings(sql, { cpMode: "manual", manualCpWatts: CP_WATTS }, null);
   return sql;
 });
+
+/** The Monday after 3 weeks without a run, in days after `TODAY`. */
+const RESTART_DAY = 47;
 
 const DAYS = Arr.takeWhile(
   Arr.makeBy(200, (index) => addDays(TODAY, index)),
@@ -62,9 +73,7 @@ describe("a runner who follows the plan in the store", () => {
         const next = yield* dryRun(sql, morningOf(date));
         expect([date, ...sizeOf(next)]).toEqual([date, 0, 0, 0]);
         expect(next.plan.blockWeeks, date).toEqual(first.plan.blockWeeks);
-        for (const run of runsOfDay(yield* allRuns(sql), date)) {
-          yield* doRun(sql, run, 1);
-        }
+        yield* doDay(sql, date, 1);
       }
     }).pipe(Effect.scoped),
   );
@@ -78,9 +87,7 @@ describe("a runner who follows the plan in the store", () => {
           const { plan } = yield* generate(sql, morningOf(date));
           expect(plan.blockWeeks, date).toEqual(first.plan.blockWeeks);
         }
-        for (const run of runsOfDay(yield* allRuns(sql), date)) {
-          yield* doRun(sql, run, 1);
-        }
+        yield* doDay(sql, date, 1);
       }
     }).pipe(Effect.scoped),
   );
@@ -94,9 +101,7 @@ describe("a runner who follows the plan in the store", () => {
         if (index % 7 === 5) {
           budgets.push((yield* generate(sql, morningOf(date))).weeks[0]?.loadAfter ?? 0);
         }
-        for (const run of runsOfDay(yield* allRuns(sql), date)) {
-          yield* doRun(sql, run, 0.7);
-        }
+        yield* doDay(sql, date, 0.7);
       }
       const planned = Arr.map(first.plan.blockWeeks.slice(1), (week) => week.loadBudget);
       const taperFrom = planned.length - 3;
@@ -105,6 +110,39 @@ describe("a runner who follows the plan in the store", () => {
         expect(share, `week ${index + 3}`).toBeLessThan(0.85);
         expect(share, `week ${index + 3}`).toBeGreaterThan(0.4);
       }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("goes back to the load before a break, and gets the same plan on the way", () =>
+    Effect.gen(function* () {
+      const sql = yield* openRunnerStore;
+      const race = { ...HALF_MARATHON, date: addDays(TODAY, 45 * 7 + 1) };
+      yield* setPlan(sql, race);
+      const first = yield* generate(sql, morningOf(TODAY));
+      const before = first.plan.blockWeeks[1]?.loadBudget ?? 0;
+      let back = first.plan.blockWeeks;
+      for (const index of Arr.range(0, 80)) {
+        const date = addDays(TODAY, index);
+        if (index % 7 === 5) {
+          const { plan } = yield* generate(sql, morningOf(date));
+          if (index > RESTART_DAY) {
+            expect(plan.blockWeeks, date).toEqual(back);
+          }
+          back = plan.blockWeeks;
+        }
+        if (index < RESTART_DAY - 21 || index >= RESTART_DAY) {
+          yield* doDay(sql, date, 1);
+        }
+      }
+      const highest = (weeks: typeof back): number =>
+        Math.max(...Arr.map(weeks, (week) => week.loadBudget));
+      const held = back.slice(7, -24);
+      expect(held[0]?.loadBudget).toBeLessThan(before * 0.5);
+      expect(highest(held)).toBeGreaterThan(before * 0.6);
+      // Another race starts a new plan, which goes on with the way back.
+      yield* setPlan(sql, { ...race, date: addDays(race.date, 7) });
+      const other = yield* dryRun(sql, morningOf(addDays(TODAY, 81)));
+      expect(highest(other.plan.blockWeeks.slice(0, -24))).toBeGreaterThan(before * 0.6);
     }).pipe(Effect.scoped),
   );
 });

@@ -28,6 +28,9 @@ export interface MadeWorkout extends TemplateChoice {
   readonly load: number;
 }
 
+/** The rounding error that a sum of loads can have. */
+export const LOAD_TOLERANCE = 1e-6;
+
 export interface Bench {
   /** The workout of a template, or `null` when a check fails. */
   readonly make: (choice: TemplateChoice) => Effect.Effect<MadeWorkout | null>;
@@ -75,7 +78,7 @@ export const makeBench = (runner: GenerationRunner): Bench => {
       let current: TemplateChoice | null = choice;
       while (current !== null) {
         const made: MadeWorkout | null = yield* make(current);
-        if (made !== null && made.load <= maxLoad) {
+        if (made !== null && made.load <= maxLoad + LOAD_TOLERANCE) {
           return made;
         }
         const values = lowered(current);

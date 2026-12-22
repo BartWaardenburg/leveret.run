@@ -12,7 +12,7 @@ import * as Str from "effect/String";
 import { addDays } from "../src/time/localDate.ts";
 import { createRoute, updateSettings } from "../src/userStore/entities.ts";
 import { generatePlan, suggestForDay } from "../src/userStore/generation.ts";
-import { getPlan, putPlan } from "../src/userStore/plan.ts";
+import { getPlan, putPlan, readPlan } from "../src/userStore/plan.ts";
 import { preparedRunIdOf } from "../src/userStore/runLink.ts";
 import {
   applyScheduledRuns,
@@ -154,7 +154,7 @@ describe("an apply", () => {
       expect(plan).toEqual(applied.plan);
       expect(plan?.generation).toEqual({
         generatedAt: NOW,
-        rulesVersion: "rules-v1",
+        rulesVersion: "rules-v2",
         revision: 1,
         stale: false,
       });
@@ -477,6 +477,23 @@ describe("a new generation", () => {
          FROM scheduled_runs WHERE plan_slot IS NOT NULL LIMIT 1`,
       );
       expect(Exit.isFailure(yield* Effect.exit(copy))).toBe(true);
+    }).pipe(at),
+  );
+
+  it.effect("starts again from the real training after a change of the rules", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      const first = yield* generate(sql);
+      // A course of another version has another shape.
+      yield* sql.exec(
+        `UPDATE training_plan SET generation = json_set(generation,
+           '$.rulesVersion', 'rules-v1', '$.course', json('{"normalLoad": 516.7, "weeks": []}'))`,
+      );
+      expect((yield* readPlan(sql))?.generation?.course).toBeUndefined();
+      const next = yield* generate(sql);
+      expect(next.rulesVersion).toBe("rules-v2");
+      expect(next.plan.blockWeeks).toEqual(first.plan.blockWeeks);
+      expect((yield* readPlan(sql))?.generation?.course).toBeDefined();
     }).pipe(at),
   );
 

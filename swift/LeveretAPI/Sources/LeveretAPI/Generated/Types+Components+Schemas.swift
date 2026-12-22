@@ -3693,6 +3693,8 @@ extension Components {
         public struct PlanCourse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/PlanCourse/startMonday`.
             public var startMonday: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanCourse/startDay`.
+            public var startDay: Swift.Double
             /// - Remark: Generated from `#/components/schemas/PlanCourse/historyFrom`.
             public var historyFrom: Swift.Double
             /// - Remark: Generated from `#/components/schemas/PlanCourse/firstRunDay`.
@@ -3701,50 +3703,72 @@ extension Components {
             public var recentRuns: Swift.Double
             /// - Remark: Generated from `#/components/schemas/PlanCourse/runDays`.
             public var runDays: Components.Schemas.PlanCourseRunDays
-            /// - Remark: Generated from `#/components/schemas/PlanCourse/ceiling`.
-            public var ceiling: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/PlanCourse/cut`.
-            public var cut: Components.Schemas.PlanCourseCut?
+            /// - Remark: Generated from `#/components/schemas/PlanCourse/startLoad`.
+            public var startLoad: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanCourse/fitness`.
+            public var fitness: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanCourse/level`.
+            public var level: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanCourse/longestKm`.
+            public var longestKm: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanCourse/full`.
+            public var full: [Components.Schemas.PlanCourseFullWeek]
             /// - Remark: Generated from `#/components/schemas/PlanCourse/weeks`.
             public var weeks: [Components.Schemas.PlanCourseWeek]
             /// Creates a new `PlanCourse`.
             ///
             /// - Parameters:
             ///   - startMonday:
+            ///   - startDay:
             ///   - historyFrom:
             ///   - firstRunDay:
             ///   - recentRuns:
             ///   - runDays:
-            ///   - ceiling:
-            ///   - cut:
+            ///   - startLoad:
+            ///   - fitness:
+            ///   - level:
+            ///   - longestKm:
+            ///   - full:
             ///   - weeks:
             public init(
                 startMonday: Swift.Double,
+                startDay: Swift.Double,
                 historyFrom: Swift.Double,
                 firstRunDay: Swift.Double? = nil,
                 recentRuns: Swift.Double,
                 runDays: Components.Schemas.PlanCourseRunDays,
-                ceiling: Swift.Double,
-                cut: Components.Schemas.PlanCourseCut? = nil,
+                startLoad: Swift.Double,
+                fitness: Swift.Double,
+                level: Swift.Double,
+                longestKm: Swift.Double,
+                full: [Components.Schemas.PlanCourseFullWeek],
                 weeks: [Components.Schemas.PlanCourseWeek]
             ) {
                 self.startMonday = startMonday
+                self.startDay = startDay
                 self.historyFrom = historyFrom
                 self.firstRunDay = firstRunDay
                 self.recentRuns = recentRuns
                 self.runDays = runDays
-                self.ceiling = ceiling
-                self.cut = cut
+                self.startLoad = startLoad
+                self.fitness = fitness
+                self.level = level
+                self.longestKm = longestKm
+                self.full = full
                 self.weeks = weeks
             }
             public enum CodingKeys: String, CodingKey {
                 case startMonday
+                case startDay
                 case historyFrom
                 case firstRunDay
                 case recentRuns
                 case runDays
-                case ceiling
-                case cut
+                case startLoad
+                case fitness
+                case level
+                case longestKm
+                case full
                 case weeks
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -3752,6 +3776,10 @@ extension Components {
                 self.startMonday = try container.decode(
                     Swift.Double.self,
                     forKey: .startMonday
+                )
+                self.startDay = try container.decode(
+                    Swift.Double.self,
+                    forKey: .startDay
                 )
                 self.historyFrom = try container.decode(
                     Swift.Double.self,
@@ -3769,13 +3797,25 @@ extension Components {
                     Components.Schemas.PlanCourseRunDays.self,
                     forKey: .runDays
                 )
-                self.ceiling = try container.decode(
+                self.startLoad = try container.decode(
                     Swift.Double.self,
-                    forKey: .ceiling
+                    forKey: .startLoad
                 )
-                self.cut = try container.decodeIfPresent(
-                    Components.Schemas.PlanCourseCut.self,
-                    forKey: .cut
+                self.fitness = try container.decode(
+                    Swift.Double.self,
+                    forKey: .fitness
+                )
+                self.level = try container.decode(
+                    Swift.Double.self,
+                    forKey: .level
+                )
+                self.longestKm = try container.decode(
+                    Swift.Double.self,
+                    forKey: .longestKm
+                )
+                self.full = try container.decode(
+                    [Components.Schemas.PlanCourseFullWeek].self,
+                    forKey: .full
                 )
                 self.weeks = try container.decode(
                     [Components.Schemas.PlanCourseWeek].self,
@@ -3783,12 +3823,16 @@ extension Components {
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "startMonday",
+                    "startDay",
                     "historyFrom",
                     "firstRunDay",
                     "recentRuns",
                     "runDays",
-                    "ceiling",
-                    "cut",
+                    "startLoad",
+                    "fitness",
+                    "level",
+                    "longestKm",
+                    "full",
                     "weeks"
                 ])
             }
@@ -3799,75 +3843,63 @@ extension Components {
             public var start: Swift.Double
             /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/factor`.
             public var factor: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/asked`.
+            public var asked: Swift.Double
             /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/budget`.
             public var budget: Swift.Double
             /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/longKm`.
             public var longKm: Swift.Double
             /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/planned`.
             public var planned: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/longestKm`.
+            public var longestKm: Swift.Double
             /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/runs`.
             public var runs: [Components.Schemas.PlanCourseRun]
             /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/kept`.
             public var kept: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/normalLoad`.
-            public var normalLoad: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/highestLoad`.
-            public var highestLoad: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/lastKm`.
-            public var lastKm: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/PlanCourseWeek/highestKm`.
-            public var highestKm: Swift.Double
             /// Creates a new `PlanCourseWeek`.
             ///
             /// - Parameters:
             ///   - start:
             ///   - factor:
+            ///   - asked:
             ///   - budget:
             ///   - longKm:
             ///   - planned:
+            ///   - longestKm:
             ///   - runs:
             ///   - kept:
-            ///   - normalLoad:
-            ///   - highestLoad:
-            ///   - lastKm:
-            ///   - highestKm:
             public init(
                 start: Swift.Double,
                 factor: Swift.Double,
+                asked: Swift.Double,
                 budget: Swift.Double,
                 longKm: Swift.Double,
                 planned: Swift.Double,
+                longestKm: Swift.Double,
                 runs: [Components.Schemas.PlanCourseRun],
-                kept: Swift.Double,
-                normalLoad: Swift.Double,
-                highestLoad: Swift.Double,
-                lastKm: Swift.Double,
-                highestKm: Swift.Double
+                kept: Swift.Double
             ) {
                 self.start = start
                 self.factor = factor
+                self.asked = asked
                 self.budget = budget
                 self.longKm = longKm
                 self.planned = planned
+                self.longestKm = longestKm
                 self.runs = runs
                 self.kept = kept
-                self.normalLoad = normalLoad
-                self.highestLoad = highestLoad
-                self.lastKm = lastKm
-                self.highestKm = highestKm
             }
             public enum CodingKeys: String, CodingKey {
                 case start
                 case factor
+                case asked
                 case budget
                 case longKm
                 case planned
+                case longestKm
                 case runs
                 case kept
-                case normalLoad
-                case highestLoad
-                case lastKm
-                case highestKm
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -3878,6 +3910,10 @@ extension Components {
                 self.factor = try container.decode(
                     Swift.Double.self,
                     forKey: .factor
+                )
+                self.asked = try container.decode(
+                    Swift.Double.self,
+                    forKey: .asked
                 )
                 self.budget = try container.decode(
                     Swift.Double.self,
@@ -3891,6 +3927,10 @@ extension Components {
                     Swift.Double.self,
                     forKey: .planned
                 )
+                self.longestKm = try container.decode(
+                    Swift.Double.self,
+                    forKey: .longestKm
+                )
                 self.runs = try container.decode(
                     [Components.Schemas.PlanCourseRun].self,
                     forKey: .runs
@@ -3899,34 +3939,16 @@ extension Components {
                     Swift.Double.self,
                     forKey: .kept
                 )
-                self.normalLoad = try container.decode(
-                    Swift.Double.self,
-                    forKey: .normalLoad
-                )
-                self.highestLoad = try container.decode(
-                    Swift.Double.self,
-                    forKey: .highestLoad
-                )
-                self.lastKm = try container.decode(
-                    Swift.Double.self,
-                    forKey: .lastKm
-                )
-                self.highestKm = try container.decode(
-                    Swift.Double.self,
-                    forKey: .highestKm
-                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "start",
                     "factor",
+                    "asked",
                     "budget",
                     "longKm",
                     "planned",
+                    "longestKm",
                     "runs",
-                    "kept",
-                    "normalLoad",
-                    "highestLoad",
-                    "lastKm",
-                    "highestKm"
+                    "kept"
                 ])
             }
         }
@@ -3979,41 +4001,63 @@ extension Components {
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/PlanCourseCut`.
-        public struct PlanCourseCut: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/PlanCourseCut/share`.
-            public var share: Swift.Double
-            /// - Remark: Generated from `#/components/schemas/PlanCourseCut/from`.
-            public var from: Swift.Double
-            /// Creates a new `PlanCourseCut`.
+        /// - Remark: Generated from `#/components/schemas/PlanCourseFullWeek`.
+        public struct PlanCourseFullWeek: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlanCourseFullWeek/start`.
+            public var start: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanCourseFullWeek/load`.
+            public var load: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanCourseFullWeek/planned`.
+            public var planned: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanCourseFullWeek/longKm`.
+            public var longKm: Swift.Double
+            /// Creates a new `PlanCourseFullWeek`.
             ///
             /// - Parameters:
-            ///   - share:
-            ///   - from:
+            ///   - start:
+            ///   - load:
+            ///   - planned:
+            ///   - longKm:
             public init(
-                share: Swift.Double,
-                from: Swift.Double
+                start: Swift.Double,
+                load: Swift.Double,
+                planned: Swift.Double,
+                longKm: Swift.Double
             ) {
-                self.share = share
-                self.from = from
+                self.start = start
+                self.load = load
+                self.planned = planned
+                self.longKm = longKm
             }
             public enum CodingKeys: String, CodingKey {
-                case share
-                case from
+                case start
+                case load
+                case planned
+                case longKm
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.share = try container.decode(
+                self.start = try container.decode(
                     Swift.Double.self,
-                    forKey: .share
+                    forKey: .start
                 )
-                self.from = try container.decode(
+                self.load = try container.decode(
                     Swift.Double.self,
-                    forKey: .from
+                    forKey: .load
+                )
+                self.planned = try container.decode(
+                    Swift.Double.self,
+                    forKey: .planned
+                )
+                self.longKm = try container.decode(
+                    Swift.Double.self,
+                    forKey: .longKm
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "share",
-                    "from"
+                    "start",
+                    "load",
+                    "planned",
+                    "longKm"
                 ])
             }
         }

@@ -49,6 +49,9 @@ const PHASE_TEMPLATES: Readonly<Record<PlanPhase, ReadonlyArray<string>>> = {
 /** The days after which an earlier run of a template no longer sets its values. */
 const MEMORY_DAYS = 28;
 
+/** Tells if an earlier run of a template still sets the values of a run on `day`. */
+export const isRemembered = (lastDay: number, day: number): boolean => lastDay >= day - MEMORY_DAYS;
+
 /** The in-target shares that raise and lower the next run of a template. */
 const RAISE_FROM_SHARE = 0.9;
 const LOWER_BELOW_SHARE = 0.7;
@@ -132,7 +135,7 @@ export const nextValues = (
   day: number,
 ): TemplateValues => {
   const last = lastRunOf(history, templateId, day);
-  if (last === null || last.day < day - MEMORY_DAYS) {
+  if (last === null || !isRemembered(last.day, day)) {
     return defaultValues(templateId);
   }
   const values = progressValues(last);

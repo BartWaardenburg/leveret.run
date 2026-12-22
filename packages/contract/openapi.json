@@ -6549,6 +6549,9 @@
           "startMonday": {
             "type": "number"
           },
+          "startDay": {
+            "type": "number"
+          },
           "historyFrom": {
             "type": "number"
           },
@@ -6561,11 +6564,23 @@
           "runDays": {
             "$ref": "#/components/schemas/PlanCourseRunDays"
           },
-          "ceiling": {
+          "startLoad": {
             "type": "number"
           },
-          "cut": {
-            "$ref": "#/components/schemas/PlanCourseCut"
+          "fitness": {
+            "type": "number"
+          },
+          "level": {
+            "type": "number"
+          },
+          "longestKm": {
+            "type": "number"
+          },
+          "full": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanCourseFullWeek"
+            }
           },
           "weeks": {
             "type": "array",
@@ -6576,10 +6591,15 @@
         },
         "required": [
           "startMonday",
+          "startDay",
           "historyFrom",
           "recentRuns",
           "runDays",
-          "ceiling",
+          "startLoad",
+          "fitness",
+          "level",
+          "longestKm",
+          "full",
           "weeks"
         ],
         "additionalProperties": false
@@ -6593,6 +6613,9 @@
           "factor": {
             "type": "number"
           },
+          "asked": {
+            "type": "number"
+          },
           "budget": {
             "type": "number"
           },
@@ -6600,6 +6623,9 @@
             "type": "number"
           },
           "planned": {
+            "type": "number"
+          },
+          "longestKm": {
             "type": "number"
           },
           "runs": {
@@ -6610,32 +6636,18 @@
           },
           "kept": {
             "type": "number"
-          },
-          "normalLoad": {
-            "type": "number"
-          },
-          "highestLoad": {
-            "type": "number"
-          },
-          "lastKm": {
-            "type": "number"
-          },
-          "highestKm": {
-            "type": "number"
           }
         },
         "required": [
           "start",
           "factor",
+          "asked",
           "budget",
           "longKm",
           "planned",
+          "longestKm",
           "runs",
-          "kept",
-          "normalLoad",
-          "highestLoad",
-          "lastKm",
-          "highestKm"
+          "kept"
         ],
         "additionalProperties": false
       },
@@ -6659,19 +6671,27 @@
         ],
         "additionalProperties": false
       },
-      "PlanCourseCut": {
+      "PlanCourseFullWeek": {
         "type": "object",
         "properties": {
-          "share": {
+          "start": {
             "type": "number"
           },
-          "from": {
+          "load": {
+            "type": "number"
+          },
+          "planned": {
+            "type": "number"
+          },
+          "longKm": {
             "type": "number"
           }
         },
         "required": [
-          "share",
-          "from"
+          "start",
+          "load",
+          "planned",
+          "longKm"
         ],
         "additionalProperties": false
       },
