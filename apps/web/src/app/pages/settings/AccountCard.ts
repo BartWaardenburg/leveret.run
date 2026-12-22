@@ -343,7 +343,7 @@ const privacyCard = <M>(
         .attrs({
           href: ACCOUNT_EXPORT_HREF,
           download: EXPORT_FILENAME,
-          "aria-label": "Export all data",
+          "aria-label": "Export data",
         })
         .class("rr-set-export")
         .children(
@@ -351,8 +351,8 @@ const privacyCard = <M>(
           h.span
             .class("rr-set-row-text")
             .children(
-              h.b("Export all data"),
-              h.span("One JSON file with runs, routes, plan and shoes"),
+              h.b("Export data"),
+              h.span("JSON file: runs, routes, workouts, plan and shoes"),
             ),
         ),
       archives,
@@ -437,8 +437,8 @@ const deletionCard = (
           deletionStep(
             h,
             1,
-            "Export archive",
-            "All data as one JSON file",
+            "Export data",
+            "JSON file, recordings above",
             h.a
               .attrs({ href: ACCOUNT_EXPORT_HREF, download: EXPORT_FILENAME })
               .class("rr-set-btn", "rr-set-btn-sm")
