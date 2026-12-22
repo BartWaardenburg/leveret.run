@@ -168,27 +168,41 @@ const readValue = (
 };
 
 /**
- * The values of an encoded polyline, in order. A cut value at the end is
- * dropped, and a character outside the format ends the text.
+ * The values of an encoded polyline, in order, and whether the values
+ * hold every character of the text. A cut value at the end is dropped,
+ * and a character outside the format ends the text.
  */
-const decodeValues = (text: string): ReadonlyArray<number> => {
+const decodeValues = (
+  text: string,
+): { readonly values: ReadonlyArray<number>; readonly complete: boolean } => {
   const digits: Array<number> = [];
   for (const character of text) {
     digits.push(POLYLINE_DIGITS.get(character) ?? -1);
   }
   const values: Array<number> = [];
+  let end = 0;
   let read = readValue(digits, 0);
   while (read !== null) {
     values.push(read.value);
+    end = read.next;
     read = readValue(digits, read.next);
   }
-  return values;
+  return { values, complete: end === digits.length };
+};
+
+/**
+ * Tells if a text is a whole encoded polyline: only characters of the
+ * format, no cut value at the end, and a longitude for each latitude.
+ */
+export const isEncodedPolyline = (text: string): boolean => {
+  const { values, complete } = decodeValues(text);
+  return complete && values.length % 2 === 0;
 };
 
 /** The positions of an encoded polyline. Text that is not a polyline gives fewer or no points. */
 export const decodePolyline = (text: string, precision = 5): ReadonlyArray<GeoPoint> => {
   const factor = 10 ** precision;
-  const values = decodeValues(text);
+  const { values } = decodeValues(text);
   const points: Array<GeoPoint> = [];
   let lat = 0;
   let lon = 0;
@@ -517,17 +531,40 @@ export const elevationsAlong = (
 export const syntheticElevationM = (lat: number, lon: number): number =>
   tenths(12 + 6 * Math.sin(lat * 900) + 4 * Math.cos(lon * 700));
 
-/** The points of one straight leg, a point at least every `stepM`, with both ends. */
+/** A longitude difference in the range -180 to 180, so a leg takes the short way round. */
+const shortLonDelta = (from: number, to: number): number => {
+  const delta = to - from;
+  if (delta > 180) {
+    return delta - 360;
+  }
+  return delta < -180 ? delta + 360 : delta;
+};
+
+/** A longitude in the range -180 to 180. */
+const wrapLon = (lon: number): number => {
+  if (lon > 180) {
+    return lon - 360;
+  }
+  return lon < -180 ? lon + 360 : lon;
+};
+
+/**
+ * The points of one straight leg, a point at least every `stepM`, with
+ * both ends. A leg over the antimeridian crosses it, and does not go
+ * round the globe the other way.
+ */
 const straightLeg = (a: GeoPoint, b: GeoPoint, stepM: number): ReadonlyArray<GeoPoint> => {
   const parts = Math.max(1, Math.ceil(haversineM(a, b) / stepM));
+  const dLon = shortLonDelta(a.lon, b.lon);
   const points: Array<GeoPoint> = [];
-  for (let index = 0; index <= parts; index += 1) {
+  for (let index = 0; index < parts; index += 1) {
     const share = index / parts;
     points.push({
       lat: a.lat + (b.lat - a.lat) * share,
-      lon: a.lon + (b.lon - a.lon) * share,
+      lon: wrapLon(a.lon + dLon * share),
     });
   }
+  points.push({ lat: b.lat, lon: b.lon });
   return points;
 };
 

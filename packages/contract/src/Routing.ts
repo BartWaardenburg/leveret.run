@@ -74,7 +74,18 @@ export const ElevationProfile = Schema.Struct({
   distanceM: Schema.Array(NonNegative),
   /** The elevation of each sample. */
   elevationM: Schema.Array(Schema.Finite),
-}).annotate({ identifier: "ElevationProfile" });
+})
+  .check(
+    Schema.makeFilter((profile) =>
+      profile.elevationM.length === profile.distanceM.length
+        ? undefined
+        : {
+            path: ["elevationM"],
+            issue: "elevationM must hold one value for each value of distanceM",
+          },
+    ),
+  )
+  .annotate({ identifier: "ElevationProfile" });
 
 export type ElevationProfile = typeof ElevationProfile.Type;
 

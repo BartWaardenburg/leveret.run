@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import {
   cumulativeDistancesM,
   decodePolyline,
@@ -17,6 +18,7 @@ import {
   encodePolyline,
   type GeoPoint,
   haversineM,
+  isEncodedPolyline,
   nearestSegment,
   offsetPoint,
   pathDistanceM,
@@ -219,6 +221,37 @@ describe("the route geometry", () => {
     expect(route.distanceM).toBeCloseTo(pathDistanceM(route.points), 3);
     expect(route.points[0]?.ele).toBe(syntheticElevationM(52.3731, 4.8926));
     expect(directRoute([]).points).toStrictEqual([]);
+  });
+
+  it("crosses the antimeridian the short way", () => {
+    const route = directRoute([
+      { lat: 0, lon: 179.999 },
+      { lat: 0, lon: -179.999 },
+    ]);
+    expect(route.distanceM).toBeCloseTo(222.4, 1);
+    expect(pathDistanceM(route.points)).toBeCloseTo(222.4, 1);
+    expect(route.points.length).toBeLessThanOrEqual(6);
+    for (const point of route.points) {
+      expect(Math.abs(point.lon)).toBeGreaterThan(179.99);
+      expect(Math.abs(point.lon)).toBeLessThanOrEqual(180);
+    }
+    expect(route.points[route.points.length - 1]).toMatchObject({ lat: 0, lon: -179.999 });
+  });
+
+  it("tells a whole encoded polyline from a cut or foreign text", () => {
+    const text = encodePolyline([
+      { lat: 52.3731, lon: 4.8926 },
+      { lat: 52.3752, lon: 4.8897 },
+    ]);
+    expect(isEncodedPolyline(text)).toBe(true);
+    expect(isEncodedPolyline("")).toBe(true);
+    // A cut value at the end, a latitude without its longitude, and a space.
+    expect(isEncodedPolyline(Str.slice(0, -1)(text))).toBe(false);
+    expect(
+      isEncodedPolyline(Str.slice(0, 5)(encodePolyline([{ lat: 52.3731, lon: 4.8926 }]))),
+    ).toBe(false);
+    expect(isEncodedPolyline(`${text} `)).toBe(false);
+    expect(decodePolyline(Str.slice(0, -1)(text))).toHaveLength(1);
   });
 
   it("names the shape of a closed and an open line", () => {

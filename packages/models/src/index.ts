@@ -73,6 +73,7 @@ export {
   elevationsAlong,
   encodePolyline,
   haversineM,
+  isEncodedPolyline,
   nearestSegment,
   offsetPoint,
   pathDistanceM,
