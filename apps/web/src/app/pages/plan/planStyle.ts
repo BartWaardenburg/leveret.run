@@ -38,8 +38,6 @@ a.rr-plan-gap { justify-self: start; color: var(--color-deep-olive); font-weight
 .rr-cal-lock { display: inline-flex; flex: none; align-self: center; color: var(--color-muted); }
 .rr-cal-lock svg { width: 1em; height: 1em; }
 .rr-rv-effect { padding: 12px 20px; }
-.rr-rv-race { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13px; font-weight: 600; }
-.rr-rv-race input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-olive); }
 .rr-plan-strip { min-width: max-content; }
 .rr-plan-weeks { flex: 12 1 auto; min-width: max-content; }
 .rr-plan-week, .rr-plan-race { min-width: 6.4em; font-size: 11px; }

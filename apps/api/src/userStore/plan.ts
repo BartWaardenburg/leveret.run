@@ -129,7 +129,7 @@ export const readPlan = <R>(
     };
   });
 
-/** Tells if the done load of a week is far from its budget. */
+/** Tells if the done load of a week is far from its budget. A day with an infinite load does not count. */
 const isWeekOff = <R>(
   sql: UserStoreSql<R>,
   week: PlanBlockWeek,
@@ -139,7 +139,7 @@ const isWeekOff = <R>(
       return false;
     }
     const [raw] = yield* sql.exec(
-      "SELECT SUM(load) AS load FROM fitness_daily WHERE date >= ? AND date < ?",
+      "SELECT SUM(load) AS load FROM fitness_daily WHERE date >= ? AND date < ? AND load < 9e999",
       [week.startDate, addDays(week.startDate, DAYS_PER_WEEK)],
     );
     const share =

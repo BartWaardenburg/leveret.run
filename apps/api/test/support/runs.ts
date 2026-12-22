@@ -1,5 +1,5 @@
 /** Synthetic runs for store and route tests. */
-import type { UploadRecordingRequest } from "@leveret/contract/Recording";
+import type { RecordingHeader, UploadRecordingRequest } from "@leveret/contract/Recording";
 import { encodeRecording } from "@leveret/ingest/RecordingCodec";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -56,6 +56,7 @@ export const recordingUpload = (
   preparedRunId: string,
   startedAt: number,
   powerW = 250,
+  stepEvents: RecordingHeader["stepEvents"] = [],
 ): Effect.Effect<UploadRecordingRequest> =>
   Effect.gen(function* () {
     const seconds = Arr.range(0, 59);
@@ -71,7 +72,7 @@ export const recordingUpload = (
           startedAt,
           sampleRateHz: 1,
           columns: ["elapsedSec", "powerW", "heartRateBpm", "speedMps", "distanceM"],
-          stepEvents: [],
+          stepEvents,
         },
         samples: {
           elapsedSec: seconds,

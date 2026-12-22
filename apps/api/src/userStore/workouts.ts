@@ -8,13 +8,11 @@ import {
   MAX_WORKOUT_BYTES,
   MAX_WORKOUT_ELEMENTS,
   MAX_WORKOUT_NAME_LENGTH,
-  MAX_WORKOUT_STEPS,
   type PutWorkoutRequest,
   SavedWorkout,
 } from "@leveret/contract/Workouts";
 import { extentProblem } from "@leveret/workouts/Limits";
 import { structureName } from "@leveret/workouts/Name";
-import { countSteps } from "@leveret/workouts/Steps";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -150,9 +148,7 @@ const limitProblem = (id: string, workout: Workout): string | null => {
   if (workout.elements.length > MAX_WORKOUT_ELEMENTS) {
     return `A workout has at most ${MAX_WORKOUT_ELEMENTS} elements.`;
   }
-  return countSteps(workout.elements) > MAX_WORKOUT_STEPS
-    ? `A workout has at most ${MAX_WORKOUT_STEPS} steps after the repeats.`
-    : extentProblem(workout);
+  return extentProblem(workout);
 };
 
 /** Checks a workout and returns its JSON text. */

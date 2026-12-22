@@ -219,8 +219,8 @@ const mapStoreError = <A, E>(eff: Effect.Effect<A, E>): Effect.Effect<A, Interna
 const toPlanFailure = (error: unknown): PlanWriteError | InternalError =>
   Schema.is(PlanWriteError)(error) ? error : new InternalError({ message: String(error) });
 
-const toSettingsFailure = (error: unknown): StaleZoneFillError | InternalError =>
-  Schema.is(StaleZoneFillError)(error) ? error : new InternalError({ message: String(error) });
+const toSettingsFailure = (error: unknown): PlanWriteError | StaleZoneFillError | InternalError =>
+  Schema.is(StaleZoneFillError)(error) ? error : toPlanFailure(error);
 
 const toRecordFailure = (error: unknown): DeletedRunIdError | InternalError =>
   Schema.is(DeletedRunIdError)(error) ? error : new InternalError({ message: String(error) });
@@ -229,7 +229,10 @@ const toRecordFailure = (error: unknown): DeletedRunIdError | InternalError =>
 export const setTimeZone = (
   sql: UserStoreSql,
   timeZone: string,
-): Effect.Effect<StoredSettings, StaleZoneFillError | UserStoreError | UserStoreMigrationError> =>
+): Effect.Effect<
+  StoredSettings,
+  PlanWriteError | StaleZoneFillError | UserStoreError | UserStoreMigrationError
+> =>
   Effect.gen(function* () {
     const { changeSeq } = yield* listZoneFillRuns(sql, timeZone);
     return yield* updateSettings(sql, { timeZone }, { changeSeq, loads: [] });
@@ -350,7 +353,8 @@ export const makeSqliteBackend = (
       createRoute(storeOf(userId), id, input).pipe(Effect.mapError(toPlanFailure)),
     deleteRoute: (userId, routeId) => mapStoreError(deleteRoute(storeOf(userId), routeId)),
     listStretches: (userId) => mapStoreError(listStretches(storeOf(userId))),
-    createStretch: (userId, id, input) => mapStoreError(createStretch(storeOf(userId), id, input)),
+    createStretch: (userId, id, input) =>
+      createStretch(storeOf(userId), id, input).pipe(Effect.mapError(toPlanFailure)),
     getSettings: (userId) => mapStoreError(getSettings(storeOf(userId))),
     listZoneFillRuns: (userId, timeZone) =>
       mapStoreError(listZoneFillRuns(storeOf(userId), timeZone)),

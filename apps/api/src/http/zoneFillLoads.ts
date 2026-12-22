@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { loadBaseOf } from "../userStore/store.ts";
 import {
+  type PlanWriteError,
   StaleZoneFillError,
   type StoredSettings,
   type StoredUpdateSettingsInput,
@@ -75,7 +76,7 @@ interface SettingsBackend {
     userId: string,
     patch: StoredUpdateSettingsInput,
     fill: ZoneFill | null,
-  ) => Effect.Effect<StoredSettings, StaleZoneFillError | InternalError>;
+  ) => Effect.Effect<StoredSettings, PlanWriteError | StaleZoneFillError | InternalError>;
 }
 
 /**
@@ -87,7 +88,7 @@ export const saveSettings = (
   backend: SettingsBackend,
   userId: string,
   patch: StoredUpdateSettingsInput,
-): Effect.Effect<StoredSettings, InternalError> =>
+): Effect.Effect<StoredSettings, PlanWriteError | InternalError> =>
   Effect.gen(function* () {
     if (patch.timeZone === undefined) {
       return yield* backend.updateSettings(userId, patch, null);

@@ -180,3 +180,41 @@ describe("the race mark with a choice of the runner", () => {
     }),
   );
 });
+
+describe("the race mark after the runner takes the choice back", () => {
+  it.effect("follows the goal again", () =>
+    Effect.gen(function* () {
+      const automatic = (sql: UserStoreSql) => updateRun(sql, "run-41", { raceMark: "automatic" });
+      const matching = [setZone, trimToGoal, setTheGoal];
+      expect(yield* markAfter([...matching, choose(false)])).toBe(false);
+      expect(yield* markAfter([...matching, choose(false), automatic])).toBe(true);
+      expect(yield* markAfter([setZone, choose(true), automatic])).toBe(false);
+      expect(yield* markAfter([setZone, choose(true), automatic, trimToGoal, setTheGoal])).toBe(
+        true,
+      );
+    }),
+  );
+
+  it.effect("computes the prediction again", () =>
+    Effect.gen(function* () {
+      const sql = yield* openStore;
+      yield* setZone(sql);
+      yield* choose(true)(sql);
+      expect((yield* getPrediction(sql, NOW, MADE_MODEL)).backtest.rows).toMatchObject([
+        { runId: "run-41" },
+      ]);
+      yield* updateRun(sql, "run-41", { raceMark: "automatic" });
+      expect((yield* getPrediction(sql, NOW, MADE_MODEL)).backtest.rows).toEqual([]);
+    }),
+  );
+
+  it.effect("tells if the mark is a choice", () =>
+    Effect.gen(function* () {
+      const sql = yield* openStore;
+      const chosen = (yield* choose(false)(sql))?.raceMark;
+      const automatic = (yield* updateRun(sql, "run-41", { raceMark: "automatic" }))?.raceMark;
+      const edited = (yield* updateRun(sql, "run-41", { title: "Night" }))?.raceMark;
+      expect([chosen, automatic, edited]).toEqual(["chosen", "automatic", "automatic"]);
+    }),
+  );
+});

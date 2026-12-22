@@ -228,6 +228,23 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       }),
   );
 
+  it.effect("TimeSeriesChartView draws a constant value as a line and not as a block", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Flat",
+        lanes: [
+          { kind: "power", values: [250, 250, 250] },
+          { kind: "heartRate", values: [140, null, 140] },
+        ],
+        targets: [{ startSeconds: 0, endSeconds: 2, min: 200, max: 300 }],
+      });
+      const power = Locator.attr("data-lane", "power");
+      yield* play.expect(Locator.attr("data-area")).toHaveCount(0);
+      const grid = play.root.all(Locator.inside(power, Locator.tag("text")));
+      expect(Arr.map(grid, Locator.textOf)).toEqual(expect.arrayContaining(["200", "300"]));
+    }).pipe(Effect.provide(TestHost.layer())),
+  );
+
   it.effect("TimeSeriesChartView names miles in the pace lane and its readout", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(TimeSeriesChartView, {

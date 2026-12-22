@@ -65,7 +65,9 @@ describe("the range inspector of a run review", () => {
         yield* TestClock.adjust("1 second");
         yield* play.expect(HtmlLocator.role("alert")).toHaveText("No answer");
         yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
-        expect(sent(lost, "POST")).toHaveLength(2);
+        const [first, second] = yield* bodiesOf(sent(lost, "POST"));
+        expect(first).toMatchObject({ id: expect.any(String), name: "Dike climb" });
+        expect(second).toStrictEqual(first);
       }),
     );
   });
@@ -257,6 +259,7 @@ describe("the range inspector of a run review", () => {
         expect(urlsOf(posts)).toStrictEqual(["http://api.test/stretches"]);
         expect(yield* bodiesOf(posts)).toStrictEqual([
           {
+            id: expect.any(String),
             name: "Dike climb",
             distanceM: 250,
             elevationGainM: 6,
@@ -450,7 +453,7 @@ describe("the fitness page with records and a manual CP", () => {
         yield* play.expect(HtmlLocator.role("region", { name: "CP update" })).toBeAbsent();
         const patches = Arr.drop(sent(api, "PATCH"), before);
         expect(urlsOf(patches)).toStrictEqual(["http://api.test/settings"]);
-        expect(yield* bodiesOf(patches)).toStrictEqual([{ manualCpWatts: 288 }]);
+        expect(yield* bodiesOf(patches)).toStrictEqual([{ manualCpWatts: 288, baseChangeSeq: 6 }]);
       }),
     );
   });
@@ -695,7 +698,7 @@ describe("the boundaries of the power zones", () => {
         yield* play.click(save);
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
         expect(yield* bodiesOf(sent(saving, "PATCH"))).toStrictEqual([
-          { zoneBoundariesPct: [75, 88, 93, 100] },
+          { zoneBoundariesPct: [75, 88, 93, 100], baseChangeSeq: 6 },
         ]);
         yield* play.expect(zones).toHaveText(/Z2Steady75toZ2 to Z3216253/u);
         yield* play.expect(zones).toHaveText(/Z3Tempo88toZ3 to Z4253268/u);

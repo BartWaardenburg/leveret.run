@@ -46,7 +46,14 @@ import {
   WriteSchedule,
 } from "../../scheduled.ts";
 import { afterAnswer, keptWrite, newId, writeFailure } from "../../write.ts";
-import { cardHeading, familyBadge, headCell, numberCell, oldBanner } from "../../view.ts";
+import {
+  cardHeading,
+  familyBadge,
+  headCell,
+  numberCell,
+  oldBanner,
+  unreadableNotice,
+} from "../../view.ts";
 import { thisWeekRange } from "./week.ts";
 
 const TodayMessage = UiSchema.TaggedEnum({
@@ -217,7 +224,10 @@ const todayContent = (
   const document = shownValue(today);
   if (document !== null) {
     return document.candidates.length === 0
-      ? h.p.class("rr-muted", "rr-today-rest").children("Rest")
+      ? // The run that cannot be read can be on this day, so the day is no rest day.
+        document.unreadableIds === undefined
+        ? h.p.class("rr-muted", "rr-today-rest").children("Rest")
+        : null
       : candidatesTable(h, document.candidates, { blocked: blocked || isOld(today), added });
   }
   return AsyncResult.isFailure(today)
@@ -392,6 +402,7 @@ export const TodayCard = Html.component({
                 .children(
                   cardHeading(h, "Today"),
                   oldBanner(h, [today]),
+                  unreadableNotice(h, "run", shownValue(today)?.unreadableIds),
                   todayContent(h, today, state),
                   failedAdd(h, write),
                 ),

@@ -222,6 +222,7 @@ export interface StoredRun {
   readonly originalSummary: OriginalRunSummary | null;
   readonly weather: RunWeather | null;
   readonly isRace: boolean;
+  readonly raceMark: "automatic" | "chosen";
   readonly scheduledRunId: string | null;
   readonly timeZone: string;
   /** The calendar day of the start in `timeZone`. */
@@ -281,6 +282,10 @@ export interface DeletedRun extends DeleteEntityResult {
 export interface StoredRecordsReport {
   readonly year: number;
   readonly distances: ReadonlyArray<DistanceRecords>;
+  /** The runs with a best effort that does not read, and that names no distance of the report. */
+  readonly unreadableIds: ReadonlyArray<string>;
+  /** The change number of the store at the read. */
+  readonly changeSeq: number;
 }
 
 export type StoredRunPatch = UpdateRunRequest;
@@ -315,6 +320,12 @@ export interface StoredFitnessReport {
   readonly latestWPrimeJoules: number | null;
   readonly series: ReadonlyArray<StoredFitnessDaily>;
   readonly cpHistory: ReadonlyArray<StoredCpHistory>;
+  /** The runs whose load or day does not read. */
+  readonly unreadableIds: ReadonlyArray<string>;
+  /** The runs whose critical power or power curve does not read. */
+  readonly unreadableCpIds: ReadonlyArray<string>;
+  /** The change number of the store at the read. */
+  readonly changeSeq: number;
 }
 
 /** The result of a workout write. */
@@ -372,6 +383,8 @@ export interface PlannedRouteLine {
 export interface PreparedSource {
   readonly context: PlanContext;
   readonly runs: ReadonlyArray<StoredScheduledRun>;
+  /** The scheduled runs of these days whose rows do not decode. */
+  readonly unreadableIds: ReadonlyArray<string>;
   readonly routes: ReadonlyArray<PlannedRouteLine>;
 }
 
@@ -407,6 +420,8 @@ export interface PredictionSource {
   readonly standard: ReadonlyArray<StoredPrediction>;
   readonly history: ReadonlyArray<StoredPrediction>;
   readonly backtest: BacktestReport;
+  /** The days with a critical power setting that does not read. */
+  readonly unreadableCpDates: ReadonlyArray<string>;
 }
 
 /** A run with its scheduled run and its effect on the prediction, read in one transaction. */
@@ -438,10 +453,13 @@ export interface StoredList<A> {
   readonly unreadableIds: ReadonlyArray<string>;
 }
 
-/** The runs that read, and the ones among them that lack a best power or a step. */
-export interface StoredRunList extends StoredList<StoredRun> {
+/** The items that read, and the ones among them that lack a stored part. */
+export interface StoredPartList<A> extends StoredList<A> {
   readonly incompleteIds: ReadonlyArray<string>;
 }
+
+/** The runs. A run is incomplete without one of its best powers or steps. */
+export type StoredRunList = StoredPartList<StoredRun>;
 
 interface UserStoreMigration {
   readonly version: number;

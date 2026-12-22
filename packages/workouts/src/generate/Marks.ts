@@ -6,6 +6,12 @@ import { type Adaptation } from "@leveret/models/PlanAdaptation";
 import { parseIsoDateToEpochDay } from "@leveret/models/IsoDate";
 import * as Arr from "effect/Array";
 
+/**
+ * The largest part of the load of a week in one run. A choice. A run with an
+ * unknown load holds this part of its week.
+ */
+export const LARGEST_RUN_SHARE = 0.6;
+
 /** A run that the runner did. */
 export interface RecordedRun {
   readonly day: number;
@@ -21,6 +27,8 @@ export interface KeptRun {
   readonly day: number;
   /** The load that is still to come: 0 for a done or a skipped run. */
   readonly load: number;
+  /** The stored run does not read, so `load` is 0 and says nothing. */
+  readonly hasUnknownLoad?: boolean;
   readonly isHard: boolean;
   readonly isLong: boolean;
   readonly isSkipped: boolean;
@@ -81,6 +89,19 @@ const marksOfAdaptation = (
 
 /** Tells if a kept run still comes on its day. */
 export const isActive = ({ isOver = false, isSkipped }: KeptRun): boolean => !isSkipped && !isOver;
+
+/** The part of the load of a week that its runs with an unknown load can take. */
+export const unknownLoadShare = (
+  kept: ReadonlyArray<KeptRun>,
+  firstDay: number,
+  lastDay: number,
+): number =>
+  LARGEST_RUN_SHARE *
+  Arr.filter(
+    kept,
+    (run) =>
+      run.hasUnknownLoad === true && isActive(run) && run.day >= firstDay && run.day <= lastDay,
+  ).length;
 
 /** The marks of the recorded runs, the kept runs and the adaptations. */
 export const dayMarks = (

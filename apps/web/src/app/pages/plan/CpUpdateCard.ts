@@ -29,7 +29,8 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
-import { NO_ANSWER, send, writerOf } from "../../write.ts";
+import { saveSettings, SettingsChange } from "../../settingsWrite.ts";
+import { NO_ANSWER, writerOf } from "../../write.ts";
 import {
   changeText,
   type CpEffort,
@@ -53,7 +54,7 @@ type CpUpdateMessage = typeof CpUpdateMessage.Type;
 
 /** Sets the manual CP to the fitted CP with `PATCH /settings` and writes the answer into the cache. */
 class AcceptFittedCp extends Command.Service<AcceptFittedCp>()("leveret/AcceptFittedCp", {
-  args: { writer: Writer, watts: Schema.Finite },
+  args: { writer: Writer, change: SettingsChange },
   success: CpUpdateMessage,
   invalidates: () => [SettingsTag],
   writes: (message, { writer: { userId } }) =>
@@ -62,8 +63,8 @@ class AcceptFittedCp extends Command.Service<AcceptFittedCp>()("leveret/AcceptFi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, watts }) =>
-        send(writer, client.settings.update({ payload: { manualCpWatts: watts } }), {
+      return ({ writer, change }) =>
+        saveSettings(writer, client, change, {
           stored: (document) => CpUpdateMessage.SavedCp({ document }),
           refused: (reason) => CpUpdateMessage.FailedCp({ reason }),
         });
@@ -263,12 +264,21 @@ export const CpUpdateCard = Html.component({
   .make({
     init: () => ({ kept: null, saving: false, accepted: null, failure: null }),
     update: {
-      AcceptedCp: ($, { watts }) =>
-        $.model.saving
+      AcceptedCp: ($, { watts }) => {
+        const settings = shownSettings($.queries.settings);
+        return $.model.saving || settings === null
           ? $.evolve({})
           : $.evolve({ saving: true, accepted: null, failure: null }).run(
-              AcceptFittedCp.make({ writer: writerOf($.props.userId), watts }),
-            ),
+              AcceptFittedCp.make({
+                writer: writerOf($.props.userId),
+                change: {
+                  base: settings.changeSeq,
+                  seen: { manualCpWatts: settings.manualCpWatts },
+                  patch: { manualCpWatts: watts },
+                },
+              }),
+            );
+      },
       KeptCp: ($, { watts }) => $.evolve({ kept: watts, accepted: null, failure: null }),
       SavedCp: ($, { document }) =>
         $.evolve({ saving: false, accepted: document.settings.manualCpWatts }),

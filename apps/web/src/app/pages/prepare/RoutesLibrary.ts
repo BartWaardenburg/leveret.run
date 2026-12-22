@@ -50,7 +50,7 @@ import {
   send,
   writerOf,
 } from "../../write.ts";
-import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
+import { ariaFlag, loading, oldBanner, readFailure, unreadableNotice } from "../../view.ts";
 import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 
@@ -888,6 +888,7 @@ export const RoutesLibrary = Html.component({
           gpxImport(h, model.importing, model.notice),
           noticeLine(h, model.notice, h.props.saved),
           oldBanner(h, [h.queries.routes, h.queries.stretches, h.queries.settings]),
+          unreadableNotice(h, "route", shownValue(h.queries.routes)?.unreadableIds),
           AsyncResult.match(keptResult(h.queries.routes), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),

@@ -178,7 +178,13 @@ describe("the prepare page", () => {
         const posts = Arr.drop(sent(api, "POST"), before);
         expect(urlsOf(posts)).toStrictEqual(["http://api.test/stretches"]);
         expect(yield* bodiesOf(posts)).toStrictEqual([
-          { name: "Dike sprint", distanceM: 800, elevationGainM: 6, avgGradePct: 0 },
+          {
+            id: expect.any(String),
+            name: "Dike sprint",
+            distanceM: 800,
+            elevationGainM: 6,
+            avgGradePct: 0,
+          },
         ]);
       }),
     );
@@ -279,7 +285,7 @@ describe("the settings page", () => {
         yield* play.expect(miles).toHaveAttribute("aria-pressed", "true");
         const patches = Arr.drop(sent(api, "PATCH"), before);
         expect(urlsOf(patches)).toStrictEqual(["http://api.test/settings"]);
-        expect(yield* bodiesOf(patches)).toStrictEqual([{ distanceUnit: "mi" }]);
+        expect(yield* bodiesOf(patches)).toStrictEqual([{ distanceUnit: "mi", baseChangeSeq: 6 }]);
         yield* play.expect(HtmlLocator.role("table", { name: "Power zones" })).toExist();
         yield* play
           .expect(HtmlLocator.role("switch", { name: "Auto-pause on easy runs" }))
@@ -521,7 +527,7 @@ describe("the form requests", () => {
     effort: "",
     surface: "",
     note: "",
-    isRace: false,
+    race: "no" as const,
   };
   const fullRunForm = {
     title: "Tempo",
@@ -530,7 +536,7 @@ describe("the form requests", () => {
     effort: "3",
     surface: "road",
     note: "Calm.",
-    isRace: true,
+    race: "yes" as const,
   };
 
   it("turns empty run fields into null and drops values outside the contract", () => {
@@ -541,7 +547,7 @@ describe("the form requests", () => {
       effort: "9",
       surface: "sand",
       note: " Windy. ",
-      isRace: false,
+      race: "no" as const,
     };
     expect(runPatch(form, fullRunForm)).toStrictEqual({
       title: null,

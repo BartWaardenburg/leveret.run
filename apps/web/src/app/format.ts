@@ -28,9 +28,14 @@ const isUsable = (value: number | null | undefined): value is number =>
 export const finite = (value: number | null | undefined): number | null =>
   isUsable(value) ? value : null;
 
-/** A number with a fixed count of decimals, or `-`. */
-export const numberText = (value: number | null | undefined, decimals = 0): string =>
-  isUsable(value) ? value.toFixed(decimals) : MISSING;
+/** A number with a fixed count of decimals, or `-`. A value that rounds to zero has no sign. */
+export const numberText = (value: number | null | undefined, decimals = 0): string => {
+  if (!isUsable(value)) {
+    return MISSING;
+  }
+  const text = value.toFixed(decimals);
+  return Number(text) === 0 ? (0).toFixed(decimals) : text;
+};
 
 /**
  * A signed whole number, such as `+12` or `-3`, or `-` when missing. The

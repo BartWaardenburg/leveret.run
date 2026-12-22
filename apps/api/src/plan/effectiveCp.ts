@@ -12,7 +12,7 @@ interface CpSettings {
 }
 
 /** A stored value outside the range counts as none, because its targets are not usable. */
-const usable = (watts: number | null): number | null =>
+export const usableCpWatts = (watts: number | null): number | null =>
   watts !== null && watts >= MIN_MANUAL_CP_WATTS && watts <= MAX_MANUAL_CP_WATTS ? watts : null;
 
 /** The manual critical power in manual mode, else the fitted one. `null` when the runner has none. */
@@ -21,5 +21,5 @@ export const effectiveCpWatts = (
   fittedCpWatts: number | null,
 ): number | null =>
   settings.cpMode === "manual"
-    ? (usable(settings.manualCpWatts) ?? usable(fittedCpWatts))
-    : usable(fittedCpWatts);
+    ? (usableCpWatts(settings.manualCpWatts) ?? usableCpWatts(fittedCpWatts))
+    : usableCpWatts(fittedCpWatts);

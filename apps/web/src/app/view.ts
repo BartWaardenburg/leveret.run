@@ -108,6 +108,39 @@ export const oldBanner = <M>(
   key?: string,
 ): View.Content<M> | null => (Arr.some(results, isOld) ? notRefreshed(h, key) : null);
 
+/** The names of one item and of more items that a page can miss. */
+const ITEM_NAMES = {
+  run: ["run", "runs"],
+  plannedRun: ["planned run", "planned runs"],
+  route: ["route", "routes"],
+  stretch: ["stretch", "stretches"],
+  attempt: ["stretch with a missing attempt", "stretches with a missing attempt"],
+  shoe: ["shoe", "shoes"],
+  workout: ["workout", "workouts"],
+  time: ["time", "times"],
+  criticalPower: ["critical power", "critical powers"],
+  setting: ["critical power setting", "critical power settings"],
+} as const;
+
+/**
+ * The number of stored items that the server could not read, for example
+ * `1 run cannot be read`. `null` when it could read each one.
+ */
+export const unreadableNotice = <M>(
+  h: Html.H<M>,
+  item: keyof typeof ITEM_NAMES,
+  ids: ReadonlyArray<string> | undefined,
+): Paragraph<M> | null => {
+  const count = ids?.length ?? 0;
+  const [one, more] = ITEM_NAMES[item];
+  return count === 0
+    ? null
+    : h.p
+        .key(`unreadable-${item}`)
+        .class("rr-unreadable")
+        .children(`${count} ${count === 1 ? one : more} cannot be read`);
+};
+
 /** The state of a page while its data loads. */
 export const loading = <M>(h: Html.H<M>): Paragraph<M> =>
   h.p.attr("aria-busy", "true").class("rr-muted").children("Loading");

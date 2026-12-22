@@ -33,22 +33,24 @@ import * as Schema from "effect/Schema";
 import { effectiveCpWatts } from "../plan/effectiveCp.ts";
 import { addDays, localDateOf, StoredMoment } from "../time/localDate.ts";
 import { getPlan } from "./plan.ts";
-import { FIRST_PREDICTION_DAY } from "./predictionState.ts";
+import { FIRST_PREDICTION_DAY, markPredictionsStale } from "./predictionState.ts";
 import { isRaceRun, RaceChoice } from "./raceMark.ts";
-import type {
-  PredictionSource,
-  SqlParam,
-  SqlRow,
-  StoredPrediction,
-  StoredPredictionEffect,
+import {
+  type PredictionSource,
+  type SqlParam,
+  type SqlRow,
+  type StoredList,
+  type StoredPrediction,
+  type StoredPredictionEffect,
   UserStoreError,
-  UserStoreMigrationError,
-  UserStoreSql,
+  type UserStoreMigrationError,
+  type UserStoreSql,
 } from "./schema.ts";
 import {
   decodeRow,
   migrateStore,
   orLogged,
+  readableList,
   readableRows,
   readTimeZone,
   runDayOf,
@@ -136,13 +138,38 @@ const RaceRow = Schema.Struct({
   daniels_seconds: NullablePositive,
 });
 
-/** The rows that decode. A prediction goes on from the healthy rows. */
+/**
+ * The rows that decode. A prediction goes on from the healthy runs, power
+ * points and best efforts. `GET /fitness` names the runs of the first two, and
+ * `GET /records` names those of the best efforts. A state that does not decode
+ * starts a new computation.
+ */
 const decodeRows = <S extends Schema.Top>(
   schema: S,
   operation: string,
   rows: ReadonlyArray<SqlRow>,
 ): Effect.Effect<ReadonlyArray<S["Type"]>, never, S["DecodingServices"]> =>
   readableRows(rows, (row) => decodeRow(schema, operation, row));
+
+/** The rows of a computation. One that does not decode fails, and `repaired` computes them again. */
+const decodeComputed = <S extends Schema.Top>(
+  schema: S,
+  operation: string,
+  rows: ReadonlyArray<SqlRow>,
+): Effect.Effect<ReadonlyArray<S["Type"]>, UserStoreError, S["DecodingServices"]> =>
+  Effect.forEach(rows, (row) => decodeRow(schema, operation, row));
+
+/** Reads the predictions. After a failure it computes each row again from the runs, one time. */
+const repaired = <R, A, E>(
+  sql: UserStoreSql<R>,
+  read: Effect.Effect<A, E | UserStoreError, R>,
+): Effect.Effect<A, E | UserStoreError, R> =>
+  Effect.catchIf(read, Schema.is(UserStoreError), ({ operation }) =>
+    Effect.logError("The stored predictions do not read", { operation }).pipe(
+      Effect.andThen(markPredictionsStale(sql, FIRST_PREDICTION_DAY)),
+      Effect.andThen(read),
+    ),
+  );
 
 /** The values of each run identifier, in the order of the rows. */
 const groupByRun = <Row extends { readonly run_id: string }, Value>(
@@ -208,12 +235,14 @@ const loadHistoryRuns = <R>(
 
 type CpSetting = typeof CpSettingRow.Type;
 
+/** The settings that read, and the days of the other ones. */
 const readCpSettings = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<ReadonlyArray<CpSetting>, UserStoreError, R> =>
+): Effect.Effect<StoredList<CpSetting>, UserStoreError, R> =>
   Effect.flatMap(
     sql.exec("SELECT date, cp_mode, manual_cp_watts FROM cp_settings ORDER BY date ASC"),
-    (rows) => decodeRows(CpSettingRow, "predictions.cpSettings", rows),
+    (rows) =>
+      readableList(rows, (row) => decodeRow(CpSettingRow, "predictions.cpSettings", row), "date"),
   );
 
 /** The critical power in use on a day: the setting of that day, or the fitted one before each setting. */
@@ -314,7 +343,7 @@ const readRaces = <R>(
        ORDER BY r.date ASC, runs.started_at ASC, r.run_id ASC`,
       [before, before],
     ),
-    (rows) => decodeRows(RaceRow, "predictions.races", rows),
+    (rows) => decodeComputed(RaceRow, "predictions.races", rows),
   );
 
 /** A state from which the next read computes each row again. */
@@ -362,7 +391,7 @@ const refreshPredictions = <R>(
       return;
     }
     const goalM = goalDistanceM(goalRace);
-    const settings = yield* readCpSettings(sql);
+    const { items: settings } = yield* readCpSettings(sql);
     const history = predictionHistory(
       {
         runs: yield* loadHistoryRuns(sql, goalRace),
@@ -423,7 +452,10 @@ const selectPredictions = <R>(
       params,
     ),
     (rows) =>
-      Effect.map(decodeRows(PredictionRow, "predictions.rows", rows), Arr.map(toStoredPrediction)),
+      Effect.map(
+        decodeComputed(PredictionRow, "predictions.rows", rows),
+        Arr.map(toStoredPrediction),
+      ),
   );
 
 const OLDEST_FIRST = "ORDER BY distance_m ASC, date ASC, started_at ASC, run_id ASC";
@@ -480,42 +512,46 @@ export const getPrediction = <R>(
   model: PredictionModel = PREDICTION_MODEL,
 ): Effect.Effect<PredictionSource, UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
-    Effect.gen(function* () {
-      const goalRace = yield* readGoalRace(sql);
-      yield* refreshPredictions(sql, goalRace, model);
-      const state = yield* readState(sql);
-      const goalM = goalDistanceM(goalRace);
-      const current = (distanceM: number | null) =>
-        distanceM === null || state.refusal !== null
-          ? Effect.succeed(null)
-          : latestPrediction(sql, distanceM);
-      const goal = yield* current(goalM);
-      const standard = yield* Effect.forEach(STANDARD_DISTANCES_M, current);
-      const today = localDateOf(nowMs, yield* readTimeZone(sql));
-      const cp =
-        state.cp_watts === null || state.cp_source === null
-          ? null
-          : { watts: state.cp_watts, source: state.cp_source };
-      return {
-        modelVersion: model.version,
-        computedAt: state.computed_at,
-        cp,
-        refusal: state.refusal,
-        goalRace,
-        goal,
-        target:
-          goalRace === null || goal === null || cp === null
+    repaired(
+      sql,
+      Effect.gen(function* () {
+        const goalRace = yield* readGoalRace(sql);
+        yield* refreshPredictions(sql, goalRace, model);
+        const state = yield* readState(sql);
+        const goalM = goalDistanceM(goalRace);
+        const current = (distanceM: number | null) =>
+          distanceM === null || state.refusal !== null
+            ? Effect.succeed(null)
+            : latestPrediction(sql, distanceM);
+        const goal = yield* current(goalM);
+        const standard = yield* Effect.forEach(STANDARD_DISTANCES_M, current);
+        const today = localDateOf(nowMs, yield* readTimeZone(sql));
+        const cp =
+          state.cp_watts === null || state.cp_source === null
             ? null
-            : targetOf(goalRace, goal, cp.watts, model),
-        standard: Arr.filter(standard, (row) => row !== null),
-        history: yield* selectPredictions(
-          sql,
-          `WHERE distance_m = ? AND date >= ? ${OLDEST_FIRST}`,
-          [goalM ?? DEFAULT_DISTANCE_M, addDays(today, -HISTORY_DAYS)],
-        ),
-        backtest: toBacktest(yield* readRaces(sql, null)),
-      };
-    }),
+            : { watts: state.cp_watts, source: state.cp_source };
+        return {
+          modelVersion: model.version,
+          computedAt: state.computed_at,
+          cp,
+          refusal: state.refusal,
+          goalRace,
+          goal,
+          target:
+            goalRace === null || goal === null || cp === null
+              ? null
+              : targetOf(goalRace, goal, cp.watts, model),
+          standard: Arr.filter(standard, (row) => row !== null),
+          history: yield* selectPredictions(
+            sql,
+            `WHERE distance_m = ? AND date >= ? ${OLDEST_FIRST}`,
+            [goalM ?? DEFAULT_DISTANCE_M, addDays(today, -HISTORY_DAYS)],
+          ),
+          backtest: toBacktest(yield* readRaces(sql, null)),
+          unreadableCpDates: (yield* readCpSettings(sql)).unreadableIds,
+        };
+      }),
+    ),
   );
 
 /**
@@ -528,26 +564,29 @@ export const getPredictionEffect = <R>(
   model: PredictionModel = PREDICTION_MODEL,
 ): Effect.Effect<StoredPredictionEffect | null, UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
-    Effect.gen(function* () {
-      const goalRace = yield* readGoalRace(sql);
-      yield* refreshPredictions(sql, goalRace, model);
-      const distanceM = goalDistanceM(goalRace) ?? DEFAULT_DISTANCE_M;
-      const [after] = yield* selectPredictions(sql, "WHERE distance_m = ? AND run_id = ?", [
-        distanceM,
-        runId,
-      ]);
-      if (after === undefined) {
-        return null;
-      }
-      const [before] = yield* selectPredictions(
-        sql,
-        `WHERE distance_m = ? AND (date, started_at, run_id) < (?, ?, ?) ${NEWEST_FIRST} LIMIT 1`,
-        [distanceM, after.date, after.startedAt, runId],
-      );
-      return before === undefined
-        ? null
-        : { distanceM, beforeSeconds: before.seconds, afterSeconds: after.seconds };
-    }),
+    repaired(
+      sql,
+      Effect.gen(function* () {
+        const goalRace = yield* readGoalRace(sql);
+        yield* refreshPredictions(sql, goalRace, model);
+        const distanceM = goalDistanceM(goalRace) ?? DEFAULT_DISTANCE_M;
+        const [after] = yield* selectPredictions(sql, "WHERE distance_m = ? AND run_id = ?", [
+          distanceM,
+          runId,
+        ]);
+        if (after === undefined) {
+          return null;
+        }
+        const [before] = yield* selectPredictions(
+          sql,
+          `WHERE distance_m = ? AND (date, started_at, run_id) < (?, ?, ?) ${NEWEST_FIRST} LIMIT 1`,
+          [distanceM, after.date, after.startedAt, runId],
+        );
+        return before === undefined
+          ? null
+          : { distanceM, beforeSeconds: before.seconds, afterSeconds: after.seconds };
+      }),
+    ),
   );
 
 /** Computes the predictions that are old, so the export reads current rows. */
@@ -558,6 +597,6 @@ export const updatePredictions = <R>(
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql);
-      yield* refreshPredictions(sql, yield* readGoalRace(sql), model);
+      yield* repaired(sql, refreshPredictions(sql, yield* readGoalRace(sql), model));
     }),
   );

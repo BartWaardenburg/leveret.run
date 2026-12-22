@@ -49,7 +49,7 @@ import {
 } from "../../scheduled.ts";
 import { afterAnswer, keptWrite, MakeId } from "../../write.ts";
 import { unitOf } from "../../units.ts";
-import { cardHeading, oldBanner } from "../../view.ts";
+import { cardHeading, oldBanner, unreadableNotice } from "../../view.ts";
 import {
   formOf,
   isChanged,
@@ -643,6 +643,7 @@ export const WeekTable = Html.component({
     view: (h, model) => {
       const { settings, runs, workouts, routes, week } = h.queries;
       const shown = shownWeek(model, h.queries);
+      const unreadableIds = shownValue(week)?.unreadableIds;
       // The open sheet holds the page. Without one, the cards wait for the answer.
       const blocked = isOld(week) || (model.form === null && model.write._tag === "Sending");
       return h.section
@@ -652,6 +653,7 @@ export const WeekTable = Html.component({
         .children(
           weekHead(h, model, shownValue(week), todayOf(model.now, settings)),
           oldBanner(h, [week, workouts, routes]),
+          unreadableNotice(h, "plannedRun", unreadableIds),
           shown === null
             ? noWeek(h, AsyncResult.isFailure(week))
             : weekBody(h, shown, model.offset, h.props.weeks, {
@@ -659,6 +661,7 @@ export const WeekTable = Html.component({
                 blocked,
                 focusDate: model.focusDate,
                 linkBlocked: blocked || isOld(runs),
+                hasUnreadable: unreadableIds !== undefined,
                 actions: {
                   add: (date) => WeekMessage.ClickedAdd({ date }),
                   open: (id) => WeekMessage.OpenedRun({ id }),

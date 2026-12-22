@@ -85,6 +85,7 @@ Each step writes with a condition, so a replay is safe.
 - One file: a header as JSON, then the columns, compressed with zlib. `packages/contract` defines the header.
 - The header has the format version, the run identifier, the prepared run identifier, the power source, the device, the start time and the column list.
 - The step events of the watch are in the file. The server computes the steps again from the samples and stores both.
+- The store keeps the power target of a step. The run detail reads a heart rate or pace target from the original recording, so a client can compute the time in target of a trimmed step.
 - Not FIT. The Garmin SDK for Swift has a license that Garmin can end (inferred from the license of the JavaScript SDK). FIT is an export format of the server.
 
 ### The prepared run on the watch
@@ -106,6 +107,7 @@ Each step writes with a condition, so a replay is safe.
 - Both documents hold the planned runs from today to 6 days later. The day is the calendar day in the time zone of the settings.
 - The identifier of a prepared run is `sr.<scheduledRunId>.<revision>`. An edit or a move gives a new identifier.
 - A run without a power target needs no critical power. A run with one is absent until the critical power is known.
+- `GET /prepared-runs` names each scheduled run that the server cannot read in `unreadableIds`, with its `scheduledRunId`. `GET /runs/next` leaves the run out without a name, because its schema is closed.
 - A route line has at most 1 500 points. Its hash is the first 16 characters of the SHA-256 of the line.
 
 ### From the phone to the watch
@@ -162,16 +164,32 @@ The training plan is one row with a revision. `PUT /plan` and the MCP tool `upda
 - Without the key, the write replaces each stored plan. Clients from before the key work in this way.
 - A generation ([0011](0011-workouts-catalogue-and-generation.md)) raises the same revision. A plan that changed after the dry run gives 409.
 
-`POST /routes` and `POST /shoes` take an optional `id` from the client:
+`POST /routes`, `POST /shoes` and `POST /stretches` take an optional `id` from the client:
 
 - A repeat with the same identifier and the same content gives the stored item, and the server writes nothing.
 - The same identifier with other content gives 409. A deleted route also gives 409: the delete keeps a mark in `store_meta`.
+- The delete of a route or a run also changes the stretches that name it. A repeat of a stretch leaves out the route and the runs that do not exist any more, and gives the stored stretch.
 - Without the key, the server makes the identifier. A retry then makes a second item.
+
+`POST /account/mcp-tokens` takes an optional `id` too, but each repeat gives 409. The server holds only the hash of a token, so it cannot give the text again. The page then names the token whose text is lost and reads the list again. The runner revokes that token there, and the next create gets a new identifier.
 
 `PATCH /runs/:runId` takes an optional `baseChangeSeq`, the `changeSeq` of the run that the client read. Another number gives 409. The number also goes up without an edit, for example after a new zone calculation. So after a 409 the client reads the run again and compares the edited fields:
 
 - When each field has the value that the runner started from, or the new value, the client sends the change again with the new number.
 - When another client changed a field, the client shows both values and the runner chooses.
+
+The runner can take back the choice of a race with `raceMark: "automatic"`. The goal race then decides again. `raceMark` in the run tells if the mark is a choice.
+
+`GET /fitness` and `GET /records` give the `changeSeq` of the store at the read. When two answers of one refresh have different numbers, the account changed between them, and the client reads them again. The key is absent in an answer from before it.
+
+`PATCH /settings` takes an optional `baseChangeSeq`, the `changeSeq` of the settings that the client read:
+
+- Another number gives 409, unless the settings already hold each value of the patch.
+- A repeat of the stored values gives 200, and the server writes nothing.
+- The browser sends the time zone by itself. A change of only the time zone keeps the `changeSeq` of the settings, so it makes no later change conflict.
+- The number therefore does not protect the time zone. A save with an earlier read can replace a newer zone: the last zone that arrives stays. The next page load of a browser sends its own zone again.
+- After a 409 the web reads the settings again. It sends the change again while no other client changed the same value.
+- Without the key, the write replaces the stored values.
 
 The identifier of a scheduled run is never used again:
 

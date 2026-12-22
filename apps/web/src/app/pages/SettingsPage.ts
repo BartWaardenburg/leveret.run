@@ -21,12 +21,14 @@ import {
   keptResult,
   LeveretClient,
   SettingsTag,
+  shownSettings,
   shownValue,
   userQueryArgs,
 } from "../leveret.ts";
 import { Writer } from "../pageUser.ts";
-import { NO_ANSWER, send, writerOf } from "../write.ts";
+import { NO_ANSWER, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
+import { saveSettings, SettingsChange } from "../settingsWrite.ts";
 import { ariaFlag, loading, oldBanner, readFailure } from "../view.ts";
 import { AccountCard } from "./settings/AccountCard.ts";
 import { McpTokensCard } from "./settings/McpTokensCard.ts";
@@ -72,7 +74,7 @@ type SettingsMessage = typeof SettingsMessage.Type;
 
 /** Saves a change of the settings with `PATCH /settings` and writes the answer into the cache. */
 class UpdateSettings extends Command.Service<UpdateSettings>()("leveret/UpdateSettings", {
-  args: { writer: Writer, patch: UpdateSettingsRequest },
+  args: { writer: Writer, change: SettingsChange },
   success: SettingsMessage,
   mode: "queue",
   invalidates: () => [SettingsTag],
@@ -82,8 +84,8 @@ class UpdateSettings extends Command.Service<UpdateSettings>()("leveret/UpdateSe
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, patch }) =>
-        send(writer, client.settings.update({ payload: patch }), {
+      return ({ writer, change }) =>
+        saveSettings(writer, client, change, {
           stored: (document) => SettingsMessage.SavedSettings({ document }),
           refused: (reason) => SettingsMessage.FailedSettings({ reason }),
         });
@@ -377,12 +379,22 @@ export const SettingsPage = Html.component({
       ChoseTab: ($, { tab }) => $.evolve({ tab }),
       MovedToTab: ($, { tab }) =>
         $.evolve({ tab }).run(HtmlCommand.focus(TAB_REFS[tab], () => Component.noop)),
-      ChoseSetting: ($, { patch }) =>
-        $.evolve({
+      ChoseSetting: ($, { patch }) => {
+        const settings = shownSettings($.queries.settings);
+        if (settings === null) {
+          return $.evolve({});
+        }
+        const change = {
+          base: settings.changeSeq,
+          seen: { ...settings, ...$.model.pending },
+          patch,
+        };
+        return $.evolve({
           failure: null,
           pending: { ...$.model.pending, ...patch },
           saving: $.model.saving + 1,
-        }).run(UpdateSettings.make({ writer: writerOf($.props.userId), patch })),
+        }).run(UpdateSettings.make({ writer: writerOf($.props.userId), change }));
+      },
       SavedSettings: ($) => {
         const saving = Math.max(0, $.model.saving - 1);
         return $.evolve({ failure: null, saving, pending: saving === 0 ? {} : $.model.pending });
@@ -447,6 +459,7 @@ export const SettingsPage = Html.component({
                       manualCpWatts: value.settings.manualCpWatts,
                       fittedCp,
                       boundaries: value.settings.zoneBoundariesPct,
+                      changeSeq: value.settings.changeSeq,
                       old: isOld(h.queries.settings) || isOld(h.queries.fitness),
                       shown,
                     },

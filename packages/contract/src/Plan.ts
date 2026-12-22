@@ -2,6 +2,7 @@
  * Server-side training plan persistence schemas shared across the API Worker,
  * web app, and Swift clients.
  */
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { EpochMillis } from "./Time.ts";
 import { Revision } from "./Workouts.ts";
@@ -100,7 +101,8 @@ export type TrainingPlan = typeof TrainingPlan.Type;
 
 /** Request payload for `PUT /plan`. */
 export const PutTrainingPlanRequest = Schema.Struct({
-  goalRace: Schema.NullOr(GoalRace),
+  /** An absent key and `null` both give a plan without a goal race. */
+  goalRace: Schema.NullOr(GoalRace).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   blockWeeks: Schema.Array(PlanBlockWeek),
   adaptations: Schema.Array(PlanAdaptation),
   /**

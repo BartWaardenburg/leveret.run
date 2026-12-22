@@ -27,6 +27,20 @@ export const StoredMoment = Schema.Finite.check(
   }),
 );
 
+/** The first and the last day that a run can have. A device without a set clock gives an earlier one. */
+const FIRST_RECORDING_DAY = "2000-01-01";
+const LAST_RECORDING_DAY = "2099-12-31";
+
+/** Why a run cannot have this start, or `null` for a possible one. */
+export const refusedStart = (startedAtMs: number): string | null =>
+  startedAtMs >= Date.UTC(2000, 0, 1) && startedAtMs < Date.UTC(2100, 0, 1)
+    ? null
+    : `The start of the run is not between ${FIRST_RECORDING_DAY} and ${LAST_RECORDING_DAY}.`;
+
+/** Tells if a run can have the day. The daily series starts with the first run and has a row for each day. */
+export const isRecordingDay = (date: string): boolean =>
+  date >= FIRST_RECORDING_DAY && date <= LAST_RECORDING_DAY;
+
 /** Tells if the runtime knows a time zone name, for example `Europe/Amsterdam`. */
 export const isTimeZone = (name: string): boolean => Option.isSome(DateTime.zoneMakeNamed(name));
 

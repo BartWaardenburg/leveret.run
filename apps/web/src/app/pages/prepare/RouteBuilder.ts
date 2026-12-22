@@ -635,8 +635,7 @@ const mapStage = (h: Html.H<BuilderMessage>, model: BuilderModel, unit: Distance
       .class("rr-builder-host")
       .attrs({ tabindex: "0", role: "application", "aria-label": "Route map" })
       .on("keydown", hostKey, { preventDefault: true }),
-    toolbar(h, model),
-    legend(h, unit),
+    h.div.class("rr-builder-panels").children(toolbar(h, model), legend(h, unit)),
     h.p
       .class("rr-builder-status")
       .attrs({ role: "status", "data-state": model.request._tag })

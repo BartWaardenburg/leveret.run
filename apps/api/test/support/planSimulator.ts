@@ -162,6 +162,7 @@ const stateOf = (
   context: { timeZone: "UTC", today: dateOf(day), cpWatts: 270, speedMps: runner.speedMps },
   today: MONDAY + day,
   wPrimeJoules: 18_000,
+  unreadable: [],
   plan: {
     goalRace: {
       name: "Race",

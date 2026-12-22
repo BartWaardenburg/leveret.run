@@ -49,10 +49,16 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import { FIRST_PREDICTION_DAY, markPredictionsStale, recordCpSetting } from "./predictionState.ts";
-import { isRaceRun, RaceChoice, type RaceGoal, readRaceGoal } from "./raceMark.ts";
+import { isRaceRun, RaceChoice, type RaceGoal, raceMarkOf, readRaceGoal } from "./raceMark.ts";
 import { closeUserStore } from "./closed.ts";
 import { linkRecording, releaseRun } from "./runLink.ts";
-import { DEFAULT_TIME_ZONE, isTimeZone, localDateOf, StoredMoment } from "../time/localDate.ts";
+import {
+  DEFAULT_TIME_ZONE,
+  isRecordingDay,
+  isTimeZone,
+  localDateOf,
+  StoredMoment,
+} from "../time/localDate.ts";
 
 const MetaValueRow = Schema.Struct({ value: Schema.Finite });
 
@@ -157,6 +163,7 @@ const RawCpHistoryRow = Schema.Struct({
   run_id: Schema.String,
   leveret_cp_watts: NullableFinite,
   stryd_cp_watts: NullableFinite,
+  w_prime_joules: NullableFinite,
 });
 
 const SignatureJsonSchema = Schema.fromJsonString(RunSignature64);
@@ -222,7 +229,9 @@ export const readableRow = <A, R>(
 
 /**
  * The rows of a list that decode. A row that does not decode leaves the list
- * and gives an error in the log, so one bad row never hides the others.
+ * and gives an error in the log, so one bad row never hides the others. Use
+ * it only where another document names the row, and say which one. Else use
+ * `readableList`.
  */
 export const readableRows = <A, R>(
   rows: ReadonlyArray<SqlRow>,
@@ -234,18 +243,20 @@ export const readableRows = <A, R>(
   );
 
 /** The text of a column, or an empty text for another type. */
-const textOf = (value: SqlParam | undefined): string => (Predicate.isString(value) ? value : "");
+export const textOf = (value: SqlParam | undefined): string =>
+  Predicate.isString(value) ? value : "";
 
-/** The rows of a list that decode, and the `id` of each row that does not. */
+/** The rows of a list that decode, and the identifier of each row that does not. */
 export const readableList = <A, R>(
   rows: ReadonlyArray<SqlRow>,
   decode: (row: SqlRow) => Effect.Effect<A, UserStoreError, R>,
+  idColumn = "id",
 ): Effect.Effect<StoredList<A>, never, R> =>
   Effect.map(
     Effect.forEach(rows, (row) =>
       Effect.map(
         readableRow(row, decode),
-        Result.fromOption(() => textOf(row["id"])),
+        Result.fromOption(() => textOf(row[idColumn])),
       ),
     ),
     (results) => {
@@ -394,6 +405,7 @@ const RunDateRow = Schema.Struct({
 });
 
 const RunStoredLoadRow = Schema.Struct({
+  id: Schema.String,
   started_at: StoredMoment,
   local_date: Schema.NullOr(Schema.String),
   load: Schema.Finite,
@@ -406,7 +418,8 @@ interface StoredPowerCurve extends DatedPowerCurve {
 
 /**
  * The points of the power curve of each run. A point that does not decode is
- * not in its curve, so it never stops a write of another run.
+ * not in its curve, so it never stops a write of another run. `GET /fitness`
+ * names its run in `unreadableCpIds`.
  */
 export const readCurvePoints = <R>(
   sql: UserStoreSql<R>,
@@ -428,7 +441,10 @@ export const readCurvePoints = <R>(
     return byRun;
   });
 
-/** The power curve of each run whose day reads, in the order of the inserts. */
+/**
+ * The power curve of each run whose day reads, in the order of the inserts.
+ * `GET /fitness` names the other runs in `unreadableIds`.
+ */
 const loadDatedPowerCurves = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<ReadonlyArray<StoredPowerCurve>, UserStoreError, R> =>
@@ -529,23 +545,38 @@ const computeStoredRunLoad = (
   return { base, load: storedRunLoad({ ...input, loadBase: base }, leveretCpWatts) };
 };
 
-/** Computes the daily load, fitness, fatigue and form again, from the runs that read. */
+/**
+ * The load of each run with its day. The series has a row for each day, so a
+ * run with an impossible day counts as unreadable.
+ */
+const readRunLoads = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<StoredList<DailyLoadInput>, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const settingsZone = yield* readTimeZone(sql);
+    return yield* readableList(
+      yield* sql.exec("SELECT id, started_at, local_date, load FROM runs ORDER BY started_at ASC"),
+      (raw) =>
+        decodeRow(RunStoredLoadRow, "readRunLoads", raw).pipe(
+          Effect.map((row) => ({ date: runDayOf(row, settingsZone), load: row.load })),
+          Effect.filterOrFail(
+            ({ date }) => isRecordingDay(date),
+            () => new UserStoreError({ operation: "readRunLoads", message: "Impossible day" }),
+          ),
+        ),
+    );
+  });
+
+/**
+ * Computes the daily load, fitness, fatigue and form again, from the runs that
+ * read. `GET /fitness` names the other runs in `unreadableIds`.
+ */
 export const recomputeFitnessDaily = <R>(
   sql: UserStoreSql<R>,
   changeSeq: number,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
-    const settingsZone = yield* readTimeZone(sql);
-    const runRows = yield* sql.exec(
-      "SELECT id, started_at, local_date, load FROM runs ORDER BY started_at ASC",
-    );
-    const loads = yield* readableRows(runRows, (raw) =>
-      decodeRow(RunStoredLoadRow, "recomputeFitnessDaily", raw),
-    );
-    const dailyLoads: ReadonlyArray<DailyLoadInput> = Arr.map(loads, (row) => ({
-      date: runDayOf(row, settingsZone),
-      load: row.load,
-    }));
+    const { items: dailyLoads } = yield* readRunLoads(sql);
 
     yield* sql.exec("DELETE FROM fitness_daily");
     const series = computeFitnessSeries(dailyLoads);
@@ -797,6 +828,8 @@ export const recordRun = <R>(
       const existingRows = yield* sql.exec(
         "SELECT id, source_id, started_at, duration_sec, change_seq FROM runs",
       );
+      // A run that does not read is no duplicate, so its file can come in again. The list of runs
+      // names it.
       const candidates = yield* readableRows(existingRows, (raw) =>
         decodeRow(RawRunCandidateRow, "recordRun.candidates", raw),
       );
@@ -999,6 +1032,7 @@ const hydrateRun = (
         { choice: raw.race_choice, date: localDate, distanceM: raw.distance_m },
         goal,
       ),
+      raceMark: raceMarkOf(raw.race_choice),
       scheduledRunId: raw.scheduled_run_id,
       timeZone: raw.time_zone ?? settingsZone,
       localDate,
@@ -1064,7 +1098,11 @@ export const listRuns = <R>(
     };
   });
 
-/** Reads a single run by id from the user store, or `null` when absent. */
+/**
+ * Reads a single run by id from the user store, or `null` when absent. A best
+ * power or a step that does not decode is not in the run. `GET /runs` names
+ * the run in `incompleteIds`.
+ */
 export const getRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
@@ -1117,12 +1155,25 @@ const assertShoeExists = <R>(
         }
       });
 
-/** The race choice of a patch, or `null` for a patch that keeps the stored choice. */
-const raceChoiceOf = ({ isRace }: StoredRunPatch): "yes" | "no" | null =>
-  isRace === undefined ? null : isRace ? "yes" : "no";
+/** The race choice after a patch: a new one, none for the automatic mark, or the stored one. */
+const raceChoiceOf = (
+  { isRace, raceMark }: StoredRunPatch,
+  existing: StoredRun,
+): "yes" | "no" | null => {
+  if (isRace !== undefined) {
+    return isRace ? "yes" : "no";
+  }
+  if (raceMark === "automatic" || existing.raceMark === "automatic") {
+    return null;
+  }
+  return existing.isRace ? "yes" : "no";
+};
 
 /** The run with the values of the patch. An absent key keeps the stored value. */
-const patchedRun = (existing: StoredRun, patch: StoredRunPatch): StoredRun => ({
+const patchedRun = (
+  existing: StoredRun,
+  patch: StoredRunPatch,
+): Omit<StoredRun, "isRace" | "raceMark" | "changeSeq"> => ({
   ...existing,
   title: patch.title !== undefined ? patch.title : existing.title,
   family: patch.family !== undefined ? patch.family : existing.family,
@@ -1130,7 +1181,6 @@ const patchedRun = (existing: StoredRun, patch: StoredRunPatch): StoredRun => ({
   effort: patch.effort !== undefined ? patch.effort : existing.effort,
   note: patch.note !== undefined ? patch.note : existing.note,
   surface: patch.surface !== undefined ? patch.surface : existing.surface,
-  isRace: patch.isRace ?? existing.isRace,
 });
 
 /**
@@ -1155,13 +1205,22 @@ export const updateRun = <R>(
         });
       }
       const changeSeq = yield* incrementChangeSeq(sql);
-      const next: StoredRun = { ...patchedRun(existing, patch), changeSeq };
+      const choice = raceChoiceOf(patch, existing);
+      const next: StoredRun = {
+        ...patchedRun(existing, patch),
+        isRace: isRaceRun(
+          { choice, date: existing.localDate, distanceM: existing.distanceM },
+          yield* readRaceGoal(sql),
+        ),
+        raceMark: raceMarkOf(choice),
+        changeSeq,
+      };
       yield* assertShoeExists(sql, next.shoeId);
 
       yield* sql.exec(
         `UPDATE runs
          SET title = ?, family = ?, shoe_id = ?, effort = ?, note = ?, surface = ?,
-             race_choice = COALESCE(?, race_choice), change_seq = ?
+             race_choice = ?, change_seq = ?
          WHERE id = ?`,
         [
           next.title,
@@ -1170,7 +1229,7 @@ export const updateRun = <R>(
           next.effort,
           next.note,
           next.surface,
-          raceChoiceOf(patch),
+          choice,
           changeSeq,
           runId,
         ],
@@ -1258,7 +1317,8 @@ const writeRefit = <R>(
  * Fits critical power again for the runs that a change on `fromDate` reaches:
  * the runs whose window holds that day, or each run for `null`. Each fit uses
  * all runs up to its day, so the order of the imports does not change it.
- * Gives `true` when a stored value changed.
+ * Gives `true` when a stored value changed. A run or a fit that does not
+ * decode stays as it is, and `GET /fitness` names it.
  */
 const recomputeCpAndLoadFromDate = <R>(
   sql: UserStoreSql<R>,
@@ -1299,7 +1359,8 @@ const GoalRunRow = Schema.Struct({
 
 /**
  * Gives `changeSeq` to each run whose race mark changes with another goal.
- * Gives `true` when there is such a run.
+ * Gives `true` when there is such a run. A run that does not decode has no
+ * race mark in an answer, and the list of runs names it.
  */
 export const advanceGoalRuns = <R>(
   sql: UserStoreSql<R>,
@@ -1341,7 +1402,8 @@ const LoadBaseRow = Schema.Struct({
  * Gives each run of an older store a load base from its rounded load and the
  * critical power of that load. The base keeps this one rounding of at most
  * 0.05, and no later change adds another. A trim, a restore or a zone fill
- * with the samples writes the exact base.
+ * with the samples writes the exact base. A row that does not decode keeps
+ * no base, and `GET /fitness` names its run.
  */
 const fillLoadBases = <R>(sql: UserStoreSql<R>): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
@@ -1645,55 +1707,88 @@ export const latestFittedCpWatts = (history: ReadonlyArray<StoredCpHistory>): nu
     { onNone: () => null, onSome: (entry) => entry.leveretCpWatts },
   );
 
-/** The critical power of each run, by date. */
+/** The entries of `cp_history` that read, by date, and the runs of the other ones. */
+const readCpRows = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<StoredList<typeof RawCpHistoryRow.Type>, UserStoreError, R> =>
+  Effect.flatMap(
+    sql.exec(
+      `SELECT run_id AS id, date, run_id, leveret_cp_watts, stryd_cp_watts, w_prime_joules FROM cp_history
+       ORDER BY date ASC, change_seq ASC, rowid ASC`,
+    ),
+    (rows) => readableList(rows, (raw) => decodeRow(RawCpHistoryRow, "readCpHistory", raw)),
+  );
+
+/**
+ * The critical power of each run, by date. An entry that does not read leaves
+ * an earlier critical power in use. `GET /fitness` names it in `unreadableCpIds`.
+ */
 export const readCpHistory = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<ReadonlyArray<StoredCpHistory>, UserStoreError, R> =>
+  Effect.map(readCpRows(sql), ({ items }) =>
+    Arr.map(items, (row) => ({
+      date: row.date,
+      runId: row.run_id,
+      leveretCpWatts: row.leveret_cp_watts,
+      strydCpWatts: row.stryd_cp_watts,
+    })),
+  );
+
+/** The runs without a readable critical power, or with a power curve that lacks a point. */
+const readUnreadableCpIds = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<ReadonlyArray<string>, UserStoreError, R> =>
   Effect.gen(function* () {
-    const rows = yield* sql.exec(
-      "SELECT date, run_id, leveret_cp_watts, stryd_cp_watts FROM cp_history ORDER BY date ASC, change_seq ASC, rowid ASC",
+    const { unreadableIds: fits } = yield* readCpRows(sql);
+    const { unreadableIds: points } = yield* readableList(
+      yield* sql.exec(
+        "SELECT run_id AS id, run_id, duration_sec, watts FROM run_best_powers ORDER BY rowid ASC",
+      ),
+      (raw) => decodeRow(RawBestPowerRow, "readUnreadableCpIds", raw),
     );
-    return yield* Effect.forEach(rows, (raw) =>
-      Effect.map(decodeRow(RawCpHistoryRow, "readCpHistory", raw), (row) => ({
-        date: row.date,
-        runId: row.run_id,
-        leveretCpWatts: row.leveret_cp_watts,
-        strydCpWatts: row.stryd_cp_watts,
-      })),
-    );
+    return Arr.dedupe([...fits, ...points]);
   });
 
-const LatestFitRow = Schema.Struct({ w_prime_joules: NullableFinite });
+/**
+ * The daily series. A row that does not decode comes back from the stored
+ * runs. The repair adds nothing new, so the change number stays the same.
+ */
+export const readFitnessDaily = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<ReadonlyArray<StoredFitnessDaily>, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const read = Effect.flatMap(
+      sql.exec(
+        "SELECT date AS id, date, load, fitness, fatigue, form FROM fitness_daily ORDER BY date ASC",
+      ),
+      (rows) => readableList(rows, (raw) => decodeRow(RawFitnessDailyRow, "readFitnessDaily", raw)),
+    );
+    const stored = yield* read;
+    if (stored.unreadableIds.length === 0) {
+      return stored.items;
+    }
+    yield* recomputeFitnessDaily(sql, yield* readMetaInteger(sql, "change_seq"));
+    return (yield* read).items;
+  });
 
 /** The W' of the entry that gives the latest critical power. */
 export const readLatestWPrime = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<number | null, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const [raw] = yield* sql.exec(
-      `SELECT w_prime_joules FROM cp_history
-       WHERE leveret_cp_watts IS NOT NULL
-       ORDER BY date DESC, change_seq DESC, rowid DESC LIMIT 1`,
-    );
-    if (raw === undefined) {
-      return null;
-    }
-    const row = yield* decodeRow(LatestFitRow, "readLatestWPrime", raw);
-    return row.w_prime_joules;
-  });
+  Effect.map(readCpRows(sql), ({ items }) =>
+    Option.match(
+      Arr.findLast(items, (row) => row.leveret_cp_watts !== null),
+      { onNone: () => null, onSome: (row) => row.w_prime_joules },
+    ),
+  );
 
 const readFitnessReport = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<StoredFitnessReport, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-    const dailyRows = yield* sql.exec(
-      "SELECT date, load, fitness, fatigue, form FROM fitness_daily ORDER BY date ASC",
-    );
-    const series: ReadonlyArray<StoredFitnessDaily> = yield* Effect.forEach(dailyRows, (raw) =>
-      decodeRow(RawFitnessDailyRow, "getFitnessReport.daily", raw),
-    );
-
+    const series = yield* readFitnessDaily(sql);
     const cpHistory = yield* readCpHistory(sql);
 
     return {
@@ -1701,6 +1796,9 @@ const readFitnessReport = <R>(
       latestWPrimeJoules: yield* readLatestWPrime(sql),
       series,
       cpHistory,
+      unreadableIds: (yield* readRunLoads(sql)).unreadableIds,
+      unreadableCpIds: yield* readUnreadableCpIds(sql),
+      changeSeq: yield* readMetaInteger(sql, "change_seq"),
     };
   });
 

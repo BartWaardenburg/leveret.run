@@ -369,4 +369,127 @@ describe("a new item of the library", () => {
       expect(server.shoes).toHaveLength(1);
     }),
   );
+
+  libraryTest("is one stretch after a lost answer", "/prepare", (play, server) =>
+    Effect.gen(function* () {
+      yield* play.click(HtmlLocator.role("tab", { name: "Stretches" }));
+      yield* play.click(button("New stretch"));
+      yield* play.type(HtmlLocator.label("Name"), "Hill");
+      yield* play.type(HtmlLocator.label("Distance (km)"), "0.65");
+      server.next = "stores in silence";
+      yield* play.click(button("Save stretch"));
+      yield* noTime;
+      yield* play.expect(alert).toHaveText(NO_ANSWER);
+      yield* play.click(button("Save stretch"));
+      yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved: Hill");
+      expect(server.stretches).toHaveLength(1);
+    }),
+  );
+
+  libraryTest("is one token whose text is lost with its answer", "/settings", (play, server) =>
+    Effect.gen(function* () {
+      yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+      yield* play.type(HtmlLocator.label("Token name"), "Desk");
+      server.next = "stores in silence";
+      yield* play.click(button("Create token"));
+      yield* noTime;
+      yield* play.expect(alert).toHaveText(NO_ANSWER);
+      yield* play.click(button("Create token"));
+      yield* play.expect(alert).toHaveText("Token Desk exists, its text is lost.");
+      yield* play.expect(button("Revoke Desk")).toHaveCount(1);
+      expect(server.tokens).toHaveLength(1);
+
+      yield* play.click(button("Create token"));
+      yield* play.expect(alert).toBeAbsent();
+      expect(server.tokens).toHaveLength(2);
+    }),
+  );
+});
+
+describe("a change of the settings", () => {
+  const unit = (name: string) =>
+    Locator.inside(HtmlLocator.role("group", { name: "Distance" }), button(name));
+  const elsewhere = (server: LibraryServer, patch: Partial<LibraryServer["settings"]>): void => {
+    server.settings = {
+      ...server.settings,
+      ...patch,
+      changeSeq: server.settings.changeSeq + 1,
+    };
+  };
+
+  libraryTest("goes on top of a change of another value", "/settings", (play, server, api) =>
+    Effect.gen(function* () {
+      const { changeSeq } = server.settings;
+      elsewhere(server, { tempUnit: "f" });
+      yield* play.click(unit("mi"));
+      yield* play.expect(alert).toBeAbsent();
+      expect(server.settings).toMatchObject({ distanceUnit: "mi", tempUnit: "f" });
+      expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([
+        { distanceUnit: "mi", baseChangeSeq: changeSeq },
+        { distanceUnit: "mi", baseChangeSeq: changeSeq + 1 },
+      ]);
+    }),
+  );
+
+  libraryTest("does not replace a newer choice of the same value", "/settings", (play, server) =>
+    Effect.gen(function* () {
+      const smoothing = HtmlLocator.role("group", { name: "Power smoothing" });
+      elsewhere(server, { powerSmoothingSec: 3 });
+      yield* play.click(Locator.inside(smoothing, button("30s")));
+      yield* play.expect(alert).toHaveText("Changed elsewhere");
+      expect(server.settings.powerSmoothingSec).toBe(3);
+      yield* play
+        .expect(Locator.inside(smoothing, button("3s")))
+        .toHaveAttribute("aria-pressed", "true");
+      yield* play.click(Locator.inside(smoothing, button("30s")));
+      yield* play.expect(alert).toBeAbsent();
+      expect(server.settings.powerSmoothingSec).toBe(30);
+    }),
+  );
+
+  libraryTest("keeps the order of quick choices", "/settings", (play, server) =>
+    Effect.gen(function* () {
+      yield* play.click(unit("mi"));
+      yield* play.click(unit("km"));
+      yield* play.click(unit("mi"));
+      yield* TestHost.settle;
+      yield* play.expect(alert).toBeAbsent();
+      expect(server.settings.distanceUnit).toBe("mi");
+    }),
+  );
+
+  libraryTest("does not replace a newer boundary or CP", "/settings", (play, server) =>
+    Effect.gen(function* () {
+      yield* play.type(HtmlLocator.label("Z2 to Z3"), "88");
+      elsewhere(server, { zoneBoundariesPct: [75, 86, 95, 100] });
+      yield* play.click(button("Save zones"));
+      yield* play.expect(alert).toHaveText("Not saved. Changed elsewhere");
+      expect(server.settings.zoneBoundariesPct).toEqual([75, 86, 95, 100]);
+      yield* play.click(button("Retry"));
+      yield* play.expect(alert).toBeAbsent();
+      expect(server.settings.zoneBoundariesPct).toEqual([75, 88, 95, 100]);
+
+      yield* play.click(button("Manual lock"));
+      elsewhere(server, { manualCpWatts: 300 });
+      yield* play.type(HtmlLocator.label("Manual CP (W)"), "310");
+      yield* play.click(button("Save CP"));
+      yield* play.expect(alert).toHaveText("Changed elsewhere");
+      expect(server.settings.manualCpWatts).toBe(300);
+    }),
+  );
+});
+
+describe("the race mark of a run", () => {
+  libraryTest("goes back to automatic", `/runs/${sampleRun.id}`, (play, server, api) =>
+    Effect.gen(function* () {
+      const race = HtmlLocator.label("Race");
+      server.run = { ...server.run, isRace: true, raceMark: "chosen" };
+      yield* play.click(button("Edit run"));
+      yield* play.change(race, "automatic");
+      yield* play.click(button("Save changes"));
+      yield* play.expect(HtmlLocator.role("status")).toHaveText("Run saved.");
+      expect(yield* bodiesOf(sent(api, "PATCH"))).toMatchObject([{ raceMark: "automatic" }]);
+      expect(server.run.raceMark).toBe("automatic");
+    }),
+  );
 });

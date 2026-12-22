@@ -36,7 +36,7 @@ import { Writer } from "../../pageUser.ts";
 import { attemptAfter, attemptOf, isRepeat, MakeId, send, writerOf } from "../../write.ts";
 import { FAMILY_NAMES } from "../../runStats.ts";
 import { distanceNumber, UNIT_HEADS, unitOf, typedMetres } from "../../units.ts";
-import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
+import { ariaFlag, loading, oldBanner, readFailure, unreadableNotice } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
 /**
@@ -685,6 +685,7 @@ export const ShoesCard = Html.component({
               ? null
               : h.p.attr("role", "alert").class("rr-alert", "rr-set-flush").children(model.failure),
             oldBanner(h, [h.queries.shoes]),
+            unreadableNotice(h, "shoe", shownValue(h.queries.shoes)?.unreadableIds),
             AsyncResult.match(keptResult(h.queries.shoes), {
               onInitial: () => loading(h),
               onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),

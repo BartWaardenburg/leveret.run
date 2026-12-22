@@ -65,7 +65,9 @@ import {
   hasNear,
   isActive,
   type KeptRun,
+  LARGEST_RUN_SHARE,
   type RecordedRun,
+  unknownLoadShare,
 } from "./Marks.ts";
 import {
   halved,
@@ -99,7 +101,7 @@ export const MAX_PLAN_WEEKS = 52;
  * run days has no other day for that load, so the part is larger.
  */
 const LONG_RUN_LOAD_SHARE = 0.5;
-const LONG_RUN_LOAD_SHARE_FEW_DAYS = 0.6;
+const LONG_RUN_LOAD_SHARE_FEW_DAYS = LARGEST_RUN_SHARE;
 
 /** The number of run days up to which a runner has few of them. */
 const FEW_RUN_DAYS = 3;
@@ -269,6 +271,8 @@ interface WeekDraft {
   readonly fitness: number;
   readonly readiness: Readiness;
   readonly fixed: ReadonlyArray<number>;
+  /** The part of the budget that runs with an unknown load can take. */
+  readonly unknownShare: number;
   readonly aim: Aim;
   readonly budget: number;
   /** The load that the shares of the long and the hard runs count from. */
@@ -655,7 +659,8 @@ const draftOf = (work: PlanWork, week: WeekPlan): WeekDraft => {
   const budget =
     isStarted(work, week) && stored !== null ? Math.min(possible, stored.budget) : possible;
   const days = openDays(work, week);
-  const loadLeft = Math.max(0, Math.min(budget - fixedSum, addable));
+  const unknownShare = unknownLoadShare(input.kept, week.start, week.start + DAYS_PER_WEEK - 1);
+  const loadLeft = Math.max(0, Math.min(budget - fixedSum, addable) - budget * unknownShare);
   // A week that already started gets the load of the run days that it still has.
   const share = week.start < input.today ? Math.min(1, days.length / runDays.weekdays.length) : 1;
   return {
@@ -663,6 +668,7 @@ const draftOf = (work: PlanWork, week: WeekPlan): WeekDraft => {
     fitness,
     readiness: readinessOn(week.start, firstRunDay, { fitness, form: 0 }),
     fixed,
+    unknownShare,
     aim,
     budget,
     shareBase: budget,
@@ -862,7 +868,8 @@ interface FilledWeek {
 const fillWeek = (work: PlanWork, open: WeekDraft): Effect.Effect<FilledWeek> =>
   Effect.gen(function* () {
     const { input } = work;
-    const isUntouched = open.week.start >= input.today && sum(open.fixed) === 0;
+    const isUntouched =
+      open.week.start >= input.today && sum(open.fixed) === 0 && open.unknownShare === 0;
     let shareBase = open.budget;
     while (true) {
       const draft = { ...open, shareBase };

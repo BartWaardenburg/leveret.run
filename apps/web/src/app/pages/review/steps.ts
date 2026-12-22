@@ -8,7 +8,7 @@ import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { finite } from "../../format.ts";
-import { MIN_RANGE_SEC, rangeSummary } from "../../rangeInspector.ts";
+import { meanOf, MIN_RANGE_SEC, spanOf } from "../../rangeInspector.ts";
 
 /** A planned power range, in watts. */
 export interface PowerRange {
@@ -121,31 +121,65 @@ export const targetShares = (
       };
 };
 
-/** Share of finite power samples in `[from, to]` that fall inside `range`, in percent. */
-const clippedInTargetPct = (
-  powerW: ReadonlyArray<number | null>,
-  from: number,
-  to: number,
-  range: { readonly min: number; readonly max: number } | null,
-): number | null => {
-  if (range === null || from > to) {
-    return null;
+/** The target of a step with the value of each row that it compares, or `null` without a target. */
+const targetSeries = (
+  { heartRateBpm, powerW, speedMps }: RunDetailDocument["columns"],
+  step: RunStepResult,
+): {
+  readonly min: number;
+  readonly max: number;
+  readonly values: ReadonlyArray<number | null>;
+} | null => {
+  const power = stepRange(step);
+  if (power !== null) {
+    return { ...power, values: powerW };
   }
-  let valid = 0;
-  let inside = 0;
-  for (let index = from; index <= to; index += 1) {
-    const watts = finite(powerW[index] ?? null);
-    if (watts !== null) {
-      valid += 1;
-      if (watts >= range.min && watts <= range.max) {
-        inside += 1;
-      }
-    }
+  const { plannedMinHeartRateBpm: minBpm, plannedMaxHeartRateBpm: maxBpm } = step;
+  if (minBpm !== undefined && maxBpm !== undefined) {
+    return { min: minBpm, max: maxBpm, values: heartRateBpm };
   }
-  return valid === 0 ? null : Math.round((inside / valid) * 100);
+  const { plannedMinPaceSecPerKm: minPace, plannedMaxPaceSecPerKm: maxPace } = step;
+  return minPace === undefined || maxPace === undefined
+    ? null
+    : {
+        min: minPace,
+        max: maxPace,
+        // The server counts each speed above zero, so a walk also counts here.
+        values: Arr.map(speedMps, (speed) => (speed !== null && speed > 0 ? 1000 / speed : null)),
+      };
 };
 
-/** Recomputes metrics for a step that was cut to `[startSec, endSec]` on the trimmed timeline. */
+/** Share of the finite values in `[from, end)` that are inside the target of the step, in percent. */
+const clippedInTargetPct = (
+  columns: RunDetailDocument["columns"],
+  step: RunStepResult,
+  from: number,
+  end: number,
+): number | null => {
+  const target = targetSeries(columns, step);
+  if (target === null) {
+    return null;
+  }
+  const valid = Arr.filter(
+    Arr.map(target.values.slice(from, end), finite),
+    (value): value is number => value !== null,
+  );
+  const inside = Arr.filter(valid, (value) => value >= target.min && value <= target.max);
+  return valid.length === 0 ? null : Math.round((inside.length / valid.length) * 100);
+};
+
+/** The index of the first row at or after a second, or the number of rows. */
+const firstRowFrom = (elapsedSec: ReadonlyArray<number>, second: number): number =>
+  Option.getOrElse(
+    Arr.findFirstIndex(elapsedSec, (value) => value >= second),
+    () => elapsedSec.length,
+  );
+
+/**
+ * Recomputes metrics for a step that was cut to `[startSec, endSec)` on the
+ * trimmed timeline, with the rule of the server. The row at `endSec` belongs
+ * to the next step. Only the distance reaches to that row.
+ */
 const clippedStepMetrics = (
   detail: RunDetailDocument,
   step: RunStepResult,
@@ -167,23 +201,20 @@ const clippedStepMetrics = (
     averageSpeedMps: null,
     inTargetPct: null,
   };
-  const summary = durationSec >= MIN_RANGE_SEC ? rangeSummary(detail, { startSec, endSec }) : null;
-  if (summary === null) {
+  const { columns } = detail;
+  const from = firstRowFrom(columns.elapsedSec, startSec);
+  const end = firstRowFrom(columns.elapsedSec, endSec);
+  if (durationSec < MIN_RANGE_SEC || from >= end) {
     return base;
   }
-  const distanceM = summary.distanceM ?? 0;
+  const last = Math.min(end, columns.elapsedSec.length - 1);
   return {
     ...base,
-    actualDistanceM: distanceM,
-    averagePowerW: summary.averagePowerW,
-    averageHeartRateBpm: summary.averageHeartRateBpm,
-    averageSpeedMps: distanceM > 0 && durationSec > 0 ? distanceM / durationSec : null,
-    inTargetPct: clippedInTargetPct(
-      detail.columns.powerW,
-      summary.from,
-      summary.to,
-      stepRange(step),
-    ),
+    actualDistanceM: spanOf(columns.distanceM, from, last) ?? 0,
+    averagePowerW: meanOf(columns.powerW, from, end - 1),
+    averageHeartRateBpm: meanOf(columns.heartRateBpm, from, end - 1),
+    averageSpeedMps: meanOf(columns.speedMps, from, end - 1),
+    inTargetPct: clippedInTargetPct(columns, step, from, end),
   };
 };
 

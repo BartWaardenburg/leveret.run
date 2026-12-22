@@ -285,7 +285,7 @@
       "version": 1,
       "rulesVersion": "rules-v2",
       "applied": false,
-      "applyToken": "e3d42f3d82c4063a1e20b227da0d9e250fee78a6f72200276028475ad2779213",
+      "applyToken": "a3646166f76f1c0cffdea404376f34e77b4796e03530b93f71dab98f9e99f811",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -303,7 +303,7 @@
           "weekStart": "2026-12-28",
           "phase": "race",
           "loadBefore": 0,
-          "loadAfter": 54,
+          "loadAfter": 53.2,
           "longKmBefore": 0,
           "longKmAfter": 0,
           "runsBefore": 0,
@@ -450,13 +450,13 @@
   },
   "applyPlan": {
     "request": {
-      "applyToken": "e3d42f3d82c4063a1e20b227da0d9e250fee78a6f72200276028475ad2779213"
+      "applyToken": "a3646166f76f1c0cffdea404376f34e77b4796e03530b93f71dab98f9e99f811"
     },
     "response": {
       "version": 1,
       "rulesVersion": "rules-v2",
       "applied": true,
-      "applyToken": "e3d42f3d82c4063a1e20b227da0d9e250fee78a6f72200276028475ad2779213",
+      "applyToken": "a3646166f76f1c0cffdea404376f34e77b4796e03530b93f71dab98f9e99f811",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -474,7 +474,7 @@
           "weekStart": "2026-12-28",
           "phase": "race",
           "loadBefore": 0,
-          "loadAfter": 54,
+          "loadAfter": 53.2,
           "longKmBefore": 0,
           "longKmAfter": 0,
           "runsBefore": 0,
@@ -793,7 +793,7 @@
       "version": 1,
       "rulesVersion": "rules-v2",
       "applied": false,
-      "applyToken": "4acca5c149f8fbb98a6568eaae5c568940539b662de6c41597505745d670a873",
+      "applyToken": "4442454a831df873d0670463089433aef1e47f4630d3cab77c5349fa8935710f",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -810,8 +810,8 @@
         {
           "weekStart": "2026-12-28",
           "phase": "race",
-          "loadBefore": 54,
-          "loadAfter": 45,
+          "loadBefore": 53.2,
+          "loadAfter": 26.6,
           "longKmBefore": 0,
           "longKmAfter": 0,
           "runsBefore": 2,

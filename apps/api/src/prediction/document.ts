@@ -7,6 +7,7 @@ import {
   type RacePrediction,
 } from "@leveret/contract/Prediction";
 import * as Arr from "effect/Array";
+import { idsKey } from "../http/documents.ts";
 import type { PredictionSource, StoredPrediction } from "../userStore/schema.ts";
 
 const toRacePrediction = (row: StoredPrediction): RacePrediction => ({
@@ -56,4 +57,5 @@ export const toPredictionDocument = (source: PredictionSource): PredictionDocume
   standard: Arr.map(source.standard, toRacePrediction),
   history: Arr.map(source.history, toPredictionPoint),
   backtest: toBacktest(source.backtest),
+  ...idsKey("unreadableCpDates", source.unreadableCpDates),
 });

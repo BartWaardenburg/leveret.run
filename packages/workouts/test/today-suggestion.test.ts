@@ -274,7 +274,7 @@ describe("a workout for today", () => {
       expect(result.candidates.length).toBeLessThanOrEqual(3);
       expect(new Set(idsOf(result)).size).toBe(result.candidates.length);
       for (const { templateId, totals } of result.candidates) {
-        expect(totals.load, `seed ${seed}`).toBeLessThanOrEqual(result.loadLeft);
+        expect(totals.load, `seed ${seed}`).toBeLessThanOrEqual(result.loadLeft ?? 0);
         expect(totals.load).toBeLessThanOrEqual(Math.max(40, input.fitness * 1.5));
         if (isHardTemplate(templateId)) {
           expect(input.form).toBeGreaterThanOrEqual(-25);

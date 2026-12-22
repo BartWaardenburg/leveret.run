@@ -1,7 +1,9 @@
 import { PutTrainingPlanRequest, TrainingPlanDocument } from "@leveret/contract/Plan";
 import { CreateRouteRequest, RouteResponse } from "@leveret/contract/Routes";
 import { UpdateRunRequest, UpdateRunResponse } from "@leveret/contract/Runs";
+import { SettingsDocument, UpdateSettingsRequest } from "@leveret/contract/Settings";
 import { CreateShoeRequest, ShoeResponse } from "@leveret/contract/Shoes";
+import { CreateStretchRequest, StretchResponse } from "@leveret/contract/Stretches";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
@@ -21,15 +23,27 @@ const CALLS = {
   createOtherRoute: { method: "POST", path: "/routes", request: CreateRouteRequest },
   createShoe: { method: "POST", path: "/shoes", request: CreateShoeRequest },
   createOtherShoe: { method: "POST", path: "/shoes", request: CreateShoeRequest },
+  createStretch: { method: "POST", path: "/stretches", request: CreateStretchRequest },
+  createOtherStretch: { method: "POST", path: "/stretches", request: CreateStretchRequest },
+  editSettings: { method: "PATCH", path: "/settings", request: UpdateSettingsRequest },
+  editSettingsFromOldNumber: {
+    method: "PATCH",
+    path: "/settings",
+    request: UpdateSettingsRequest,
+  },
   editRun: { method: "PATCH", path: "/runs/run-1", request: UpdateRunRequest },
   editRunFromOldNumber: { method: "PATCH", path: "/runs/run-1", request: UpdateRunRequest },
+  automaticRaceMark: { method: "PATCH", path: "/runs/run-1", request: UpdateRunRequest },
 } as const;
 
 const RESPONSES = {
   createPlan: TrainingPlanDocument,
   createRoute: RouteResponse,
   createShoe: ShoeResponse,
+  createStretch: StretchResponse,
+  editSettings: SettingsDocument,
   editRun: UpdateRunResponse,
+  automaticRaceMark: UpdateRunResponse,
 } as const;
 
 const strict = { onExcessProperty: "error" } as const;
