@@ -545,6 +545,9 @@ describe("the settings depth", () => {
         const before = sent(api, "PATCH").length;
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const zones = HtmlLocator.role("table", { name: "Power zones" });
+        // The card and the scroll region inside it have different names.
+        yield* play.expect(HtmlLocator.role("region", { name: "Power zones" })).toHaveCount(1);
+        yield* play.expect(HtmlLocator.role("region", { name: "Zone limits" })).toHaveCount(1);
         const save = HtmlLocator.role("button", { name: "Save zones" });
         yield* play.expect(save).toHaveAttribute("disabled", "");
         yield* play

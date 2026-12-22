@@ -254,14 +254,12 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-empty { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); align-items: center; gap: 24px 40px; padding: 32px; }
 .rr-empty h2 { margin: 0; font-family: var(--font-serif); font-size: 24px; font-weight: 600; }
 .rr-empty-lead { display: grid; justify-items: start; gap: 12px; }
-.rr-empty-lead p { margin: 0; color: var(--color-muted); }
 .rr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rr-checklist { display: grid; gap: 14px; margin: 0; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--color-paper); list-style: none; box-shadow: var(--shadow-well); }
-.rr-checklist li { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 2px 10px; font-size: 13px; }
+.rr-checklist li { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 2px 10px; font-size: 13px; }
 .rr-checklist li > span:first-child { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--color-surface); color: var(--color-muted); font-size: 11.5px; font-weight: 600; box-shadow: inset 0 0 0 1px rgba(31, 29, 26, 0.14); }
 .rr-checklist li[data-done="true"] > span:first-child { background: var(--color-deep-olive); color: var(--color-paper); box-shadow: none; }
 .rr-checklist b { font-weight: 600; color: var(--color-ink); }
-.rr-checklist small { grid-column: 2; font-size: 12px; color: var(--color-muted); }
 
 .rr-steps3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .rr-step-card { display: grid; grid-template-rows: auto auto 1fr auto; gap: 14px; padding: 22px 24px 20px; }
@@ -289,6 +287,27 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .rr-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .rr-chart-scroll { overflow-x: auto; padding-bottom: 2px; }
+/* The edge with more content fades. A box without overflow has no scroll timeline, so it has no fade. */
+@property --rr-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --rr-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes rr-scroll-cue {
+  0% { --rr-fade-start: 0px; --rr-fade-end: 48px; }
+  8% { --rr-fade-start: 48px; }
+  92% { --rr-fade-end: 48px; }
+  100% { --rr-fade-start: 48px; --rr-fade-end: 0px; }
+}
+@supports (animation-timeline: scroll(self inline)) {
+  .rr-ribbon, .rr-chart-scroll {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--rr-fade-start), #000 calc(100% - var(--rr-fade-end)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--rr-fade-start), #000 calc(100% - var(--rr-fade-end)), transparent);
+    animation: rr-scroll-cue linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@supports not (animation-timeline: scroll(self inline)) {
+  .rr-ribbon, .rr-chart-scroll { scrollbar-width: thin; }
+  .rr-ribbon::-webkit-scrollbar { display: block; height: 4px; }
+}
 .rr-aligned svg { display: block; width: 100%; height: auto; }
 .rr-chart-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 10px; min-height: 20px; }
 .rr-readout { margin: 0 0 0 auto; font-size: 12.5px; color: var(--color-ink); font-variant-numeric: var(--font-numeric); white-space: nowrap; }
@@ -693,6 +712,7 @@ textarea.rr-input { padding: 8px 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; }
+  *, *::before, *::after { transition: none !important; }
+  *:not(.rr-ribbon, .rr-chart-scroll), *::before, *::after { animation: none !important; }
 }
 ${prepareStyle}`;

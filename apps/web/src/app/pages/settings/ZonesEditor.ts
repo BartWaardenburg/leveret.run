@@ -213,7 +213,7 @@ const zoneTable = (
 ) =>
   h.div
     .class("rr-table-wrap")
-    .attrs({ tabindex: "0", role: "region", "aria-label": "Power zones" })
+    .attrs({ tabindex: "0", role: "region", "aria-label": "Zone limits" })
     .children(
       h.table
         .class("rr-set-zone-table")
