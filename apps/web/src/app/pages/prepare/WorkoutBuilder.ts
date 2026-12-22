@@ -11,7 +11,7 @@ import { Html } from "effect/ui/html";
 import type { CpSource } from "../../criticalPower.ts";
 import { clockText, numberText } from "../../format.ts";
 import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "../../leveret.ts";
-import { ariaFlag, familyBadge } from "../../view.ts";
+import { ariaFlag, familyBadge, oldBanner } from "../../view.ts";
 import {
   applyEdits,
   type BalancePoint,
@@ -1161,6 +1161,7 @@ export const WorkoutBuilder = Html.component({
           h.div
             .class("rr-prep-builder-column")
             .children(
+              oldBanner(h, [h.queries.runs, h.queries.fitness, h.queries.settings]),
               builderCard(h, model, physiology),
               balanceCard(
                 h,

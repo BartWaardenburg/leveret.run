@@ -5,10 +5,12 @@
  */
 import type { RouteCoordinate, ElevationProfile } from "@leveret/contract/Routing";
 import { decodePolyline, elevationsAlong } from "@leveret/models/Route";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { gpxFromRoute, routeGpxFilename } from "../../gpx.ts";
+import { distanceText } from "../../units.ts";
 
 /** What the export of one route reads. */
 export interface RouteExport {
@@ -63,6 +65,7 @@ export const exportDialog = <M>(
   h: Html.H<M>,
   route: RouteExport | null,
   messages: ExportMessages<M>,
+  unit: DistanceUnit,
 ): Html.Element<M, never, Html.EventsOf<"dialog">, HTMLDialogElement, "dialog"> => {
   const climb =
     route !== null && writesElevation(route) ? [`+${numberText(route.elevationGainM)} m`] : [];
@@ -80,7 +83,7 @@ export const exportDialog = <M>(
               h.h2.attr("id", "rr-export-title").children("Export GPX"),
               h.dl(
                 row(h, "File", routeGpxFilename(route.name)),
-                row(h, "Route", `${numberText(route.distanceM / 1000, 2)} km`, ...climb),
+                row(h, "Route", distanceText(route.distanceM, unit), ...climb),
                 row(
                   h,
                   "Contains",

@@ -11,6 +11,7 @@ import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlFiles } from "effect/ui/html";
 import { bytesToBase64 } from "../base64.ts";
 import { LeveretClient, RunsTag, writeFailureText } from "../leveret.ts";
+import { asUser } from "../pageUser.ts";
 import { AppRoute } from "../routes.ts";
 import { fileZipSource, importStravaArchive } from "../stravaImport.ts";
 import { headCell, numberCell, pageHeading } from "../view.ts";
@@ -81,6 +82,7 @@ const sizeProblem = (file: File): string | null => {
 /** Reads one FIT file in the browser and posts it to the API as base64. */
 class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitFile", {
   args: {
+    userId: Schema.String,
     key: Schema.String,
     file: Schema.instanceOf(File),
     strydCpWatts: Schema.NullOr(Schema.Finite),
@@ -92,7 +94,7 @@ class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitF
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ key, file, strydCpWatts }) =>
+      return ({ userId, key, file, strydCpWatts }) =>
         HtmlFiles.readAsBytes(file).pipe(
           Effect.map(bytesToBase64),
           Effect.flatMap((fitBase64) =>
@@ -114,6 +116,7 @@ class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitF
             onFailure: (error) =>
               ImportMessage.FailedImportFit({ key, reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -121,7 +124,7 @@ class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitF
 
 /** Reads a Strava export ZIP in the browser and imports its runs in batches. */
 class ImportStravaFile extends Command.Service<ImportStravaFile>()("leveret/ImportStravaFile", {
-  args: { file: Schema.instanceOf(File) },
+  args: { userId: Schema.String, file: Schema.instanceOf(File) },
   success: ImportMessage,
   mode: "queue",
   invalidates: () => [RunsTag],
@@ -129,7 +132,7 @@ class ImportStravaFile extends Command.Service<ImportStravaFile>()("leveret/Impo
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ file }) =>
+      return ({ userId, file }) =>
         importStravaArchive(fileZipSource(file), (activities) =>
           client.imports.importStrava({ payload: { activities } }),
         ).pipe(
@@ -137,6 +140,7 @@ class ImportStravaFile extends Command.Service<ImportStravaFile>()("leveret/Impo
             onSuccess: (totals) => ImportMessage.ImportedStrava(totals),
             onFailure: (error) => ImportMessage.FailedStrava({ reason: error.message }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -207,6 +211,7 @@ const statusCell = <M>(h: Html.H<M>, row: ImportRow) =>
 /** The import of Stryd FIT files: each chosen file becomes a run. */
 export const ImportPage = Html.component({
   name: "ImportPage",
+  props: Schema.Struct({ userId: Schema.String }),
   model: Schema.Struct({
     cp: Schema.String,
     nextKey: Schema.Int,
@@ -241,7 +246,9 @@ export const ImportPage = Html.component({
         return next.run(
           ...Arr.filterMap(chosen, ({ file, key, reason }) =>
             reason === null
-              ? Result.succeed(ImportFitFile.make({ key, file, strydCpWatts: watts }))
+              ? Result.succeed(
+                  ImportFitFile.make({ userId: $.props.userId, key, file, strydCpWatts: watts }),
+                )
               : Result.failVoid,
           ),
         );
@@ -259,7 +266,7 @@ export const ImportPage = Html.component({
           return $;
         }
         return $.evolve({ strava: { _tag: "Importing", name: file.name } }).run(
-          ImportStravaFile.make({ file }),
+          ImportStravaFile.make({ userId: $.props.userId, file }),
         );
       },
       ImportedStrava: ($, { imported, skipped, failed }) =>

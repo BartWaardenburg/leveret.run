@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -42,7 +43,7 @@ const scoredCoolDownDetail: RunDetailDocument = {
 
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api).pipe(
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api).pipe(
     Layer.provideMerge(TestHost.layer()),
   );
 
@@ -62,6 +63,9 @@ describe("the watch pairing page", () => {
         expect(Arr.map(headings, (node) => Locator.textOf(node))).toStrictEqual([
           "Pair your Watch",
         ]);
+        yield* play
+          .expect(Locator.text("The code works for a few minutes. The Watch makes a new one."))
+          .toBeAbsent();
       }),
     );
 
@@ -271,12 +275,53 @@ describe("the review of a workout run", () => {
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
           // The newest earlier run of the family, run_reps_1, has 272 W in the run list.
+          const table = play.root.get(HtmlLocator.role("table", { name: "Averages" }));
+          const rows = Arr.map(Locator.all(table, Locator.tag("tr")), (row) => ({
+            tone: row.attrs?.["data-tone"],
+            text: Locator.textOf(row),
+          }));
+          expect(rows).toStrictEqual([
+            { tone: undefined, text: "Metric15 Oct13 OctChange" },
+            { tone: "bad", text: "Power W270272−2" },
+            // Equal values are not a change for the worse.
+            { tone: undefined, text: "Heart rate bpm1521520" },
+          ]);
           yield* play
             .expect(HtmlLocator.role("group", { name: "Avg power" }))
-            .toHaveText(/vs 13 Oct$/u);
+            .toHaveText("Avg power270 W");
           expect(
             Arr.filter(urlsOf(sent(plainApi, "GET")), (url) => Str.includes("run_reps_1")(url)),
           ).toStrictEqual([]);
+        }),
+      );
+    },
+  );
+
+  const equalApi = apiRoutes({
+    ...workoutRoutes,
+    "/runs/run_reps_1": {
+      status: 200,
+      body: {
+        ...workoutDetail,
+        run: { ...workoutDetail.run, id: "run_reps_1", startedAt: 1_791_876_600_000 },
+      },
+    },
+  });
+
+  layer(appTest(`/runs/${workoutRun.id}`, equalApi.layer), { buildPerTest: true })(
+    "/runs/:runId of a workout with the values of the earlier run",
+    (it) => {
+      it.effect("gives an equal value no tone", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const cell = HtmlLocator.role("group", { name: "Work heart rate" });
+          yield* play.expect(cell).toHaveText(/±0 bpm vs 13 Oct$/u);
+          for (const name of ["In target", "Work power", "Work heart rate"]) {
+            const group = play.root.get(HtmlLocator.role("group", { name }));
+            expect(Locator.all(group, Locator.attr("data-tone"))).toStrictEqual([]);
+          }
+          const reps = play.root.get(HtmlLocator.role("table", { name: "Rep power in W" }));
+          expect(Locator.all(reps, Locator.attr("data-tone"))).toStrictEqual([]);
         }),
       );
     },

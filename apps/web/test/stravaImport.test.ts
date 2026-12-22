@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -123,9 +124,12 @@ describe("the Strava export import in the browser", () => {
 });
 
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api, TestFiles.layer).pipe(
-    Layer.provideMerge(TestHost.layer()),
-  );
+  Layer.mergeAll(
+    Router.memory({ routes: AppRoute, url }),
+    AtomRegistry.layer,
+    api,
+    TestFiles.layer,
+  ).pipe(Layer.provideMerge(TestHost.layer()));
 
 const stravaApi = apiRoutes({
   ...signedInRoutes,

@@ -8,11 +8,12 @@ import { cumulativeDistancesM, decodePolyline } from "@leveret/models/Route";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
 import {
-  kilometreStep,
+  distanceStep,
   projectRoute,
   type RoutePoint,
   routeSegments,
 } from "@leveret/ui/geometry/route";
+import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,15 +28,22 @@ import { DownloadGpx, routeFromGpx } from "../../gpx.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
 import { routeMapData } from "../../map/mapData.ts";
 import { AppRoute } from "../../routes.ts";
+import { distanceNumber, unitOf } from "../../units.ts";
 import {
+  GetSettings,
+  isOld,
+  keptResult,
   LeveretClient,
   ListRoutes,
   ListStretches,
   RoutesTag,
-  writeFailureText,
+  shownValue,
   userQueryArgs,
+  writeFailureText,
 } from "../../leveret.ts";
-import { ariaFlag, loading, readFailure } from "../../view.ts";
+import { asUser } from "../../pageUser.ts";
+import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
+import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 
 /** The box of a route map: a `div` around the map drawing. */
@@ -84,7 +92,7 @@ type RoutesMessage = typeof RoutesMessage.Type;
  * without a profile.
  */
 class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGpxRoute", {
-  args: { file: Schema.instanceOf(File) },
+  args: { userId: Schema.String, file: Schema.instanceOf(File) },
   success: RoutesMessage,
   invalidates: () => [RoutesTag],
 }) {
@@ -103,12 +111,15 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
               Effect.orElseSucceed(() => route),
             )
           : Effect.succeed(route);
-      return ({ file }) =>
+      return ({ userId, file }) =>
         Effect.gen(function* () {
           const text = yield* HtmlFiles.readAsText(file);
           const parsed = routeFromGpx(text, file.name);
           if (!parsed.ok) {
             return RoutesMessage.FailedRoute({ reason: parsed.reason });
+          }
+          if (hasNoDistance(parsed.route)) {
+            return RoutesMessage.FailedRoute({ reason: NO_DISTANCE });
           }
           const payload = yield* withProfile(parsed.route);
           const { route } = yield* client.routes.create({ payload });
@@ -117,6 +128,7 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
           Effect.catch((error) =>
             Effect.succeed(RoutesMessage.FailedRoute({ reason: writeFailureText(error) })),
           ),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -124,19 +136,20 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
 
 /** Deletes one saved route with `DELETE /routes/:routeId`. */
 class DeleteRoute extends Command.Service<DeleteRoute>()("leveret/DeleteRoute", {
-  args: { routeId: Schema.String },
+  args: { userId: Schema.String, routeId: Schema.String },
   success: RoutesMessage,
   invalidates: () => [RoutesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ routeId }) =>
+      return ({ userId, routeId }) =>
         client.routes.remove({ params: { routeId } }).pipe(
           Effect.match({
             onSuccess: () => RoutesMessage.DeletedRoute(),
             onFailure: (error) => RoutesMessage.FailedDelete({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -159,12 +172,12 @@ const GRID_STEP = 20;
 /** The colour of the map grid lines on the paper ground. */
 const GRID_COLOR = "#EFE7DA";
 
-/** The half length of a kilometre tick across the route line, in pixels. */
+/** The half length of a distance tick across the route line, in pixels. */
 const TICK_HALF = 4;
 
-/** One kilometre tick: a short line across the route at a whole kilometre. */
+/** One distance tick: a short line across the route at a whole kilometre or mile. */
 interface Tick {
-  readonly km: number;
+  readonly distance: number;
   readonly x1: number;
   readonly y1: number;
   readonly x2: number;
@@ -176,7 +189,7 @@ interface Tick {
  * map segment that holds it, or `null` when that segment has no length.
  */
 const tickAt = (
-  km: number,
+  distance: number,
   target: number,
   along: ReadonlyArray<number>,
   projected: ReadonlyArray<RoutePoint | null>,
@@ -198,32 +211,35 @@ const tickAt = (
   const y = from.y + (to.y - from.y) * share;
   const nx = (-(to.y - from.y) / length) * TICK_HALF;
   const ny = ((to.x - from.x) / length) * TICK_HALF;
-  return { km, x1: x - nx, y1: y - ny, x2: x + nx, y2: y + ny };
+  return { distance, x1: x - nx, y1: y - ny, x2: x + nx, y2: y + ny };
 };
 
 /**
- * The kilometre ticks of a route on the map. The distance along the outline
+ * The distance ticks of a route on the map. The distance along the outline
  * is scaled to the distance of the route, so the ticks fall at the whole
- * kilometres of the saved distance.
+ * kilometres or miles of the saved distance.
  */
-const kilometreTicks = (
+const distanceTicks = (
   points: ReadonlyArray<{ readonly lat: number; readonly lon: number }>,
   projected: ReadonlyArray<RoutePoint | null>,
   distanceM: number,
+  unit: DistanceUnit,
 ): ReadonlyArray<Tick> => {
   const along = cumulativeDistancesM(points);
   const outline = along[along.length - 1] ?? 0;
   if (outline <= 0 || distanceM <= 0) {
     return [];
   }
-  const totalKm = distanceM / 1000;
-  const step = kilometreStep(totalKm);
-  const kms = Arr.filter(
-    Arr.map(Arr.range(1, Math.ceil(totalKm / step)), (index) => index * step),
-    (km) => km < totalKm,
+  const total = distanceM / METRES_PER_UNIT[unit];
+  const step = distanceStep(total);
+  const distances = Arr.filter(
+    Arr.map(Arr.range(1, Math.ceil(total / step)), (index) => index * step),
+    (distance) => distance < total,
   );
   return Arr.filter(
-    Arr.map(kms, (km) => tickAt(km, (km * 1000 * outline) / distanceM, along, projected)),
+    Arr.map(distances, (distance) =>
+      tickAt(distance, (distance * outline) / total, along, projected),
+    ),
     (tick) => tick !== null,
   );
 };
@@ -293,12 +309,13 @@ const finishMark = <M>(h: Html.H<M>, point: RoutePoint) =>
 
 /**
  * The map of a route card: the grid on the paper ground, the outline of the
- * route in deep olive on a white edge, a tick at each kilometre, the start
+ * route in deep olive on a white edge, a tick at each kilometre or mile, the start
  * mark, and a finish mark for a route that does not end at its start.
  */
 export const routeMap = <M>(
   h: Html.H<M>,
   route: Pick<SavedRoute, "name" | "polyline" | "distanceM" | "shape">,
+  unit: DistanceUnit,
 ): MapBox<M> => {
   const points = decodePolyline(route.polyline);
   const projected = projectRoute(
@@ -313,7 +330,7 @@ export const routeMap = <M>(
           projected,
           Arr.map(projected, () => "run" as const),
         );
-  const ticks = projected === null ? [] : kilometreTicks(points, projected, route.distanceM);
+  const ticks = projected === null ? [] : distanceTicks(points, projected, route.distanceM, unit);
   const known = projected === null ? [] : Arr.filter(projected, (point) => point !== null);
   const start = known[0];
   const finish = known[known.length - 1];
@@ -347,7 +364,7 @@ export const routeMap = <M>(
           }),
         ]),
         ...Arr.flatMap(ticks, (tick) => [
-          h.line.key(`tick-edge${tick.km}`).attrs({
+          h.line.key(`tick-edge${tick.distance}`).attrs({
             x1: tick.x1.toFixed(1),
             y1: tick.y1.toFixed(1),
             x2: tick.x2.toFixed(1),
@@ -356,7 +373,7 @@ export const routeMap = <M>(
             "stroke-width": "3",
             "stroke-linecap": "round",
           }),
-          h.line.key(`tick${tick.km}`).attrs({
+          h.line.key(`tick${tick.distance}`).attrs({
             x1: tick.x1.toFixed(1),
             y1: tick.y1.toFixed(1),
             x2: tick.x2.toFixed(1),
@@ -533,6 +550,7 @@ const cardFoot = (
   deleting: string | null,
   focusRouteId: string | null,
   exportOpener: string | null,
+  old: boolean,
 ) =>
   confirming === route.id
     ? h.div
@@ -544,7 +562,7 @@ const cardFoot = (
           h.button
             .attr("type", "button")
             .class("rr-button", "rr-button-danger")
-            .disabled(deleting === route.id)
+            .disabled(old || deleting === route.id)
             .on("click", RoutesMessage.ConfirmedDelete({ routeId: route.id }))
             .children(deleting === route.id ? "Deleting" : "Delete route"),
           h.button
@@ -556,7 +574,7 @@ const cardFoot = (
         )
     : h.div.class("rr-prep-card-foot").children(
         (exportOpener === route.id ? h.button.ref(EXPORT_ROUTE_BUTTON) : h.button)
-          .attrs({ type: "button", "aria-label": `Export ${route.name} as GPX` })
+          .attrs({ type: "button", "aria-label": `Export GPX, ${route.name}` })
           .class("rr-button", "rr-button-quiet")
           .on("click", RoutesMessage.AskedExport({ routeId: route.id }))
           .children(icon(h, "download", 14), "Export GPX"),
@@ -580,6 +598,8 @@ const routeCard = (
   deleting: string | null,
   focusRouteId: string | null,
   exportOpener: string | null,
+  unit: DistanceUnit,
+  old: boolean,
 ) =>
   h.article
     .key(route.id)
@@ -593,8 +613,9 @@ const routeCard = (
           interactive: "none",
           label: `${route.name} map`,
           frame: "card",
+          distanceUnit: unit,
         },
-        slots: { fallback: routeMap(h, route) },
+        slots: { fallback: routeMap(h, route, unit) },
       }),
       h.div
         .class("rr-prep-route-body")
@@ -611,14 +632,14 @@ const routeCard = (
               fact(
                 h,
                 "Distance",
-                numberText(route.distanceM / 1000, 2),
-                "km",
+                distanceNumber(route.distanceM, unit),
+                unit,
                 stretchCount === null ? null : stretchesText(stretchCount),
               ),
               fact(h, "Climb", `+${numberText(route.elevationGainM)}`, "m", null),
             ),
           breakdownRow(h, "Surface", route.surfaceBreakdown),
-          cardFoot(h, route, confirming, deleting, focusRouteId, exportOpener),
+          cardFoot(h, route, confirming, deleting, focusRouteId, exportOpener, old),
         ),
     );
 
@@ -695,9 +716,9 @@ const exportedRoute = (
   routes: AsyncResult.AsyncResult<{ readonly routes: ReadonlyArray<SavedRoute> }, unknown>,
   routeId: string | null,
 ): SavedRoute | null =>
-  routeId === null || !AsyncResult.isSuccess(routes)
-    ? null
-    : Option.getOrNull(Arr.findFirst(routes.value.routes, (route) => route.id === routeId));
+  Option.getOrNull(
+    Arr.findFirst(shownValue(routes)?.routes ?? [], (route) => route.id === routeId),
+  );
 
 /** The export of the route with an open export dialog, or `null`. */
 const exportOf = (
@@ -728,7 +749,11 @@ const stretchCounts = (
  */
 export const RoutesLibrary = Html.component({
   name: "RoutesLibrary",
-  props: Schema.Struct({ userId: Schema.String, saved: Schema.NullOr(Schema.String) }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    saved: Schema.NullOr(Schema.String),
+    shown: Schema.Boolean,
+  }),
   model: Schema.Struct({
     importing: Schema.Boolean,
     confirming: Schema.NullOr(Schema.String),
@@ -743,6 +768,7 @@ export const RoutesLibrary = Html.component({
   queries: {
     routes: { query: ListRoutes, args: userQueryArgs },
     stretches: { query: ListStretches, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
   },
 })
   .make({
@@ -763,7 +789,9 @@ export const RoutesLibrary = Html.component({
         }
         const problem = sizeProblem(file);
         return problem === null
-          ? $.evolve({ importing: true, notice: Notice.None() }).run(ImportGpxRoute.make({ file }))
+          ? $.evolve({ importing: true, notice: Notice.None() }).run(
+              ImportGpxRoute.make({ userId: $.props.userId, file }),
+            )
           : $.evolve({ notice: Notice.Failed({ reason: problem }) });
       },
       SavedRoute: ($, { name }) => $.evolve({ importing: false, notice: Notice.Saved({ name }) }),
@@ -779,7 +807,9 @@ export const RoutesLibrary = Html.component({
         ),
       ConfirmedDelete: ($, { routeId }) =>
         $.model.deleting === null
-          ? $.evolve({ deleting: routeId }).run(DeleteRoute.make({ routeId }))
+          ? $.evolve({ deleting: routeId }).run(
+              DeleteRoute.make({ userId: $.props.userId, routeId }),
+            )
           : $.evolve({}),
       DeletedRoute: ($) =>
         $.evolve({
@@ -807,16 +837,17 @@ export const RoutesLibrary = Html.component({
       },
     },
     view: (h, model) => {
-      const counts = AsyncResult.isSuccess(h.queries.stretches)
-        ? stretchCounts(h.queries.stretches.value.stretches)
-        : null;
+      const unit = unitOf(h.queries.settings);
+      const stretches = shownValue(h.queries.stretches);
+      const counts = stretches === null ? null : stretchCounts(stretches.stretches);
       return h.section
         .class("rr-stack", "rr-prep-routes")
         .attr("aria-label", "Routes")
         .children(
           gpxImport(h, model.importing, model.notice),
           noticeLine(h, model.notice, h.props.saved),
-          AsyncResult.match(h.queries.routes, {
+          oldBanner(h, [h.queries.routes, h.queries.stretches, h.queries.settings]),
+          AsyncResult.match(keptResult(h.queries.routes), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
             onSuccess: ({ value }) =>
@@ -834,14 +865,21 @@ export const RoutesLibrary = Html.component({
                           model.deleting,
                           model.focusRouteId,
                           model.exportOpener,
+                          unit,
+                          isOld(h.queries.routes),
                         ),
                       ),
                     ),
           }),
-          exportDialog(h, exportOf(h.queries.routes, model.exporting), {
-            cancel: RoutesMessage.ClosedExport(),
-            download: RoutesMessage.DownloadedExport(),
-          }),
+          exportDialog(
+            h,
+            h.props.shown ? exportOf(h.queries.routes, model.exporting) : null,
+            {
+              cancel: RoutesMessage.ClosedExport(),
+              download: RoutesMessage.DownloadedExport(),
+            },
+            unit,
+          ),
         );
     },
   })
@@ -850,6 +888,7 @@ export const RoutesLibrary = Html.component({
       Layer.mergeAll(
         ListRoutes.layer,
         ListStretches.layer,
+        GetSettings.layer,
         ImportGpxRoute.layer,
         DeleteRoute.layer,
       ),

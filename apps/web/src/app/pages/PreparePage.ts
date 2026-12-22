@@ -98,7 +98,8 @@ const tabList = (h: Html.H<typeof PrepareMessage.Type>, current: PrepareTab) =>
  * telemetry ribbon above the page follow the chosen tab, as the separate
  * screens of the Paper design show them. With `builder`, the page shows the
  * route builder in place of the tabs. `saved` names a route that the
- * builder just saved.
+ * builder just saved. `shown` is `false` while the App keeps the page mounted
+ * and hidden: the page then has no open dialog and takes no key.
  */
 export const PreparePage = Html.component({
   name: "PreparePage",
@@ -106,6 +107,7 @@ export const PreparePage = Html.component({
     userId: Schema.String,
     builder: Schema.Boolean,
     saved: Schema.NullOr(Schema.String),
+    shown: Schema.Boolean,
   }),
   model: Schema.Struct({ tab: PrepareTab }),
   message: PrepareMessage,
@@ -118,16 +120,18 @@ export const PreparePage = Html.component({
   },
   head: () => [Head.title("Prepare")],
   view: (h, model) => {
-    const userId = h.props.userId;
+    const { userId, shown } = h.props;
     if (h.props.builder) {
-      return h.div.children(RouteBuilder(h, { key: `builder-${userId}`, props: { userId } }));
+      return h.div.children(
+        RouteBuilder(h, { key: `builder-${userId}`, props: { userId, shown } }),
+      );
     }
     const panel = (() => {
       switch (model.tab) {
         case "routes":
           return RoutesLibrary(h, {
             key: `routes-${userId}`,
-            props: { userId, saved: h.props.saved },
+            props: { userId, saved: h.props.saved, shown },
           });
         case "stretches":
           return StretchesLibrary(h, { key: `stretches-${userId}`, props: { userId } });

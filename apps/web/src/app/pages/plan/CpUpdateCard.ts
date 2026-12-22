@@ -11,7 +11,6 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { type CpChange, cpChange } from "../../criticalPower.ts";
@@ -20,12 +19,17 @@ import { finite, numberText } from "../../format.ts";
 import {
   GetFitness,
   GetSettings,
+  isOld,
   LeveretClient,
   ListRuns,
   SettingsTag,
+  shownRuns,
+  shownSettings,
+  shownValue,
   userQueryArgs,
   writeFailureText,
 } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { SavedZones } from "../../savedZones.ts";
 import {
   changeText,
@@ -59,12 +63,13 @@ class AcceptFittedCp extends Command.Service<AcceptFittedCp>()("leveret/AcceptFi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ watts }) =>
+      return ({ userId, watts }) =>
         client.settings.update({ payload: { manualCpWatts: watts } }).pipe(
           Effect.match({
             onSuccess: (document) => CpUpdateMessage.SavedCp({ document }),
             onFailure: (error) => CpUpdateMessage.FailedCp({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -112,15 +117,12 @@ interface CpUpdate {
   readonly shift: ZoneShift | null;
 }
 
-/** What the card shows beyond the CP update: the state of an accept. */
+/** What the card shows beyond the CP update: the state of an accept, and if a value is old. */
 interface CardContext extends CpUpdate {
   readonly saving: boolean;
   readonly failure: string | null;
+  readonly old: boolean;
 }
-
-/** The value of a loaded query, or `null`. */
-const loaded = <A>(result: AsyncResult.AsyncResult<A, unknown>): A | null =>
-  AsyncResult.isSuccess(result) ? result.value : null;
 
 /** The CP update of a fitness report, or `null` when the fitted CP gives no change. */
 const updateOf = (
@@ -218,7 +220,7 @@ const card = (h: Html.H<CpUpdateMessage>, context: CardContext) => {
         h.button
           .attr("type", "button")
           .class("rr-button")
-          .disabled(context.saving)
+          .disabled(context.saving || context.old)
           .on("click", CpUpdateMessage.AcceptedCp({ watts: change.fittedWatts }))
           .children(context.saving ? "Saving" : `Accept ${change.fittedWatts} W`),
       ),
@@ -278,16 +280,21 @@ export const CpUpdateCard = Html.component({
     },
     view: (h, model) => {
       const update = updateOf(
-        loaded(h.queries.fitness),
-        loaded(h.queries.runs)?.runs ?? [],
-        loaded(h.queries.settings)?.settings ?? null,
+        shownValue(h.queries.fitness),
+        shownRuns(h.queries.runs) ?? [],
+        shownSettings(h.queries.settings),
         h.reads.zones,
       );
       const change = update?.change ?? null;
       return h.div.class("rr-cp-update-slot").children(
         update === null || update.change.fittedWatts === model.kept
           ? null
-          : card(h, { ...update, saving: model.saving, failure: model.failure }),
+          : card(h, {
+              ...update,
+              saving: model.saving,
+              failure: model.failure,
+              old: Arr.some([h.queries.fitness, h.queries.runs, h.queries.settings], isOld),
+            }),
         h.p
           .class("rr-visually-hidden", "rr-cp-update-status")
           .attrs({ "aria-live": "polite", "aria-atomic": "true" })

@@ -59,7 +59,7 @@ describe("the telemetry ribbon", () => {
       runAt(2, 7.1, 20_000, 7200, 90),
     ];
     expect(ribbonReadouts(runs, fitness, null, NOW)).toStrictEqual({
-      weekKm: "15.0 km",
+      weekDistance: "15.0 km",
       weekTime: "1h 30m",
       cp: "305 W",
       weekRuns: "2",
@@ -71,7 +71,7 @@ describe("the telemetry ribbon", () => {
 
   it("counts the load of a run in the same window as its distance", () => {
     const readouts = ribbonReadouts([runAt(0, 6.75, 10_000, 3600, 90)], fitness, null, NOW);
-    expect([readouts.weekKm, readouts.weekLoad]).toStrictEqual(["10.0 km", "90"]);
+    expect([readouts.weekDistance, readouts.weekLoad]).toStrictEqual(["10.0 km", "90"]);
   });
 
   it("decays the form of the newest day to today after rest days", () => {
@@ -86,12 +86,12 @@ describe("the telemetry ribbon", () => {
 
   it("shows no week readouts before the clock is read", () => {
     const readouts = ribbonReadouts([runAt(0, 1, 10_000, 3600)], null, null, null);
-    expect([readouts.weekKm, readouts.weekRuns, readouts.weekLoad, readouts.cp]).toStrictEqual([
-      "-",
-      "-",
-      "-",
-      "-",
-    ]);
+    expect([
+      readouts.weekDistance,
+      readouts.weekRuns,
+      readouts.weekLoad,
+      readouts.cp,
+    ]).toStrictEqual(["-", "-", "-", "-"]);
   });
 });
 

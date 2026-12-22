@@ -2,13 +2,47 @@ import { Unauthorized } from "@leveret/contract/Errors";
 import { AppShell } from "@leveret/ui/components/AppShell";
 import { icon, type RailIconName } from "@leveret/ui/components/icons";
 import { leveretMark } from "@leveret/ui/components/LeveretMark";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
-import { Command, Component, Head, Router, UiSchema, type View } from "effect/ui";
-import { Html, HtmlHead } from "effect/ui/html";
-import { GetSession, LeveretClient, RunsTag, SessionTag } from "./leveret.ts";
+import * as Stream from "effect/Stream";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
+import { Html, HtmlHead, HtmlSubscription } from "effect/ui/html";
+import {
+  askSession,
+  endedInRender,
+  GetSession,
+  LeveretClient,
+  noSession,
+  RunsTag,
+  SessionAnswer,
+  sessionUserId,
+  SessionTag,
+} from "./leveret.ts";
+import {
+  afterAnswer,
+  afterNavigation,
+  afterRead,
+  afterRefusal,
+  afterReturn,
+  hasRefusals,
+  isAsking,
+  isHidden,
+  isProtected,
+  isWaitingFor,
+  keptPages,
+  mountedPages,
+  opensKeptPage,
+  ownerId,
+  PageOwner,
+  readsAgain,
+  samePage,
+  type SessionSeen,
+  withoutAnswer,
+} from "./pageOwner.ts";
 import { FitnessPage } from "./pages/FitnessPage.ts";
 import { ImportPage } from "./pages/ImportPage.ts";
 import { PlanPage } from "./pages/PlanPage.ts";
@@ -19,8 +53,12 @@ import { RunsPage } from "./pages/RunsPage.ts";
 import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
+import { PAGE_READS } from "./pageReads.ts";
+import { SessionReplies } from "./pageUser.ts";
 import { AppRoute } from "./routes.ts";
+import { changesSession, isNewerThanPage, onMarkerEvent, readMarker } from "./sessionMarker.ts";
 import { PlanRibbon } from "./PlanRibbon.ts";
+import { SignInAgain } from "./SignInAgain.ts";
 import { TelemetryRibbon } from "./TelemetryRibbon.ts";
 import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
@@ -73,10 +111,19 @@ const SignOutState = UiSchema.TaggedEnum({
   Failed: {},
 });
 
+/** The session marker at the time of an event. */
+const Marker = Schema.NullOr(Schema.String);
+
 const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
+  AnsweredSession: { userId: Schema.NullOr(Schema.String), marker: Marker },
+  UnansweredSession: { phase: Schema.Literals(["late", "failed"]) },
+  RefusedRequest: { path: Schema.String, marker: Marker },
+  ReadPath: { path: Schema.String },
+  ChangedVisibility: { visible: Schema.Boolean, marker: Marker },
+  ReturnedToPage: { marker: Marker },
   ClickedSignOut: {},
-  SignedOut: {},
+  SignedOut: { marker: Marker },
   FailedSignOut: {},
 });
 
@@ -89,25 +136,140 @@ const AppMessage = UiSchema.TaggedEnum({
 class SignOut extends Command.Service<SignOut>()("leveret/SignOut", {
   success: AppMessage,
   invalidates: () => [SessionTag, RunsTag],
-  writes: (message) => (message._tag === "SignedOut" ? [GetSession.set({}, null)] : []),
+  writes: (message) => (message._tag === "SignedOut" ? [GetSession.set({}, noSession())] : []),
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return () =>
         client.auth.logout().pipe(
+          changesSession,
           Effect.match({
-            onSuccess: () => AppMessage.SignedOut(),
+            onSuccess: () => AppMessage.SignedOut({ marker: readMarker() }),
             onFailure: (error) =>
-              Schema.is(Unauthorized)(error) ? AppMessage.SignedOut() : AppMessage.FailedSignOut(),
+              Schema.is(Unauthorized)(error)
+                ? AppMessage.SignedOut({ marker: readMarker() })
+                : AppMessage.FailedSignOut(),
           }),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** The title of a page that shows the data of one user, or `null` for a public page. */
-const protectedTitle = (route: AppRoute): string | null =>
+/**
+ * Reads the session again: after an API answer that the session ended, and
+ * when the runner comes back to a page of a user. Another tab can change the
+ * session in the meantime. An answer goes into the cache. Without one, the
+ * cache keeps the session of the last answer.
+ */
+class CheckSession extends Command.Service<CheckSession>()("leveret/CheckSession", {
+  success: Schema.Union([SessionAnswer, Schema.Null]),
+  invalidates: () => [GetSession],
+  writes: (answer) => (answer === null ? [] : [GetSession.set({}, answer)]),
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => askSession(client).pipe(Effect.orElseSucceed(() => null));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The command that checks the session, with the message of its result. */
+const checkSession = () =>
+  CheckSession.make().pipe(
+    Command.map((answer) =>
+      answer === null
+        ? AppMessage.UnansweredSession({ phase: "failed" })
+        : AppMessage.AnsweredSession(sessionSeen(answer)),
+    ),
+  );
+
+/**
+ * Reads the data of the page of a route again. A read can have failed, and
+ * another tab can have changed the data, while the page did not show.
+ */
+class ReadPageAgain extends Command.Service<ReadPageAgain>()("leveret/ReadPageAgain", {
+  args: { route: AppRoute },
+  success: Schema.Void,
+  invalidates: ({ route }) => PAGE_READS[route._tag],
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
+}
+
+/** The command that reads the data of the page of a route again. */
+const readPageAgain = (route: AppRoute) => ReadPageAgain.make({ route }).pipe(Command.asNoop);
+
+/** Each API answer that refuses a request for want of a session. */
+const refusedRequests = Subscription.make(
+  "refused-requests",
+  Stream.unwrap(
+    Effect.map(SessionReplies, (replies) =>
+      Stream.fromPubSub(replies).pipe(
+        Stream.filter(({ refused }) => refused),
+        Stream.map(({ path }) => AppMessage.RefusedRequest({ path, marker: readMarker() })),
+      ),
+    ),
+  ),
+);
+
+/** Each read that succeeds. */
+const succeededReads = Subscription.make(
+  "succeeded-reads",
+  Stream.unwrap(
+    Effect.map(SessionReplies, (replies) =>
+      Stream.fromPubSub(replies).pipe(
+        Stream.filter(({ refused }) => !refused),
+        Stream.map(({ path }) => AppMessage.ReadPath({ path })),
+      ),
+    ),
+  ),
+);
+
+/** The message of an event that can come with a change of the session in another tab. */
+const returned = () => AppMessage.ReturnedToPage({ marker: readMarker() });
+
+/** The moments at which the runner comes back to the page, and each change of the session marker. */
+const returnsToPage = [
+  HtmlSubscription.onVisibility((visible) =>
+    AppMessage.ChangedVisibility({ visible, marker: readMarker() }),
+  ),
+  HtmlSubscription.onWindow("focus", returned),
+  ...onMarkerEvent(returned),
+];
+
+/**
+ * The session that the query holds. The answer of the server render has no
+ * marker, so the page opens with the marker of the browser. A marker that is
+ * newer than the page belongs to a later session, so the page then checks it.
+ */
+const heldSession = ([userId, marker]: readonly [string | null, string | null]) =>
+  Stream.suspend(() => {
+    if (marker !== null) {
+      return Stream.succeed(AppMessage.AnsweredSession({ userId, marker }));
+    }
+    const now = readMarker();
+    return isNewerThanPage(now)
+      ? Stream.make(
+          AppMessage.AnsweredSession({ userId, marker }),
+          AppMessage.ReturnedToPage({ marker: now }),
+        )
+      : Stream.succeed(AppMessage.AnsweredSession({ userId, marker: now }));
+  });
+
+/** The time that a hidden page waits for an answer before the runner can try again. */
+const LATE_ANSWER = "3 seconds";
+
+/** Tells that the check of the session has no answer in time. */
+const lateAnswer = Subscription.make(
+  "late-answer",
+  Stream.fromEffect(
+    Effect.delay(Effect.succeed(AppMessage.UnansweredSession({ phase: "late" })), LATE_ANSWER),
+  ),
+);
+
+/** The title of each page. A run review replaces it with the name of the run. */
+const pageTitle = (route: AppRoute): string =>
   AppRoute.match(route, {
     Home: () => "Runs",
     Runs: () => "Runs",
@@ -119,8 +281,8 @@ const protectedTitle = (route: AppRoute): string | null =>
     Plan: () => "Plan",
     Settings: () => "Settings",
     Watch: () => "Watch",
-    SignIn: () => null,
-    NotFound: () => null,
+    SignIn: () => "Sign in",
+    NotFound: () => "Not found",
   });
 
 /**
@@ -134,7 +296,7 @@ const protectedTitle = (route: AppRoute): string | null =>
 const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
   if (
     userId === null ||
-    protectedTitle(route) === null ||
+    !isProtected(route) ||
     route._tag === "Prepare" ||
     route._tag === "RouteBuilder"
   ) {
@@ -166,29 +328,169 @@ type SessionResult = AsyncResult.AsyncResult<
   typeof GetSession.error.Type
 >;
 
-/** The user of the active session, or `null` while there is none. */
-const activeUserId = (session: SessionResult): string | null =>
-  AsyncResult.isSuccess(session) && session.value !== null ? session.value.userId : null;
+/** The session of the last answer, or `null` before it. */
+const lastAnswer = (session: SessionResult): SessionAnswer | null =>
+  Option.getOrNull(AsyncResult.value(session));
+
+/** The user and the marker of an answer about the session. */
+const sessionSeen = (answer: SessionAnswer): SessionSeen => ({
+  userId: sessionUserId(answer),
+  marker: answer.marker,
+});
 
 /**
- * A page that shows the data of one user. It renders only for the user of
- * the active session. Each user gets a separate instance and separate
- * cache entries, so no page shows the data of a previous user.
+ * The user whose pages show, or `null` while no page of a user may show. A
+ * check that gets no answer keeps the user of the last answer, so a page
+ * stays open while the device is offline.
  */
-const signedInPage = <M, A>(
-  h: Html.H<M>,
+const shownUser = (owner: PageOwner, session: SessionResult): string | null => {
+  const answer = lastAnswer(session);
+  return isHidden(owner) || answer === null ? null : sessionUserId(answer);
+};
+
+/**
+ * Tells if a session ended while its page was open: after the page opened in
+ * this tab, or during the server render. The runner then signs in on the page.
+ */
+const sessionEnded = (owner: PageOwner, session: SessionResult): boolean => {
+  const answer = lastAnswer(session);
+  return ownerId(owner) !== null || (answer !== null && endedInRender(answer));
+};
+
+/** The banner of a page that stays hidden because the API does not tell whose session it is. */
+const checkBanner = (h: Html.H<typeof AppMessage.Type>) =>
+  h.div
+    .key("check")
+    .attrs({ role: "alert", "data-tone": "offline" })
+    .class("rr-banner")
+    .children(
+      h.b("The API does not answer."),
+      h.button.attr("type", "button").on("click", returned).children("Retry"),
+    );
+
+/** The notice of a protected page that does not show, or `null` while the answer is on its way. */
+const sessionNotice = (
+  h: Html.H<typeof AppMessage.Type>,
+  owner: PageOwner,
   session: SessionResult,
-  title: string,
-  page: (userId: string) => A,
-) =>
-  AsyncResult.match(session, {
-    onInitial: () => h.div.class("rr-page").children(pageHeading(h, title), loading(h)),
-    onFailure: () => h.div.class("rr-page").children(apiAlert(h), pageHeading(h, title)),
-    onSuccess: ({ value }) =>
-      value === null
-        ? h.div.class("rr-page").children(signInPrompt(h), pageHeading(h, title))
-        : page(value.userId),
+) => {
+  if (owner._tag === "Checking") {
+    return owner.phase === "waiting" ? null : checkBanner(h);
+  }
+  return AsyncResult.match(session, {
+    onInitial: () => null,
+    onFailure: () => apiAlert(h),
+    onSuccess: () =>
+      sessionEnded(owner, session) ? SignInAgain(h, { key: "sign-in-again" }) : signInPrompt(h),
   });
+};
+
+/** What the page area shows in place of a page of a user. */
+const hiddenPageNotice = (
+  h: Html.H<typeof AppMessage.Type>,
+  owner: PageOwner,
+  session: SessionResult,
+  route: AppRoute,
+) =>
+  h.div
+    .key("notice")
+    .class("rr-page")
+    .children(
+      sessionNotice(h, owner, session),
+      pageHeading(h, pageTitle(route)),
+      AsyncResult.isInitial(session) || (owner._tag === "Checking" && owner.phase === "waiting")
+        ? loading(h)
+        : null,
+    );
+
+/** The page of a user at a route, or `null` for a public route. `shown` is `false` for a hidden page. */
+const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boolean) => {
+  const key = `${userId}${AppRoute.printPath(route)}`;
+  const props = { userId };
+  return AppRoute.match(route, {
+    Home: () => RunsPage(h, { key, props: { userId, shown } }),
+    Runs: () => RunsPage(h, { key, props: { userId, shown } }),
+    RunReview: ({ params }) => RunReviewPage(h, { key, props: { userId, runId: params.runId } }),
+    Import: () => ImportPage(h, { key, props }),
+    Fitness: () => FitnessPage(h, { key, props: { userId, shown } }),
+    Prepare: ({ search }) =>
+      PreparePage(h, {
+        key,
+        props: { userId, builder: false, saved: search.saved ?? null, shown },
+      }),
+    RouteBuilder: () =>
+      PreparePage(h, { key, props: { userId, builder: true, saved: null, shown } }),
+    Plan: () => PlanPage(h, { key, props }),
+    Settings: () => SettingsPage(h, { key, props }),
+    Watch: () => WatchPage(h, { key, props }),
+    SignIn: () => null,
+    NotFound: () => null,
+  });
+};
+
+/**
+ * The frame of a mounted page. A hidden page does not show, and it gives no
+ * title to the document: its title can name a run of its user.
+ */
+const PageFrame = Html.component({
+  name: "PageFrame",
+  props: Schema.Struct({ shown: Schema.Boolean }),
+  model: Schema.Null,
+  message: Schema.Never,
+  slots: ["page"],
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  head: ({ props }) => (props.shown ? [] : [Head.reduce(() => ({ title: undefined }))]),
+  view: (h) => h.div.attr("hidden", h.props.shown ? undefined : "").children(h.slots.page),
+});
+
+/**
+ * The mounted pages of one user. Only the page of the current route shows,
+ * and only for the user of the active session. The other pages stay mounted
+ * and hidden, so their unsaved changes are there when the same user signs in
+ * again. Each user gets separate instances and separate cache entries, so no
+ * page shows the data of a previous user.
+ */
+const userPages = <M>(h: Html.H<M>, owner: PageOwner, shown: string | null, route: AppRoute) => {
+  const mine = ownerId(owner);
+  const userId = shown ?? mine;
+  if (userId === null) {
+    return [];
+  }
+  const pages = userId === mine ? mountedPages(owner, route) : isProtected(route) ? [route] : [];
+  return Arr.map(pages, (page) => {
+    const visible = shown !== null && samePage(page, route);
+    return PageFrame(h, {
+      key: `${userId}${AppRoute.printPath(page)}`,
+      props: { shown: visible },
+      slots: { page: userPage(h, userId, page, visible) },
+    });
+  });
+};
+
+/** The page area: the current page or its notice, and the hidden pages. */
+const pageArea = (
+  h: Html.H<typeof AppMessage.Type>,
+  owner: PageOwner,
+  session: SessionResult,
+  route: AppRoute,
+) => {
+  const shown = shownUser(owner, session);
+  return h.div.children(
+    route._tag === "NotFound"
+      ? h.div
+          .key("not-found")
+          .class("rr-page")
+          .children(
+            pageHeading(h, pageTitle(route)),
+            h.p.class("rr-muted").children("Page not found."),
+          )
+      : null,
+    isProtected(route) && shown === null ? hiddenPageNotice(h, owner, session, route) : null,
+    userPages(h, owner, shown, route),
+  );
+};
 
 /**
  * The sign-out action: the button, and the alert of a failed sign-out. The
@@ -219,6 +521,24 @@ const signOutAction = (
       : null,
   );
 
+/** The account action at the foot of the rail: the sign-out of a shown user, or the sign-in of a visitor. */
+const railAction = (
+  h: Html.H<typeof AppMessage.Type>,
+  owner: PageOwner,
+  session: SessionResult,
+  signOut: typeof SignOutState.Type,
+) => {
+  if (shownUser(owner, session) !== null) {
+    return signOutAction(h, signOut, "rr-rail-action");
+  }
+  return sessionEnded(owner, session)
+    ? null
+    : h.a
+        .attr("href", AppRoute.SignIn.href())
+        .class("rr-rail-action")
+        .children(icon(h, "signIn", 18), h.span.class("rr-rail-tip").children("Sign in"));
+};
+
 /**
  * The top bar of the onboarding as in the Paper design: the Leveret lockup,
  * and the sign-out of a signed-in user. The onboarding has no rail.
@@ -240,133 +560,145 @@ const onboardingBar = (
 /**
  * The root of the web application: the icon rail shell around the page of
  * the current route, with the telemetry ribbon above a page of a signed-in
- * user. The entry module provides only the platform services:
- * the Router and the `HttpClient`. The App holds the Atom registry, so
- * state that a page shares through an Atom, such as the saved power zones,
- * stays while the runner moves between pages.
+ * user. The entry module provides only the platform services: the Router,
+ * the `HttpClient` and the Atom registry. A component that reads an Atom,
+ * such as the saved power zones, fails when the registry is not ready at its
+ * mount. A Layer that the App provides is still in build at that time on a
+ * slow device, so the registry must come from above the App.
  */
 export const App = Html.component({
   name: "App",
   props: Schema.Struct({ route: AppRoute }),
-  model: Schema.Struct({ route: AppRoute, signOut: SignOutState }),
+  model: Schema.Struct({
+    route: AppRoute,
+    signOut: SignOutState,
+    owner: PageOwner,
+    /** Tells if the page is on the screen. A browser tab in the background hides it. */
+    visible: Schema.Boolean,
+  }),
   message: AppMessage,
   queries: { session: { query: GetSession, args: () => ({}) } },
 })
   .make({
-    init: ($) => ({ route: $.props.route, signOut: SignOutState.Idle() }),
+    init: ($) => ({
+      route: $.props.route,
+      signOut: SignOutState.Idle(),
+      owner: PageOwner.Visitor({ marker: null }),
+      visible: true,
+    }),
     update: {
-      ChangedRoute: ($, { route }) => $.evolve({ route }),
+      ChangedRoute: ($, { route }) => {
+        const { owner, route: from } = $.model;
+        const next = $.evolve({ route, owner: afterNavigation(owner, from) });
+        return opensKeptPage(owner, from, route) ? next.run(readPageAgain(route)) : next;
+      },
+      AnsweredSession: ($, seen) => {
+        const owner = afterAnswer($.model.owner, seen, $.model.route);
+        const next = $.evolve({ owner });
+        return readsAgain($.model.owner, owner) ? next.run(readPageAgain($.model.route)) : next;
+      },
+      UnansweredSession: ($, { phase }) => $.evolve({ owner: withoutAnswer($.model.owner, phase) }),
+      RefusedRequest: ($, refusal) => {
+        const next = $.evolve({ owner: afterRefusal($.model.owner, refusal, $.model.route) });
+        return isAsking($.model.owner, refusal.marker) ? next : next.run(checkSession());
+      },
+      ReadPath: ($, { path }) => $.evolve({ owner: afterRead($.model.owner, path) }),
+      ChangedVisibility: ($, { visible, marker }) =>
+        visible && !$.model.visible
+          ? $.evolve({ visible, owner: afterReturn($.model.owner, marker, $.model.route) }).run(
+              checkSession(),
+            )
+          : $.evolve({ visible }),
+      ReturnedToPage: ($, { marker }) =>
+        isWaitingFor($.model.owner, marker)
+          ? $.evolve({})
+          : $.evolve({ owner: afterReturn($.model.owner, marker, $.model.route) }).run(
+              checkSession(),
+            ),
       ClickedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
-      SignedOut: ($) =>
-        $.evolve({ signOut: SignOutState.Idle() }).run(
+      SignedOut: ($, { marker }) =>
+        $.evolve({ signOut: SignOutState.Idle(), owner: PageOwner.Visitor({ marker }) }).run(
           AppNavigation.SignIn.push().pipe(Command.asNoop),
         ),
       FailedSignOut: ($) => $.evolve({ signOut: SignOutState.Failed() }),
     },
-    subscriptions: ({ model }) => [
-      Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
-    ],
+    subscriptions: ({ model, queries }) => {
+      const answer = lastAnswer(queries.session);
+      return [
+        Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
+        refusedRequests,
+        ...(hasRefusals(model.owner) ? [succeededReads] : []),
+        ...returnsToPage,
+        ...(model.owner._tag === "Checking" && model.owner.phase === "waiting" ? [lateAnswer] : []),
+        ...(answer === null
+          ? []
+          : [
+              Subscription.make(
+                "held-session",
+                [sessionUserId(answer), answer.marker],
+                heldSession,
+              ),
+            ]),
+      ];
+    },
     head: ({ model, queries }) => {
-      const title = protectedTitle(model.route);
+      const { owner, route } = model;
+      const shown = isProtected(route) && shownUser(owner, queries.session) !== null;
       return [
         Head.titleTemplate((text) => `Leveret: ${text}`),
         HtmlHead.lang("en"),
-        ...(model.route._tag === "NotFound" ? [Head.title("Not found")] : []),
-        ...(title !== null && activeUserId(queries.session) === null ? [Head.title(title)] : []),
+        ...(shown || route._tag === "SignIn" ? [] : [Head.title(pageTitle(route))]),
       ];
     },
-    view: (h, { route, signOut }) => {
+    view: (h, { route, signOut, owner }) => {
       const session = h.queries.session;
-      const key = (userId: string, page: AppRoute) => `${userId}${AppRoute.printPath(page)}`;
-      if (route._tag === "SignIn") {
-        return h.div
-          .class("rr-onb-frame")
-          .children(
-            onboardingBar(
-              h,
-              activeUserId(session) === null ? null : signOutAction(h, signOut, "rr-onb-signout"),
-            ),
-            h.main.class("rr-onb-main").children(SignInPage(h, { key: AppRoute.printPath(route) })),
-          );
-      }
-      return AppShell(h, {
-        props: { links: NAV_LINKS, footLinks: FOOT_LINKS, current: currentLink(route) },
-        slots: {
-          actions:
-            activeUserId(session) === null
-              ? h.a
-                  .attrs({
-                    href: AppRoute.SignIn.href(),
-                    "aria-current":
-                      currentLink(route) === AppRoute.SignIn.href() ? "page" : undefined,
-                  })
-                  .class("rr-rail-action")
-                  .children(icon(h, "signIn", 18), h.span.class("rr-rail-tip").children("Sign in"))
-              : signOutAction(h, signOut, "rr-rail-action"),
-          ribbon: ribbonFor(h, activeUserId(session), route),
-          content: h.div(
-            AppRoute.match(route, {
-              Home: (page) =>
-                signedInPage(h, session, "Runs", (userId) =>
-                  RunsPage(h, { key: key(userId, page), props: { userId } }),
+      const shown = shownUser(owner, session);
+      const signingIn = route._tag === "SignIn";
+      return h.div.children(
+        signingIn
+          ? h.div
+              .key("onboarding")
+              .class("rr-onb-frame")
+              .children(
+                onboardingBar(
+                  h,
+                  shown === null ? null : signOutAction(h, signOut, "rr-onb-signout"),
                 ),
-              Runs: (page) =>
-                signedInPage(h, session, "Runs", (userId) =>
-                  RunsPage(h, { key: key(userId, page), props: { userId } }),
-                ),
-              RunReview: (page) =>
-                signedInPage(h, session, "Run", (userId) =>
-                  RunReviewPage(h, {
-                    key: key(userId, page),
-                    props: { userId, runId: page.params.runId },
+                h.main.class("rr-onb-main").children(
+                  owner._tag === "Checking" && owner.phase !== "waiting" ? checkBanner(h) : null,
+                  SignInPage(h, {
+                    key: AppRoute.printPath(route),
+                    props: { checking: owner._tag === "Checking" },
                   }),
                 ),
-              Import: (page) =>
-                signedInPage(h, session, "Import", (userId) =>
-                  ImportPage(h, { key: key(userId, page) }),
-                ),
-              Fitness: (page) =>
-                signedInPage(h, session, "Fitness", (userId) =>
-                  FitnessPage(h, { key: key(userId, page), props: { userId } }),
-                ),
-              Prepare: (page) =>
-                signedInPage(h, session, "Prepare", (userId) =>
-                  PreparePage(h, {
-                    key: key(userId, page),
-                    props: { userId, builder: false, saved: page.search.saved ?? null },
-                  }),
-                ),
-              RouteBuilder: (page) =>
-                signedInPage(h, session, "New route", (userId) =>
-                  PreparePage(h, {
-                    key: key(userId, page),
-                    props: { userId, builder: true, saved: null },
-                  }),
-                ),
-              Plan: (page) =>
-                signedInPage(h, session, "Plan", (userId) =>
-                  PlanPage(h, { key: key(userId, page), props: { userId } }),
-                ),
-              Settings: (page) =>
-                signedInPage(h, session, "Settings", (userId) =>
-                  SettingsPage(h, { key: key(userId, page), props: { userId } }),
-                ),
-              Watch: (page) =>
-                signedInPage(h, session, "Watch", (userId) =>
-                  WatchPage(h, { key: key(userId, page) }),
-                ),
-              SignIn: (page) => SignInPage(h, { key: AppRoute.printPath(page) }),
-              NotFound: () =>
-                h.div
-                  .class("rr-page")
-                  .children(
-                    pageHeading(h, "Not found"),
-                    h.p.class("rr-muted").children("Page not found."),
-                  ),
-            }),
-          ),
-        },
-      });
+              )
+          : null,
+        signingIn && keptPages(owner).length === 0
+          ? null
+          : h.div
+              .key("shell")
+              .attr("hidden", signingIn ? "" : undefined)
+              .children(
+                AppShell(h, {
+                  props: { links: NAV_LINKS, footLinks: FOOT_LINKS, current: currentLink(route) },
+                  slots: {
+                    actions: railAction(h, owner, session, signOut),
+                    ribbon: ribbonFor(h, shown, route),
+                    content: pageArea(h, owner, session, route),
+                  },
+                }),
+              ),
+      );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(GetSession.layer, SignOut.layer, AtomRegistry.layer)));
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(
+        GetSession.layer,
+        SignOut.layer,
+        CheckSession.layer,
+        ReadPageAgain.layer,
+        SessionReplies.layer,
+      ),
+    ),
+  );

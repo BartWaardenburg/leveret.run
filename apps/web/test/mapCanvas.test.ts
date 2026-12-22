@@ -7,6 +7,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -16,7 +17,7 @@ import { MapData, MAX_MAP_POINTS, routeMapData, runMapData } from "../src/app/ma
 import { AppRoute } from "../src/app/routes.ts";
 import { handleWebRequest } from "../src/app/webRoutes.ts";
 import { apiRoutes, gpsRoutes, gpsRun, prepareRoutes } from "./apiFake.ts";
-import { dragSlots } from "./chartInput.ts";
+import { chartHost, dragSlots } from "./chartInput.ts";
 
 /** The session cookie of the browser in these tests. */
 const COOKIE = "leveret_session=token-1";
@@ -38,9 +39,12 @@ const tilesAnswer = {
 
 /** What the entry module provides, and a fake of the browser downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api, TestFiles.layer).pipe(
-    Layer.provideMerge(TestHost.layer()),
-  );
+  Layer.mergeAll(
+    Router.memory({ routes: AppRoute, url }),
+    AtomRegistry.layer,
+    api,
+    TestFiles.layer,
+  ).pipe(Layer.provideMerge(chartHost), Layer.provideMerge(TestHost.layer()));
 
 /** The server render of one page path. */
 const serverRender = (path: string, api: Layer.Layer<HttpClient.HttpClient>) =>
@@ -186,6 +190,7 @@ describe("the map data of a run", () => {
       { lat, lon, distanceM: [0, 100, 200, null, 400, 500, 600] },
       ["easy", "easy", "easy", "easy", "in", "over", "over"],
       null,
+      "km",
     );
     expect(Arr.map(data.lines, (line) => [line.tone, line.coordinates.length])).toStrictEqual([
       ["easy", 3],
@@ -207,6 +212,7 @@ describe("the map data of a run", () => {
       },
       Arr.makeBy(count, (index) => (index < count / 2 ? "easy" : "in")),
       null,
+      "km",
     );
     const points = Arr.reduce(data.lines, 0, (total, line) => total + line.coordinates.length);
     expect(points).toBeLessThanOrEqual(MAX_MAP_POINTS + 4);
@@ -222,6 +228,7 @@ describe("the map data of a run", () => {
       { lat, lon, distanceM: [0, 100, null, 300, 400] },
       ["run", "run", "run", "run", "run"],
       { from: 4, to: 0 },
+      "km",
     );
     const highlights = Arr.filter(data.lines, (line) => line.role === "highlight");
     expect(Arr.map(highlights, (line) => line.coordinates)).toStrictEqual([
@@ -248,6 +255,7 @@ describe("the map data of a run", () => {
       },
       Arr.makeBy(count, () => "run"),
       { from: 0, to: count - 1 },
+      "km",
     );
     const highlights = Arr.filter(data.lines, (line) => line.role === "highlight");
     expect(highlights).toHaveLength(2);

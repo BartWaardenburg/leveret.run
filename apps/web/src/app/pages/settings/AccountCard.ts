@@ -23,12 +23,18 @@ import {
   ACCOUNT_EXPORT_HREF,
   AccountTag,
   GetAccountDeletion,
+  GetSession,
+  isOld,
+  keptResult,
   LeveretClient,
   ListAccountSessions,
+  shownValue,
   userQueryArgs,
   writeFailureText,
 } from "../../leveret.ts";
-import { loading, readFailure } from "../../view.ts";
+import { asUser } from "../../pageUser.ts";
+import { changesSession } from "../../sessionMarker.ts";
+import { loading, oldBanner, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
 /** The file name of the data export. */
@@ -54,19 +60,20 @@ type AccountMessage = typeof AccountMessage.Type;
 
 /** Revokes one session of another device with `DELETE /account/sessions/:sessionId`. */
 class RevokeSession extends Command.Service<RevokeSession>()("leveret/RevokeSession", {
-  args: { sessionId: Schema.String },
+  args: { userId: Schema.String, sessionId: Schema.String },
   success: AccountMessage,
   invalidates: () => [AccountTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ sessionId }) =>
+      return ({ userId, sessionId }) =>
         client.account.revokeSession({ params: { sessionId } }).pipe(
           Effect.match({
             onSuccess: () => AccountMessage.RevokedSession(),
             onFailure: (error) => AccountMessage.Failed({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -75,24 +82,27 @@ class RevokeSession extends Command.Service<RevokeSession>()("leveret/RevokeSess
 /**
  * Schedules the deletion of the account with `POST /account/deletion`, or
  * cancels it with `DELETE /account/deletion`, and writes the new state into
- * the cache.
+ * the cache. The API ends other sessions of the user when it schedules a
+ * deletion, so each tab of the browser checks its session again.
  */
 class ChangeDeletion extends Command.Service<ChangeDeletion>()("leveret/ChangeDeletion", {
   args: { userId: Schema.String, schedule: Schema.Boolean },
   success: AccountMessage,
-  invalidates: () => [AccountTag],
+  invalidates: () => [AccountTag, GetSession],
   writes: (message, { userId }) =>
     message._tag === "ChangedDeletion" ? [GetAccountDeletion.set({ userId }, message.status)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ schedule }) =>
+      return ({ userId, schedule }) =>
         (schedule ? client.account.scheduleDeletion() : client.account.cancelDeletion()).pipe(
           Effect.match({
             onSuccess: (status) => AccountMessage.ChangedDeletion({ status }),
             onFailure: (error) => AccountMessage.Failed({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
+          changesSession,
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -163,7 +173,12 @@ const endVerb = (session: AccountSession, busy: boolean): string => {
 };
 
 /** One session row: the device, `This device`, the access and the day, and the end action. */
-const sessionRow = (h: Html.H<AccountMessage>, session: AccountSession, revoking: string | null) =>
+const sessionRow = (
+  h: Html.H<AccountMessage>,
+  session: AccountSession,
+  revoking: string | null,
+  old: boolean,
+) =>
   h.li
     .key(session.id)
     .class("rr-set-session")
@@ -192,7 +207,7 @@ const sessionRow = (h: Html.H<AccountMessage>, session: AccountSession, revoking
         : h.button
             .attrs({ type: "button", "aria-label": `${endVerb(session, false)} ${session.label}` })
             .class("rr-set-session-end")
-            .disabled(revoking !== null)
+            .disabled(old || revoking !== null)
             .on("click", AccountMessage.ClickedRevoke({ sessionId: session.id }))
             .children(endVerb(session, revoking === session.id)),
     );
@@ -208,6 +223,7 @@ const signInCard = (
   h: Html.H<AccountMessage>,
   sessions: ReadonlyArray<AccountSession>,
   revoking: string | null,
+  old: boolean,
 ) => {
   const current = Arr.filter(sessions, (session) => session.current);
   const others = Arr.filter(sessions, (session) => !session.current);
@@ -232,7 +248,9 @@ const signInCard = (
     h.ul
       .class("rr-set-sessions")
       .attr("aria-labelledby", "account-sessions")
-      .children(Arr.map([...current, ...others], (session) => sessionRow(h, session, revoking))),
+      .children(
+        Arr.map([...current, ...others], (session) => sessionRow(h, session, revoking, old)),
+      ),
     h.p.class("rr-set-card-foot").children("No password, no public profile"),
   ];
 };
@@ -332,7 +350,7 @@ const deletionStep = <M>(
     );
 
 /** The confirmation of a deletion: what ends at once, and the schedule and keep actions. */
-const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep) =>
+const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep, old: boolean) =>
   h.div
     .class("rr-set-confirm")
     .attrs({ role: "group", "aria-label": "Delete account" })
@@ -343,7 +361,7 @@ const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep) =>
       h.button
         .attr("type", "button")
         .class("rr-set-btn", "rr-set-btn-danger", "rr-set-btn-wide")
-        .disabled(step === "scheduling")
+        .disabled(old || step === "scheduling")
         .on("click", AccountMessage.ConfirmedDeletion())
         .children(step === "scheduling" ? "Scheduling" : "Schedule deletion"),
       h.button
@@ -362,6 +380,7 @@ const deletionCard = (
   h: Html.H<AccountMessage>,
   status: AccountDeletionStatus,
   step: DeletionStep,
+  old: boolean,
 ) =>
   h.section
     .class("rr-set-card", "rr-set-danger-card")
@@ -395,7 +414,7 @@ const deletionCard = (
         ),
       status.scheduledFor === null
         ? step === "confirming" || step === "scheduling"
-          ? deletionConfirmation(h, step)
+          ? deletionConfirmation(h, step, old)
           : h.button
               .attrs({ type: "button", "aria-expanded": "false" })
               .class("rr-set-btn", "rr-set-btn-danger", "rr-set-btn-wide")
@@ -411,7 +430,7 @@ const deletionCard = (
               h.button
                 .attr("type", "button")
                 .class("rr-set-btn", "rr-set-btn-wide")
-                .disabled(step === "cancelling")
+                .disabled(old || step === "cancelling")
                 .on("click", AccountMessage.ClickedCancelDeletion())
                 .children(step === "cancelling" ? "Cancelling" : "Cancel deletion"),
             ),
@@ -446,7 +465,9 @@ export const AccountCard = Html.component({
     update: {
       ClickedRevoke: ($, { sessionId }) =>
         $.model.revoking === null
-          ? $.evolve({ revoking: sessionId, failure: null }).run(RevokeSession.make({ sessionId }))
+          ? $.evolve({ revoking: sessionId, failure: null }).run(
+              RevokeSession.make({ userId: $.props.userId, sessionId }),
+            )
           : $.evolve({}),
       RevokedSession: ($) => $.evolve({ revoking: null }),
       AskedDeletion: ($) => $.evolve({ step: "confirming", failure: null }),
@@ -472,9 +493,7 @@ export const AccountCard = Html.component({
         }),
     },
     view: (h, model) => {
-      const counts = AsyncResult.isSuccess(h.queries.deletion)
-        ? h.queries.deletion.value.counts
-        : null;
+      const counts = shownValue(h.queries.deletion)?.counts ?? null;
       return h.div.class("rr-set-account").children(
         h.div.class("rr-set-stack").children(
           h.section
@@ -487,19 +506,22 @@ export const AccountCard = Html.component({
                   settingsTitle(h, "Account & sign-in"),
                   h.span.class("rr-set-chip").children("Passkey"),
                 ),
-              AsyncResult.match(h.queries.sessions, {
+              oldBanner(h, [h.queries.sessions]),
+              AsyncResult.match(keptResult(h.queries.sessions), {
                 onInitial: () => loading(h),
                 onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
-                onSuccess: ({ value }) => signInCard(h, value.sessions, model.revoking),
+                onSuccess: ({ value }) =>
+                  signInCard(h, value.sessions, model.revoking, isOld(h.queries.sessions)),
               }),
             ),
         ),
         h.div.class("rr-set-stack").children(
           privacyCard(h, counts),
-          AsyncResult.match(h.queries.deletion, {
+          oldBanner(h, [h.queries.deletion]),
+          AsyncResult.match(keptResult(h.queries.deletion), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
-            onSuccess: ({ value }) => deletionCard(h, value, model.step),
+            onSuccess: ({ value }) => deletionCard(h, value, model.step, isOld(h.queries.deletion)),
           }),
           model.failure === null
             ? null

@@ -5,7 +5,9 @@
  * browser has no WebGL 2, and in the test host.
  */
 import type { MapManifest } from "@leveret/contract/Maps";
+import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
 import { MAP_ATTRIBUTION, MAP_ATTRIBUTION_URL, leveretMapStyle } from "@leveret/tokens/mapStyle";
+import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
@@ -186,23 +188,32 @@ const messageOf = (event: MapEvent): typeof MapCanvasMessage.Type => {
   }
 };
 
+/** The unit of a scale bar that is shorter than one kilometre or one mile. */
+const SMALL_UNITS: Readonly<
+  Record<DistanceUnit, { readonly name: string; readonly metres: number }>
+> = { km: { name: "m", metres: 1 }, mi: { name: "ft", metres: 0.3048 } };
+
 /**
  * The scale bar: a round ground distance near `SCALE_TARGET_PX`, its width in
- * pixels and its text, such as `200 m` or `2 km`.
+ * pixels and its text, such as `200 m` or `2 km`, or `500 ft` or `2 mi`.
  */
 const scaleBar = (
   metresPerPixel: number,
+  unit: DistanceUnit,
 ): { readonly widthPx: number; readonly text: string } | null => {
   if (!Number.isFinite(metresPerPixel) || metresPerPixel <= 0) {
     return null;
   }
-  const target = metresPerPixel * SCALE_TARGET_PX;
+  const metresWide = metresPerPixel * SCALE_TARGET_PX;
+  const large = { name: unit, metres: METRES_PER_UNIT[unit] };
+  const shown = metresWide >= large.metres ? large : SMALL_UNITS[unit];
+  const target = metresWide / shown.metres;
   const power = 10 ** Math.floor(Math.log10(target));
   const step = target / power >= 5 ? 5 : target / power >= 2 ? 2 : 1;
-  const metres = step * power;
+  const length = step * power;
   return {
-    widthPx: Math.round(metres / metresPerPixel),
-    text: metres >= 1000 ? `${metres / 1000} km` : `${metres} m`,
+    widthPx: Math.round((length * shown.metres) / metresPerPixel),
+    text: `${length} ${shown.name}`,
   };
 };
 
@@ -242,6 +253,8 @@ export const MapCanvas = Html.component({
     interactive: MapInteraction,
     label: Schema.String,
     frame: MapFrame,
+    /** The unit of the scale bar. */
+    distanceUnit: DistanceUnitSchema,
     pan: Schema.optionalKey(MapPan),
   }),
   model: Schema.Struct({
@@ -271,7 +284,10 @@ export const MapCanvas = Html.component({
       const manifest = AsyncResult.isSuccess(h.queries.manifest) ? h.queries.manifest.value : null;
       const { tiles, glyphs } = sources(manifest);
       const live = model.state === "live";
-      const scale = live && model.metresPerPixel !== null ? scaleBar(model.metresPerPixel) : null;
+      const scale =
+        live && model.metresPerPixel !== null
+          ? scaleBar(model.metresPerPixel, h.props.distanceUnit)
+          : null;
       return h.div
         .class("rr-map")
         .attrs({ "data-frame": h.props.frame, "data-state": model.state })

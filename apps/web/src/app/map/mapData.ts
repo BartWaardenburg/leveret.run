@@ -3,7 +3,8 @@
  * its mount, and the builders of that data from a run and from a saved route.
  */
 import type { MapRouteTone } from "@leveret/tokens/mapStyle";
-import { kilometreMarks, type RoutePoint, type RouteTone } from "@leveret/ui/geometry/route";
+import { distanceMarks, type RoutePoint, type RouteTone } from "@leveret/ui/geometry/route";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 
@@ -32,7 +33,7 @@ const MapLine = Schema.Struct({
 });
 
 const MapMark = Schema.Struct({
-  kind: Schema.Literals(["start", "finish", "km"]),
+  kind: Schema.Literals(["start", "finish", "distance"]),
   label: Schema.String,
   lon: Schema.Finite,
   lat: Schema.Finite,
@@ -163,7 +164,7 @@ const endMarks = (positions: ReadonlyArray<Position | null>): ReadonlyArray<Mark
 
 /**
  * The map of a run: the lines in the tones of the workout steps, the start,
- * the finish and the kilometre pins. A selected range from sample `from` to
+ * the finish and a pin at each whole kilometre or mile. A selected range from sample `from` to
  * sample `to` adds `highlight` lines over the route, split at each sample
  * without a position.
  */
@@ -175,6 +176,7 @@ export const runMapData = (
   },
   tones: ReadonlyArray<RouteTone>,
   selection: { readonly from: number; readonly to: number } | null,
+  unit: DistanceUnit,
 ): MapData => {
   const all = Arr.makeBy(columns.lat.length, (index) =>
     positionAt(columns.lat, columns.lon, index),
@@ -192,15 +194,15 @@ export const runMapData = (
   const points = Arr.map(all, (position): RoutePoint | null =>
     position === null ? null : { x: position[0], y: position[1] },
   );
-  const kilometres = Arr.map(kilometreMarks(points, columns.distanceM), (mark): Mark => ({
-    kind: "km",
-    label: String(mark.km),
+  const pins = Arr.map(distanceMarks(points, columns.distanceM, unit), (mark): Mark => ({
+    kind: "distance",
+    label: String(mark.distance),
     lon: mark.x,
     lat: mark.y,
   }));
   return {
     lines: [...lines, ...highlightLines(all, selection)],
-    marks: [...kilometres, ...endMarks(all)],
+    marks: [...pins, ...endMarks(all)],
     waypoints: [],
     bounds: boundsOf(all),
   };

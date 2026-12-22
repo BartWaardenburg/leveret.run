@@ -30,7 +30,7 @@ export const builderStyle = `
 .rr-builder-legend li { display: flex; align-items: center; gap: 8px; }
 .rr-builder-legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; background: var(--color-deep-olive); }
 .rr-builder-legend li[data-kind="selected"] i { background: var(--color-deep-heather); }
-.rr-builder-legend li[data-kind="km"] i { width: 10px; height: 10px; border-radius: 50%; background: var(--color-ink); }
+.rr-builder-legend li[data-kind="distance"] i { width: 10px; height: 10px; border-radius: 50%; background: var(--color-ink); }
 .rr-builder-legend li[data-kind="waypoint"] i { width: 10px; height: 10px; border-radius: 50%; background: var(--color-surface); border: 2px solid var(--color-deep-olive); box-sizing: border-box; }
 .rr-builder-stage .rr-map-zoom { top: auto; right: 16px; bottom: 56px; }
 .rr-builder-status { position: absolute; left: 50%; bottom: 16px; z-index: 2; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 8px; background: var(--color-ink); color: var(--color-paper); font: 500 12px/16px Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -62,7 +62,7 @@ export const builderStyle = `
 .rr-builder-waypoints li { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; }
 .rr-builder-waypoints li[data-selected="true"] { background: var(--color-rail-active); }
 .rr-builder-pin { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--color-ink); color: var(--color-paper); font: 600 11px/24px Figtree, system-ui, sans-serif; cursor: pointer; }
-.rr-builder-row-km { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color-muted); }
+.rr-builder-row-distance { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--color-muted); }
 .rr-builder-row-actions { display: flex; justify-content: flex-end; gap: 2px; }
 .rr-builder-row-actions button { min-height: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--color-muted); font: 500 11px Figtree, system-ui, sans-serif; cursor: pointer; }
 .rr-builder-row-actions button:hover:not(:disabled), .rr-builder-row-actions button[aria-pressed="true"] { background: var(--color-well); color: var(--color-ink); }

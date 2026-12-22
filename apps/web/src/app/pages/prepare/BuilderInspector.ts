@@ -5,10 +5,12 @@
  * the full keyboard path of the builder.
  */
 import type { RoutePreference } from "@leveret/contract/Routing";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import { Html } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { AppRoute } from "../../routes.ts";
+import { distanceNumber, distanceText } from "../../units.ts";
 import { ariaFlag } from "../../view.ts";
 import { BuilderMessage, nudgeFor } from "./builderState.ts";
 
@@ -21,6 +23,7 @@ interface WaypointRow {
 /** What the inspector shows. */
 export interface InspectorView {
   readonly name: string;
+  readonly unit: DistanceUnit;
   readonly distanceM: number | null;
   /** The climb and the descent, or `null` for a route without terrain data. */
   readonly climb: { readonly gainM: number; readonly lossM: number } | null;
@@ -30,6 +33,8 @@ export interface InspectorView {
   readonly selectedId: string | null;
   readonly nudging: string | null;
   readonly canSave: boolean;
+  /** The label of the reason that the route cannot save, or `null`. */
+  readonly blocked: string | null;
   readonly saving: boolean;
   readonly failure: string | null;
 }
@@ -108,7 +113,7 @@ const waypointList = (h: Html.H<BuilderMessage>, view: InspectorView) =>
           h.li
             .key(row.id)
             .attrs({
-              "aria-label": `Waypoint ${index + 1}, ${numberText(row.distanceM / 1000, 2)} km`,
+              "aria-label": `Waypoint ${index + 1}, ${distanceText(row.distanceM, view.unit)}`,
               "data-selected": ariaFlag(row.id === view.selectedId),
             })
             .children(
@@ -118,8 +123,8 @@ const waypointList = (h: Html.H<BuilderMessage>, view: InspectorView) =>
                 .on("click", BuilderMessage.ChoseWaypoint({ id: row.id }))
                 .children(String(index + 1)),
               h.span
-                .class("rr-builder-row-km")
-                .children(numberText(row.distanceM / 1000, 2), h.small(" km")),
+                .class("rr-builder-row-distance")
+                .children(distanceNumber(row.distanceM, view.unit), h.small(` ${view.unit}`)),
               rowActions(h, row, index, view.waypoints.length, view.nudging === row.id),
             ),
         ),
@@ -147,8 +152,8 @@ export const builderInspector = (
           readout(
             h,
             "Distance",
-            view.distanceM === null ? "-" : numberText(view.distanceM / 1000, 2),
-            view.distanceM === null ? "" : "km",
+            distanceNumber(view.distanceM, view.unit),
+            view.distanceM === null ? "" : view.unit,
             view.shapeText,
           ),
           view.climb === null
@@ -185,6 +190,7 @@ export const builderInspector = (
       view.failure === null
         ? null
         : h.p.attr("role", "alert").class("rr-alert").children(view.failure),
+      view.blocked === null ? null : h.p.class("rr-alert").children(view.blocked),
       h.div.class("rr-builder-actions").children(
         h.a
           .attrs({ href: AppRoute.Prepare.href() })
