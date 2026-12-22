@@ -1,0 +1,200 @@
+/**
+ * The inspector of the route builder, as Paper W4-02 draws it: the name,
+ * the distance and the climb, the shape and the point count, the path
+ * preference, the waypoint list, and the save action. The waypoint list is
+ * the full keyboard path of the builder.
+ */
+import type { RoutePreference } from "@leveret/contract/Routing";
+import * as Arr from "effect/Array";
+import { Html } from "effect/ui/html";
+import { numberText } from "../../format.ts";
+import { AppRoute } from "../../routes.ts";
+import { ariaFlag } from "../../view.ts";
+import { BuilderMessage, nudgeFor } from "./builderState.ts";
+
+/** One row of the waypoint list. */
+interface WaypointRow {
+  readonly id: string;
+  readonly distanceM: number;
+}
+
+/** What the inspector shows. */
+export interface InspectorView {
+  readonly name: string;
+  readonly distanceM: number | null;
+  /** The climb and the descent, or `null` for a route without terrain data. */
+  readonly climb: { readonly gainM: number; readonly lossM: number } | null;
+  readonly shapeText: string | null;
+  readonly preference: RoutePreference;
+  readonly waypoints: ReadonlyArray<WaypointRow>;
+  readonly selectedId: string | null;
+  readonly nudging: string | null;
+  readonly canSave: boolean;
+  readonly saving: boolean;
+  readonly failure: string | null;
+}
+
+/** The id of the name field, so its label names it. */
+const NAME_INPUT_ID = "rr-builder-name";
+
+/** The choices of the preference control. */
+const PREFERENCES: ReadonlyArray<{ readonly value: RoutePreference; readonly name: string }> = [
+  { value: "pedestrian", name: "Paved" },
+  { value: "trail", name: "Trail" },
+];
+
+/** One readout: the micro label, the number with its unit, and a muted line. */
+const readout = (
+  h: Html.H<BuilderMessage>,
+  label: string,
+  value: string,
+  unit: string,
+  detail: string | null,
+) =>
+  h.div
+    .class("rr-builder-readout")
+    .children(
+      h.dt.class("rr-micro").children(label),
+      h.dd(value, unit === "" ? null : h.small(` ${unit}`)),
+      detail === null ? null : h.dd.class("rr-builder-readout-detail").children(detail),
+    );
+
+/** The buttons of one waypoint row: move earlier, move later, nudge, and remove. */
+const rowActions = (
+  h: Html.H<BuilderMessage>,
+  row: WaypointRow,
+  index: number,
+  count: number,
+  nudging: boolean,
+) => {
+  const number = index + 1;
+  return h.div.class("rr-builder-row-actions").children(
+    h.button
+      .attrs({ type: "button", "aria-label": `Move waypoint ${number} earlier` })
+      .disabled(index === 0)
+      .on("click", BuilderMessage.MovedEarlier({ id: row.id }))
+      .children("Earlier"),
+    h.button
+      .attrs({ type: "button", "aria-label": `Move waypoint ${number} later` })
+      .disabled(index === count - 1)
+      .on("click", BuilderMessage.MovedLater({ id: row.id }))
+      .children("Later"),
+    h.button
+      .attrs({
+        type: "button",
+        "aria-label": `Nudge waypoint ${number}`,
+        "aria-pressed": ariaFlag(nudging),
+      })
+      .on("click", BuilderMessage.ToggledNudge({ id: row.id }))
+      .on(
+        "keydown",
+        ({ key, shift }) => (nudging ? (nudgeFor(row.id, key, shift) ?? undefined) : undefined),
+        { preventDefault: true },
+      )
+      .children("Nudge"),
+    h.button
+      .attrs({ type: "button", "aria-label": `Remove waypoint ${number}` })
+      .on("click", BuilderMessage.Removed({ id: row.id }))
+      .children("Remove"),
+  );
+};
+
+/** The waypoint list: the number, the distance from the start, and the row actions. */
+const waypointList = (h: Html.H<BuilderMessage>, view: InspectorView) =>
+  view.waypoints.length === 0
+    ? h.p.class("rr-muted").children("No waypoints.")
+    : h.ol.class("rr-builder-waypoints").children(
+        Arr.map(view.waypoints, (row, index) =>
+          h.li
+            .key(row.id)
+            .attrs({
+              "aria-label": `Waypoint ${index + 1}, ${numberText(row.distanceM / 1000, 2)} km`,
+              "data-selected": ariaFlag(row.id === view.selectedId),
+            })
+            .children(
+              h.button
+                .class("rr-builder-pin")
+                .attrs({ type: "button", "aria-label": `Select waypoint ${index + 1}` })
+                .on("click", BuilderMessage.ChoseWaypoint({ id: row.id }))
+                .children(String(index + 1)),
+              h.span
+                .class("rr-builder-row-km")
+                .children(numberText(row.distanceM / 1000, 2), h.small(" km")),
+              rowActions(h, row, index, view.waypoints.length, view.nudging === row.id),
+            ),
+        ),
+      );
+
+/** The inspector of the route builder. */
+export const builderInspector = (
+  h: Html.H<BuilderMessage>,
+  view: InspectorView,
+): Html.Element<BuilderMessage, never, Html.Events, HTMLElement, "aside"> =>
+  h.aside
+    .class("rr-builder-inspector")
+    .attr("aria-label", "Route")
+    .children(
+      h.div.class("rr-builder-name").children(
+        h.label.attr("for", NAME_INPUT_ID).class("rr-micro").children("Route name"),
+        h.input
+          .attrs({ id: NAME_INPUT_ID, type: "text", placeholder: "New route", maxlength: "80" })
+          .value(view.name)
+          .on("input", ({ value }) => BuilderMessage.EditedName({ name: value })),
+      ),
+      h.dl
+        .class("rr-builder-readouts")
+        .children(
+          readout(
+            h,
+            "Distance",
+            view.distanceM === null ? "-" : numberText(view.distanceM / 1000, 2),
+            view.distanceM === null ? "" : "km",
+            view.shapeText,
+          ),
+          view.climb === null
+            ? readout(h, "Climb", "-", "", view.distanceM === null ? null : "No terrain data")
+            : readout(
+                h,
+                "Climb",
+                `+${numberText(view.climb.gainM)}`,
+                "m",
+                `-${numberText(view.climb.lossM)} m descent`,
+              ),
+        ),
+      h.div
+        .class("rr-builder-prefer")
+        .attrs({ role: "group", "aria-label": "Prefer" })
+        .children(
+          h.span.class("rr-micro").attr("aria-hidden", "true").children("Prefer"),
+          h.div.class("rr-set-seg").children(
+            Arr.map(PREFERENCES, (choice) =>
+              h.button
+                .key(choice.value)
+                .attrs({
+                  type: "button",
+                  "aria-pressed": ariaFlag(view.preference === choice.value),
+                })
+                .on("click", BuilderMessage.ChosePreference({ preference: choice.value }))
+                .children(choice.name),
+            ),
+          ),
+        ),
+      h.div
+        .class("rr-builder-list")
+        .children(h.h2.class("rr-card-title").children("Waypoints"), waypointList(h, view)),
+      view.failure === null
+        ? null
+        : h.p.attr("role", "alert").class("rr-alert").children(view.failure),
+      h.div.class("rr-builder-actions").children(
+        h.a
+          .attrs({ href: AppRoute.Prepare.href() })
+          .class("rr-button", "rr-button-quiet")
+          .children("Cancel"),
+        h.button
+          .attrs({ type: "button", "aria-busy": ariaFlag(view.saving) })
+          .class("rr-button")
+          .disabled(!view.canSave || view.saving)
+          .on("click", BuilderMessage.ClickedSave())
+          .children(view.saving ? "Saving" : "Save route"),
+      ),
+    );

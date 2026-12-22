@@ -1,0 +1,245 @@
+{
+  "version": 1,
+  "polylines": [
+    {
+      "name": "straight-north",
+      "points": [
+        {
+          "lat": 52.36,
+          "lon": 4.9,
+          "ele": 2.0
+        },
+        {
+          "lat": 52.361,
+          "lon": 4.9,
+          "ele": 2.5
+        },
+        {
+          "lat": 52.362,
+          "lon": 4.9,
+          "ele": 3.0
+        },
+        {
+          "lat": 52.363,
+          "lon": 4.9,
+          "ele": 3.5
+        },
+        {
+          "lat": 52.364,
+          "lon": 4.9,
+          "ele": 4.0
+        },
+        {
+          "lat": 52.365,
+          "lon": 4.9,
+          "ele": 4.5
+        },
+        {
+          "lat": 52.366,
+          "lon": 4.9,
+          "ele": 5.0
+        },
+        {
+          "lat": 52.367,
+          "lon": 4.9,
+          "ele": 5.5
+        },
+        {
+          "lat": 52.368,
+          "lon": 4.9,
+          "ele": 6.0
+        },
+        {
+          "lat": 52.369,
+          "lon": 4.9,
+          "ele": 6.5
+        },
+        {
+          "lat": 52.37,
+          "lon": 4.9,
+          "ele": 7.0
+        }
+      ],
+      "polyline": "_qq~H_`|\\gE?gE?gE?gE?gE?gE?gE?gE?gE?gE?",
+      "distanceM": 1111.949,
+      "elevationGainM": 3.0,
+      "elevationLossM": 0,
+      "simplifiedPointCount": 2
+    },
+    {
+      "name": "vondelpark-loop",
+      "points": [
+        {
+          "lat": 52.358,
+          "lon": 4.868,
+          "ele": 0
+        },
+        {
+          "lat": 52.359,
+          "lon": 4.87,
+          "ele": 2
+        },
+        {
+          "lat": 52.36,
+          "lon": 4.873,
+          "ele": 0
+        },
+        {
+          "lat": 52.3608,
+          "lon": 4.877,
+          "ele": 2
+        },
+        {
+          "lat": 52.3603,
+          "lon": 4.88,
+          "ele": 0
+        },
+        {
+          "lat": 52.359,
+          "lon": 4.879,
+          "ele": 6
+        },
+        {
+          "lat": 52.3578,
+          "lon": 4.876,
+          "ele": 10
+        },
+        {
+          "lat": 52.357,
+          "lon": 4.872,
+          "ele": 4
+        },
+        {
+          "lat": 52.3575,
+          "lon": 4.869,
+          "ele": 1
+        },
+        {
+          "lat": 52.358,
+          "lon": 4.8681,
+          "ele": 0
+        }
+      ],
+      "polyline": "odq~H_xu\\gEoKgEwQ_D_XbBwQbGfEnFvQ~C~WcBvQcBrD",
+      "distanceM": 1887.496,
+      "elevationGainM": 10,
+      "elevationLossM": 9,
+      "simplifiedPointCount": 10
+    },
+    {
+      "name": "den-oever-dike",
+      "points": [
+        {
+          "lat": 52.93,
+          "lon": 5.03,
+          "ele": 1.0
+        },
+        {
+          "lat": 52.9305,
+          "lon": 5.03002,
+          "ele": 1.0
+        },
+        {
+          "lat": 52.931,
+          "lon": 5.03,
+          "ele": 1.0
+        },
+        {
+          "lat": 52.9315,
+          "lon": 5.03002,
+          "ele": 1.0
+        },
+        {
+          "lat": 52.932,
+          "lon": 5.03,
+          "ele": 1.0
+        },
+        {
+          "lat": 52.9325,
+          "lon": 5.03002,
+          "ele": 1.0
+        },
+        {
+          "lat": 52.933,
+          "lon": 5.03,
+          "ele": 1.0
+        },
+        {
+          "lat": 52.9335,
+          "lon": 5.03002,
+          "ele": 1.0
+        },
+        {
+          "lat": 52.934,
+          "lon": 5.03,
+          "ele": 1.0
+        },
+        {
+          "lat": 52.9345,
+          "lon": 5.03002,
+          "ele": 1.0
+        },
+        {
+          "lat": 52.935,
+          "lon": 5.0302,
+          "ele": 4.0
+        },
+        {
+          "lat": 52.9355,
+          "lon": 5.03002,
+          "ele": 4.0
+        },
+        {
+          "lat": 52.936,
+          "lon": 5.03,
+          "ele": 4.0
+        },
+        {
+          "lat": 52.9365,
+          "lon": 5.03002,
+          "ele": 4.0
+        },
+        {
+          "lat": 52.937,
+          "lon": 5.03,
+          "ele": 4.0
+        },
+        {
+          "lat": 52.9375,
+          "lon": 5.03002,
+          "ele": 2.0
+        },
+        {
+          "lat": 52.938,
+          "lon": 5.03,
+          "ele": 2.0
+        },
+        {
+          "lat": 52.9385,
+          "lon": 5.03002,
+          "ele": 2.0
+        },
+        {
+          "lat": 52.939,
+          "lon": 5.03,
+          "ele": 2.0
+        },
+        {
+          "lat": 52.9395,
+          "lon": 5.03002,
+          "ele": 2.0
+        },
+        {
+          "lat": 52.94,
+          "lon": 5.03,
+          "ele": 2.0
+        }
+      ],
+      "polyline": "o{`bIolu]cBCcBBcBCcBBcBCcBBcBCcBBcBCcBc@cBb@cBBcBCcBBcBCcBBcBCcBBcBCcBB",
+      "distanceM": 1114.827,
+      "elevationGainM": 3.0,
+      "elevationLossM": 0,
+      "simplifiedPointCount": 7
+    }
+  ]
+}

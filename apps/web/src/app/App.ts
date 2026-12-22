@@ -58,6 +58,7 @@ const currentLink = (route: AppRoute): string =>
     Import: () => AppRoute.Runs.href(),
     Fitness: () => AppRoute.Fitness.href(),
     Prepare: () => AppRoute.Prepare.href(),
+    RouteBuilder: () => AppRoute.Prepare.href(),
     Plan: () => AppRoute.Plan.href(),
     Settings: () => AppRoute.Settings.href(),
     Watch: () => AppRoute.Settings.href(),
@@ -114,6 +115,7 @@ const protectedTitle = (route: AppRoute): string | null =>
     Import: () => "Import",
     Fitness: () => "Fitness",
     Prepare: () => "Prepare",
+    RouteBuilder: () => "New route",
     Plan: () => "Plan",
     Settings: () => "Settings",
     Watch: () => "Watch",
@@ -126,11 +128,16 @@ const protectedTitle = (route: AppRoute): string | null =>
  * `null` on a public page, without a session, and on the settings, whose
  * head shows the CP instead. The plan page and the review of a run have
  * their own ribbons, and the Fitness page has the fitness cells, as in the
- * Paper design. The prepare page renders its own ribbon, because its cells
- * follow the chosen tab.
+ * Paper design. The prepare page and the route builder render their own
+ * ribbons, because their cells follow the chosen tab and the draft.
  */
 const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
-  if (userId === null || protectedTitle(route) === null || route._tag === "Prepare") {
+  if (
+    userId === null ||
+    protectedTitle(route) === null ||
+    route._tag === "Prepare" ||
+    route._tag === "RouteBuilder"
+  ) {
     return null;
   }
   switch (route._tag) {
@@ -324,7 +331,17 @@ export const App = Html.component({
                 ),
               Prepare: (page) =>
                 signedInPage(h, session, "Prepare", (userId) =>
-                  PreparePage(h, { key: key(userId, page), props: { userId } }),
+                  PreparePage(h, {
+                    key: key(userId, page),
+                    props: { userId, builder: false, saved: page.search.saved ?? null },
+                  }),
+                ),
+              RouteBuilder: (page) =>
+                signedInPage(h, session, "New route", (userId) =>
+                  PreparePage(h, {
+                    key: key(userId, page),
+                    props: { userId, builder: true, saved: null },
+                  }),
                 ),
               Plan: (page) =>
                 signedInPage(h, session, "Plan", (userId) =>

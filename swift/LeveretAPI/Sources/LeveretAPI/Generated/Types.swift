@@ -93,6 +93,15 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /routes`.
     /// - Remark: Generated from `#/paths//routes/post(routes.create)`.
     func routes_create(_ input: Operations.Routes_create.Input) async throws -> Operations.Routes_create.Output
+    /// - Remark: HTTP `POST /routes/snap`.
+    /// - Remark: Generated from `#/paths//routes/snap/post(routes.snap)`.
+    func routes_snap(_ input: Operations.Routes_snap.Input) async throws -> Operations.Routes_snap.Output
+    /// - Remark: HTTP `POST /routes/elevation`.
+    /// - Remark: Generated from `#/paths//routes/elevation/post(routes.elevation)`.
+    func routes_elevation(_ input: Operations.Routes_elevation.Input) async throws -> Operations.Routes_elevation.Output
+    /// - Remark: HTTP `GET /routes/router`.
+    /// - Remark: Generated from `#/paths//routes/router/get(routes.router)`.
+    func routes_router(_ input: Operations.Routes_router.Input) async throws -> Operations.Routes_router.Output
     /// - Remark: HTTP `DELETE /routes/{routeId}`.
     /// - Remark: Generated from `#/paths//routes/{routeId}/delete(routes.remove)`.
     func routes_remove(_ input: Operations.Routes_remove.Input) async throws -> Operations.Routes_remove.Output
@@ -403,6 +412,33 @@ extension APIProtocol {
             headers: headers,
             body: body
         ))
+    }
+    /// - Remark: HTTP `POST /routes/snap`.
+    /// - Remark: Generated from `#/paths//routes/snap/post(routes.snap)`.
+    public func routes_snap(
+        headers: Operations.Routes_snap.Input.Headers = .init(),
+        body: Operations.Routes_snap.Input.Body
+    ) async throws -> Operations.Routes_snap.Output {
+        try await routes_snap(Operations.Routes_snap.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /routes/elevation`.
+    /// - Remark: Generated from `#/paths//routes/elevation/post(routes.elevation)`.
+    public func routes_elevation(
+        headers: Operations.Routes_elevation.Input.Headers = .init(),
+        body: Operations.Routes_elevation.Input.Body
+    ) async throws -> Operations.Routes_elevation.Output {
+        try await routes_elevation(Operations.Routes_elevation.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `GET /routes/router`.
+    /// - Remark: Generated from `#/paths//routes/router/get(routes.router)`.
+    public func routes_router(headers: Operations.Routes_router.Input.Headers = .init()) async throws -> Operations.Routes_router.Output {
+        try await routes_router(Operations.Routes_router.Input(headers: headers))
     }
     /// - Remark: HTTP `DELETE /routes/{routeId}`.
     /// - Remark: Generated from `#/paths//routes/{routeId}/delete(routes.remove)`.

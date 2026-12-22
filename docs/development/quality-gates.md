@@ -52,6 +52,7 @@ pnpm verify:full
 - `swift/LeveretAPI/scripts/generate.sh --check`: fail when the generated Swift code is older than `openapi.json`.
 - `pnpm --filter @leveret/web exec vp test run test/clientBundle.test.ts`: build the browser bundles in memory and check the split: `client.js`, `map.js` and `maplibre-gl-worker.mjs`, with no MapLibre code in `client.js`.
 - `tooling/maps/build-netherlands.sh <build-date> <out-dir>`: build the map archive and the glyph files by hand (`tooling/maps/README.md`). CI never runs it.
+- `tooling/valhalla/build-graph.sh <tag>` and `tooling/valhalla/smoke.sh <base-url> [runs]`: build the Valhalla image by hand and time one leg and one height call (`tooling/valhalla/README.md`). CI never runs them. Check the scripts with `bash -n tooling/valhalla/*.sh`.
 
 The `Swift` CI job runs the `LeveretCore` and `LeveretAPI` tests and the generator check in a pinned Linux Swift image.
 

@@ -1,0 +1,469 @@
+import { describe, expect, layer } from "@effect/vitest";
+import { CreateRouteRequest } from "@leveret/contract/Routes";
+import type { SnapRouteResponse } from "@leveret/contract/Routing";
+import { encodePolyline } from "@leveret/models/Route";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
+import { Router } from "effect/ui";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { App } from "../src/app/App.ts";
+import { gpxFromRoute } from "../src/app/gpx.ts";
+import { LeveretMapMount } from "../src/app/map/MapCanvas.ts";
+import { AppRoute } from "../src/app/routes.ts";
+import { apiRoutes, bodiesOf, prepareRoutes, sampleRoute, sent } from "./apiFake.ts";
+
+/** What the entry module provides: the Router at `url` and the API client. */
+const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api).pipe(
+    Layer.provideMerge(TestHost.layer()),
+  );
+
+/** A snapped line of 1 km north from the Vondelpark. */
+const LINE = [
+  { lat: 52.358, lon: 4.868 },
+  { lat: 52.3625, lon: 4.868 },
+  { lat: 52.367, lon: 4.868 },
+];
+
+/** The answer of a router that snapped the whole line. */
+const snapped: SnapRouteResponse = {
+  version: 1,
+  routingSource: "valhalla",
+  fallbackReason: null,
+  waypoints: [LINE[0] ?? { lat: 0, lon: 0 }, LINE[2] ?? { lat: 0, lon: 0 }],
+  polyline: encodePolyline(LINE),
+  watchPolyline: encodePolyline(LINE),
+  legs: [{ distanceM: 1000.8, startIndex: 0, endIndex: 2, snapped: true }],
+  distanceM: 1000.8,
+  elevationGainM: 12,
+  elevationLossM: 4,
+  elevation: { source: "terrain", distanceM: [0, 500, 1000.8], elevationM: [2, 14, 10] },
+};
+
+/** The answer of the API while the router does not answer: straight legs. */
+const direct: SnapRouteResponse = {
+  ...snapped,
+  routingSource: "direct",
+  fallbackReason: "unavailable",
+  legs: [{ distanceM: 1000.8, startIndex: 0, endIndex: 2, snapped: false }],
+  elevation: { ...snapped.elevation, source: "synthetic" },
+};
+
+/** The router state of a configured router. */
+const ready = { status: 200, body: { version: 1, configured: true, state: "ready" } };
+
+/** Lets the 250 ms wait of the builder pass, and the answers arrive. */
+const passWait = Effect.andThen(TestClock.adjust("300 millis"), TestHost.settle);
+
+/** The map host, the keyboard path to add a waypoint at the centre. */
+const MAP = HtmlLocator.role("application", { name: "Route map" });
+
+const SnapBody = Schema.Struct({
+  waypoints: Schema.Array(Schema.Struct({ lat: Schema.Finite, lon: Schema.Finite })),
+  preference: Schema.String,
+  snapToPaths: Schema.Boolean,
+});
+
+/** The decoded bodies of the snap requests after `before`. */
+const snapBodies = (api: ReturnType<typeof apiRoutes>, before: number) =>
+  Effect.gen(function* () {
+    const snaps = Arr.filter(Arr.drop(sent(api, "POST"), before), (request) =>
+      Str.endsWith("/routes/snap")(request.url),
+    );
+    const bodies = yield* bodiesOf(snaps);
+    return yield* Effect.forEach(bodies, (body) => Schema.decodeUnknownEffect(SnapBody)(body));
+  });
+
+describe("the route builder", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "GET /routes/router": ready,
+    "POST /routes/snap": { status: 200, body: snapped },
+    "POST /routes": { status: 200, body: { version: 1, route: sampleRoute } },
+  });
+
+  layer(appTest("/prepare/routes/new", api.layer), { buildPerTest: true })("builder", (it) => {
+    it.effect("sends one snap request 250 ms after the last change and shows the answer", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.keydown(MAP, "Enter");
+        yield* play.keydown(MAP, "Enter");
+        yield* TestClock.adjust("100 millis");
+        yield* play.keydown(MAP, "Enter");
+        expect(yield* snapBodies(api, before)).toStrictEqual([]);
+        yield* passWait;
+        const bodies = yield* snapBodies(api, before);
+        expect(bodies).toHaveLength(1);
+        expect(bodies[0]?.waypoints).toHaveLength(3);
+        expect(bodies[0]?.snapToPaths).toBe(true);
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Route 1.00 km, +12 m climb");
+        const ribbon = HtmlLocator.role("region", { name: "Route draft" });
+        yield* play.expect(Locator.inside(ribbon, Locator.text("100%"))).toExist();
+        yield* play.expect(Locator.inside(ribbon, Locator.text("3"))).toExist();
+        yield* play.expect(Locator.text("+12 m climb, -4 m descent")).toExist();
+        yield* play.expect(Locator.text("Route service unavailable.")).toBeAbsent();
+      }),
+    );
+
+    it.effect("marks the toggles as pressed and undoes a change", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const snap = HtmlLocator.role("button", { name: "Snap to paths" });
+        const back = HtmlLocator.role("button", { name: "Out & back" });
+        yield* play.expect(snap).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(back).toHaveAttribute("aria-pressed", "false");
+        yield* play.click(snap);
+        yield* play.click(back);
+        yield* play.expect(snap).toHaveAttribute("aria-pressed", "false");
+        yield* play.expect(back).toHaveAttribute("aria-pressed", "true");
+        yield* play.click(HtmlLocator.role("button", { name: "Undo" }));
+        yield* play.expect(back).toHaveAttribute("aria-pressed", "false");
+        yield* play.click(HtmlLocator.role("button", { name: "Redo" }));
+        yield* play.expect(back).toHaveAttribute("aria-pressed", "true");
+        yield* play.press("z", { meta: true });
+        yield* play.expect(back).toHaveAttribute("aria-pressed", "false");
+        yield* play.press("z", { meta: true, shift: true });
+        yield* play.expect(back).toHaveAttribute("aria-pressed", "true");
+      }),
+    );
+
+    it.effect("nudges, moves and removes a waypoint from the list", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.keydown(MAP, "Enter");
+        yield* play.keydown(MAP, "Enter");
+        const nudge = HtmlLocator.role("button", { name: "Nudge waypoint 2" });
+        yield* play.click(nudge);
+        yield* play.expect(nudge).toHaveAttribute("aria-pressed", "true");
+        yield* play.keydown(nudge, "ArrowUp", { shift: true });
+        yield* play.keydown(nudge, "Escape");
+        yield* play.expect(nudge).toHaveAttribute("aria-pressed", "false");
+        yield* play.click(HtmlLocator.role("button", { name: "Move waypoint 2 earlier" }));
+        yield* passWait;
+        const [body] = yield* snapBodies(api, before);
+        const [first, second] = body?.waypoints ?? [];
+        expect((first?.lat ?? 0) - (second?.lat ?? 0)).toBeCloseTo(100 / 111_195, 6);
+        yield* play.click(HtmlLocator.role("button", { name: "Remove waypoint 1" }));
+        yield* play.expect(HtmlLocator.role("button", { name: "Remove waypoint 2" })).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("button", { name: "Remove waypoint 1" })).toExist();
+      }),
+    );
+
+    it.effect("saves the drawn route with its control points and returns to the library", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.keydown(MAP, "Enter");
+        yield* play.keydown(MAP, "Enter");
+        yield* passWait;
+        yield* play.type(HtmlLocator.label("Route name"), "Canal & back");
+        yield* play.click(HtmlLocator.role("button", { name: "Save route" }));
+        const saves = Arr.filter(Arr.drop(sent(api, "POST"), before), (request) =>
+          Str.endsWith("/routes")(request.url),
+        );
+        const [body] = yield* bodiesOf(saves);
+        expect(body).toMatchObject({
+          name: "Canal & back",
+          distanceM: 1001,
+          elevationGainM: 12,
+          shape: "point_to_point",
+          polyline: snapped.polyline,
+          watchPolyline: snapped.watchPolyline,
+          preference: "pedestrian",
+          controlPoints: [
+            { lat: 52.358, lon: 4.868 },
+            { lat: 52.358, lon: 4.868 },
+          ],
+        });
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Route saved: River loop");
+        yield* play.expect(HtmlLocator.role("tab", { name: "Routes" })).toExist();
+      }),
+    );
+
+    it.effect("opens the GPX export and returns the focus to the opener", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const exportButton = HtmlLocator.role("button", { name: "Export GPX" });
+        yield* play.expect(exportButton).toHaveAttribute("disabled", "");
+        yield* play.keydown(MAP, "Enter");
+        yield* play.keydown(MAP, "Enter");
+        yield* passWait;
+        yield* play.click(exportButton);
+        const dialog = HtmlLocator.role("dialog", { name: "Export GPX" });
+        yield* play
+          .expect(Locator.inside(dialog, Locator.text("Track (trk), route (rte), elevation")))
+          .toExist();
+        yield* play.expect(Locator.inside(dialog, Locator.text("canal-back.gpx"))).toBeAbsent();
+        yield* play.expect(Locator.inside(dialog, Locator.text("new-route.gpx"))).toExist();
+        yield* play.click(Locator.inside(dialog, HtmlLocator.role("button", { name: "Cancel" })));
+        yield* play.expect(dialog).toBeAbsent();
+        yield* play.expect(exportButton).toBeFocused();
+      }),
+    );
+  });
+});
+
+describe("the route builder without a route service", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "GET /routes/router": {
+      status: 200,
+      body: { version: 1, configured: true, state: "unavailable" },
+    },
+    "POST /routes/snap": { status: 200, body: direct },
+  });
+
+  layer(appTest("/prepare/routes/new", api.layer), { buildPerTest: true })("down", (it) => {
+    it.effect("shows the router state of Paper and no climb for a synthetic profile", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(Locator.text("Route service unavailable.")).toExist();
+        yield* play.expect(Locator.text("Path snapping paused until service returns.")).toExist();
+        yield* play.keydown(MAP, "Enter");
+        yield* play.keydown(MAP, "Enter");
+        yield* passWait;
+        const ribbon = HtmlLocator.role("region", { name: "Route draft" });
+        yield* play.expect(Locator.inside(ribbon, Locator.text("Down"))).toExist();
+        yield* play.expect(Locator.inside(ribbon, Locator.text("0%"))).toExist();
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Route 1.00 km");
+        yield* play.expect(Locator.text("Elevation profile, synthetic")).toExist();
+        yield* play.expect(Locator.text("+12 m climb, -4 m descent")).toBeAbsent();
+        yield* play.expect(Locator.text("No terrain data")).toExist();
+        yield* play.expect(HtmlLocator.role("button", { name: "Retry" })).toExist();
+      }),
+    );
+  });
+});
+
+describe("the route library entry", () => {
+  const api = apiRoutes(prepareRoutes);
+
+  layer(appTest("/prepare", api.layer), { buildPerTest: true })("library", (it) => {
+    it.effect("links to the builder and exports a saved route without elevation", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const link = HtmlLocator.role("link", { name: "New route" });
+        yield* play.expect(link).toHaveAttribute("href", "/prepare/routes/new");
+        const opener = HtmlLocator.role("button", { name: "Export River loop as GPX" });
+        yield* play.click(opener);
+        const dialog = HtmlLocator.role("dialog", { name: "Export GPX" });
+        yield* play.expect(Locator.inside(dialog, Locator.text("river-loop.gpx"))).toExist();
+        yield* play
+          .expect(Locator.inside(dialog, Locator.text("Track (trk), route (rte)")))
+          .toExist();
+        yield* play.click(Locator.inside(dialog, HtmlLocator.role("button", { name: "Cancel" })));
+        yield* play.expect(opener).toBeFocused();
+      }),
+    );
+  });
+});
+
+/** The answer of the API to a snap request that it refuses. */
+const refusedSnap = {
+  status: 400,
+  body: {
+    _tag: "@leveret/contract/BadRequestError",
+    message: "Two waypoints next to each other are more than 50 km apart.",
+  },
+};
+
+/** The decoded bodies of the `POST /routes` requests after `before`. */
+const saveBodies = (api: ReturnType<typeof apiRoutes>, before: number) =>
+  bodiesOf(
+    Arr.filter(Arr.drop(sent(api, "POST"), before), (request) =>
+      Str.endsWith("/routes")(request.url),
+    ),
+  );
+
+describe("the route builder after a newer draft", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "GET /routes/router": ready,
+    "POST /routes/snap": [{ status: 200, body: snapped }, refusedSnap],
+    "POST /routes": { status: 200, body: { version: 1, route: sampleRoute } },
+  });
+
+  layer(appTest("/prepare/routes/new", api.layer), { buildPerTest: true })("stale", (it) => {
+    it.effect("saves and exports only the answer for the current draft", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const save = HtmlLocator.role("button", { name: "Save route" });
+        const exportButton = HtmlLocator.role("button", { name: "Export GPX" });
+        yield* play.keydown(MAP, "Enter");
+        yield* play.keydown(MAP, "Enter");
+        yield* passWait;
+        yield* play.expect(save).toBeDisabled(false);
+        yield* play.expect(exportButton).toBeDisabled(false);
+
+        // A third waypoint makes the answer stale while its request is in flight.
+        yield* play.keydown(MAP, "Enter");
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Updating route");
+        yield* play.expect(save).toBeDisabled(true);
+        yield* play.expect(exportButton).toBeDisabled(true);
+
+        // The API refuses the new draft: no line of the old draft remains.
+        yield* passWait;
+        yield* play
+          .expect(HtmlLocator.role("status"))
+          .toHaveText("Two waypoints next to each other are more than 50 km apart.");
+        yield* play.expect(save).toBeDisabled(true);
+        yield* play.expect(exportButton).toBeDisabled(true);
+        yield* play.expect(Locator.text("Route 1.00 km, +12 m climb")).toBeAbsent();
+        expect(yield* saveBodies(api, before)).toStrictEqual([]);
+      }),
+    );
+  });
+});
+
+/** A manifest of an API that serves tiles, so the builder mounts the live map. */
+const tilesAnswer = {
+  status: 200,
+  body: {
+    version: 1,
+    available: true,
+    labels: false,
+    tileUrlTemplate: null,
+    minZoom: 0,
+    maxZoom: 15,
+    bounds: { west: 3.2, south: 50.7, east: 7.3, north: 53.6 },
+    tilesetId: '"archive-1"',
+  },
+};
+
+const PanArgs = Schema.Struct({ panSeq: Schema.Int, panX: Schema.Finite, panY: Schema.Finite });
+
+/** The pan args of the live builder map that `TestHost` recorded. */
+const panArgs = Effect.gen(function* () {
+  const test = yield* TestHost.TestHost;
+  const mounts = Arr.filter(test.host.mounts(), (record) => record.mount.name === "LeveretMap");
+  return yield* Effect.forEach(mounts, (record) =>
+    Schema.decodeUnknownEffect(PanArgs)(record.mount.args),
+  );
+});
+
+describe("the route builder on a live map", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "/map/manifest": tilesAnswer,
+    "GET /routes/router": ready,
+    "POST /routes/snap": { status: 200, body: snapped },
+  });
+
+  layer(appTest("/prepare/routes/new", api.layer), { buildPerTest: true })("camera", (it) => {
+    it.effect("adds each waypoint at the camera centre after an arrow key pans the map", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.mounted(LeveretMapMount, { type: "ready" });
+        yield* play.mounted(LeveretMapMount, {
+          type: "moved",
+          metresPerPixel: 2,
+          center: { lon: 4.9, lat: 52.37 },
+        });
+        yield* play.keydown(MAP, "Enter");
+        yield* play.keydown(MAP, "ArrowRight");
+        expect(yield* panArgs).toStrictEqual([{ panSeq: 1, panX: 100, panY: 0 }]);
+        // The live map pans and reports its new centre when the move ends.
+        yield* play.mounted(LeveretMapMount, {
+          type: "moved",
+          metresPerPixel: 2,
+          center: { lon: 4.9029, lat: 52.37 },
+        });
+        yield* play.keydown(MAP, "Enter");
+        yield* passWait;
+        const [body] = yield* snapBodies(api, before);
+        expect(body?.waypoints).toStrictEqual([
+          { lat: 52.37, lon: 4.9 },
+          { lat: 52.37, lon: 4.9029 },
+        ]);
+      }),
+    );
+  });
+});
+
+/** A GPX file of the snapped line, with a rising `ele` on each point when `withEle` is true. */
+const gpxFile = (withEle: boolean): File =>
+  new File(
+    [
+      gpxFromRoute({
+        name: "Canal",
+        points: Arr.map(LINE, (point, index) => ({
+          ...point,
+          ele: withEle ? 4 + index * 5 : null,
+        })),
+        controlPoints: [],
+      }),
+    ],
+    "canal.gpx",
+    { type: "application/gpx+xml" },
+  );
+
+/** The answer of `POST /routes/elevation` in a stack without terrain data. */
+const syntheticElevation = {
+  status: 200,
+  body: {
+    version: 1,
+    routingSource: "direct",
+    fallbackReason: "unconfigured",
+    elevationGainM: 9,
+    elevationLossM: 3,
+    elevation: { source: "synthetic", distanceM: [0, 500, 1000.8], elevationM: [11, 20, 17] },
+  },
+};
+
+describe("the GPX import of the route library", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "POST /routes/elevation": syntheticElevation,
+    "POST /routes": { status: 200, body: { version: 1, route: sampleRoute } },
+  });
+  const fileInput = Locator.attr("type", "file");
+
+  /** The `POST` requests after `before` to a path that ends with `path`. */
+  const postsTo = (before: number, path: string) =>
+    Arr.filter(Arr.drop(sent(api, "POST"), before), (request) => Str.endsWith(path)(request.url));
+
+  layer(appTest("/prepare", api.layer), { buildPerTest: true })("import", (it) => {
+    it.effect("keeps the file elevations and asks the API for none", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.change(fileInput, { files: [gpxFile(true)] });
+        yield* TestHost.settle;
+        expect(postsTo(before, "/routes/elevation")).toStrictEqual([]);
+        const [body] = yield* bodiesOf(postsTo(before, "/routes"));
+        const saved = yield* Schema.decodeUnknownEffect(CreateRouteRequest)(body);
+        expect(saved.elevationGainM).toBe(10);
+        expect(saved.elevation?.source).toBe("file");
+        // The profile runs from the first to the last file elevation at the 30 m step.
+        expect(saved.elevation?.elevationM[0]).toBe(4);
+        expect(saved.elevation?.elevationM.at(-1)).toBe(14);
+      }),
+    );
+
+    it.effect("asks the API for the profile of a file without elevations and saves no climb", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.change(fileInput, { files: [gpxFile(false)] });
+        yield* TestHost.settle;
+        const [asked] = yield* bodiesOf(postsTo(before, "/routes/elevation"));
+        expect(asked).toStrictEqual({ polyline: encodePolyline(LINE) });
+        const [body] = yield* bodiesOf(postsTo(before, "/routes"));
+        expect(body).toMatchObject({
+          elevationGainM: 0,
+          elevation: syntheticElevation.body.elevation,
+        });
+      }),
+    );
+  });
+});

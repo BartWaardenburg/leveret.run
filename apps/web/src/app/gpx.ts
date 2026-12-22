@@ -1,13 +1,25 @@
 /**
  * The GPX import of the route library: the track points of a GPX file, the
- * distance, the elevation gain and the shape of the route, and the encoded
- * polyline that the API stores. A GPX file holds no waytype or surface
- * data, so an imported route has no breakdown.
+ * distance, the elevation gain, the elevation profile and the shape of the
+ * route, and the encoded polyline that the API stores. A GPX file holds no
+ * waytype or surface data, so an imported route has no breakdown.
  */
-import type { CreateRouteRequest, RouteShape } from "@leveret/contract/Routes";
+import type { CreateRouteRequest } from "@leveret/contract/Routes";
+import type { ElevationProfile } from "@leveret/contract/Routing";
+import {
+  elevationGainM,
+  elevationSamples,
+  encodePolyline,
+  pathDistanceM,
+  resampleProfile,
+  routeShape,
+} from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { Command } from "effect/ui";
+import { HtmlFiles } from "effect/ui/html";
 import { isoText } from "./format.ts";
 
 /** One track point: the position in degrees and the elevation in metres, or `null`. */
@@ -27,21 +39,6 @@ const MIN_POINTS = 2;
 
 /** The most points of a stored polyline. A longer track keeps every n-th point. */
 const MAX_POLYLINE_POINTS = 400;
-
-/** The mean radius of the earth, in metres. */
-const EARTH_RADIUS_M = 6_371_000;
-
-/** The smallest climb that counts toward the elevation gain, in metres. */
-const CLIMB_THRESHOLD_M = 3;
-
-/** A finish closer to the start than this share of the distance closes a loop. */
-const CLOSED_SHARE = 0.03;
-
-/** The closest finish to the start that always closes a loop, in metres. */
-const CLOSED_MIN_M = 150;
-
-/** The mean gap of an out-and-back between the way out and the way back, in metres. */
-const RETRACE_MAX_M = 80;
 
 const POINT_PATTERN = /<(trkpt|rtept)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1>)/gu;
 const LAT_PATTERN = /\blat\s*=\s*["']([^"']+)["']/u;
@@ -103,153 +100,6 @@ const gpxName = (text: string): string | null => {
   return name === "" ? null : name;
 };
 
-const radians = (degrees: number): number => (degrees * Math.PI) / 180;
-
-/** The great-circle distance between two points, in metres. */
-const haversineM = (
-  a: Pick<TrackPoint, "lat" | "lon">,
-  b: Pick<TrackPoint, "lat" | "lon">,
-): number => {
-  const dLat = radians(b.lat - a.lat);
-  const dLon = radians(b.lon - a.lon);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
-};
-
-/** The length of a track, in metres. */
-const trackDistanceM = (points: ReadonlyArray<TrackPoint>): number => {
-  let total = 0;
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = points[index - 1];
-    const current = points[index];
-    if (previous !== undefined && current !== undefined) {
-      total += haversineM(previous, current);
-    }
-  }
-  return total;
-};
-
-/**
- * The elevation gain of a track, in metres. A climb counts once it passes
- * `CLIMB_THRESHOLD_M` above the last low point, so GPS noise adds nothing.
- */
-export const elevationGainM = (points: ReadonlyArray<TrackPoint>): number => {
-  let gain = 0;
-  let base: number | null = null;
-  for (const point of points) {
-    if (point.ele === null) {
-      continue;
-    }
-    if (base === null || point.ele < base) {
-      base = point.ele;
-    } else if (point.ele - base >= CLIMB_THRESHOLD_M) {
-      gain += point.ele - base;
-      base = point.ele;
-    }
-  }
-  return gain;
-};
-
-/** The point at a share of the track, by index. */
-const pointAt = (points: ReadonlyArray<TrackPoint>, share: number): TrackPoint | undefined =>
-  points[Math.round(share * (points.length - 1))];
-
-/** The mean gap between the way out and the way back, in metres. */
-const retraceGapM = (points: ReadonlyArray<TrackPoint>): number => {
-  const shares = [0.1, 0.2, 0.3, 0.4];
-  let total = 0;
-  for (const share of shares) {
-    const out = pointAt(points, share);
-    const back = pointAt(points, 1 - share);
-    total += out === undefined || back === undefined ? Infinity : haversineM(out, back);
-  }
-  return total / shares.length;
-};
-
-/**
- * The shape of a track: a point-to-point route ends away from its start. A
- * closed route is an out-and-back when the way back retraces the way out,
- * and a loop otherwise.
- */
-export const routeShape = (points: ReadonlyArray<TrackPoint>, distanceM: number): RouteShape => {
-  const first = points[0];
-  const last = points[points.length - 1];
-  if (first === undefined || last === undefined) {
-    return "point_to_point";
-  }
-  const closed = haversineM(first, last) <= Math.max(CLOSED_MIN_M, distanceM * CLOSED_SHARE);
-  if (!closed) {
-    return "point_to_point";
-  }
-  return retraceGapM(points) <= RETRACE_MAX_M ? "out_and_back" : "loop";
-};
-
-/** One signed value of the encoded polyline format. */
-const encodeValue = (value: number): string => {
-  let rest = value < 0 ? ~(value << 1) : value << 1;
-  let text = "";
-  while (rest >= 0x20) {
-    text += String.fromCharCode((0x20 | (rest & 0x1f)) + 63);
-    rest >>= 5;
-  }
-  return text + String.fromCharCode(rest + 63);
-};
-
-/** Positions as an encoded polyline with five decimals, the format of most map services. */
-export const encodePolyline = (points: ReadonlyArray<Pick<TrackPoint, "lat" | "lon">>): string => {
-  let lat = 0;
-  let lon = 0;
-  let text = "";
-  for (const point of points) {
-    const nextLat = Math.round(point.lat * 1e5);
-    const nextLon = Math.round(point.lon * 1e5);
-    text += encodeValue(nextLat - lat) + encodeValue(nextLon - lon);
-    lat = nextLat;
-    lon = nextLon;
-  }
-  return text;
-};
-
-/** The values of an encoded polyline, in order. A cut value at the end is dropped. */
-const decodeValues = (text: string): ReadonlyArray<number> => {
-  const values: Array<number> = [];
-  let index = 0;
-  while (index < text.length) {
-    let result = 0;
-    let shift = 0;
-    let byte = 0x20;
-    while (byte >= 0x20 && index < text.length) {
-      byte = Option.getOrElse(Str.charCodeAt(index)(text), () => 0) - 63;
-      index += 1;
-      result |= (byte & 0x1f) << shift;
-      shift += 5;
-    }
-    if (byte >= 0x20 || byte < 0) {
-      break;
-    }
-    values.push(result & 1 ? ~(result >> 1) : result >> 1);
-  }
-  return values;
-};
-
-/** The positions of an encoded polyline. Text that is not a polyline gives fewer or no points. */
-export const decodePolyline = (
-  text: string,
-): ReadonlyArray<{ readonly lat: number; readonly lon: number }> => {
-  const values = decodeValues(text);
-  const points: Array<{ readonly lat: number; readonly lon: number }> = [];
-  let lat = 0;
-  let lon = 0;
-  for (let index = 0; index + 1 < values.length; index += 2) {
-    lat += values[index] ?? 0;
-    lon += values[index + 1] ?? 0;
-    points.push({ lat: lat / 1e5, lon: lon / 1e5 });
-  }
-  return points;
-};
-
 /** At most `MAX_POLYLINE_POINTS` points, evenly spread, with the last point kept. */
 const thinned = (points: ReadonlyArray<TrackPoint>): ReadonlyArray<TrackPoint> => {
   if (points.length <= MAX_POLYLINE_POINTS) {
@@ -269,21 +119,40 @@ const fileTitle = (filename: string): string => {
   return title === "" ? "Route" : title;
 };
 
-/** The route of a GPX file, ready for `POST /routes`, or the reason that it cannot be one. */
+/**
+ * The elevation profile of the file at the 30 m step, from every point
+ * with an `ele`, or `null` when fewer than two points have one.
+ */
+const fileProfile = (points: ReadonlyArray<TrackPoint>): ElevationProfile | null => {
+  const samples = elevationSamples(points);
+  if (samples.length < MIN_POINTS) {
+    return null;
+  }
+  const columns = resampleProfile(samples);
+  return { source: "file", distanceM: columns.distanceM, elevationM: columns.elevationM };
+};
+
+/**
+ * The route of a GPX file, ready for `POST /routes`, or the reason that it
+ * cannot be one. A file with elevations gives a `file` profile. A file
+ * without them gives no profile, so the caller asks `POST /routes/elevation`.
+ */
 export const routeFromGpx = (text: string, filename: string): GpxImport => {
   const points = gpxPoints(text);
   if (points.length < MIN_POINTS) {
     return { ok: false, reason: "The file has no track." };
   }
-  const distanceM = trackDistanceM(points);
+  const distanceM = pathDistanceM(points);
+  const elevation = fileProfile(points);
   return {
     ok: true,
     route: {
       name: gpxName(text) ?? fileTitle(filename),
       distanceM: Math.round(distanceM),
-      elevationGainM: Math.round(elevationGainM(points)),
+      elevationGainM: Math.round(elevationGainM(Arr.map(points, (point) => point.ele))),
       shape: routeShape(points, distanceM),
       polyline: encodePolyline(thinned(points)),
+      ...(elevation === null ? {} : { elevation }),
     },
   };
 };
@@ -395,13 +264,76 @@ export const gpxFromRun = (track: RunTrack): string | null => {
   );
 };
 
+/** A name in lower case letters and digits, with a hyphen between the words. */
+const slugOf = (name: string): string =>
+  Str.replace(/^-+|-+$/gu, "")(Str.replace(/[^a-z0-9]+/gu, "-")(Str.toLowerCase(name)));
+
 /** The file name of the GPX export of a run: the start day and a slug of its name. */
 export const gpxFilename = (name: string, startedAt: number): string => {
   const iso = isoText(startedAt);
   const day = iso === null ? "run" : Str.slice(0, 10)(iso);
-  const slug = Str.replace(
-    /^-+|-+$/gu,
-    "",
-  )(Str.replace(/[^a-z0-9]+/gu, "-")(Str.toLowerCase(name)));
+  const slug = slugOf(name);
   return `${day}${slug === "" ? "" : `-${slug}`}.gpx`;
 };
+
+/** The file name of the GPX export of a route: a slug of its name, or `route.gpx`. */
+export const routeGpxFilename = (name: string): string => {
+  const slug = slugOf(name);
+  return `${slug === "" ? "route" : slug}.gpx`;
+};
+
+/** The route that the GPX export of a route reads. */
+interface RouteTrack {
+  readonly name: string;
+  /** Every point of the line, with the elevation in metres or `null`. */
+  readonly points: ReadonlyArray<TrackPoint>;
+  /** The control waypoints that the runner placed. */
+  readonly controlPoints: ReadonlyArray<{ readonly lat: number; readonly lon: number }>;
+}
+
+/** The position attributes of one point, with seven decimals. */
+const positionAttributes = (point: { readonly lat: number; readonly lon: number }): string =>
+  `lat="${point.lat.toFixed(7)}" lon="${point.lon.toFixed(7)}"`;
+
+/**
+ * A route as a GPX 1.1 file: one `rte` with the control waypoints, and one
+ * `trk` with every point of the line and its elevation. The GPX 1.1 schema
+ * puts `rte` before `trk`. The import reads the track first, so a round
+ * trip keeps the line.
+ */
+export const gpxFromRoute = (route: RouteTrack): string => {
+  const name = xmlText(route.name);
+  const trackPoints = Arr.map(route.points, (point) => {
+    const ele =
+      point.ele === null || !Number.isFinite(point.ele) ? "" : `<ele>${point.ele.toFixed(1)}</ele>`;
+    return `<trkpt ${positionAttributes(point)}>${ele}</trkpt>`;
+  });
+  const routePoints = Arr.map(
+    route.controlPoints,
+    (point, index) => `<rtept ${positionAttributes(point)}><name>${index + 1}</name></rtept>`,
+  );
+  return Arr.join(
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<gpx version="1.1" creator="Leveret" xmlns="http://www.topografix.com/GPX/1/1">',
+      `<metadata><name>${name}</name></metadata>`,
+      `<rte><name>${name}</name>`,
+      ...routePoints,
+      "</rte>",
+      `<trk><name>${name}</name><type>running</type><trkseg>`,
+      ...trackPoints,
+      "</trkseg></trk>",
+      "</gpx>",
+      "",
+    ],
+    "\n",
+  );
+};
+
+/** Asks the browser to save a GPX file. */
+export const DownloadGpx = Command.make(
+  "leveret/DownloadGpx",
+  { args: { filename: Schema.String, text: Schema.String } },
+  ({ filename, text }) =>
+    HtmlFiles.download(new File([text], filename, { type: "application/gpx+xml" })),
+);

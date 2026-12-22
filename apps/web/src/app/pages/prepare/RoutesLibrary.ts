@@ -1,4 +1,10 @@
-import type { RouteBreakdownEntry, RouteShape, SavedRoute } from "@leveret/contract/Routes";
+import type {
+  CreateRouteRequest,
+  RouteBreakdownEntry,
+  RouteShape,
+  SavedRoute,
+} from "@leveret/contract/Routes";
+import { cumulativeDistancesM, decodePolyline } from "@leveret/models/Route";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
 import {
@@ -17,9 +23,10 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { numberText } from "../../format.ts";
-import { decodePolyline, routeFromGpx } from "../../gpx.ts";
+import { DownloadGpx, routeFromGpx } from "../../gpx.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
 import { routeMapData } from "../../map/mapData.ts";
+import { AppRoute } from "../../routes.ts";
 import {
   LeveretClient,
   ListRoutes,
@@ -29,6 +36,7 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { ariaFlag, loading, readFailure } from "../../view.ts";
+import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 
 /** The box of a route map: a `div` around the map drawing. */
 type MapBox<M> = Html.Element<M, never, Html.Events, HTMLDivElement, "div">;
@@ -37,7 +45,7 @@ type MapBox<M> = Html.Element<M, never, Html.Events, HTMLDivElement, "div">;
 const MAX_GPX_BYTES = 5 * 1024 * 1024;
 
 /** The name of each route shape. */
-const SHAPE_NAMES: Readonly<Record<RouteShape, string>> = {
+export const SHAPE_NAMES: Readonly<Record<RouteShape, string>> = {
   loop: "Loop",
   out_and_back: "Out and back",
   point_to_point: "Point to point",
@@ -62,11 +70,19 @@ const RoutesMessage = UiSchema.TaggedEnum({
   ConfirmedDelete: { routeId: Schema.String },
   DeletedRoute: {},
   FailedDelete: { reason: Schema.String },
+  AskedExport: { routeId: Schema.String },
+  ClosedExport: {},
+  DownloadedExport: {},
 });
 
 type RoutesMessage = typeof RoutesMessage.Type;
 
-/** Reads one GPX file in the browser and saves its route with `POST /routes`. */
+/**
+ * Reads one GPX file in the browser and saves its route with `POST /routes`.
+ * A file without elevations gets its profile from `POST /routes/elevation`.
+ * A synthetic profile saves no climb. When that call fails, the route saves
+ * without a profile.
+ */
 class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGpxRoute", {
   args: { file: Schema.instanceOf(File) },
   success: RoutesMessage,
@@ -75,6 +91,18 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
+      const withProfile = (route: CreateRouteRequest): Effect.Effect<CreateRouteRequest> =>
+        route.elevation === undefined || route.elevation === null
+          ? client.routes.elevation({ payload: { polyline: route.polyline } }).pipe(
+              Effect.map((answer): CreateRouteRequest => ({
+                ...route,
+                elevation: answer.elevation,
+                elevationGainM:
+                  answer.elevation.source === "synthetic" ? 0 : Math.round(answer.elevationGainM),
+              })),
+              Effect.orElseSucceed(() => route),
+            )
+          : Effect.succeed(route);
       return ({ file }) =>
         Effect.gen(function* () {
           const text = yield* HtmlFiles.readAsText(file);
@@ -82,7 +110,8 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
           if (!parsed.ok) {
             return RoutesMessage.FailedRoute({ reason: parsed.reason });
           }
-          const { route } = yield* client.routes.create({ payload: parsed.route });
+          const payload = yield* withProfile(parsed.route);
+          const { route } = yield* client.routes.create({ payload });
           return RoutesMessage.SavedRoute({ name: route.name });
         }).pipe(
           Effect.catch((error) =>
@@ -133,23 +162,6 @@ const GRID_COLOR = "#EFE7DA";
 /** The half length of a kilometre tick across the route line, in pixels. */
 const TICK_HALF = 4;
 
-/** The radius of the earth, in metres. */
-const EARTH_RADIUS_M = 6_371_000;
-
-/** The distance between two positions, in metres. */
-const haversineM = (
-  a: { readonly lat: number; readonly lon: number },
-  b: { readonly lat: number; readonly lon: number },
-): number => {
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad;
-  const dLon = (b.lon - a.lon) * rad;
-  const root =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(root)));
-};
-
 /** One kilometre tick: a short line across the route at a whole kilometre. */
 interface Tick {
   readonly km: number;
@@ -158,21 +170,6 @@ interface Tick {
   readonly x2: number;
   readonly y2: number;
 }
-
-/** The distance along an outline at each of its points, in metres from the first point. */
-const distancesAlong = (
-  points: ReadonlyArray<{ readonly lat: number; readonly lon: number }>,
-): ReadonlyArray<number> => {
-  const along: Array<number> = [];
-  let total = 0;
-  let previous: { readonly lat: number; readonly lon: number } | null = null;
-  for (const point of points) {
-    total += previous === null ? 0 : haversineM(previous, point);
-    along.push(total);
-    previous = point;
-  }
-  return along;
-};
 
 /**
  * The tick at `target` metres along the outline: a short line across the
@@ -214,7 +211,7 @@ const kilometreTicks = (
   projected: ReadonlyArray<RoutePoint | null>,
   distanceM: number,
 ): ReadonlyArray<Tick> => {
-  const along = distancesAlong(points);
+  const along = cumulativeDistancesM(points);
   const outline = along[along.length - 1] ?? 0;
   if (outline <= 0 || distanceM <= 0) {
     return [];
@@ -299,7 +296,10 @@ const finishMark = <M>(h: Html.H<M>, point: RoutePoint) =>
  * route in deep olive on a white edge, a tick at each kilometre, the start
  * mark, and a finish mark for a route that does not end at its start.
  */
-export const routeMap = <M>(h: Html.H<M>, route: SavedRoute): MapBox<M> => {
+export const routeMap = <M>(
+  h: Html.H<M>,
+  route: Pick<SavedRoute, "name" | "polyline" | "distanceM" | "shape">,
+): MapBox<M> => {
   const points = decodePolyline(route.polyline);
   const projected = projectRoute(
     Arr.map(points, (point) => point.lat),
@@ -512,13 +512,27 @@ const KEEP_ROUTE_BUTTON = Html.ref("RouteDeleteKeep", "button");
 /** The Delete button of the route whose confirmation was just cancelled. */
 const DELETE_ROUTE_BUTTON = Html.ref("RouteDeleteTrigger", "button");
 
-/** The foot of a route card: the quiet Delete button, or the delete confirmation. */
+/** The Export GPX button of the route whose export dialog opened last. */
+const EXPORT_ROUTE_BUTTON = Html.ref("RouteExportTrigger", "button");
+
+/** The export of a saved route. */
+const savedRouteExport = (route: SavedRoute): RouteExport => ({
+  name: route.name,
+  polyline: route.polyline,
+  distanceM: route.distanceM,
+  elevationGainM: route.elevationGainM,
+  controlPoints: route.controlPoints,
+  elevation: route.elevation,
+});
+
+/** The foot of a route card: the Export GPX and Delete buttons, or the delete confirmation. */
 const cardFoot = (
   h: Html.H<RoutesMessage>,
   route: SavedRoute,
   confirming: string | null,
   deleting: string | null,
   focusRouteId: string | null,
+  exportOpener: string | null,
 ) =>
   confirming === route.id
     ? h.div
@@ -541,7 +555,11 @@ const cardFoot = (
             .children("Keep"),
         )
     : h.div.class("rr-prep-card-foot").children(
-        h.span(),
+        (exportOpener === route.id ? h.button.ref(EXPORT_ROUTE_BUTTON) : h.button)
+          .attrs({ type: "button", "aria-label": `Export ${route.name} as GPX` })
+          .class("rr-button", "rr-button-quiet")
+          .on("click", RoutesMessage.AskedExport({ routeId: route.id }))
+          .children(icon(h, "download", 14), "Export GPX"),
         (focusRouteId === route.id ? h.button.ref(DELETE_ROUTE_BUTTON) : h.button)
           .attrs({ type: "button", "aria-label": `Delete ${route.name}` })
           .class("rr-button", "rr-button-quiet")
@@ -561,6 +579,7 @@ const routeCard = (
   confirming: string | null,
   deleting: string | null,
   focusRouteId: string | null,
+  exportOpener: string | null,
 ) =>
   h.article
     .key(route.id)
@@ -599,14 +618,21 @@ const routeCard = (
               fact(h, "Climb", `+${numberText(route.elevationGainM)}`, "m", null),
             ),
           breakdownRow(h, "Surface", route.surfaceBreakdown),
-          cardFoot(h, route, confirming, deleting, focusRouteId),
+          cardFoot(h, route, confirming, deleting, focusRouteId, exportOpener),
         ),
     );
 
-/** The outcome line of a failed write or a delete, or `null`. A saved import shows in the import bar. */
-const noticeLine = <M>(h: Html.H<M>, notice: Notice) => {
+/**
+ * The outcome line of a failed write or a delete, or `null`. A saved import
+ * shows in the import bar. A route that the builder saved shows here until
+ * the next write.
+ */
+const noticeLine = <M>(h: Html.H<M>, notice: Notice, built: string | null) => {
   switch (notice._tag) {
     case "None":
+      return built === null
+        ? null
+        : h.p.attr("role", "status").class("rr-status").children(`Route saved: ${built}`);
     case "Saved":
       return null;
     case "Deleted":
@@ -627,6 +653,10 @@ const GPX_INPUT_ID = "rr-prep-gpx-input";
  */
 const gpxImport = (h: Html.H<RoutesMessage>, importing: boolean, notice: Notice) =>
   h.div.class("rr-prep-import").children(
+    h.a
+      .attrs({ href: AppRoute.RouteBuilder.href() })
+      .class("rr-button", "rr-prep-new-route")
+      .children(icon(h, "plus", 14), "New route"),
     h.div.class("rr-prep-drop").children(
       h.div
         .class("rr-prep-drop-zone")
@@ -660,6 +690,24 @@ const gpxImport = (h: Html.H<RoutesMessage>, importing: boolean, notice: Notice)
     ),
   );
 
+/** The saved route with an open export dialog, or `null`. */
+const exportedRoute = (
+  routes: AsyncResult.AsyncResult<{ readonly routes: ReadonlyArray<SavedRoute> }, unknown>,
+  routeId: string | null,
+): SavedRoute | null =>
+  routeId === null || !AsyncResult.isSuccess(routes)
+    ? null
+    : Option.getOrNull(Arr.findFirst(routes.value.routes, (route) => route.id === routeId));
+
+/** The export of the route with an open export dialog, or `null`. */
+const exportOf = (
+  routes: AsyncResult.AsyncResult<{ readonly routes: ReadonlyArray<SavedRoute> }, unknown>,
+  routeId: string | null,
+): RouteExport | null => {
+  const route = exportedRoute(routes, routeId);
+  return route === null ? null : savedRouteExport(route);
+};
+
 /** The number of Personal Stretches on each route, by route id. */
 const stretchCounts = (
   stretches: ReadonlyArray<{ readonly routeId: string | null }>,
@@ -680,13 +728,16 @@ const stretchCounts = (
  */
 export const RoutesLibrary = Html.component({
   name: "RoutesLibrary",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, saved: Schema.NullOr(Schema.String) }),
   model: Schema.Struct({
     importing: Schema.Boolean,
     confirming: Schema.NullOr(Schema.String),
     deleting: Schema.NullOr(Schema.String),
     focusRouteId: Schema.NullOr(Schema.String),
     notice: Notice,
+    exporting: Schema.NullOr(Schema.String),
+    /** The route whose Export GPX button opened the dialog last, so the focus returns to it. */
+    exportOpener: Schema.NullOr(Schema.String),
   }),
   message: RoutesMessage,
   queries: {
@@ -701,6 +752,8 @@ export const RoutesLibrary = Html.component({
       deleting: null,
       focusRouteId: null,
       notice: Notice.None(),
+      exporting: null,
+      exportOpener: null,
     }),
     update: {
       ChoseGpx: ($, { files }) => {
@@ -737,6 +790,21 @@ export const RoutesLibrary = Html.component({
         }),
       FailedDelete: ($, { reason }) =>
         $.evolve({ deleting: null, notice: Notice.Failed({ reason }) }),
+      AskedExport: ($, { routeId }) => $.evolve({ exporting: routeId, exportOpener: routeId }),
+      ClosedExport: ($) =>
+        $.evolve({ exporting: null }).run(
+          HtmlCommand.focus(EXPORT_ROUTE_BUTTON, () => Component.noop),
+        ),
+      DownloadedExport: ($) => {
+        const route = exportedRoute($.queries.routes, $.model.exporting);
+        const step = $.evolve({ exporting: null });
+        return route === null
+          ? step
+          : step.run(
+              DownloadGpx.make(routeGpxFile(savedRouteExport(route))).pipe(Command.asNoop),
+              HtmlCommand.focus(EXPORT_ROUTE_BUTTON, () => Component.noop),
+            );
+      },
     },
     view: (h, model) => {
       const counts = AsyncResult.isSuccess(h.queries.stretches)
@@ -747,7 +815,7 @@ export const RoutesLibrary = Html.component({
         .attr("aria-label", "Routes")
         .children(
           gpxImport(h, model.importing, model.notice),
-          noticeLine(h, model.notice),
+          noticeLine(h, model.notice, h.props.saved),
           AsyncResult.match(h.queries.routes, {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
@@ -765,9 +833,14 @@ export const RoutesLibrary = Html.component({
                           model.confirming,
                           model.deleting,
                           model.focusRouteId,
+                          model.exportOpener,
                         ),
                       ),
                     ),
+          }),
+          exportDialog(h, exportOf(h.queries.routes, model.exporting), {
+            cancel: RoutesMessage.ClosedExport(),
+            download: RoutesMessage.DownloadedExport(),
           }),
         );
     },

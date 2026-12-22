@@ -2,13 +2,8 @@ import type { RunSummary } from "@leveret/contract/Runs";
 import { THRESHOLD_5X4M_WORKOUT } from "@leveret/workouts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
-import {
-  decodePolyline,
-  elevationGainM,
-  encodePolyline,
-  routeFromGpx,
-  routeShape,
-} from "../src/app/gpx.ts";
+import { decodePolyline, elevationGainM, encodePolyline, routeShape } from "@leveret/models/Route";
+import { routeFromGpx } from "../src/app/gpx.ts";
 import {
   applyAdaptation,
   newAdaptation,
@@ -53,11 +48,9 @@ describe("the GPX import", () => {
   });
 
   it("counts a climb only past 3 m above the last low point, so GPS noise adds nothing", () => {
-    const track = (elevations: ReadonlyArray<number | null>) =>
-      Arr.map(elevations, (ele) => ({ lat: 52, lon: 5, ele }));
-    expect(elevationGainM(track([10, 12, 10, 12, 10, 12]))).toBe(0);
-    expect(elevationGainM(track([10, 12, 11, 14, 20, 18, 30]))).toBe(22);
-    expect(elevationGainM(track([null, 10, null, 20]))).toBe(10);
+    expect(elevationGainM([10, 12, 10, 12, 10, 12])).toBe(0);
+    expect(elevationGainM([10, 12, 11, 14, 20, 18, 30])).toBe(22);
+    expect(elevationGainM([null, 10, null, 20])).toBe(10);
   });
 
   it("tells a loop, an out-and-back and a point-to-point route apart", () => {

@@ -2,6 +2,7 @@
  * Saved GPX route schemas shared across the API Worker, web app, and Swift clients.
  */
 import * as Schema from "effect/Schema";
+import { ElevationProfile, RouteCoordinate, RoutePreference } from "./Routing.ts";
 import { RUN_DOCUMENT_VERSION } from "./Runs.ts";
 
 const Version = Schema.Literal(RUN_DOCUMENT_VERSION).check(Schema.isInt());
@@ -36,6 +37,12 @@ export const SavedRoute = Schema.Struct({
   surfaceBreakdown: Schema.Array(RouteBreakdownEntry),
   waytypeBreakdown: Schema.Array(RouteBreakdownEntry),
   polyline: Schema.String,
+  /** The control waypoints of a drawn route. Empty for an imported route. */
+  controlPoints: Schema.Array(RouteCoordinate),
+  /** The line simplified for the watch, encoded with five decimals. */
+  watchPolyline: Schema.String,
+  /** The elevation profile, or `null` when the route has none. */
+  elevation: Schema.NullOr(ElevationProfile),
   changeSeq: Schema.Int,
 }).annotate({ identifier: "SavedRoute" });
 
@@ -58,6 +65,12 @@ export const CreateRouteRequest = Schema.Struct({
   surfaceBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
   waytypeBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
   polyline: Schema.String,
+  /** The control waypoints of a drawn route. */
+  controlPoints: Schema.optional(Schema.Array(RouteCoordinate)),
+  /** The line simplified for the watch. The API simplifies `polyline` when it is absent. */
+  watchPolyline: Schema.optional(Schema.String),
+  elevation: Schema.optional(Schema.NullOr(ElevationProfile)),
+  preference: Schema.optional(RoutePreference),
 }).annotate({ identifier: "CreateRouteRequest" });
 
 export type CreateRouteRequest = typeof CreateRouteRequest.Type;

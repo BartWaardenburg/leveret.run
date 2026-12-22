@@ -4,6 +4,7 @@ import { Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ariaFlag, pageHeading } from "../view.ts";
 import { PrepareRibbon } from "./prepare/PrepareRibbon.ts";
+import { RouteBuilder } from "./prepare/RouteBuilder.ts";
 import { RoutesLibrary } from "./prepare/RoutesLibrary.ts";
 import { StretchesLibrary } from "./prepare/StretchesLibrary.ts";
 import { WorkoutBuilder } from "./prepare/WorkoutBuilder.ts";
@@ -95,11 +96,17 @@ const tabList = (h: Html.H<typeof PrepareMessage.Type>, current: PrepareTab) =>
  * and a GPX import, the Personal Stretches with their attempts,
  * and the workout catalogue with the W' builder. The page title and the
  * telemetry ribbon above the page follow the chosen tab, as the separate
- * screens of the Paper design show them.
+ * screens of the Paper design show them. With `builder`, the page shows the
+ * route builder in place of the tabs. `saved` names a route that the
+ * builder just saved.
  */
 export const PreparePage = Html.component({
   name: "PreparePage",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    builder: Schema.Boolean,
+    saved: Schema.NullOr(Schema.String),
+  }),
   model: Schema.Struct({ tab: PrepareTab }),
   message: PrepareMessage,
 }).make({
@@ -112,10 +119,16 @@ export const PreparePage = Html.component({
   head: () => [Head.title("Prepare")],
   view: (h, model) => {
     const userId = h.props.userId;
+    if (h.props.builder) {
+      return h.div.children(RouteBuilder(h, { key: `builder-${userId}`, props: { userId } }));
+    }
     const panel = (() => {
       switch (model.tab) {
         case "routes":
-          return RoutesLibrary(h, { key: `routes-${userId}`, props: { userId } });
+          return RoutesLibrary(h, {
+            key: `routes-${userId}`,
+            props: { userId, saved: h.props.saved },
+          });
         case "stretches":
           return StretchesLibrary(h, { key: `stretches-${userId}`, props: { userId } });
         case "workouts":

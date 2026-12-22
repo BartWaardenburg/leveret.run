@@ -27,6 +27,11 @@ import {
 } from "../../packages/contract/src/Recording.ts";
 import { RecordsDocument } from "../../packages/contract/src/Records.ts";
 import {
+  RouteElevationResponse,
+  RouterStatus,
+  SnapRouteResponse,
+} from "../../packages/contract/src/Routing.ts";
+import {
   DeleteRouteResponse,
   RouteListDocument,
   RouteResponse,
@@ -499,7 +504,7 @@ test(
     );
     expect(upgraded.status).toBe(200);
     expect(upgraded.data).toEqual({
-      schemaVersion: 8,
+      schemaVersion: 9,
       changeSeq: 2,
       workouts: [
         {
@@ -531,7 +536,7 @@ test(
       WriteResult,
     );
     expect(write3.status).toBe(200);
-    expect(write3.data).toEqual({ schemaVersion: 8, changeSeq: 3 });
+    expect(write3.data).toEqual({ schemaVersion: 9, changeSeq: 3 });
 
     const otherUser = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userB}/snapshot`),
@@ -539,7 +544,7 @@ test(
     );
     expect(otherUser.status).toBe(200);
     expect(otherUser.data).toEqual({
-      schemaVersion: 8,
+      schemaVersion: 9,
       changeSeq: 0,
       workouts: [],
       plannedRuns: [],
@@ -548,13 +553,17 @@ test(
 );
 
 test(
-  "rejects unauthenticated GET /runs and GET /runs/next with 401",
+  "rejects unauthenticated runs and routing requests with 401",
   Effect.gen(function* () {
     const { apiUrl } = yield* context;
     const unauthRuns = yield* sendText(HttpClientRequest.get(`${apiUrl}/runs`));
     expect(unauthRuns.status).toBe(401);
     const unauthNext = yield* sendText(HttpClientRequest.get(`${apiUrl}/runs/next`));
     expect(unauthNext.status).toBe(401);
+    const unauthSnap = yield* sendText(HttpClientRequest.post(`${apiUrl}/routes/snap`));
+    expect(unauthSnap.status).toBe(401);
+    const unauthRouter = yield* sendText(HttpClientRequest.get(`${apiUrl}/routes/router`));
+    expect(unauthRouter.status).toBe(401);
   }),
 );
 
@@ -1254,6 +1263,42 @@ test(
       RouteListDocument,
     );
     expect(routes.data.routes).toHaveLength(1);
+
+    // Routing without a Valhalla service: direct legs and a synthetic profile.
+    const snapped = yield* postJson(
+      `${apiUrl}/routes/snap`,
+      {
+        waypoints: [
+          { lat: 52.3731, lon: 4.8926 },
+          { lat: 52.3747, lon: 4.8841 },
+          { lat: 52.3615, lon: 4.8785 },
+        ],
+        preference: "pedestrian",
+        snapToPaths: true,
+      },
+      SnapRouteResponse,
+      headers,
+    );
+    expect(snapped.status).toBe(200);
+    expect(snapped.data.routingSource).toBe("direct");
+    expect(snapped.data.fallbackReason).toBe("unconfigured");
+    expect(snapped.data.distanceM).toBeCloseTo(2120, 0);
+    expect(snapped.data.legs).toHaveLength(2);
+
+    const lineElevation = yield* postJson(
+      `${apiUrl}/routes/elevation`,
+      { polyline: snapped.data.polyline },
+      RouteElevationResponse,
+      headers,
+    );
+    expect(lineElevation.status).toBe(200);
+    expect(lineElevation.data.elevation.source).toBe("synthetic");
+
+    const router = yield* sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/routes/router`), headers),
+      RouterStatus,
+    );
+    expect(router.data).toEqual({ version: 1, configured: false, state: "unconfigured" });
 
     // Stretches: create with an attempt and verify efficiencyWPerBpm, then list.
     const createdStretch = yield* postJson(

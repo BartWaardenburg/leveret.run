@@ -68,6 +68,9 @@ const MountArgs = Schema.Struct({
   interactive: MapInteraction,
   zoomSeq: Schema.Int,
   zoomDelta: Schema.Finite,
+  panSeq: Schema.Int,
+  panX: Schema.Finite,
+  panY: Schema.Finite,
 });
 type MountArgs = typeof MountArgs.Type;
 
@@ -81,7 +84,7 @@ const styleOf = (args: MountArgs): MapStyle =>
 
 const sameData = Schema.toEquivalence(MapData);
 
-/** Gives each new value of the args to the map: the data, the style or a zoom step. */
+/** Gives each new value of the args to the map: the data, the style, a zoom step or a pan. */
 const follow = (
   map: LeveretMap,
   initial: MountArgs,
@@ -98,6 +101,9 @@ const follow = (
       }
       if (previous.zoomSeq !== next.zoomSeq) {
         map.zoomBy(next.zoomDelta);
+      }
+      if (previous.panSeq !== next.panSeq) {
+        map.panBy(next.panX, next.panY);
       }
       previous = next;
     }),
@@ -142,7 +148,7 @@ export const LeveretMapMount = Mount.makeStream(
 const MapCanvasMessage = UiSchema.TaggedEnum({
   Readied: {},
   Failed: {},
-  Moved: { metresPerPixel: Schema.Finite },
+  Moved: { metresPerPixel: Schema.Finite, lon: Schema.Finite, lat: Schema.Finite },
   Clicked: { lon: Schema.Finite, lat: Schema.Finite },
   MovedWaypoint: { id: Schema.String, lon: Schema.Finite, lat: Schema.Finite },
   SelectedWaypoint: { id: Schema.String },
@@ -151,6 +157,8 @@ const MapCanvasMessage = UiSchema.TaggedEnum({
 
 /** What the map tells its parent. A route builder reads them; a review map ignores them. */
 const MapCanvasEvents = UiSchema.TaggedEnum({
+  /** The camera stopped at a new centre. */
+  CameraMoved: { lon: Schema.Finite, lat: Schema.Finite },
   Clicked: { lon: Schema.Finite, lat: Schema.Finite },
   WaypointMoved: { id: Schema.String, lon: Schema.Finite, lat: Schema.Finite },
   WaypointSelected: { id: Schema.String },
@@ -164,7 +172,11 @@ const messageOf = (event: MapEvent): typeof MapCanvasMessage.Type => {
     case "failed":
       return MapCanvasMessage.Failed();
     case "moved":
-      return MapCanvasMessage.Moved({ metresPerPixel: event.metresPerPixel });
+      return MapCanvasMessage.Moved({
+        metresPerPixel: event.metresPerPixel,
+        lon: event.center.lon,
+        lat: event.center.lat,
+      });
     case "clicked":
       return MapCanvasMessage.Clicked({ lon: event.lon, lat: event.lat });
     case "waypointMoved":
@@ -205,11 +217,23 @@ const sources = (
         glyphs: manifest.labels ? API_GLYPHS : null,
       };
 
+/** A pan of the camera in pixels. A new `seq` moves the camera by `x` east and `y` south. */
+const MapPan = Schema.Struct({ seq: Schema.Int, x: Schema.Finite, y: Schema.Finite });
+
+/** The pan fields of the mount args. A map without a `pan` prop never pans. */
+const panArgs = (
+  pan: typeof MapPan.Type | undefined,
+): Pick<MountArgs, "panSeq" | "panX" | "panY"> =>
+  pan === undefined
+    ? { panSeq: 0, panX: 0, panY: 0 }
+    : { panSeq: pan.seq, panX: pan.x, panY: pan.y };
+
 /**
  * A map with a fallback. The caller passes the SVG map of today as the
  * `fallback` slot. When the API serves tiles, the browser mounts MapLibre over
  * it, and the live state hides the fallback. `frame` sets the size rules,
- * and `interactive` sets the gestures and the zoom buttons.
+ * `interactive` sets the gestures and the zoom buttons, and `pan` lets a
+ * parent move the camera from its own keyboard handler.
  */
 export const MapCanvas = Html.component({
   name: "MapCanvas",
@@ -218,6 +242,7 @@ export const MapCanvas = Html.component({
     interactive: MapInteraction,
     label: Schema.String,
     frame: MapFrame,
+    pan: Schema.optionalKey(MapPan),
   }),
   model: Schema.Struct({
     state: MapState,
@@ -235,7 +260,8 @@ export const MapCanvas = Html.component({
     update: {
       Readied: ($) => $.evolve({ state: "live" }),
       Failed: ($) => $.evolve({ state: "failed" }),
-      Moved: ($, { metresPerPixel }) => $.evolve({ metresPerPixel }),
+      Moved: ($, { metresPerPixel, lon, lat }) =>
+        $.evolve({ metresPerPixel }).emit(MapCanvasEvents.CameraMoved({ lon, lat })),
       Clicked: ($, point) => $.evolve({}).emit(MapCanvasEvents.Clicked(point)),
       MovedWaypoint: ($, waypoint) => $.evolve({}).emit(MapCanvasEvents.WaypointMoved(waypoint)),
       SelectedWaypoint: ($, { id }) => $.evolve({}).emit(MapCanvasEvents.WaypointSelected({ id })),
@@ -265,6 +291,7 @@ export const MapCanvas = Html.component({
                     interactive: h.props.interactive,
                     zoomSeq: model.zoomSeq,
                     zoomDelta: model.zoomDelta,
+                    ...panArgs(h.props.pan),
                   }).pipe(Mount.map(messageOf)),
                 ),
           live && h.props.interactive !== "none"

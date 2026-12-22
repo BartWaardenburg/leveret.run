@@ -6,11 +6,12 @@
  */
 import type { RunDetailDocument } from "@leveret/contract/Runs";
 import type { CreateStretchRequest } from "@leveret/contract/Stretches";
+import { elevationGainM } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { finite } from "./format.ts";
-import { elevationGainM } from "./gpx.ts";
+import { typedNumber } from "./forms.ts";
 import { isoDate } from "./runStats.ts";
 
 /** A time range of a run, in whole seconds from the start. */
@@ -127,10 +128,7 @@ export const rangeSummary = (detail: RunDetailDocument, range: TimeRange): Range
     averagePowerW: meanOf(columns.powerW, from, to),
     averageHeartRateBpm: meanOf(columns.heartRateBpm, from, to),
     averageCadenceSpm: meanOf(columns.cadenceSpm, from, to),
-    elevationGainM:
-      altitudes.length < 2
-        ? null
-        : elevationGainM(Arr.map(altitudes, (ele) => ({ lat: 0, lon: 0, ele }))),
+    elevationGainM: altitudes.length < 2 ? null : elevationGainM(altitudes),
     avgGradePct:
       firstAltitude === null || lastAltitude === null || distanceM === null || distanceM <= 0
         ? null
@@ -155,13 +153,6 @@ export const stretchDraft = (
     summary.elevationGainM === null ? "0" : String(Math.round(summary.elevationGainM)),
 });
 
-/** A number that the runner typed, or `null` for empty or invalid text. */
-const typed = (text: string): number | null => {
-  const trimmed = Str.trim(text);
-  const value = Number(trimmed);
-  return trimmed === "" || !Number.isFinite(value) ? null : value;
-};
-
 /** A value rounded to one decimal. */
 const tenths = (value: number): number => Math.round(value * 10) / 10;
 
@@ -185,7 +176,7 @@ export const stretchFromRange = (
   if (name === "") {
     return { ok: false, field: "name", reason: "Enter a name." };
   }
-  const distanceM = typed(draft.distanceM);
+  const distanceM = typedNumber(draft.distanceM);
   if (distanceM === null || distanceM <= 0) {
     return {
       ok: false,
@@ -193,7 +184,7 @@ export const stretchFromRange = (
       reason: "Distance must be a positive number of metres.",
     };
   }
-  const gain = typed(draft.elevationGainM) ?? 0;
+  const gain = typedNumber(draft.elevationGainM) ?? 0;
   if (gain < 0) {
     return { ok: false, field: "elevationGainM", reason: "Gain cannot be negative." };
   }

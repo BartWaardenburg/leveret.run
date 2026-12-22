@@ -4,6 +4,7 @@
  * time, and the Garmin track point extensions for heart rate, cadence,
  * power, and air temperature.
  */
+import { haversineM } from "@leveret/models/Route";
 import { summarizeRunColumns } from "@leveret/models/Trim";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
@@ -131,18 +132,6 @@ export const isGpxRunType = (activityType: string): boolean => {
   return normalized === "9" || Str.includes("run")(normalized);
 };
 
-const radians = (degrees: number): number => (degrees * Math.PI) / 180;
-
-/** The great-circle distance between two positions in metres. */
-const haversineM = (a: TrackPoint, b: TrackPoint): number => {
-  const dLat = radians(b.lat - a.lat);
-  const dLon = radians(b.lon - a.lon);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
-};
-
 const round1 = (value: number): number => Math.round(value * 10) / 10;
 
 const nulls = (length: number): Array<number | null> => Arr.makeBy(length, () => null);
@@ -164,7 +153,7 @@ const buildColumns = (points: ReadonlyArray<TrackPoint>, startMs: number): RunSa
   for (const point of points) {
     const sec = Math.round((point.atMs - startMs) / 1000);
     if (previous !== null) {
-      const stepM = haversineM(previous, point);
+      const stepM = haversineM(previous, point, EARTH_RADIUS_M);
       const stepSec = (point.atMs - previous.atMs) / 1000;
       cumulativeM += stepM;
       speedMps[sec] = stepSec > 0 ? Math.round((stepM / stepSec) * 1000) / 1000 : null;
