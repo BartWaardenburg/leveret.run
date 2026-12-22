@@ -79,10 +79,22 @@ import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } 
 const RaceDistanceSchema = Schema.Literals(["5k", "10k", "half", "marathon"]);
 const AdaptationSchema = PlanAdaptationKind;
 
-/** The result of the last save of the plan: nothing to report, saved, or failed. */
-const SaveState = Schema.Literals(["idle", "saved", "failed"]);
+/**
+ * The saves of the plan. Each change of the goal or the block makes a new
+ * edit with the next number, and edit 0 is the plan that the editor opened
+ * with. `shown` is the edit on the screen, `stored` is the edit that the API
+ * has, and `sending` holds the edits on their way. An edit that is neither
+ * stored nor on its way is not saved. `failure` tells why the save of the
+ * shown edit failed.
+ */
+const PlanSaves = Schema.Struct({
+  shown: Schema.Int,
+  stored: Schema.Int,
+  sending: Schema.Array(Schema.Int),
+  failure: Schema.NullOr(Schema.String),
+});
 
-type SaveState = typeof SaveState.Type;
+type PlanSaves = typeof PlanSaves.Type;
 
 /** The block weeks and the adaptations of a plan. */
 const PlanBlockSchema = Schema.Struct({
@@ -113,9 +125,7 @@ const PlanModel = Schema.Struct({
   changeKind: AdaptationSchema,
   changeWeek: Schema.Int,
   previewing: Schema.Boolean,
-  saving: Schema.Int,
-  saveState: SaveState,
-  saveFailure: Schema.NullOr(Schema.String),
+  saves: PlanSaves,
 });
 
 type PlanModel = typeof PlanModel.Type;
@@ -134,14 +144,14 @@ const PlanMessage = UiSchema.TaggedEnum({
   RemovedChange: { index: Schema.Int },
   UndidChanges: {},
   RetriedSave: {},
-  SavedPlan: { document: TrainingPlanDocument },
-  FailedPlan: { reason: Schema.String },
+  SavedPlan: { edit: Schema.Int, document: TrainingPlanDocument },
+  FailedPlan: { edit: Schema.Int, reason: Schema.String },
 });
 
 type PlanMessage = typeof PlanMessage.Type;
 
 /**
- * Saves the whole plan with `PUT /plan`. The saves run one after the other,
+ * Saves the whole plan of one edit with `PUT /plan`. The saves run one after the other,
  * so the API keeps the last change of the runner. The save does not touch
  * the query cache: `StorePlan` writes the saved plan after a success. A
  * failed save leaves the cache as it is, so the page keeps the editor with
@@ -150,6 +160,7 @@ type PlanMessage = typeof PlanMessage.Type;
 class PutPlan extends Command.Service<PutPlan>()("leveret/PutPlan", {
   args: {
     userId: Schema.String,
+    edit: Schema.Int,
     goalRace: Schema.NullOr(GoalRace),
     block: PlanBlockSchema,
   },
@@ -159,11 +170,11 @@ class PutPlan extends Command.Service<PutPlan>()("leveret/PutPlan", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, goalRace, block }) =>
+      return ({ userId, edit, goalRace, block }) =>
         client.plan.put({ payload: planRequest(goalRace, block) }).pipe(
           Effect.match({
-            onSuccess: (document) => PlanMessage.SavedPlan({ document }),
-            onFailure: (error) => PlanMessage.FailedPlan({ reason: writeFailureText(error) }),
+            onSuccess: (document) => PlanMessage.SavedPlan({ edit, document }),
+            onFailure: (error) => PlanMessage.FailedPlan({ edit, reason: writeFailureText(error) }),
           }),
           asUser(userId),
         );
@@ -242,33 +253,61 @@ const goalEdit = (
   return goalRace === model.goalRace ? null : { goalRace, block };
 };
 
-/** The save fields of a model while one more save is on its way. */
-const savingFields = (model: PlanModel): Pick<PlanModel, "saving" | "saveFailure"> => ({
-  saving: model.saving + 1,
-  saveFailure: null,
+/** The saves of an editor that just opened. */
+const NO_SAVES: PlanSaves = { shown: 0, stored: 0, sending: [], failure: null };
+
+/** The saves after a new edit that no save sends. */
+const withEdit = (saves: PlanSaves): PlanSaves => ({
+  ...saves,
+  shown: saves.shown + 1,
+  failure: null,
 });
 
-/** The save of a goal race and a block. */
-const saveOf = (userId: string, goalRace: GoalRace | null, block: PlanBlock) =>
-  PutPlan.make({ userId, goalRace, block });
+/** The saves while the shown edit is on its way. */
+const withSending = (saves: PlanSaves): PlanSaves => ({
+  ...saves,
+  sending: [...saves.sending, saves.shown],
+  failure: null,
+});
 
-/** Tells the plan ribbon that a save of `goalRace` is on its way. */
-const savingOf = (userId: string, goalRace: GoalRace | null) =>
-  PlanSave.set(userId, { kind: "saving", goalRace });
+/** The edits on their way after the oldest save of an edit ends. */
+const withoutSending = (saves: PlanSaves, edit: number): ReadonlyArray<number> => {
+  const index = saves.sending.indexOf(edit);
+  return Arr.filter(saves.sending, (_, at) => at !== index);
+};
 
-/**
- * Tells the plan ribbon the save state after one save ends: saving while
- * more saves are on their way, else the result of the last save.
- */
-const settledOf = (
-  userId: string,
-  model: Pick<PlanModel, "saving" | "goalRace">,
-  result: "saved" | "failed",
-) =>
-  PlanSave.set(userId, {
-    kind: model.saving > 1 ? "saving" : result,
-    goalRace: model.goalRace,
-  });
+/** The saves after the API stored an edit. */
+const withStored = (saves: PlanSaves, edit: number): PlanSaves => ({
+  ...saves,
+  stored: edit,
+  sending: withoutSending(saves, edit),
+});
+
+/** The saves after the save of an edit failed. The reason shows only for the shown edit. */
+const withFailure = (saves: PlanSaves, edit: number, reason: string): PlanSaves => ({
+  ...saves,
+  sending: withoutSending(saves, edit),
+  failure: edit === saves.shown ? reason : saves.failure,
+});
+
+/** Where the shown edit is: on its way to the API, stored, or not saved. */
+const shownEditState = ({ shown, stored, sending }: PlanSaves): "saving" | "saved" | "failed" => {
+  if (Arr.contains(sending, shown)) {
+    return "saving";
+  }
+  return stored === shown ? "saved" : "failed";
+};
+
+/** Tells the plan ribbon where the shown edit of an editor is. */
+const tellRibbon = (userId: string, saves: PlanSaves, goalRace: GoalRace | null) =>
+  PlanSave.set(userId, { kind: shownEditState(saves), goalRace });
+
+/** The commands that send the shown edit: its save, and the news for the plan ribbon. */
+const sendEdit = (userId: string, saves: PlanSaves, goalRace: GoalRace | null, block: PlanBlock) =>
+  [
+    PutPlan.make({ userId, edit: saves.shown, goalRace, block }),
+    tellRibbon(userId, saves, goalRace),
+  ] as const;
 
 /** The default goal time of each race distance, in seconds. */
 const DEFAULT_GOAL_SEC: Readonly<Record<RaceDistance, number>> = {
@@ -333,9 +372,7 @@ const initialModel = (saved: TrainingPlan | null): PlanModel => ({
   history: [],
   changeKind: "vacation",
   previewing: false,
-  saving: 0,
-  saveState: "idle",
-  saveFailure: null,
+  saves: NO_SAVES,
 });
 
 /** The adaptation that a model previews or applies, from the start of its week. */
@@ -1416,19 +1453,17 @@ type SaveView = "saving" | "saved" | "starter" | "invalid" | "failed";
 
 /** The save view of a model. A plan with an invalid goal never shows as saved. */
 const saveView = (
-  model: Pick<PlanModel, "saving" | "saveState" | "goalInvalid" | "goal" | "distance">,
+  model: Pick<PlanModel, "saves" | "goalInvalid" | "goal" | "distance">,
   hasSavedPlan: boolean,
 ): SaveView => {
-  if (model.saving > 0) {
-    return "saving";
-  }
-  if (model.saveState === "failed") {
-    return "failed";
+  const state = shownEditState(model.saves);
+  if (state !== "saved") {
+    return state;
   }
   if (model.goalInvalid || parseGoalClock(model.goal, model.distance) === null) {
     return "invalid";
   }
-  return model.saveState === "saved" || hasSavedPlan ? "saved" : "starter";
+  return model.saves.stored > 0 || hasSavedPlan ? "saved" : "starter";
 };
 
 /** The text and the class of each save view without a failure. */
@@ -1444,10 +1479,7 @@ const SAVE_TEXTS: Readonly<
 /** The save status of the plan: saving, saved, the starter plan, or a failure with a retry. */
 const saveStatus = (
   h: Html.H<PlanMessage>,
-  model: Pick<
-    PlanModel,
-    "saving" | "saveState" | "saveFailure" | "goalInvalid" | "goal" | "distance"
-  >,
+  model: Pick<PlanModel, "saves" | "goalInvalid" | "goal" | "distance">,
   hasSavedPlan: boolean,
   old: boolean,
 ) => {
@@ -1461,7 +1493,9 @@ const saveStatus = (
           .attr("role", "alert")
           .class("rr-alert")
           .children(
-            model.saveFailure === null ? "Plan not saved." : `Plan not saved. ${model.saveFailure}`,
+            model.saves.failure === null
+              ? "Plan not saved."
+              : `Plan not saved. ${model.saves.failure}`,
           ),
         h.button
           .attr("type", "button")
@@ -1544,14 +1578,15 @@ const PlanEditor = Html.component({
         }
         const goalSec = DEFAULT_GOAL_SEC[value];
         const goalRace = goalRaceWith($.model.goalRace, value, goalSec, $.model.startDate);
+        const saves = withSending(withEdit($.model.saves));
         return $.evolve({
           distance: value,
           goal: clockText(goalSec),
           goalInvalid: false,
           goalRace,
           block,
-          ...savingFields($.model),
-        }).run(saveOf($.props.userId, goalRace, block), savingOf($.props.userId, goalRace));
+          saves,
+        }).run(...sendEdit($.props.userId, saves, goalRace, block));
       },
       UpdatedGoal: ($, { text }) =>
         $.evolve({
@@ -1567,16 +1602,17 @@ const PlanEditor = Html.component({
         if (edit === null) {
           return $.evolve({ goalInvalid: false });
         }
-        const next = { goalInvalid: false, ...edit };
         const { userId } = $.props;
-        return $.props.old || isOld($.queries.fitness)
-          ? $.evolve({ ...next, saveState: "failed", saveFailure: null }).run(
-              PlanSave.set(userId, { kind: "failed", goalRace: edit.goalRace }),
-            )
-          : $.evolve({ ...next, ...savingFields($.model) }).run(
-              saveOf(userId, edit.goalRace, edit.block),
-              savingOf(userId, edit.goalRace),
-            );
+        const unsent = withEdit($.model.saves);
+        if ($.props.old || isOld($.queries.fitness)) {
+          return $.evolve({ goalInvalid: false, ...edit, saves: unsent }).run(
+            tellRibbon(userId, unsent, edit.goalRace),
+          );
+        }
+        const saves = withSending(unsent);
+        return $.evolve({ goalInvalid: false, ...edit, saves }).run(
+          ...sendEdit(userId, saves, edit.goalRace, edit.block),
+        );
       },
       ToggledGoalEditor: ($) => $.evolve({ editingGoal: !$.model.editingGoal }),
       ChoseChangeKind: ($, { value }) =>
@@ -1593,15 +1629,13 @@ const PlanEditor = Html.component({
           return $.evolve({ previewing: false });
         }
         const next = withAdaptation(block, proposal);
+        const saves = withSending(withEdit($.model.saves));
         return $.evolve({
           previewing: false,
           block: next,
           history: [...$.model.history, block],
-          ...savingFields($.model),
-        }).run(
-          saveOf($.props.userId, $.model.goalRace, next),
-          savingOf($.props.userId, $.model.goalRace),
-        );
+          saves,
+        }).run(...sendEdit($.props.userId, saves, $.model.goalRace, next));
       },
       DiscardedChange: ($) => $.evolve({ previewing: false }),
       RemovedChange: ($, { index }) => {
@@ -1609,51 +1643,45 @@ const PlanEditor = Html.component({
           $.model.block === null
             ? null
             : withoutAdaptation({ block: $.model.block, history: $.model.history }, index);
+        const saves = withSending(withEdit($.model.saves));
         return edit === null
           ? $.evolve({})
-          : $.evolve({ ...edit, previewing: false, ...savingFields($.model) }).run(
-              saveOf($.props.userId, $.model.goalRace, edit.block),
-              savingOf($.props.userId, $.model.goalRace),
+          : $.evolve({ ...edit, previewing: false, saves }).run(
+              ...sendEdit($.props.userId, saves, $.model.goalRace, edit.block),
             );
       },
       UndidChanges: ($) => {
         const [before] = $.model.history;
+        const saves = withSending(withEdit($.model.saves));
         return before === undefined
           ? $.evolve({ previewing: false })
           : $.evolve({
               block: before,
               history: [],
               previewing: false,
-              ...savingFields($.model),
-            }).run(
-              saveOf($.props.userId, $.model.goalRace, before),
-              savingOf($.props.userId, $.model.goalRace),
-            );
+              saves,
+            }).run(...sendEdit($.props.userId, saves, $.model.goalRace, before));
       },
       RetriedSave: ($) => {
         const block = currentBlock($.model, fitnessOf($.queries.fitness));
+        const saves = withSending($.model.saves);
         return block === null
           ? $.evolve({})
-          : $.evolve({ block, ...savingFields($.model) }).run(
-              saveOf($.props.userId, $.model.goalRace, block),
-              savingOf($.props.userId, $.model.goalRace),
+          : $.evolve({ block, saves }).run(
+              ...sendEdit($.props.userId, saves, $.model.goalRace, block),
             );
       },
-      SavedPlan: ($, { document }) =>
-        $.evolve({
-          saving: Math.max(0, $.model.saving - 1),
-          saveState: "saved",
-          saveFailure: null,
-        }).run(
+      SavedPlan: ($, { edit, document }) => {
+        const saves = withStored($.model.saves, edit);
+        return $.evolve({ saves }).run(
           StorePlan.make({ userId: $.props.userId, document }),
-          settledOf($.props.userId, $.model, "saved"),
-        ),
-      FailedPlan: ($, { reason }) =>
-        $.evolve({
-          saving: Math.max(0, $.model.saving - 1),
-          saveState: "failed",
-          saveFailure: reason,
-        }).run(settledOf($.props.userId, $.model, "failed")),
+          tellRibbon($.props.userId, saves, $.model.goalRace),
+        );
+      },
+      FailedPlan: ($, { edit, reason }) => {
+        const saves = withFailure($.model.saves, edit, reason);
+        return $.evolve({ saves }).run(tellRibbon($.props.userId, saves, $.model.goalRace));
+      },
     },
     view: (h, model) => {
       const fitness = shownValue(h.queries.fitness);
