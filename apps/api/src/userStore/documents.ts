@@ -62,12 +62,12 @@ export const updateRunMetrics = <R>(
     ),
   );
 
-/** The value of a single row, or `null` for a row that does not read. The error goes to the log. */
+/** The value of a single row, or `null` for a row that does not read. The log names the read, without stored data. */
 const orNull = <A, R>(
   read: Effect.Effect<A, UserStoreError | UserStoreMigrationError, R>,
 ): Effect.Effect<A | null, UserStoreMigrationError, R> =>
-  Effect.catchTag(read, "@leveret/api/UserStoreError", (error) =>
-    Effect.as(Effect.logError("The export could not read a row", error), null),
+  Effect.catchTag(read, "@leveret/api/UserStoreError", ({ operation }) =>
+    Effect.as(Effect.logError("The export could not read a row", { operation }), null),
   );
 
 /** Tells if each stored row that the prediction model reads is in the export. */
