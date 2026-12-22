@@ -1,5 +1,4 @@
 import Foundation
-import LeveretAPI
 import LeveretCore
 
 // The phone keeps its own Codable copies of the API documents. The JSON keys match
@@ -45,13 +44,21 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var surface: RunSurfaceChoice?
     var decouplingPct: Double?
     var efficiencyWPerBpm: Double?
+    /// The training load, or `nil` from a server that sends only the load of each day.
+    var load: Double?
+    /// The scheduled run that this run completed.
+    var scheduledRunId: String?
+    /// The calendar day of the start in `timeZone` as `yyyy-MM-dd`. A run from an older cache has none.
+    var localDate: String?
+    /// The IANA time zone of the run.
+    var timeZone: String?
     var signature64: RunSignature
     var bestPowers: [PowerCurvePoint]
     var changeSeq: Int
 
     var startDate: Date { Date(timeIntervalSince1970: Double(startedAt) / 1000) }
-    /// The UTC day of the start. The API files the load of the run under the same day, so the kilometers and the load agree.
-    var day: String { IsoDay.utcString(epochMs: startedAt) }
+    /// The day of the start. The API files the load of the run under `localDate`, so the kilometers and the load agree.
+    var day: String { localDate ?? IsoDay.string(from: startDate) }
     var paceSecPerKm: Double? { RunFormat.secondsPerKm(meters: distanceM, seconds: Double(durationSec)) }
 
     /// Returns this run with the fields that the runner can edit from `other`.
@@ -66,10 +73,11 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
         return run
     }
 
-    /// The run without the values that the runner edits and without the change sequence: only its measured values.
+    /// The run without the values that the runner edits, the link to the plan and the change sequence: only its measured values.
     var measured: RunRecord {
         var run = self
         (run.title, run.family, run.shoeId, run.effort, run.note, run.surface) = (nil, nil, nil, nil, nil, nil)
+        run.scheduledRunId = nil
         run.changeSeq = 0
         return run
     }
@@ -187,13 +195,19 @@ struct RunDetail: Codable, Hashable, Sendable, Identifiable {
     var trim: RunTrimRange?
     /// `true` when the server keeps the original samples, so a restore can undo the trim.
     var canRestore: Bool
+    /// The plan of the run, or `nil` for a run without a plan.
+    var planned: PlannedForRun?
 
-    init(run: RunRecord, columns: RunColumns, stepResults: [RunStepResult] = [], trim: RunTrimRange? = nil, canRestore: Bool = false) {
+    init(
+        run: RunRecord, columns: RunColumns, stepResults: [RunStepResult] = [], trim: RunTrimRange? = nil, canRestore: Bool = false,
+        planned: PlannedForRun? = nil
+    ) {
         self.run = run
         self.columns = columns
         self.stepResults = stepResults
         self.trim = trim
         self.canRestore = canRestore
+        self.planned = planned
     }
 
     init(from decoder: any Decoder) throws {
@@ -203,6 +217,7 @@ struct RunDetail: Codable, Hashable, Sendable, Identifiable {
         stepResults = try container.decodeIfPresent([RunStepResult].self, forKey: .stepResults) ?? []
         trim = try container.decodeIfPresent(RunTrimRange.self, forKey: .trim)
         canRestore = try container.decodeIfPresent(Bool.self, forKey: .canRestore) ?? false
+        planned = try container.decodeIfPresent(PlannedForRun.self, forKey: .planned)
     }
 
     var id: String { run.id }
@@ -215,25 +230,6 @@ struct RunDetail: Codable, Hashable, Sendable, Identifiable {
         if let trim { return trim.endSec }
         return max(run.durationSec, columns.elapsedSec.last ?? 0)
     }
-}
-
-/// A run of the plan: a prepared run from the server or a workout from the catalogue.
-struct PlannedRun: Codable, Hashable, Sendable, Identifiable {
-    var id: String
-    var name: String
-    /// The day as `yyyy-MM-dd`.
-    var date: String
-    var family: RecordingFamily?
-    var steps: [PreparedStep]
-    /// `true` for a prepared run of the server, which the watch reads from `GET /runs/next`.
-    var isOnServer: Bool
-    /// The length in meters of a workout whose name is its length, or `nil` for a workout with another name.
-    var lengthM: Double?
-
-    /// The name for a person. A length in the name has the unit of the runner.
-    func title(unit: DistanceUnitChoice) -> String { CatalogueWorkout.title(name: name, lengthM: lengthM, unit: unit) }
-
-    var plannedSeconds: Double { WorkoutStripLayout.seconds(steps).reduce(0, +) }
 }
 
 /// A shoe, from `Shoe`.
@@ -269,6 +265,8 @@ struct SettingsRecord: Codable, Hashable, Sendable {
     var autoPauseEasy: Bool
     var cpMode: CpMode
     var manualCpWatts: Double?
+    /// The IANA time zone that gives the day of a run on the server, or `nil` in the demo.
+    var timeZone: String?
     var changeSeq: Int
 
     /// The smoothing windows in seconds that `PATCH /settings` accepts (`PowerSmoothingSec` in the contract).
@@ -408,29 +406,6 @@ struct RecoveryDay: Codable, Hashable, Sendable {
     var hrvMs: Double
 }
 
-/// The plan edits that only the phone holds: moves, skips, routes and workouts from the catalogue.
-struct PlanEdits: Codable, Hashable, Sendable {
-    /// The skipped days as `yyyy-MM-dd`.
-    var skipped: Set<String> = []
-    /// The moved runs: the identifier of a planned run and its new day.
-    var movedTo: [String: String] = [:]
-    /// The workouts from the catalogue, on their days.
-    var added: [PlannedRun] = []
-    /// The route of a planned run: the identifier of the planned run and the identifier of the route.
-    /// The API has no route field on a prepared run, so the route stays on the phone.
-    var routeFor: [String: String] = [:]
-
-    init() {}
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        skipped = try container.decodeIfPresent(Set<String>.self, forKey: .skipped) ?? []
-        movedTo = try container.decodeIfPresent([String: String].self, forKey: .movedTo) ?? [:]
-        added = try container.decodeIfPresent([PlannedRun].self, forKey: .added) ?? []
-        routeFor = try container.decodeIfPresent([String: String].self, forKey: .routeFor) ?? [:]
-    }
-}
-
 /// The changes of a run for `PATCH /runs/:id`.
 ///
 /// An `unchanged` field leaves out its key, so the server keeps the value. A `clear` field sends JSON `null`,
@@ -562,59 +537,6 @@ extension RecordingFamily {
         case .steadyHard: "Steady hard"
         case .test: "Test"
         }
-    }
-}
-
-extension PlannedRun {
-    /// Converts a prepared run of the generated client.
-    init(prepared run: Components.Schemas.PreparedRun) {
-        id = run.id
-        name = run.name
-        date = run.date
-        family = run.family.flatMap { RecordingFamily(rawValue: $0.rawValue) }
-        steps = run.steps.map(Self.step)
-        isOnServer = true
-    }
-
-    private static func step(_ step: Components.Schemas.PreparedStep) -> PreparedStep {
-        let kind: PreparedStepKind
-        switch step.kind {
-        case .warmUp: kind = .warmUp
-        case .work: kind = .work
-        case .recovery: kind = .recovery
-        case .coolDown: kind = .coolDown
-        }
-        let end: PreparedStepEnd
-        switch step.end {
-        case let .TimeEnd(value): end = .time(seconds: value.seconds)
-        case let .DistanceEnd(value): end = .distance(meters: value.meters)
-        case .ButtonEnd: end = .button
-        }
-        let target: PreparedStepTarget
-        switch step.target {
-        case let .PowerTarget(value): target = .power(minWatts: value.minWatts, maxWatts: value.maxWatts)
-        case let .PaceTarget(value):
-            target = .pace(minSecondsPerKilometer: value.minSecondsPerKilometer, maxSecondsPerKilometer: value.maxSecondsPerKilometer)
-        case let .HeartRateTarget(value):
-            target = .heartRate(minBeatsPerMinute: value.minBeatsPerMinute, maxBeatsPerMinute: value.maxBeatsPerMinute)
-        case .NoTarget: target = .none
-        }
-        return PreparedStep(name: step.name, kind: kind, end: end, target: target)
-    }
-}
-
-extension RouteRecord {
-    /// Converts a saved route of the generated client.
-    init(saved route: Components.Schemas.SavedRoute) {
-        id = route.id
-        name = route.name
-        distanceM = route.distanceM
-        elevationGainM = route.elevationGainM
-        shape = RouteShapeChoice(rawValue: route.shape.rawValue) ?? .loop
-        surfaceBreakdown = route.surfaceBreakdown.map { BreakdownShare(label: $0.label, pct: $0.pct) }
-        waytypeBreakdown = route.waytypeBreakdown.map { BreakdownShare(label: $0.label, pct: $0.pct) }
-        polyline = route.polyline
-        changeSeq = route.changeSeq
     }
 }
 

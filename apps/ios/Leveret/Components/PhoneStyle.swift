@@ -363,9 +363,9 @@ enum DayText {
         "\(dayMonthYear(date)) at \(clock(date))"
     }
 
-    /// The start of a run, for example `Tue 15 Dec at 06:42`. The day and the time are both in the time zone of the phone.
+    /// The start of a run, for example `Tue 15 Dec at 06:42`. The day and the time are both in the time zone of the run.
     static func start(_ run: RunRecord) -> String {
-        LocalMoment.start(epochMs: run.startedAt, timeZone: .current)
+        LocalMoment.start(epochMs: run.startedAt, timeZone: run.timeZone.flatMap(TimeZone.init(identifier:)) ?? .current)
     }
 
     /// The short weekday of a day number, for example `Mon`.

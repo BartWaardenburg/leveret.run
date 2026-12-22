@@ -55,3 +55,29 @@ private func session(_ token: String, user: String? = nil) -> StoredSession {
     try caches.move(from: "account-a", to: "account-a")
     #expect(account.load(String.self, key: "runs") != nil)
 }
+
+@Test func aNewSessionKeepsThePendingFilesOfItsAccount() throws {
+    let caches = temporaryCaches()
+    defer { try? caches.clear() }
+    func fill() throws {
+        for scope in ["account-a", "account-b"] {
+            try caches.cache(scope: scope).save(scope, key: "plan-edits")
+            try caches.cache(scope: scope).save(scope, key: "runs")
+        }
+    }
+    func edits(_ scope: String) -> String? { caches.cache(scope: scope).load(String.self, key: "plan-edits")?.value }
+    try fill()
+    try caches.clear(keeping: ["plan-edits"], of: "account-a")
+    #expect(edits("account-a") == "account-a" && edits("account-b") == nil)
+    #expect(caches.cache(scope: "account-a").load(String.self, key: "runs") == nil)
+    try fill()
+    try caches.clear(keeping: ["plan-edits"], of: nil)
+    #expect(edits("account-a") == "account-a" && edits("account-b") == "account-b")
+    // The server names account A for a session that started without an account.
+    try caches.cache(scope: "session-1").save("new", key: "runs")
+    try caches.removeOthers(keeping: "session-1", pending: ["plan-edits"])
+    try caches.move(from: "session-1", to: "account-a", pending: ["plan-edits"])
+    try caches.removeOthers(keeping: "account-a")
+    #expect(edits("account-a") == "account-a" && edits("account-b") == nil)
+    #expect(caches.cache(scope: "account-a").load(String.self, key: "runs")?.value == "new")
+}

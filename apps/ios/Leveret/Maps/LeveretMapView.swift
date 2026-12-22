@@ -12,6 +12,8 @@ import UIKit
 struct LeveretMapView: UIViewRepresentable {
     let style: ResolvedMapStyle
     let points: [GeoPoint]
+    /// The planned route, as a pale line under the route.
+    var planned: [GeoPoint] = []
     var tones: [MapRouteTone] = []
     var unit: DistanceUnitChoice = .km
 
@@ -43,6 +45,7 @@ struct LeveretMapView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, @preconcurrency MLNMapViewDelegate {
         private var points: [GeoPoint] = []
+        private var planned: [GeoPoint] = []
         private var tones: [MapRouteTone] = []
         private var unit: DistanceUnitChoice?
         private var marks: [RouteMarkAnnotation] = []
@@ -50,7 +53,8 @@ struct LeveretMapView: UIViewRepresentable {
         private var fitted = false
 
         func update(_ map: LeveretMapView, view: MLNMapView) {
-            let routeChanged = map.points != points || map.tones != tones
+            let routeChanged = map.points != points || map.tones != tones || map.planned != planned
+            planned = map.planned
             points = map.points
             tones = map.tones
             packBounds = map.style.packBounds
@@ -129,11 +133,38 @@ struct LeveretMapView: UIViewRepresentable {
             if let route = style.source(withIdentifier: "leveret-route") as? MLNShapeSource {
                 route.shape = try? MLNShape(data: MapOverlay.routeGeoJSON(points, tones: tones), encoding: encoding)
             }
+            feedPlanned(style)
         }
+
+        /// Puts the planned route under the lines of the route. The style has no layer for it, so the map adds one.
+        private func feedPlanned(_ style: MLNStyle) {
+            var coordinates = planned.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+            let line = coordinates.count > 1 ? MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count)) : nil
+            if let source = style.source(withIdentifier: Self.plannedId) as? MLNShapeSource {
+                source.shape = line
+                return
+            }
+            guard let line else { return }
+            let source = MLNShapeSource(identifier: Self.plannedId, shape: line)
+            style.addSource(source)
+            let layer = MLNLineStyleLayer(identifier: Self.plannedId, source: source)
+            layer.lineColor = NSExpression(forConstantValue: UIColor(hex: DesignTokens.Palette.ink, alpha: 1))
+            layer.lineOpacity = NSExpression(forConstantValue: 0.3)
+            layer.lineWidth = NSExpression(forConstantValue: 6)
+            layer.lineJoin = NSExpression(forConstantValue: "round")
+            layer.lineCap = NSExpression(forConstantValue: "round")
+            if let first = style.layers.first(where: { ($0 as? MLNForegroundStyleLayer)?.sourceIdentifier == "leveret-route" }) {
+                style.insertLayer(layer, below: first)
+            } else {
+                style.addLayer(layer)
+            }
+        }
+
+        private static let plannedId = "leveret-planned"
 
         /// Fits the route with 24 pt of space on each side. A view without a size waits for the map to load.
         private func fit(_ view: MLNMapView) {
-            guard view.bounds.width > 0, view.bounds.height > 0, let box = GeoBounds.around(points, paddingDegrees: 0) else { return }
+            guard view.bounds.width > 0, view.bounds.height > 0, let box = GeoBounds.around(points + planned, paddingDegrees: 0) else { return }
             let bounds = MLNCoordinateBounds(
                 sw: CLLocationCoordinate2D(latitude: box.south, longitude: box.west),
                 ne: CLLocationCoordinate2D(latitude: box.north, longitude: box.east)

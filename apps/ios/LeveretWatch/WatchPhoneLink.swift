@@ -7,7 +7,7 @@ import WatchKit
 ///
 /// The watch sends its status as the application context: the pairing, the cached prepared runs and the
 /// upload queue. It takes the context of the iPhone (prepared runs and account settings), a credential
-/// handoff, and the receipts of relayed recordings. A queued recording goes to the iPhone when its
+/// handoff, the route files, and the receipts of relayed recordings. A queued recording goes to the iPhone when its
 /// direct upload failed or waited 30 seconds.
 @MainActor
 final class WatchPhoneLink {
@@ -59,17 +59,17 @@ final class WatchPhoneLink {
             sendStatus()
             offerDueRecordings()
         case let .context(data):
-            if case let .context(context) = WatchLinkEnvelope.decode(data) { apply(context) }
+            if case let .context(context) = await Self.decode(data) { await apply(context) }
         case let .queued(data):
-            switch WatchLinkEnvelope.decode(data) {
+            switch await Self.decode(data) {
             case let .credential(handoff): adopt(handoff)
             case let .relayReceipt(receipt): relay.handleReceipt(receipt)
             default: break
             }
         case .message:
             break
-        case let .file(url, _):
-            try? FileManager.default.removeItem(at: url)
+        case let .file(url, metadata):
+            await model?.receiveRoute(at: url, metadata: metadata)
         case let .transferProgress(runId, fraction):
             await relay.transferProgress(runId: runId, fraction: fraction)
         case let .transferFinished(runId, error):
@@ -78,13 +78,27 @@ final class WatchPhoneLink {
     }
 
     /// Applies the context of the iPhone when it is for the account of the watch token.
-    private func apply(_ context: WatchLinkContext) {
-        guard let model, let owner = model.ownerId, owner == context.accountId else { return }
-        if let json = context.preparedRunsJSON {
-            model.applyPreparedRuns(json, generatedAtMs: context.generatedAtMs)
+    ///
+    /// When the iPhone left that account, the watch removes the prepared runs, the routes and the account settings.
+    private func apply(_ context: WatchLinkContext) async {
+        guard let model else { return }
+        switch model.receivePhoneAccount(context.accountId) {
+        case .apply:
+            settings?.applyAccount(context.settings, generatedAtMs: context.generatedAtMs)
+            if let json = context.preparedRunSetJSON ?? context.preparedRunsJSON {
+                await model.applyPreparedRuns(json, generatedAtMs: context.generatedAtMs)
+            }
+        case .removePlan:
+            settings?.clearAccount()
+        case .ignore:
+            return
         }
-        settings?.applyAccount(context.settings)
         sendStatus()
+    }
+
+    /// Decodes a message away from the main actor, because a context can hold a week of runs.
+    @concurrent private static func decode(_ data: Data) async -> WatchLinkMessage? {
+        WatchLinkEnvelope.decode(data)
     }
 
     /// Checks and stores a credential, and answers the iPhone with the outcome.
