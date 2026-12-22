@@ -88,7 +88,8 @@ public enum WidgetContent {
         public let label: String
         /// The done distance, for example `24.7`, or `nil` when the entry day is outside the week of the snapshot.
         public let done: String?
-        /// The planned distance with its unit, for example `/ 57.1 km`, or `nil` outside the week.
+        /// The planned distance with its unit, for example `/ 57.1 km`, only the unit when the plan has no
+        /// distance, or `nil` outside the week.
         public let planned: String?
         /// The done share of the planned distance, from 0 to 1, or `nil` outside the week.
         public let fraction: Double?
@@ -135,9 +136,9 @@ public enum WidgetContent {
         } else {
             spoken.append("No run planned.")
         }
-        if let done = week.done, let plannedKm = snapshot.week?.plannedKm {
-            let planned = RunFormat.distance(meters: plannedKm * 1000, unit: unit)
-            spoken.append("Week: \(done) of \(planned) \(spokenUnit(unit)).")
+        if let done = week.done {
+            let planned = bounded(snapshot.week?.plannedKm).map { " of " + RunFormat.distance(meters: $0 * 1000, unit: unit) } ?? ""
+            spoken.append("Week: \(done)\(planned) \(spokenUnit(unit)).")
         } else {
             spoken.append("Week: not known.")
         }
@@ -304,18 +305,19 @@ public enum WidgetContent {
     private static func weekRow(_ week: SharedSnapshot.Week?, unit: DistanceUnitChoice, today: String) -> Week {
         guard let week,
               let doneKm = bounded(week.doneKm),
-              let plannedKm = bounded(week.plannedKm),
+              week.plannedKm == nil || bounded(week.plannedKm) != nil,
               let start = IsoDay.epochDay(week.startDate),
               let day = IsoDay.epochDay(today),
               (start..<(start + 7)).contains(day)
         else {
             return Week(label: "Week", done: nil, planned: nil, fraction: nil)
         }
-        let fraction = plannedKm > 0 ? min(1, max(0, doneKm / plannedKm)) : 0
+        let plannedKm = bounded(week.plannedKm)
+        let fraction = plannedKm.map { $0 > 0 ? min(1, max(0, doneKm / $0)) : 0 } ?? 0
         return Week(
             label: "Week",
             done: RunFormat.distance(meters: doneKm * 1000, unit: unit),
-            planned: "/ \(RunFormat.distance(meters: plannedKm * 1000, unit: unit)) \(unitText(unit))",
+            planned: plannedKm.map { "/ \(RunFormat.distance(meters: $0 * 1000, unit: unit)) \(unitText(unit))" } ?? unitText(unit),
             fraction: fraction.isFinite ? fraction : 0
         )
     }
@@ -330,7 +332,7 @@ public enum WidgetContent {
         bounded(value).map { RunFormat.fixed($0, digits: 0) }
     }
 
-    private static func distanceWithUnit(meters: Double, unit: DistanceUnitChoice) -> String {
+    private static func distanceWithUnit(meters: Double?, unit: DistanceUnitChoice) -> String {
         guard let meters = bounded(meters) else { return missingValue }
         return "\(RunFormat.distance(meters: meters, unit: unit)) \(unitText(unit))"
     }

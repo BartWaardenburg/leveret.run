@@ -36,11 +36,11 @@ public enum ShoeLimitEntry: Equatable, Sendable {
 
 /// The critical power that the runner types.
 public enum ManualCpEntry {
-    /// The greatest value that the phone sends. The contract asks for a finite number above zero.
-    public static let greatestWatts = 9_999.0
+    /// The values that the server accepts: `MIN_MANUAL_CP_WATTS` to `MAX_MANUAL_CP_WATTS` in the contract.
+    public static let range = 50.0...1_000.0
 
-    /// Returns the watts of `text`, or `nil` when the text is not a number above zero and up to ``greatestWatts``.
+    /// Returns the watts of `text`, or `nil` when the text is not a number in ``range``.
     public static func watts(_ text: String) -> Double? {
-        Double(text).flatMap { $0 > 0 && $0 <= greatestWatts ? $0 : nil }
+        Double(text).flatMap { range.contains($0) ? $0 : nil }
     }
 }

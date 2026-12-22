@@ -111,7 +111,31 @@ public struct WatchService: Sendable {
         }
     }
 
-    /// Returns the prepared runs of the next days.
+    /// Returns the prepared runs of the next days with their routes, from `GET /prepared-runs`.
+    ///
+    /// A server without that endpoint answers 404. The watch then reads `GET /runs/next`, which has no routes.
+    /// `today` is the calendar day of the watch, for the result of that older server.
+    public func preparedRuns(today: String) async throws(WatchServiceError) -> Components.Schemas.PreparedRunSet {
+        let output: Operations.PreparedRuns_list.Output
+        do {
+            output = try await client.preparedRuns_list(.init())
+        } catch {
+            throw Self.classify(error)
+        }
+        switch output {
+        case let .ok(response):
+            guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
+            return body
+        case .unauthorized:
+            throw .unauthorized
+        case .undocumented(statusCode: 404, _):
+            return .init(try await nextRuns(), today: today)
+        default:
+            throw .unavailable("Prepared runs not available")
+        }
+    }
+
+    /// Returns the prepared runs of the next days in version 1, without routes.
     public func nextRuns() async throws(WatchServiceError) -> Components.Schemas.PreparedRuns {
         let output: Operations.Runs_next.Output
         do {

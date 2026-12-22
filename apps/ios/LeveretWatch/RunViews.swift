@@ -6,8 +6,10 @@ import SwiftUI
 struct ActiveRunView: View {
     let session: RunSession
     let close: () -> Void
-    /// The page of the live screens: 0 is the controls page, 1 is the live screen.
+    /// The page of the live screens: 0 is the controls page, 1 is the live screen, 2 is the route.
     @State private var page = 1
+    /// The zoom step of the route page. It stays when the runner leaves the page.
+    @State private var routeZoom = Double(RouteZoom.standard.rawValue)
     @State private var confirmDiscard = false
 
     var body: some View {
@@ -30,14 +32,28 @@ struct ActiveRunView: View {
                             LiveRunView(session: session)
                         }
                     }
-                    .overlay(alignment: .bottom) {
-                        if session.battery.offersSaveNow {
-                            SaveNowPill(battery: session.battery) {
-                                Task { await session.end() }
+                    .overlay(alignment: .bottom) { saveNow }
+                    .tag(1)
+                    if let follower = session.follower {
+                        RouteView(
+                            line: follower.line,
+                            guidance: follower.guidance,
+                            metrics: RouteMetrics(
+                                pace: WatchFormat.pace(speed: session.speed),
+                                power: WatchFormat.whole(session.livePower),
+                                distanceM: session.distance
+                            ),
+                            crown: $routeZoom
+                        )
+                        .overlay(alignment: .bottom) {
+                            if let card = session.completedCard {
+                                CompletedStepCard(summary: card, plan: session.plan)
+                                    .padding(.horizontal, 6)
                             }
                         }
+                        .overlay(alignment: .bottom) { saveNow }
+                        .tag(2)
                     }
-                    .tag(1)
                 }
                 .tabViewStyle(.page)
             case .paused:
@@ -58,6 +74,14 @@ struct ActiveRunView: View {
             if phase == .running {
                 page = 1
                 confirmDiscard = false
+            }
+        }
+    }
+
+    @ViewBuilder private var saveNow: some View {
+        if session.battery.offersSaveNow {
+            SaveNowPill(battery: session.battery) {
+                Task { await session.end() }
             }
         }
     }
@@ -100,6 +124,9 @@ private struct ReadyView: View {
                     Text(raceLine(race))
                         .watchFont(.number, size: 14)
                         .foregroundStyle(Tokens.Watch.label)
+                }
+                if session.plan.route != nil {
+                    ReadyRouteRow(name: session.routeName)
                 }
                 HStack(spacing: 6) {
                     SensorPill(name: powerCheck.name, check: powerCheck.check)
@@ -167,8 +194,8 @@ private struct ReadyView: View {
     }
 
     @ViewBuilder private var minutes: some View {
-        if let seconds = session.plan.plannedSeconds {
-            Text("\(Int((seconds / 60).rounded())) min")
+        if let planned = session.plan.plannedText {
+            Text(planned)
                 .watchFont(.number, size: 17)
                 .foregroundStyle(Tokens.Watch.label)
                 .lineLimit(1)
@@ -207,7 +234,25 @@ private struct ReadyView: View {
     private func raceLine(_ race: RaceGoal) -> String {
         let goal = "Goal \(WatchFormat.clock(race.goalSec))"
         guard let cap = race.powerCapW else { return goal }
-        return "\(goal), ≤\(Int(cap.rounded())) W"
+        return "\(goal), ≤\(WatchNumber.text(cap)) W"
+    }
+}
+
+/// The route of the run on the pre-run screen: its name, or that its file is not on the watch. The run starts in both cases.
+struct ReadyRouteRow: View {
+    let name: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            MicroLabel("Route", size: 11)
+            Spacer(minLength: 2)
+            Text(name ?? "Not on watch")
+                .watchFont(.text(.semibold), size: 15)
+                .foregroundStyle(name == nil ? Tokens.Watch.under : .white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -305,17 +350,8 @@ private struct LiveRunView: View {
             .lineLimit(1)
             .accessibilityElement(children: .combine)
             .accessibilityValue(zoneLabel)
-            HStack(spacing: 6) {
-                StatusLine(status: status, isDimmed: isDimmed)
-                Spacer(minLength: 2)
-                if let chip = session.battery.chipText {
-                    BatteryChip(text: chip)
-                } else if case let .power(minWatts, maxWatts)? = session.activeStep?.target {
-                    TargetLane(minimum: minWatts, maximum: maxWatts, value: session.livePower)
-                        .frame(width: 54, height: 8)
-                }
-            }
-            .frame(minHeight: 16)
+            TargetRow(status: status, target: session.activeStep?.target ?? .none, power: session.livePower, chip: session.battery.chipText)
+                .frame(minHeight: 16)
             ZStack(alignment: .top) {
                 LowerMetricRows(session: session)
                     .opacity(session.completedCard == nil ? 1 : 0)
@@ -367,7 +403,7 @@ private struct LiveRunView: View {
     private var remainingText: String {
         switch session.recorder.state.remaining {
         case let .seconds(value): return WatchFormat.countdown(value)
-        case let .meters(value): return "\(Int(value.rounded())) m"
+        case let .meters(value): return "\(WatchNumber.text(value)) m"
         case .open: return WatchFormat.clock(session.elapsed - session.recorder.state.stepStartElapsedSec)
         case nil: return WatchFormat.clock(session.elapsed)
         }
@@ -391,47 +427,106 @@ private struct LiveRunView: View {
     }
 
     /// The zone and the target of the active step, such as `In` and `285–300 W`, or the gap of a lost pod.
-    private var status: StatusLine.Status {
+    private var status: TargetStatus {
         if let gap = session.podGapSeconds {
-            return StatusLine.Status(symbol: nil, word: nil, detail: "Pod lost \(WatchFormat.clock(gap))", colour: Tokens.Watch.label)
+            return TargetStatus(symbol: nil, word: nil, detail: "Pod lost \(WatchFormat.clock(gap))", colour: Tokens.Watch.label)
         }
         guard let step = session.activeStep else {
             let detail = session.plan.kind == .free ? "Avg \(WatchFormat.whole(session.averagePower)) W" : ""
-            return StatusLine.Status(symbol: nil, word: nil, detail: detail, colour: Tokens.Watch.label)
+            return TargetStatus(symbol: nil, word: nil, detail: detail, colour: Tokens.Watch.label)
         }
         switch step.target {
         case let .power(minWatts, maxWatts):
-            let target = "\(Int(minWatts.rounded()))\u{2013}\(Int(maxWatts.rounded())) W"
-            let colour = zoneColour(zone)
-            switch zone {
-            case .under: return StatusLine.Status(symbol: "arrow.down", word: "Under", detail: target, colour: colour)
-            case .inTarget: return StatusLine.Status(symbol: "checkmark", word: "In", detail: target, colour: colour)
-            case .over: return StatusLine.Status(symbol: "arrow.up", word: "Over", detail: target, colour: colour)
-            case .none: return StatusLine.Status(symbol: nil, word: nil, detail: target, colour: Tokens.Watch.label)
-            }
+            return .power(zone, minWatts: minWatts, maxWatts: maxWatts)
         case let .heartRate(minBeatsPerMinute, maxBeatsPerMinute):
-            let detail = "\(Int(minBeatsPerMinute.rounded()))\u{2013}\(Int(maxBeatsPerMinute.rounded())) bpm"
-            return StatusLine.Status(symbol: nil, word: nil, detail: detail, colour: Tokens.Watch.label)
+            let detail = "\(WatchNumber.text(minBeatsPerMinute))\u{2013}\(WatchNumber.text(maxBeatsPerMinute)) bpm"
+            return TargetStatus(symbol: nil, word: nil, detail: detail, colour: Tokens.Watch.label)
         case let .pace(minSecondsPerKilometer, maxSecondsPerKilometer):
             let detail = "\(WatchFormat.pace(minSecondsPerKilometer))\u{2013}\(WatchFormat.pace(maxSecondsPerKilometer)) /km"
-            return StatusLine.Status(symbol: nil, word: nil, detail: detail, colour: Tokens.Watch.label)
+            return TargetStatus(symbol: nil, word: nil, detail: detail, colour: Tokens.Watch.label)
         case .none:
-            return StatusLine.Status(symbol: nil, word: nil, detail: step.name, colour: Tokens.Watch.label)
+            return TargetStatus(symbol: nil, word: nil, detail: step.name, colour: Tokens.Watch.label)
         }
     }
 }
 
-/// The status line under the main number: a zone mark and word in the zone colour, then the target.
-private struct StatusLine: View {
-    struct Status {
-        let symbol: String?
-        let word: String?
-        let detail: String
-        let colour: Color
+/// The state under the main number: a zone mark and word in the zone colour, then the target.
+struct TargetStatus {
+    let symbol: String?
+    let word: String?
+    let detail: String
+    let colour: Color
+
+    func with(word: String?) -> TargetStatus {
+        TargetStatus(symbol: symbol, word: word, detail: detail, colour: colour)
     }
 
-    let status: Status
+    /// The power target with the zone of the live power, such as `Under` and `285–300 W`.
+    static func power(_ zone: TargetZoneStatus, minWatts: Double, maxWatts: Double) -> TargetStatus {
+        let target = "\(WatchNumber.text(minWatts))\u{2013}\(WatchNumber.text(maxWatts)) W"
+        let colour = zoneColour(zone)
+        switch zone {
+        case .under: return TargetStatus(symbol: "arrow.down", word: "Under", detail: target, colour: colour)
+        case .inTarget: return TargetStatus(symbol: "checkmark", word: "In", detail: target, colour: colour)
+        case .over: return TargetStatus(symbol: "arrow.up", word: "Over", detail: target, colour: colour)
+        case .none: return TargetStatus(symbol: nil, word: nil, detail: target, colour: Tokens.Watch.label)
+        }
+    }
+}
+
+/// The row under the main number: the state with the target, then the target bar or the battery.
+///
+/// The target is the main instruction of a step, so its numbers never shrink and never lose a digit. On a small
+/// case or with large text, the bar gets shorter first, then the word gets smaller, and then the bar goes away.
+/// A low battery stays in the row.
+/// The row measures the longest word, so the bar keeps its size when the zone changes.
+struct TargetRow: View {
+    let status: TargetStatus
+    let target: PreparedStepTarget
+    let power: Double?
+    let chip: String?
+    @Environment(\.isLuminanceReduced) private var isDimmed
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(wordSize: 14, laneWidth: 54)
+            row(wordSize: 14, laneWidth: 40)
+            row(wordSize: 12, laneWidth: 28)
+            row(wordSize: 11, laneWidth: 20)
+            row(wordSize: 11, laneWidth: nil)
+            row(wordSize: 11, laneWidth: nil, isChipShort: true)
+            // The battery needs the place of the word. The symbol and the colour still show the zone.
+            row(wordSize: nil, laneWidth: nil, isChipShort: true)
+            // A long text without a target, such as a step name, can still shrink.
+            StatusLine(status: status, isDimmed: isDimmed)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func row(wordSize: CGFloat?, laneWidth: CGFloat?, isChipShort: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            ZStack(alignment: .leading) {
+                StatusLine(status: status.with(word: wordSize == nil || status.word == nil ? nil : "Under"), isDimmed: isDimmed, wordSize: wordSize ?? 14)
+                    .hidden()
+                StatusLine(status: status.with(word: wordSize == nil ? nil : status.word), isDimmed: isDimmed, wordSize: wordSize ?? 14)
+            }
+            .fixedSize()
+            Spacer(minLength: 0)
+            if let chip {
+                BatteryChip(text: chip, isShort: isChipShort)
+            } else if let laneWidth, case let .power(minWatts, maxWatts) = target {
+                TargetLane(minimum: minWatts, maximum: maxWatts, value: power)
+                    .frame(width: laneWidth, height: 8)
+            }
+        }
+    }
+}
+
+/// One line with the symbol, the word and the detail of a ``TargetStatus``.
+private struct StatusLine: View {
+    let status: TargetStatus
     let isDimmed: Bool
+    var wordSize: CGFloat = 14
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -442,12 +537,12 @@ private struct StatusLine: View {
             }
             if let word = status.word {
                 Text(word)
-                    .watchFont(.text(.bold), size: 14, role: .live)
+                    .watchFont(.text(.bold), size: wordSize, role: .live)
                     .foregroundStyle(status.colour.dimmed(isDimmed))
             }
             Text(status.detail)
                 .watchFont(.text(.medium), size: 14, role: .live)
-                .foregroundStyle((status.word == nil ? status.colour : Color.white).dimmed(isDimmed))
+                .foregroundStyle((status.symbol == nil ? status.colour : Color.white).dimmed(isDimmed))
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -483,12 +578,13 @@ private struct LowerMetricRows: View {
 ///
 /// The `labelUnit` follows the label in a dimmer colour, such as `DIST KM`. A live cell grows only a little with
 /// the text size. A content cell follows the text size and lets the number shrink to fit its column.
-private struct MetricCell: View {
+struct MetricCell: View {
     let label: String
     var labelUnit: String?
     let value: String
     let unit: String?
     var size: CGFloat = 20
+    var labelSize: CGFloat = 10
     var colour: Color = .white
     var role: WatchTextRole = .content
     @Environment(\.isLuminanceReduced) private var isDimmed
@@ -496,9 +592,9 @@ private struct MetricCell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
-                MicroLabel(label, size: 10, colour: Tokens.Watch.label.dimmed(isDimmed), role: role)
+                MicroLabel(label, size: labelSize, colour: Tokens.Watch.label.dimmed(isDimmed), role: role)
                 if let labelUnit {
-                    MicroLabel(labelUnit, size: 10, colour: Tokens.Watch.label.opacity(0.6).dimmed(isDimmed), role: role)
+                    MicroLabel(labelUnit, size: labelSize, colour: Tokens.Watch.label.opacity(0.6).dimmed(isDimmed), role: role)
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: 2) {
@@ -727,14 +823,14 @@ private struct RaceLiveView: View {
     }
 
     /// The goal line: a sage check while the estimate is ahead of the goal, an amber arrow while it is behind.
-    private var goalStatus: StatusLine.Status {
+    private var goalStatus: TargetStatus {
         let goal = WatchFormat.clock(session.race?.goalSec ?? 0)
         guard let delta = session.projection?.deltaSec else {
-            return StatusLine.Status(symbol: nil, word: "Goal", detail: goal, colour: Tokens.Watch.label)
+            return TargetStatus(symbol: nil, word: "Goal", detail: goal, colour: Tokens.Watch.label)
         }
         return delta <= 0
-            ? StatusLine.Status(symbol: "checkmark", word: "Goal", detail: goal, colour: Tokens.Watch.inTarget)
-            : StatusLine.Status(symbol: "arrow.down", word: "Goal", detail: goal, colour: Tokens.Watch.under)
+            ? TargetStatus(symbol: "checkmark", word: "Goal", detail: goal, colour: Tokens.Watch.inTarget)
+            : TargetStatus(symbol: "arrow.down", word: "Goal", detail: goal, colour: Tokens.Watch.under)
     }
 
     private var deltaColour: Color {
@@ -745,7 +841,7 @@ private struct RaceLiveView: View {
     private var powerLabel: String {
         if let gap = session.podGapSeconds { return "Pod lost \(WatchFormat.clock(gap))" }
         guard let cap = session.race?.powerCapW else { return "Power" }
-        return "Power ≤\(Int(cap.rounded()))"
+        return "Power ≤\(WatchNumber.text(cap))"
     }
 
     private var powerColour: Color {
@@ -756,7 +852,7 @@ private struct RaceLiveView: View {
     /// The last kilometer against the goal pace, such as `−2 s`.
     private var lastKmDelta: String? {
         guard let split = session.splitter.lastSplit, let race = session.race else { return nil }
-        let delta = Int((split.durationSec.rounded() - race.goalPaceSecPerKm.rounded()))
+        let delta = WatchNumber.whole(split.durationSec.rounded() - race.goalPaceSecPerKm.rounded()) ?? 0
         if delta == 0 { return "0 s" }
         return delta < 0 ? "\u{2212}\(-delta) s" : "+\(delta) s"
     }
@@ -885,22 +981,24 @@ private struct ControlsPage: View {
     }
 }
 
-/// The battery chip of the live screens, such as `Watch 15%`.
+/// The battery chip of the live screens, such as `Watch 15%`, or `15%` when space is short.
 private struct BatteryChip: View {
     let text: String
+    var isShort = false
     @Environment(\.isLuminanceReduced) private var isDimmed
 
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: "battery.25percent")
                 .watchFont(.text(.semibold), size: 11, role: .live)
-            Text(text)
+            Text(isShort ? text.split(separator: " ").last.map(String.init) ?? text : text)
                 .watchFont(.text(.semibold), size: 13, role: .live)
         }
         .foregroundStyle(Tokens.Watch.under.dimmed(isDimmed))
         .lineLimit(1)
         .fixedSize()
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text)
     }
 }
 
@@ -1142,7 +1240,7 @@ private struct RunSavedView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "checkmark")
                             .watchFont(.text(.heavy), size: 10)
-                        Text("\(Int((share * 100).rounded()))% in target")
+                        Text("\(WatchNumber.text(share * 100))% in target")
                             .watchFont(.text(.bold), size: 13)
                     }
                     .foregroundStyle(Tokens.Watch.inTarget)

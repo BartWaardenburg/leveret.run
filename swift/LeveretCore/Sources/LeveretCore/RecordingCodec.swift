@@ -151,6 +151,8 @@ public struct RecordingHeader: Codable, Equatable, Sendable {
     public let powerSource: RecordingPowerSource
     public let device: String
     public let startedAt: Int64
+    /// The IANA time zone of the watch at the start, or `nil` in a recording without a zone. The encoder omits the key when it is `nil`.
+    public let timeZone: String?
     public let sampleRateHz: Int
     public let columns: [String]
     public let stepEvents: [RecordingStepEvent]
@@ -163,6 +165,7 @@ public struct RecordingHeader: Codable, Equatable, Sendable {
         powerSource: RecordingPowerSource,
         device: String,
         startedAt: Int64,
+        timeZone: String? = nil,
         sampleRateHz: Int = 1,
         columns: [String],
         stepEvents: [RecordingStepEvent]
@@ -174,17 +177,18 @@ public struct RecordingHeader: Codable, Equatable, Sendable {
         self.powerSource = powerSource
         self.device = device
         self.startedAt = startedAt
+        self.timeZone = timeZone
         self.sampleRateHz = sampleRateHz
         self.columns = columns
         self.stepEvents = stepEvents
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, runId, preparedRunId, family, powerSource, device, startedAt, sampleRateHz, columns, stepEvents
+        case version, runId, preparedRunId, family, powerSource, device, startedAt, timeZone, sampleRateHz, columns, stepEvents
     }
 
     /// Writes `preparedRunId` as an explicit `null` for an unstructured run. The TypeScript
-    /// `RecordingHeader` schema requires the key. The encoder omits `family` when it is `nil`.
+    /// `RecordingHeader` schema requires the key. The encoder omits `family` and `timeZone` when they are `nil`.
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(version, forKey: .version)
@@ -194,6 +198,7 @@ public struct RecordingHeader: Codable, Equatable, Sendable {
         try container.encode(powerSource, forKey: .powerSource)
         try container.encode(device, forKey: .device)
         try container.encode(startedAt, forKey: .startedAt)
+        try container.encodeIfPresent(timeZone, forKey: .timeZone)
         try container.encode(sampleRateHz, forKey: .sampleRateHz)
         try container.encode(columns, forKey: .columns)
         try container.encode(stepEvents, forKey: .stepEvents)

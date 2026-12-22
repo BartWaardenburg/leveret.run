@@ -31,6 +31,7 @@ struct LeveretApp: App {
             guard let model else { return }
             surfaces.modelChanged(model)
         }
+        model.accountWillChange = { surfaces.accountWillChange() }
         bridges.start(model: model)
         await model.start()
     }
@@ -95,8 +96,9 @@ struct SyncBadge: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(colour).frame(width: 7, height: 7)
-            Text(text).scaledFont(13, weight: .medium)
+            Text(text).scaledFont(13, weight: .medium).lineLimit(1)
         }
+        .fixedSize()
         .foregroundStyle(Tokens.Colour.ink)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -104,9 +106,12 @@ struct SyncBadge: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var isOffline: Bool { !model.mapNetwork.isConnected }
+
     private var text: String {
         if model.storageWarning != nil { return "Not stored" }
         if model.mode == .demo { return "Demo" }
+        if isOffline { return "Offline" }
         switch model.sync {
         case .idle: return "Local"
         case .syncing: return "Syncing"
@@ -118,6 +123,7 @@ struct SyncBadge: View {
     private var colour: Color {
         if model.storageWarning != nil { return Tokens.Colour.deepHeather }
         if model.mode == .demo { return Tokens.Colour.ochre }
+        if isOffline { return Tokens.Colour.deepHeather }
         switch model.sync {
         case .synced: return Tokens.Colour.olive
         case .offline: return Tokens.Colour.deepHeather

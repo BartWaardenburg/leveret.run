@@ -1,5 +1,6 @@
 import Foundation
 import LeveretAPI
+import LeveretCore
 import LeveretDevice
 import Security
 
@@ -110,6 +111,13 @@ enum WatchFiles {
         )
     }()
 
+    /// The prepared runs and the route files. Without an application folder they stay in a temporary folder.
+    static func planLibrary() -> WatchPlanLibrary {
+        WatchPlanLibrary(folder: supportFolder() ?? FileManager.default.temporaryDirectory) { folder in
+            _ = try? BackupExcludedFolder.markExcluded(folder)
+        }
+    }
+
     /// The folder for the copy of a recording during a transfer to the iPhone.
     static func relayFolder() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("relay", isDirectory: true)
@@ -141,47 +149,62 @@ enum WatchFiles {
     }
 }
 
-/// The prepared runs of the last successful fetch, in a JSON file, so the runner can start a run offline.
+/// The conversion between the prepared runs of the API and the files of ``WatchPlanLibrary``.
 ///
-/// A side file `prepared-runs.meta.json` holds the time of the document. The watch replaces the cache with
-/// a document of the iPhone only when that document is newer.
-enum PreparedRunCache {
-    private static let fileName = "prepared-runs.json"
-    private static let metaFileName = "prepared-runs.meta.json"
+/// Each function with a document runs away from the main actor, because the main actor records the run.
+enum WatchPreparedRunFiles {
+    private typealias RunSet = Components.Schemas.PreparedRunSet
 
-    private struct Meta: Codable {
-        var generatedAtMs: Int64
+    /// The new prepared runs with the state of the files.
+    struct Update: Sendable {
+        let runs: [RunPlan]
+        let change: WatchPlanLibrary.Change
     }
 
-    /// Returns the cached runs, or `nil` when the watch has none.
-    static func load() -> Components.Schemas.PreparedRuns? {
-        guard let folder = WatchFiles.supportFolder(),
-              let data = try? Data(contentsOf: folder.appendingPathComponent(fileName))
-        else { return nil }
-        return try? JSONDecoder().decode(Components.Schemas.PreparedRuns.self, from: data)
+    /// The prepared runs on disk at the launch.
+    static func runs(_ held: WatchPlanLibrary.Held) -> [RunPlan] {
+        let document = held.plans.lazy.compactMap { RunSet.decode($0, today: WatchDay.today()) }.first
+        return document?.runs.map(RunPlan.init) ?? []
     }
 
-    /// The time of the cached document in milliseconds since 1970, or `nil` without a cache.
-    static func generatedAtMs() -> Int64? {
-        guard let folder = WatchFiles.supportFolder(),
-              let data = try? Data(contentsOf: folder.appendingPathComponent(metaFileName))
-        else { return nil }
-        return (try? JSONDecoder().decode(Meta.self, from: data))?.generatedAtMs
+    /// Stores the answer of the server to `request`. `kept` is each route file that must stay without a prepared run.
+    @concurrent static func accept(
+        answer document: Components.Schemas.PreparedRunSet, request: Int, epoch: Int, kept: Set<WatchRouteFile>, in library: WatchPlanLibrary
+    ) async -> Update? {
+        let runs = document.runs.map(RunPlan.init)
+        guard let plan = plan(document, runs: runs, kept: kept) else { return nil }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        return await library.acceptAnswer(plan, request: request, nowMs: nowMs, epoch: epoch).map { Update(runs: runs, change: $0) }
     }
 
-    /// Replaces the cached runs and their time. The writes are atomic, so a crash leaves the old file.
-    static func save(_ runs: Components.Schemas.PreparedRuns, generatedAtMs: Int64) {
-        guard let folder = WatchFiles.supportFolder(), let data = try? JSONEncoder().encode(runs) else { return }
-        try? data.write(to: folder.appendingPathComponent(fileName), options: .atomic)
-        if let meta = try? JSONEncoder().encode(Meta(generatedAtMs: generatedAtMs)) {
-            try? meta.write(to: folder.appendingPathComponent(metaFileName), options: .atomic)
+    /// Stores the prepared runs of a context of the iPhone.
+    @concurrent static func accept(
+        context json: Data, contextMs: Int64, epoch: Int, kept: Set<WatchRouteFile>, in library: WatchPlanLibrary
+    ) async -> Update? {
+        guard json.count <= WatchPlanLibrary.maximumPlanBytes else { return nil }
+        let today = WatchDay.today()
+        let held = await library.plan(epoch: epoch).flatMap { RunSet.decode($0, today: today) }
+        guard let document = RunSet.decode(json, today: today, keepingRoutesOf: held) else { return nil }
+        let runs = document.runs.map(RunPlan.init)
+        guard let plan = plan(document, runs: runs, kept: kept) else { return nil }
+        return await library.acceptContext(plan, contextMs: contextMs, epoch: epoch).map { Update(runs: runs, change: $0) }
+    }
+
+    private static func plan(_ document: RunSet, runs: [RunPlan], kept: Set<WatchRouteFile>) -> WatchPlanLibrary.Plan? {
+        var stored = document
+        stored.routes = []
+        guard let json = try? JSONEncoder().encode(stored) else { return nil }
+        let routes = document.routes.map {
+            WatchRouteDocument(id: $0.id, hash: $0.hash, name: $0.name, distanceM: $0.distanceM, polyline: $0.polyline)
         }
+        return WatchPlanLibrary.Plan(json: json, serverMs: document.serverMs, routes: routes, routeFiles: kept.union(runs.compactMap(\.route)))
     }
+}
 
-    /// Removes the cached runs, for example after the watch loses its pairing.
-    static func clear() {
-        guard let folder = WatchFiles.supportFolder() else { return }
-        try? FileManager.default.removeItem(at: folder.appendingPathComponent(fileName))
-        try? FileManager.default.removeItem(at: folder.appendingPathComponent(metaFileName))
+/// The calendar day of the watch.
+enum WatchDay {
+    /// The day of `date` in the time zone of the watch at this moment, as `yyyy-MM-dd`.
+    static func today(at date: Date = Date()) -> String {
+        IsoDay.string(from: date, timeZone: .autoupdatingCurrent)
     }
 }

@@ -123,6 +123,39 @@ private func service(_ server: FakeServer, token: String?) throws -> WatchServic
     #expect(server.requests.first?.authorization == "Bearer tok")
 }
 
+@Test func preparedRunsReadsVersion2AndSendsTheToken() async throws {
+    let body = #"{"version":2,"generatedAt":4102444800000,"today":"2026-12-23","runs":[],"routes":[]}"#
+    let server = FakeServer(routes: ["/prepared-runs": (200, body)])
+    let set = try await service(server, token: "tok").preparedRuns(today: "2026-12-24")
+    #expect(set.today == "2026-12-23")
+    #expect(server.requests.map(\.path) == ["/prepared-runs"])
+    #expect(server.requests.first?.authorization == "Bearer tok")
+}
+
+@Test func anOlderServerGivesThePreparedRunsOfVersion1() async throws {
+    let server = FakeServer(routes: [
+        "/runs/next": (200, #"{"version":1,"runs":[{"version":1,"id":"p1","name":"Reps","date":"2026-12-16","steps":[]}]}"#),
+    ])
+    let set = try await service(server, token: "tok").preparedRuns(today: "2026-12-16")
+    #expect(server.requests.map(\.path) == ["/prepared-runs", "/runs/next"])
+    #expect(set.runs.map(\.id) == ["p1"])
+    #expect(set.today == "2026-12-16")
+}
+
+@Test func aFailureOfPreparedRunsDoesNotAskForVersion1() async throws {
+    let unauthorized = #"{"_tag":"@leveret/contract/Unauthorized","message":"No session"}"#
+    let refused = FakeServer(routes: ["/prepared-runs": (401, unauthorized), "/runs/next": (200, #"{"version":1,"runs":[]}"#)])
+    await #expect(throws: WatchServiceError.unauthorized) {
+        try await service(refused, token: nil).preparedRuns(today: "2026-12-16")
+    }
+    #expect(refused.requests.count == 1)
+    let broken = FakeServer(routes: ["/prepared-runs": (200, "{}"), "/runs/next": (200, #"{"version":1,"runs":[]}"#)])
+    await #expect(throws: WatchServiceError.self) {
+        try await service(broken, token: "tok").preparedRuns(today: "2026-12-16")
+    }
+    #expect(broken.requests.count == 1)
+}
+
 @Test func nextRunsWithoutAValidTokenIsUnauthorized() async throws {
     let server = FakeServer(routes: ["/runs/next": (401, #"{"_tag":"@leveret/contract/Unauthorized","message":"No session"}"#)])
     await #expect(throws: WatchServiceError.unauthorized) {
