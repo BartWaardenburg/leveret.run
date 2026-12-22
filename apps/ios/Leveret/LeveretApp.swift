@@ -1,16 +1,38 @@
+import LeveretCore
 import SwiftUI
 
 /// The entry point of the phone application.
+///
+/// The application owns the store, the links to the watch and Apple Health, and the system surfaces:
+/// the Home Screen widgets and the Live Activity.
 @main
 struct LeveretApp: App {
     @State private var model = LeveretPhoneModel()
+    @State private var bridges = PhoneBridges()
+    @State private var surfaces = PhoneSystemSurfaces()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             PhoneRootView()
                 .environment(model)
-                .task { await model.start() }
+                .task { await launch() }
         }
+        .onChange(of: scenePhase) { _, phase in
+            surfaces.scenePhaseChanged(phase, model: model)
+            if phase == .active { bridges.sceneBecameActive(model: model) }
+        }
+    }
+
+    /// Connects the system surfaces and the bridges to the store, then loads the store.
+    private func launch() async {
+        let surfaces = surfaces
+        model.sharedStateDidChange = { [weak model] in
+            guard let model else { return }
+            surfaces.modelChanged(model)
+        }
+        bridges.start(model: model)
+        await model.start()
     }
 }
 
@@ -18,7 +40,19 @@ struct LeveretApp: App {
 ///
 /// The tab bar floats on Liquid Glass and shrinks while the runner scrolls down.
 struct PhoneRootView: View {
-    enum TabID: Hashable { case today, plan, runs, fitness }
+    enum TabID: Hashable {
+        case today, plan, runs, fitness
+
+        /// The tab of a `leveret://` link.
+        init(_ link: PhoneDeepLink) {
+            switch link {
+            case .today: self = .today
+            case .plan: self = .plan
+            case .runs: self = .runs
+            case .fitness: self = .fitness
+            }
+        }
+    }
 
     @Environment(LeveretPhoneModel.self) private var model
     @State private var selection: TabID = .today
@@ -39,6 +73,9 @@ struct PhoneRootView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .onOpenURL { url in
+            if let link = PhoneDeepLink.tab(for: url) { selection = TabID(link) }
+        }
         .tint(Tokens.Colour.deepOlive)
         .alert(
             "Not saved",
