@@ -310,8 +310,8 @@ const nextRecord = (
 /**
  * Replaces the plan of the runner and keeps its generation. With a base
  * revision, a repeat of a write that landed writes nothing, and a write that
- * starts from another revision conflicts. Without one, the write replaces
- * each stored plan.
+ * starts from another revision conflicts. Revision 0 stands for no plan.
+ * Without a base revision, the write replaces each stored plan.
  */
 export const putPlan = <R>(
   sql: UserStoreSql<R>,
@@ -325,7 +325,7 @@ export const putPlan = <R>(
         if (stored !== null && isSamePlan(input, stored)) {
           return yield* presentPlan(sql, stored);
         }
-        if (baseRevision !== stored?.revision) {
+        if (baseRevision !== (stored?.revision ?? 0)) {
           return yield* new PlanWriteError({
             code: "conflict",
             message: "The plan changed since this client read it. Read it again.",
