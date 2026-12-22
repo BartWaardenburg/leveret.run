@@ -114,7 +114,7 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 
 ## Open points
 
-- The finish time prediction has no calibration yet, so the server gives no finish time ([0010](docs/architecture/decisions/0010-models.md)).
+- The web and the phone still predict the finish time with a formula that is not calibrated. The server has the calibrated model ([0010](docs/architecture/decisions/0010-models.md)).
 - The wind forecast and the transfer to the watch are mock-ups.
 - The route builder shows no waytype or surface shares, no stretches on the route, no pace and no workout fit yet. The board W4-01 has them.
 - Without a Valhalla server, the route builder draws straight legs and a synthetic profile, and shows "Route service unavailable".

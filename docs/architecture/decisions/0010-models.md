@@ -42,7 +42,7 @@ Each stored result names the model version. A new version computes the history a
 | Critical power                    | Two-parameter model `P = W'/t + CP`, least squares on the best efforts of 2 to 15 minutes in a window of 90 days. Refuse a fit with fewer than 3 efforts or a standard error above 5%.                                 | Verified form (Golden Cheetah `PDModel.cpp`); excerpt for the duration rule (Muniz-Pumares 2019) and the error limit (Jones 2019)                   |
 | Load of a run                     | A value per second from power divided by critical power, summed. One hour at critical power is 100. The curve is a parameter.                                                                                          | Verified form of the Stryd and the Coggan scores; the Stryd constants are not public                                                                |
 | Fitness, fatigue, form            | Exponential averages of the daily load with 42 and 7 days. Form is fitness minus fatigue.                                                                                                                              | Verified (Coggan, <https://www.trainingpeaks.com/learn/articles/the-science-of-the-performance-manager/>)                                           |
-| Prediction                        | The race power table gives the power for the distance as a share of the 10 km power. A calibration gives the 10 km power as a share of critical power. The runner's own speed per watt then gives the speed and the time. Riegel and the Daniels equations give two reference values. | Verified table of Stryd by distance (<https://help.stryd.com/en/articles/6879547-race-power-calculator>, read 2026-12-22); no source for the calibration; verified effectiveness definition (Palladino) |
+| Prediction                        | The race power table gives the power for the distance as a share of the 10 km power. The 10 km power is critical power. The runner's own speed per watt then gives the speed and the time. Riegel and the Daniels equations give two reference values. | Verified table of Stryd by distance (<https://help.stryd.com/en/articles/6879547-race-power-calculator>, read 2026-12-22); verified 10 km share (see "The prediction"); verified effectiveness definition (Palladino) |
 | Structure of a run without a plan | Laps when the file has more than 2. If not: change points (PELT, L2 cost) on smoothed power divided by critical power, then merge short segments, then a zone per segment.                                             | Excerpt (Killick 2012; the `ruptures` library as the reference)                                                                                     |
 | Same kind                         | A signature per run: warm-up, then N times (work: duration class and zone; recovery: duration class and zone), then cool-down. Two runs are the same kind when the edit distance of their signatures is below a limit. | Inferred                                                                                                                                            |
 | Comparison                        | Power as a percent of the critical power on the date of the run, efficiency (power per heartbeat), decoupling between the two halves, temperature.                                                                     | Verified bands (TrainingPeaks); inferred set                                                                                                        |
@@ -52,29 +52,48 @@ Rules:
 - A planned run has its structure from the plan. The detection runs only for a run without a plan.
 - Critical power, load and prediction exist per power source (see 0005).
 - The names in the interface are neutral: load, fitness, fatigue, form. "TSS", "NP" and "IF" are registered marks of TrainingPeaks (verified, <https://www.trainingpeaks.com/about-us/>).
-- The prediction is a range, not one time. From 5 own races on, the range comes from the errors of the model on those races. Before that, it comes from a published error share. No source gives that share yet (see "The prediction").
+- The prediction is a range, not one time. From 5 own races on, the range comes from the errors of the model on those races. Before that, it comes from a published error share (see "The prediction").
 - "What the target time needs" is the same model in reverse: the critical power that gives the target time at the current power-to-speed relation.
 - Temperature changes the prediction by a stated percent per degree outside a best range. The research found 0.3 to 0.4% per degree in a source that Stryd cites (verified citation, not the paper). This correction starts as "off" until a back-test on the owner's runs supports it.
 
 ### The prediction
 
-The two sources do not give all the numbers that the model needs (verified, both read on 2026-12-22):
+The model needs three published sets of numbers (all sources read on 2026-12-22):
 
-- The Stryd table gives the race power by distance, as a percent of the 10 km power. It gives no percent of critical power and no race duration.
+| Number | Value | Source |
+|---|---|---|
+| Race power by distance, as a percent of the 10 km power | The table in `packages/models/src/RacePowerTable.ts` | Verified, Stryd (<https://help.stryd.com/en/articles/6879547-race-power-calculator>) |
+| 10 km power as a share of critical power | 1.0 | Verified, two sources below |
+| Error share before 5 own races | 0.08 to the half marathon, 0.12 above it | Computed from the open data of Vickers and Vertosick 2016 |
+
+The 10 km share:
+
+- <https://scientifictriathlon.com/tts143/> gives the same rows as the Stryd table, as "% of FTP (or 10k power)", with 10 km at 100 %.
+- <https://www.triathlete.com/training/why-and-how-to-run-with-a-power-meter/> gives the ranges of Palladino in percent of CP/FTP for a fresh race: 10 km 100 to 104, half marathon 94 to 98, marathon 88 to 93. The three values of the model are in these ranges.
 - The line of Stryd, `-0.325 * km + 103.25`, differs from its own table by up to 1.8 points between 10 km and the marathon. The model uses the table.
-- Vickers and Vertosick 2016 (<https://pmc.ncbi.nlm.nih.gov/articles/PMC5000509/>) gives errors for the marathon only, in minutes and in square minutes. It gives no error share.
 
-The model therefore needs two numbers: the 10 km power as a share of critical power, and the error share for each distance class. `PREDICTION_MODEL.calibration` in `packages/models/src/Prediction.ts` holds them. It is `null` until a source gives both. Without a calibration, `GET /prediction` gives the refusal `not-calibrated` and no time.
+The error share:
+
+- The paper (<https://pmc.ncbi.nlm.nih.gov/articles/PMC5000509/>) gives no error share, so it comes from the raw data in Additional file 2 (<https://doi.org/10.1186/s13102-016-0052-y>, CC0).
+- Riegel with exponent 1.06 predicts each race of a runner from the longest shorter race of that runner, with the times as the runner gave them.
+- The value is the 80 % quantile of `|actual / predicted - 1|`. The range of the own races, from the 10 % to the 90 % quantile, also holds 80 %.
+- 10 km, 10 miles and the half marathon together give 0.0825 (bootstrap 95 %: 0.077 to 0.087). The marathon gives 0.1203 (0.114 to 0.131).
+- This is the error of a prediction from race to race on the data of 2303 runners, and not the error of this model. It holds until 5 own races exist.
+- Most marathons were slower than their prediction (median 6 %). The published range is symmetric, so its fast end is too wide for a marathon.
+
+`PREDICTION_MODEL` in `packages/models/src/Prediction.ts` holds these numbers. Other numbers need another model version.
 
 The server keeps the prediction in this way:
 
 - One row in `predictions` holds the state after one run, for one distance. The distances are 5 km, 10 km, the half marathon, the marathon and the goal.
 - Each row uses only the data up to its day. The order of the imports does not change the rows.
 - The prediction fits critical power for each day from the stored power curves. The log `cp_settings` tells which days use the manual value.
+- `cp_history` holds the same fit of each day. A late import, a trim or a delete fits each run again whose window of 90 days holds the changed day. So the fitness, the targets and the prediction use one critical power.
+- The load of such a run follows from its old load and the two values of critical power, without its samples. Each of these steps rounds the load to 0.1.
 - `race_predictions` holds the prediction of each marked race. It uses only the data from before the day of the race.
 - An import, a trim, a restore, a delete or a change of the settings stores the first old day. It does not compute.
 - The next read computes the rows from that day again, one time, in one transaction.
-- A new model version or a new calibration makes all rows old. The rebuild reads the rows of the user store, and not the samples in R2.
+- A new model version makes all rows old. The rebuild reads the rows of the user store, and not the samples in R2.
 - The rebuild must fit critical power for each day of a run, so its time grows with the number of runs in the window of 90 days.
 
 ## Tests
@@ -115,7 +134,7 @@ LEVERET_PRIVATE_RUNS_DIR=<folder> pnpm vp test run --project @leveret/models pre
 
 - Our critical power will differ from the value of Stryd. The owner sees two numbers. The interface must name the source of each.
 - The structure detection is the least certain model. If it fails on the old runs, the fallback is: laps, and a manual pick of the workout for a run.
-- The prediction has no calibration yet, so the server gives no finish time.
+- The error share of the first range comes from other runners and from another method. The back-test of the runner must confirm it.
 - A rebuild of the values of the runs reads each sample object. For one user this is a few hundred objects. At 2 000 users it needs a queue with a rate limit.
 
 ## Reversal
