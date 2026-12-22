@@ -9,8 +9,8 @@ import {
 } from "./template.ts";
 
 /**
- * Repeats on distance above critical power. `validateWorkout` refuses them:
- * its W' check needs the duration of a step.
+ * Repeats on distance above critical power. `validateWorkout` needs the speed
+ * of the runner for them, because its W' check needs the duration of a step.
  */
 export const repsDistance = defineTemplate({
   id: "reps-distance",
