@@ -12,11 +12,20 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "./criticalPower.ts";
-import { finite, kilometres, numberText, rowDayText, shortDayText } from "./format.ts";
-import { GetFitness, GetSettings, ListRuns, userQueryArgs } from "./leveret.ts";
+import { finite, numberText, rowDayText, shortDayText } from "./format.ts";
+import {
+  GetFitness,
+  GetSettings,
+  ListRuns,
+  shownRuns,
+  shownSettings,
+  shownValue,
+  userQueryArgs,
+} from "./leveret.ts";
 import { clockSubscription } from "./clock.ts";
 import { newestCpChange } from "./pages/fitness/data.ts";
 import { hoursText } from "./runStats.ts";
+import { distanceText } from "./units.ts";
 
 /** The state of the sync of the runs, as the dot of the sync cell shows it. */
 type SyncState = "synced" | "waiting" | "offline";
@@ -37,7 +46,7 @@ const cell = <M>(h: Html.H<M>, key: string, label: string, value: string) =>
 
 /** The text of each readout of the ribbon. A value that is not loaded yet is `-`. */
 interface Readouts {
-  readonly weekKm: string;
+  readonly weekDistance: string;
   readonly weekTime: string;
   readonly cp: string;
   readonly weekRuns: string;
@@ -139,7 +148,8 @@ export const ribbonReadouts = (
   const fittedCp = fitness === null ? null : finite(fitness.latestCpWatts);
   const activeCp = effectiveCp(settings, fittedCp);
   return {
-    weekKm: metres === null ? MISSING : `${numberText(kilometres(metres), 1)} km`,
+    weekDistance:
+      metres === null ? MISSING : distanceText(metres, settings?.distanceUnit ?? "km", 1),
     weekTime: seconds === null ? MISSING : hoursText(seconds),
     cp:
       activeCp === null
@@ -219,7 +229,7 @@ const fitnessCells = <M>(
               .children(` ${fitnessValues.cpChange}`),
       ),
     ),
-  cell(h, "weekKm", "Last 7 days", values.weekKm),
+  cell(h, "weekDistance", "Last 7 days", values.weekDistance),
   cell(h, "runs", "Runs", values.weekRuns),
   cell(h, "lastTest", "Last test", fitnessValues.lastTest),
 ];
@@ -249,11 +259,9 @@ export const TelemetryRibbon = Html.component({
     },
     subscriptions: () => [clockSubscription((now) => RibbonMessage.ReadClock({ now }))],
     view: (h, model) => {
-      const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
-      const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
-      const settings = AsyncResult.isSuccess(h.queries.settings)
-        ? h.queries.settings.value.settings
-        : null;
+      const runs = shownRuns(h.queries.runs);
+      const fitness = shownValue(h.queries.fitness);
+      const settings = shownSettings(h.queries.settings);
       const values = ribbonReadouts(runs, fitness, settings, model.now);
       const sync: SyncState = AsyncResult.isSuccess(h.queries.runs)
         ? "synced"
@@ -268,9 +276,9 @@ export const TelemetryRibbon = Html.component({
             ? h.dl(fitnessCells(h, values, fitnessReadouts(runs, fitness, settings), sync))
             : h.dl(
                 h.div
-                  .key("weekKm")
+                  .key("weekDistance")
                   .class("rr-ribbon-cell")
-                  .attr("data-cell", "weekKm")
+                  .attr("data-cell", "weekDistance")
                   .children(
                     h.dt(
                       h.span
@@ -278,7 +286,7 @@ export const TelemetryRibbon = Html.component({
                         .attrs({ role: "img", "aria-label": SYNC_TEXT[sync], "data-state": sync }),
                       "Last 7 days",
                     ),
-                    h.dd(values.weekKm),
+                    h.dd(values.weekDistance),
                   ),
                 cell(h, "time", "Time", values.weekTime),
                 cell(h, "cp", "CP", values.cp),

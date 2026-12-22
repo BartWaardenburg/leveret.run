@@ -3,7 +3,6 @@
  * emblems, and the option card. The classes come from `setupStyle`.
  */
 import * as Arr from "effect/Array";
-import * as Str from "effect/String";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
@@ -32,15 +31,14 @@ interface StepCardProps<M> {
   readonly state: "todo" | "done";
   readonly emblem: Slot<M>;
   readonly title: string;
-  readonly sentence: Slot<M>;
   readonly body: Slot<M>;
-  readonly foot: Slot<M>;
+  readonly foot?: Slot<M>;
 }
 
 /**
  * One card of the onboarding as in the Paper design: the step label with
- * three progress segments, an emblem, a serif title, one sentence, the
- * action, and a foot line at the bottom of the card.
+ * three progress segments, an emblem, a serif title, the action, and an
+ * optional foot line at the bottom of the card.
  */
 export const stepCard = <M>(h: H<M>, props: StepCardProps<M>): Article<M> =>
   h.article
@@ -66,10 +64,11 @@ export const stepCard = <M>(h: H<M>, props: StepCardProps<M>): Article<M> =>
           (props.heading === "h1" ? h.h1 : h.h2)
             .attr("id", `step-${props.step}`)
             .children(props.title),
-          h.p(props.sentence),
         ),
       h.div.class("rr-onb-action").children(props.body),
-      h.p.class("rr-onb-foot").children(props.foot),
+      props.foot === undefined || props.foot === null
+        ? null
+        : h.p.class("rr-onb-foot").children(props.foot),
     );
 
 /** The sync emblem of the second step: two arcs with arrow heads. */
@@ -150,30 +149,18 @@ const chevron = <M>(h: H<M>): Svg<M> =>
     }),
   );
 
-/**
- * An option card of the onboarding: a tile, a title, one line, and a
- * chevron. The title names the link and the line describes it.
- */
+/** An option card of the onboarding: a tile, a title, and a chevron. */
 export const optionCard = <M>(
   h: H<M>,
   href: string,
   tile: View.Content<M>,
   title: string,
-  detail: string,
-): Anchor<M> => {
-  const titleId = `option-${Str.replace(/[^a-z]+/gu, "-")(href)}-title`;
-  const detailId = `option-${Str.replace(/[^a-z]+/gu, "-")(href)}-detail`;
-  return h.a
+): Anchor<M> =>
+  h.a
     .class("rr-onb-option")
-    .attrs({ href, "aria-labelledby": titleId, "aria-describedby": detailId })
+    .attr("href", href)
     .children(
       h.span.class("rr-onb-tile").attr("aria-hidden", "true").children(tile),
-      h.span
-        .class("rr-onb-option-copy")
-        .children(
-          h.b.attr("id", titleId).children(title),
-          h.span.attr("id", detailId).children(detail),
-        ),
+      h.b.children(title),
       h.span.class("rr-onb-chevron").children(chevron(h)),
     );
-};

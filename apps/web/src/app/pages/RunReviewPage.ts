@@ -17,6 +17,7 @@ import {
   routePart,
   type RouteTone,
 } from "@leveret/ui/geometry/route";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import { computeAerobicDecoupling } from "@leveret/models/Load";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -25,13 +26,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Head } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Command, Component, Head, type View } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
 import {
   clockText,
   finite,
   isoText,
-  kilometres,
   numberText,
   paceSecPerKm,
   rowDayText,
@@ -42,13 +42,20 @@ import {
 import { DownloadGpx, gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
 import {
   GetRun,
+  GetSettings,
+  isOld,
+  keptResult,
   LeveretClient,
   ListRuns,
   RunsTag,
   ShoesTag,
+  shownRuns,
+  shownValue,
   userQueryArgs,
   writeFailureText,
 } from "../leveret.ts";
+import { asUser } from "../pageUser.ts";
+import { distanceNumber, distanceText, paceIn, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
 import { MapCanvas } from "../map/MapCanvas.ts";
 import { runMapData } from "../map/mapData.ts";
 import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../rangeInspector.ts";
@@ -68,10 +75,12 @@ import {
   weightedMean,
 } from "./review/steps.ts";
 import {
+  ariaFlag,
   cardHeading,
   familyBadge,
   loading,
   numberCell,
+  oldBanner,
   pageHeading,
   readFailure,
 } from "../view.ts";
@@ -165,9 +174,13 @@ export const earlierRunsOfFamily = (
   );
 };
 
-/** The power, heart rate and pace lanes of a run, one value per elapsed second. */
+/**
+ * The power, heart rate and pace lanes of a run, one value per elapsed
+ * second. The pace is in seconds per `unit`, as the pace lane shows it.
+ */
 const reviewLanes = (
   detail: RunDetailDocument,
+  unit: DistanceUnit,
 ): ReadonlyArray<{
   readonly kind: "power" | "heartRate" | "pace";
   readonly values: ReadonlyArray<number | null>;
@@ -181,7 +194,10 @@ const reviewLanes = (
     },
     {
       kind: "pace",
-      values: atElapsedSeconds(elapsed, Arr.map(detail.columns.speedMps, paceSecPerKm)),
+      values: atElapsedSeconds(
+        elapsed,
+        Arr.map(detail.columns.speedMps, (speed) => paceIn(paceSecPerKm(speed), unit)),
+      ),
     },
   ];
 };
@@ -283,13 +299,13 @@ const streamLegend = (target: PowerRange | null): ReadonlyArray<LegendEntry> => 
   { name: "Under", color: palette.ochre, mark: "dashed" },
 ];
 
-/** The planned extent of a step: a duration, a distance in km, or `Open`. */
-const plannedText = (step: RunStepResult): string => {
+/** The planned extent of a step: a duration, a distance, or `Open`. */
+const plannedText = (step: RunStepResult, unit: DistanceUnit): string => {
   if (step.plannedDurationSec !== null) {
     return clockText(step.plannedDurationSec);
   }
   if (step.plannedDistanceM !== null) {
-    return `${numberText(kilometres(step.plannedDistanceM), 2)} km`;
+    return distanceText(step.plannedDistanceM, unit);
   }
   return "Open";
 };
@@ -403,8 +419,8 @@ const hasTarget = (step: RunStepResult): boolean =>
  * The plan of a step below its name, such as `4:00 @ 285–300 W`. A warm-up,
  * recovery or cool-down without any target reads as easy (`12:00 easy`).
  */
-const stepPlanText = (step: RunStepResult): string => {
-  const planned = plannedText(step);
+const stepPlanText = (step: RunStepResult, unit: DistanceUnit): string => {
+  const planned = plannedText(step, unit);
   const range = stepRange(step);
   if (range !== null) {
     return `${planned} @ ${rangeText(range)} W`;
@@ -428,11 +444,14 @@ const shareCells = <M>(h: Html.H<M>, shares: StepShares) => [
 type ColumnAlign = "start" | "end" | "center";
 
 /** The column heads of the steps table. The unit of a number is in its head. */
-const stepColumns = (target: PowerRange | null): ReadonlyArray<readonly [string, ColumnAlign]> => [
+const stepColumns = (
+  target: PowerRange | null,
+  unit: DistanceUnit,
+): ReadonlyArray<readonly [string, ColumnAlign]> => [
   ["Step", "start"],
   ["Time", "end"],
-  ["Km", "end"],
-  ["Pace /km", "end"],
+  [UNIT_HEADS[unit], "end"],
+  [`Pace /${unit}`, "end"],
   ["Power W", "end"],
   [target === null ? "Target W" : `Target ${rangeText(target)} W`, "center"],
   ["In", "end"],
@@ -476,16 +495,21 @@ const targetCell = <M>(h: Html.H<M>, step: RunStepResult) => {
  * One step of the steps table, with the share in target that the API
  * stored for the step. A step without a target has no range bar and no shares.
  */
-const stepRow = <M>(h: Html.H<M>, detail: RunDetailDocument, step: RunStepResult) => {
+const stepRow = <M>(
+  h: Html.H<M>,
+  detail: RunDetailDocument,
+  step: RunStepResult,
+  unit: DistanceUnit,
+) => {
   const shares = hasTarget(step) ? stepShares(detail, [step]) : NO_SHARES;
   return h.tr
     .key(String(step.stepIndex))
     .attr("data-kind", step.kind)
     .children(
-      stepNameCell(h, step.kind, step.name, stepPlanText(step)),
+      stepNameCell(h, step.kind, step.name, stepPlanText(step, unit)),
       numberCell(h, clockText(step.actualDurationSec)),
-      numberCell(h, numberText(kilometres(step.actualDistanceM), 2)),
-      numberCell(h, clockText(paceSecPerKm(step.averageSpeedMps))),
+      numberCell(h, distanceNumber(step.actualDistanceM, unit)),
+      numberCell(h, paceNumber(paceSecPerKm(step.averageSpeedMps), unit)),
       numberCell(h, numberText(step.averagePowerW), true),
       targetCell(h, step),
       ...shareCells(h, shares),
@@ -515,6 +539,7 @@ const workTotalRow = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
+  unit: DistanceUnit,
 ) => {
   const work = Arr.filter(steps, (step) => step.kind === "work");
   if (work.length === 0) {
@@ -531,8 +556,8 @@ const workTotalRow = <M>(
       .children(
         stepNameCell(h, "work", "Work total", repsText(work)),
         numberCell(h, clockText(seconds)),
-        numberCell(h, numberText(kilometres(metres), 2)),
-        numberCell(h, clockText(paceOf(seconds, metres))),
+        numberCell(h, distanceNumber(metres, unit)),
+        numberCell(h, paceNumber(paceOf(seconds, metres), unit)),
         numberCell(h, numberText(power), true),
         target === null ? h.td() : h.td.class("rr-rv-target").children(rangeBar(h, target, power)),
         ...shareCells(h, shares),
@@ -552,6 +577,7 @@ const stepsTable = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
+  unit: DistanceUnit,
 ) => {
   const shown = Arr.filter(steps, (step) => step.kind !== "recovery");
   const target = sharedRange(Arr.filter(shown, (step) => step.kind === "work"));
@@ -566,7 +592,7 @@ const stepsTable = <M>(
           .children(
             h.thead(
               h.tr(
-                Arr.map(stepColumns(target), ([label, align]) =>
+                Arr.map(stepColumns(target, unit), ([label, align]) =>
                   h.th
                     .key(label)
                     .attrs({ scope: "col", "data-align": align })
@@ -575,77 +601,102 @@ const stepsTable = <M>(
                 ),
               ),
             ),
-            h.tbody(Arr.map(shown, (step) => stepRow(h, detail, step))),
-            workTotalRow(h, detail, steps),
+            h.tbody(Arr.map(shown, (step) => stepRow(h, detail, step, unit))),
+            workTotalRow(h, detail, steps, unit),
           ),
       ),
   );
 };
 
 /** The message of a range event of the chart. */
-const chartMessage = (event: ChartEvents): ReviewMessage =>
-  event._tag === "SelectedRange"
-    ? ReviewMessage.SelectedRange({
+const chartMessage = (event: ChartEvents): ReviewMessage => {
+  switch (event._tag) {
+    case "SelectedRange":
+      return ReviewMessage.SelectedRange({
         startSeconds: event.startSeconds,
         endSeconds: event.endSeconds,
-      })
-    : ReviewMessage.ClearedRange();
+      });
+    case "ClearedRange":
+      return ReviewMessage.ClearedRange();
+    case "FinishedRange":
+      return ReviewMessage.FinishedRange();
+  }
+};
+
+/**
+ * What a horizontal swipe does on a chart that is wider than its viewport:
+ * it pans the chart, or it selects a range.
+ */
+const TouchGesture = Schema.Literals(["pan", "select"]);
+
+type TouchGesture = typeof TouchGesture.Type;
 
 /**
  * The streams card: the head with the legend, the workout strip above the
  * chart lanes with the target bands, or the chart alone for a run without
  * steps. A drag over the chart, or Shift with the arrow keys, Home and End
- * on the focused chart, selects a range.
+ * on the focused chart, selects a range. The style sheet shows the
+ * `Select range` toggle only for a coarse pointer and a chart that is wider
+ * than its viewport.
  */
 const streamsCard = (
   h: Html.H<ReviewMessage>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
   selection: TimeRange | null,
+  touch: TouchGesture,
+  unit: DistanceUnit,
 ) => {
   const seconds = reviewSeconds(detail);
   const targets = stepTargets(steps);
   const boundaries = steps.length === 0 ? {} : { boundaries: stepBoundaries(steps) };
   return h.section.class("rr-card", "rr-rv-streams").children(
-    h.div
-      .class("rr-rv-card-head")
-      .children(
-        cardHeading(h, steps.length === 0 ? "Samples" : "Streams"),
-        targets.length === 0 ? null : chartLegend(h, streamLegend(sharedRange(steps))),
-      ),
+    h.div.class("rr-rv-card-head").children(
+      cardHeading(h, steps.length === 0 ? "Samples" : "Streams"),
+      targets.length === 0 ? null : chartLegend(h, streamLegend(sharedRange(steps))),
+      h.button
+        .class("rr-chip", "rr-rv-touch")
+        .attrs({ type: "button", "aria-pressed": ariaFlag(touch === "select") })
+        .on("click", ReviewMessage.ToggledTouch())
+        .children("Select range"),
+    ),
     h.div
       .class("rr-chart-scroll")
       .attrs({ tabindex: "0", role: "region", "aria-label": "Run streams" })
       .children(
-        h.div.class("rr-rv-streams-body").children(
-          steps.length === 0 ? null : alignedStrip(h, steps, seconds),
-          TimeSeriesChartView(h, {
-            key: "chart",
-            props: {
-              title: "Samples",
-              lanes: reviewLanes(detail),
-              sampleSeconds: 1,
-              durationSeconds: seconds,
-              width: CHART_WIDTH,
-              selection:
-                selection === null
-                  ? null
-                  : { startSeconds: selection.startSec, endSeconds: selection.endSec },
-              ...boundaries,
-              ...(targets.length === 0 ? {} : { targets }),
-              ...(steps.length === 0
-                ? {}
-                : {
-                    steps: Arr.map(steps, (step) => ({
-                      name: step.name,
-                      startSeconds: step.startedAtSec,
-                      endSeconds: step.endedAtSec,
-                    })),
-                  }),
-            },
-            onEmit: chartMessage,
-          }),
-        ),
+        h.div
+          .class("rr-rv-streams-body")
+          .attr("data-touch", touch)
+          .children(
+            steps.length === 0 ? null : alignedStrip(h, steps, seconds),
+            TimeSeriesChartView(h, {
+              key: "chart",
+              props: {
+                title: "Samples",
+                lanes: reviewLanes(detail, unit),
+                distanceUnit: unit,
+                sampleSeconds: 1,
+                durationSeconds: seconds,
+                width: CHART_WIDTH,
+                selection:
+                  selection === null
+                    ? null
+                    : { startSeconds: selection.startSec, endSeconds: selection.endSec },
+                ...boundaries,
+                ...(targets.length === 0 ? {} : { targets }),
+                ...(steps.length === 0
+                  ? {}
+                  : {
+                      steps: Arr.map(steps, (step) => ({
+                        name: step.name,
+                        startSeconds: step.startedAtSec,
+                        endSeconds: step.endedAtSec,
+                      })),
+                    }),
+              },
+              onEmit: chartMessage,
+            }),
+          ),
       ),
   );
 };
@@ -714,11 +765,11 @@ const routeStat = <M>(h: Html.H<M>, label: string, value: string, unit: string) 
   h.div.children(h.dt(label), h.dd(h.b(value), value === "-" ? null : h.small(` ${unit}`)));
 
 /** The line after the route heading, such as `10.42 km, +24 m`. */
-const routeLine = (distanceKm: number | null, gainM: number | null): string =>
+const routeLine = (distanceM: number | null, gainM: number | null, unit: DistanceUnit): string =>
   Arr.join(
     Arr.filter(
       [
-        distanceKm === null ? "" : `${numberText(distanceKm, 2)} km`,
+        distanceM === null ? "" : distanceText(distanceM, unit),
         gainM === null ? "" : `+${numberText(gainM)} m`,
       ],
       (part) => part !== "",
@@ -736,6 +787,7 @@ const routeSide = <M>(
   detail: RunDetailDocument,
   profile: ReturnType<typeof elevationProfile>,
   beside: "map" | "alone",
+  unit: DistanceUnit,
 ) =>
   h.div
     .class("rr-rv-route-side")
@@ -743,7 +795,7 @@ const routeSide = <M>(
       h.dl
         .class("rr-rv-route-stats")
         .children(
-          routeStat(h, "Distance", numberText(kilometres(detail.run.distanceM), 2), "km"),
+          routeStat(h, "Distance", distanceNumber(detail.run.distanceM, unit), unit),
           routeStat(h, "Elevation gain", numberText(finite(detail.run.elevationGainM)), "m"),
         ),
       profile === null
@@ -766,8 +818,9 @@ const routeHead = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   geometry: ReturnType<typeof routeGeometry>,
+  unit: DistanceUnit,
 ) => {
-  const line = routeLine(kilometres(detail.run.distanceM), finite(detail.run.elevationGainM));
+  const line = routeLine(finite(detail.run.distanceM), finite(detail.run.elevationGainM), unit);
   return h.div.class("rr-rv-card-head").children(
     h.div
       .class("rr-rv-route-title")
@@ -795,24 +848,26 @@ const routeCard = <M>(
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
   summary: RangeSummary | null,
+  unit: DistanceUnit,
 ) => {
   const tones = sampleTones(detail, steps);
-  const geometry = routeGeometry(detail.columns, tones, MAP_FRAME);
+  const geometry = routeGeometry(detail.columns, tones, MAP_FRAME, unit);
   const profile = elevationProfile(
     detail.columns.distanceM,
     detail.columns.altitudeM,
     ELEVATION_FRAME,
+    unit,
   );
   if (geometry === null && profile === null) {
     return null;
   }
-  const side = routeSide(h, detail, profile, geometry === null ? "alone" : "map");
-  const distance = `Route: ${numberText(kilometres(detail.run.distanceM), 2)} km`;
+  const side = routeSide(h, detail, profile, geometry === null ? "alone" : "map", unit);
+  const distance = `Route: ${distanceText(detail.run.distanceM, unit)}`;
   return h.section
     .class("rr-card", "rr-rv-route")
     .attr("data-card", geometry === null ? "elevation" : "route")
     .children(
-      routeHead(h, detail, geometry),
+      routeHead(h, detail, geometry, unit),
       geometry === null
         ? side
         : h.div.class("rr-rv-route-body").children(
@@ -820,7 +875,8 @@ const routeCard = <M>(
               MapCanvas(h, {
                 key: `map-${detail.run.id}`,
                 props: {
-                  data: runMapData(detail.columns, tones, summary),
+                  data: runMapData(detail.columns, tones, summary, unit),
+                  distanceUnit: unit,
                   interactive: "view",
                   label: distance,
                   frame: "review",
@@ -900,11 +956,12 @@ const steadyLine = <M>(
 };
 
 /**
- * The model of the review: the selected range, whether its stretch sheet
- * is open, the state of its trim, and the text of a failed trim.
+ * The model of the review: the selected range, what a swipe over the chart
+ * does, whether the stretch sheet is open, the state of its trim, and the text of a failed trim.
  */
 const ReviewModel = Schema.Struct({
   selection: Schema.NullOr(Schema.Struct({ startSec: Schema.Finite, endSec: Schema.Finite })),
+  touch: TouchGesture,
   sheet: Schema.Boolean,
   trim: TrimState,
   trimFailure: Schema.NullOr(Schema.String),
@@ -912,11 +969,14 @@ const ReviewModel = Schema.Struct({
 
 type ReviewModel = typeof ReviewModel.Type;
 
+/** The slot of the selected range, so an open sheet can scroll into view. */
+const INSPECTOR_SLOT = Html.ref("RangeInspectorSlot", "div");
+
 /**
- * The slot of the sticky strip of the selected range and its Save as Stretch
- * sheet. The slot is always in the tree, so a new range does not move the
- * chart and the range controls after it. A moved element loses the focus
- * and the pointer drag that it holds. A range without a distance shows no
+ * The slot of the strip of the selected range and its Save as Stretch sheet.
+ * The slot is below the chart, so a strip that opens or grows during a drag
+ * does not move the chart under the pointer. On a wide screen the strip
+ * sticks to the bottom of the viewport. A range without a distance shows no
  * sheet, because a stretch needs the distance.
  */
 const inspectorSlot = (
@@ -925,39 +985,60 @@ const inspectorSlot = (
   run: RunSummary,
   summary: RangeSummary | null,
   model: ReviewModel,
+  unit: DistanceUnit,
+  old: boolean,
 ) => {
   const open =
     model.sheet && summary !== null && summary.distanceM !== null && summary.distanceM > 0;
-  return h.div.class("rr-inspector-slot").children(
-    summary === null
-      ? null
-      : selectionStrip(h, summary, open, {
-          state: model.trim,
-          runDurationSec: run.durationSec,
-          failure: model.trimFailure,
-        }),
-    summary === null || !open
-      ? null
-      : SaveStretchSheet(h, {
-          key: `sheet-${userId}-${summary.range.startSec}-${summary.range.endSec}`,
-          props: {
-            runId: run.id,
-            startedAt: run.startedAt,
-            durationSec: summary.durationSec,
-            distanceM: summary.distanceM,
-            elevationGainM: summary.elevationGainM,
-            avgGradePct: summary.avgGradePct,
-            averagePowerW: summary.averagePowerW,
-            averageHeartRateBpm: summary.averageHeartRateBpm,
-          },
-          onEmit: () => ReviewMessage.ClosedSheet(),
-        }),
-  );
+  return h.div
+    .ref(INSPECTOR_SLOT)
+    .class("rr-inspector-slot")
+    .children(
+      summary === null
+        ? null
+        : selectionStrip(
+            h,
+            summary,
+            open,
+            {
+              state: model.trim,
+              runDurationSec: run.durationSec,
+              failure: model.trimFailure,
+            },
+            unit,
+            old,
+          ),
+      summary === null || !open
+        ? null
+        : SaveStretchSheet(h, {
+            key: `sheet-${userId}-${summary.range.startSec}-${summary.range.endSec}`,
+            props: {
+              userId,
+              unit,
+              old,
+              runId: run.id,
+              startedAt: run.startedAt,
+              durationSec: summary.durationSec,
+              distanceM: summary.distanceM,
+              elevationGainM: summary.elevationGainM,
+              avgGradePct: summary.avgGradePct,
+              averagePowerW: summary.averagePowerW,
+              averageHeartRateBpm: summary.averageHeartRateBpm,
+            },
+            onEmit: () => ReviewMessage.ClosedSheet(),
+          }),
+    );
 };
 
 /** The start of a run as `Tue 15 Dec 2026 at 06:42`, in UTC. */
 const startLine = (epochMs: number): string =>
   `${rowDayText(epochMs)} ${Str.slice(-4)(shortDayText(epochMs))} at ${timeText(epochMs)}`;
+
+/** Tells if the run is older than its last read, with the banner that says so. */
+interface Freshness {
+  readonly old: boolean;
+  readonly banner: View.Content<ReviewMessage> | null;
+}
 
 const review = (
   h: Html.H<ReviewMessage>,
@@ -965,6 +1046,8 @@ const review = (
   detail: RunDetailDocument,
   earlier: ReadonlyArray<RunSummary>,
   model: ReviewModel,
+  unit: DistanceUnit,
+  freshness: Freshness,
 ) => {
   const run = detail.run;
   const summary = model.selection === null ? null : rangeSummary(detail, model.selection);
@@ -972,6 +1055,7 @@ const review = (
   const readouts = reviewReadouts(detail, steps);
   const previous = earlier[0];
   return h.article.class("rr-page", "rr-review").children(
+    freshness.banner,
     h.header
       .class("rr-rv-head")
       .attr("data-family", run.family ?? "none")
@@ -995,6 +1079,7 @@ const review = (
           props: {
             userId,
             run,
+            old: freshness.old,
             gpx: hasGpsTrack(detail.columns.lat, detail.columns.lon),
             trim: detail.trim ?? null,
             canRestore: detail.canRestore === true,
@@ -1006,17 +1091,22 @@ const review = (
     // its steps, and the run list has no steps. A run without reps compares
     // the averages of the run list.
     previous === undefined
-      ? readoutsRow(h, readouts, null)
+      ? readoutsRow(h, readouts, null, unit)
       : readouts.reps.length === 0
-        ? readoutsRow(h, readouts, { runId: previous.id, readouts: summaryReadouts(previous) })
+        ? readoutsRow(
+            h,
+            readouts,
+            { runId: previous.id, readouts: summaryReadouts(previous) },
+            unit,
+          )
         : ReviewReadouts(h, {
             key: `readouts-${run.id}-${previous.id}`,
             props: { userId, earlierRunId: previous.id, readouts },
           }),
-    inspectorSlot(h, userId, run, summary, model),
-    routeCard(h, detail, steps, summary),
-    streamsCard(h, detail, steps, model.selection),
-    steps.length === 0 ? null : stepsTable(h, detail, steps),
+    routeCard(h, detail, steps, summary, unit),
+    streamsCard(h, detail, steps, model.selection, model.touch, unit),
+    inspectorSlot(h, userId, run, summary, model, unit, freshness.old),
+    steps.length === 0 ? null : stepsTable(h, detail, steps, unit),
   );
 };
 
@@ -1035,12 +1125,13 @@ class TrimRun extends Command.Service<TrimRun>()("leveret/TrimRun", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ runId, startSec, endSec }) =>
+      return ({ userId, runId, startSec, endSec }) =>
         client.runs.trim({ params: { runId }, payload: { startSec, endSec } }).pipe(
           Effect.match({
             onSuccess: (document) => ReviewMessage.TrimmedRun({ document }),
             onFailure: (error) => ReviewMessage.FailedTrim({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -1068,11 +1159,11 @@ const IDLE_TRIM = { trim: "idle", trimFailure: null } as const;
 /**
  * The review of one run, as the Paper review draws it: the header with the
  * family, the start, the title, the steady-section decoupling and the edit,
- * delete, export and restore controls; the readouts row; the strip of a
- * selected range with its Save as Stretch sheet and its trim confirmation;
- * the route map with the elevation profile and the selected part; the
- * workout strip above the 1 Hz chart lanes with the target bands and the
- * selected range; and the planned and actual steps.
+ * delete, export and restore controls; the readouts row; the route map with
+ * the elevation profile and the selected part; the workout strip above the
+ * 1 Hz chart lanes with the target bands and the selected range; the strip
+ * of a selected range with its Save as Stretch sheet and its trim
+ * confirmation; and the planned and actual steps.
  */
 export const RunReviewPage = Html.component({
   name: "RunReviewPage",
@@ -1085,13 +1176,21 @@ export const RunReviewPage = Html.component({
       args: ({ props }) => ({ userId: props.userId, runId: props.runId }),
     },
     runs: { query: ListRuns, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
   },
 })
   .make({
-    init: () => ({ selection: null, sheet: false, trim: "idle" as const, trimFailure: null }),
+    init: () => ({
+      selection: null,
+      touch: "pan" as const,
+      sheet: false,
+      trim: "idle" as const,
+      trimFailure: null,
+    }),
     update: {
       SelectedRange: ($, { startSeconds, endSeconds }) => {
-        const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
+        const shownDetail = shownValue($.queries.run);
+        const total = shownDetail === null ? 0 : reviewSeconds(shownDetail);
         return $.evolve({
           selection: clampRange(startSeconds, endSeconds, total),
           sheet: false,
@@ -1099,12 +1198,18 @@ export const RunReviewPage = Html.component({
         });
       },
       ClearedRange: ($) => $.evolve({ selection: null, sheet: false, ...IDLE_TRIM }),
-      OpenedSheet: ($) => $.evolve({ sheet: $.model.selection !== null, ...IDLE_TRIM }),
+      FinishedRange: ($) => $.evolve({ touch: "pan" }),
+      ToggledTouch: ($) => $.evolve({ touch: $.model.touch === "pan" ? "select" : "pan" }),
+      OpenedSheet: ($) =>
+        $.evolve({ sheet: $.model.selection !== null, ...IDLE_TRIM }).run(
+          HtmlCommand.scrollIntoView(INSPECTOR_SLOT, () => Component.noop, { block: "nearest" }),
+        ),
       AskedTrim: ($) => {
+        const detail = shownValue($.queries.run);
         const summary =
-          AsyncResult.isSuccess($.queries.run) && $.model.selection !== null
-            ? rangeSummary($.queries.run.value, $.model.selection)
-            : null;
+          detail === null || $.model.selection === null
+            ? null
+            : rangeSummary(detail, $.model.selection);
         return summary !== null && canTrim(summary)
           ? $.evolve({ trim: "confirming", trimFailure: null, sheet: false })
           : $.evolve({});
@@ -1112,14 +1217,10 @@ export const RunReviewPage = Html.component({
       CancelledTrim: ($) =>
         $.model.trim === "applying" ? $.evolve({}) : $.evolve({ ...IDLE_TRIM }),
       ConfirmedTrim: ($) => {
-        if (
-          $.model.trim !== "confirming" ||
-          $.model.selection === null ||
-          !AsyncResult.isSuccess($.queries.run)
-        ) {
+        const detail = shownValue($.queries.run);
+        if ($.model.trim !== "confirming" || $.model.selection === null || detail === null) {
           return $.evolve({});
         }
-        const detail = $.queries.run.value;
         return $.evolve({ trim: "applying", trimFailure: null }).run(
           TrimRun.make({
             userId: $.props.userId,
@@ -1132,10 +1233,10 @@ export const RunReviewPage = Html.component({
       FailedTrim: ($, { reason }) => $.evolve({ trim: "confirming", trimFailure: reason }),
       ClosedSheet: ($) => $.evolve({ sheet: false }),
       ExportedGpx: ($) => {
-        if (!AsyncResult.isSuccess($.queries.run)) {
+        const detail = shownValue($.queries.run);
+        if (detail === null) {
           return $.evolve({});
         }
-        const detail = $.queries.run.value;
         const name = runTitle(detail.run);
         const text = gpxFromRun({
           startedAt: detail.run.startedAt,
@@ -1154,11 +1255,12 @@ export const RunReviewPage = Html.component({
             );
       },
     },
-    head: ({ queries }) => [
-      Head.title(AsyncResult.isSuccess(queries.run) ? runTitle(queries.run.value.run) : "Run"),
-    ],
+    head: ({ queries }) => {
+      const detail = shownValue(queries.run);
+      return [Head.title(detail === null ? "Run" : runTitle(detail.run))];
+    },
     view: (h, model) =>
-      AsyncResult.match(h.queries.run, {
+      AsyncResult.match(keptResult(h.queries.run), {
         onInitial: () => h.section.class("rr-page").children(pageHeading(h, "Run"), loading(h)),
         onFailure: (failure) => {
           const error = AsyncResult.error(failure);
@@ -1176,11 +1278,18 @@ export const RunReviewPage = Html.component({
             h,
             h.props.userId,
             value,
-            AsyncResult.isSuccess(h.queries.runs)
-              ? earlierRunsOfFamily(value.run, h.queries.runs.value.runs, 1)
-              : [],
+            earlierRunsOfFamily(value.run, shownRuns(h.queries.runs) ?? [], 1),
             model,
+            unitOf(h.queries.settings),
+            {
+              old: isOld(h.queries.run),
+              banner: oldBanner(h, [h.queries.run, h.queries.runs, h.queries.settings]),
+            },
           ),
       }),
   })
-  .pipe(Component.provide(Layer.mergeAll(GetRun.layer, ListRuns.layer, TrimRun.layer)));
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(GetRun.layer, ListRuns.layer, GetSettings.layer, TrimRun.layer),
+    ),
+  );

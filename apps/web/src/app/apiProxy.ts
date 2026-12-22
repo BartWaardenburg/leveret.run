@@ -8,6 +8,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type * as Layer from "effect/Layer";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
+import { PAGE_USER_HEADER } from "./pageUser.ts";
 
 /** The path prefix under which the browser reaches the API. */
 export const API_PREFIX = "/api";
@@ -121,6 +122,48 @@ const browserResponse = (
     ? withoutSessionToken(response)
     : Effect.succeed(HttpServerResponse.fromClientResponse(response));
 
+/** The answer of `GET /auth/session` that the proxy reads. */
+const SessionUser = Schema.Struct({ userId: Schema.String });
+
+/**
+ * Tells if a request comes from a page of another user than the user of the
+ * session. All tabs of a browser share one session cookie, so a page can
+ * outlive the session of its user. A request without `PAGE_USER_HEADER`
+ * does not come from a page of the app.
+ */
+const isOtherUser = (
+  client: HttpClient.HttpClient,
+  request: HttpServerRequest.HttpServerRequest,
+): Effect.Effect<boolean, unknown> => {
+  const pageUser = request.headers[PAGE_USER_HEADER];
+  if (pageUser === undefined) {
+    return Effect.succeed(false);
+  }
+  const cookie = request.headers["cookie"];
+  return client
+    .execute(
+      HttpClientRequest.get("/auth/session", {
+        headers: { accept: "application/json", ...(cookie === undefined ? {} : { cookie }) },
+      }),
+    )
+    .pipe(
+      Effect.flatMap((response) =>
+        response.status === 401
+          ? Effect.succeed(true)
+          : Effect.map(
+              HttpClientResponse.schemaBodyJson(SessionUser)(response),
+              ({ userId }) => userId !== pageUser,
+            ),
+      ),
+    );
+};
+
+/** The 401 answer of the contract for a request from a page of another user. */
+const otherUserAnswer = HttpServerResponse.json(
+  { _tag: "@leveret/contract/Unauthorized", message: "The session belongs to another user." },
+  { status: 401 },
+);
+
 /** The path of a request URL without its query. */
 const pathOf = (url: string): string => new URL(url, "http://proxy.invalid").pathname;
 
@@ -133,7 +176,9 @@ const pathOf = (url: string): string => new URL(url, "http://proxy.invalid").pat
  * are `POST`, `PUT`, `PATCH` and `DELETE`. The answer keeps its status, its
  * body and its `set-cookie` headers, except that a session check loses its
  * `sessionToken` field. A write from a page on another origin answers 403
- * and does not reach the API. A transport failure answers 502.
+ * and does not reach the API. A request from a page of another user than the
+ * user of the session answers 401 and does not reach the API either. A
+ * transport failure answers 502.
  */
 export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpClient.HttpClient> =
   HttpRouter.use(
@@ -148,9 +193,16 @@ export const apiProxy: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpCli
               ? Effect.succeed(
                   HttpServerResponse.text("Cross-origin requests are refused.", { status: 403 }),
                 )
-              : apiRequest(request, method).pipe(
-                  Effect.flatMap(client.execute),
-                  Effect.flatMap((response) => browserResponse(pathOf(request.url), response)),
+              : Effect.flatMap(isOtherUser(client, request), (other) =>
+                  other
+                    ? otherUserAnswer
+                    : apiRequest(request, method).pipe(
+                        Effect.flatMap(client.execute),
+                        Effect.flatMap((response) =>
+                          browserResponse(pathOf(request.url), response),
+                        ),
+                      ),
+                ).pipe(
                   Effect.orElseSucceed(() =>
                     HttpServerResponse.text("The API does not answer.", { status: 502 }),
                   ),

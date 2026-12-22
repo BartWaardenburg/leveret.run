@@ -39,7 +39,7 @@ export const mapCanvasStyle = `
 .rr-map-mark[data-kind="start"] { width: 24px; height: 24px; display: grid; place-items: center; background: var(--color-surface); border: 2px solid var(--color-ink); }
 .rr-map-mark[data-kind="start"]::after { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--color-olive); }
 .rr-map-mark[data-kind="finish"] { width: 24px; height: 24px; background: var(--color-surface); border: 2px solid var(--color-ink); }
-.rr-map-mark[data-kind="km"] { width: 18px; height: 18px; display: grid; place-items: center; background: var(--color-ink); border: 2px solid var(--color-surface); color: var(--color-paper); font: 600 9px/1 Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.rr-map-mark[data-kind="distance"] { width: 18px; height: 18px; display: grid; place-items: center; background: var(--color-ink); border: 2px solid var(--color-surface); color: var(--color-paper); font: 600 9px/1 Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .rr-map-mark[data-kind="waypoint"] { width: 12px; height: 12px; background: var(--color-surface); border: 2px solid var(--color-deep-olive); cursor: grab; }
 .rr-map-mark[data-kind="waypoint"][data-selected="true"] { width: 16px; height: 16px; border: 2.5px solid var(--color-deep-heather); box-shadow: 0 0 0 9px #C9A9C052; }
 .maplibregl-map { overflow: hidden; font: 400 12px/16px Figtree, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }

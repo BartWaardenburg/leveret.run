@@ -7,25 +7,27 @@
  */
 import type { RunDetailDocument, RunStepResult, RunSummary } from "@leveret/contract/Runs";
 import { icon, type IconName } from "@leveret/ui/components/icons";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import * as Str from "effect/String";
 import {
   clockText,
   finite,
-  kilometres,
   numberText,
   paceSecPerKm,
   rowDayText,
   signedWhole,
   timeText,
 } from "../../format.ts";
-import { GetRun } from "../../leveret.ts";
+import { compareTable } from "../../compareTable.ts";
+import { GetRun, GetSettings, shownValue } from "../../leveret.ts";
 import { AppRoute } from "../../routes.ts";
+import { distanceNumber, paceNumber, unitOf } from "../../units.ts";
+import { oldBanner } from "../../view.ts";
 import { reviewSteps, sharedRange, stepAt, stepRange, stepShares, weightedMean } from "./steps.ts";
 
 /** A planned power range, in watts. */
@@ -58,7 +60,7 @@ const Rep = Schema.Struct({
 /** The numbers of the readouts row of one run. */
 const Readouts = Schema.Struct({
   startedAt: Schema.Finite,
-  distanceKm: Schema.NullOr(Schema.Finite),
+  distanceM: Schema.NullOr(Schema.Finite),
   paceSecPerKm: Schema.NullOr(Schema.Finite),
   durationSec: Schema.Finite,
   averagePowerW: Schema.NullOr(Schema.Finite),
@@ -177,7 +179,7 @@ export const reviewReadouts = (
   const shares = split.in === null ? null : { ...split, in: split.in };
   return {
     startedAt: run.startedAt,
-    distanceKm: kilometres(run.distanceM),
+    distanceM: finite(run.distanceM),
     paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
     durationSec: run.durationSec,
     averagePowerW: finite(run.averagePowerW),
@@ -211,7 +213,7 @@ export const runReadouts = (detail: RunDetailDocument): Readouts =>
  */
 export const summaryReadouts = (run: RunSummary): Readouts => ({
   startedAt: run.startedAt,
-  distanceKm: kilometres(run.distanceM),
+  distanceM: finite(run.distanceM),
   paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
   durationSec: run.durationSec,
   averagePowerW: finite(run.averagePowerW),
@@ -254,28 +256,26 @@ export const dayMonthText = (epochMs: number): string => {
   return day === "-" ? day : Str.slice(4)(day);
 };
 
-/** A change as text with a sign, such as `+4 W` or `±0 bpm`. */
+/** The change between two values as the page shows them: the difference of the whole numbers. */
+const shownChange = (now: number | null, before: number | null): number | null =>
+  now === null || before === null ? null : Math.round(now) - Math.round(before);
+
+/** A whole change as text with a sign, such as `+4 W` or `±0 bpm`. */
 const changeText = (change: number, unit: string): string => {
-  const whole = Math.round(change);
-  const sign = whole > 0 ? "+" : whole < 0 ? "\u2212" : "\u00B1";
-  return `${sign}${Math.abs(whole)}${unit === "" ? "" : ` ${unit}`}`;
+  const sign = change > 0 ? "+" : change < 0 ? "\u2212" : "\u00B1";
+  return `${sign}${Math.abs(change)} ${unit}`;
 };
 
 /** The tone of a change: olive in the good direction, deep heather otherwise. */
 type ChangeTone = "good" | "bad";
 
-const changeTone = (change: number, higherIsBetter: boolean): ChangeTone =>
-  Math.round(change) === 0
-    ? higherIsBetter
-      ? "good"
-      : "bad"
-    : change > 0 === higherIsBetter
-      ? "good"
-      : "bad";
+/** The tone of a shown change, or `undefined` for equal or missing values. */
+const changeTone = (change: number | null, higherIsBetter: boolean): ChangeTone | undefined =>
+  change === null || change === 0 ? undefined : change > 0 === higherIsBetter ? "good" : "bad";
 
 /** The detail line of a readout: a change against the earlier run, or a quiet note. */
 type Detail =
-  | { readonly _tag: "change"; readonly text: string; readonly tone: ChangeTone }
+  | { readonly _tag: "change"; readonly text: string; readonly tone: ChangeTone | undefined }
   | { readonly _tag: "note"; readonly text: string }
   | null;
 
@@ -286,14 +286,16 @@ const change = (
   unit: string,
   higherIsBetter: boolean,
   day: string,
-): Detail =>
-  now === null || before === null
+): Detail => {
+  const shown = shownChange(now, before);
+  return shown === null
     ? null
     : {
         _tag: "change",
-        text: `${changeText(now - before, unit)} vs ${day}`,
-        tone: changeTone(now - before, higherIsBetter),
+        text: `${changeText(shown, unit)} vs ${day}`,
+        tone: changeTone(shown, higherIsBetter),
       };
+};
 
 /** One cell of the readout grid. */
 interface Cell {
@@ -309,7 +311,11 @@ interface Cell {
 const valueText = (value: number | null, decimals = 0): string => numberText(value, decimals);
 
 /** The six cells of the grid of a workout with work steps. */
-const workoutCells = (now: Readouts, before: Readouts | null): ReadonlyArray<Cell> => {
+const workoutCells = (
+  now: Readouts,
+  before: Readouts | null,
+  unit: DistanceUnit,
+): ReadonlyArray<Cell> => {
   const day = before === null ? "" : dayMonthText(before.startedAt);
   const vs = (
     pick: (readouts: Readouts) => number | null,
@@ -342,22 +348,22 @@ const workoutCells = (now: Readouts, before: Readouts | null): ReadonlyArray<Cel
       unit: "bpm",
       detail: vs((r) => r.workHeartRateBpm, "bpm", false),
     },
-    ...sharedCells(now),
+    ...sharedCells(now, unit),
   ];
 };
 
 /** The cells that every run shows: distance with pace, normalised power, and peak heart rate. */
-const sharedCells = (now: Readouts): ReadonlyArray<Cell> => [
+const sharedCells = (now: Readouts, unit: DistanceUnit): ReadonlyArray<Cell> => [
   {
     key: "distance",
     icon: "distance",
     label: "Distance",
-    value: valueText(now.distanceKm, 2),
-    unit: "km",
+    value: distanceNumber(now.distanceM, unit),
+    unit,
     detail:
       now.paceSecPerKm === null
         ? null
-        : { _tag: "note", text: `${clockText(now.paceSecPerKm)} /km avg` },
+        : { _tag: "note", text: `${paceNumber(now.paceSecPerKm, unit)} /${unit} avg` },
   },
   {
     key: "normalisedPower",
@@ -381,40 +387,33 @@ const sharedCells = (now: Readouts): ReadonlyArray<Cell> => [
 ];
 
 /** The six cells of the grid of a run without work steps. */
-const runCells = (now: Readouts, before: Readouts | null): ReadonlyArray<Cell> => {
-  const day = before === null ? "" : dayMonthText(before.startedAt);
-  return [
-    {
-      key: "elapsed",
-      icon: "time",
-      label: "Elapsed",
-      value: clockText(now.durationSec),
-      unit: "",
-      detail: null,
-    },
-    {
-      key: "avgPower",
-      icon: "power",
-      label: "Avg power",
-      value: valueText(now.averagePowerW),
-      unit: "W",
-      detail:
-        before === null ? null : change(now.averagePowerW, before.averagePowerW, "W", true, day),
-    },
-    {
-      key: "heartRate",
-      icon: "heartRate",
-      label: "Heart rate",
-      value: valueText(now.averageHeartRateBpm),
-      unit: "bpm",
-      detail:
-        before === null
-          ? null
-          : change(now.averageHeartRateBpm, before.averageHeartRateBpm, "bpm", false, day),
-    },
-    ...sharedCells(now),
-  ];
-};
+const runCells = (now: Readouts, unit: DistanceUnit): ReadonlyArray<Cell> => [
+  {
+    key: "elapsed",
+    icon: "time",
+    label: "Elapsed",
+    value: clockText(now.durationSec),
+    unit: "",
+    detail: null,
+  },
+  {
+    key: "avgPower",
+    icon: "power",
+    label: "Avg power",
+    value: valueText(now.averagePowerW),
+    unit: "W",
+    detail: null,
+  },
+  {
+    key: "heartRate",
+    icon: "heartRate",
+    label: "Heart rate",
+    value: valueText(now.averageHeartRateBpm),
+    unit: "bpm",
+    detail: null,
+  },
+  ...sharedCells(now, unit),
+];
 
 /** One cell of the grid: the icon and the micro label, the value and its unit, and the detail. */
 const cellView = <M>(h: Html.H<M>, cell: Cell) =>
@@ -680,6 +679,24 @@ const runNames = (now: number, before: number): readonly [string, string] =>
     ? [`${dayMonthText(now)} ${timeText(now)}`, `${dayMonthText(before)} ${timeText(before)}`]
     : [dayMonthText(now), dayMonthText(before)];
 
+/** The head of a comparison card: its name with a link to the earlier run. */
+const comparisonTitle = <M>(
+  h: Html.H<M>,
+  name: string,
+  earlier: EarlierRun,
+  before: string,
+  suffix: string,
+) =>
+  h.h2
+    .class("rr-card-title")
+    .children(
+      `${name} vs `,
+      h.a
+        .attr("href", AppRoute.RunReview.href({ params: { runId: earlier.runId } }))
+        .children(before),
+      suffix,
+    );
+
 /**
  * The reps of this run against the earlier run of the same plan: a row per
  * rep with its power in both runs, the change and the bar.
@@ -694,15 +711,7 @@ const comparison = <M>(h: Html.H<M>, now: Readouts, earlier: EarlierRun) => {
       h.div
         .class("rr-rv-compare-head")
         .children(
-          h.h2
-            .class("rr-card-title")
-            .children(
-              "Reps vs ",
-              h.a
-                .attr("href", AppRoute.RunReview.href({ params: { runId: earlier.runId } }))
-                .children(before),
-              ", same plan",
-            ),
+          comparisonTitle(h, "Reps", earlier, before, ", same plan"),
           h.span.class("rr-rv-compare-unit").children("Power W"),
         ),
       h.table
@@ -723,9 +732,7 @@ const comparison = <M>(h: Html.H<M>, now: Readouts, earlier: EarlierRun) => {
           h.tbody(
             Arr.map(now.reps, (rep, index) => {
               const old = earlier.readouts.reps[index]?.powerW ?? null;
-              const power = rep.powerW;
-              const delta =
-                power === null || old === null ? null : Math.round(power) - Math.round(old);
+              const delta = shownChange(rep.powerW, old);
               return h.tr
                 .key(String(index))
                 .children(
@@ -733,7 +740,7 @@ const comparison = <M>(h: Html.H<M>, now: Readouts, earlier: EarlierRun) => {
                   h.td.children(numberText(rep.powerW)),
                   h.td.children(numberText(old)),
                   h.td
-                    .attr("data-tone", delta === null ? undefined : changeTone(delta, true))
+                    .attr("data-tone", changeTone(delta, true))
                     .children(delta === null ? "-" : signedWhole(delta)),
                   h.td.children(
                     domain === null ? null : repBar(h, domain, rep.target, rep.powerW, old),
@@ -746,31 +753,97 @@ const comparison = <M>(h: Html.H<M>, now: Readouts, earlier: EarlierRun) => {
 };
 
 /**
+ * The averages of a run without work steps against the earlier run of the
+ * same family: a row per metric with its value in both runs and the change.
+ * `null` when no metric has a value in both runs.
+ */
+const averages = <M>(h: Html.H<M>, now: Readouts, earlier: EarlierRun) => {
+  const old = earlier.readouts;
+  const [today, before] = runNames(now.startedAt, old.startedAt);
+  const metrics = Arr.filter(
+    [
+      {
+        key: "power",
+        name: "Power W",
+        now: now.averagePowerW,
+        before: old.averagePowerW,
+        higherIsBetter: true,
+      },
+      {
+        key: "heartRate",
+        name: "Heart rate bpm",
+        now: now.averageHeartRateBpm,
+        before: old.averageHeartRateBpm,
+        higherIsBetter: false,
+      },
+    ],
+    (metric) => metric.now !== null && metric.before !== null,
+  );
+  return metrics.length === 0
+    ? null
+    : h.section
+        .class("rr-card", "rr-rv-compare")
+        .attr("aria-label", `Averages against ${before}`)
+        .children(
+          comparisonTitle(h, "Averages", earlier, before, ""),
+          compareTable(h, {
+            label: "Averages",
+            columns: ["Metric", today, before, "Change"],
+            rows: Arr.map(metrics, (metric) => {
+              const delta = shownChange(metric.now, metric.before);
+              return {
+                key: metric.key,
+                name: metric.name,
+                cells: [
+                  valueText(metric.now),
+                  valueText(metric.before),
+                  delta === null ? "-" : signedWhole(delta),
+                ],
+                tone: changeTone(delta, metric.higherIsBetter),
+              };
+            }),
+            strong: [0],
+          }),
+        );
+};
+
+/** The comparison card with the earlier run, or `null` when the runs do not compare. */
+const comparisonCard = <M>(h: Html.H<M>, now: Readouts, earlier: EarlierRun | null) => {
+  if (earlier === null) {
+    return null;
+  }
+  if (now.reps.length === 0) {
+    return averages(h, now, earlier);
+  }
+  return samePlan(now, earlier.readouts) ? comparison(h, now, earlier) : null;
+};
+
+/**
  * The readouts row: the gauge for a workout with one shared target, the
- * grid of six readouts, and the reps against the earlier run of the same
- * plan when that run exists.
+ * grid of six readouts, and the comparison with the earlier run: the reps
+ * of the same plan, or the averages of a run without work steps.
  */
 export const readoutsRow = <M>(
   h: Html.H<M>,
   now: Readouts,
   earlier: EarlierRun | null,
+  unit: DistanceUnit,
 ): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> => {
   const before = earlier === null ? null : earlier.readouts;
-  const workout = now.reps.length > 0;
-  const cells = workout ? workoutCells(now, before) : runCells(now, before);
-  const compare = earlier !== null && workout && samePlan(now, earlier.readouts);
+  const cells = now.reps.length > 0 ? workoutCells(now, before, unit) : runCells(now, unit);
+  const compare = comparisonCard(h, now, earlier);
   return h.div
     .class("rr-rv-readouts")
     .attr(
       "data-layout",
-      `${now.target !== null && now.workPowerW !== null ? "gauge" : "plain"}-${compare ? "compare" : "single"}`,
+      `${now.target !== null && now.workPowerW !== null ? "gauge" : "plain"}-${compare === null ? "single" : "compare"}`,
     )
     .children(
       now.target === null || now.workPowerW === null
         ? null
         : gauge(h, now, now.target, now.workPowerW),
       h.div.class("rr-card", "rr-rv-grid").children(Arr.map(cells, (cell) => cellView(h, cell))),
-      compare ? comparison(h, now, earlier) : null,
+      compare,
     );
 };
 
@@ -793,21 +866,22 @@ export const ReviewReadouts = Html.component({
       query: GetRun,
       args: ({ props }) => ({ userId: props.userId, runId: props.earlierRunId }),
     },
+    settings: { query: GetSettings, args: ({ props }) => ({ userId: props.userId }) },
   },
 })
   .make({
     init: () => null,
     update: ($) => $.model,
-    view: (h) =>
-      readoutsRow(
+    view: (h) => {
+      const earlier = shownValue(h.queries.earlier);
+      const banner = oldBanner(h, [h.queries.earlier]);
+      const row = readoutsRow(
         h,
         h.props.readouts,
-        AsyncResult.isSuccess(h.queries.earlier)
-          ? {
-              runId: h.props.earlierRunId,
-              readouts: runReadouts(h.queries.earlier.value),
-            }
-          : null,
-      ),
+        earlier === null ? null : { runId: h.props.earlierRunId, readouts: runReadouts(earlier) },
+        unitOf(h.queries.settings),
+      );
+      return banner === null ? row : h.div.class("rr-stack").children(banner, row);
+    },
   })
-  .pipe(Component.provide(Layer.mergeAll(GetRun.layer)));
+  .pipe(Component.provide(Layer.mergeAll(GetRun.layer, GetSettings.layer)));

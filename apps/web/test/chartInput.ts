@@ -3,8 +3,9 @@
  * review selects a range only on the chart: a mouse drag over its time
  * slots, or Shift with the arrow keys, Home and End on the focused chart.
  */
+import { chartLayout } from "@leveret/ui/components/TimeSeriesChartView";
 import * as Effect from "effect/Effect";
-import { HtmlLocator } from "effect/ui/html/testing";
+import { HtmlLocator, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, type Play } from "effect/ui/testing";
 
 /** A primary mouse button press. */
@@ -39,23 +40,55 @@ export const chartKey = (key: string, shift = false): KeyDetails => ({
 /** The streams chart of a run review. */
 export const chart = HtmlLocator.role("img", { name: "Samples: Power, Heart rate, Pace" });
 
-/** The part of a play that sends events to the tree. */
-interface Fires {
+/** The width of the review chart in its drawing, and on the screen of these tests, in pixels. */
+const CHART_WIDTH = 1296;
+
+/** The left edge of the chart on the screen, in pixels. */
+const CHART_LEFT = 40;
+
+/** A host that measures the chart, so a drag can read the seconds under the pointer. */
+export const chartHost = TestHtmlHost.layer({
+  measure: () => ({
+    x: CHART_LEFT,
+    y: 0,
+    left: CHART_LEFT,
+    top: 0,
+    width: CHART_WIDTH,
+    height: 300,
+    right: CHART_LEFT + CHART_WIDTH,
+    bottom: 300,
+  }),
+});
+
+/** The part of a play that sends events to the page and counts its elements. */
+interface Page {
   readonly fire: (
     locator: Locator.Locator,
     event: string,
     payload?: unknown,
   ) => Effect.Effect<void, Play.StepError>;
+  readonly root: { readonly all: (locator: Locator.Locator) => ReadonlyArray<unknown> };
 }
 
-/** A mouse drag over the chart from the time slot `from` to the time slot `to`. */
+/** The pointer at a share of the plot, from 0 at the start of the run to 1 at its end. */
+export const pointerAt = (share: number, pointerType = "mouse"): typeof mouse => {
+  const plot = CHART_WIDTH - chartLayout.left - chartLayout.right;
+  return { ...mouse, x: CHART_LEFT + chartLayout.left + share * plot, pointerType };
+};
+
+/**
+ * A mouse drag over the chart from the time slot `from` to the time slot
+ * `to`. The pressed slot captures the pointer, so it gets each event.
+ */
 export const dragSlots = (
-  play: Fires,
+  play: Page,
   from: number,
   to: number,
 ): Effect.Effect<void, Play.StepError> =>
   Effect.gen(function* () {
-    yield* play.fire(Locator.attr("data-slot", String(from)), "pointerdown", mouse);
-    yield* play.fire(Locator.attr("data-slot", String(to)), "pointerenter", mouse);
-    yield* play.fire(Locator.attr("data-slot", String(to)), "pointerup", mouse);
+    const last = play.root.all(Locator.attr("data-slot")).length - 1;
+    const pressed = Locator.attr("data-slot", String(from));
+    yield* play.fire(pressed, "pointerdown", pointerAt(from / last));
+    yield* play.fire(pressed, "pointermove", pointerAt(to / last));
+    yield* play.fire(pressed, "pointerup", pointerAt(to / last));
   });

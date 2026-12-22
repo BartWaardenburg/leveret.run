@@ -1,13 +1,12 @@
+import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
+import { CreateStretchRequest } from "@leveret/contract/Stretches";
 import type { SavedRoute } from "@leveret/contract/Routes";
-import type {
-  CreateStretchRequest,
-  PersonalStretch,
-  StretchAttempt,
-} from "@leveret/contract/Stretches";
+import type { PersonalStretch, StretchAttempt } from "@leveret/contract/Stretches";
 import { palette } from "@leveret/tokens/tokens";
 import { heartRateMicroBar, type ResultTone, resultPill } from "@leveret/ui/components/EffortView";
 import { icon } from "@leveret/ui/components/icons";
 import { heartRateBar } from "@leveret/ui/geometry/effort";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -28,20 +27,33 @@ import {
 } from "../../forms.ts";
 import { clockText, numberText, signedWhole } from "../../format.ts";
 import {
+  distanceNumber,
+  distanceText,
+  paceNumber,
+  typedMetres,
+  UNIT_HEADS,
+  unitOf,
+} from "../../units.ts";
+import {
+  GetSettings,
+  keptResult,
   LeveretClient,
   ListRoutes,
   ListStretches,
+  shownValue,
   StretchesTag,
-  writeFailureText,
   userQueryArgs,
+  writeFailureText,
 } from "../../leveret.ts";
-import { ariaFlag, loading, readFailure } from "../../view.ts";
+import { asUser } from "../../pageUser.ts";
+import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
 import { routeMap } from "./RoutesLibrary.ts";
 
-/** The text fields of the new stretch form. */
+/** The text fields of the new stretch form, and the unit of the distance. */
 const StretchForm = Schema.Struct({
+  unit: DistanceUnitSchema,
   name: Schema.String,
-  distanceM: Schema.String,
+  distance: Schema.String,
   elevationGainM: Schema.String,
   avgGradePct: Schema.String,
 });
@@ -49,9 +61,16 @@ const StretchForm = Schema.Struct({
 type StretchForm = typeof StretchForm.Type;
 
 /** The field names of the form. */
-const FormField = Schema.Literals(["name", "distanceM", "elevationGainM", "avgGradePct"]);
+const FormField = Schema.Literals(["name", "distance", "elevationGainM", "avgGradePct"]);
 
-const EMPTY_FORM: StretchForm = { name: "", distanceM: "", elevationGainM: "", avgGradePct: "" };
+/** An empty form. It keeps its unit, so a change of the settings does not change a typed distance. */
+const emptyForm = (unit: DistanceUnit): StretchForm => ({
+  unit,
+  name: "",
+  distance: "",
+  elevationGainM: "",
+  avgGradePct: "",
+});
 
 const StretchesMessage = UiSchema.TaggedEnum({
   OpenedForm: {},
@@ -67,25 +86,21 @@ type StretchesMessage = typeof StretchesMessage.Type;
 
 /** Saves one Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateStretch", {
-  args: {
-    name: Schema.NonEmptyString,
-    distanceM: Schema.Finite,
-    elevationGainM: Schema.Finite,
-    avgGradePct: Schema.Finite,
-  },
+  args: { userId: Schema.String, payload: CreateStretchRequest },
   success: StretchesMessage,
   invalidates: () => [StretchesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return (payload) =>
+      return ({ userId, payload }) =>
         client.stretches.create({ payload }).pipe(
           Effect.match({
             onSuccess: ({ stretch }) => StretchesMessage.SavedStretch({ name: stretch.name }),
             onFailure: (error) =>
               StretchesMessage.FailedStretch({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -94,14 +109,14 @@ class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateStre
 /** The request of a filled form, or the reason that the form is not complete. */
 export const stretchRequest = (form: StretchForm): Checked<CreateStretchRequest> => {
   const name = Str.trim(form.name);
-  const distanceM = typedNumber(form.distanceM);
+  const distanceM = typedMetres(form.distance, form.unit);
   const elevationGainM = typedNumber(form.elevationGainM) ?? 0;
   const avgGradePct = typedNumber(form.avgGradePct) ?? 0;
   if (name === "") {
     return { ok: false, reason: "Enter a name." };
   }
   if (distanceM === null || distanceM <= 0) {
-    return { ok: false, reason: "Distance must be a positive number of metres." };
+    return { ok: false, reason: `Distance must be a positive number of ${form.unit}.` };
   }
   if (elevationGainM < 0) {
     return { ok: false, reason: "Gain cannot be negative." };
@@ -245,12 +260,12 @@ const rowValue = <M>(h: Html.H<M>, before: string, value: string, after: string)
     );
 
 /** The column heads of the stretch list. Each row names its values for a screen reader. */
-const stretchColumns = <M>(h: Html.H<M>) =>
+const stretchColumns = <M>(h: Html.H<M>, unit: DistanceUnit) =>
   h.div
     .class("rr-prep-stretch-cols")
     .attr("aria-hidden", "true")
     .children(
-      h.span("Km"),
+      h.span(UNIT_HEADS[unit]),
       h.span("Grade %"),
       h.span("Attempts"),
       h.span("Last"),
@@ -281,7 +296,12 @@ const stretchIcon = <M>(h: Html.H<M>, stretch: PersonalStretch) =>
   );
 
 /** One row of the stretch list: a button that shows the stretch in the detail card. */
-const stretchRow = (h: Html.H<StretchesMessage>, stretch: PersonalStretch, chosen: boolean) => {
+const stretchRow = (
+  h: Html.H<StretchesMessage>,
+  stretch: PersonalStretch,
+  chosen: boolean,
+  unit: DistanceUnit,
+) => {
   const summary = summaryOf(stretch);
   const gap = bestGap(summary);
   const newest = summary.all[0];
@@ -296,7 +316,7 @@ const stretchRow = (h: Html.H<StretchesMessage>, stretch: PersonalStretch, chose
         h.span
           .class("rr-prep-stretch-values")
           .children(
-            rowValue(h, "", numberText(stretch.distanceM / 1000, 1), " km"),
+            rowValue(h, "", distanceNumber(stretch.distanceM, unit, 1), ` ${unit}`),
             rowValue(h, "grade ", gradeText(stretch), "%"),
             rowValue(h, "", String(stretch.attempts.length), " attempts"),
             rowValue(h, "last ", newest === undefined ? "-" : shortDate(newest.date), ""),
@@ -324,9 +344,9 @@ const stretchForm = (h: Html.H<StretchesMessage>, form: StretchForm, state: Form
       ),
       formInput(
         h,
-        { name: "distanceM", label: "Distance (m)", numeric: true },
-        form.distanceM,
-        (text) => StretchesMessage.UpdatedField({ field: "distanceM", text }),
+        { name: "distance", label: `Distance (${form.unit})`, numeric: true },
+        form.distance,
+        (text) => StretchesMessage.UpdatedField({ field: "distance", text }),
       ),
       formInput(
         h,
@@ -350,6 +370,7 @@ const listCard = (
   chosen: string | null,
   form: StretchForm,
   state: FormState,
+  unit: DistanceUnit,
 ) =>
   h.section
     .class("rr-card", "rr-prep-stretch-list")
@@ -369,11 +390,13 @@ const listCard = (
       stretches.length === 0
         ? h.p.class("rr-muted", "rr-prep-stretch-empty").children("No stretches yet.")
         : [
-            stretchColumns(h),
+            stretchColumns(h, unit),
             h.ul
               .key("list")
               .children(
-                Arr.map(stretches, (stretch) => stretchRow(h, stretch, stretch.id === chosen)),
+                Arr.map(stretches, (stretch) =>
+                  stretchRow(h, stretch, stretch.id === chosen, unit),
+                ),
               ),
           ],
     );
@@ -383,7 +406,12 @@ const headStat = <M>(h: Html.H<M>, label: string, value: string) =>
   h.div.key(label).children(h.dt(label), h.dd(value));
 
 /** The head of the detail card: the name, the shape of the stretch and the three times. */
-const detailHead = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: StretchSummary) => {
+const detailHead = <M>(
+  h: Html.H<M>,
+  stretch: PersonalStretch,
+  summary: StretchSummary,
+  unit: DistanceUnit,
+) => {
   const gap = bestGap(summary);
   return h.div
     .class("rr-prep-stretch-head")
@@ -391,7 +419,7 @@ const detailHead = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: StretchS
       h.div(
         h.h2(stretch.name),
         h.p(
-          `${numberText(stretch.distanceM / 1000, 2)} km, +${numberText(stretch.elevationGainM)} m, ${
+          `${distanceText(stretch.distanceM, unit)}, +${numberText(stretch.elevationGainM)} m, ${
             stretch.avgGradePct >= 0 ? "+" : "\u2212"
           }${numberText(Math.abs(stretch.avgGradePct), 1)}% avg`,
         ),
@@ -700,6 +728,7 @@ interface RowContext {
   readonly summary: StretchSummary;
   readonly highestBpm: number | null;
   readonly spread: number;
+  readonly unit: DistanceUnit;
 }
 
 /** One row of the attempts table. */
@@ -727,7 +756,7 @@ const attemptRow = <M>(
           ),
       ),
       h.td.class("rr-num", "rr-prep-time-cell").children(clockText(attempt.elapsedSeconds)),
-      h.td.class("rr-num").children(clockText(pace)),
+      h.td.class("rr-num").children(paceNumber(pace, context.unit)),
       h.td.class("rr-num").children(numberText(attempt.averagePowerW)),
       h.td
         .class("rr-num")
@@ -764,10 +793,10 @@ const attemptRow = <M>(
     );
 };
 
-const ATTEMPT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
+const attemptColumns = (unit: DistanceUnit): ReadonlyArray<readonly [string, boolean]> => [
   ["Date", false],
   ["Time", true],
-  ["Pace /km", true],
+  [`Pace /${unit}`, true],
   ["Power W", true],
   ["HR bpm", true],
   ["Efficiency W/bpm", true],
@@ -781,12 +810,18 @@ const attemptCount = (summary: StretchSummary): string =>
     : `${summary.all.length}, ${summary.recent.length} in 90 days`;
 
 /** The attempts block: the head and the table of every attempt, newest first. */
-const attemptsBlock = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: StretchSummary) => {
+const attemptsBlock = <M>(
+  h: Html.H<M>,
+  stretch: PersonalStretch,
+  summary: StretchSummary,
+  unit: DistanceUnit,
+) => {
   const context: RowContext = {
     stretch,
     summary,
     highestBpm: highest(summary.all, (attempt) => attempt.averageHeartRateBpm),
     spread: efficiencySpread(summary.all, summary.averageEfficiency),
+    unit,
   };
   return h.div.class("rr-prep-attempts").children(
     h.div
@@ -812,7 +847,7 @@ const attemptsBlock = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: Stret
               .children(
                 h.thead(
                   h.tr(
-                    Arr.map(ATTEMPT_COLUMNS, ([label, numeric]) =>
+                    Arr.map(attemptColumns(unit), ([label, numeric]) =>
                       h.th
                         .key(label)
                         .attr("scope", "col")
@@ -830,34 +865,44 @@ const attemptsBlock = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: Stret
 };
 
 /** The map panel of the split: the map of the route that holds the stretch. */
-const routePanel = <M>(h: Html.H<M>, route: SavedRoute) =>
+const routePanel = <M>(h: Html.H<M>, route: SavedRoute, unit: DistanceUnit) =>
   h.div
     .class("rr-prep-stretch-route")
-    .children(h.h3.class("rr-micro").children(`Route: ${route.name}`), routeMap(h, route));
+    .children(h.h3.class("rr-micro").children(`Route: ${route.name}`), routeMap(h, route, unit));
 
 /**
  * The middle of the detail card. With a known route, the route map sits
  * on the left and the efficiency chart on the right. Without a route, the
  * efficiency chart takes the full width.
  */
-const detailMiddle = <M>(h: Html.H<M>, summary: StretchSummary, route: SavedRoute | undefined) =>
+const detailMiddle = <M>(
+  h: Html.H<M>,
+  summary: StretchSummary,
+  route: SavedRoute | undefined,
+  unit: DistanceUnit,
+) =>
   route === undefined
     ? efficiencyBlock(h, summary, EFF_WIDTH.full)
     : h.div
         .class("rr-prep-stretch-split")
-        .children(routePanel(h, route), efficiencyBlock(h, summary, EFF_WIDTH.split));
+        .children(routePanel(h, route, unit), efficiencyBlock(h, summary, EFF_WIDTH.split));
 
 /** The detail card of the chosen stretch: the head, the route and efficiency split, and the attempts. */
-const detailCard = <M>(h: Html.H<M>, stretch: PersonalStretch, route: SavedRoute | undefined) => {
+const detailCard = <M>(
+  h: Html.H<M>,
+  stretch: PersonalStretch,
+  route: SavedRoute | undefined,
+  unit: DistanceUnit,
+) => {
   const summary = summaryOf(stretch);
   return h.article
     .key(stretch.id)
     .class("rr-card", "rr-prep-stretch-detail")
     .attr("aria-label", stretch.name)
     .children(
-      detailHead(h, stretch, summary),
-      detailMiddle(h, summary, route),
-      attemptsBlock(h, stretch, summary),
+      detailHead(h, stretch, summary, unit),
+      detailMiddle(h, summary, route, unit),
+      attemptsBlock(h, stretch, summary, unit),
     );
 };
 
@@ -901,24 +946,31 @@ export const StretchesLibrary = Html.component({
   queries: {
     stretches: { query: ListStretches, args: userQueryArgs },
     routes: { query: ListRoutes, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
   },
 })
   .make({
-    init: () => ({ form: EMPTY_FORM, state: FormState.Closed(), saved: null, chosen: null }),
+    init: () => ({ form: emptyForm("km"), state: FormState.Closed(), saved: null, chosen: null }),
     update: {
-      OpenedForm: ($) => $.evolve({ state: FormState.Open(), saved: null }),
+      OpenedForm: ($) =>
+        $.evolve({
+          state: FormState.Open(),
+          form: emptyForm(unitOf($.queries.settings)),
+          saved: null,
+        }),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
-      ClosedForm: ($) => $.evolve({ state: FormState.Closed(), form: EMPTY_FORM }),
+      ClosedForm: ($) => $.evolve({ state: FormState.Closed() }),
       SubmittedForm: ($) =>
         submitForm($.model.state, stretchRequest($.model.form), {
           ignore: () => $.evolve({}),
           send: (request) =>
-            $.evolve({ state: FormState.Saving() }).run(CreateStretch.make(request)),
+            $.evolve({ state: FormState.Saving() }).run(
+              CreateStretch.make({ userId: $.props.userId, payload: request }),
+            ),
           fail: (reason) => $.evolve({ state: FormState.Failed({ reason }) }),
         }),
-      SavedStretch: ($, { name }) =>
-        $.evolve({ state: FormState.Closed(), form: EMPTY_FORM, saved: name }),
+      SavedStretch: ($, { name }) => $.evolve({ state: FormState.Closed(), saved: name }),
       FailedStretch: ($, { reason }) => $.evolve({ state: FormState.Failed({ reason }) }),
       ChoseStretch: ($, { stretchId }) => $.evolve({ chosen: stretchId }),
     },
@@ -930,26 +982,24 @@ export const StretchesLibrary = Html.component({
           model.saved === null
             ? null
             : h.p.attr("role", "status").class("rr-status").children(`Saved: ${model.saved}`),
-          AsyncResult.match(h.queries.stretches, {
+          oldBanner(h, [h.queries.stretches, h.queries.routes, h.queries.settings]),
+          AsyncResult.match(keptResult(h.queries.stretches), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
             onSuccess: ({ value }) => {
+              const unit = unitOf(h.queries.settings);
               const chosen = chosenStretch(value.stretches, model.chosen);
               return h.div
                 .class("rr-prep-stretch-body")
                 .children(
-                  listCard(h, value.stretches, chosen?.id ?? null, model.form, model.state),
+                  listCard(h, value.stretches, chosen?.id ?? null, model.form, model.state, unit),
                   chosen === undefined
                     ? null
                     : detailCard(
                         h,
                         chosen,
-                        stretchRoute(
-                          AsyncResult.isSuccess(h.queries.routes)
-                            ? h.queries.routes.value.routes
-                            : [],
-                          chosen,
-                        ),
+                        stretchRoute(shownValue(h.queries.routes)?.routes ?? [], chosen),
+                        unit,
                       ),
                 );
             },
@@ -957,5 +1007,7 @@ export const StretchesLibrary = Html.component({
         ),
   })
   .pipe(
-    Component.provide(Layer.mergeAll(ListStretches.layer, ListRoutes.layer, CreateStretch.layer)),
+    Component.provide(
+      Layer.mergeAll(ListStretches.layer, ListRoutes.layer, GetSettings.layer, CreateStretch.layer),
+    ),
   );

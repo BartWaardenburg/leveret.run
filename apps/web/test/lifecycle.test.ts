@@ -1,4 +1,4 @@
-import { assert, describe, expect, it, layer } from "@effect/vitest";
+import { assert, describe, expect, it, layer, vi } from "@effect/vitest";
 import {
   type PlanAdaptation,
   type PlanBlockWeek,
@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -29,7 +30,7 @@ import {
   withoutAdaptation,
 } from "../src/app/plan.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { dragSlots } from "./chartInput.ts";
+import { chartHost, dragSlots, pointerAt } from "./chartInput.ts";
 import {
   apiRoutes,
   bodiesOf,
@@ -46,9 +47,12 @@ import {
 
 /** What the entry module provides: the Router at `url`, the API client and a fake of the downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api, TestFiles.layer).pipe(
-    Layer.provideMerge(TestHost.layer()),
-  );
+  Layer.mergeAll(
+    Router.memory({ routes: AppRoute, url }),
+    AtomRegistry.layer,
+    api,
+    TestFiles.layer,
+  ).pipe(Layer.provideMerge(chartHost), Layer.provideMerge(TestHost.layer()));
 
 /** The 500 answer of a store that is down. */
 const serverError = {
@@ -169,6 +173,72 @@ describe("the trim, restore and export of a run review", () => {
           .toHaveAttribute("data-range", "102-106");
         yield* play.expect(trim).toHaveAttribute("disabled", "");
         expect(sent(cancelApi, "POST")).toHaveLength(0);
+      }),
+    );
+  });
+
+  /** The workout run with one hour of samples at 1 Hz. */
+  const hourDetail: RunDetailDocument = {
+    ...workoutDetail,
+    columns: {
+      elapsedSec: Arr.makeBy(3601, (index) => index),
+      powerW: Arr.makeBy(3601, () => 220),
+      heartRateBpm: Arr.makeBy(3601, () => 140),
+      speedMps: Arr.makeBy(3601, () => 3.4),
+      cadenceSpm: Arr.makeBy(3601, () => 178),
+      altitudeM: Arr.makeBy(3601, () => null),
+      distanceM: Arr.makeBy(3601, (index) => index * 3.4),
+      lat: Arr.makeBy(3601, () => null),
+      lon: Arr.makeBy(3601, () => null),
+    },
+  };
+  const exactApi = apiRoutes({
+    ...prepareRoutes,
+    ...workoutRoutes,
+    [`GET ${detailPath}`]: { status: 200, body: hourDetail },
+    [`POST ${detailPath}/trim`]: trimmedOk,
+  });
+  const pressed = Locator.attr("data-slot", "13");
+  const strip = HtmlLocator.role("region", { name: "Selected range" });
+  const trim = HtmlLocator.role("button", { name: "Trim to selection" });
+
+  layer(appTest(detailPath, exactApi.layer), { buildPerTest: true })("/runs/:runId", (it) => {
+    it.effect("trims to the seconds under the finger, as the label and the inspector show", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.fire(pressed, "pointerdown", pointerAt(300 / 3600, "touch"));
+        yield* play.fire(pressed, "pointermove", pointerAt(3300 / 3600, "touch"));
+        yield* play.fire(pressed, "pointerup", pointerAt(3300 / 3600, "touch"));
+        yield* play.expect(strip).toHaveAttribute("data-range", "300-3300");
+        yield* play.expect(Locator.inside(strip, Locator.text("5:00 to 55:00"))).toExist();
+        yield* play.expect(Locator.attr("data-selection", "300-3300")).toExist();
+        expect(Locator.textOf(play.root.get(Locator.attr("data-readout")))).toContain("55:00");
+        yield* play.click(trim);
+        yield* play.click(HtmlLocator.role("button", { name: "Apply trim" }));
+        yield* play.expect(strip).toBeAbsent();
+        expect(yield* bodiesOf(sent(exactApi, "POST"))).toStrictEqual([
+          { startSec: 300, endSec: 3300 },
+        ]);
+      }),
+    );
+
+    it.effect("keeps the range from before a cancelled drag, and gives none without one", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.fire(pressed, "pointerdown", pointerAt(300 / 3600));
+        yield* play.fire(pressed, "pointermove", pointerAt(3300 / 3600));
+        yield* play.expect(strip).toExist();
+        yield* play.fire(pressed, "pointercancel", pointerAt(3300 / 3600));
+        yield* play.expect(strip).toBeAbsent();
+        yield* play.expect(trim).toBeAbsent();
+
+        yield* dragSlots(play, 53, 106);
+        yield* play.expect(strip).toHaveAttribute("data-range", "1200-2400");
+        yield* play.fire(pressed, "pointerdown", pointerAt(300 / 3600));
+        yield* play.fire(pressed, "pointermove", pointerAt(3300 / 3600));
+        yield* play.expect(strip).toHaveAttribute("data-range", "300-3300");
+        yield* play.fire(pressed, "pointerup", pointerAt(300 / 3600));
+        yield* play.expect(strip).toHaveAttribute("data-range", "1200-2400");
       }),
     );
   });
@@ -724,7 +794,7 @@ describe("the account card of the settings", () => {
   });
 
   const scheduled = { ...sampleDeletion, scheduledFor: "2026-12-31T08:00:00.000Z" };
-  const deletionApi = apiRoutes({
+  const deletionRoutes = {
     ...prepareRoutes,
     "GET /account/deletion": [
       { status: 200, body: sampleDeletion },
@@ -733,7 +803,8 @@ describe("the account card of the settings", () => {
     ],
     "POST /account/deletion": { status: 200, body: scheduled },
     "DELETE /account/deletion": { status: 200, body: sampleDeletion },
-  });
+  };
+  const deletionApi = apiRoutes(deletionRoutes);
 
   layer(appTest("/settings", deletionApi.layer), { buildPerTest: true })("/settings", (it) => {
     it.effect("schedules the deletion after two steps and cancels it", () =>
@@ -771,6 +842,32 @@ describe("the account card of the settings", () => {
       }),
     );
   });
+
+  layer(appTest("/settings", apiRoutes(deletionRoutes).layer), { buildPerTest: true })(
+    "/settings beside another tab",
+    (it) => {
+      it.effect("tells the other tabs to check the session at each change of the deletion", () =>
+        Effect.gen(function* () {
+          const markers: Array<string> = [];
+          const setItem = (_: string, value: string) => {
+            markers.push(value);
+          };
+          vi.stubGlobal("localStorage", { getItem: () => markers.at(-1) ?? null, setItem });
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          expect(markers).toHaveLength(1);
+          yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+          yield* play.click(HtmlLocator.role("button", { name: "Delete account" }));
+          yield* play.click(HtmlLocator.role("button", { name: "Schedule deletion" }));
+          expect(markers).toHaveLength(2);
+          yield* play.click(HtmlLocator.role("button", { name: "Cancel deletion" }));
+          expect(markers).toHaveLength(3);
+          expect(new Set(markers).size).toBe(3);
+          // The tab that changes the deletion keeps its page.
+          yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toExist();
+        }).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllGlobals()))),
+      );
+    },
+  );
 
   it("names the counts of a deletion in the singular and the plural", () => {
     expect(

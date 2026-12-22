@@ -254,14 +254,12 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-empty { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); align-items: center; gap: 24px 40px; padding: 32px; }
 .rr-empty h2 { margin: 0; font-family: var(--font-serif); font-size: 24px; font-weight: 600; }
 .rr-empty-lead { display: grid; justify-items: start; gap: 12px; }
-.rr-empty-lead p { margin: 0; color: var(--color-muted); }
 .rr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rr-checklist { display: grid; gap: 14px; margin: 0; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--color-paper); list-style: none; box-shadow: var(--shadow-well); }
-.rr-checklist li { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 2px 10px; font-size: 13px; }
+.rr-checklist li { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 2px 10px; font-size: 13px; }
 .rr-checklist li > span:first-child { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--color-surface); color: var(--color-muted); font-size: 11.5px; font-weight: 600; box-shadow: inset 0 0 0 1px rgba(31, 29, 26, 0.14); }
 .rr-checklist li[data-done="true"] > span:first-child { background: var(--color-deep-olive); color: var(--color-paper); box-shadow: none; }
 .rr-checklist b { font-weight: 600; color: var(--color-ink); }
-.rr-checklist small { grid-column: 2; font-size: 12px; color: var(--color-muted); }
 
 .rr-steps3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .rr-step-card { display: grid; grid-template-rows: auto auto 1fr auto; gap: 14px; padding: 22px 24px 20px; }
@@ -289,11 +287,34 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .rr-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .rr-chart-scroll { overflow-x: auto; padding-bottom: 2px; }
+/* The edge with more content fades. A box without overflow has no scroll timeline, so it has no fade. */
+@property --rr-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --rr-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes rr-scroll-cue {
+  0% { --rr-fade-start: 0px; --rr-fade-end: 48px; }
+  8% { --rr-fade-start: 48px; }
+  92% { --rr-fade-end: 48px; }
+  100% { --rr-fade-start: 48px; --rr-fade-end: 0px; }
+}
+@supports (animation-timeline: scroll(self inline)) {
+  .rr-ribbon, .rr-chart-scroll {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--rr-fade-start), #000 calc(100% - var(--rr-fade-end)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--rr-fade-start), #000 calc(100% - var(--rr-fade-end)), transparent);
+    animation: rr-scroll-cue linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+@supports not (animation-timeline: scroll(self inline)) {
+  .rr-ribbon, .rr-chart-scroll { scrollbar-width: thin; }
+  .rr-ribbon::-webkit-scrollbar { display: block; height: 4px; }
+}
 .rr-aligned svg { display: block; width: 100%; height: auto; }
 .rr-chart-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 10px; min-height: 20px; }
 .rr-readout { margin: 0 0 0 auto; font-size: 12.5px; color: var(--color-ink); font-variant-numeric: var(--font-numeric); white-space: nowrap; }
 .rr-readout em { font-style: normal; color: var(--color-muted); margin: 0 5px; }
-.rr-chart-hit { cursor: crosshair; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+/* A browser ignores touch-action on an element inside a drawing, so the root of the drawing has it. */
+.rr-chart-select { touch-action: pan-y pinch-zoom; }
+.rr-chart-hit { cursor: crosshair; user-select: none; -webkit-user-select: none; }
 .rr-step-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; white-space: nowrap; }
 
 .rr-review-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 8px 0 0; font-size: 12.5px; color: var(--color-muted); }
@@ -426,9 +447,10 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-range { width: 100%; min-width: 0; height: 24px; margin: 0; accent-color: var(--color-deep-heather); }
 .rr-range:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; }
 .rr-range-value { min-width: 4.5em; color: var(--color-ink); font-weight: 600; text-align: right; font-variant-numeric: var(--font-numeric); }
-.rr-selection { position: sticky; top: 36px; z-index: 4; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 20px; padding: 12px 18px; box-shadow: var(--shadow-card); }
-.rr-inspector-slot { display: contents; }
-.rr-selection[data-sheet="open"] { position: relative; top: auto; }
+.rr-selection { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 20px; padding: 12px 18px; box-shadow: var(--shadow-card); }
+.rr-inspector-slot { position: sticky; bottom: 12px; z-index: 4; display: grid; gap: 14px; }
+.rr-inspector-slot:empty { display: none; }
+.rr-inspector-slot:has([data-sheet="open"]) { position: static; }
 .rr-selection-note { grid-column: 1 / -1; margin: 0; font-size: 12.5px; }
 .rr-selection-span { margin: 0; font-size: 13px; white-space: nowrap; }
 .rr-selection-span b { font-weight: 600; font-variant-numeric: var(--font-numeric); }
@@ -641,14 +663,13 @@ textarea.rr-input { padding: 8px 12px; }
   .rr-runs-grid > [data-col="load"] { grid-area: load; }
   .rr-runs-grid > [data-col="result"] { grid-area: result; justify-content: flex-end; }
   .rr-cell-result .rr-none { display: none; }
-  .rr-runs-grid > [data-col="km"], .rr-runs-grid > [data-col="time"], .rr-runs-grid > [data-col="power"], .rr-runs-grid > [data-col="hr"] { display: none; }
+  .rr-runs-grid > [data-col="distance"], .rr-runs-grid > [data-col="time"], .rr-runs-grid > [data-col="power"], .rr-runs-grid > [data-col="hr"] { display: none; }
   .rr-run-stats { grid-area: stats; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 2px; }
   .rr-run-stats > span { display: grid; gap: 1px; font-size: 14px; font-weight: 600; font-variant-numeric: var(--font-numeric); white-space: nowrap; }
   .rr-run-stats > span small { font-size: 11px; font-weight: 400; color: var(--color-muted); }
   .rr-route-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rr-calibrate { grid-template-columns: minmax(0, 1fr); }
   .rr-meter { min-width: 0; }
-  .rr-selection { top: 56px; }
 }
 
 @media (min-width: ${NARROW_BREAKPOINT + 1}px) {
@@ -656,7 +677,8 @@ textarea.rr-input { padding: 8px 12px; }
 }
 
 @media (max-width: 640px) {
-  .rr-selection { position: static; top: auto; grid-template-columns: minmax(0, 1fr); }
+  .rr-inspector-slot { position: static; }
+  .rr-selection { grid-template-columns: minmax(0, 1fr); }
   .rr-selection-cells { grid-row: auto; }
   .rr-selection-actions { grid-column: 1 / -1; }
   .rr-selection-actions > .rr-button { flex: 1 1 auto; }
@@ -670,7 +692,7 @@ textarea.rr-input { padding: 8px 12px; }
   .rr-empty { padding: 22px 20px; }
   .rr-step-card { padding: 20px; }
   .rr-toggle, .rr-select { flex: 1 1 auto; }
-  .rr-route-map [data-km-label] { display: none; }
+  .rr-route-map [data-distance-label] { display: none; }
   .rr-route-thumb { width: 64px; height: 64px; }
   .rr-setting { grid-template-columns: minmax(0, 1fr); }
   .rr-shoe { grid-template-columns: 44px minmax(0, 1fr); }
@@ -692,6 +714,7 @@ textarea.rr-input { padding: 8px 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; }
+  *, *::before, *::after { transition: none !important; }
+  *:not(.rr-ribbon, .rr-chart-scroll), *::before, *::after { animation: none !important; }
 }
 ${prepareStyle}`;

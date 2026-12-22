@@ -6,6 +6,7 @@ import * as Str from "effect/String";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { LeveretClient } from "../leveret.ts";
+import { asUser } from "../pageUser.ts";
 import { AppRoute } from "../routes.ts";
 import { stepCard, watchEmblem } from "./onboardingView.ts";
 
@@ -49,13 +50,13 @@ const WatchMessage = UiSchema.TaggedEnum({
 
 /** Sends one pairing code to the API. The signed-in user becomes the owner of the watch. */
 class ClaimWatchCode extends Command.Service<ClaimWatchCode>()("leveret/ClaimWatchCode", {
-  args: { code: Schema.String },
+  args: { userId: Schema.String, code: Schema.String },
   success: WatchMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ code }) =>
+      return ({ userId, code }) =>
         client.auth.watchClaim({ payload: { code } }).pipe(
           Effect.match({
             onSuccess: (result) => WatchMessage.Claimed({ deviceLabel: result.deviceLabel }),
@@ -72,6 +73,7 @@ class ClaimWatchCode extends Command.Service<ClaimWatchCode>()("leveret/ClaimWat
               return WatchMessage.FailedClaim();
             },
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -103,6 +105,7 @@ const alertText = (state: PairingState): string | null => {
  */
 export const WatchPage = Html.component({
   name: "WatchPage",
+  props: Schema.Struct({ userId: Schema.String }),
   model: Schema.Struct({ code: Schema.String, state: PairingState }),
   message: WatchMessage,
 })
@@ -116,7 +119,9 @@ export const WatchPage = Html.component({
         }
         const code = $.model.code;
         return WATCH_CODE_PATTERN.test(code)
-          ? $.evolve({ state: PairingState.Claiming({ code }) }).run(ClaimWatchCode.make({ code }))
+          ? $.evolve({ state: PairingState.Claiming({ code }) }).run(
+              ClaimWatchCode.make({ userId: $.props.userId, code }),
+            )
           : $.evolve({ state: PairingState.Malformed() });
       },
       Claimed: ($, { deviceLabel }) =>
@@ -138,7 +143,6 @@ export const WatchPage = Html.component({
           state: paired === null ? "todo" : "done",
           emblem: watchEmblem(h),
           title: "Pair your Watch",
-          sentence: "Open Leveret on your Apple Watch and enter the code it shows.",
           body: [
             h.form
               .class("rr-onb-code")
@@ -176,9 +180,7 @@ export const WatchPage = Html.component({
             alert === null ? null : h.p.attr("role", "alert").class("rr-onb-alert").children(alert),
           ],
           foot:
-            paired === null
-              ? "The code works for a few minutes. The Watch makes a new one."
-              : h.a.attr("href", AppRoute.Runs.href()).children("Go to runs"),
+            paired === null ? null : h.a.attr("href", AppRoute.Runs.href()).children("Go to runs"),
         }),
       );
     },

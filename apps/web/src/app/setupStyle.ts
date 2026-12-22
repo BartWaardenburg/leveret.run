@@ -249,9 +249,8 @@ const onboardingRules = `
 .rr-onb-main > .rr-onb { max-width: none; padding: 36px 48px 48px; }
 .rr-onb-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
 .rr-onb-head h1 { margin: 0; color: var(--color-ink); font-family: var(--font-serif); font-size: 44px; font-weight: 500; letter-spacing: -0.02em; line-height: 48px; }
-.rr-onb-head p { margin: 0; padding-bottom: 6px; color: var(--color-muted); font-size: 15px; line-height: 22px; text-align: right; }
 .rr-onb-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
-.rr-onb-card { display: flex; flex-direction: column; min-height: 640px; padding: 36px; border-radius: 20px; background: var(--color-surface); box-shadow: ${ONB_CARD_SHADOW}; }
+.rr-onb-card { display: flex; flex-direction: column; min-height: 440px; padding: 36px; border-radius: 20px; background: var(--color-surface); box-shadow: ${ONB_CARD_SHADOW}; }
 .rr-onb-progress { display: flex; align-items: center; justify-content: space-between; color: var(--color-label); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; line-height: 16px; text-transform: uppercase; }
 .rr-onb-segments { display: flex; gap: 4px; }
 .rr-onb-segments span { width: 28px; height: 4px; border-radius: 2px; background: var(--color-border); }
@@ -261,7 +260,6 @@ const onboardingRules = `
 .rr-onb-olive { stroke: var(--color-olive); }
 .rr-onb-deep { stroke: var(--color-deep-olive); }
 .rr-onb-intro :is(h1, h2) { margin: 28px 0 0; color: var(--color-ink); font-family: var(--font-serif); font-size: 32px; font-weight: 500; letter-spacing: -0.02em; line-height: 38px; }
-.rr-onb-intro p { margin: 10px 0 0; color: var(--color-muted); font-size: 16px; line-height: 24px; }
 .rr-onb-action { display: flex; flex-direction: column; gap: 14px; padding-top: 32px; }
 .rr-onb-primary { display: flex; align-items: center; justify-content: center; gap: 10px; height: 56px; padding: 0 20px; border: 0; border-radius: 14px; background: var(--color-ink); box-shadow: inset 0 1px 0 #FFFFFF24, 0 6px 14px -8px #1F1D1A33; color: #FFFFFF; font: inherit; font-size: 17px; font-weight: 600; line-height: 22px; text-decoration: none; cursor: pointer; }
 .rr-onb-primary:disabled { opacity: 0.55; cursor: default; }
@@ -278,9 +276,7 @@ const onboardingRules = `
 .rr-onb-option { display: flex; align-items: center; gap: 14px; padding: 18px; border-radius: 16px; background: var(--color-surface); box-shadow: 0 0 0 1px var(--color-line); color: var(--color-ink); text-decoration: none; }
 .rr-onb-option:hover { box-shadow: 0 0 0 1.5px var(--color-olive); }
 .rr-onb-tile { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 12px; background: var(--color-surface); box-shadow: 0 0 0 1px #1F1D1A14, 0 3px 8px -4px #1F1D1A14; color: var(--color-olive); }
-.rr-onb-option-copy { display: flex; flex: 1 1 0; flex-direction: column; gap: 3px; min-width: 0; }
-.rr-onb-option-copy b { color: var(--color-ink); font-size: 17px; font-weight: 600; line-height: 22px; }
-.rr-onb-option-copy span { color: var(--color-muted); font-size: 14px; line-height: 20px; }
+.rr-onb-option b { flex: 1 1 0; min-width: 0; color: var(--color-ink); font-size: 17px; font-weight: 600; line-height: 22px; }
 .rr-onb-chevron { display: flex; flex: none; color: var(--color-label); }
 .rr-onb-single { justify-items: center; }
 .rr-onb-single .rr-onb-card { width: min(100%, 432px); min-height: 0; }
@@ -324,7 +320,6 @@ const onboardingRules = `
   .rr-onb-main > .rr-onb { padding: 20px 16px 32px; }
   .rr-onb { gap: 24px; padding-top: 20px; }
   .rr-onb-head h1 { font-size: 32px; line-height: 38px; }
-  .rr-onb-head p { text-align: left; }
   .rr-onb-card { padding: 24px; }
   .rr-onb-intro { padding-top: 28px; }
   .rr-onb-intro :is(h1, h2) { margin-top: 20px; font-size: 28px; line-height: 34px; }

@@ -1,3 +1,4 @@
+import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
 import { CreateStretchRequest } from "@leveret/contract/Stretches";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -7,17 +8,19 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { formInput } from "../../forms.ts";
 import { clockText, numberText } from "../../format.ts";
 import { LeveretClient, StretchesTag, writeFailureText } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { stretchDraft, stretchFromRange } from "../../rangeInspector.ts";
 import { AppRoute } from "../../routes.ts";
 
-/** The text fields of the sheet. */
+/** The text fields of the sheet, and the unit of the distance. */
 const Draft = Schema.Struct({
+  unit: DistanceUnitSchema,
   name: Schema.String,
-  distanceM: Schema.String,
+  distance: Schema.String,
   elevationGainM: Schema.String,
 });
 
-const DraftField = Schema.Literals(["name", "distanceM", "elevationGainM"]);
+const DraftField = Schema.Literals(["name", "distance", "elevationGainM"]);
 
 /** The sheet state: open, saving, open with the reason of a failure, or saved with the name. */
 const SheetState = UiSchema.TaggedEnum({
@@ -46,7 +49,7 @@ const DISTANCE_FIELD = Html.ref("StretchSheetDistance", "input");
 const GAIN_FIELD = Html.ref("StretchSheetGain", "input");
 
 const fieldRef = (field: typeof DraftField.Type) =>
-  field === "name" ? NAME_FIELD : field === "distanceM" ? DISTANCE_FIELD : GAIN_FIELD;
+  field === "name" ? NAME_FIELD : field === "distance" ? DISTANCE_FIELD : GAIN_FIELD;
 
 const fieldValidation = (
   state: typeof SheetState.Type,
@@ -59,26 +62,30 @@ const SHEET_ERROR_ID = "stretch-sheet-error";
 
 /** Saves a Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRangeStretch", {
-  args: CreateStretchRequest,
+  args: { userId: Schema.String, payload: CreateStretchRequest },
   success: SheetMessage,
   invalidates: () => [StretchesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return (payload) =>
+      return ({ userId, payload }) =>
         client.stretches.create({ payload }).pipe(
           Effect.match({
             onSuccess: ({ stretch }) => SheetMessage.SavedStretch({ name: stretch.name }),
             onFailure: (error) => SheetMessage.FailedStretch({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** The props of the sheet: the run and the numbers of the selected range. */
+/** The props of the sheet: the run and the numbers of the selected range, and the unit of the settings. */
 const SheetProps = Schema.Struct({
+  userId: Schema.String,
+  unit: DistanceUnitSchema,
+  old: Schema.Boolean,
   runId: Schema.String,
   startedAt: Schema.Finite,
   durationSec: Schema.Finite,
@@ -135,7 +142,7 @@ export const SaveStretchSheet = Html.component({
 })
   .make({
     init: ($) =>
-      $.set({ draft: stretchDraft($.props), state: SheetState.Open() }).run(
+      $.set({ draft: stretchDraft($.props, $.props.unit), state: SheetState.Open() }).run(
         HtmlCommand.focus(NAME_FIELD, () => Component.noop),
       ),
     update: {
@@ -150,7 +157,9 @@ export const SaveStretchSheet = Html.component({
           startedAt: $.props.startedAt,
         });
         return checked.ok
-          ? $.evolve({ state: SheetState.Saving() }).run(CreateStretch.make(checked.request))
+          ? $.evolve({ state: SheetState.Saving() }).run(
+              CreateStretch.make({ userId: $.props.userId, payload: checked.request }),
+            )
           : $.evolve({
               state: SheetState.Failed({ field: checked.field, reason: checked.reason }),
             }).run(HtmlCommand.focus(fieldRef(checked.field), () => Component.noop));
@@ -185,11 +194,11 @@ export const SaveStretchSheet = Html.component({
                   ),
                   formInput(
                     h,
-                    { name: "distanceM", label: "Distance (m)", numeric: true },
-                    model.draft.distanceM,
-                    (text) => SheetMessage.UpdatedField({ field: "distanceM", text }),
+                    { name: "distance", label: `Distance (${model.draft.unit})`, numeric: true },
+                    model.draft.distance,
+                    (text) => SheetMessage.UpdatedField({ field: "distance", text }),
                     DISTANCE_FIELD,
-                    fieldValidation(model.state, "distanceM"),
+                    fieldValidation(model.state, "distance"),
                   ),
                   formInput(
                     h,
@@ -204,7 +213,7 @@ export const SaveStretchSheet = Html.component({
                     h.button
                       .attr("type", "submit")
                       .class("rr-button")
-                      .disabled(model.state._tag === "Saving")
+                      .disabled(h.props.old || model.state._tag === "Saving")
                       .children(model.state._tag === "Saving" ? "Saving" : "Save stretch"),
                     h.button
                       .attr("type", "button")

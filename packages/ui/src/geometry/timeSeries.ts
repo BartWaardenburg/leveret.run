@@ -4,22 +4,28 @@
  *
  * A missing sample splits the line, so the chart never draws across a gap.
  * The y axis spans nice tick values around the data. A flat series gets a
- * small span around its value. Pace is seconds per kilometre, and the axis
+ * small span around its value. Pace is seconds per distance unit, and the axis
  * puts the fastest pace at the top.
  */
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import type { DistanceUnit } from "./units.ts";
 import { coordinate, finiteOrNull, size } from "./number.ts";
 
 /** The measured series that a lane can show. */
 export type LaneKind = "power" | "heartRate" | "pace";
 
-/** The unit of each lane, for the axis title. */
-export const laneUnits: Readonly<Record<LaneKind, string>> = {
-  power: "W",
-  heartRate: "bpm",
-  pace: "min/km",
+/** The unit of a value of each lane. The pace is per distance unit of the chart. */
+export const laneUnit = (kind: LaneKind, distanceUnit: DistanceUnit): string => {
+  switch (kind) {
+    case "power":
+      return "W";
+    case "heartRate":
+      return "bpm";
+    case "pace":
+      return `/${distanceUnit}`;
+  }
 };
 
 /** The samples of one lane. `sampleSeconds` is the time between two samples. */

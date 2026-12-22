@@ -8,7 +8,7 @@ Leveret is a pnpm monorepo for TypeScript (Cloudflare Workers and Effect UI) plu
 |---|---|---|
 | `alchemy.run.ts` | Single Cloudflare stack entry point | Imports top-level app entry modules only |
 | `apps/api/` | API Worker serving `LeveretApi`, the map tiles and glyphs from the `MapTiles` R2 bucket (`src/http/tileRoutes.ts`, `src/maps/`), the route snap and elevation through Valhalla or the direct router (`src/routing/`), the saved workouts and scheduled runs for HTTP and MCP (`src/plan/`), and the calendar day of a run (`src/time/`) | Alchemy imports allowed only in top-level `apps/api/src/*.ts` |
-| `apps/web/` | Web Worker rendering Effect UI pages, the client bundle `client.js`, and the map entry `map.js` (`src/map.ts`, the only module that imports MapLibre) | Entry module provides Router and `HttpClient` only; components provide domain layers; `client.js` holds no MapLibre code |
+| `apps/web/` | Web Worker rendering Effect UI pages, the client bundle `client.js`, and the map entry `map.js` (`src/map.ts`, the only module that imports MapLibre) | Entry module provides the Router, `HttpClient`, and the Atom registry only; components provide domain layers; `client.js` holds no MapLibre code |
 | `apps/ios/` | Xcode project (`Leveret` phone and `LeveretWatch` targets) | Generated from `apps/ios/project.yml`; not checked by TypeScript tools |
 | `packages/contract/` | Effect schemas, `LeveretApi` `HttpApi`, `openapi.json`, and shared test vectors in `vectors/` | Zero I/O, no Node built-ins, no Workers runtime APIs |
 | `packages/models/` | Pure training model functions | Zero imports (not even `effect`), zero I/O, deterministic |

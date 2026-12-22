@@ -22,6 +22,13 @@ const API_ORIGIN = "http://api.internal";
 const WEB_ROOT = decodeURIComponent(new URL("..", import.meta.url).pathname);
 
 /**
+ * The port of the web Worker under `alchemy dev`. A passkey is bound to an
+ * origin with its port, so `WEBAUTHN_ORIGIN` in `.env.schema` names it too.
+ * When the port is busy, Alchemy takes the next free one.
+ */
+const LOCAL_WEB_PORT = 1338;
+
+/**
  * The client bundle. Alchemy runs the build when a hashed input changes:
  * the web sources, the Vite config, a workspace package that the client
  * imports, or the lockfile.
@@ -57,6 +64,7 @@ export default class Web extends Cloudflare.Worker<Web>()(
   Effect.map(clientBundle, (client) => ({
     main: import.meta.url,
     assets: { directory: client.outdir, hash: client.hash.output },
+    dev: { port: LOCAL_WEB_PORT },
   })),
   Effect.gen(function* () {
     const fetchFrom = yield* Cloudflare.Workers.Fetch;

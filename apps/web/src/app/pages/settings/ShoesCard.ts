@@ -1,7 +1,9 @@
 import type { RunSummary } from "@leveret/contract/Runs";
 import { CreateShoeRequest, type Shoe } from "@leveret/contract/Shoes";
+import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
 import { WorkoutFamily } from "@leveret/contract/Workout";
 import { icon } from "@leveret/ui/components/icons";
+import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -13,43 +15,60 @@ import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { type Checked, FormState, submitForm, typedNumber } from "../../forms.ts";
+import { type Checked, FormState, submitForm } from "../../forms.ts";
 import { compareTable } from "../../compareTable.ts";
 import { numberText, signedWhole } from "../../format.ts";
 import {
+  GetSettings,
+  isOld,
+  keptResult,
   LeveretClient,
   ListRuns,
   ListShoes,
   ShoesTag,
-  writeFailureText,
+  shownRuns,
+  shownValue,
   userQueryArgs,
+  writeFailureText,
 } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { FAMILY_NAMES } from "../../runStats.ts";
-import { ariaFlag, loading, readFailure } from "../../view.ts";
+import { distanceNumber, UNIT_HEADS, unitOf, typedMetres } from "../../units.ts";
+import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
-/** The fields of the new shoe form: the texts and the default run families. */
+/**
+ * The fields of the new shoe form: the texts, the unit of its two distances
+ * and the default run families. The form keeps the unit that it opened with,
+ * so a change of the setting never changes the meaning of a typed number.
+ */
 const ShoeForm = Schema.Struct({
   brand: Schema.String,
   model: Schema.String,
   customName: Schema.String,
-  startingKm: Schema.String,
-  limitKm: Schema.String,
+  starting: Schema.String,
+  limit: Schema.String,
+  unit: DistanceUnitSchema,
   families: Schema.Array(WorkoutFamily),
 });
 
 type ShoeForm = typeof ShoeForm.Type;
 
-const ShoeField = Schema.Literals(["brand", "model", "customName", "startingKm", "limitKm"]);
+const ShoeField = Schema.Literals(["brand", "model", "customName", "starting", "limit"]);
 
-const EMPTY_FORM: ShoeForm = {
+/** The retirement limit that an empty form offers, in each unit. */
+const DEFAULT_LIMITS: Readonly<Record<DistanceUnit, string>> = { km: "650", mi: "400" };
+
+/** An empty form with its distances in `unit`. */
+const emptyForm = (unit: DistanceUnit): ShoeForm => ({
   brand: "",
   model: "",
   customName: "",
-  startingKm: "0",
-  limitKm: "650",
+  starting: "0",
+  limit: DEFAULT_LIMITS[unit],
+  unit,
   families: [],
-};
+});
 
 const ShoesMessage = UiSchema.TaggedEnum({
   OpenedForm: {},
@@ -70,19 +89,20 @@ type ShoesMessage = typeof ShoesMessage.Type;
 
 /** Adds one shoe with `POST /shoes`. */
 class CreateShoe extends Command.Service<CreateShoe>()("leveret/CreateShoe", {
-  args: CreateShoeRequest,
+  args: { userId: Schema.String, payload: CreateShoeRequest },
   success: ShoesMessage,
   invalidates: () => [ShoesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return (payload) =>
+      return ({ userId, payload }) =>
         client.shoes.create({ payload }).pipe(
           Effect.match({
             onSuccess: () => ShoesMessage.SavedShoe(),
             onFailure: (error) => ShoesMessage.FailedShoe({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -90,14 +110,14 @@ class CreateShoe extends Command.Service<CreateShoe>()("leveret/CreateShoe", {
 
 /** Retires a shoe at the current time, or puts it back in use, with `PATCH /shoes/:shoeId`. */
 class SetShoeRetired extends Command.Service<SetShoeRetired>()("leveret/SetShoeRetired", {
-  args: { shoeId: Schema.String, retire: Schema.Boolean },
+  args: { userId: Schema.String, shoeId: Schema.String, retire: Schema.Boolean },
   success: ShoesMessage,
   invalidates: () => [ShoesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ shoeId, retire }) =>
+      return ({ userId, shoeId, retire }) =>
         Clock.currentTimeMillis.pipe(
           Effect.flatMap((now) =>
             client.shoes.update({
@@ -109,22 +129,31 @@ class SetShoeRetired extends Command.Service<SetShoeRetired>()("leveret/SetShoeR
             onSuccess: () => ShoesMessage.ChangedShoe(),
             onFailure: (error) => ShoesMessage.FailedChange({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
 /** The reason that the values of a shoe are not complete, or `null` when they are. */
-const shoeProblem = (request: CreateShoeRequest): string | null => {
+const shoeProblem = (request: CreateShoeRequest, unit: DistanceUnit): string | null => {
   if (request.brand === "" || request.model === "") {
     return "Enter a brand and a model.";
   }
   const startingKm = request.startingKm ?? 0;
   if (!Number.isFinite(startingKm) || startingKm < 0) {
-    return "Starting km cannot be negative.";
+    return `Starting ${unit} cannot be negative.`;
   }
   const limitKm = request.limitKm ?? 1;
-  return Number.isFinite(limitKm) && limitKm > 0 ? null : "Limit must be a positive number of km.";
+  return Number.isFinite(limitKm) && limitKm > 0
+    ? null
+    : `Limit must be a positive number of ${unit}.`;
+};
+
+/** A typed distance in kilometres to the metre, as the API stores it, or `null` without a number. */
+const typedKm = (text: string, unit: DistanceUnit): number | null => {
+  const metres = typedMetres(text, unit);
+  return metres === null ? null : metres / METRES_PER_UNIT.km;
 };
 
 /** The request of a filled form, or the reason that the form is not complete. */
@@ -134,13 +163,13 @@ export const shoeRequest = (form: ShoeForm): Checked<CreateShoeRequest> => {
     brand: Str.trim(form.brand),
     model: Str.trim(form.model),
     customName: customName === "" ? null : customName,
-    startingKm: typedNumber(form.startingKm) ?? 0,
-    limitKm: typedNumber(form.limitKm),
+    startingKm: typedKm(form.starting, form.unit) ?? 0,
+    limitKm: typedKm(form.limit, form.unit),
     defaultFamilies: Arr.filter(WorkoutFamily.literals, (family) =>
       Arr.contains(form.families, family),
     ),
   };
-  const reason = shoeProblem(request);
+  const reason = shoeProblem(request, form.unit);
   return reason === null ? { ok: true, request } : { ok: false, reason };
 };
 
@@ -149,6 +178,10 @@ const NEAR_LIMIT = 0.85;
 
 /** The total distance of a shoe, in km: the starting distance and the logged runs. */
 const totalKm = (shoe: Shoe): number => shoe.startingKm + shoe.loggedKm;
+
+/** A shoe distance as a whole number in the unit, or `-`. The API stores shoe distances in km. */
+const shoeDistance = (km: number | null, unit: DistanceUnit): string =>
+  distanceNumber(km === null ? null : km * METRES_PER_UNIT.km, unit, 0);
 
 /** The tone of the mileage bar: in use, near the limit, or over it. */
 const mileageTone = (share: number): "ok" | "near" | "over" => {
@@ -197,7 +230,7 @@ const shoeArt = <M>(h: Html.H<M>, retired: boolean) =>
     );
 
 /** The mileage of a shoe: the distance against the limit, and the meter of the limit. */
-const mileage = <M>(h: Html.H<M>, shoe: Shoe) => {
+const mileage = <M>(h: Html.H<M>, shoe: Shoe, unit: DistanceUnit) => {
   const total = totalKm(shoe);
   const limit = shoe.limitKm;
   return [
@@ -209,9 +242,9 @@ const mileage = <M>(h: Html.H<M>, shoe: Shoe) => {
             role: "meter",
             "aria-label": `${shoeName(shoe)} mileage`,
             "aria-valuemin": "0",
-            "aria-valuemax": String(limit),
-            "aria-valuenow": String(Math.round(Math.min(total, limit))),
-            "aria-valuetext": `${numberText(total)} of ${numberText(limit)} km`,
+            "aria-valuemax": shoeDistance(limit, unit),
+            "aria-valuenow": shoeDistance(Math.min(total, limit), unit),
+            "aria-valuetext": `${shoeDistance(total, unit)} of ${shoeDistance(limit, unit)} ${unit}`,
           })
           .children(
             h.span
@@ -221,13 +254,17 @@ const mileage = <M>(h: Html.H<M>, shoe: Shoe) => {
   ];
 };
 
-/** The km that are left as the runner reads them, with a true minus sign for a shoe over its limit. */
-const kmLeftText = (limit: number, total: number): string => {
-  const left = Math.round(limit) - Math.round(total);
+/**
+ * The distance that is left as the runner reads it: the difference between
+ * the shown limit and the shown distance, so the three numbers agree. It has
+ * a true minus sign for a shoe over its limit.
+ */
+const leftText = (limit: number, total: number, unit: DistanceUnit): string => {
+  const left = Number(shoeDistance(limit, unit)) - Number(shoeDistance(total, unit));
   return left < 0 ? signedWhole(left) : numberText(left);
 };
 
-/** The state of a shoe that its km do not say: retired, without a limit, or over the limit. */
+/** The state of a shoe that its distance does not say: retired, without a limit, or over the limit. */
 const limitNote = (shoe: Shoe): string | undefined => {
   if (shoe.retiredAt !== null) {
     return "Retired";
@@ -238,11 +275,11 @@ const limitNote = (shoe: Shoe): string | undefined => {
   return totalKm(shoe) >= shoe.limitKm ? "Over limit" : undefined;
 };
 
-/** The km of each shoe against its limit. The rows have the order of the tiles. */
-const limitTable = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>) =>
+/** The distance of each shoe against its limit. The rows have the order of the tiles. */
+const limitTable = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>, unit: DistanceUnit) =>
   compareTable(h, {
     label: "Shoe limits",
-    columns: ["Shoe", "Km", "Limit km", "Left km"],
+    columns: ["Shoe", UNIT_HEADS[unit], `Limit ${unit}`, `Left ${unit}`],
     strong: [0, 2],
     rows: Arr.map(shoes, (shoe) => {
       const total = totalKm(shoe);
@@ -251,9 +288,9 @@ const limitTable = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>) =>
         name: shoeName(shoe),
         note: limitNote(shoe),
         cells: [
-          numberText(total),
-          numberText(shoe.limitKm),
-          shoe.limitKm === null ? "-" : kmLeftText(shoe.limitKm, total),
+          shoeDistance(total, unit),
+          shoeDistance(shoe.limitKm, unit),
+          shoe.limitKm === null ? "-" : leftText(shoe.limitKm, total, unit),
         ],
         tone: shoe.limitKm === null ? undefined : mileageTone(total / shoe.limitKm),
       };
@@ -282,7 +319,13 @@ const runCount = (shoe: Shoe, runs: ReadonlyArray<RunSummary>): number =>
  * The second step of a retire: the total distance and the run count of the
  * shoe, and the retire and keep buttons.
  */
-const retireConfirmation = (h: Html.H<ShoesMessage>, shoe: Shoe, runs: number | null) =>
+const retireConfirmation = (
+  h: Html.H<ShoesMessage>,
+  shoe: Shoe,
+  runs: number | null,
+  unit: DistanceUnit,
+  old: boolean,
+) =>
   h.section
     .class("rr-set-card", "rr-set-retire")
     .attrs({ role: "group", "aria-label": `Retire ${shoeName(shoe)}` })
@@ -292,7 +335,7 @@ const retireConfirmation = (h: Html.H<ShoesMessage>, shoe: Shoe, runs: number | 
         .children(
           h.h3(`Retire ${shoeName(shoe)}`),
           h.span(
-            `${numberText(totalKm(shoe))} km`,
+            `${shoeDistance(totalKm(shoe), unit)} ${unit}`,
             runs === null ? null : `, ${runs} ${runs === 1 ? "run" : "runs"}`,
           ),
         ),
@@ -307,6 +350,7 @@ const retireConfirmation = (h: Html.H<ShoesMessage>, shoe: Shoe, runs: number | 
           h.button
             .attr("type", "button")
             .class("rr-set-btn", "rr-set-btn-danger")
+            .disabled(old)
             .on("click", ShoesMessage.ToggledRetired({ shoeId: shoe.id, retire: true }))
             .children("Retire"),
         ),
@@ -314,11 +358,13 @@ const retireConfirmation = (h: Html.H<ShoesMessage>, shoe: Shoe, runs: number | 
     );
 
 /** The tile action: Retire opens the confirmation, Restore puts the shoe back in use at once. */
-const shoeAction = (h: Html.H<ShoesMessage>, shoe: Shoe, retired: boolean, confirming: boolean) => {
+const shoeAction = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean, old: boolean) => {
+  const retired = shoe.retiredAt !== null;
   const verb = retired ? "Restore" : "Retire";
   return h.button
     .attrs({ type: "button", "aria-label": `${verb} ${shoeName(shoe)}` })
     .class("rr-set-textbtn", "rr-set-shoe-action")
+    .disabled(old)
     .attr("data-verb", retired ? "restore" : "retire")
     .attr("aria-expanded", retired ? undefined : ariaFlag(confirming))
     .on(
@@ -331,7 +377,13 @@ const shoeAction = (h: Html.H<ShoesMessage>, shoe: Shoe, retired: boolean, confi
 };
 
 /** One shoe tile: the side view, the name, the mileage, the state, the defaults and the action. */
-const shoeTile = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean) => {
+const shoeTile = (
+  h: Html.H<ShoesMessage>,
+  shoe: Shoe,
+  confirming: boolean,
+  unit: DistanceUnit,
+  old: boolean,
+) => {
   const retired = shoe.retiredAt !== null;
   return h.li
     .key(shoe.id)
@@ -343,9 +395,9 @@ const shoeTile = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean) => {
       shoe.customName === null
         ? null
         : h.p.class("rr-set-shoe-model").children(`${shoe.brand} ${shoe.model}`),
-      mileage(h, shoe),
+      mileage(h, shoe, unit),
       defaultsLine(h, shoe),
-      shoeAction(h, shoe, retired, confirming),
+      shoeAction(h, shoe, confirming, old),
     );
 };
 
@@ -432,8 +484,8 @@ const shoeForm = (h: Html.H<ShoesMessage>, form: ShoeForm, state: FormState) =>
         h.div
           .class("rr-set-pair")
           .children(
-            shoeField(h, "startingKm", "Starting km", form.startingKm, "km"),
-            shoeField(h, "limitKm", "Retirement limit", form.limitKm, "km"),
+            shoeField(h, "starting", `Starting ${form.unit}`, form.starting, form.unit),
+            shoeField(h, "limit", "Retirement limit", form.limit, form.unit),
           ),
         familyChips(h, form.families),
         state._tag === "Failed"
@@ -475,9 +527,10 @@ const ordered = (shoes: ReadonlyArray<Shoe>): ReadonlyArray<Shoe> => [
   ...Arr.filter(shoes, (shoe) => shoe.retiredAt !== null),
 ];
 
-/** A shoe in use near its limit, with the km that are left. */
+/** A shoe in use near its limit, with its limit and the km that are left. */
 interface NearLimit {
   readonly shoe: Shoe;
+  readonly limit: number;
   readonly left: number;
 }
 
@@ -487,7 +540,7 @@ const nearestLimit = (shoes: ReadonlyArray<Shoe>): NearLimit | null => {
     shoe.retiredAt === null &&
     shoe.limitKm !== null &&
     mileageTone(totalKm(shoe) / shoe.limitKm) === "near"
-      ? Result.succeed({ shoe, left: shoe.limitKm - totalKm(shoe) })
+      ? Result.succeed({ shoe, limit: shoe.limitKm, left: shoe.limitKm - totalKm(shoe) })
       : Result.failVoid,
   );
   return Arr.reduce(near, null, (best: NearLimit | null, entry: NearLimit) =>
@@ -496,7 +549,7 @@ const nearestLimit = (shoes: ReadonlyArray<Shoe>): NearLimit | null => {
 };
 
 /** The foot of the shoes card: the counts, and the shoe that nears its limit. */
-const shoesFoot = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>) => {
+const shoesFoot = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>, unit: DistanceUnit) => {
   const active = Arr.filter(shoes, (shoe) => shoe.retiredAt === null).length;
   const near = nearestLimit(shoes);
   return h.div
@@ -505,14 +558,16 @@ const shoesFoot = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>) => {
       h.span(h.span(`${active} active`), " ", h.span(`${shoes.length - active} retired`)),
       near === null
         ? null
-        : h.b(`${shoeName(near.shoe)}: ${numberText(near.left)} km to retirement`),
+        : h.b(
+            `${shoeName(near.shoe)}: ${leftText(near.limit, totalKm(near.shoe), unit)} ${unit} to retirement`,
+          ),
     );
 };
 
 /**
  * The shoes of the runner: each shoe with its side view, its mileage
  * against its limit, and a retire with a confirmation or a restore. A form
- * adds a shoe with its starting km, a limit preset, and its default run
+ * adds a shoe with its starting distance, a limit preset, and its default run
  * families.
  */
 export const ShoesCard = Html.component({
@@ -528,17 +583,23 @@ export const ShoesCard = Html.component({
   queries: {
     shoes: { query: ListShoes, args: userQueryArgs },
     runs: { query: ListRuns, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
   },
 })
   .make({
-    init: () => ({ form: EMPTY_FORM, state: FormState.Closed(), failure: null, confirming: null }),
+    init: () => ({
+      form: emptyForm("km"),
+      state: FormState.Closed(),
+      failure: null,
+      confirming: null,
+    }),
     update: {
       OpenedForm: ($) =>
-        $.evolve({ state: FormState.Open() }).run(
+        $.evolve({ state: FormState.Open(), form: emptyForm(unitOf($.queries.settings)) }).run(
           HtmlCommand.focus(BRAND_FIELD, () => Component.noop),
         ),
       ClosedForm: ($) =>
-        $.evolve({ state: FormState.Closed(), form: EMPTY_FORM, failure: null }).run(
+        $.evolve({ state: FormState.Closed(), failure: null }).run(
           HtmlCommand.focus(ADD_BUTTON, () => Component.noop),
         ),
       UpdatedField: ($, { field, text }) =>
@@ -555,11 +616,14 @@ export const ShoesCard = Html.component({
       SubmittedForm: ($) =>
         submitForm($.model.state, shoeRequest($.model.form), {
           ignore: () => $.evolve({}),
-          send: (request) => $.evolve({ state: FormState.Saving() }).run(CreateShoe.make(request)),
+          send: (request) =>
+            $.evolve({ state: FormState.Saving() }).run(
+              CreateShoe.make({ userId: $.props.userId, payload: request }),
+            ),
           fail: (reason) => $.evolve({ state: FormState.Failed({ reason }) }),
         }),
       SavedShoe: ($) =>
-        $.evolve({ state: FormState.Closed(), form: EMPTY_FORM }).run(
+        $.evolve({ state: FormState.Closed() }).run(
           HtmlCommand.focus(ADD_BUTTON, () => Component.noop),
         ),
       FailedShoe: ($, { reason }) => $.evolve({ state: FormState.Failed({ reason }) }),
@@ -567,14 +631,18 @@ export const ShoesCard = Html.component({
         $.evolve({ confirming: $.model.confirming === shoeId ? null : shoeId, failure: null }),
       KeptShoe: ($) => $.evolve({ confirming: null }),
       ToggledRetired: ($, args) =>
-        $.evolve({ failure: null, confirming: null }).run(SetShoeRetired.make(args)),
+        $.evolve({ failure: null, confirming: null }).run(
+          SetShoeRetired.make({ userId: $.props.userId, ...args }),
+        ),
       ChangedShoe: ($) => $.evolve({ failure: null }),
       FailedChange: ($, { reason }) => $.evolve({ failure: reason }),
     },
     view: (h, model) => {
-      const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
+      const unit = unitOf(h.queries.settings);
+      const shoes = shownValue(h.queries.shoes)?.shoes ?? [];
       const confirming = Arr.findFirst(shoes, (shoe) => shoe.id === model.confirming);
-      const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
+      const runs = shownRuns(h.queries.runs);
+      const old = isOld(h.queries.shoes);
       return h.div.class("rr-set-stack").children(
         model.state._tag === "Closed" ? null : shoeForm(h, model.form, model.state),
         h.section
@@ -595,7 +663,8 @@ export const ShoesCard = Html.component({
             model.failure === null
               ? null
               : h.p.attr("role", "alert").class("rr-alert", "rr-set-flush").children(model.failure),
-            AsyncResult.match(h.queries.shoes, {
+            oldBanner(h, [h.queries.shoes]),
+            AsyncResult.match(keptResult(h.queries.shoes), {
               onInitial: () => loading(h),
               onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
               onSuccess: ({ value }) =>
@@ -607,11 +676,11 @@ export const ShoesCard = Html.component({
                         .attr("aria-label", "Shoes")
                         .children(
                           Arr.map(ordered(value.shoes), (shoe) =>
-                            shoeTile(h, shoe, model.confirming === shoe.id),
+                            shoeTile(h, shoe, model.confirming === shoe.id, unit, old),
                           ),
                         ),
-                      limitTable(h, ordered(value.shoes)),
-                      shoesFoot(h, value.shoes),
+                      limitTable(h, ordered(value.shoes), unit),
+                      shoesFoot(h, value.shoes, unit),
                     ],
             }),
           ),
@@ -619,7 +688,7 @@ export const ShoesCard = Html.component({
           onNone: () => null,
           onSome: (shoe) =>
             shoe.retiredAt === null
-              ? retireConfirmation(h, shoe, runs === null ? null : runCount(shoe, runs))
+              ? retireConfirmation(h, shoe, runs === null ? null : runCount(shoe, runs), unit, old)
               : null,
         }),
       );
@@ -627,6 +696,12 @@ export const ShoesCard = Html.component({
   })
   .pipe(
     Component.provide(
-      Layer.mergeAll(ListShoes.layer, ListRuns.layer, CreateShoe.layer, SetShoeRetired.layer),
+      Layer.mergeAll(
+        ListShoes.layer,
+        ListRuns.layer,
+        GetSettings.layer,
+        CreateShoe.layer,
+        SetShoeRetired.layer,
+      ),
     ),
   );

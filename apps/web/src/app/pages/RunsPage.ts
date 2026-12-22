@@ -11,6 +11,7 @@ import { icon } from "@leveret/ui/components/icons";
 import { leveretMark } from "@leveret/ui/components/LeveretMark";
 import { RunSignatureView } from "@leveret/ui/components/RunSignatureView";
 import { effortLevel, heartRateBar } from "@leveret/ui/geometry/effort";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -24,7 +25,6 @@ import {
   clockText,
   finite,
   isoText,
-  kilometres,
   numberText,
   paceSecPerKm,
   rowDayText,
@@ -33,7 +33,15 @@ import {
   timeText,
 } from "../format.ts";
 import { clockSubscription } from "../clock.ts";
-import { GetFitness, ListRuns, ListShoes } from "../leveret.ts";
+import {
+  GetFitness,
+  GetSettings,
+  keptResult,
+  ListRuns,
+  ListShoes,
+  shownRuns,
+  shownValue,
+} from "../leveret.ts";
 import { AppRoute } from "../routes.ts";
 import {
   type BestEffort,
@@ -51,7 +59,8 @@ import {
   SURFACE_NAMES,
   shoeName,
 } from "../runStats.ts";
-import { ariaFlag, familyBadge, loading, pageHeading, readFailure } from "../view.ts";
+import { distanceNumber, distanceText, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
+import { ariaFlag, familyBadge, loading, oldBanner, pageHeading, readFailure } from "../view.ts";
 
 /** The size and the number of bars of the run signature in a row, as in the run row of the Paper design. */
 const SIGNATURE = { width: 176, height: 34, bars: 44 };
@@ -102,6 +111,7 @@ interface ListContext {
   readonly bests: ReadonlyArray<BestEffort>;
   readonly cpByRun: ReadonlyMap<string, CpHistoryEntry>;
   readonly highestHeartRate: number | null;
+  readonly unit: DistanceUnit;
 }
 
 /** The highest heart rate of the loaded runs: the top of the heart rate micro-bar. */
@@ -119,6 +129,7 @@ const highestHeartRate = (runs: ReadonlyArray<RunSummary>): number | null => {
 const listContext = (
   runs: ReadonlyArray<RunSummary>,
   fitness: FitnessReportDocument | null,
+  unit: DistanceUnit,
 ): ListContext => ({
   loads: runLoads(runs, fitness === null ? [] : fitness.series),
   bests: bestEfforts(runs),
@@ -129,6 +140,7 @@ const listContext = (
     ),
   ),
   highestHeartRate: highestHeartRate(runs),
+  unit,
 });
 
 /**
@@ -197,13 +209,14 @@ const loadText = <M>(h: Html.H<M>, load: RunLoad | null) =>
  * The whole row links to the review.
  */
 const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
+  const { unit } = context;
   const bars = signatureBars(run.signature64);
   const load = context.loads.get(run.id) ?? null;
   const level = effortLevel(load === null ? null : load.value);
   const heartRate = heartRateBar(run.averageHeartRateBpm, context.highestHeartRate);
-  const distance = numberText(kilometres(run.distanceM), 2);
+  const distance = distanceNumber(run.distanceM, unit);
   const duration = clockText(run.durationSec);
-  const pace = clockText(paceSecPerKm(run.averageSpeedMps));
+  const pace = paceNumber(paceSecPerKm(run.averageSpeedMps), unit);
   const power = numberText(run.averagePowerW);
   const bpm = numberText(run.averageHeartRateBpm);
   const title = runTitle(run);
@@ -251,9 +264,9 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
             props: { pace: bars.pace, heartRate: bars.heartRate, ...SIGNATURE },
           }),
         ),
-      numberCell(h, "km", "Distance", distance, "km", true),
+      numberCell(h, "distance", "Distance", distance, unit, true),
       numberCell(h, "time", "Time", duration, ""),
-      numberCell(h, "pace", "Pace", pace, "per km"),
+      numberCell(h, "pace", "Pace", pace, `per ${unit}`),
       numberCell(h, "power", "Power", power, "W"),
       h.div
         .class("rr-cell", "rr-cell-num", "rr-cell-hr")
@@ -276,9 +289,9 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
       h.div
         .class("rr-run-stats")
         .children(
-          narrowStat(h, "km", "Distance", distance, "km"),
+          narrowStat(h, "distance", "Distance", distance, unit),
           narrowStat(h, "time", "Time", duration, ""),
-          narrowStat(h, "pace", "Pace", pace, "/km"),
+          narrowStat(h, "pace", "Pace", pace, `/${unit}`),
           narrowStat(h, "power", "Power", power, "W"),
           narrowStat(h, "hr", "Heart rate", bpm, "bpm"),
         ),
@@ -286,26 +299,26 @@ const runRow = <M>(h: Html.H<M>, run: RunSummary, context: ListContext) => {
 };
 
 /** The column heads that the week cards share. Assistive technology reads the names in each cell. */
-const COLUMN_HEADS: ReadonlyArray<readonly [string, string, boolean]> = [
+const columnHeads = (unit: DistanceUnit): ReadonlyArray<readonly [string, string, boolean]> => [
   ["date", "Date", false],
   ["run", "Run", false],
   ["family", "Family", false],
   ["signature", "Signature", false],
-  ["km", "Km", true],
+  ["distance", UNIT_HEADS[unit], true],
   ["time", "Time", true],
-  ["pace", "Pace /km", true],
+  ["pace", `Pace /${unit}`, true],
   ["power", "Power W", true],
   ["hr", "HR bpm", true],
   ["result", "Result", false],
   ["load", "Load", true],
 ];
 
-const columnHead = <M>(h: Html.H<M>) =>
+const columnHead = <M>(h: Html.H<M>, unit: DistanceUnit) =>
   h.div
     .class("rr-runs-head", "rr-runs-grid")
     .attr("aria-hidden", "true")
     .children(
-      Arr.map(COLUMN_HEADS, ([column, label, numeric]) =>
+      Arr.map(columnHeads(unit), ([column, label, numeric]) =>
         h.span
           .key(column)
           .attr("data-col", column)
@@ -340,7 +353,7 @@ const weekHead = <M>(h: Html.H<M>, week: RunWeek, context: ListContext, now: num
         .children(
           h.span(`${count} ${count === 1 ? "run" : "runs"}`),
           " ",
-          h.b(`${numberText(kilometres(distance), 1)} km`),
+          h.b(distanceText(distance, context.unit, 1)),
           " ",
           h.b(hoursText(seconds)),
           load === null ? null : [" ", h.span(`Load ${numberText(load)}`)],
@@ -515,16 +528,12 @@ const runsHead = (
   );
 
 /** One step of the getting-started list. */
-const checkStep = <M>(h: Html.H<M>, index: number, title: string, detail: string) =>
+const checkStep = <M>(h: Html.H<M>, index: number, title: string) =>
   h.li
     .key(String(index))
-    .children(
-      h.span.attr("aria-hidden", "true").children(String(index)),
-      h.b(title),
-      h.small(detail),
-    );
+    .children(h.span.attr("aria-hidden", "true").children(String(index)), h.b(title));
 
-/** The state of the runs page when the user has no run yet: the next steps in three lines. */
+/** The state of the runs page when the user has no run yet: the three next steps. */
 const emptyState = <M>(h: Html.H<M>) =>
   h.div
     .class("rr-card", "rr-empty")
@@ -533,9 +542,6 @@ const emptyState = <M>(h: Html.H<M>) =>
       h.div.class("rr-empty-lead").children(
         h.span.style({ color: "var(--color-deep-olive)" }).children(leveretMark(h, 44)),
         h.h2("No runs yet"),
-        h.p(
-          "Import your .fit files to see your past runs here, or pair your Watch for the next one.",
-        ),
         h.div.class("rr-actions").children(
           h.a
             .class("rr-button")
@@ -551,9 +557,9 @@ const emptyState = <M>(h: Html.H<M>) =>
         .class("rr-checklist")
         .attr("aria-label", "Getting started")
         .children(
-          checkStep(h, 1, "Import your runs", ".fit files, up to 12 MB each"),
-          checkStep(h, 2, "Pair your Watch", "Six-character code, about a minute"),
-          checkStep(h, 3, "Run your first workout", "The Watch sends it here on its own"),
+          checkStep(h, 1, "Import your runs"),
+          checkStep(h, 2, "Pair your Watch"),
+          checkStep(h, 3, "Run your first workout"),
         ),
     );
 
@@ -585,7 +591,7 @@ const runsList = (
           .attr("aria-label", "Runs")
           .attr("role", "group")
           .children(
-            columnHead(h),
+            columnHead(h, context.unit),
             Arr.map(groupByWeek(shown), (week) => weekCard(h, week, context, now)),
           ),
   );
@@ -598,7 +604,7 @@ const runsList = (
  */
 export const RunsPage = Html.component({
   name: "RunsPage",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Struct({
     query: Schema.String,
     family: FamilyFilter,
@@ -612,6 +618,7 @@ export const RunsPage = Html.component({
     runs: { query: ListRuns, args: ({ props }) => ({ userId: props.userId }) },
     fitness: { query: GetFitness, args: ({ props }) => ({ userId: props.userId }) },
     shoes: { query: ListShoes, args: ({ props }) => ({ userId: props.userId }) },
+    settings: { query: GetSettings, args: ({ props }) => ({ userId: props.userId }) },
   },
 })
   .make({
@@ -625,13 +632,15 @@ export const RunsPage = Html.component({
       ClearedFilters: ($) => $.evolve(NO_FILTER),
       ReadClock: ($, { now }) => $.evolve({ now }),
     },
-    subscriptions: () => [clockSubscription((now) => RunsMessage.ReadClock({ now }))],
+    subscriptions: ({ props }) =>
+      props.shown ? [clockSubscription((now) => RunsMessage.ReadClock({ now }))] : [],
     head: () => [Head.title("Runs")],
     view: (h, model) => {
-      const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
-      const shoes = AsyncResult.isSuccess(h.queries.shoes) ? h.queries.shoes.value.shoes : [];
-      const loaded = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
-      const context = loaded === null ? null : listContext(loaded, fitness);
+      const fitness = shownValue(h.queries.fitness);
+      const shoes = shownValue(h.queries.shoes)?.shoes ?? [];
+      const loaded = shownRuns(h.queries.runs);
+      const context =
+        loaded === null ? null : listContext(loaded, fitness, unitOf(h.queries.settings));
       const shown =
         loaded === null || context === null
           ? null
@@ -643,7 +652,8 @@ export const RunsPage = Html.component({
           shown === null ? null : shown.length,
           model,
         ),
-        AsyncResult.match(h.queries.runs, {
+        oldBanner(h, [h.queries.runs, h.queries.fitness, h.queries.shoes, h.queries.settings]),
+        AsyncResult.match(keptResult(h.queries.runs), {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) =>
@@ -654,4 +664,8 @@ export const RunsPage = Html.component({
       );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(ListRuns.layer, GetFitness.layer, ListShoes.layer)));
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(ListRuns.layer, GetFitness.layer, ListShoes.layer, GetSettings.layer),
+    ),
+  );

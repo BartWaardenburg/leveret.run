@@ -18,6 +18,7 @@ import {
   apiRoutes,
   prepareRoutes,
   sampleRun,
+  session,
   signedInRoutes,
   signedOutRoutes,
   unauthorized,
@@ -48,6 +49,9 @@ const send = (path: string, api: Layer.Layer<HttpClient.HttpClient>, init: Reque
       body: yield* Effect.promise(() => response.text()),
     };
   });
+
+/** The answer of an API that is down. */
+const serverDown = { status: 500, body: { message: "Down." } };
 
 const signedIn = (): ApiFake => apiRoutes(signedInRoutes);
 
@@ -180,6 +184,40 @@ describe("the server render", () => {
       expect(page.body).toContain('data-state="signed-out"');
       expect(page.body).toContain('href="/signin"');
       expect(page.body).not.toContain("tempo.fit");
+    }),
+  );
+
+  const SESSION_READS: ReadonlyArray<readonly [string, string]> = [
+    ["/runs", "/runs"],
+    ["/plan", "/plan"],
+    ["/settings", "/settings"],
+    [`/runs/${sampleRun.id}`, `/runs/${sampleRun.id}`],
+  ];
+
+  it.effect.each(SESSION_READS)(
+    "offers the sign-in in the page when the session ends during the render of %s",
+    ([path, read]) =>
+      Effect.gen(function* () {
+        const api = apiRoutes({ ...prepareRoutes, [read]: unauthorized });
+        const page = yield* send(path, api.layer, { headers: { cookie: COOKIE } });
+        expect(page.status).toBe(200);
+        expect(page.body).toContain("Sign in with passkey");
+        expect(page.body).toContain('data-state="signed-out"');
+        expect(page.body).not.toContain('href="/signin"');
+        expect(page.body).not.toContain("Sign out");
+      }),
+  );
+
+  it.effect("sends a write that answers 401 to the API one time", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ ...prepareRoutes, "PUT /plan": unauthorized });
+      const answer = yield* send("/api/plan", api.layer, {
+        method: "PUT",
+        headers: { cookie: COOKIE, "content-type": "application/json" },
+        body: "{}",
+      });
+      expect(answer.status).toBe(401);
+      expect(Arr.filter(api.requests, ({ method }) => method === "PUT")).toHaveLength(1);
     }),
   );
 
@@ -499,6 +537,40 @@ describe("the API proxy", () => {
       });
       expect(response.status).toBe(403);
       expect(api.requests).toStrictEqual([]);
+    }),
+  );
+
+  it.effect.each<readonly [string, string, typeof session, number, ReadonlyArray<string>]>([
+    ["the user of the session", "user-1", session, 200, ["GET /auth/session", "PUT /plan"]],
+    ["another user", "user-2", session, 401, ["GET /auth/session"]],
+    ["a user without a session", "user-1", unauthorized, 401, ["GET /auth/session"]],
+    ["a user while the API is down", "user-1", serverDown, 502, ["GET /auth/session"]],
+  ])("checks a write from the page of %s", ([, pageUser, sessionAnswer, status, calls]) =>
+    Effect.gen(function* () {
+      const api = apiRoutes({
+        "/auth/session": sessionAnswer,
+        "PUT /plan": { status: 200, body: { version: 1, plan: null } },
+      });
+      const response = yield* send("/api/plan", api.layer, {
+        method: "PUT",
+        headers: { "x-leveret-user": pageUser, "content-type": "application/json", cookie: COOKIE },
+        body: "{}",
+      });
+      expect(response.status).toBe(status);
+      expect(
+        Arr.map(api.requests, ({ method, url }) => `${method} ${new URL(url).pathname}`),
+      ).toStrictEqual(calls);
+      expect(api.requests[0]?.headers["cookie"]).toBe(COOKIE);
+    }),
+  );
+
+  it.effect("refuses a read from the page of another user", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes(signedInRoutes);
+      const headers = { "x-leveret-user": "user-2", cookie: COOKIE };
+      const response = yield* send("/api/runs", api.layer, { headers });
+      expect(response.status).toBe(401);
+      expect(urlsOf(api.requests)).toStrictEqual(["http://api.test/auth/session"]);
     }),
   );
 

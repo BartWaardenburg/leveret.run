@@ -3,7 +3,7 @@ import type { RunDetailDocument } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { CP_CHANGE_MIN_W, cpChange } from "../src/app/criticalPower.ts";
-import { unitsSample } from "../src/app/format.ts";
+import { unitsSample } from "../src/app/units.ts";
 import { decodePolyline, elevationGainM } from "@leveret/models/Route";
 import { gpxFilename, gpxFromRun, hasGpsTrack, routeFromGpx } from "../src/app/gpx.ts";
 import {
@@ -171,7 +171,7 @@ describe("the range inspector", () => {
       avgGradePct: null,
       averageHeartRateBpm: 140,
     });
-    expect(summary === null ? null : stretchDraft(summary).distanceM).toBe("");
+    expect(summary === null ? null : stretchDraft(summary, "km").distance).toBe("");
     expect(rangeSummary(late, { startSec: 30, endSec: 60 })).toMatchObject({
       distanceM: expect.closeTo(30 * 3.3356, 6),
       paceSecPerKm: expect.closeTo(30 / ((30 * 3.3356) / 1000), 6),
@@ -184,19 +184,24 @@ describe("the range inspector", () => {
     if (summary === null) {
       return;
     }
-    const draft = stretchDraft(summary);
-    expect(draft).toStrictEqual({ name: "", distanceM: "250", elevationGainM: "6" });
+    const draft = stretchDraft(summary, "km");
+    expect(draft).toStrictEqual({
+      unit: "km",
+      name: "",
+      distance: "0.25",
+      elevationGainM: "6",
+    });
     expect(stretchFromRange(draft, summary, detail.run)).toStrictEqual({
       ok: false,
       field: "name",
       reason: "Enter a name.",
     });
     expect(
-      stretchFromRange({ ...draft, name: "Dike", distanceM: "0" }, summary, detail.run),
+      stretchFromRange({ ...draft, name: "Dike", distance: "0" }, summary, detail.run),
     ).toStrictEqual({
       ok: false,
-      field: "distanceM",
-      reason: "Distance must be a positive number of metres.",
+      field: "distance",
+      reason: "Distance must be a positive number of km.",
     });
     expect(
       stretchFromRange({ ...draft, name: "Dike", elevationGainM: "-1" }, summary, detail.run),
