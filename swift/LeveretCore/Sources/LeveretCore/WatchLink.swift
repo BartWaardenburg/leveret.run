@@ -34,39 +34,67 @@ public struct WatchLinkContext: Codable, Hashable, Sendable {
     public var accountId: String
     public var generatedAtMs: Int64
     /// The body of `GET /runs/next` as the server sent it, or `nil` when the phone has none.
+    /// An installed watch build without routes reads this document.
     public var preparedRunsJSON: Data?
+    /// The body of `GET /prepared-runs` with an empty `routes` array, or `nil` when the phone has none.
+    /// Each route goes to the watch as a file with `WatchRouteFile` metadata.
+    public var preparedRunSetJSON: Data?
     public var settings: WatchAccountSettings
 
-    public init(accountId: String, generatedAtMs: Int64, preparedRunsJSON: Data?, settings: WatchAccountSettings) {
+    public init(
+        accountId: String, generatedAtMs: Int64, preparedRunsJSON: Data?, preparedRunSetJSON: Data? = nil,
+        settings: WatchAccountSettings
+    ) {
         self.accountId = accountId
         self.generatedAtMs = generatedAtMs
         self.preparedRunsJSON = preparedRunsJSON
+        self.preparedRunSetJSON = preparedRunSetJSON
         self.settings = settings
     }
 
     /// Returns a copy whose envelope fits in `maxBytes`.
     ///
-    /// The function removes prepared runs from the end of the `runs` array until the envelope fits.
-    /// When the envelope with no run is still too large, the copy has no prepared runs. When even that
-    /// copy is too large, the result is `nil`.
+    /// The function removes runs from the end of both documents in step, so both hold the same days.
+    /// When the documents without a run are still too large, the copy loses `preparedRunsJSON`, and then
+    /// `preparedRunSetJSON`. When even that copy is too large, the result is `nil`.
     public func fitted(maxBytes: Int) -> WatchLinkContext? {
         if Self.size(self) <= maxBytes { return self }
-        if let data = preparedRunsJSON,
-           let object = try? JSONSerialization.jsonObject(with: data),
-           var document = object as? [String: Any],
-           var runs = document["runs"] as? [Any] {
-            while !runs.isEmpty {
-                runs.removeLast()
-                document["runs"] = runs
-                guard let trimmed = try? JSONSerialization.data(withJSONObject: document, options: [.sortedKeys]) else { break }
-                var copy = self
-                copy.preparedRunsJSON = trimmed
-                if Self.size(copy) <= maxBytes { return copy }
-            }
+        let runs = RunDocument(preparedRunsJSON)
+        let runSet = RunDocument(preparedRunSetJSON)
+        var copy = self
+        for count in stride(from: max(runs?.count ?? 0, runSet?.count ?? 0) - 1, through: 0, by: -1) {
+            copy.preparedRunsJSON = runs?.prefix(count)
+            copy.preparedRunSetJSON = runSet?.prefix(count)
+            if Self.size(copy) <= maxBytes { return copy }
         }
-        var bare = self
-        bare.preparedRunsJSON = nil
-        return Self.size(bare) <= maxBytes ? bare : nil
+        copy.preparedRunsJSON = nil
+        if Self.size(copy) <= maxBytes { return copy }
+        copy.preparedRunSetJSON = nil
+        return Self.size(copy) <= maxBytes ? copy : nil
+    }
+
+    /// A JSON document with a `runs` array.
+    private struct RunDocument {
+        private let document: [String: Any]
+        private let runs: [Any]
+
+        init?(_ data: Data?) {
+            guard let data,
+                  let document = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let runs = document["runs"] as? [Any]
+            else { return nil }
+            self.document = document
+            self.runs = runs
+        }
+
+        var count: Int { runs.count }
+
+        /// The JSON of the document with its first `count` runs.
+        func prefix(_ count: Int) -> Data? {
+            var copy = document
+            copy["runs"] = Array(runs.prefix(count))
+            return try? JSONSerialization.data(withJSONObject: copy, options: [.sortedKeys])
+        }
     }
 
     private static func size(_ context: WatchLinkContext) -> Int {
@@ -152,10 +180,16 @@ public struct WatchLinkStatus: Codable, Hashable, Sendable {
     /// The name of the watch, for example `Apple Watch Ultra`.
     public var deviceLabel: String
     public var generatedAtMs: Int64
+    /// The hashes of the route files on the watch, or `nil` from a build without routes.
+    public var routeHashes: [String]?
+    /// The identifiers of the runs of the `GET /prepared-runs` document on the watch, or `nil` from a build
+    /// that reads only `GET /runs/next`.
+    public var preparedRunSetIds: [String]?
 
     public init(
         ownerId: String?, needsCredential: Bool, heldRunIds: [String], heldGeneratedAtMs: Int64?, pendingUploads: Int,
-        appliedSettingsSeq: Int?, deviceLabel: String, generatedAtMs: Int64
+        appliedSettingsSeq: Int?, deviceLabel: String, generatedAtMs: Int64, routeHashes: [String]? = nil,
+        preparedRunSetIds: [String]? = nil
     ) {
         self.ownerId = ownerId
         self.needsCredential = needsCredential
@@ -165,6 +199,8 @@ public struct WatchLinkStatus: Codable, Hashable, Sendable {
         self.appliedSettingsSeq = appliedSettingsSeq
         self.deviceLabel = deviceLabel
         self.generatedAtMs = generatedAtMs
+        self.routeHashes = routeHashes
+        self.preparedRunSetIds = preparedRunSetIds
     }
 }
 

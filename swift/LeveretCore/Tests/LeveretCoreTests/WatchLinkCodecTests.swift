@@ -13,6 +13,43 @@ private func preparedRuns(_ count: Int) -> Data {
     return Data("{\"runs\":[\(runs.joined(separator: ","))]}".utf8)
 }
 
+/// A week of 7 runs of 20 steps in the shape of `GET /runs/next` or `GET /prepared-runs`.
+private func weekOfRuns(version: Int) throws -> Data {
+    let steps: [[String: Any]] = (1...20).map { index in
+        [
+            "name": "Threshold interval \(index) of 20", "kind": "work", "end": ["type": "time", "seconds": 240],
+            "target": ["type": "power", "minWatts": 294, "maxWatts": 306],
+        ]
+    }
+    let runs: [[String: Any]] = (1...7).map { day in
+        var run: [String: Any] = [
+            "id": "sr.0195b6e0-7c00-7000-8000-00000000000\(day).12", "name": "20 x 4 min threshold",
+            "date": "2026-12-2\(day)", "family": "reps", "steps": steps,
+        ]
+        if version == 2 {
+            run["scheduledRunId"] = "0195b6e0-7c00-7000-8000-00000000000\(day)"
+            run["routeId"] = "route_0195b6e0-7c00-7000-8000-000000000001"
+            run["routeHash"] = "0f1e2d3c4b5a6978"
+            run["plannedSeconds"] = 4800
+            run["plannedDistanceM"] = 18_432.5
+        }
+        return run
+    }
+    var document: [String: Any] = ["version": version, "runs": runs]
+    if version == 2 {
+        document["generatedAt"] = 1_798_000_000_000
+        document["today"] = "2026-12-21"
+        document["cpWatts"] = 300
+        document["routes"] = [Any]()
+    }
+    return try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys])
+}
+
+private func runIds(_ data: Data?) throws -> [String] {
+    let object = try JSONSerialization.jsonObject(with: try #require(data)) as? [String: Any]
+    return try #require(object?["runs"] as? [[String: Any]]).compactMap { $0["id"] as? String }
+}
+
 private let everyMessage: [WatchLinkMessage] = [
     .context(WatchLinkContext(accountId: "u1", generatedAtMs: 1, preparedRunsJSON: preparedRuns(2), settings: settings)),
     .credential(WatchCredentialHandoff(
@@ -22,6 +59,14 @@ private let everyMessage: [WatchLinkMessage] = [
     .status(WatchLinkStatus(
         ownerId: "u1", needsCredential: false, heldRunIds: ["run-1"], heldGeneratedAtMs: 5, pendingUploads: 2,
         appliedSettingsSeq: 7, deviceLabel: "Apple Watch Ultra", generatedAtMs: 6
+    )),
+    .context(WatchLinkContext(
+        accountId: "u1", generatedAtMs: 1, preparedRunsJSON: preparedRuns(1), preparedRunSetJSON: preparedRuns(1),
+        settings: settings
+    )),
+    .status(WatchLinkStatus(
+        ownerId: "u1", needsCredential: false, heldRunIds: ["run-1"], heldGeneratedAtMs: 5, pendingUploads: 0,
+        appliedSettingsSeq: 7, deviceLabel: "Watch", generatedAtMs: 6, routeHashes: ["0f1e"], preparedRunSetIds: ["run-1"]
     )),
     .status(WatchLinkStatus(
         ownerId: nil, needsCredential: true, heldRunIds: [], heldGeneratedAtMs: nil, pendingUploads: 0,
@@ -101,4 +146,64 @@ private let everyMessage: [WatchLinkMessage] = [
     let bareSize = try #require(WatchLinkEnvelope.encode(.context(bare))).count
     #expect(context.fitted(maxBytes: bareSize) == bare)
     #expect(context.fitted(maxBytes: bareSize - 1) == nil)
+}
+
+@Test func messagesOfAnInstalledBuildDecode() throws {
+    let account = #""settings":{"changeSeq":7,"distanceUnit":"km","powerDisplay":"watts","powerSmoothingSec":10,"autoPauseEasy":true}"#
+    let context = #"{"version":1,"message":{"kind":"context","body":{"accountId":"u1","generatedAtMs":1,\#(account)}}}"#
+    guard case let .context(decoded) = WatchLinkEnvelope.decode(Data(context.utf8)) else {
+        Issue.record("The context does not decode.")
+        return
+    }
+    #expect(decoded.preparedRunSetJSON == nil)
+    #expect(decoded.settings.changeSeq == 7)
+
+    let status = #"{"version":1,"message":{"kind":"status","body":{"needsCredential":false,"heldRunIds":["run-1"],"#
+        + #""pendingUploads":0,"deviceLabel":"Watch","generatedAtMs":6}}}"#
+    guard case let .status(held) = WatchLinkEnvelope.decode(Data(status.utf8)) else {
+        Issue.record("The status does not decode.")
+        return
+    }
+    #expect(held.routeHashes == nil)
+    #expect(held.preparedRunSetIds == nil)
+}
+
+@Test func aWeekInBothDocumentsFitsInTheContext() throws {
+    let context = WatchLinkContext(
+        accountId: "u1", generatedAtMs: 1, preparedRunsJSON: try weekOfRuns(version: 1),
+        preparedRunSetJSON: try weekOfRuns(version: 2), settings: settings
+    )
+    let size = try #require(WatchLinkEnvelope.encode(.context(context))).count
+    print("Context with 7 runs of 20 steps in both documents: \(size) bytes")
+    #expect(size < 60_000)
+    #expect(context.fitted(maxBytes: 60_000) == context)
+}
+
+@Test func bothDocumentsLoseTheSameRuns() throws {
+    let context = WatchLinkContext(
+        accountId: "u1", generatedAtMs: 1, preparedRunsJSON: try weekOfRuns(version: 1),
+        preparedRunSetJSON: try weekOfRuns(version: 2), settings: settings
+    )
+    let full = try #require(WatchLinkEnvelope.encode(.context(context))).count
+    let fitted = try #require(context.fitted(maxBytes: full / 2))
+    #expect(try #require(WatchLinkEnvelope.encode(.context(fitted))).count <= full / 2)
+    let kept = try runIds(fitted.preparedRunsJSON)
+    #expect(!kept.isEmpty && kept.count < 7)
+    #expect(try runIds(fitted.preparedRunSetJSON) == kept)
+    #expect(try runIds(context.preparedRunsJSON).starts(with: kept))
+}
+
+@Test func aContextWithoutRoomForBothDocumentsKeepsTheNewOne() throws {
+    let context = WatchLinkContext(
+        accountId: "u1", generatedAtMs: 1, preparedRunsJSON: preparedRuns(1), preparedRunSetJSON: preparedRuns(1),
+        settings: settings
+    )
+    let full = try #require(WatchLinkEnvelope.encode(.context(context))).count
+    var one = try #require(context.fitted(maxBytes: full - 1))
+    #expect(try runIds(one.preparedRunSetJSON).isEmpty)
+    one.preparedRunsJSON = nil
+    let size = try #require(WatchLinkEnvelope.encode(.context(one))).count
+    #expect(context.fitted(maxBytes: size) == one)
+    one.preparedRunSetJSON = nil
+    #expect(context.fitted(maxBytes: size - 1) == one)
 }
