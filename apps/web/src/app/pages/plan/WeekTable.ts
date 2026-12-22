@@ -16,7 +16,7 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Command, Component, Subscription, UiSchema, type View } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { clockSubscription } from "../../clock.ts";
 import { rangeText } from "../../dateText.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
@@ -40,6 +40,7 @@ import {
   afterAnswer,
   changeRun,
   isStored,
+  keptWrite,
   MakeId,
   runWith,
   ScheduleAnswer,
@@ -70,7 +71,14 @@ import {
   type WeekSources,
   weekTotals,
 } from "./week.ts";
-import { type WeekContext, weekLegend, weekRow, weekSkeleton, weekSums } from "./weekView.ts";
+import {
+  DAY_REF,
+  type WeekContext,
+  weekLegend,
+  weekRow,
+  weekSkeleton,
+  weekSums,
+} from "./weekView.ts";
 
 const WeekMessage = UiSchema.TaggedEnum({
   ReadClock: { now: Schema.Finite },
@@ -97,6 +105,8 @@ const WeekModel = Schema.Struct({
   /** The number of the last visit to the form. */
   visit: Schema.Int,
   form: Schema.NullOr(RunForm),
+  /** The day of the last sheet that an answer or a read closed. It holds the ref for the focus. */
+  focusDate: Schema.NullOr(Schema.String),
   write: ScheduleWrite,
   /** The number of the last submission. */
   submissions: Schema.Int,
@@ -235,9 +245,13 @@ const readVerdict = (
     : "changed";
 };
 
+/** The card, which takes the focus when the day of a closed sheet is not in the shown weeks. */
+const CARD_REF = Html.ref("WeekCard", "section");
+
 /** The model without a sheet and without a write. */
 const closedSheet = (model: WeekModel): WeekModel => ({
   ...model,
+  focusDate: model.form?.fields.date ?? model.focusDate,
   form: null,
   write: ScheduleWrite.Idle(),
 });
@@ -270,6 +284,27 @@ const answered = (
 /** Tells if the card holds something that is not stored: a changed form, or a write without a good answer. */
 const isUnsaved = ({ form, write }: WeekModel): boolean =>
   write._tag === "Sending" || (form !== null && (write._tag === "Failed" || isChanged(form)));
+
+/**
+ * The commands after an answer or a read of the week: the end of a new notice,
+ * and the focus on the day of a sheet that closed. The button that opened the
+ * sheet can be gone from the week at that time.
+ */
+const settledCommands = (before: WeekModel, after: WeekModel, today: string | null) => {
+  const monday = today === null ? "" : firstMonday(today, after.offset);
+  const date = after.focusDate ?? "";
+  const isDayShown = monday !== "" && date >= monday && date <= addDays(monday, 13);
+  return [
+    ...(before.form !== null && after.form === null
+      ? [
+          isDayShown
+            ? HtmlCommand.focus(DAY_REF, () => Component.noop)
+            : HtmlCommand.focus(CARD_REF, () => Component.noop),
+        ]
+      : []),
+    ...(after.notice === before.notice ? [] : [EndNotice.make({ notice: after.notice })]),
+  ];
+};
 
 /** The failure of a write without a sheet, with its retry. */
 const failedWrite = (h: Html.H<WeekMessage>, write: ScheduleWrite) =>
@@ -472,6 +507,7 @@ export const WeekTable = Html.component({
   }),
   model: WeekModel,
   message: WeekMessage,
+  restore: (model) => ({ ...model, write: keptWrite(model.write), changedElsewhere: false }),
   queries: {
     settings: { query: GetSettings, args: userQueryArgs },
     runs: { query: ListRuns, args: userQueryArgs },
@@ -497,6 +533,7 @@ export const WeekTable = Html.component({
       offset: 0,
       visit: 0,
       form: null,
+      focusDate: null,
       write: ScheduleWrite.Idle(),
       submissions: 0,
       changedElsewhere: false,
@@ -585,17 +622,17 @@ export const WeekTable = Html.component({
       },
       Answered: ($, { submissionId, answer }) => {
         const next = answered($.model, submissionId, answer);
-        return next.notice === $.model.notice
-          ? $.set(next)
-          : $.set(next).run(EndNotice.make({ notice: next.notice }));
+        const today = todayOf($.model.now, $.queries.settings);
+        return $.set(next).run(...settledCommands($.model, next, today));
       },
       SettledByRead: ($) => {
         const verdict = readVerdict($.model, $.queries.week);
-        if (verdict === "changed") {
-          const next = changedWeek($.model);
-          return $.set(next).run(EndNotice.make({ notice: next.notice }));
+        if (verdict === "open") {
+          return $.evolve({});
         }
-        return $.set(verdict === "stored" ? closedSheet($.model) : $.model);
+        const next = verdict === "changed" ? changedWeek($.model) : closedSheet($.model);
+        const today = todayOf($.model.now, $.queries.settings);
+        return $.set(next).run(...settledCommands($.model, next, today));
       },
       EndedNotice: ($, { notice }) =>
         $.evolve(notice === $.model.notice ? { changedElsewhere: false } : {}),
@@ -614,8 +651,9 @@ export const WeekTable = Html.component({
       // The open sheet holds the page. Without one, the cards wait for the answer.
       const blocked = isOld(week) || (model.form === null && model.write._tag === "Sending");
       return h.section
+        .ref(CARD_REF)
         .class("rr-card", "rr-cal")
-        .attr("aria-label", "Weekly calendar")
+        .attrs({ "aria-label": "Weekly calendar", tabindex: "-1" })
         .children(
           weekHead(h, model, shownValue(week), todayOf(model.now, settings)),
           oldBanner(h, [week, workouts, routes]),
@@ -624,6 +662,7 @@ export const WeekTable = Html.component({
             : weekBody(h, shown, model.offset, h.props.weeks, {
                 unit: unitOf(settings),
                 blocked,
+                focusDate: model.focusDate,
                 linkBlocked: blocked || isOld(runs),
                 actions: {
                   add: (date) => WeekMessage.ClickedAdd({ date }),

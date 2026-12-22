@@ -113,6 +113,18 @@ export const afterAnswer = (
   }
 };
 
+/** The reason of a write whose answer did not reach the page. */
+export const NO_ANSWER = "No answer";
+
+/**
+ * The write that the history keeps when the runner leaves the page. No command
+ * waits for its answer after Back or Forward, so it is a failure with a retry.
+ */
+export const keptWrite = (write: ScheduleWrite): ScheduleWrite =>
+  write._tag === "Sending"
+    ? ScheduleWrite.Failed({ submission: write.submission, reason: NO_ANSWER })
+    : write;
+
 /** The text of a write that did not succeed, or `null`. */
 export const writeFailure = (write: ScheduleWrite): string | null => {
   switch (write._tag) {

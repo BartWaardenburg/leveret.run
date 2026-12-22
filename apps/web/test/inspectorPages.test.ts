@@ -46,6 +46,29 @@ const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   ).pipe(Layer.provideMerge(chartHost), Layer.provideMerge(TestHost.layer()));
 
 describe("the range inspector of a run review", () => {
+  const lost = apiRoutes({ ...prepareRoutes, ...gpsRoutes, "POST /stretches": pending });
+
+  layer(appTest(`/runs/${gpsRun.id}`, lost.layer), { buildPerTest: true })("a lost save", (it) => {
+    it.effect("can be sent again after the runner left the page and came back", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const router = yield* Router.Router;
+        yield* dragSlots(play, 10, 50);
+        yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
+        yield* play.type(HtmlLocator.label("Name"), "Dike climb");
+        yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
+        yield* play.expect(HtmlLocator.role("button", { name: "Saving" })).toExist();
+        yield* router.navigate(AppRoute.Runs.href());
+        yield* play.click(HtmlLocator.role("button", { name: "Leave" }));
+        yield* router.back;
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(HtmlLocator.role("alert")).toHaveText("No answer");
+        yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
+        expect(sent(lost, "POST")).toHaveLength(2);
+      }),
+    );
+  });
+
   const api = apiRoutes({ ...prepareRoutes, ...gpsRoutes });
 
   layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {
@@ -805,6 +828,28 @@ describe("the boundaries of the power zones", () => {
         yield* play.type(second, "87");
         yield* play.submit(HtmlLocator.role("form", { name: "Zone boundaries" }));
         expect(sent(slow, "PATCH")).toHaveLength(1);
+      }),
+    );
+  });
+
+  const unanswered = apiRoutes({ ...prepareRoutes, "PATCH /settings": pending });
+
+  layer(appTest("/settings", unanswered.layer), { buildPerTest: true })("a lost save", (it) => {
+    it.effect("can be sent again after the runner left the page and came back", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const router = yield* Router.Router;
+        const save = HtmlLocator.role("button", { name: "Save zones" });
+        yield* play.type(HtmlLocator.label("Z2 to Z3"), "80");
+        yield* play.click(save);
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+        yield* router.navigate(AppRoute.Fitness.href());
+        yield* play.click(HtmlLocator.role("button", { name: "Leave" }));
+        yield* router.back;
+        yield* TestClock.adjust("1 second");
+        yield* play.expect(HtmlLocator.label("Z2 to Z3")).toHaveValue("80");
+        yield* play.click(save);
+        expect(sent(unanswered, "PATCH")).toHaveLength(2);
       }),
     );
   });

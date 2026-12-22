@@ -8,7 +8,7 @@ import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import type { View } from "effect/ui";
-import type { Html } from "effect/ui/html";
+import { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
 import { rangeText } from "../../dateText.ts";
 import { numberText, rowDayText, signedWhole } from "../../format.ts";
@@ -53,6 +53,8 @@ export interface WeekContext<M> {
   readonly unit: DistanceUnit;
   /** `true` while no change is possible. */
   readonly blocked: boolean;
+  /** The day that takes the focus after its sheet closed, or `null`. */
+  readonly focusDate: string | null;
   /** `true` while a recorded run cannot get its plan. */
   readonly linkBlocked: boolean;
   readonly actions: WeekActions<M>;
@@ -177,13 +179,17 @@ const dayState = (day: WeekDay): "rest" | "planned" | "done" => {
   return Arr.some(day.entries, ({ state }) => state === "planned") ? "planned" : "done";
 };
 
+/** The day that takes the focus after its sheet closed. */
+export const DAY_REF = Html.ref("WeekDay", "li");
+
 const dayCard = <M>(h: Html.H<M>, day: WeekDay, context: WeekContext<M>) =>
-  h.li
+  (day.date === context.focusDate ? h.li.ref(DAY_REF) : h.li)
     .key(day.date)
     .class("rr-cal-day")
     .attrs({
       "data-state": dayState(day),
       "data-date": day.date,
+      tabindex: "-1",
       "aria-current": day.isToday ? "date" : undefined,
     })
     .children(

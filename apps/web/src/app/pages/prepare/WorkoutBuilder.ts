@@ -30,7 +30,9 @@ import { blockColor, blockMiddle } from "../../miniStrip.ts";
 import {
   afterAnswer,
   isStored,
+  keptWrite,
   MakeId,
+  NO_ANSWER,
   REFETCH_BUDGET,
   type ScheduleAnswer,
   ScheduleWrite,
@@ -844,9 +846,9 @@ const balanceCard = <M>(
                 "Stress case",
                 `${numberText(stress)} W per rep, ${STRESS_OVER_WATTS} W over the band`,
               ),
+          recoveryReadout(h, built, physiology),
           readout(h, "Finish", pctText(finish)),
         ),
-          recoveryReadout(h, built, physiology),
       verdict.ok
         ? null
         : h.p
@@ -1214,6 +1216,11 @@ export const WorkoutBuilder = Html.component({
   props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: BuilderModel,
   message: BuilderMessage,
+  restore: (model) => ({
+    ...model,
+    edit: notStored(model.edit, NO_ANSWER),
+    plan: keptWrite(model.plan),
+  }),
   queries: {
     runs: { query: ListRuns, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },

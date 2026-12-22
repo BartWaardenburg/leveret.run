@@ -13,6 +13,7 @@ import { LeveretClient, StretchesTag, writeFailureText } from "../../leveret.ts"
 import { asUser } from "../../pageUser.ts";
 import { stretchDraft, stretchFromRange } from "../../rangeInspector.ts";
 import { AppRoute } from "../../routes.ts";
+import { NO_ANSWER } from "../../scheduled.ts";
 
 /** The text fields of the sheet, and the unit of the distance. */
 const Draft = Schema.Struct({
@@ -142,6 +143,11 @@ export const SaveStretchSheet = Html.component({
   props: SheetProps,
   model: Schema.Struct({ draft: Draft, state: SheetState }),
   message: SheetMessage,
+  // After Back or Forward, no command waits for the answer of a save.
+  restore: ({ draft, state }) => ({
+    draft,
+    state: state._tag === "Saving" ? SheetState.Failed({ field: null, reason: NO_ANSWER }) : state,
+  }),
   events: SheetEvents,
 })
   .make({

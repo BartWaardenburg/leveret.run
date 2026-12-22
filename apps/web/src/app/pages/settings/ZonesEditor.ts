@@ -631,6 +631,13 @@ export const ZonesEditor = Html.component({
     cpSaving: Schema.Int,
   }),
   message: ZonesMessage,
+  // After Back or Forward, no command waits for the answer of a save.
+  restore: (model) => ({
+    ...model,
+    zoneSave: model.zoneSave._tag === "Saving" ? IDLE : model.zoneSave,
+    pendingMode: null,
+    cpSaving: 0,
+  }),
 })
   .make({
     init: () => ({

@@ -66,7 +66,11 @@ interface Given {
 const builderTest = <E>(
   title: string,
   { runs = [], workouts = [six] }: Given,
-  test: (play: Play, server: PlanServer, api: ApiFake) => Effect.Effect<void, E, TestHost.TestHost>,
+  test: (
+    play: Play,
+    server: PlanServer,
+    api: ApiFake,
+  ) => Effect.Effect<void, E, TestHost.TestHost | Router.Router>,
 ): void => {
   const server = planServer(runs, workouts);
   const api = apiRoutes({ ...prepareRoutes, ...server.routes });
@@ -85,6 +89,48 @@ const builderTest = <E>(
     );
   });
 };
+
+describe("a write on its way when the runner leaves the page", () => {
+  /** Leaves the page through the question and comes back with the history. */
+  const leaveAndBack = (play: Play) =>
+    Effect.gen(function* () {
+      const router = yield* Router.Router;
+      yield* router.navigate(AppRoute.Fitness.href());
+      yield* play.click(button("Leave"));
+      yield* play.expect(repeats).toBeAbsent();
+      yield* router.back;
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(repeats).toExist();
+    });
+
+  builderTest("can save the workout again after Back", { workouts: [] }, (play, server, api) =>
+    Effect.gen(function* () {
+      yield* play.change(repeats, "7");
+      server.next = "never arrives";
+      yield* play.click(button("Save"));
+      yield* play.expect(status).toHaveText("Saving");
+      yield* leaveAndBack(play);
+      yield* play.click(button("Retry"));
+      yield* play.expect(status).toHaveText("Saved");
+      const [first, second] = Arr.map(sent(api, "PUT"), ({ url, body }) => ({ url, body }));
+      expect(second).toStrictEqual(first);
+      expect(server.workouts).toHaveLength(1);
+    }),
+  );
+
+  builderTest("can plan the workout again after Back", {}, (play, server) =>
+    Effect.gen(function* () {
+      yield* play.click(savedCard);
+      yield* play.click(button("Schedule"));
+      server.next = "never arrives";
+      yield* play.click(inSheet("Add to week"));
+      yield* leaveAndBack(play);
+      yield* play.click(inSheet("Retry"));
+      yield* play.expect(status).toHaveText("Planned");
+      expect(server.runs).toHaveLength(1);
+    }),
+  );
+});
 
 describe("a save on its way", () => {
   builderTest("allows no Reset, so one workout is made", { workouts: [] }, (play, server) =>
@@ -265,13 +311,13 @@ describe("the time zone of the runner", () => {
   layer(services, { buildPerTest: true })((it) => {
     it.effect("goes to the settings one time, and gives today on the prepare page", () =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(Date.UTC(2026, 11, 22, 2));
+        yield* TestClock.setTime(Date.UTC(2026, 11, 22, 7, 58));
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.click(HtmlLocator.role("tab", { name: "Workouts" }));
         yield* play.click(button("Schedule"));
         yield* play.expect(date).toHaveValue("2026-12-21");
         yield* play.expect(date).toHaveAttribute("min", "2026-12-21");
-        yield* TestClock.adjust("1 day");
+        yield* TestClock.adjust("3 minutes");
         yield* play.expect(date).toHaveValue("2026-12-22");
         expect(
           Arr.map(sent(api, "PATCH"), ({ url, body }) => [Str.endsWith("/settings")(url), body]),

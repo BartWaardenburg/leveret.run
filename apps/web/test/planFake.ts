@@ -18,10 +18,10 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { Answer, Received } from "./apiFake.ts";
+import { type Answer, pending, type Received } from "./apiFake.ts";
 
-/** What happens to the next write: an answer, a failure, a stored write without an answer, or a slow answer. */
-type NextWrite = "answers" | "fails" | "loses the answer" | "waits";
+/** What happens to the next write: an answer, a failure, a stored write without an answer, a slow answer, or nothing. */
+type NextWrite = "answers" | "fails" | "loses the answer" | "waits" | "never arrives";
 
 export interface PlanServer {
   today: string;
@@ -129,8 +129,8 @@ const applied = (
 const write = (server: PlanServer, store: () => Answer): Answer => {
   const { next } = server;
   server.next = "answers";
-  if (next === "fails") {
-    return down;
+  if (next === "fails" || next === "never arrives") {
+    return next === "fails" ? down : pending;
   }
   const answer = store();
   return next === "loses the answer"

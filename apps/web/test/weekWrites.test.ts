@@ -78,7 +78,11 @@ type Play = Effect.Success<typeof openPlan>;
 const weekTest = <E>(
   name: string,
   runs: ReadonlyArray<ScheduledRun>,
-  test: (play: Play, server: PlanServer, api: ApiFake) => Effect.Effect<void, E, TestHost.TestHost>,
+  test: (
+    play: Play,
+    server: PlanServer,
+    api: ApiFake,
+  ) => Effect.Effect<void, E, TestHost.TestHost | Router.Router>,
   recordings: ReadonlyArray<typeof sampleRun> = [recorded],
 ): void => {
   const server = planServer(runs);
@@ -106,6 +110,27 @@ const weekTest = <E>(
 
 const openRun = (play: Play, run: ScheduledRun) =>
   play.click(inDay(run.date, button(run.workout.name)));
+
+describe("the focus after a stored change", () => {
+  weekTest("goes to the day of the new run", [], (play) =>
+    Effect.gen(function* () {
+      yield* play.click(inDay("2026-12-23", button("Add Wed 23")));
+      yield* play.click(inSheet("Add to week"));
+      yield* play.expect(sheet).toBeAbsent();
+      yield* play.expect(Locator.attr("data-date", "2026-12-23")).toBeFocused();
+    }),
+  );
+
+  weekTest("goes to the card when the run moved out of the shown weeks", [thursday], (play) =>
+    Effect.gen(function* () {
+      yield* openRun(play, thursday);
+      yield* play.change(date, "2027-01-06");
+      yield* play.click(inSheet("Move"));
+      yield* play.expect(sheet).toBeAbsent();
+      yield* play.expect(card).toBeFocused();
+    }),
+  );
+});
 
 describe("a write that failed", () => {
   weekTest(
@@ -247,6 +272,47 @@ describe("a write on its way", () => {
       yield* TestClock.adjust("1 second");
       yield* play.expect(sheet).toBeAbsent();
       yield* play.expect(inDay("2026-12-27", button(thursday.workout.name))).toExist();
+    }),
+  );
+});
+
+describe("a write on its way when the runner leaves the page", () => {
+  /** Leaves the page through the question and comes back with the history. */
+  const leaveAndBack = (play: Play) =>
+    Effect.gen(function* () {
+      const router = yield* Router.Router;
+      yield* router.navigate(AppRoute.Fitness.href());
+      yield* play.click(button("Leave"));
+      yield* play.expect(card).toBeAbsent();
+      yield* router.back;
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(Locator.className("rr-cal")).toExist();
+    });
+
+  weekTest("can be sent again after Back", [], (play, server, api) =>
+    Effect.gen(function* () {
+      yield* play.click(inDay("2026-12-23", button("Add Wed 23")));
+      server.next = "never arrives";
+      yield* play.click(inSheet("Add to week"));
+      yield* leaveAndBack(play);
+      yield* play.click(inSheet("Retry"));
+      yield* play.expect(sheet).toBeAbsent();
+      yield* play.expect(inDay("2026-12-23", button(easyName))).toExist();
+      const [first, second] = yield* batchesOf(api);
+      expect(second).toStrictEqual(first);
+      expect(server.runs).toHaveLength(1);
+    }),
+  );
+
+  weekTest("closes its sheet after Back when the week has its result", [], (play, server, api) =>
+    Effect.gen(function* () {
+      yield* play.click(inDay("2026-12-23", button("Add Wed 23")));
+      server.next = "waits";
+      yield* play.click(inSheet("Add to week"));
+      yield* leaveAndBack(play);
+      yield* play.expect(inDay("2026-12-23", button(easyName))).toExist();
+      yield* play.expect(sheet).toBeAbsent();
+      expect(yield* batchesOf(api)).toHaveLength(1);
     }),
   );
 });
