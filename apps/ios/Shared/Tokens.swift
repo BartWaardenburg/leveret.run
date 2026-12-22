@@ -40,6 +40,9 @@ enum Tokens {
         static let deepHeather = Tokens.tone(DesignTokens.Palette.deepHeather, dark: 0xD7A3C9)
         /// Wheat, `#D4A857`. Warm-up blocks.
         static let wheat = Color(hex: DesignTokens.Palette.wheat)
+        /// The bar of a period that is not over yet, such as the current week. Light: line, `#E3D6C1`.
+        /// Dark: `#7A7165`, with a contrast of 3.4 to 1 on the dark surface `#211F1C`.
+        static let currentBar = Tokens.tone(DesignTokens.Palette.line, dark: DesignTokens.Palette.label)
         /// The shadow of a card: ink in light mode, none in dark mode, so dark cards stay matte.
         static let cardShadow = Tokens.tone(0x2E2A24, dark: 0x000000, darkOpacity: 0)
     }
@@ -73,15 +76,37 @@ enum Tokens {
     /// Font tokens.
     ///
     /// The font files are not in the bundle yet, so each token uses a system font of the same kind.
+    /// The iPhone tokens scale with the text size that the runner sets in iOS: see `View.scaledFont(_:weight:design:)`.
     enum Font {
-        /// Names and large numbers. The target family is Source Serif 4.
-        static func display(size: CGFloat) -> SwiftUI.Font {
-            .system(size: size, weight: .semibold, design: .serif).monospacedDigit()
+        /// Names and large numbers on iPhone, at the default size of an iOS text style. The target family is Source Serif 4.
+        static func display(_ style: SwiftUI.Font.TextStyle) -> SwiftUI.Font {
+            .system(style, design: .serif, weight: .semibold).monospacedDigit()
         }
 
-        /// Interface text. The target family is Figtree.
+        /// Interface text on iPhone, at the default size of an iOS text style. The target family is Figtree.
+        static func interface(_ style: SwiftUI.Font.TextStyle, weight: SwiftUI.Font.Weight = .regular) -> SwiftUI.Font {
+            .system(style, design: .default, weight: weight).monospacedDigit()
+        }
+
+        /// Interface text at a fixed size, for the watch spike screen. The watch fonts do not follow the iPhone text size.
         static func interface(size: CGFloat) -> SwiftUI.Font {
             .system(size: size, weight: .regular, design: .default).monospacedDigit()
+        }
+
+        /// The iOS text style that scales a design size, from `PhoneTypeScale` in `LeveretCore`.
+        static func textStyle(forPointSize pointSize: CGFloat) -> SwiftUI.Font.TextStyle {
+            switch PhoneTypeScale.textStyle(forPointSize: Double(pointSize)) {
+            case .largeTitle: .largeTitle
+            case .title: .title
+            case .title2: .title2
+            case .title3: .title3
+            case .body: .body
+            case .callout: .callout
+            case .subheadline: .subheadline
+            case .footnote: .footnote
+            case .caption: .caption
+            case .caption2: .caption2
+            }
         }
 
         /// The secondary numbers on the watch: bold system sans with tabular figures.
@@ -100,6 +125,37 @@ enum Tokens {
         static func watchMicro(size: CGFloat) -> SwiftUI.Font {
             .system(size: size, weight: .semibold, design: .monospaced)
         }
+    }
+}
+
+/// A system font at a design size that scales with the text size of iOS, with tabular figures.
+///
+/// The size scales with the iOS text style whose default size is nearest, so 15 pt text grows like `subheadline`.
+private struct ScaledFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let weight: Font.Weight
+    private let design: Font.Design
+
+    init(size: CGFloat, weight: Font.Weight, design: Font.Design) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: Tokens.Font.textStyle(forPointSize: size))
+        self.weight = weight
+        self.design = design
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: size, weight: weight, design: design).monospacedDigit())
+    }
+}
+
+extension View {
+    /// Sets an interface font of `size` points at the default text size. The font scales with the iOS text size.
+    func scaledFont(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
+        modifier(ScaledFont(size: size, weight: weight, design: design))
+    }
+
+    /// Sets the serif display font for names and large numbers. The font scales with the iOS text size.
+    func displayFont(_ size: CGFloat) -> some View {
+        modifier(ScaledFont(size: size, weight: .semibold, design: .serif))
     }
 }
 

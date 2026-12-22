@@ -13,7 +13,7 @@ struct PlanWeekView: View {
         let week = model.planWeek
         ScrollView {
             VStack(spacing: PhoneLayout.gutter) {
-                WeekSummaryCard(summary: model.weekSummary)
+                WeekSummaryCard(summary: model.weekSummary, title: weekTitle)
                 if let week = model.blockWeek(containing: model.today) {
                     BlockWeekCard(week: week, total: model.trainingPlan?.blockWeeks.count ?? 0, onAdapt: { adapting = true })
                 }
@@ -77,7 +77,12 @@ struct PlanWeekView: View {
                 Button("Skip", systemImage: "forward") { model.setSkipped(true, date: day.date) }
             }
         }
-        Button("Choose workout", systemImage: "square.grid.2x2") { catalogueDate = day.date }
+        Button("Pick workout", systemImage: "square.grid.2x2") { catalogueDate = day.date }
+    }
+
+    /// The name of this week, for example `Week 51 (14 to 20 Dec)`.
+    private var weekTitle: String {
+        IsoDay.epochDay(model.today).map { WeekLabel.full(weekStart: WeekLabel.weekStart(epochDay: $0)) } ?? "This week"
     }
 
     private func open(_ day: PlanDay) {
@@ -107,10 +112,10 @@ private struct BlockWeekCard: View {
                 GlassPill("Adapt", systemImage: "calendar.badge.exclamationmark", action: onAdapt)
                     .fixedSize()
             }
-            HStack(alignment: .firstTextBaseline, spacing: 24) {
+            AdaptiveRow {
                 Readout(value: "\(Int(week.loadBudget))", label: "Load budget")
                 Readout(value: RunFormat.fixed(week.longRunKm, digits: 1), unit: "km", label: "Long run")
-                Spacer()
+                Spacer(minLength: 0)
             }
         }
         .leveretCard()
@@ -127,9 +132,11 @@ private struct BlockWeekCard: View {
 /// The done and planned kilometers and load of the week. The load bar changes colour above the budget.
 private struct WeekSummaryCard: View {
     let summary: PlanWeekSummary
+    let title: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(title: title)
             CompareGrid {
                 CompareHeader(name: "Measure", columns: Self.columns)
                 row("Km", done: summary.doneKm, planned: summary.plannedKm, digits: 1)
@@ -166,42 +173,85 @@ private struct PlanDayRow: View {
     let day: PlanDay
     let status: PlanDayStatus
 
+    @ScaledMetric(relativeTo: .body) private var dayWidth: CGFloat = 36
+    @ScaledMetric(relativeTo: .body) private var kmWidth: CGFloat = 56
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(spacing: 0) {
-                Text(IsoDay.epochDay(day.date).map(DayText.weekday) ?? "")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Tokens.Colour.muted)
-                Text(day.date.suffix(2).replacingOccurrences(of: "^0", with: "", options: .regularExpression))
-                    .font(.system(size: 18, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(status == .today ? Tokens.Colour.deepOlive : Tokens.Colour.ink)
-            }
-            .frame(width: 36)
-            StatusDot(status: status)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(day.title ?? (day.doneKm > 0 ? "Unplanned run" : "Rest"))
-                    .font(.system(size: 16, weight: day.hasWorkout ? .semibold : .regular))
-                    .foregroundStyle(day.hasWorkout ? Tokens.Colour.ink : Tokens.Colour.muted)
-                    .strikethrough(day.skipped, color: Tokens.Colour.muted)
-                if !day.steps.isEmpty {
-                    WorkoutStrip(steps: day.steps, height: 10)
-                        .opacity(day.skipped ? 0.35 : 1)
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("\(weekday) \(dayNumber)")
+                            .scaledFont(16, weight: .semibold)
+                            .foregroundStyle(status == .today ? Tokens.Colour.deepOlive : Tokens.Colour.ink)
+                        StatusDot(status: status)
+                    }
+                    workout
+                    if kmText != "-" {
+                        Text("\(kmText) km")
+                            .scaledFont(16, weight: .medium)
+                            .foregroundStyle(Tokens.Colour.ink)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(spacing: 0) {
+                        Text(weekday)
+                            .scaledFont(13, weight: .medium)
+                            .foregroundStyle(Tokens.Colour.muted)
+                        Text(dayNumber)
+                            .scaledFont(18, weight: .semibold)
+                            .foregroundStyle(status == .today ? Tokens.Colour.deepOlive : Tokens.Colour.ink)
+                    }
+                    .frame(width: dayWidth)
+                    StatusDot(status: status)
+                    workout
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(kmText)
+                            .scaledFont(16, weight: .medium)
+                            .foregroundStyle(Tokens.Colour.ink)
+                        Text(day.doneKm > 0 || day.hasWorkout ? "km" : " ")
+                            .scaledFont(11)
+                            .foregroundStyle(Tokens.Colour.muted)
+                    }
+                    .frame(width: kmWidth, alignment: .trailing)
                 }
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(kmText)
-                    .font(.system(size: 16, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Tokens.Colour.ink)
-                Text(day.doneKm > 0 ? "done" : (day.hasWorkout ? "plan" : " "))
-                    .font(.system(size: 11))
-                    .foregroundStyle(Tokens.Colour.muted)
-            }
-            .frame(width: 56, alignment: .trailing)
         }
         .padding(.horizontal, PhoneLayout.cardPadding)
         .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
+    }
+
+    private var weekday: String {
+        IsoDay.epochDay(day.date).map(DayText.weekday) ?? ""
+    }
+
+    private var dayNumber: String {
+        day.date.suffix(2).replacingOccurrences(of: "^0", with: "", options: .regularExpression)
+    }
+
+    /// The workout name, its state and its strip.
+    private var workout: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(day.title ?? (day.doneKm > 0 ? "Open run" : "Rest"))
+                .scaledFont(16, weight: day.hasWorkout ? .semibold : .regular)
+                .foregroundStyle(day.hasWorkout ? Tokens.Colour.ink : Tokens.Colour.muted)
+                .strikethrough(day.skipped, color: Tokens.Colour.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let state = status.title, day.hasWorkout || status == .done {
+                Text(state)
+                    .scaledFont(13)
+                    .foregroundStyle(status == .missed ? Tokens.Colour.deepHeather : Tokens.Colour.muted)
+            }
+            if !day.steps.isEmpty {
+                WorkoutStrip(steps: day.steps, height: 10)
+                    .opacity(day.skipped ? 0.35 : 1)
+            }
+        }
     }
 
     private var kmText: String {
@@ -223,26 +273,27 @@ private struct RoutesCard: View {
                     OfflineMapsView()
                 } label: {
                     Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 17))
+                        .scaledFont(17)
                         .foregroundStyle(Tokens.Colour.olive)
                 }
-                .accessibilityLabel("Offline maps")
+                .accessibilityLabel("Offline routes")
             }
             ForEach(model.routes) { route in
                 NavigationLink(value: route) {
-                    HStack(spacing: 12) {
+                    AdaptiveRow(spacing: 12) {
                         RouteMap(points: route.points, showKilometres: false).frame(width: 64, height: 48)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(route.name)
-                                .font(.system(size: 16, weight: .semibold))
+                                .scaledFont(16, weight: .semibold)
                                 .foregroundStyle(Tokens.Colour.ink)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text(route.shape.title)
-                                .font(.system(size: 13))
+                                .scaledFont(13)
                                 .foregroundStyle(Tokens.Colour.muted)
                         }
-                        Spacer()
+                        Spacer(minLength: 0)
                         Text("\(RunFormat.distance(meters: route.distanceM)) km")
-                            .font(.system(size: 15, weight: .medium).monospacedDigit())
+                            .scaledFont(15, weight: .medium)
                             .foregroundStyle(Tokens.Colour.ink)
                     }
                     .contentShape(Rectangle())
@@ -268,10 +319,10 @@ private struct MoveDaySheet: View {
                     model.move(from: day.date, to: target.date)
                     dismiss()
                 } label: {
-                    HStack {
+                    AdaptiveRow(spacing: 12) {
                         Text(DayText.short(target.date))
                             .foregroundStyle(Tokens.Colour.ink)
-                            .frame(width: 100, alignment: .leading)
+                            .frame(minWidth: 100, alignment: .leading)
                         Text(target.title.map { "Swap with \($0)" } ?? "Free")
                             .foregroundStyle(Tokens.Colour.muted)
                     }
@@ -307,16 +358,16 @@ struct WorkoutCatalogueSheet: View {
                                     VStack(alignment: .leading, spacing: 6) {
                                         HStack {
                                             Text(workout.name)
-                                                .font(.system(size: 16, weight: .semibold))
+                                                .scaledFont(16, weight: .semibold)
                                                 .foregroundStyle(Tokens.Colour.ink)
                                             Spacer()
                                             Text(RunFormat.duration(seconds: workout.seconds))
-                                                .font(.system(size: 14).monospacedDigit())
+                                                .scaledFont(14)
                                                 .foregroundStyle(Tokens.Colour.muted)
                                         }
                                         WorkoutStrip(steps: workout.steps, height: 16)
                                         Text(workout.structure)
-                                            .font(.system(size: 13))
+                                            .scaledFont(13)
                                             .foregroundStyle(Tokens.Colour.muted)
                                     }
                                     .padding(.vertical, 4)

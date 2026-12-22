@@ -35,15 +35,21 @@ struct RunReviewView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
                 header(run)
-                HStack {
+                AdaptiveRow {
                     Readout(value: RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2), unit: unit.rawValue, label: "Distance")
-                    Spacer()
-                    Readout(value: RunFormat.duration(seconds: Double(run.durationSec)), label: "Time", alignment: .center)
-                    Spacer()
-                    if let power = run.averagePowerW {
-                        Readout(value: "\(Int(power))", unit: "W", label: "Avg power", alignment: .trailing)
+                    Spacer(minLength: 0)
+                    if let share = workShare(steps) {
+                        Readout(value: "\(Int((share * 100).rounded()))", unit: "%", label: "In target")
+                        Spacer(minLength: 0)
+                        Readout(value: repPower(steps).map { "\(Int($0.rounded()))" } ?? "-", unit: "W", label: "Rep power")
                     } else {
-                        Readout(value: run.paceSecPerKm.map { RunFormat.pace(secondsPerKm: $0, unit: unit) } ?? "-", unit: "/\(unit.rawValue)", label: "Pace", alignment: .trailing)
+                        Readout(value: RunFormat.duration(seconds: Double(run.durationSec)), label: "Time")
+                        Spacer(minLength: 0)
+                        if let power = run.averagePowerW {
+                            Readout(value: "\(Int(power))", unit: "W", label: "Avg power")
+                        } else {
+                            Readout(value: run.paceSecPerKm.map { RunFormat.pace(secondsPerKm: $0, unit: unit) } ?? "-", unit: "/\(unit.rawValue)", label: "Pace")
+                        }
                     }
                 }
                 .leveretCard()
@@ -55,12 +61,12 @@ struct RunReviewView: View {
                             .frame(height: 220)
                     }
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionTitle(title: "Power and heart rate")
+                        SectionTitle(title: "Workout, power and HR")
                         ReviewChart(detail: detail, steps: steps)
                             .frame(height: steps.isEmpty ? 220 : 246)
-                        HStack(spacing: 16) {
+                        FlowLegend {
                             legend(Tokens.Colour.olive, "Power W")
-                            legend(Tokens.Colour.deepHeather, "Heart rate bpm")
+                            legend(Tokens.Colour.deepHeather, "HR bpm")
                             if steps.contains(where: { $0.plannedPowerRange != nil }) {
                                 legend(Tokens.Colour.olive.opacity(0.2), "Target")
                             }
@@ -73,9 +79,19 @@ struct RunReviewView: View {
                 } else if isLoading {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 } else {
-                    Label("Samples not on this iPhone", systemImage: "icloud.slash")
-                        .foregroundStyle(Tokens.Colour.muted)
-                        .leveretCard()
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Samples not on this iPhone", systemImage: "icloud.slash")
+                            .scaledFont(15)
+                            .foregroundStyle(Tokens.Colour.muted)
+                        GlassPill("Download samples", systemImage: "arrow.down.circle") {
+                            isLoading = true
+                            Task {
+                                detail = await model.detail(for: runId)
+                                isLoading = false
+                            }
+                        }
+                    }
+                    .leveretCard()
                 }
 
                 details(run)
@@ -88,10 +104,10 @@ struct RunReviewView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Edit", systemImage: "pencil") { editing = true }
+                    Button("Edit run", systemImage: "pencil") { editing = true }
                     Button("Trim run", systemImage: "timeline.selection") { trimming = detail }
                         .disabled(detail == nil)
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                    Button("Delete run", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                 } label: {
                     Image(systemName: "ellipsis")
                 }
@@ -114,24 +130,47 @@ struct RunReviewView: View {
 
     private func header(_ run: RunRecord) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(run.startDate.formatted(date: .complete, time: .shortened))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Tokens.Colour.muted)
-                Spacer()
-                FamilyPill(family: run.family)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    FamilyPill(family: run.family)
+                    startText
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    FamilyPill(family: run.family)
+                    startText
+                }
             }
             Text(run.displayTitle)
-                .font(Tokens.Font.display(size: 30))
+                .displayFont(30)
                 .foregroundStyle(Tokens.Colour.ink)
+                .fixedSize(horizontal: false, vertical: true)
             RunSignatureView(signature: run.signature64).frame(height: 36)
             if let trim = detail?.trim {
                 Label("Trimmed to \(RunFormat.duration(seconds: Double(trim.startSec))) to \(RunFormat.duration(seconds: Double(trim.endSec)))", systemImage: "timeline.selection")
-                    .font(.system(size: 13).monospacedDigit())
+                    .scaledFont(13)
                     .foregroundStyle(Tokens.Colour.muted)
             }
         }
         .leveretCard(wash: run.family?.colour ?? Tokens.Colour.line)
+    }
+
+    private var startText: some View {
+        Text(model.run(id: runId).map(DayText.start) ?? "")
+            .scaledFont(14)
+            .foregroundStyle(Tokens.Colour.muted)
+    }
+
+    /// The share of the work time in the target, from 0 to 1, or `nil` for a run without work steps with a power target.
+    private func workShare(_ steps: [RunStepResult]) -> Double? {
+        RunStepResult.inTargetShare(steps)
+    }
+
+    /// The mean power of the work steps, weighted by their time.
+    private func repPower(_ steps: [RunStepResult]) -> Double? {
+        let work = steps.filter { $0.kind == .work && $0.averagePowerW != nil && $0.actualDurationSec > 0 }
+        let seconds = work.reduce(0) { $0 + Double($1.actualDurationSec) }
+        guard seconds > 0 else { return nil }
+        return work.reduce(0) { $0 + ($1.averagePowerW ?? 0) * Double($1.actualDurationSec) } / seconds
     }
 
     private func details(_ run: RunRecord) -> some View {
@@ -145,7 +184,7 @@ struct RunReviewView: View {
             detailRow("Decoupling", run.decouplingPct.map { "\(RunFormat.shown($0, digits: 1)) %" })
             detailRow("Efficiency", run.efficiencyWPerBpm.map { "\(RunFormat.fixed($0, digits: 2)) W/bpm" })
             if let note = run.note, !note.isEmpty {
-                Text(note).font(.system(size: 15)).foregroundStyle(Tokens.Colour.ink).padding(.top, 4)
+                Text(note).scaledFont(15).foregroundStyle(Tokens.Colour.ink).padding(.top, 4)
             }
         }
         .leveretCard()
@@ -154,19 +193,27 @@ struct RunReviewView: View {
     @ViewBuilder
     private func detailRow(_ label: String, _ value: String?) -> some View {
         if let value {
-            HStack {
-                Text(label).foregroundStyle(Tokens.Colour.muted)
-                Spacer()
-                Text(value).foregroundStyle(Tokens.Colour.ink).monospacedDigit()
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(label).foregroundStyle(Tokens.Colour.muted)
+                    Spacer()
+                    Text(value).foregroundStyle(Tokens.Colour.ink).lineLimit(1)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).foregroundStyle(Tokens.Colour.muted)
+                    Text(value).foregroundStyle(Tokens.Colour.ink)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(.system(size: 15))
+            .scaledFont(15)
+            .accessibilityElement(children: .combine)
         }
     }
 
     private func legend(_ colour: Color, _ title: String) -> some View {
         HStack(spacing: 5) {
             RoundedRectangle(cornerRadius: 1.5).fill(colour).frame(width: 12, height: 3)
-            Text(title).font(.system(size: 12)).foregroundStyle(Tokens.Colour.muted)
+            Text(title).scaledFont(12).foregroundStyle(Tokens.Colour.muted)
         }
     }
 
@@ -297,62 +344,50 @@ private struct ReviewChart: View {
     }
 }
 
-/// The planned target and the done average of each work step.
+/// The rep splits: the mean power, the share in the target and the mean heart rate of each work step.
 private struct RepBreakdown: View {
     let steps: [RunStepResult]
+
+    private static let columns = ["W", "In target %", "HR bpm"]
 
     var body: some View {
         let rows = steps.filter { $0.kind == .work }
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "Planned and done", trailing: "\(rows.count) work steps")
-            HStack {
-                Text("Step").frame(maxWidth: .infinity, alignment: .leading)
-                Text("Target W").frame(width: 84, alignment: .trailing)
-                Text("Done W").frame(width: 52, alignment: .trailing)
-                Text("Diff W").frame(width: 44, alignment: .trailing)
-            }
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Tokens.Colour.muted)
-            ForEach(rows) { row in
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(row.name).font(.system(size: 15)).foregroundStyle(Tokens.Colour.ink)
-                        Text(RunFormat.duration(seconds: Double(row.actualDurationSec))).font(.system(size: 12).monospacedDigit()).foregroundStyle(Tokens.Colour.muted)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(target(row).map { "\(Int($0.lowerBound))-\(Int($0.upperBound))" } ?? "-")
-                        .frame(width: 84, alignment: .trailing)
-                        .foregroundStyle(Tokens.Colour.muted)
-                    Text(row.averagePowerW.map { "\(Int($0.rounded()))" } ?? "-")
-                        .frame(width: 52, alignment: .trailing)
-                        .foregroundStyle(colour(row))
-                    Text(diff(row))
-                        .frame(width: 44, alignment: .trailing)
-                        .foregroundStyle(colour(row))
+            SectionTitle(title: "Rep splits", trailing: target(rows).map { "Target \($0)" })
+            CompareGrid {
+                CompareHeader(name: "Rep", columns: Self.columns)
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    CompareRow(
+                        name: "Rep \(index + 1)",
+                        columns: Self.columns,
+                        values: [
+                            row.averagePowerW.map { "\(Int($0.rounded()))" } ?? "-",
+                            row.inTargetPct.map { "\(Int($0.rounded()))" } ?? "-",
+                            row.averageHeartRateBpm.map { "\(Int($0.rounded()))" } ?? "-",
+                        ],
+                        strongColumn: 0
+                    )
                 }
-                .font(.system(size: 15, weight: .medium).monospacedDigit())
             }
         }
         .leveretCard()
     }
 
-    /// The target in whole watts, as the table shows it.
-    private func target(_ row: RunStepResult) -> ClosedRange<Double>? {
-        row.plannedPowerRange.map { $0.lowerBound.rounded()...$0.upperBound.rounded() }
+    /// The power target of the work steps, for example `285-300 W`, when every work step has this one target.
+    private func target(_ rows: [RunStepResult]) -> String? {
+        RunStepResult.sharedWorkTarget(rows).map { "\(Int($0.lowerBound.rounded()))-\(Int($0.upperBound.rounded())) W" }
     }
+}
 
-    private func diff(_ row: RunStepResult) -> String {
-        guard let target = target(row), let power = row.averagePowerW?.rounded() else { return "-" }
-        if power > target.upperBound { return PlanAdaptationModel.shownChange(from: target.upperBound, to: power) }
-        if power < target.lowerBound { return PlanAdaptationModel.shownChange(from: target.lowerBound, to: power) }
-        return "0"
-    }
+/// Legend entries side by side. The entries stack when one line is too narrow.
+private struct FlowLegend<Content: View>: View {
+    @ViewBuilder let content: Content
 
-    private func colour(_ row: RunStepResult) -> Color {
-        guard let target = target(row), let power = row.averagePowerW?.rounded() else { return Tokens.Colour.ink }
-        if power > target.upperBound { return Tokens.Colour.deepHeather }
-        if power < target.lowerBound { return Tokens.Colour.ochre }
-        return Tokens.Colour.deepOlive
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) { content }
+            VStack(alignment: .leading, spacing: 4) { content }
+        }
     }
 }
 

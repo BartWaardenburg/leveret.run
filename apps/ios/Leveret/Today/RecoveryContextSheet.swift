@@ -15,11 +15,11 @@ struct RecoveryContextSheet: View {
                 VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
                     HStack(alignment: .firstTextBaseline) {
                         Label("Apple Health", systemImage: "heart")
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(15, weight: .semibold)
                             .foregroundStyle(Tokens.Colour.ink)
                         Spacer()
-                        Text("Band: 10th to 90th percentile, 30 days")
-                            .font(.system(size: 13))
+                        Text("Band: your 30-day normal")
+                            .scaledFont(13)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
                     if model.recovery.isEmpty {
@@ -35,8 +35,8 @@ struct RecoveryContextSheet: View {
                         }
                         .leveretCard()
                     }
-                    Text("Raw values from Apple Health, shown next to each other. Leveret does not merge them into a score.")
-                        .font(.system(size: 13))
+                    Text("Apple Health values, unmerged.")
+                        .scaledFont(13)
                         .foregroundStyle(Tokens.Colour.muted)
                 }
                 .padding(PhoneLayout.gutter)
@@ -76,20 +76,30 @@ private struct RecoveryRow: View {
             BandGraphic(band: band, value: value)
                 .frame(height: 14)
         }
-        HStack(alignment: .firstTextBaseline) {
-            Text(timeText)
-            Spacer()
-            if let band {
-                Text("Median \(format(band.median))")
-            } else {
-                Text("\(context.validDays) of \(RecoveryBaseline.windowDays) days. A band needs \(RecoveryBaseline.minimumDays).")
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(timeText)
+                Spacer()
+                bandText.lineLimit(1)
             }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(timeText)
+                bandText.fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: 13).monospacedDigit())
+        .scaledFont(13)
         .foregroundStyle(Tokens.Colour.muted)
     }
 
     static let columns = ["Now", "Low", "High"]
+
+    private var bandText: Text {
+        if let band = context.band {
+            return Text("Median \(format(band.median))")
+        }
+        return Text("\(context.validDays) of \(RecoveryBaseline.windowDays) days. A band needs \(RecoveryBaseline.minimumDays).")
+    }
 
     private var timeText: String {
         guard let date = context.latest?.date else { return "" }

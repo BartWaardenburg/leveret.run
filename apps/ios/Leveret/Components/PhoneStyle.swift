@@ -68,7 +68,7 @@ struct GlassPill: View {
                     Text(title)
                 }
             }
-            .font(.system(size: 15, weight: .semibold))
+            .scaledFont(15, weight: .semibold)
             .padding(.horizontal, 4)
         }
         .buttonStyle(.glass)
@@ -77,22 +77,65 @@ struct GlassPill: View {
 }
 
 /// The title of a section, in sentence case, with an optional trailing value.
+///
+/// The trailing value moves under the title when both do not fit on one line.
 struct SectionTitle: View {
     let title: String
     var trailing: String?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Tokens.Colour.ink)
-            Spacer()
-            if let trailing {
-                Text(trailing)
-                    .font(.system(size: 14).monospacedDigit())
-                    .foregroundStyle(Tokens.Colour.muted)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                titleText
+                Spacer()
+                trailingText
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                titleText
+                trailingText
             }
         }
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .scaledFont(17, weight: .semibold)
+            .foregroundStyle(Tokens.Colour.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var trailingText: some View {
+        if let trailing {
+            Text(trailing)
+                .scaledFont(14)
+                .foregroundStyle(Tokens.Colour.muted)
+        }
+    }
+}
+
+/// Views side by side, such as readouts.
+///
+/// The views stack at the accessibility text sizes and when one line is too narrow for them, so no number clips.
+struct AdaptiveRow<Content: View>: View {
+    var spacing: CGFloat = 24
+    @ViewBuilder let content: Content
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: spacing) { content }
+                stacked
+            }
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 12) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -108,18 +151,18 @@ struct Readout: View {
         VStack(alignment: alignment, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value)
-                    .font(.system(size: size, weight: .semibold).monospacedDigit())
+                    .scaledFont(size, weight: .semibold)
                     .foregroundStyle(Tokens.Colour.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.5)
                 if let unit {
                     Text(unit)
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(13, weight: .medium)
                         .foregroundStyle(Tokens.Colour.muted)
                 }
             }
             Text(label)
-                .font(.system(size: 13))
+                .scaledFont(13)
                 .foregroundStyle(Tokens.Colour.muted)
         }
         .accessibilityElement(children: .combine)
@@ -127,17 +170,20 @@ struct Readout: View {
 }
 
 /// The badge of a run family in its full colour, at a fixed width so a column of badges lines up.
+///
+/// The width scales with the text size, so the longest family name, `Steady hard`, fits at each size.
 struct FamilyPill: View {
     let family: RecordingFamily?
 
+    @ScaledMetric(relativeTo: .caption) private var width = PhoneLayout.familyPillWidth
+
     var body: some View {
         Text(family?.title ?? "Run")
-            .font(.system(size: 12, weight: .semibold))
+            .scaledFont(12, weight: .semibold)
             .lineLimit(1)
-            .minimumScaleFactor(0.8)
             .foregroundStyle(family?.textColour ?? Tokens.Colour.ink)
             .padding(.vertical, 4)
-            .frame(width: PhoneLayout.familyPillWidth)
+            .frame(width: width)
             .background(Capsule().fill(family?.colour ?? Tokens.Colour.line))
     }
 }
@@ -164,7 +210,21 @@ struct StatusDot: View {
             }
         }
         .frame(width: PhoneLayout.statusDot, height: PhoneLayout.statusDot)
-        .accessibilityLabel(status.rawValue)
+        .accessibilityLabel(status.title ?? "Rest")
+    }
+}
+
+extension PlanDayStatus {
+    /// The state of a plan day in a word, or `nil` for a rest day.
+    var title: String? {
+        switch self {
+        case .done: "Done"
+        case .today: "Today"
+        case .planned: "Planned"
+        case .missed: "Missed"
+        case .skipped: "Skipped"
+        case .rest: nil
+        }
     }
 }
 
@@ -251,6 +311,31 @@ enum DayText {
         let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
         let month = Int(parts[1]).map { months[max(0, min(11, $0 - 1))] } ?? ""
         return "\(weekday(day)) \(Int(parts[2]) ?? 0) \(month)"
+    }
+
+    /// The time of day in 24 hours, for example `06:42`, in the time zone of the phone.
+    static func clock(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let hour = parts.hour ?? 0
+        let minute = parts.minute ?? 0
+        return "\(hour < 10 ? "0" : "")\(hour):\(minute < 10 ? "0" : "")\(minute)"
+    }
+
+    /// A date with the year, for example `15 Feb 2027`, in the time zone of the phone.
+    static func dayMonthYear(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        return "\(parts.day ?? 1) \(months[max(0, min(11, (parts.month ?? 1) - 1))]) \(parts.year ?? 1970)"
+    }
+
+    /// A moment with the date and the time, for example `17 Dec 2026 at 07:50`.
+    static func moment(_ date: Date) -> String {
+        "\(dayMonthYear(date)) at \(clock(date))"
+    }
+
+    /// The start of a run, for example `Tue 15 Dec at 06:42`. The day and the time are both in the time zone of the phone.
+    static func start(_ run: RunRecord) -> String {
+        LocalMoment.start(epochMs: run.startedAt, timeZone: .current)
     }
 
     /// The short weekday of a day number, for example `Mon`.

@@ -25,13 +25,17 @@ struct SettingsView: View {
                     Text("Celsius").tag(SettingsRecord.TempUnit.c)
                     Text("Fahrenheit").tag(SettingsRecord.TempUnit.f)
                 }
-                Picker("Power smoothing", selection: $draft.powerSmoothingSec) {
-                    ForEach(SettingsRecord.powerSmoothingChoices, id: \.self) { seconds in
-                        Text("\(Int(seconds)) s").tag(seconds)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Power smoothing")
+                    Picker("Power smoothing", selection: $draft.powerSmoothingSec) {
+                        ForEach(SettingsRecord.powerSmoothingChoices, id: \.self) { seconds in
+                            Text("\(Int(seconds)) s").tag(seconds)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
-                .pickerStyle(.segmented)
-                Toggle("Auto pause on easy runs", isOn: $draft.autoPauseEasy)
+                Toggle("Auto-pause on easy runs", isOn: $draft.autoPauseEasy)
             }
             Section("Critical power") {
                 Picker("Source", selection: $draft.cpMode) {
@@ -51,7 +55,7 @@ struct SettingsView: View {
             }
             if draft != model.settings || manualChanged {
                 Section {
-                    Button("Save settings") {
+                    Button("Save") {
                         var changed = draft
                         changed.manualCpWatts = Double(manualCp)
                         Task { await model.saveSettings(changed) }
@@ -59,21 +63,17 @@ struct SettingsView: View {
                     .disabled(draft.cpMode == .manual && (Double(manualCp) ?? 0) <= 0)
                 }
             }
-            Section("Gear") {
+            Section("Data") {
                 NavigationLink {
                     ShoesView()
                 } label: {
                     LabeledContent("Shoes", value: "\(model.activeShoes.count) active")
                 }
-            }
-            Section("Watch") {
                 NavigationLink {
                     WatchPairingView()
                 } label: {
                     LabeledContent("Pairing", value: model.watch?.deviceLabel ?? "Not paired")
                 }
-            }
-            Section("Data") {
                 NavigationLink {
                     SyncCenterView()
                 } label: {
@@ -82,14 +82,14 @@ struct SettingsView: View {
                 NavigationLink {
                     OfflineMapsView()
                 } label: {
-                    LabeledContent("Offline maps", value: OfflineMaps.size(model.savedRouteBytes))
+                    LabeledContent("Offline routes", value: OfflineMaps.size(model.savedRouteBytes))
                 }
             }
             Section("Account") {
                 NavigationLink {
                     AccountSecurityView()
                 } label: {
-                    Label("Account & Security", systemImage: "lock.shield")
+                    Label("Account & security", systemImage: "lock.shield")
                 }
             }
         }
@@ -125,7 +125,7 @@ struct ShoesView: View {
                             Button("Retire") {
                                 Task { await model.updateShoe(id: shoe.id, patch: ShoePatch(retiredAt: Int64(Date().timeIntervalSince1970 * 1000))) }
                             }
-                            .tint(Tokens.Colour.ochre)
+                            .tint(Color(hex: DesignTokens.Palette.deepOlive))
                         }
                 }
             } header: {
@@ -159,19 +159,34 @@ private enum ShoeColumns {
     static let limit: CGFloat = 44
 }
 
+/// The widths of the kilometer columns, scaled with the text size so a 4-digit value fits at each size.
+private struct ShoeColumnWidths: DynamicProperty {
+    @ScaledMetric(relativeTo: .subheadline) var km = ShoeColumns.km
+    @ScaledMetric(relativeTo: .subheadline) var limit = ShoeColumns.limit
+}
+
 /// The title of a shoe section with the headers of the kilometer columns.
 private struct ShoeColumnsHeader: View {
     let title: String
+
+    private var widths = ShoeColumnWidths()
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(title: String) {
+        self.title = title
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
             Spacer()
-            Group {
-                ColumnLabel(text: "Km").frame(width: ShoeColumns.km, alignment: .trailing)
-                ColumnLabel(text: "Limit").frame(width: ShoeColumns.limit, alignment: .trailing)
+            if !typeSize.isAccessibilitySize {
+                Group {
+                    ColumnLabel(text: "Km").frame(width: widths.km, alignment: .trailing)
+                    ColumnLabel(text: "Limit").frame(width: widths.limit, alignment: .trailing)
+                }
+                .accessibilityHidden(true)
             }
-            .accessibilityHidden(true)
         }
         .textCase(nil)
     }
@@ -180,30 +195,78 @@ private struct ShoeColumnsHeader: View {
 private struct ShoeRow: View {
     let shoe: ShoeRecord
 
+    private var widths = ShoeColumnWidths()
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(shoe: ShoeRecord) {
+        self.shoe = shoe
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            ShoeSilhouette(shoe: shoe).frame(width: 64, height: 28)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(shoe.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Tokens.Colour.ink)
-                    Spacer()
-                    Text("\(Int(shoe.totalKm))")
-                        .foregroundStyle(Tokens.Colour.ink)
-                        .frame(width: ShoeColumns.km, alignment: .trailing)
-                    Text(shoe.limitKm.map { "\(Int($0))" } ?? "-")
-                        .foregroundStyle(Tokens.Colour.muted)
-                        .frame(width: ShoeColumns.limit, alignment: .trailing)
-                }
-                .font(.system(size: 14).monospacedDigit())
-                if let wear = shoe.wear {
-                    HairlineBar(fraction: wear, colour: wear >= 0.9 ? Tokens.Colour.deepHeather : Tokens.Colour.olive)
-                }
+        Group {
+            if typeSize.isAccessibilitySize {
+                stacked
+            } else {
+                columns
             }
         }
         .padding(.vertical, 4)
         .opacity(shoe.isRetired ? 0.6 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
+    }
+
+    /// The name and the kilometers on one line, with the kilometers in the columns of the header.
+    private var columns: some View {
+        HStack(spacing: 12) {
+            ShoeSilhouette(shoe: shoe).frame(width: 64, height: 28)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    name
+                        .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    Text("\(Int(shoe.totalKm))")
+                        .foregroundStyle(Tokens.Colour.ink)
+                        .frame(width: widths.km, alignment: .trailing)
+                    Text(limitText)
+                        .foregroundStyle(Tokens.Colour.muted)
+                        .frame(width: widths.limit, alignment: .trailing)
+                }
+                .scaledFont(14)
+                wearBar
+            }
+        }
+    }
+
+    /// At the accessibility sizes: the full name, then one line for the kilometers and one line for the limit.
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            name
+            Group {
+                LabelledValue(label: "Km") { Text("\(Int(shoe.totalKm))").foregroundStyle(Tokens.Colour.ink) }
+                LabelledValue(label: "Limit") { Text(limitText).foregroundStyle(Tokens.Colour.muted) }
+            }
+            .scaledFont(14)
+            wearBar
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var name: some View {
+        Text(shoe.name)
+            .scaledFont(16, weight: .semibold)
+            .foregroundStyle(Tokens.Colour.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var limitText: String {
+        shoe.limitKm.map { "\(Int($0))" } ?? "-"
+    }
+
+    @ViewBuilder private var wearBar: some View {
+        if let wear = shoe.wear {
+            HairlineBar(fraction: wear, colour: wear >= 0.9 ? Tokens.Colour.deepHeather : Tokens.Colour.olive)
+        }
     }
 
     private var spoken: String {
@@ -261,16 +324,16 @@ struct WatchPairingView: View {
             VStack(spacing: 24) {
                 if let watch = model.watch {
                     VStack(spacing: 8) {
-                        Image(systemName: "applewatch.radiowaves.left.and.right").font(.system(size: 40)).foregroundStyle(Tokens.Colour.olive)
-                        Text(watch.deviceLabel).font(Tokens.Font.display(size: 24)).foregroundStyle(Tokens.Colour.ink)
-                        Text("Paired until \(Date(timeIntervalSince1970: Double(watch.expiresAt) / 1000).formatted(date: .abbreviated, time: .omitted))")
-                            .font(.system(size: 15))
+                        Image(systemName: "applewatch.radiowaves.left.and.right").scaledFont(40).foregroundStyle(Tokens.Colour.olive)
+                        Text(watch.deviceLabel).displayFont(24).foregroundStyle(Tokens.Colour.ink)
+                        Text("Paired until \(DayText.dayMonthYear(Date(timeIntervalSince1970: Double(watch.expiresAt) / 1000)))")
+                            .scaledFont(15)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
                     .leveretCard()
                 }
                 VStack(spacing: 16) {
-                    Text("Code on the watch").font(.system(size: 17, weight: .semibold)).foregroundStyle(Tokens.Colour.ink)
+                    Text("Pairing code").scaledFont(17, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
                     ZStack {
                         TextField("", text: $code)
                             .keyboardType(.numberPad)
@@ -282,7 +345,7 @@ struct WatchPairingView: View {
                             ForEach(0..<6, id: \.self) { index in
                                 let characters = Array(code)
                                 Text(index < characters.count ? String(characters[index]) : " ")
-                                    .font(.system(size: 28, weight: .semibold).monospacedDigit())
+                                    .scaledFont(28, weight: .semibold)
                                     .frame(width: 44, height: 56)
                                     .background(RoundedRectangle(cornerRadius: 10).fill(Tokens.Colour.surface))
                                     .overlay(
@@ -292,15 +355,16 @@ struct WatchPairingView: View {
                             }
                         }
                         .allowsHitTesting(false)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { focused = true }
                     .accessibilityElement()
                     .accessibilityLabel("Pairing code, \(code.count) of 6 digits")
                     if let message {
-                        Text(message).font(.system(size: 14)).foregroundStyle(Tokens.Colour.deepHeather)
+                        Text(message).scaledFont(14).foregroundStyle(Tokens.Colour.deepHeather)
                     }
-                    GlassPill(isClaiming ? "Pairing" : "Pair", systemImage: "link", prominent: true) {
+                    GlassPill(isClaiming ? "Pairing" : "Pair Watch", systemImage: "link", prominent: true) {
                         Task {
                             isClaiming = true
                             message = await model.claimWatch(code: code)
@@ -333,7 +397,7 @@ struct SyncCenterView: View {
                 Section {
                     StorageWarningRow(text: warning)
                     ForEach(model.storageFailures.sorted { $0.key < $1.key }, id: \.key) { key, reason in
-                        LabeledContent(key, value: reason).font(.system(size: 13))
+                        LabeledContent(key, value: reason).scaledFont(13)
                     }
                 }
             }
@@ -348,7 +412,7 @@ struct SyncCenterView: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("Session token", text: $token)
+                    SecureField("Sign-in code", text: $token)
                     Button(isConnecting ? "Connecting" : "Connect") {
                         Task {
                             isConnecting = true
@@ -368,7 +432,7 @@ struct SyncCenterView: View {
                     ShareLink(item: csv) { Label("Runs as CSV", systemImage: "tablecells") }
                 }
                 Text("Route GPX: open a route in Plan")
-                    .font(.system(size: 13))
+                    .scaledFont(13)
                     .foregroundStyle(Tokens.Colour.muted)
             }
             Section("Sync log") {
@@ -379,9 +443,9 @@ struct SyncCenterView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Image(systemName: icon(event.kind)).foregroundStyle(colour(event.kind)).frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(event.text).font(.system(size: 15))
-                            FactLine(label(event.kind), event.at.formatted(date: .abbreviated, time: .shortened))
-                                .font(.system(size: 12))
+                            Text(event.text).scaledFont(15)
+                            FactLine(label(event.kind), DayText.moment(event.at))
+                                .scaledFont(12)
                                 .foregroundStyle(Tokens.Colour.muted)
                         }
                     }
@@ -448,7 +512,7 @@ struct StorageWarningRow: View {
 
     var body: some View {
         Label(text, systemImage: "externaldrive.badge.exclamationmark")
-            .font(.system(size: 15))
+            .scaledFont(15)
             .foregroundStyle(Tokens.Colour.deepHeather)
     }
 }

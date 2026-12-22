@@ -3,6 +3,8 @@ import SwiftUI
 
 /// One route: the map, the waytype and surface shares, the stretches on the route, and the route actions.
 struct RouteDetailView: View {
+    private static let stretchLabels = ["Length m", "Grade %", "Attempts", "PR"]
+
     let routeId: String
 
     @Environment(LeveretPhoneModel.self) private var model
@@ -38,29 +40,9 @@ struct RouteDetailView: View {
                 if !stretches.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Stretches", trailing: "\(stretches.count)")
-                        EqualColumns(texts: ["Length m", "Grade %", "Runs", "PR"]) { _, text in ColumnLabel(text: text) }
-                            .accessibilityHidden(true)
-                        ForEach(stretches) { stretch in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(stretch.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Tokens.Colour.ink)
-                                    Spacer()
-                                    Sparkline(values: stretch.attempts.sorted { $0.date < $1.date }.map(\.elapsedSeconds), colour: Tokens.Colour.ochre)
-                                        .frame(width: 64, height: 20)
-                                }
-                                EqualColumns(texts: [
-                                    "\(Int(stretch.distanceM))",
-                                    RunFormat.shown(stretch.avgGradePct, digits: 1),
-                                    "\(stretch.attempts.count)",
-                                    stretch.bestSeconds.map { RunFormat.duration(seconds: $0) } ?? "-",
-                                ]) { index, text in
-                                    Text(text)
-                                        .font(.system(size: 15, weight: index == 3 ? .semibold : .regular).monospacedDigit())
-                                        .foregroundStyle(index == 3 ? Tokens.Colour.ink : Tokens.Colour.muted)
-                                }
-                            }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(stretchLabel(stretch))
+                        ColumnGroup {
+                            EqualColumnHeaders(labels: Self.stretchLabels)
+                            stretchRows(stretches)
                         }
                     }
                     .leveretCard()
@@ -78,7 +60,7 @@ struct RouteDetailView: View {
                         }
                         if let file = gpxFile(route) {
                             ShareLink(item: file) {
-                                Label("GPX", systemImage: "square.and.arrow.up").font(.system(size: 15, weight: .semibold))
+                                Label("GPX", systemImage: "square.and.arrow.up").scaledFont(15, weight: .semibold)
                             }
                             .buttonStyle(.glass)
                             .tint(Tokens.Colour.ink)
@@ -126,17 +108,45 @@ struct RouteDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     SectionTitle(title: "Offline region")
                     Label(regionText(region), systemImage: "map")
-                        .font(.system(size: 15))
+                        .scaledFont(15)
                         .foregroundStyle(Tokens.Colour.muted)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledFont(13, weight: .semibold)
                     .foregroundStyle(Tokens.Colour.muted)
             }
             .leveretCard()
         }
         .buttonStyle(.plain)
+    }
+
+    /// The rows of the stretches. The ideal width of a name is zero, so a long name wraps and does not stack the columns.
+    @ViewBuilder
+    private func stretchRows(_ stretches: [StretchRecord]) -> some View {
+        ForEach(stretches) { stretch in
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(stretch.name).scaledFont(15, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    Sparkline(values: stretch.attempts.sorted { $0.date < $1.date }.map(\.elapsedSeconds), colour: Tokens.Colour.ochre)
+                        .frame(width: 64, height: 20)
+                }
+                EqualColumns(texts: [
+                    "\(Int(stretch.distanceM))",
+                    RunFormat.shown(stretch.avgGradePct, digits: 1),
+                    "\(stretch.attempts.count)",
+                    stretch.bestSeconds.map { RunFormat.duration(seconds: $0) } ?? "-",
+                ], labels: Self.stretchLabels) { index, text in
+                    Text(text)
+                        .scaledFont(15, weight: index == 3 ? .semibold : .regular)
+                        .foregroundStyle(index == 3 ? Tokens.Colour.ink : Tokens.Colour.muted)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(stretchLabel(stretch))
+        }
     }
 
     /// The stretch for VoiceOver, with the units that the column headers show.
@@ -173,7 +183,7 @@ private struct ShareBar: View {
     var body: some View {
         let total = max(shares.reduce(0) { $0 + $1.pct }, 1)
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Tokens.Colour.ink)
+            Text(title).scaledFont(15, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
             GeometryReader { proxy in
                 HStack(spacing: 2) {
                     ForEach(Array(shares.enumerated()), id: \.offset) { index, share in
@@ -188,8 +198,8 @@ private struct ShareBar: View {
                 ForEach(Array(shares.enumerated()), id: \.offset) { index, share in
                     HStack(spacing: 5) {
                         Circle().fill(palette[index % palette.count]).frame(width: 7, height: 7)
-                        Text("\(share.label) \(Int(share.pct.rounded())) %")
-                            .font(.system(size: 13).monospacedDigit())
+                        Text("\(share.label) \(Int(share.pct.rounded()))%")
+                            .scaledFont(13)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
                 }

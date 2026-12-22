@@ -58,7 +58,7 @@ struct RunTrimSheet: View {
                 if detail.trim != nil {
                     Section {
                         Text("Restore the original to widen the range again.")
-                            .font(.system(size: 13))
+                            .scaledFont(13)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
                 }
@@ -123,7 +123,7 @@ private struct TrimControl: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(RunFormat.duration(seconds: Double(seconds)))
-                    .font(.system(size: 22, weight: .semibold).monospacedDigit())
+                    .scaledFont(22, weight: .semibold)
                     .foregroundStyle(Tokens.Colour.ink)
                 Spacer()
                 HStack(spacing: 8) {
@@ -148,7 +148,7 @@ private struct TrimControl: View {
             seconds = min(bounds.upperBound, max(bounds.lowerBound, seconds + step))
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
+                .scaledFont(15, weight: .semibold)
                 .frame(width: 36, height: 32)
         }
         .buttonStyle(.bordered)

@@ -44,7 +44,7 @@ struct PhoneRootView: View {
             "Not saved",
             isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
         ) {
-            Button("OK", role: .cancel) { model.errorMessage = nil }
+            Button("Close", role: .cancel) { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
         }
@@ -58,7 +58,7 @@ struct SyncBadge: View {
     var body: some View {
         HStack(spacing: 6) {
             Circle().fill(colour).frame(width: 7, height: 7)
-            Text(text).font(.system(size: 13, weight: .medium).monospacedDigit())
+            Text(text).scaledFont(13, weight: .medium)
         }
         .foregroundStyle(Tokens.Colour.ink)
         .padding(.horizontal, 10)
