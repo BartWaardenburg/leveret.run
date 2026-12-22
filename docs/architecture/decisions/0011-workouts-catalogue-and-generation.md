@@ -171,6 +171,7 @@ An empty list means that the day has its run, or that rest fits better.
 - A runner with a fitness near 25 stays at `2 x 4 min threshold` for the whole plan, and VO2 repeats never fit.
 - With few run days, 75 minutes is the limit of an easy run. A runner with a high fitness and 5 run days then loses some fitness in the base phase.
 - After a fast rise of load, the 4-week limit can leave no load for this week. The plan then has rest days, and the suggestion is empty.
+- Fitness starts at 0 on the day of the first stored run. A trained runner with 3 weeks of history looks like a runner with a fast rise. The first weeks of the plan can then have 1 or 2 runs. An import of older runs solves it.
 
 ### Validation of each generated workout
 
