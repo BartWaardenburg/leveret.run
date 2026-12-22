@@ -97,3 +97,11 @@ import Testing
     #expect(week.map(\.load) == [200, 40, 0, 0, 50, 0, 60])
     #expect(PlanWeek.dailyVolume(entries, endingOn: "bad").isEmpty)
 }
+
+@Test func anUnknownLoadIsNotZero() {
+    let days = [PlanDay(date: "2026-12-14", plannedLoad: 40, doneKm: 8, doneLoad: nil), PlanDay(date: "2026-12-15", doneLoad: 30)]
+    let summary = PlanWeek.summary(days, loadBudget: 10)
+    #expect(summary.doneLoad == nil && summary.loadProgress == 0 && !summary.isOverBudget && summary.doneKm == 8)
+    let week = PlanWeek.dailyVolume([DayVolume(date: "2026-12-15", km: 5, load: 20)], endingOn: "2026-12-17", loadIsKnown: false)
+    #expect(week.allSatisfy { $0.load == nil } && week.reduce(0) { $0 + $1.km } == 5)
+}

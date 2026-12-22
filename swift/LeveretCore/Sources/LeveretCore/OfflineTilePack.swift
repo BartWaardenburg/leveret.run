@@ -497,7 +497,7 @@ public enum MapRouteTone: String, Hashable, Sendable {
     }
 }
 
-/// The GeoJSON of the route and marks sources of the map style.
+/// The GeoJSON of the route source of the map style.
 public enum MapOverlay {
     /// The lines of the route: one `LineString` for each row of points with the same tone.
     ///
@@ -517,35 +517,11 @@ public enum MapOverlay {
         return collection(features)
     }
 
-    /// The start, the finish and a mark at each kilometre.
-    public static func marksGeoJSON(_ points: [GeoPoint]) -> Data {
-        guard let first = points.first, let last = points.last, points.count > 1 else { return collection([]) }
-        var features = [pointFeature(first, kind: "start"), pointFeature(last, kind: "finish")]
-        var covered = 0.0
-        var nextMark = 1000.0
-        for (from, to) in zip(points, points.dropFirst()) {
-            covered += RoutePolyline.distanceM(from, to)
-            if covered >= nextMark {
-                features.append(pointFeature(to, kind: "km"))
-                nextMark += 1000
-            }
-        }
-        return collection(features)
-    }
-
     private static func lineFeature(_ points: [GeoPoint], tone: MapRouteTone) -> [String: Any] {
         [
             "type": "Feature",
             "properties": ["role": "line", "tone": tone.rawValue],
             "geometry": ["type": "LineString", "coordinates": points.map { [$0.lon, $0.lat] }],
-        ]
-    }
-
-    private static func pointFeature(_ point: GeoPoint, kind: String) -> [String: Any] {
-        [
-            "type": "Feature",
-            "properties": ["kind": kind],
-            "geometry": ["type": "Point", "coordinates": [point.lon, point.lat]],
         ]
     }
 

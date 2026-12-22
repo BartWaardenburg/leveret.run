@@ -18,6 +18,8 @@ public struct PhoneCacheEntry<Value> {
     public let value: Value
     /// The moment of the save.
     public let savedAt: Date
+    /// The version of the value from the caller, or 0.
+    public let version: Int
 }
 
 extension PhoneCacheEntry: Sendable where Value: Sendable {}
@@ -28,7 +30,7 @@ extension PhoneCacheEntry: Sendable where Value: Sendable {}
 /// A file that does not decode, or that has another format version, reads as a missing file.
 public struct PhoneCache: Sendable {
     /// The version of the file envelope. A change of the envelope increments it, so old files read as missing.
-    public static let formatVersion = 1
+    public static let formatVersion = 2
 
     /// The folder of the cache files.
     public let directory: URL
@@ -38,11 +40,13 @@ public struct PhoneCache: Sendable {
     }
 
     /// Writes `value` under `key`. The write is atomic, so a reader sees the old file or the new file.
-    public func save<Value: Encodable>(_ value: Value, key: String, now: Date = Date()) throws(PhoneCacheError) {
+    ///
+    /// `version` goes into the same file, so the value and its version never come from two writes.
+    public func save<Value: Encodable>(_ value: Value, key: String, version: Int = 0, now: Date = Date()) throws(PhoneCacheError) {
         let url = try fileURL(for: key)
         let data: Data
         do {
-            data = try Self.encoder.encode(Envelope(version: Self.formatVersion, savedAtMs: Self.milliseconds(now), value: value))
+            data = try Self.encoder.encode(Envelope(version: Self.formatVersion, savedAtMs: Self.milliseconds(now), valueVersion: version, value: value))
         } catch {
             throw .encodingFailed
         }
@@ -60,7 +64,9 @@ public struct PhoneCache: Sendable {
         guard let envelope = try? Self.decoder.decode(Envelope<Value>.self, from: data),
               envelope.version == Self.formatVersion
         else { return nil }
-        return PhoneCacheEntry(value: envelope.value, savedAt: Date(timeIntervalSince1970: Double(envelope.savedAtMs) / 1000))
+        return PhoneCacheEntry(
+            value: envelope.value, savedAt: Date(timeIntervalSince1970: Double(envelope.savedAtMs) / 1000), version: envelope.valueVersion
+        )
     }
 
     /// Returns the size in bytes of the file under `key` on disk, or `nil` when the file is missing.
@@ -82,7 +88,7 @@ public struct PhoneCache: Sendable {
         try Self.removeItem(at: directory)
     }
 
-    private static func removeItem(at url: URL) throws(PhoneCacheError) {
+    static func removeItem(at url: URL) throws(PhoneCacheError) {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         do {
             try FileManager.default.removeItem(at: url)
@@ -121,6 +127,7 @@ public struct PhoneCache: Sendable {
 private struct Envelope<Value> {
     let version: Int
     let savedAtMs: Int64
+    let valueVersion: Int
     let value: Value
 }
 
