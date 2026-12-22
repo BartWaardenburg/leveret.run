@@ -134,7 +134,7 @@ export const PreparePage = Html.component({
             props: { userId, saved: h.props.saved, shown },
           });
         case "stretches":
-          return StretchesLibrary(h, { key: `stretches-${userId}`, props: { userId } });
+          return StretchesLibrary(h, { key: `stretches-${userId}`, props: { userId, shown } });
         case "workouts":
           return WorkoutBuilder(h, { key: `workouts-${userId}`, props: { userId } });
       }

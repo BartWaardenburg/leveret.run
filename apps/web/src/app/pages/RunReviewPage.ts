@@ -987,7 +987,7 @@ const inspectorSlot = (
   summary: RangeSummary | null,
   model: ReviewModel,
   unit: DistanceUnit,
-  old: boolean,
+  { old, shown }: PageState,
 ) => {
   const open =
     model.sheet && summary !== null && summary.distanceM !== null && summary.distanceM > 0;
@@ -1017,6 +1017,7 @@ const inspectorSlot = (
               userId,
               unit,
               old,
+              shown,
               runId: run.id,
               startedAt: runClock(run),
               durationSec: summary.durationSec,
@@ -1035,8 +1036,9 @@ const inspectorSlot = (
 const startLine = (epochMs: number): string =>
   `${rowDayText(epochMs)} ${Str.slice(-4)(shortDayText(epochMs))} at ${timeText(epochMs)}`;
 
-/** Tells if the run is older than its last read, with the banner that says so. */
-interface Freshness {
+/** Tells if the page shows, and if the run is older than its last read, with the banner that says so. */
+interface PageState {
+  readonly shown: boolean;
   readonly old: boolean;
   readonly banner: View.Content<ReviewMessage> | null;
 }
@@ -1048,7 +1050,7 @@ const review = (
   earlier: ReadonlyArray<RunSummary>,
   model: ReviewModel,
   unit: DistanceUnit,
-  freshness: Freshness,
+  page: PageState,
 ) => {
   const run = detail.run;
   const summary = model.selection === null ? null : rangeSummary(detail, model.selection);
@@ -1056,7 +1058,7 @@ const review = (
   const readouts = reviewReadouts(detail, steps);
   const previous = earlier[0];
   return h.article.class("rr-page", "rr-review").children(
-    freshness.banner,
+    page.banner,
     h.header
       .class("rr-rv-head")
       .attr("data-family", run.family ?? "none")
@@ -1080,7 +1082,8 @@ const review = (
           props: {
             userId,
             run,
-            old: freshness.old,
+            old: page.old,
+            shown: page.shown,
             gpx: hasGpsTrack(detail.columns.lat, detail.columns.lon),
             trim: detail.trim ?? null,
             canRestore: detail.canRestore === true,
@@ -1106,7 +1109,7 @@ const review = (
           }),
     routeCard(h, detail, steps, summary, unit),
     streamsCard(h, detail, steps, model.selection, model.touch, unit),
-    inspectorSlot(h, userId, run, summary, model, unit, freshness.old),
+    inspectorSlot(h, userId, run, summary, model, unit, page),
     steps.length === 0 ? null : stepsTable(h, detail, steps, unit),
   );
 };
@@ -1168,7 +1171,7 @@ const IDLE_TRIM = { trim: "idle", trimFailure: null } as const;
  */
 export const RunReviewPage = Html.component({
   name: "RunReviewPage",
-  props: Schema.Struct({ userId: Schema.String, runId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, runId: Schema.String, shown: Schema.Boolean }),
   model: ReviewModel,
   message: ReviewMessage,
   queries: {
@@ -1283,6 +1286,7 @@ export const RunReviewPage = Html.component({
             model,
             unitOf(h.queries.settings),
             {
+              shown: h.props.shown,
               old: isOld(h.queries.run),
               banner: oldBanner(h, [h.queries.run, h.queries.runs, h.queries.settings]),
             },

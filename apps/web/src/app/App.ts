@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
 import { Html, HtmlHead, HtmlSubscription } from "effect/ui/html";
+import { afterGuard, LeaveGuard } from "./leaveGuard.ts";
 import {
   askSession,
   endedInRender,
@@ -124,6 +125,7 @@ const AppMessage = UiSchema.TaggedEnum({
   ReturnedToPage: { marker: Marker },
   ClickedSignOut: {},
   SignedOut: { marker: Marker },
+  ClosedPages: {},
   FailedSignOut: {},
 });
 
@@ -410,7 +412,8 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
   return AppRoute.match(route, {
     Home: () => RunsPage(h, { key, props: { userId, shown } }),
     Runs: () => RunsPage(h, { key, props: { userId, shown } }),
-    RunReview: ({ params }) => RunReviewPage(h, { key, props: { userId, runId: params.runId } }),
+    RunReview: ({ params }) =>
+      RunReviewPage(h, { key, props: { userId, runId: params.runId, shown } }),
     Import: () => ImportPage(h, { key, props }),
     Fitness: () => FitnessPage(h, { key, props: { userId, shown } }),
     Prepare: ({ search }) =>
@@ -420,8 +423,8 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
       }),
     RouteBuilder: () =>
       PreparePage(h, { key, props: { userId, builder: true, saved: null, shown } }),
-    Plan: () => PlanPage(h, { key, props }),
-    Settings: () => SettingsPage(h, { key, props }),
+    Plan: () => PlanPage(h, { key, props: { userId, shown } }),
+    Settings: () => SettingsPage(h, { key, props: { userId, shown } }),
     Watch: () => WatchPage(h, { key, props }),
     SignIn: () => null,
     NotFound: () => null,
@@ -618,8 +621,9 @@ export const App = Html.component({
       ClickedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
       SignedOut: ($, { marker }) =>
         $.evolve({ signOut: SignOutState.Idle(), owner: PageOwner.Visitor({ marker }) }).run(
-          AppNavigation.SignIn.push().pipe(Command.asNoop),
+          afterGuard(() => AppMessage.ClosedPages()),
         ),
+      ClosedPages: ($) => $.evolve({}).run(AppNavigation.SignIn.push().pipe(Command.asNoop)),
       FailedSignOut: ($) => $.evolve({ signOut: SignOutState.Failed() }),
     },
     subscriptions: ({ model, queries }) => {
@@ -673,6 +677,7 @@ export const App = Html.component({
                 ),
               )
           : null,
+        LeaveGuard(h, { key: "leave-guard" }),
         signingIn && keptPages(owner).length === 0
           ? null
           : h.div

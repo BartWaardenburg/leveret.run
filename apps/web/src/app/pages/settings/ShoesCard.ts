@@ -7,6 +7,7 @@ import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -18,6 +19,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { type Checked, FormState, submitForm } from "../../forms.ts";
 import { compareTable } from "../../compareTable.ts";
 import { numberText, signedWhole } from "../../format.ts";
+import { unsavedChanges } from "../../leaveGuard.ts";
 import {
   GetSettings,
   isOld,
@@ -572,7 +574,7 @@ const shoesFoot = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>, unit: DistanceUn
  */
 export const ShoesCard = Html.component({
   name: "ShoesCard",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Struct({
     form: ShoeForm,
     state: FormState,
@@ -691,6 +693,12 @@ export const ShoesCard = Html.component({
               ? retireConfirmation(h, shoe, runs === null ? null : runCount(shoe, runs), unit, old)
               : null,
         }),
+        unsavedChanges(
+          h,
+          h.props.shown &&
+            model.state._tag !== "Closed" &&
+            !Equal.equals(model.form, emptyForm(model.form.unit)),
+        ),
       );
     },
   })

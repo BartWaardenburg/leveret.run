@@ -10,6 +10,7 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
+import { DeviceTimeZone } from "../src/app/days.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { numberText } from "../src/app/format.ts";
 import { criticalPowerFit } from "../src/app/runStats.ts";
@@ -36,6 +37,7 @@ const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
     AtomRegistry.layer,
     api,
     TestFiles.layer,
+    Layer.succeed(DeviceTimeZone, "UTC"),
   ).pipe(Layer.provideMerge(chartHost), Layer.provideMerge(TestHost.layer()));
 
 describe("the range inspector of a run review", () => {
@@ -181,6 +183,24 @@ describe("the range inspector of a run review", () => {
         yield* play
           .expect(HtmlLocator.role("region", { name: "Selected range" }))
           .toHaveAttribute("data-sheet", "open");
+      }),
+    );
+
+    it.effect("asks before the runner leaves a stretch without a save", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const router = yield* Router.Router;
+        yield* dragSlots(play, 10, 50);
+        yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
+        yield* play.type(HtmlLocator.label("Name"), "Dike climb");
+        yield* router.navigate(AppRoute.Runs.href());
+        const question = HtmlLocator.role("dialog", { name: "Unsaved changes" });
+        yield* play.click(Locator.inside(question, HtmlLocator.role("button", { name: "Stay" })));
+        yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved: Water tower climb");
+        yield* router.navigate(AppRoute.Runs.href());
+        yield* play.expect(question).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Runs", level: 1 })).toExist();
       }),
     );
 

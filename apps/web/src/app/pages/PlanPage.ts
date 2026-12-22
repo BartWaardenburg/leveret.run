@@ -73,6 +73,7 @@ import {
   withAdaptation,
   withoutAdaptation,
 } from "../plan.ts";
+import { unsavedChanges } from "../leaveGuard.ts";
 import { PlanSave } from "../planSave.ts";
 import { CpUpdateCard } from "./plan/CpUpdateCard.ts";
 import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } from "../view.ts";
@@ -297,6 +298,16 @@ const shownEditState = ({ shown, stored, sending }: PlanSaves): "saving" | "save
   }
   return stored === shown ? "saved" : "failed";
 };
+
+/** Tells if the editor holds an edit or a goal time that the API did not store. */
+const isUnsaved = ({
+  saves,
+  goal,
+  goalRace,
+  distance,
+}: Pick<PlanModel, "saves" | "goal" | "goalRace" | "distance">): boolean =>
+  shownEditState(saves) !== "saved" ||
+  parseGoalClock(goal, distance) !== (goalRace?.targetMinSec ?? DEFAULT_GOAL_SEC[distance]);
 
 /** Tells the plan ribbon where the shown edit of an editor is. */
 const tellRibbon = (userId: string, saves: PlanSaves, goalRace: GoalRace | null) =>
@@ -1517,6 +1528,7 @@ const PlanEditor = Html.component({
     userId: Schema.String,
     saved: Schema.NullOr(TrainingPlan),
     old: Schema.Boolean,
+    shown: Schema.Boolean,
   }),
   model: PlanModel,
   message: PlanMessage,
@@ -1702,6 +1714,7 @@ const PlanEditor = Html.component({
           }),
         ),
         powerPlanCard(h, model.distance, activeGoalOf(model), prediction, cpWatts, unit),
+        unsavedChanges(h, h.props.shown && isUnsaved(model)),
       );
     },
   })
@@ -1725,7 +1738,7 @@ const PlanEditor = Html.component({
  */
 export const PlanPage = Html.component({
   name: "PlanPage",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Null,
   message: Schema.Never,
   queries: { plan: { query: GetPlan, args: userQueryArgs } },
@@ -1740,7 +1753,12 @@ export const PlanPage = Html.component({
           onSome: (document) =>
             PlanEditor(h, {
               key: `plan-${h.props.userId}`,
-              props: { userId: h.props.userId, saved: document.plan, old: isOld(h.queries.plan) },
+              props: {
+                userId: h.props.userId,
+                saved: document.plan,
+                old: isOld(h.queries.plan),
+                shown: h.props.shown,
+              },
             }),
           onNone: () => [
             pageHeading(h, "Training plan"),

@@ -386,6 +386,12 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-form-actions .rr-alert, .rr-form-actions .rr-status { margin: 0; font-size: 13px; }
 .rr-button-danger { background: var(--color-deep-heather); }
 .rr-button-danger:hover:not(:disabled) { background: #6A3A5F; }
+.rr-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 12px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 12px 40px #1F1D1A33; }
+.rr-dialog::backdrop { background: #1F1D1A59; }
+.rr-dialog-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px; }
+.rr-dialog h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+.rr-dialog .rr-alert { margin: 0; }
+.rr-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .rr-button-sm { min-height: 32px; padding: 5px 12px; font-size: 13px; }
 .rr-stat-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 0; font-size: 12.5px; color: var(--color-muted); }
 .rr-stat-line b { font-weight: 600; color: var(--color-ink); font-variant-numeric: var(--font-numeric); }

@@ -1,0 +1,156 @@
+/**
+ * The guard of a page with unsaved changes. Each form marks its changes with
+ * `unsavedChanges`. While a form does, the router stops each navigation of
+ * the runner, and the browser warns before the page closes. The runner stays
+ * on the page, or leaves without the changes.
+ */
+import * as Effect from "effect/Effect";
+import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { Command, Router, Subscription, UiAtom, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+/** The choices of the dialog. */
+interface LeaveChoices<M> {
+  readonly stay: M;
+  readonly leave: M;
+}
+
+/** The dialog for a runner who leaves unsaved changes, open as a modal while `open`. Escape stays. */
+const leaveDialog = <M>(
+  h: Html.H<M>,
+  open: boolean,
+  choices: LeaveChoices<M>,
+): Html.Element<M, never, Html.EventsOf<"dialog">, HTMLDialogElement, "dialog"> =>
+  h.dialog
+    .class("rr-dialog")
+    .attr("aria-label", "Unsaved changes")
+    .modal(open)
+    .on("cancel", () => choices.stay, { preventDefault: true })
+    .children(
+      open
+        ? h.div
+            .class("rr-dialog-body")
+            .children(
+              h.h2("Unsaved changes"),
+              h.div
+                .class("rr-dialog-actions")
+                .children(
+                  h.button
+                    .attr("type", "button")
+                    .class("rr-button", "rr-button-quiet")
+                    .on("click", choices.leave)
+                    .children("Leave"),
+                  h.button
+                    .attr("type", "button")
+                    .class("rr-button")
+                    .attr("autofocus", "")
+                    .on("click", choices.stay)
+                    .children("Stay"),
+                ),
+            )
+        : null,
+    );
+
+/** The number of forms with unsaved changes on the page that shows. */
+const unsavedForms = Atom.make(0).pipe(Atom.keepAlive);
+
+const UnsavedForms = UiAtom.share(unsavedForms, { name: "UnsavedForms", schema: Schema.Int });
+
+/** Counts a form as long as the subscription runs. */
+const countForm = Subscription.make(
+  "leveret/countForm",
+  Stream.callback<never, never, AtomRegistry.AtomRegistry>(() =>
+    Effect.gen(function* () {
+      const registry = yield* AtomRegistry.AtomRegistry;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => registry.update(unsavedForms, (forms) => forms + 1)),
+        () => Effect.sync(() => registry.update(unsavedForms, (forms) => forms - 1)),
+      );
+    }),
+  ),
+);
+
+/** The mark of a form with unsaved changes. It shows nothing. */
+const UnsavedMark = Html.component({
+  name: "UnsavedMark",
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  subscriptions: () => [countForm],
+  view: (h) => h.span.attr("hidden", ""),
+});
+
+/**
+ * The mark of a form while it has unsaved changes, else nothing. A hidden
+ * page gives no mark: its changes stay there while the runner signs in again.
+ */
+export const unsavedChanges = <M>(
+  h: Html.H<M>,
+  active: boolean,
+): ReturnType<typeof UnsavedMark<M>> | null => (active ? UnsavedMark(h, { key: "unsaved" }) : null);
+
+const LeaveMessage = UiSchema.TaggedEnum({
+  Stopped: { attempt: Router.Attempt },
+  Stayed: {},
+  Left: {},
+});
+
+/** Guards the page while it is mounted. After `Leave` the guard is off, and the stopped navigation runs again. */
+const LeaveQuestion = Html.component({
+  name: "LeaveQuestion",
+  model: Schema.Struct({ attempt: Schema.NullOr(Router.Attempt), off: Schema.Boolean }),
+  message: LeaveMessage,
+}).make({
+  init: () => ({ attempt: null, off: false }),
+  update: {
+    Stopped: ($, { attempt }) => $.evolve({ attempt: () => attempt }),
+    Stayed: ($) => $.evolve({ attempt: () => null }),
+    Left: ($) =>
+      $.model.attempt === null
+        ? $.evolve({})
+        : $.set({ attempt: null, off: true }).run(
+            Router.Retry.make({ attempt: $.model.attempt }).pipe(Command.asNoop),
+          ),
+  },
+  subscriptions: ({ model }) => [
+    !model.off && Router.blocked("unsaved-changes", (attempt) => LeaveMessage.Stopped({ attempt })),
+  ],
+  view: (h, model) =>
+    leaveDialog(h, model.attempt !== null, {
+      stay: LeaveMessage.Stayed(),
+      leave: LeaveMessage.Left(),
+    }),
+});
+
+/**
+ * The guard of the App. It is outside the pages, so the question also shows
+ * for a form in a hidden tab, and one question covers all forms of a page.
+ */
+export const LeaveGuard = Html.component({
+  name: "LeaveGuard",
+  model: Schema.Null,
+  message: Schema.Never,
+  reads: { forms: UnsavedForms },
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  view: (h) => h.div.children(h.reads.forms > 0 ? LeaveQuestion(h, { key: "question" }) : null),
+});
+
+/** Waits for one turn of the event loop. A render that waits runs in a microtask, so it is done then. */
+const WaitForRender = Command.make("leveret/WaitForRender", { args: {} }, () => Effect.yieldNow);
+
+/**
+ * Sends the message of `f` after the render of this update. The commands of
+ * an update run before its render, so a guard that goes away in the render
+ * still stops a navigation of that update. A page that leaves after a save
+ * or a sign-out navigates on this message.
+ */
+export const afterGuard = <M>(
+  f: () => M,
+): Command.Mapped<ReturnType<typeof WaitForRender.make>, M> =>
+  Command.map(WaitForRender.make({}), f);

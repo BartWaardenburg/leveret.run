@@ -13,6 +13,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
 import { numberText } from "../../format.ts";
+import { unsavedChanges } from "../../leaveGuard.ts";
 import { GetSettings, LeveretClient, SettingsTag, writeFailureText } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
 import { ariaFlag } from "../../view.ts";
@@ -370,6 +371,18 @@ const draftSaved = (draft: string | null, manualCpWatts: number | null): boolean
   return patch !== null && patch.manualCpWatts === manualCpWatts;
 };
 
+/** Tells if the CP field holds a text that is not the saved manual CP. */
+const manualCpChanged = (draft: string | null, manualCpWatts: number | null): boolean =>
+  draft !== manualCpText(manualCpWatts) && !draftSaved(draft, manualCpWatts);
+
+/** Tells if the editor holds boundaries or a CP that the settings do not hold. */
+const isUnsaved = (
+  model: { readonly draft: ReadonlyArray<number | null> | null; readonly manualCp: string | null },
+  boundaries: ReadonlyArray<number>,
+  manualCpWatts: number | null,
+): boolean =>
+  draftChanged(model.draft, boundaries) || manualCpChanged(model.manualCp, manualCpWatts);
+
 /** The props of the editor that give the CP. */
 interface CpProps {
   readonly cpMode: CpMode;
@@ -561,6 +574,7 @@ export const ZonesEditor = Html.component({
     fittedCp: Schema.NullOr(Schema.Finite),
     boundaries: Boundaries,
     old: Schema.Boolean,
+    shown: Schema.Boolean,
   }),
   model: Schema.Struct({
     draft: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.Finite))),
@@ -708,6 +722,7 @@ export const ZonesEditor = Html.component({
                 canSave(valid, model.zoneSave, h.props.old),
               ),
             ),
+          unsavedChanges(h, h.props.shown && isUnsaved(model, saved, h.props.manualCpWatts)),
         );
     },
   })
