@@ -333,4 +333,20 @@ describe("simplifyToLimit", () => {
     expect(simplifyToLimit(zigzag, 0).points).toHaveLength(2);
     expect(simplifyToLimit([], 5).points).toEqual([]);
   });
+
+  it("ends for each tolerance and each limit", () => {
+    const numbers = [0, -1, Number.NaN, Number.MIN_VALUE, Infinity, -Infinity];
+    const line = Arr.take(zigzag, 60);
+    for (const tolerance of numbers) {
+      const { points, toleranceM } = simplifyToLimit(line, 10, tolerance);
+      expect(points.length).toBeLessThanOrEqual(10);
+      expect(toleranceM).toBeGreaterThan(0);
+    }
+    for (const limit of [Number.NaN, -1, 2.5]) {
+      expect(simplifyToLimit(line, limit, 0).points).toHaveLength(2);
+    }
+    const broken = [...line, { lat: Number.NaN, lon: 4.9 }, { lat: Infinity, lon: 4.9 }, start];
+    expect(simplifyToLimit(broken, 5, 0).points.length).toBeLessThanOrEqual(5);
+    expect(simplifyToLimit(line, 100, 0)).toEqual({ points: line, toleranceM: 0 });
+  });
 });

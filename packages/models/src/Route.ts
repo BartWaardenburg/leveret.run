@@ -432,22 +432,25 @@ export interface LimitedLine<P extends GeoPoint> {
 /** The factor between two tolerances of `simplifyToLimit`. */
 const TOLERANCE_STEP = 1.5;
 
+/** The smallest tolerance after the first one, so the tolerance also grows from zero. */
+const MIN_GROWN_TOLERANCE_M = 0.1;
+
 /**
  * A line with at most `maxPoints` points, and never fewer than its two ends.
  * The tolerance starts at `toleranceM` and grows in steps until the line
  * fits. Each step starts from the source, so the final tolerance holds for
- * each source point.
+ * each source point. A tolerance that is not above zero counts as zero.
  */
 export const simplifyToLimit = <P extends GeoPoint>(
   points: ReadonlyArray<P>,
   maxPoints: number,
   toleranceM = WATCH_TOLERANCE_M,
 ): LimitedLine<P> => {
-  const limit = Math.max(2, maxPoints);
-  let tolerance = toleranceM;
+  const limit = maxPoints > 2 ? maxPoints : 2;
+  let tolerance = toleranceM > 0 ? toleranceM : 0;
   let line = simplifyPolyline(points, tolerance);
   while (line.length > limit) {
-    tolerance *= TOLERANCE_STEP;
+    tolerance = Math.max(tolerance * TOLERANCE_STEP, MIN_GROWN_TOLERANCE_M);
     line = simplifyPolyline(points, tolerance);
   }
   return { points: line, toleranceM: tolerance };
