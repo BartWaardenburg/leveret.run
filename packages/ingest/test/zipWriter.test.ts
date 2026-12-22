@@ -250,4 +250,20 @@ describe("makeZip", () => {
       expect(events).toEqual(["read a", "took a", "read b", "took b", "read c", "took c"]);
     }),
   );
+
+  it.effect("fails before the directory when other bytes make the archive too large", () =>
+    Effect.gen(function* () {
+      // The file only claims this size, so the test needs no 4 GiB of memory.
+      const large = Object.defineProperty(Uint8Array.of(1), "byteLength", {
+        value: MAX_ZIP_BYTES,
+      });
+      const changed: ZipFile = {
+        ...fileOf("runs/run-1/original.fit", Uint8Array.of(1)),
+        read: Effect.succeed({ path: "runs/run-1/original.fit.damaged", bytes: large }),
+      };
+      const error = yield* Effect.flip(collect([fileOf("README.txt", text("Made")), changed]));
+      expect(error).toBeInstanceOf(ZipError);
+      expect(error.message).toContain("at most");
+    }),
+  );
 });
