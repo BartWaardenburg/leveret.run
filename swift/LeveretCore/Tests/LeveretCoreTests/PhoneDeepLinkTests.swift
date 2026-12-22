@@ -21,6 +21,13 @@ func aTabLinkOpensItsTab(text: String, tab: PhoneDeepLink) throws {
     "leveret:",
     "https://leveret.run/plan",
     "other://plan",
+    "leveret://user@runs",
+    "leveret://user:secret@runs",
+    "leveret://runs:345",
+    "leveret://user@runs:345",
+    "leveret://runs?tab=plan",
+    "leveret://runs#plan",
+    "leveret://runs//",
 ])
 func anotherLinkGivesNil(text: String) throws {
     let url = try #require(URL(string: text))

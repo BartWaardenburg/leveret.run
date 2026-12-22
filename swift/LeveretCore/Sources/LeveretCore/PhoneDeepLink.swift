@@ -15,11 +15,15 @@ public enum PhoneDeepLink: String, CaseIterable, Hashable, Sendable {
 
     /// Returns the tab of `url`, or `nil` when `url` is not a `leveret://<tab>` link.
     ///
-    /// The scheme and the host ignore case. A trailing slash is allowed. Another path gives `nil`.
+    /// The scheme and the host ignore case. A trailing slash is allowed. Another path, a user, a password,
+    /// a port, a query or a fragment gives `nil`.
     public static func tab(for url: URL) -> PhoneDeepLink? {
-        guard url.scheme?.lowercased() == scheme,
-              let host = url.host?.lowercased(),
-              url.path.isEmpty || url.path == "/"
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme?.lowercased() == scheme,
+              let host = parts.host?.lowercased(),
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              parts.query == nil, parts.fragment == nil,
+              parts.percentEncodedPath.isEmpty || parts.percentEncodedPath == "/"
         else { return nil }
         return PhoneDeepLink(rawValue: host)
     }

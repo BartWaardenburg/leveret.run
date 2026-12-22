@@ -71,10 +71,12 @@ final class LeveretPhoneModel {
     private(set) var deletion: AccountDeletionStatus?
     /// The fitted critical power that the runner declined with Keep, or `nil`.
     private(set) var keptCpFit: Double?
+    /// The relay and the cached runs that the paired watch reported in this session.
+    private(set) var watchState = WatchRelayState.empty
     /// The watch recording that moves through this iPhone, or `nil`.
-    private(set) var relay: RecordingRelayProgress?
+    var relay: RecordingRelayProgress? { watchState.relay }
     /// The prepared runs that the watch reported in its cache.
-    private(set) var watchHeldRunIds: Set<String> = []
+    var watchHeldRunIds: Set<String> { watchState.heldRunIds }
     /// Runs after a change of a value that the widgets or the Live Activity show.
     @ObservationIgnored var sharedStateDidChange: @MainActor () -> Void = {}
     /// The original samples of the trimmed demo runs, so a restore works without a server.
@@ -511,6 +513,7 @@ final class LeveretPhoneModel {
     private func forgetWatch() {
         guard watch != nil else { return }
         watch = nil
+        watchState = .empty
         persist(watch, "watch")
         sharedStateDidChange()
     }
@@ -549,14 +552,14 @@ final class LeveretPhoneModel {
 
     /// Sets the watch recording that moves through this iPhone, or `nil` when no recording moves.
     func setRelay(_ progress: RecordingRelayProgress?) {
-        relay = progress
+        watchState.relay = progress
         sharedStateDidChange()
     }
 
     /// Sets the prepared runs that the watch reported in its cache.
     func setWatchHeldRunIds(_ ids: Set<String>) {
         guard ids != watchHeldRunIds else { return }
-        watchHeldRunIds = ids
+        watchState.heldRunIds = ids
         sharedStateDidChange()
     }
 
@@ -927,8 +930,10 @@ final class LeveretPhoneModel {
         return false
     }
 
+    /// Starts a session. The watch state of the earlier session never carries over.
     private func beginSession(api: PhoneAPI?) {
         sessionEpoch += 1
+        watchState = .empty
         self.api = api
         mode = api == nil ? .demo : .live
     }
