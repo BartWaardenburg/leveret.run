@@ -29,11 +29,7 @@ import {
 } from "../../leveret.ts";
 import { blockColor, blockMiddle } from "../../miniStrip.ts";
 import {
-  afterAnswer,
   isStored,
-  keptWrite,
-  MakeId,
-  NO_ANSWER,
   REFETCH_BUDGET,
   type ScheduleAnswer,
   ScheduleWrite,
@@ -42,6 +38,7 @@ import {
   todayOf,
   WriteSchedule,
 } from "../../scheduled.ts";
+import { afterAnswer, keptWrite, MakeId, NO_ANSWER, writerOf } from "../../write.ts";
 import { oldBanner } from "../../view.ts";
 import {
   type BalancePoint,
@@ -1192,7 +1189,9 @@ const builderBlocks = (
 
 /** Sends a write of the workout. */
 const sendWorkout = (userId: string, submission: WorkoutSubmission) =>
-  WriteWorkout.make({ userId, submission }).pipe(Command.afterRefetch(REFETCH_BUDGET));
+  WriteWorkout.make({ writer: writerOf(userId), submission }).pipe(
+    Command.afterRefetch(REFETCH_BUDGET),
+  );
 
 /** Sends a plan. */
 const sendPlan = (userId: string, submission: typeof Submission.Type) =>

@@ -23,12 +23,10 @@ import {
   SettingsTag,
   shownValue,
   userQueryArgs,
-  withAnswerLimit,
-  writeFailureText,
 } from "../leveret.ts";
-import { asUser } from "../pageUser.ts";
+import { Writer } from "../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
-import { NO_ANSWER } from "../scheduled.ts";
 import { ariaFlag, loading, oldBanner, readFailure } from "../view.ts";
 import { AccountCard } from "./settings/AccountCard.ts";
 import { McpTokensCard } from "./settings/McpTokensCard.ts";
@@ -74,26 +72,21 @@ type SettingsMessage = typeof SettingsMessage.Type;
 
 /** Saves a change of the settings with `PATCH /settings` and writes the answer into the cache. */
 class UpdateSettings extends Command.Service<UpdateSettings>()("leveret/UpdateSettings", {
-  args: { userId: Schema.String, patch: UpdateSettingsRequest },
+  args: { writer: Writer, patch: UpdateSettingsRequest },
   success: SettingsMessage,
   mode: "queue",
   invalidates: () => [SettingsTag],
-  writes: (message, { userId }) =>
+  writes: (message, { writer: { userId } }) =>
     message._tag === "SavedSettings" ? [GetSettings.set({ userId }, message.document)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, patch }) =>
-        client.settings.update({ payload: patch }).pipe(
-          withAnswerLimit,
-          Effect.match({
-            onSuccess: (document) => SettingsMessage.SavedSettings({ document }),
-            onFailure: (error) =>
-              SettingsMessage.FailedSettings({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, patch }) =>
+        send(writer, client.settings.update({ payload: patch }), {
+          stored: (document) => SettingsMessage.SavedSettings({ document }),
+          refused: (reason) => SettingsMessage.FailedSettings({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -389,7 +382,7 @@ export const SettingsPage = Html.component({
           failure: null,
           pending: { ...$.model.pending, ...patch },
           saving: $.model.saving + 1,
-        }).run(UpdateSettings.make({ userId: $.props.userId, patch })),
+        }).run(UpdateSettings.make({ writer: writerOf($.props.userId), patch })),
       SavedSettings: ($) => {
         const saving = Math.max(0, $.model.saving - 1);
         return $.evolve({ failure: null, saving, pending: saving === 0 ? {} : $.model.pending });

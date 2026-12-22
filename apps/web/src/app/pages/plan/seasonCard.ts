@@ -153,21 +153,7 @@ const coveredWeeks = (
 /** A phase of the season. */
 type Phase = SeasonWeek["phase"];
 
-/**
- * The phase that the band of each week shows. With `joinRace`, a race week
- * joins the band of the week before it, because the race column after the
- * strip marks the race. The week keeps its stored phase.
- */
-const bandPhases = (weeks: ReadonlyArray<SeasonWeek>, joinRace: boolean): ReadonlyArray<Phase> => {
-  let previous: Phase | null = null;
-  return Arr.map(weeks, (week) => {
-    const phase = joinRace && week.phase === "race" && previous !== null ? previous : week.phase;
-    previous = phase;
-    return phase;
-  });
-};
-
-/** The weeks from `index` on that share the band phase of the week at `index`. */
+/** The weeks from `index` on that share the phase of the week at `index`. */
 const phaseRun = (phases: ReadonlyArray<Phase>, index: number): number => {
   const phase = phases[index];
   let count = 0;
@@ -349,7 +335,7 @@ export const seasonCard = <M, R>(
   const covered = coveredWeeks(block.weeks, proposal);
   const currentWeek = activeWeekNumber(block.weeks, today);
   const peak = Arr.reduce([...applied, ...preview], 1, (high, week) => Math.max(high, week.load));
-  const bands = bandPhases(preview, goalRace !== null);
+  const bands = Arr.map(preview, ({ phase }) => phase);
   const longRuns = Arr.some(shownWeeks, (week) => week.longRunKm > 0);
   const longRunOf = (week: number): number | null =>
     longRuns

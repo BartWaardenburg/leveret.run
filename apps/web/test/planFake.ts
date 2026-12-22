@@ -28,8 +28,17 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type Answer, pending, type Received, samplePlan } from "./apiFake.ts";
 
-/** What happens to the next write: an answer, a failure, a stored write without an answer, a slow answer, or nothing. */
-type NextWrite = "answers" | "fails" | "loses the answer" | "waits" | "never arrives";
+/**
+ * What happens to the next write: an answer, a failure, a stored write with a
+ * failure or without an answer, a slow answer, or nothing.
+ */
+type NextWrite =
+  | "answers"
+  | "fails"
+  | "loses the answer"
+  | "stores in silence"
+  | "waits"
+  | "never arrives";
 
 export interface PlanServer {
   plan: TrainingPlan | null;
@@ -45,6 +54,10 @@ export interface PlanServer {
   next: NextWrite;
   /** Tells if a read of the list gets an answer. */
   reads: boolean;
+  /** Runs before the server handles a write, as a write of another tab that arrives first. */
+  beforeWrite: () => void;
+  /** Tells if a read of the scheduled runs gets no answer at all. */
+  weekHangs: boolean;
   readonly routes: Readonly<Record<string, (request: Received) => Answer>>;
 }
 
@@ -156,17 +169,23 @@ const applied = (
 
 /** Gives the answer of a write that `store` keeps, as `next` tells. */
 const write = (server: PlanServer, store: () => Answer): Answer => {
+  server.beforeWrite();
   const { next } = server;
   server.next = "answers";
   if (next === "fails" || next === "never arrives") {
     return next === "fails" ? down : pending;
   }
   const answer = store();
-  return next === "loses the answer"
-    ? down
-    : next === "waits"
-      ? { ...answer, delay: WAIT_MS }
-      : answer;
+  switch (next) {
+    case "loses the answer":
+      return down;
+    case "stores in silence":
+      return pending;
+    case "waits":
+      return { ...answer, delay: WAIT_MS };
+    default:
+      return answer;
+  }
 };
 
 const batch = (server: PlanServer, body: string): Answer => {
@@ -226,7 +245,7 @@ const putPlan = (server: PlanServer, body: string): Answer => {
   if (stored !== null && hasContent(stored, next)) {
     return planAnswer(stored);
   }
-  if (baseRevision !== undefined && baseRevision !== stored?.revision) {
+  if (baseRevision !== undefined && baseRevision !== (stored?.revision ?? 0)) {
     return conflict;
   }
   server.plan = {
@@ -239,7 +258,30 @@ const putPlan = (server: PlanServer, body: string): Answer => {
   return planAnswer(server.plan);
 };
 
-/** A dry run without a token. With the token of the difference, the server stores its plan. */
+/** The difference of a plan that the server stored: nothing is left to change, and the token is new. */
+export const withoutDifference = (
+  generation: GeneratePlanResponse,
+  plan: TrainingPlan,
+): GeneratePlanResponse => ({
+  ...generation,
+  applyToken: `${generation.applyToken}-next`,
+  weeks: Arr.map(generation.weeks, (week) => ({
+    ...week,
+    loadBefore: week.loadAfter,
+    longKmBefore: week.longKmAfter,
+    runsBefore: week.runsAfter,
+  })),
+  added: [],
+  changed: [],
+  removed: [],
+  plan: { ...plan, goalRace: generation.plan.goalRace },
+});
+
+/**
+ * A dry run without a token. With the token of the difference, the server
+ * stores its plan. A token works one time, because the stored plan gives
+ * another difference.
+ */
 const generate = (server: PlanServer, body: string): Answer => {
   const { applyToken } = Effect.runSync(
     Effect.orDie(Schema.decodeEffect(Schema.fromJsonString(GeneratePlanRequest))(body)),
@@ -263,9 +305,16 @@ const generate = (server: PlanServer, body: string): Answer => {
   server.plan = {
     ...server.generation.plan,
     revision: (server.plan?.revision ?? 0) + 1,
-    generation: { generatedAt: UPDATED_AT, rulesVersion: "rules-v1", revision: 1, stale: false },
+    generation: {
+      generatedAt: UPDATED_AT,
+      rulesVersion: "rules-v1",
+      revision: (server.plan?.generation?.revision ?? 0) + 1,
+      stale: false,
+    },
   };
-  return { status: 200, body: { ...server.generation, applied: true, plan: server.plan } };
+  const { generation } = server;
+  server.generation = withoutDifference(generation, server.plan);
+  return { status: 200, body: { ...generation, applied: true, plan: server.plan } };
 };
 
 /** A difference that gives the first week of the sample plan more load and one new run. */
@@ -302,6 +351,7 @@ const sampleGeneration: GeneratePlanResponse = {
   removed: [],
   plan: {
     ...samplePlan,
+    revision: (samplePlan.revision ?? 0) + 1,
     goalRace: samplePlan.goalRace ?? {
       name: "Race",
       date: "2027-03-07",
@@ -338,6 +388,8 @@ export const planServer = (
     workouts,
     next: "answers",
     reads: true,
+    beforeWrite: () => undefined,
+    weekHangs: false,
     routes: {
       "GET /plan": () => (server.reads ? planAnswer(server.plan) : down),
       "PUT /plan": ({ body }) => write(server, () => putPlan(server, body)),
@@ -355,18 +407,20 @@ export const planServer = (
             }
           : down,
       "/scheduled-runs": ({ query }) =>
-        server.reads
-          ? {
-              status: 200,
-              body: {
-                version: 1,
-                today: server.today,
-                timeZone: "UTC",
-                cpWatts: 288,
-                runs: listed(server, query),
-              },
-            }
-          : down,
+        server.weekHangs
+          ? pending
+          : server.reads
+            ? {
+                status: 200,
+                body: {
+                  version: 1,
+                  today: server.today,
+                  timeZone: "UTC",
+                  cpWatts: 288,
+                  runs: listed(server, query),
+                },
+              }
+            : down,
       "/workouts": () =>
         server.reads ? { status: 200, body: { version: 1, workouts: server.workouts } } : down,
       "POST /scheduled-runs/batch": ({ body }) => write(server, () => batch(server, body)),

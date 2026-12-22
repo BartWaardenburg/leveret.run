@@ -30,9 +30,9 @@ import {
   ListAccountSessions,
   shownValue,
   userQueryArgs,
-  writeFailureText,
 } from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { Writer } from "../../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../../write.ts";
 import { changesSession } from "../../sessionMarker.ts";
 import { loading, oldBanner, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
@@ -60,21 +60,19 @@ type AccountMessage = typeof AccountMessage.Type;
 
 /** Revokes one session of another device with `DELETE /account/sessions/:sessionId`. */
 class RevokeSession extends Command.Service<RevokeSession>()("leveret/RevokeSession", {
-  args: { userId: Schema.String, sessionId: Schema.String },
+  args: { writer: Writer, sessionId: Schema.String },
   success: AccountMessage,
   invalidates: () => [AccountTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, sessionId }) =>
-        client.account.revokeSession({ params: { sessionId } }).pipe(
-          Effect.match({
-            onSuccess: () => AccountMessage.RevokedSession(),
-            onFailure: (error) => AccountMessage.Failed({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, sessionId }) =>
+        send(writer, client.account.revokeSession({ params: { sessionId } }), {
+          stored: () => AccountMessage.RevokedSession(),
+          missing: () => AccountMessage.RevokedSession(),
+          refused: (reason) => AccountMessage.Failed({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -86,24 +84,24 @@ class RevokeSession extends Command.Service<RevokeSession>()("leveret/RevokeSess
  * deletion, so each tab of the browser checks its session again.
  */
 class ChangeDeletion extends Command.Service<ChangeDeletion>()("leveret/ChangeDeletion", {
-  args: { userId: Schema.String, schedule: Schema.Boolean },
+  args: { writer: Writer, schedule: Schema.Boolean },
   success: AccountMessage,
   invalidates: () => [AccountTag, GetSession],
-  writes: (message, { userId }) =>
+  writes: (message, { writer: { userId } }) =>
     message._tag === "ChangedDeletion" ? [GetAccountDeletion.set({ userId }, message.status)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, schedule }) =>
-        (schedule ? client.account.scheduleDeletion() : client.account.cancelDeletion()).pipe(
-          Effect.match({
-            onSuccess: (status) => AccountMessage.ChangedDeletion({ status }),
-            onFailure: (error) => AccountMessage.Failed({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-          changesSession,
-        );
+      return ({ writer, schedule }) =>
+        send(
+          writer,
+          schedule ? client.account.scheduleDeletion() : client.account.cancelDeletion(),
+          {
+            stored: (status) => AccountMessage.ChangedDeletion({ status }),
+            refused: (reason) => AccountMessage.Failed({ reason }),
+          },
+        ).pipe(changesSession);
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -455,6 +453,15 @@ export const AccountCard = Html.component({
     failure: Schema.NullOr(Schema.String),
   }),
   message: AccountMessage,
+  // After Back or Forward, no command waits for the answer of a write.
+  restore: ({ revoking, step, failure }) => {
+    const isWaiting = revoking !== null || step === "scheduling" || step === "cancelling";
+    return {
+      revoking: null,
+      step: isWaiting ? "idle" : step,
+      failure: isWaiting ? NO_ANSWER : failure,
+    };
+  },
   queries: {
     sessions: { query: ListAccountSessions, args: userQueryArgs },
     deletion: { query: GetAccountDeletion, args: userQueryArgs },
@@ -466,7 +473,7 @@ export const AccountCard = Html.component({
       ClickedRevoke: ($, { sessionId }) =>
         $.model.revoking === null
           ? $.evolve({ revoking: sessionId, failure: null }).run(
-              RevokeSession.make({ userId: $.props.userId, sessionId }),
+              RevokeSession.make({ writer: writerOf($.props.userId), sessionId }),
             )
           : $.evolve({}),
       RevokedSession: ($) => $.evolve({ revoking: null }),
@@ -475,13 +482,13 @@ export const AccountCard = Html.component({
       ConfirmedDeletion: ($) =>
         $.model.step === "confirming"
           ? $.evolve({ step: "scheduling", failure: null }).run(
-              ChangeDeletion.make({ userId: $.props.userId, schedule: true }),
+              ChangeDeletion.make({ writer: writerOf($.props.userId), schedule: true }),
             )
           : $.evolve({}),
       ClickedCancelDeletion: ($) =>
         $.model.step === "idle"
           ? $.evolve({ step: "cancelling", failure: null }).run(
-              ChangeDeletion.make({ userId: $.props.userId, schedule: false }),
+              ChangeDeletion.make({ writer: writerOf($.props.userId), schedule: false }),
             )
           : $.evolve({}),
       ChangedDeletion: ($) => $.evolve({ step: "idle" }),

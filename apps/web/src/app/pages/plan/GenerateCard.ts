@@ -9,11 +9,14 @@ import {
   type GeneratePlanResponse,
   GeneratePlanResponse as GeneratePlanResponseSchema,
   type PlanRun,
+  type PlanWeekDiff,
 } from "@leveret/contract/Generation";
+import { type PlanPhase, TrainingPlan } from "@leveret/contract/Plan";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -21,20 +24,21 @@ import { compareTable } from "../../compareTable.ts";
 import { dayMonthText } from "../../dateText.ts";
 import { numberText, signedTenths, signedWhole } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
-import {
-  GetPlan,
-  isConflict,
-  LeveretClient,
-  PlanTag,
-  ScheduleTag,
-  withAnswerLimit,
-  writeFailureText,
-} from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { GetPlan, LeveretClient, PlanTag, ScheduleTag } from "../../leveret.ts";
+import { Writer } from "../../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../../write.ts";
 import { PHASE_NAMES } from "../../plan.ts";
 import { AppRoute } from "../../routes.ts";
-import { NO_ANSWER } from "../../scheduled.ts";
 import { distanceNumber } from "../../units.ts";
+
+/** The name of each state of a generation. */
+const STATE_NAMES = { none: "Not made", current: "Current", stale: "Changed" } as const;
+
+/** The stored plan and the unit that the dialog compares with. */
+interface DialogContext {
+  readonly saved: TrainingPlan | null;
+  readonly unit: DistanceUnit;
+}
 
 /** Why the server makes no plan. */
 const RefusalReason = PlanRefusedError.fields.reason;
@@ -53,11 +57,11 @@ type GenerateAnswer = typeof GenerateAnswer.Type;
 
 /** Asks for a difference, or writes the difference of a token, with `POST /plan/generate`. */
 class GeneratePlan extends Command.Service<GeneratePlan>()("leveret/GeneratePlan", {
-  args: { userId: Schema.String, applyToken: Schema.NullOr(Schema.String) },
+  args: { writer: Writer, applyToken: Schema.NullOr(Schema.String) },
   success: GenerateAnswer,
   mode: "queue",
   invalidates: ({ applyToken }) => (applyToken === null ? [] : [PlanTag, ScheduleTag]),
-  writes: (answer, { userId }) =>
+  writes: (answer, { writer: { userId } }) =>
     answer._tag === "Planned" && answer.response.applied
       ? [GetPlan.set({ userId }, { version: 1, plan: answer.response.plan })]
       : [],
@@ -65,22 +69,15 @@ class GeneratePlan extends Command.Service<GeneratePlan>()("leveret/GeneratePlan
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, applyToken }) =>
-        client.plan.generate({ payload: applyToken === null ? {} : { applyToken } }).pipe(
-          withAnswerLimit,
-          Effect.match({
-            onSuccess: (response) => GenerateAnswer.Planned({ response }),
-            onFailure: (error) => {
-              if (Schema.is(PlanRefusedError)(error)) {
-                return GenerateAnswer.Refused({ reason: error.reason });
-              }
-              return isConflict(error)
-                ? GenerateAnswer.Conflicted()
-                : GenerateAnswer.Failed({ reason: writeFailureText(error) });
-            },
-          }),
-          asUser(userId),
-        );
+      return ({ writer, applyToken }) =>
+        send(writer, client.plan.generate({ payload: applyToken === null ? {} : { applyToken } }), {
+          stored: (response) => GenerateAnswer.Planned({ response }),
+          conflicted: () => GenerateAnswer.Conflicted(),
+          refused: (reason, error) =>
+            Schema.is(PlanRefusedError)(error)
+              ? GenerateAnswer.Refused({ reason: error.reason })
+              : GenerateAnswer.Failed({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -117,24 +114,72 @@ const REFUSALS: Readonly<Record<RefusalReason, string>> = {
   "invalid-date": "Plan has a date that does not exist",
 };
 
-/** Tells if a difference changes nothing. */
-const isEmpty = ({ weeks, added, changed, removed }: GeneratePlanResponse): boolean =>
+/** The state of the generation of a stored plan. */
+const generatedState = (plan: TrainingPlan | null): "none" | "current" | "stale" => {
+  const generation = plan?.generation;
+  if (generation === undefined) {
+    return "none";
+  }
+  return generation.stale ? "stale" : "current";
+};
+
+/**
+ * Tells if an apply stores something. The server decides: a dry run gives the
+ * stored plan when nothing changes, and else a plan with the next revision and
+ * a new time. Another device can store the next revision after the dry run,
+ * so the time counts too.
+ */
+const hasChange = ({ plan }: GeneratePlanResponse, saved: TrainingPlan | null): boolean =>
+  plan.revision !== saved?.revision ||
+  plan.generation?.generatedAt !== saved?.generation?.generatedAt;
+
+/** The phase of the stored week that starts on a day, or `null` without one. */
+const storedPhase = (saved: TrainingPlan | null, weekStart: string): PlanPhase | null =>
+  Option.match(
+    Arr.findFirst(saved?.blockWeeks ?? [], ({ startDate }) => startDate === weekStart),
+    { onNone: () => null, onSome: ({ phase }) => phase },
+  );
+
+/** Tells if a week gets another phase. */
+const changesPhase = (saved: TrainingPlan | null, { weekStart, phase }: PlanWeekDiff): boolean => {
+  const before = storedPhase(saved, weekStart);
+  return before !== null && before !== phase;
+};
+
+/** Tells if the weeks and the runs of a difference look the same before and after. */
+const looksEqual = (
+  { weeks, added, changed, removed }: GeneratePlanResponse,
+  saved: TrainingPlan | null,
+): boolean =>
   added.length + changed.length + removed.length === 0 &&
   Arr.every(
     weeks,
     (week) =>
       Math.round(week.loadBefore) === Math.round(week.loadAfter) &&
-      week.longKmBefore === week.longKmAfter,
+      week.longKmBefore === week.longKmAfter &&
+      !changesPhase(saved, week),
   );
 
 /** The change of each week. */
-const weeksTable = <M>(h: Html.H<M>, { weeks }: GeneratePlanResponse, unit: DistanceUnit) => {
+const weeksTable = <M>(
+  h: Html.H<M>,
+  { weeks }: GeneratePlanResponse,
+  saved: TrainingPlan | null,
+  unit: DistanceUnit,
+) => {
+  const hasPhases = Arr.some(weeks, (week) => changesPhase(saved, week));
+  const phaseCells = ({ weekStart, phase }: PlanWeekDiff): ReadonlyArray<string> => {
+    const before = storedPhase(saved, weekStart);
+    return hasPhases
+      ? [before === null ? "" : PHASE_NAMES[before], PHASE_NAMES[phase]]
+      : [PHASE_NAMES[phase]];
+  };
   const long = (km: number): string => distanceNumber(km * 1000, unit, 1);
   return compareTable(h, {
     label: "Plan change",
     columns: [
       "Week",
-      "Phase",
+      ...(hasPhases ? ["Phase before", "Phase after"] : ["Phase"]),
       "Load before",
       "Load after",
       `Long ${unit} before`,
@@ -144,12 +189,12 @@ const weeksTable = <M>(h: Html.H<M>, { weeks }: GeneratePlanResponse, unit: Dist
       "Kept",
       "Fitness rise",
     ],
-    strong: [2, 4, 6],
+    strong: hasPhases ? [1, 3, 5, 7] : [2, 4, 6],
     rows: Arr.map(weeks, (week) => ({
       key: week.weekStart,
       name: dayMonthText(week.weekStart),
       cells: [
-        PHASE_NAMES[week.phase],
+        ...phaseCells(week),
         numberText(week.loadBefore),
         numberText(week.loadAfter),
         long(week.longKmBefore),
@@ -204,13 +249,42 @@ const changedTable = <M>(h: Html.H<M>, { changed }: GeneratePlanResponse) =>
         })),
       });
 
-const difference = <M>(h: Html.H<M>, response: GeneratePlanResponse, unit: DistanceUnit) =>
-  isEmpty(response)
+/** The number and the state of the plan, for a change that no week and no run shows. */
+const versionTable = <M>(
+  h: Html.H<M>,
+  { plan }: GeneratePlanResponse,
+  saved: TrainingPlan | null,
+) =>
+  compareTable(h, {
+    label: "Plan version",
+    columns: ["Plan", "Before", "After"],
+    strong: [1],
+    rows: [
+      {
+        key: "version",
+        name: "Version",
+        cells: [String(saved?.generation?.revision ?? ""), String(plan.generation?.revision ?? "")],
+      },
+      {
+        key: "state",
+        name: "State",
+        cells: [STATE_NAMES[generatedState(saved)], STATE_NAMES[generatedState(plan)]],
+      },
+    ],
+  });
+
+const difference = <M>(
+  h: Html.H<M>,
+  response: GeneratePlanResponse,
+  { saved, unit }: DialogContext,
+) =>
+  !hasChange(response, saved)
     ? h.p.class("rr-muted").children("No changes")
     : h.div
         .class("rr-plan-difference")
         .children(
-          weeksTable(h, response, unit),
+          looksEqual(response, saved) ? versionTable(h, response, saved) : null,
+          weeksTable(h, response, saved, unit),
           runsTable(h, "Added", response.added),
           changedTable(h, response),
           runsTable(h, "Removed", response.removed),
@@ -228,8 +302,12 @@ const refusalText = (h: Html.H<GenerateMessage>, reason: keyof typeof REFUSALS) 
     );
 
 /** Tells that the difference is new because the plan changed after the first one. */
-const changedNotice = (h: Html.H<GenerateMessage>, response: GeneratePlanResponse) =>
-  isEmpty(response)
+const changedNotice = (
+  h: Html.H<GenerateMessage>,
+  response: GeneratePlanResponse,
+  saved: TrainingPlan | null,
+) =>
+  !hasChange(response, saved)
     ? null
     : h.p.attr("role", "alert").class("rr-alert").children("Changed elsewhere");
 
@@ -237,7 +315,7 @@ const changedNotice = (h: Html.H<GenerateMessage>, response: GeneratePlanRespons
 const dialogBody = (
   h: Html.H<GenerateMessage>,
   generation: Generation,
-  unit: DistanceUnit,
+  context: DialogContext,
 ): View.Input<GenerateMessage> => {
   switch (generation._tag) {
     case "Closed":
@@ -249,25 +327,29 @@ const dialogBody = (
         .children(h.i.class("rr-skeleton"), h.i.class("rr-skeleton"), h.i.class("rr-skeleton"));
     case "Preview":
       return [
-        generation.changed ? changedNotice(h, generation.response) : null,
-        difference(h, generation.response, unit),
+        generation.changed ? changedNotice(h, generation.response, context.saved) : null,
+        difference(h, generation.response, context),
       ];
     case "Applying":
-      return difference(h, generation.response, unit);
+      return difference(h, generation.response, context);
     case "Refused":
       return refusalText(h, generation.reason);
     case "Failed":
       return [
-        generation.response === null ? null : difference(h, generation.response, unit),
+        generation.response === null ? null : difference(h, generation.response, context),
         h.p.attr("role", "alert").class("rr-alert").children(generation.reason),
       ];
   }
 };
 
 /** The buttons of the dialog. */
-const dialogActions = (h: Html.H<GenerateMessage>, generation: Generation) => {
+const dialogActions = (
+  h: Html.H<GenerateMessage>,
+  generation: Generation,
+  saved: TrainingPlan | null,
+) => {
   const isApplying = generation._tag === "Applying";
-  const canApply = generation._tag === "Preview" && !isEmpty(generation.response);
+  const canApply = generation._tag === "Preview" && hasChange(generation.response, saved);
   const main = (text: string, message: GenerateMessage, off: boolean) =>
     h.button
       .key("main")
@@ -292,7 +374,7 @@ const dialogActions = (h: Html.H<GenerateMessage>, generation: Generation) => {
 };
 
 const ask = (userId: string, request: number, applyToken: string | null) =>
-  GeneratePlan.make({ userId, applyToken }).pipe(
+  GeneratePlan.make({ writer: writerOf(userId), applyToken }).pipe(
     Command.map((answer) => GenerateMessage.Answered({ request, answer })),
   );
 
@@ -301,8 +383,7 @@ export const GenerateCard = Html.component({
   name: "GenerateCard",
   props: Schema.Struct({
     userId: Schema.String,
-    /** The state of the last generation, or `none` for a plan that no generation made. */
-    generated: Schema.Literals(["none", "current", "stale"]),
+    saved: Schema.NullOr(TrainingPlan),
     unit: Schema.Literals(["km", "mi"]),
     /** `true` while a change of the plan is open. */
     blocked: Schema.Boolean,
@@ -400,7 +481,8 @@ export const GenerateCard = Html.component({
       },
     },
     view: (h, { generation }) => {
-      const { generated, blocked, unit, shown } = h.props;
+      const { saved, blocked, unit, shown } = h.props;
+      const generated = generatedState(saved);
       const isOpen = generation._tag !== "Closed" && shown;
       return h.div.class("rr-plan-generate").children(
         generated === "stale" ? h.span.class("rr-plan-tag").children("Changed") : null,
@@ -421,8 +503,8 @@ export const GenerateCard = Html.component({
                   .class("rr-dialog-body")
                   .children(
                     h.h2("Plan change"),
-                    dialogBody(h, generation, unit),
-                    dialogActions(h, generation),
+                    dialogBody(h, generation, { saved, unit }),
+                    dialogActions(h, generation, saved),
                   )
               : null,
           ),

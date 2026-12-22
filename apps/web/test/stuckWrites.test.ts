@@ -16,6 +16,7 @@ import { AppRoute } from "../src/app/routes.ts";
 import {
   type ApiFake,
   apiRoutes,
+  bodiesOf,
   pending,
   prepareRoutes,
   sampleRoute,
@@ -171,10 +172,18 @@ describe("the route builder without an answer", () => {
     }),
     "POST /routes/snap": { status: 200, body: snapped },
     "POST /routes": ({ body }) => {
-      const { name, shape, polyline, controlPoints } = decodeRoute(body);
+      const { id, name, shape, polyline, controlPoints } = decodeRoute(body);
+      if (lost.route !== null) {
+        return lost.route.id === id
+          ? { status: 200, body: { version: 1, route: lost.route } }
+          : {
+              status: 409,
+              body: { _tag: "@leveret/contract/ConflictError", message: "The route changed." },
+            };
+      }
       lost.route = {
         ...sampleRoute,
-        id: "route_new",
+        id: id ?? "route_new",
         name,
         shape,
         polyline,
@@ -183,8 +192,7 @@ describe("the route builder without an answer", () => {
       return pending;
     },
   });
-  const saves = () =>
-    Arr.filter(sent(noSave, "POST"), ({ url }) => Str.endsWith("/routes")(url)).length;
+  const saves = () => Arr.filter(sent(noSave, "POST"), ({ url }) => Str.endsWith("/routes")(url));
 
   layer(services("/prepare/routes/new", noSave), { buildPerTest: true })((it) => {
     it.effect("ends the save, and a second save makes no second route", () =>
@@ -195,7 +203,9 @@ describe("the route builder without an answer", () => {
         yield* play.expect(Locator.text(NO_ANSWER)).toExist();
         yield* play.click(button("Save route"));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Route saved: New route");
-        expect(saves()).toBe(1);
+        const [first, second, ...others] = yield* bodiesOf(saves());
+        expect(second).toStrictEqual(first);
+        expect(others).toHaveLength(0);
       }),
     );
   });

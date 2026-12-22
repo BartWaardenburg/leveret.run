@@ -23,9 +23,9 @@ import {
   LeveretClient,
   ListMcpTokens,
   userQueryArgs,
-  writeFailureText,
 } from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { Writer } from "../../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../../write.ts";
 import { headCell, loading, oldBanner, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
@@ -69,43 +69,38 @@ type McpMessage = typeof McpMessage.Type;
 
 /** Creates a token with `POST /account/mcp-tokens`. */
 class CreateMcpToken extends Command.Service<CreateMcpToken>()("leveret/CreateMcpToken", {
-  args: { userId: Schema.String, label: Schema.String, scopes: Schema.Array(McpScope) },
+  args: { writer: Writer, label: Schema.String, scopes: Schema.Array(McpScope) },
   success: McpMessage,
   invalidates: () => [AccountTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, label, scopes }) =>
-        client.account.createMcpToken({ payload: { label, scopes } }).pipe(
-          Effect.match({
-            onSuccess: (created) =>
-              McpMessage.CreatedToken({ label: created.token.label, plaintext: created.plaintext }),
-            onFailure: (error) => McpMessage.Failed({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, label, scopes }) =>
+        send(writer, client.account.createMcpToken({ payload: { label, scopes } }), {
+          stored: (created) =>
+            McpMessage.CreatedToken({ label: created.token.label, plaintext: created.plaintext }),
+          refused: (reason) => McpMessage.Failed({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
 /** Revokes a token with `DELETE /account/mcp-tokens/:tokenId`. */
 class RevokeMcpToken extends Command.Service<RevokeMcpToken>()("leveret/RevokeMcpToken", {
-  args: { userId: Schema.String, tokenId: Schema.String },
+  args: { writer: Writer, tokenId: Schema.String },
   success: McpMessage,
   invalidates: () => [AccountTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, tokenId }) =>
-        client.account.revokeMcpToken({ params: { tokenId } }).pipe(
-          Effect.match({
-            onSuccess: () => McpMessage.RevokedToken(),
-            onFailure: (error) => McpMessage.Failed({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, tokenId }) =>
+        send(writer, client.account.revokeMcpToken({ params: { tokenId } }), {
+          stored: () => McpMessage.RevokedToken(),
+          missing: () => McpMessage.RevokedToken(),
+          refused: (reason) => McpMessage.Failed({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -284,6 +279,11 @@ export const McpTokensCard = Html.component({
     failure: Schema.NullOr(Schema.String),
   }),
   message: McpMessage,
+  // After Back or Forward, no command waits for the answer of a write.
+  restore: (model) =>
+    model.busy._tag === "Idle"
+      ? model
+      : { ...model, busy: { _tag: "Idle" as const }, failure: NO_ANSWER },
   queries: { tokens: { query: ListMcpTokens, args: userQueryArgs } },
 })
   .make({
@@ -319,7 +319,7 @@ export const McpTokensCard = Html.component({
           return $.evolve({ failure: "Choose at least one permission." });
         }
         return $.evolve({ busy: { _tag: "Creating" }, failure: null, secret: null }).run(
-          CreateMcpToken.make({ userId: $.props.userId, label, scopes: $.model.scopes }),
+          CreateMcpToken.make({ writer: writerOf($.props.userId), label, scopes: $.model.scopes }),
         );
       },
       CreatedToken: ($, { label, plaintext }) =>
@@ -333,7 +333,7 @@ export const McpTokensCard = Html.component({
       ClickedRevoke: ($, { tokenId }) =>
         $.model.busy._tag === "Idle"
           ? $.evolve({ busy: { _tag: "Revoking", tokenId }, failure: null }).run(
-              RevokeMcpToken.make({ userId: $.props.userId, tokenId }),
+              RevokeMcpToken.make({ writer: writerOf($.props.userId), tokenId }),
             )
           : $.evolve({}),
       RevokedToken: ($) => $.evolve({ busy: { _tag: "Idle" } }),

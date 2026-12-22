@@ -16,17 +16,11 @@ import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Command, UiSchema } from "effect/ui";
-import {
-  GetPlan,
-  isConflict,
-  LeveretClient,
-  PlanTag,
-  withAnswerLimit,
-  writeFailureText,
-} from "./leveret.ts";
-import { asUser } from "./pageUser.ts";
+import { GetPlan, LeveretClient, PlanTag } from "./leveret.ts";
+import { Writer } from "./pageUser.ts";
+import { send, writerOf } from "./write.ts";
 import { type PlanBlock, planRequest, withAdaptation } from "./plan.ts";
-import { NO_ANSWER, REFETCH_BUDGET } from "./scheduled.ts";
+import { REFETCH_BUDGET } from "./scheduled.ts";
 
 /** The block weeks and the adaptations of a plan. */
 export const PlanBlockSchema = Schema.Struct({
@@ -93,49 +87,26 @@ const holds = (plan: TrainingPlan | null, { goalRace, block }: PlanSubmission): 
   Equal.equals(contentOf(plan), { goalRace, block });
 
 /**
- * Sends a submission with `PUT /plan`. A write without a base revision
- * replaces each stored plan, so a first plan reads the server before it
- * writes: a plan that is there is a conflict, or the result of this write.
+ * Sends a submission with `PUT /plan`. The server checks its base revision in
+ * the transaction of the write, also for a first plan.
  */
 class PutPlan extends Command.Service<PutPlan>()("leveret/PutPlan", {
-  args: { userId: Schema.String, submission: PlanSubmission },
+  args: { writer: Writer, submission: PlanSubmission },
   success: PlanAnswer,
   mode: "queue",
   invalidates: () => [PlanTag],
-  writes: (answer, { userId }) =>
+  writes: (answer, { writer: { userId } }) =>
     answer._tag === "Written" ? [GetPlan.set({ userId }, answer.document)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      const put = ({ goalRace, block, baseRevision }: PlanSubmission) =>
-        Effect.map(
-          client.plan.put({ payload: planRequest(goalRace, block, baseRevision) }),
-          (document) => PlanAnswer.Written({ document }),
-        );
-      const putFirst = (submission: PlanSubmission) =>
-        Effect.flatMap(client.plan.get(), (document) => {
-          if (document.plan === null) {
-            return put(submission);
-          }
-          return Effect.succeed(
-            holds(document.plan, submission)
-              ? PlanAnswer.Written({ document })
-              : PlanAnswer.Conflicted(),
-          );
+      return ({ writer, submission: { goalRace, block, baseRevision } }) =>
+        send(writer, client.plan.put({ payload: planRequest(goalRace, block, baseRevision) }), {
+          stored: (document) => PlanAnswer.Written({ document }),
+          conflicted: () => PlanAnswer.Conflicted(),
+          refused: (reason) => PlanAnswer.Refused({ reason }),
         });
-      return ({ userId, submission }) =>
-        (submission.baseRevision === null ? putFirst(submission) : put(submission)).pipe(
-          withAnswerLimit,
-          Effect.catch((error) =>
-            Effect.succeed(
-              isConflict(error)
-                ? PlanAnswer.Conflicted()
-                : PlanAnswer.Refused({ reason: writeFailureText(error) }),
-            ),
-          ),
-          asUser(userId),
-        );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -149,36 +120,10 @@ export const sendPlan = <M>(
   submission: PlanSubmission,
   answered: (submissionId: number, answer: PlanAnswer) => M,
 ): Command.Mapped<ReturnType<typeof PutPlan.make>, M> =>
-  PutPlan.make({ userId, submission }).pipe(
+  PutPlan.make({ writer: writerOf(userId), submission }).pipe(
     Command.map((answer) => answered(submission.id, answer)),
     Command.afterRefetch(REFETCH_BUDGET),
   );
-
-/** The write after the answer of a submission, or the same write for the answer of another one. */
-export const afterPlanAnswer = (
-  write: PlanWrite,
-  submissionId: number,
-  answer: PlanAnswer,
-): PlanWrite => {
-  if (write._tag !== "Sending" || write.submission.id !== submissionId) {
-    return write;
-  }
-  const { submission } = write;
-  switch (answer._tag) {
-    case "Written":
-      return PlanWrite.Idle();
-    case "Conflicted":
-      return PlanWrite.Conflicted({ submission });
-    case "Refused":
-      return PlanWrite.Failed({ submission, reason: answer.reason });
-  }
-};
-
-/** The write that the history keeps: no command waits for an answer after Back or Forward. */
-export const keptPlanWrite = (write: PlanWrite): PlanWrite =>
-  write._tag === "Sending"
-    ? PlanWrite.Failed({ submission: write.submission, reason: NO_ANSWER })
-    : write;
 
 /** Tells if a stored plan holds the result of a failed write: then only its answer was lost. */
 export const isStoredPlan = (write: PlanWrite, plan: TrainingPlan | null): boolean =>

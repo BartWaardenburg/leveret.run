@@ -22,24 +22,25 @@ import {
   shownSettings,
   userQueryArgs,
 } from "./leveret.ts";
-import { asUser } from "./pageUser.ts";
+import { Writer } from "./pageUser.ts";
+import { send, writerOf } from "./write.ts";
 
 class SendTimeZone extends Command.Service<SendTimeZone>()("leveret/SendTimeZone", {
-  args: { userId: Schema.String, timeZone: Schema.String },
+  args: { writer: Writer, timeZone: Schema.String },
   success: Schema.NullOr(SettingsDocument),
   mode: "queue",
   invalidates: () => [SettingsTag, ScheduleTag, RunsTag],
-  writes: (document, { userId }) =>
+  writes: (document, { writer: { userId } }) =>
     document === null ? [] : [GetSettings.set({ userId }, document)],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, timeZone }) =>
-        client.settings.update({ payload: { timeZone } }).pipe(
-          Effect.orElseSucceed(() => null),
-          asUser(userId),
-        );
+      return ({ writer, timeZone }) =>
+        send(writer, client.settings.update({ payload: { timeZone } }), {
+          stored: (document) => document,
+          refused: () => null,
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -61,7 +62,9 @@ export const TimeZoneSync = Html.component({
         return shownSettings($.queries.settings)?.timeZone === device
           ? next
           : next.run(
-              SendTimeZone.make({ userId: $.props.userId, timeZone: device }).pipe(Command.asNoop),
+              SendTimeZone.make({ writer: writerOf($.props.userId), timeZone: device }).pipe(
+                Command.asNoop,
+              ),
             );
       },
     },

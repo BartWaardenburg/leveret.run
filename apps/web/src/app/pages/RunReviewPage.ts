@@ -63,9 +63,9 @@ import {
   shownRuns,
   shownValue,
   userQueryArgs,
-  writeFailureText,
 } from "../leveret.ts";
-import { asUser } from "../pageUser.ts";
+import { Writer } from "../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { distanceNumber, distanceText, paceIn, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
 import { plannedCard, plannedLine } from "./review/PlannedCard.ts";
 import { MapCanvas } from "../map/MapCanvas.ts";
@@ -1183,23 +1183,20 @@ const review = (
  * API keeps the original recording, so a restore can undo the trim.
  */
 class TrimRun extends Command.Service<TrimRun>()("leveret/TrimRun", {
-  args: { userId: Schema.String, runId: Schema.String, startSec: Schema.Int, endSec: Schema.Int },
+  args: { writer: Writer, runId: Schema.String, startSec: Schema.Int, endSec: Schema.Int },
   success: ReviewMessage,
   invalidates: () => [RunsTag, ShoesTag],
-  writes: (message, { userId, runId }) =>
+  writes: (message, { writer: { userId }, runId }) =>
     message._tag === "TrimmedRun" ? [GetRun.set({ userId, runId }, message.document)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, runId, startSec, endSec }) =>
-        client.runs.trim({ params: { runId }, payload: { startSec, endSec } }).pipe(
-          Effect.match({
-            onSuccess: (document) => ReviewMessage.TrimmedRun({ document }),
-            onFailure: (error) => ReviewMessage.FailedTrim({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, runId, startSec, endSec }) =>
+        send(writer, client.runs.trim({ params: { runId }, payload: { startSec, endSec } }), {
+          stored: (document) => ReviewMessage.TrimmedRun({ document }),
+          refused: (reason) => ReviewMessage.FailedTrim({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -1237,6 +1234,11 @@ export const RunReviewPage = Html.component({
   props: Schema.Struct({ userId: Schema.String, runId: Schema.String, shown: Schema.Boolean }),
   model: ReviewModel,
   message: ReviewMessage,
+  // After Back or Forward, no command waits for the answer of a trim.
+  restore: (model) =>
+    model.trim === "applying"
+      ? { ...model, trim: "confirming" as const, trimFailure: NO_ANSWER }
+      : model,
   queries: {
     run: {
       query: GetRun,
@@ -1290,7 +1292,7 @@ export const RunReviewPage = Html.component({
         }
         return $.evolve({ trim: "applying", trimFailure: null }).run(
           TrimRun.make({
-            userId: $.props.userId,
+            writer: writerOf($.props.userId),
             runId: detail.run.id,
             ...trimRequest(detail, $.model.selection),
           }),

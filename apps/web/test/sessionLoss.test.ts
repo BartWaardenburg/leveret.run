@@ -75,6 +75,8 @@ interface Browser {
   checks: number;
   /** Holds each write of `/plan` until it completes. */
   holdsPlan: Deferred.Deferred<void> | null;
+  /** Holds each read of the settings until it completes. */
+  holdsSettings: Deferred.Deferred<void> | null;
   /** The day of the scheduled deletion of the account. */
   deletion: string | null;
 }
@@ -91,6 +93,7 @@ const freshBrowser: Browser = {
   refuses: [],
   checks: 0,
   holdsPlan: null,
+  holdsSettings: null,
   deletion: null,
 };
 
@@ -213,6 +216,13 @@ const api = HttpClient.make((request, url) =>
     }
     if (request.method === "PUT" && browser.holdsPlan !== null) {
       yield* Deferred.await(browser.holdsPlan);
+    }
+    if (
+      url.pathname === "/settings" &&
+      request.method === "GET" &&
+      browser.holdsSettings !== null
+    ) {
+      yield* Deferred.await(browser.holdsSettings);
     }
     const { status, body } = answerOf(request.method, url.pathname, bodyText(request));
     return HttpClientResponse.fromWeb(request, Response.json(body, { status }));
@@ -1000,6 +1010,57 @@ describe("a session that ends while a page is open", () => {
     );
   });
 
+  layer(appTest("/plan"), { buildPerTest: true })("/plan after a new sign-in", (it) => {
+    it.effect("keeps the draft of the new user when the answer of the earlier one arrives", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        const held = yield* Deferred.make<void>();
+        browser.holdsPlan = held;
+        yield* play.click(storeGoal);
+        yield* inOtherTab("user-2");
+        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
+        yield* play.type(goal, "5:10:00");
+
+        yield* Deferred.succeed(held, undefined);
+        yield* TestHost.settle;
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:10:00");
+        expect(isDisabled(play, "Save goal")).toBe(false);
+      }),
+    );
+
+    it.effect("keeps a newer draft when an answer arrives after the time limit", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        const held = yield* Deferred.make<void>();
+        browser.holdsPlan = held;
+        yield* play.click(storeGoal);
+        yield* TestClock.adjust("30 seconds");
+        yield* play.type(goal, "5:10:00");
+        yield* Deferred.succeed(held, undefined);
+        yield* TestHost.settle;
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:10:00");
+        expect(isDisabled(play, "Save goal")).toBe(false);
+      }),
+    );
+  });
+
+  layer(appTest("/settings"), { buildPerTest: true })("a write that reads first", (it) => {
+    it.effect("sends nothing after the session changed during its read", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.type(HtmlLocator.label("Z2 to Z3"), "88");
+        const held = yield* Deferred.make<void>();
+        browser.holdsSettings = held;
+        yield* play.click(HtmlLocator.role("button", { name: "Save zones" }));
+        yield* inOtherTab(null);
+        yield* inOtherTab("user-1");
+        yield* Deferred.succeed(held, undefined);
+        yield* TestHost.settle;
+        expect(browser.writes).toStrictEqual([]);
+      }),
+    );
+  });
+
   /** The pages that keep their values after a failed read, with the path of the read. */
   const OLD_PAGES = [
     ["/runs", "/runs"],
@@ -1109,7 +1170,7 @@ describe("a session that ends while a page is open", () => {
         yield* play.type(HtmlLocator.label("Title"), "Hill reps");
         yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
         expect(Arr.map(browser.writes, ({ path, body }) => [path, body])).toStrictEqual([
-          [`/runs/${sampleRun.id}`, '{"title":"Hill reps"}'],
+          [`/runs/${sampleRun.id}`, `{"title":"Hill reps","baseChangeSeq":${sampleRun.changeSeq}}`],
         ]);
       }),
     );

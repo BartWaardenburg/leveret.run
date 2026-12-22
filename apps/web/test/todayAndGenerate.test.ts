@@ -15,7 +15,13 @@ import { App } from "../src/app/App.ts";
 import { DeviceTimeZone } from "../src/app/days.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { type ApiFake, apiRoutes, posted, prepareRoutes, samplePlan } from "./apiFake.ts";
-import { plannedRun, type PlanServer, planServer, workoutOf } from "./planFake.ts";
+import {
+  plannedRun,
+  type PlanServer,
+  planServer,
+  withoutDifference,
+  workoutOf,
+} from "./planFake.ts";
 
 const TODAY = "2026-12-22";
 const button = (name: string) => HtmlLocator.role("button", { name });
@@ -119,16 +125,20 @@ describe("the workouts for today", () => {
   );
 
   pageTest(
-    "keep an add without an answer and store it once on Retry",
+    "keep an add whose answer is lost and store one run on Retry",
     (server) => {
       server.candidates = candidates;
-      server.next = "never arrives";
+      server.next = "stores in silence";
     },
     (play, server) =>
       Effect.gen(function* () {
-        yield* play.click(button(`Add ${workoutOf("easy").name}`));
+        const add = button(`Add ${workoutOf("easy").name}`);
+        yield* play.expect(add).toExist();
+        server.weekHangs = true;
+        yield* play.click(add);
         yield* noTime;
         yield* play.expect(inToday(alert)).toHaveText(/Leveret does not answer\./u);
+        server.weekHangs = false;
         yield* play.click(inToday(button("Retry")));
         yield* play.expect(today).toBeAbsent();
         expect(server.runs).toHaveLength(1);
@@ -174,19 +184,23 @@ describe("the generation of the plan", () => {
   );
 
   pageTest(
-    "ends an apply without an answer, and Retry stores it",
+    "ends an apply whose answer is lost, and Retry stores no second version",
     () => undefined,
     (play, server) =>
       Effect.gen(function* () {
         yield* play.click(button("Build plan"));
         yield* play.expect(table).toExist();
-        server.next = "never arrives";
+        server.next = "stores in silence";
+        server.reads = false;
         yield* play.click(inDialog(button("Apply plan change")));
         yield* noTime;
         yield* play.expect(inDialog(alert)).toHaveText("Leveret does not answer.");
+        server.reads = true;
         yield* play.click(inDialog(button("Retry")));
-        yield* play.expect(table).toBeAbsent();
-        expect(server.plan?.generation).toBeDefined();
+        yield* play.expect(inDialog(Locator.text("No changes"))).toExist();
+        yield* play.expect(inDialog(alert)).toBeAbsent();
+        expect(server.plan?.revision).toBe((samplePlan.revision ?? 0) + 1);
+        expect(server.plan?.generation?.revision).toBe(1);
       }),
   );
 
@@ -199,6 +213,74 @@ describe("the generation of the plan", () => {
       };
     },
     (play) => play.expect(Locator.className("rr-plan-generate")).toHaveText("ChangedRebuild plan"),
+  );
+
+  const generation = { generatedAt: 1, rulesVersion: "rules-v1", revision: 4, stale: true };
+  const apply = inDialog(button("Apply plan change"));
+
+  pageTest(
+    "can apply a new version of a changed plan when each week keeps its numbers",
+    (server) => {
+      server.plan = { ...samplePlan, generation };
+      server.generation = withoutDifference(server.generation, {
+        ...samplePlan,
+        revision: 5,
+        generation: { ...generation, generatedAt: 2, revision: 5, stale: false },
+      });
+    },
+    (play, server) =>
+      Effect.gen(function* () {
+        yield* play.click(button("Rebuild plan"));
+        yield* play
+          .expect(inDialog(HtmlLocator.role("table", { name: "Plan version" })))
+          .toHaveText(/Version45StateChangedCurrent$/u);
+        yield* play.click(apply);
+        yield* play.expect(table).toBeAbsent();
+        expect(server.plan).toMatchObject({ revision: 5, generation: { stale: false } });
+        yield* play.expect(Locator.className("rr-plan-generate")).toHaveText("Rebuild plan");
+      }),
+  );
+
+  pageTest(
+    "shows the phases of a week that changes only its phase",
+    (server) => {
+      const [week] = server.generation.weeks;
+      server.generation = {
+        ...withoutDifference(server.generation, { ...samplePlan, revision: 5 }),
+        weeks:
+          week === undefined
+            ? []
+            : [{ ...week, phase: "taper", loadBefore: 336, longKmBefore: 14.2 }],
+      };
+    },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.click(button("Build plan"));
+        yield* play.expect(table).toHaveText(/Phase beforePhase after.*BaseTaper/u);
+        yield* play.expect(apply).toExist();
+      }),
+  );
+
+  pageTest(
+    "has nothing to apply when the server gives the stored plan",
+    (server) => {
+      server.plan = { ...samplePlan, generation: { ...generation, stale: false } };
+      // The numbers of the difference do not decide. The server does.
+      server.generation = {
+        ...server.generation,
+        plan: {
+          ...server.generation.plan,
+          ...server.plan,
+          goalRace: server.generation.plan.goalRace,
+        },
+      };
+    },
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.click(button("Rebuild plan"));
+        yield* play.expect(inDialog(Locator.text("No changes"))).toExist();
+        yield* play.expect(apply).toBeAbsent();
+      }),
   );
 
   const REFUSALS: Readonly<Record<PlanRefusedError["reason"], string>> = {
@@ -258,5 +340,34 @@ describe("a run that the generation keeps", () => {
         expect(server.runs[0]?.locked ?? false).toBe(false);
         expect(server.runs[0]?.date).toBe("2026-12-24");
       }),
+  );
+});
+
+describe("the race week of a generated plan", () => {
+  const withRaceWeek = (server: PlanServer): void => {
+    server.plan = {
+      ...samplePlan,
+      blockWeeks: Arr.map(samplePlan.blockWeeks, (week) =>
+        week.weekNumber === 12 ? { ...week, phase: "race" as const, loadBudget: 71 } : week,
+      ),
+      generation: { generatedAt: 1, rulesVersion: "rules-v1", revision: 1, stale: false },
+    };
+  };
+
+  pageTest("has no load without a run before the race", withRaceWeek, (play) =>
+    play.expect(Locator.attr("aria-label", "Week 12, Race, load 0")).toExist(),
+  );
+
+  pageTest(
+    "has the load of its runs",
+    (server) => {
+      withRaceWeek(server);
+      server.runs = [
+        plannedRun("race-1", "2027-03-01", "easy"),
+        plannedRun("race-2", "2027-03-03", "easy"),
+        plannedRun("race-3", "2027-03-04", "easy", { status: "skipped" }),
+      ];
+    },
+    (play) => play.expect(Locator.attr("aria-label", "Week 12, Race, load 101")).toExist(),
   );
 });

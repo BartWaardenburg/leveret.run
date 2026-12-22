@@ -27,9 +27,9 @@ a.rr-plan-gap { justify-self: start; color: var(--color-deep-olive); font-weight
 .rr-today { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px 20px; }
 .rr-today-rest { margin: 0; font-size: 15px; font-weight: 600; }
 .rr-today-table { width: 100%; border-collapse: collapse; }
-.rr-today-table :is(th, td) { padding: 8px 0 8px 14px; text-align: right; white-space: nowrap; font-size: 13px; line-height: 18px; font-variant-numeric: var(--font-numeric); }
+.rr-today-table :is(th, td) { padding: 8px 0 8px 14px; text-align: right; white-space: nowrap; font-size: 13px; line-height: 1.385; font-variant-numeric: var(--font-numeric); }
 .rr-today-table :is(th, td):first-child { padding-left: 0; text-align: left; }
-.rr-today-table thead th { padding-block: 0 6px; border-bottom: 1px solid var(--color-border); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
+.rr-today-table thead th { padding-block: 0 6px; border-bottom: 1px solid var(--color-border); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
 .rr-today-table thead td { padding: 0; border-bottom: 1px solid var(--color-border); }
 .rr-today-table :is(th, td):last-child { padding-right: 1px; }
 .rr-today-table tbody tr + tr > * { border-top: 1px solid var(--color-hairline); }

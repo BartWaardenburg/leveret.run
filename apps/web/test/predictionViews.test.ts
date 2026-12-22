@@ -23,6 +23,7 @@ import {
   sampleRun,
   sent,
 } from "./apiFake.ts";
+import { seasonRoutes } from "./seasonFake.ts";
 import { planServer } from "./planFake.ts";
 
 const button = (name: string) => HtmlLocator.role("button", { name });
@@ -30,6 +31,8 @@ const table = (name: string) => HtmlLocator.role("table", { name });
 const goal = HtmlLocator.role("region", { name: "Race goal" });
 const inGoal = (target: Locator.Locator) => Locator.inside(goal, target);
 const open = HtmlPlay.make(App, Router.props(AppRoute));
+
+type Play = Effect.Success<typeof open>;
 
 const services = (url: string, api: ApiFake) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api.layer).pipe(
@@ -169,6 +172,69 @@ describe("the fitness page", () => {
   });
 });
 
+describe("the prediction on the fitness page without a CP history", () => {
+  const withoutCp = {
+    ...prepareRoutes,
+    "/runs": { status: 200, body: { version: 1, runs: [] } },
+    "/fitness": {
+      status: 200,
+      body: { version: 1, latestCpWatts: null, series: [], cpHistory: [] },
+    },
+  };
+  const fitnessTest = <E>(
+    name: string,
+    prediction: Answer | (() => Answer),
+    test: (play: Play) => Effect.Effect<void, E, TestHost.TestHost>,
+  ): void => {
+    layer(services("/fitness", apiRoutes({ ...withoutCp, "/prediction": prediction })), {
+      buildPerTest: true,
+    })((it) => {
+      it.effect(name, () =>
+        Effect.gen(function* () {
+          yield* test(yield* open);
+        }),
+      );
+    });
+  };
+
+  fitnessTest("shows the race time", ready, (play) =>
+    play.expect(table("Prediction")).toHaveText(/Half marathon1:38:371:41:401:44:43$/u),
+  );
+
+  fitnessTest("links to the settings without a CP", refused("no-cp"), (play) =>
+    play.expect(HtmlLocator.role("link", { name: "No CP" })).toExist(),
+  );
+
+  const api = { isDown: true };
+  fitnessTest(
+    "loads again on Retry",
+    () => (api.isDown ? down : ready),
+    (play) =>
+      Effect.gen(function* () {
+        yield* play.expect(table("Prediction")).toBeAbsent();
+        api.isDown = false;
+        yield* play.click(button("Retry"));
+        yield* play.expect(table("Prediction")).toExist();
+      }),
+  );
+});
+
+describe("the model of the power duration", () => {
+  layer(services("/fitness", apiRoutes({ ...prepareRoutes, ...seasonRoutes })), {
+    buildPerTest: true,
+  })((it) => {
+    it.effect("shows each fact with its label and no sentence", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        const model = Locator.className("rr-fit-model");
+        yield* play
+          .expect(model)
+          .toHaveText(/^Model2 parametersW\u2032[\d.]+ kJ.*Fit error[\d.]+%$/u);
+      }),
+    );
+  });
+});
+
 describe("the review of a run", () => {
   const path = `/runs/${sampleRun.id}`;
   const api = apiRoutes({
@@ -205,7 +271,9 @@ describe("the review of a run", () => {
         yield* play.click(race);
         yield* play.click(button("Save changes"));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Run saved.");
-        expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([{ isRace: true }]);
+        expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([
+          { isRace: true, baseChangeSeq: sampleRun.changeSeq },
+        ]);
       }),
     );
   });

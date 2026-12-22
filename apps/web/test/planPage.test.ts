@@ -86,12 +86,12 @@ describe("the plan page", () => {
     appTest("/plan", apiRoutes({ ...workoutRoutes, "/plan": planOk, "PUT /plan": planOk }).layer),
     { buildPerTest: true },
   )("/plan", (it) => {
-    it.effect("joins the race week into the taper band and keeps the stored race phase", () =>
+    it.effect("names the race week as its label and the plan change do", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
-        yield* play.expect(Locator.text("Taper 3 wk", { exact: true })).toExist();
-        yield* play.expect(Locator.text("Race 1 wk")).toBeAbsent();
+        yield* play.expect(Locator.text("Taper 2 wk", { exact: true })).toExist();
+        yield* play.expect(Locator.text("Race 1 wk", { exact: true })).toExist();
         yield* play.expect(Locator.attr("aria-label", "Week 12, Race, load 410")).toExist();
         yield* play
           .expect(HtmlLocator.role("group", { name: "Race, Slow marathon, 7 Mar 2027" }))

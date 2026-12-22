@@ -9,7 +9,8 @@ import { UiSchema, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { miniStrip } from "../../miniStrip.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
-import { type ScheduleWrite, writeFailure } from "../../scheduled.ts";
+import { type ScheduleWrite } from "../../scheduled.ts";
+import { writeFailure } from "../../write.ts";
 import {
   chosenWorkout,
   isChanged,

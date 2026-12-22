@@ -10,7 +10,6 @@ import {
 } from "@leveret/contract/ScheduledRuns";
 import type { SettingsDocument } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
@@ -19,15 +18,9 @@ import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { Command, UiSchema } from "effect/ui";
 import { dayIn, timeZoneOf } from "./days.ts";
-import {
-  isConflict,
-  LeveretClient,
-  ScheduleTag,
-  shownSettings,
-  withAnswerLimit,
-  writeFailureText,
-} from "./leveret.ts";
-import { asUser } from "./pageUser.ts";
+import { LeveretClient, ScheduleTag, shownSettings } from "./leveret.ts";
+import { Writer } from "./pageUser.ts";
+import { send, writerOf } from "./write.ts";
 
 /** The answer of a write of the week plan. */
 export const ScheduleAnswer = UiSchema.TaggedEnum({
@@ -39,7 +32,7 @@ export const ScheduleAnswer = UiSchema.TaggedEnum({
 
 /** Writes scheduled runs with `POST /scheduled-runs/batch`. Each answer makes the shown week stale. */
 export class WriteSchedule extends Command.Service<WriteSchedule>()("leveret/WriteSchedule", {
-  args: { userId: Schema.String, operations: Schema.Array(ScheduledRunOperation) },
+  args: { writer: Writer, operations: Schema.Array(ScheduledRunOperation) },
   success: ScheduleAnswer,
   mode: "queue",
   invalidates: () => [ScheduleTag],
@@ -47,18 +40,12 @@ export class WriteSchedule extends Command.Service<WriteSchedule>()("leveret/Wri
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, operations }) =>
-        client.scheduledRuns.batch({ payload: { operations } }).pipe(
-          withAnswerLimit,
-          Effect.match({
-            onSuccess: () => ScheduleAnswer.Written(),
-            onFailure: (error) =>
-              isConflict(error)
-                ? ScheduleAnswer.Conflicted()
-                : ScheduleAnswer.Refused({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, operations }) =>
+        send(writer, client.scheduledRuns.batch({ payload: { operations } }), {
+          stored: () => ScheduleAnswer.Written(),
+          conflicted: () => ScheduleAnswer.Conflicted(),
+          refused: (reason) => ScheduleAnswer.Refused({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -81,7 +68,7 @@ export const ScheduleWrite = UiSchema.TaggedEnum({
   Sending: { submission: Submission },
   Failed: { submission: Submission, reason: Schema.String },
   /** Another device changed one of the runs first, so the same submission cannot succeed. */
-  Conflicted: {},
+  Conflicted: { submission: Submission },
 });
 
 export type ScheduleWrite = typeof ScheduleWrite.Type;
@@ -95,53 +82,10 @@ export const sendSubmission = <M>(
   submission: Submission,
   answered: (submissionId: number, answer: typeof ScheduleAnswer.Type) => M,
 ): Command.Mapped<ReturnType<typeof WriteSchedule.make>, M> =>
-  WriteSchedule.make({ userId, operations: submission.operations }).pipe(
+  WriteSchedule.make({ writer: writerOf(userId), operations: submission.operations }).pipe(
     Command.map((answer) => answered(submission.id, answer)),
     Command.afterRefetch(REFETCH_BUDGET),
   );
-
-/** The state after the answer of a submission, or the same state for the answer of another one. */
-export const afterAnswer = (
-  write: ScheduleWrite,
-  submissionId: number,
-  answer: typeof ScheduleAnswer.Type,
-): ScheduleWrite => {
-  if (write._tag !== "Sending" || write.submission.id !== submissionId) {
-    return write;
-  }
-  switch (answer._tag) {
-    case "Written":
-      return ScheduleWrite.Idle();
-    case "Conflicted":
-      return ScheduleWrite.Conflicted();
-    case "Refused":
-      return ScheduleWrite.Failed({ submission: write.submission, reason: answer.reason });
-  }
-};
-
-/** The reason of a write whose answer did not reach the page. */
-export const NO_ANSWER = "No answer";
-
-/**
- * The write that the history keeps when the runner leaves the page. No command
- * waits for its answer after Back or Forward, so it is a failure with a retry.
- */
-export const keptWrite = (write: ScheduleWrite): ScheduleWrite =>
-  write._tag === "Sending"
-    ? ScheduleWrite.Failed({ submission: write.submission, reason: NO_ANSWER })
-    : write;
-
-/** The text of a write that did not succeed, or `null`. */
-export const writeFailure = (write: ScheduleWrite): string | null => {
-  switch (write._tag) {
-    case "Failed":
-      return write.reason;
-    case "Conflicted":
-      return "Changed elsewhere";
-    default:
-      return null;
-  }
-};
 
 /** Tells if a stored run has the lock and the link or the status of a put. */
 const hasState = (stored: ScheduledRun, { status, link, locked }: PutScheduledRunRequest) =>
@@ -185,15 +129,6 @@ export const todayOf = (
     ? null
     : dayIn(now, timeZoneOf(shownSettings(settings)));
 
-/**
- * Makes the identifier of a scheduled run or of a workout before its first
- * write. A second write after a lost answer uses the same identifier, so the
- * server holds the document one time.
- */
-export const MakeId = Command.make("leveret/MakeId", {}, () =>
-  Effect.sync(() => SecureRandom.uuidV4Unsafe()),
-);
-
 /** What a change of a scheduled run replaces. */
 interface RunChange {
   readonly date?: string;
@@ -226,6 +161,12 @@ export const changeRun = (run: ScheduledRun, change: RunChange): ScheduledRunOpe
     },
   };
 };
+
+/** The load of the runs that the runner did not skip. */
+export const plannedLoadOf = (runs: ReadonlyArray<ScheduledRun>): number =>
+  Arr.reduce(runs, 0, (sum, { status, totals }) =>
+    status === "skipped" ? sum : sum + (totals.load ?? 0),
+  );
 
 /** The planned runs of a day. */
 const plannedOn = (runs: ReadonlyArray<ScheduledRun>, date: string): ReadonlyArray<ScheduledRun> =>

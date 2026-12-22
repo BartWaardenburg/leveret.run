@@ -27,11 +27,9 @@ import {
   shownSettings,
   shownValue,
   userQueryArgs,
-  withAnswerLimit,
-  writeFailureText,
 } from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
-import { NO_ANSWER } from "../../scheduled.ts";
+import { Writer } from "../../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../../write.ts";
 import {
   changeText,
   type CpEffort,
@@ -55,24 +53,20 @@ type CpUpdateMessage = typeof CpUpdateMessage.Type;
 
 /** Sets the manual CP to the fitted CP with `PATCH /settings` and writes the answer into the cache. */
 class AcceptFittedCp extends Command.Service<AcceptFittedCp>()("leveret/AcceptFittedCp", {
-  args: { userId: Schema.String, watts: Schema.Finite },
+  args: { writer: Writer, watts: Schema.Finite },
   success: CpUpdateMessage,
   invalidates: () => [SettingsTag],
-  writes: (message, { userId }) =>
+  writes: (message, { writer: { userId } }) =>
     message._tag === "SavedCp" ? [GetSettings.set({ userId }, message.document)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, watts }) =>
-        client.settings.update({ payload: { manualCpWatts: watts } }).pipe(
-          withAnswerLimit,
-          Effect.match({
-            onSuccess: (document) => CpUpdateMessage.SavedCp({ document }),
-            onFailure: (error) => CpUpdateMessage.FailedCp({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, watts }) =>
+        send(writer, client.settings.update({ payload: { manualCpWatts: watts } }), {
+          stored: (document) => CpUpdateMessage.SavedCp({ document }),
+          refused: (reason) => CpUpdateMessage.FailedCp({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -273,7 +267,7 @@ export const CpUpdateCard = Html.component({
         $.model.saving
           ? $.evolve({})
           : $.evolve({ saving: true, accepted: null, failure: null }).run(
-              AcceptFittedCp.make({ userId: $.props.userId, watts }),
+              AcceptFittedCp.make({ writer: writerOf($.props.userId), watts }),
             ),
       KeptCp: ($, { watts }) => $.evolve({ kept: watts, accepted: null, failure: null }),
       SavedCp: ($, { document }) =>

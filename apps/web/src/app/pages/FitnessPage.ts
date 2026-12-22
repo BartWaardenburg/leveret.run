@@ -602,23 +602,27 @@ const report = (
   const days = windowDays(value.series, state.range);
   const pd = cp === null ? null : powerDuration(rows);
   const active = effectiveCp(state.settings, cp);
-  return h.div.class("rr-fit-body").children(
-    heroCard(h, value, days, active, newestRow),
-    days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state)),
-    dailyTable(h, days),
-    h.div.class("rr-fit-row").children(
-      cpHistoryCard(h, rows, {
-        efforts,
-        checks,
-        hasRuns: runs.length > 0,
-        prediction: racePrediction(h, state.prediction, state.settings?.distanceUnit ?? "km"),
-      }),
+  return h.div
+    .class("rr-fit-body")
+    .children(
+      heroCard(h, value, days, active, newestRow),
+      days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state)),
+      dailyTable(h, days),
       h.div
-        .class("rr-fit-side")
-        .children(pd === null ? unfittedCard(h, checks) : powerDurationCard(h, pd)),
-    ),
-    state.records === null ? null : recordsStrip(h, state.records, state.scope, state.now),
-  );
+        .class("rr-fit-row")
+        .children(
+          cpHistoryCard(
+            h,
+            rows,
+            { efforts, checks, hasRuns: runs.length > 0 },
+            racePrediction(h, state.prediction, state.settings?.distanceUnit ?? "km"),
+          ),
+          h.div
+            .class("rr-fit-side")
+            .children(pd === null ? unfittedCard(h, checks) : powerDurationCard(h, pd)),
+        ),
+      state.records === null ? null : recordsStrip(h, state.records, state.scope, state.now),
+    );
 };
 
 /** The ISO day of the clock in the zone of the settings, or `null` before the browser read it. */

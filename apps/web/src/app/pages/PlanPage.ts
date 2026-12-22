@@ -1,5 +1,6 @@
 import { GoalRace, TrainingPlan } from "@leveret/contract/Plan";
 import type { PredictionDocument } from "@leveret/contract/Prediction";
+import type { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
 import { icon } from "@leveret/ui/components/icons";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Equal from "effect/Equal";
@@ -17,16 +18,22 @@ import {
   GetPrediction,
   GetSettings,
   isOld,
+  ListScheduledRuns,
   shownValue,
   userQueryArgs,
 } from "../leveret.ts";
-import { type PlanBlock, withAdaptation, withoutAdaptation } from "../plan.ts";
+import {
+  addDays,
+  generatedRaceWeek,
+  type PlanBlock,
+  withAdaptation,
+  withoutAdaptation,
+  withWeekLoad,
+} from "../plan.ts";
 import { showPlanSave } from "../planSave.ts";
 import {
-  afterPlanAnswer,
   contentOf,
   isStoredPlan,
-  keptPlanWrite,
   onNewerPlan,
   PlanAnswer,
   PlanBlockSchema,
@@ -36,8 +43,9 @@ import {
   planWriteLayer,
   sendPlan,
 } from "../planWrite.ts";
+import { afterAnswer, keptWrite } from "../write.ts";
 import { predictionFor, predictionGap, speedPerWatt } from "../prediction.ts";
-import { todayOf } from "../scheduled.ts";
+import { plannedLoadOf, todayOf } from "../scheduled.ts";
 import { unitOf } from "../units.ts";
 import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } from "../view.ts";
 import { CpUpdateCard } from "./plan/CpUpdateCard.ts";
@@ -118,6 +126,21 @@ const shownPlan = (
     ? model.write.submission
     : { ...contentOf(saved), undo: undoOf(model, saved) };
 
+/**
+ * The block with the load of the runs before the race in the race week of a
+ * generated plan. Without the runs of that week, its budget stays.
+ */
+const withRaceLoad = (
+  block: PlanBlock,
+  saved: TrainingPlan | null,
+  raceWeek: ScheduledRunListDocument | null,
+): PlanBlock => {
+  const week = generatedRaceWeek(saved);
+  return week === null || raceWeek === null
+    ? block
+    : withWeekLoad(block, week.startDate, plannedLoadOf(raceWeek.runs));
+};
+
 /** The form after a change of a field, or `null` for a message that changes none. */
 const editedFields = (fields: GoalForm, message: GoalMessage): GoalForm | null => {
   switch (message._tag) {
@@ -140,6 +163,10 @@ const editedFields = (fields: GoalForm, message: GoalMessage): GoalForm | null =
 const isUnsaved = ({ form, write }: PlanModel, unit: DistanceUnit): boolean =>
   write._tag !== "Idle" ||
   (form !== null && !Equal.equals(form.fields, goalFormOf(form.race, unit)));
+
+/** Tells if no other change of the plan can start. An open form holds a draft that a change would drop. */
+const isLocked = ({ form, write }: PlanModel, old: boolean): boolean =>
+  old || form !== null || write._tag !== "Idle";
 
 /** The change and the content of a new submission. */
 type NewSubmission = Pick<PlanSubmission, "change" | "goalRace" | "block" | "undo">;
@@ -222,15 +249,6 @@ const writeStatus = (h: Html.H<PlanMessage>, { write, form }: PlanModel, hasPlan
           isSending ? "Saving" : isStored ? "Saved" : "",
         ),
     );
-};
-
-/** The state of the generation of a stored plan. */
-const generatedState = (plan: TrainingPlan | null): "none" | "current" | "stale" => {
-  const generation = plan?.generation;
-  if (generation === undefined) {
-    return "none";
-  }
-  return generation.stale ? "stale" : "current";
 };
 
 const send = (userId: string, submission: PlanSubmission) =>
@@ -390,7 +408,7 @@ const seasonPart = (
         hasStoredGoal
           ? GenerateCard(h, {
               key: `generate-${userId}`,
-              props: { userId, generated: generatedState(saved), unit, blocked, shown },
+              props: { userId, saved, unit, blocked, shown },
             })
           : null,
       )
@@ -457,10 +475,19 @@ const PlanEditor = Html.component({
   }),
   model: PlanModel,
   message: PlanMessage,
-  restore: (model) => ({ ...model, write: keptPlanWrite(model.write) }),
+  restore: (model) => ({ ...model, write: keptWrite(model.write) }),
   queries: {
     settings: { query: GetSettings, args: userQueryArgs },
     prediction: { query: GetPrediction, args: userQueryArgs },
+    raceWeek: {
+      query: ListScheduledRuns,
+      args: ({ props }) => {
+        const week = generatedRaceWeek(props.saved);
+        return week === null
+          ? undefined
+          : { userId: props.userId, from: week.startDate, to: addDays(week.startDate, 6) };
+      },
+    },
   },
 })
   .make({
@@ -506,7 +533,7 @@ const PlanEditor = Html.component({
         }
       },
       Adapt: ($, { message }) => {
-        const { draft, write } = $.model;
+        const { draft } = $.model;
         const { saved, userId, old } = $.props;
         switch (message._tag) {
           case "ChoseKind":
@@ -519,8 +546,9 @@ const PlanEditor = Html.component({
             return $.evolve({ draft: { ...draft, previewing: false } });
           default: {
             const today = todayOf($.model.now, $.queries.settings);
-            const next =
-              write._tag !== "Idle" || old ? null : adaptSubmission($.model, saved, today, message);
+            const next = isLocked($.model, old)
+              ? null
+              : adaptSubmission($.model, saved, today, message);
             if (next === null) {
               return $.evolve({});
             }
@@ -576,7 +604,7 @@ const PlanEditor = Html.component({
       },
       Answered: ($, { submissionId, answer }) => {
         const before = $.model.write;
-        const write = afterPlanAnswer(before, submissionId, answer);
+        const write = afterAnswer(before, submissionId, answer);
         if (write === before || before._tag !== "Sending") {
           return $.evolve({});
         }
@@ -626,9 +654,17 @@ const PlanEditor = Html.component({
       const unit = unitOf(settings);
       const today = todayOf(model.now, settings);
       const document = shownValue(prediction);
-      const { goalRace, block, undo } = shownPlan(model, saved);
+      const { goalRace, undo, ...shownContent } = shownPlan(model, saved);
+      const block = withRaceLoad(shownContent.block, saved, shownValue(h.queries.raceWeek));
       const blocked = old || write._tag !== "Idle";
-      const view = { block, goalRace, today, draft: model.draft, undo, blocked };
+      const view = {
+        block,
+        goalRace,
+        today,
+        draft: model.draft,
+        undo,
+        blocked: isLocked(model, old),
+      };
       const goal = {
         race: goalRace,
         document,
@@ -666,7 +702,16 @@ const PlanEditor = Html.component({
         );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(GetSettings.layer, GetPrediction.layer, planWriteLayer)));
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(
+        GetSettings.layer,
+        GetPrediction.layer,
+        ListScheduledRuns.layer,
+        planWriteLayer,
+      ),
+    ),
+  );
 
 /**
  * The training plan page. It loads the stored plan with `GET /plan`, then

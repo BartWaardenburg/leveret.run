@@ -341,6 +341,7 @@ describe("the settings page", () => {
         yield* play.expect(form).toBeAbsent();
         expect(yield* bodiesOf(Arr.drop(sent(api, "POST"), posts))).toStrictEqual([
           {
+            id: expect.any(String),
             brand: "Hoka",
             model: "Clifton 9",
             customName: null,
@@ -480,6 +481,7 @@ describe("the run controls of a run review", () => {
               shoeId: sampleShoe.id,
               effort: 4,
               surface: "trail",
+              baseChangeSeq: sampleRun.changeSeq,
             },
           ]);
         }),

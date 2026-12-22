@@ -10,6 +10,7 @@ import type {
   PlanAdaptationKind,
   PlanBlockWeek,
   PutTrainingPlanRequest,
+  TrainingPlan,
 } from "@leveret/contract/Plan";
 import { adaptationOfWeek } from "@leveret/models/PlanAdaptation";
 import * as Arr from "effect/Array";
@@ -197,6 +198,20 @@ export const seasonOf = (weeks: ReadonlyArray<PlanBlockWeek>): ReadonlyArray<Sea
     isDeload: week.isDeload,
     isBRace: week.isBRace,
   }));
+
+/** The race week of a generated plan, or `null`. Its budget holds the load of the race. */
+export const generatedRaceWeek = (plan: TrainingPlan | null): PlanBlockWeek | null =>
+  plan?.generation === undefined
+    ? null
+    : Option.getOrNull(Arr.findFirst(plan.blockWeeks, ({ phase }) => phase === "race"));
+
+/** The block with another load for the week that starts on a day. */
+export const withWeekLoad = (block: PlanBlock, startDate: string, load: number): PlanBlock => ({
+  ...block,
+  weeks: Arr.map(block.weeks, (week) =>
+    week.startDate === startDate ? { ...week, loadBudget: load } : week,
+  ),
+});
 
 /**
  * The active week number of `weeks` for `todayDate`. Falls back to week 1
@@ -406,5 +421,5 @@ export const planRequest = (
   goalRace,
   blockWeeks: block.weeks,
   adaptations: block.adaptations,
-  ...(baseRevision === null ? {} : { baseRevision }),
+  baseRevision: baseRevision ?? 0,
 });

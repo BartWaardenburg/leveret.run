@@ -485,7 +485,7 @@ describe("the CP consent of the season runs with a manual CP of 275 W", () => {
     it.effect("credits the efforts to the fitted CP and shows the race prediction", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const history = HtmlLocator.role("table", { name: "Critical power" });
+        const history = HtmlLocator.role("region", { name: "Critical power history" });
         yield* play
           .expect(HtmlLocator.role("table", { name: "Contributing efforts for CP 301 W" }))
           .toExist();
@@ -645,6 +645,7 @@ describe("the settings depth", () => {
         yield* play.expect(form).toBeAbsent();
         expect(yield* bodiesOf(Arr.drop(sent(api, "POST"), before))).toStrictEqual([
           {
+            id: expect.any(String),
             brand: "Hoka",
             model: "Mach 6",
             customName: null,

@@ -32,6 +32,7 @@ import { ShoeListDocument } from "@leveret/contract/Shoes";
 import { StretchListDocument } from "@leveret/contract/Stretches";
 import { WorkoutListDocument } from "@leveret/contract/Workouts";
 import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
@@ -64,7 +65,7 @@ export class LeveretClient extends Context.Service<
 class SignedOut extends Schema.TaggedError<SignedOut>()("@leveret/web/SignedOut", {}) {}
 
 /** The API did not answer, answered 5xx, or sent a body that did not decode. */
-class ApiUnavailable extends Schema.TaggedError<ApiUnavailable>()(
+export class ApiUnavailable extends Schema.TaggedError<ApiUnavailable>()(
   "@leveret/web/ApiUnavailable",
   {},
 ) {}
@@ -466,7 +467,7 @@ export class GetTodaySuggestion extends Query.Service<GetTodaySuggestion>()(
       return ({ userId, date }) =>
         client.workouts
           .today({ payload: { date } })
-          .pipe(withAnswerLimit, Effect.mapError(readError), asUser(userId));
+          .pipe(withAnswerLimit(), Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -589,13 +590,13 @@ const ANSWER_LIMIT = "20 seconds";
  * The server can still do the write: a write that uses this must be safe to
  * send again.
  */
-export const withAnswerLimit = <A, E, R>(
-  request: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | ApiUnavailable, R> =>
-  Effect.timeoutOrElse(request, {
-    duration: ANSWER_LIMIT,
-    orElse: () => Effect.fail(new ApiUnavailable()),
-  });
+export const withAnswerLimit =
+  (limit: Duration.Input = ANSWER_LIMIT) =>
+  <A, E, R>(request: Effect.Effect<A, E, R>): Effect.Effect<A, E | ApiUnavailable, R> =>
+    Effect.timeoutOrElse(request, {
+      duration: limit,
+      orElse: () => Effect.fail(new ApiUnavailable()),
+    });
 
 /** Tells if a write failed because another device changed the document first. */
 export const isConflict: (error: unknown) => boolean = Schema.is(ConflictError);

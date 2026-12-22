@@ -37,11 +37,8 @@ import { addDays } from "../../plan.ts";
 import { AppRoute } from "../../routes.ts";
 import { runLoads } from "../../runStats.ts";
 import {
-  afterAnswer,
   changeRun,
   isStored,
-  keptWrite,
-  MakeId,
   runWith,
   ScheduleAnswer,
   ScheduleWrite,
@@ -50,6 +47,7 @@ import {
   todayOf,
   WriteSchedule,
 } from "../../scheduled.ts";
+import { afterAnswer, keptWrite, MakeId } from "../../write.ts";
 import { unitOf } from "../../units.ts";
 import { cardHeading, oldBanner } from "../../view.ts";
 import {

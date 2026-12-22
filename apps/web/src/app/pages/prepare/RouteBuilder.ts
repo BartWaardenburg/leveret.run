@@ -6,7 +6,7 @@
  * 250 ms after the last change of a draft with two waypoints or more.
  * Save and Export read only the answer for the current draft.
  */
-import { CreateRouteRequest, type SavedRoute } from "@leveret/contract/Routes";
+import { CreateRouteRequest } from "@leveret/contract/Routes";
 import { SnapRouteRequest, SnapRouteResponse } from "@leveret/contract/Routing";
 import {
   cumulativeDistancesM,
@@ -36,14 +36,20 @@ import {
   RoutesTag,
   shownValue,
   userQueryArgs,
-  withAnswerLimit,
-  writeFailureText,
 } from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { Writer } from "../../pageUser.ts";
+import {
+  attemptAfter,
+  attemptOf,
+  isRepeat,
+  MakeId,
+  NO_ANSWER,
+  send,
+  writerOf,
+} from "../../write.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
 import { type MapData, routeMapData } from "../../map/mapData.ts";
 import { AppRoute } from "../../routes.ts";
-import { NO_ANSWER } from "../../scheduled.ts";
 import { distanceText, UNIT_HEADS, unitOf } from "../../units.ts";
 import { ariaFlag, oldBanner } from "../../view.ts";
 import { builderInspector, type InspectorView } from "./BuilderInspector.ts";
@@ -99,6 +105,9 @@ const EXPORT_REFS = {
   banner: Html.ref("BuilderExportBanner", "button"),
 } satisfies Record<ExportOpener, unknown>;
 
+/** A save of the drawn route. */
+const RouteAttempt = attemptOf(CreateRouteRequest);
+
 const BuilderModel = Schema.Struct({
   builder: BuilderState,
   request: RouteRequest,
@@ -116,8 +125,8 @@ const BuilderModel = Schema.Struct({
   /** The draft and the name that the last save sent, or `null` before a save and after a failed one. */
   sent: Schema.NullOr(Schema.Struct({ draft: Draft, name: Schema.String })),
   failure: Schema.NullOr(Schema.String),
-  /** `true` after a save that failed: the server can hold the route. */
-  unanswered: Schema.Boolean,
+  /** The last save. The server can hold its route when the answer did not arrive. */
+  attempt: Schema.NullOr(RouteAttempt),
   /** The control that opened the export dialog, or `null` while it is closed. */
   exportFrom: Schema.NullOr(ExportOpener),
 });
@@ -136,67 +145,35 @@ const WaitForSnap = Command.make("leveret/WaitForSnap", { args: { seq: Schema.In
 
 /** Sends the waypoints of a draft to `POST /routes/snap`. */
 class SnapRoute extends Command.Service<SnapRoute>()("leveret/SnapRoute", {
-  args: { userId: Schema.String, seq: Schema.Int, request: SnapRouteRequest },
+  args: { writer: Writer, seq: Schema.Int, request: SnapRouteRequest },
   success: BuilderMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, seq, request }) =>
-        client.routes.snap({ payload: request }).pipe(
-          withAnswerLimit,
-          Effect.match({
-            onSuccess: (route) => BuilderMessage.Snapped({ seq, route }),
-            onFailure: (error) =>
-              BuilderMessage.SnapFailed({ seq, reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, seq, request }) =>
+        send(writer, client.routes.snap({ payload: request }), {
+          stored: (route) => BuilderMessage.Snapped({ seq, route }),
+          refused: (reason) => BuilderMessage.SnapFailed({ seq, reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** Tells if a saved route is the one that a request drew. */
-const isSameRoute = (route: SavedRoute, payload: CreateRouteRequest): boolean =>
-  route.name === payload.name &&
-  route.polyline === payload.polyline &&
-  route.shape === payload.shape &&
-  Equal.equals(route.controlPoints, payload.controlPoints);
-
-/**
- * Saves the drawn route with `POST /routes`. The request has no identifier of
- * the page, so a save after a lost answer first looks for the route in the
- * library: the server then holds the route one time.
- */
+/** Saves the drawn route with `POST /routes`. */
 class SaveDrawnRoute extends Command.Service<SaveDrawnRoute>()("leveret/SaveDrawnRoute", {
-  args: { userId: Schema.String, payload: CreateRouteRequest, again: Schema.Boolean },
+  args: { writer: Writer, attempt: RouteAttempt },
   success: BuilderMessage,
   invalidates: () => [RoutesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      const stored = (payload: CreateRouteRequest) =>
-        Effect.map(client.routes.list(), ({ routes }) =>
-          Arr.findFirst(routes, (route) => isSameRoute(route, payload)),
-        );
-      const create = (payload: CreateRouteRequest) =>
-        Effect.map(client.routes.create({ payload }), ({ route }) => route);
-      return ({ userId, payload, again }) =>
-        (again
-          ? Effect.flatMap(
-              stored(payload),
-              Option.match({ onNone: () => create(payload), onSome: Effect.succeed }),
-            )
-          : create(payload)
-        ).pipe(
-          withAnswerLimit,
-          Effect.match({
-            onSuccess: (route) => BuilderMessage.Saved({ name: route.name }),
-            onFailure: (error) => BuilderMessage.SaveFailed({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, attempt: { id, content } }) =>
+        send(writer, client.routes.create({ payload: { ...content, id } }), {
+          stored: ({ route }) => BuilderMessage.Saved({ name: route.name }),
+          refused: (reason) => BuilderMessage.SaveFailed({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -706,7 +683,7 @@ const keptBuilder = (model: BuilderModel): BuilderModel => ({
   ...(model.request._tag === "Pending"
     ? { request: RouteRequest.Failed({ reason: NO_ANSWER }), route: null }
     : {}),
-  ...(model.saving ? { saving: false, sent: null, failure: NO_ANSWER, unanswered: true } : {}),
+  ...(model.saving ? { saving: false, sent: null, failure: NO_ANSWER } : {}),
 });
 
 /**
@@ -738,7 +715,7 @@ export const RouteBuilder = Html.component({
       saving: false,
       sent: null,
       failure: null,
-      unanswered: false,
+      attempt: null,
       exportFrom: null,
     }),
     update: {
@@ -785,7 +762,7 @@ export const RouteBuilder = Html.component({
         $.model.request._tag === "Pending" && $.model.request.seq === seq
           ? $.evolve({}).run(
               SnapRoute.make({
-                userId: $.props.userId,
+                writer: writerOf($.props.userId),
                 seq,
                 request: snapRequest($.model.builder.draft),
               }),
@@ -806,7 +783,7 @@ export const RouteBuilder = Html.component({
         const seq = $.model.seq + 1;
         return $.evolve({ seq, request: RouteRequest.Pending({ seq }) }).run(
           SnapRoute.make({
-            userId: $.props.userId,
+            writer: writerOf($.props.userId),
             seq,
             request: snapRequest($.model.builder.draft),
           }),
@@ -814,19 +791,27 @@ export const RouteBuilder = Html.component({
       },
       ClickedSave: ($) => {
         const route = readyRoute($.model);
-        return route === null || $.model.saving
-          ? $.evolve({})
-          : $.evolve({
-              saving: true,
-              sent: () => ({ draft: $.model.builder.draft, name: $.model.name }),
-              failure: null,
-            }).run(
-              SaveDrawnRoute.make({
-                userId: $.props.userId,
-                payload: savePayload($.model, route),
-                again: $.model.unanswered,
-              }),
+        if (route === null || $.model.saving) {
+          return $.evolve({});
+        }
+        const content = savePayload($.model, route);
+        const { attempt } = $.model;
+        const next = $.evolve({
+          saving: true,
+          sent: () => ({ draft: $.model.builder.draft, name: $.model.name }),
+          failure: null,
+        });
+        return isRepeat(attempt, content)
+          ? next.run(SaveDrawnRoute.make({ writer: writerOf($.props.userId), attempt }))
+          : next.run(
+              MakeId.make().pipe(Command.map((id) => BuilderMessage.NamedRoute({ id, content }))),
             );
+      },
+      NamedRoute: ($, attempt) => {
+        const { id, content } = attempt;
+        return $.evolve({ attempt: () => ({ id, content }) }).run(
+          SaveDrawnRoute.make({ writer: writerOf($.props.userId), attempt: { id, content } }),
+        );
       },
       Saved: ($, { name }) =>
         $.evolve({ saving: false }).run(afterGuard(() => BuilderMessage.Finished({ name }))),
@@ -835,7 +820,12 @@ export const RouteBuilder = Html.component({
           AppNavigation.Prepare.push({ search: { saved: name } }).pipe(Command.asNoop),
         ),
       SaveFailed: ($, { reason }) =>
-        $.evolve({ saving: false, sent: () => null, failure: reason, unanswered: true }),
+        $.evolve({
+          saving: false,
+          sent: () => null,
+          failure: reason,
+          attempt: (attempt) => attemptAfter(attempt, reason),
+        }),
       OpenedExport: ($, { opener }) =>
         readyRoute($.model) === null ? $.evolve({}) : $.evolve({ exportFrom: opener }),
       ClosedExport: ($) =>
