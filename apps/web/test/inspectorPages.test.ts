@@ -25,7 +25,7 @@ import {
   sent,
   urlsOf,
 } from "./apiFake.ts";
-import { chart, chartHost, chartKey, dragSlots, mouse } from "./chartInput.ts";
+import { chart, chartHost, chartKey, dragSlots, mouse, pointerAt } from "./chartInput.ts";
 import { seasonRoutes, seasonRuns } from "./seasonFake.ts";
 
 /** What the entry module provides, and a fake of the browser downloads. */
@@ -41,6 +41,30 @@ describe("the range inspector of a run review", () => {
   const api = apiRoutes({ ...prepareRoutes, ...gpsRoutes });
 
   layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {
+    it.effect("lets a finger pan the chart until the toggle gives the swipe to a selection", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const toggle = HtmlLocator.role("button", { name: "Select range" });
+        const body = Locator.attr("data-touch");
+        yield* play.expect(toggle).toHaveAttribute("aria-pressed", "false");
+        yield* play.expect(body).toHaveAttribute("data-touch", "pan");
+
+        yield* play.click(toggle);
+        yield* play.expect(toggle).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(body).toHaveAttribute("data-touch", "select");
+
+        // A tap selects nothing, so the toggle stays on. A finished drag turns it off.
+        const slot = Locator.attr("data-slot", "10");
+        yield* play.fire(slot, "pointerdown", pointerAt(0.1, "touch"));
+        yield* play.fire(slot, "pointerup", pointerAt(0.1, "touch"));
+        yield* play.expect(toggle).toHaveAttribute("aria-pressed", "true");
+        yield* dragSlots(play, 10, 50);
+        yield* play.expect(HtmlLocator.role("region", { name: "Selected range" })).toExist();
+        yield* play.expect(toggle).toHaveAttribute("aria-pressed", "false");
+        yield* play.expect(body).toHaveAttribute("data-touch", "pan");
+      }),
+    );
+
     it.effect("selects a range with a drag and shows its numbers and its part of the route", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));

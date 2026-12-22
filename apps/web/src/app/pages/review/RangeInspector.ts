@@ -22,6 +22,8 @@ import type { RangeSummary } from "../../rangeInspector.ts";
 export const ReviewMessage = UiSchema.TaggedEnum({
   SelectedRange: { startSeconds: Schema.Finite, endSeconds: Schema.Finite },
   ClearedRange: {},
+  FinishedRange: {},
+  ToggledTouch: {},
   OpenedSheet: {},
   ClosedSheet: {},
   ExportedGpx: {},

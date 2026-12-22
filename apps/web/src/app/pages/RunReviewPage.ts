@@ -72,6 +72,7 @@ import {
   weightedMean,
 } from "./review/steps.ts";
 import {
+  ariaFlag,
   cardHeading,
   familyBadge,
   loading,
@@ -604,71 +605,94 @@ const stepsTable = <M>(
 };
 
 /** The message of a range event of the chart. */
-const chartMessage = (event: ChartEvents): ReviewMessage =>
-  event._tag === "SelectedRange"
-    ? ReviewMessage.SelectedRange({
+const chartMessage = (event: ChartEvents): ReviewMessage => {
+  switch (event._tag) {
+    case "SelectedRange":
+      return ReviewMessage.SelectedRange({
         startSeconds: event.startSeconds,
         endSeconds: event.endSeconds,
-      })
-    : ReviewMessage.ClearedRange();
+      });
+    case "ClearedRange":
+      return ReviewMessage.ClearedRange();
+    case "FinishedRange":
+      return ReviewMessage.FinishedRange();
+  }
+};
+
+/**
+ * What a horizontal swipe does on a chart that is wider than its viewport:
+ * it pans the chart, or it selects a range.
+ */
+const TouchGesture = Schema.Literals(["pan", "select"]);
+
+type TouchGesture = typeof TouchGesture.Type;
 
 /**
  * The streams card: the head with the legend, the workout strip above the
  * chart lanes with the target bands, or the chart alone for a run without
  * steps. A drag over the chart, or Shift with the arrow keys, Home and End
- * on the focused chart, selects a range.
+ * on the focused chart, selects a range. The style sheet shows the
+ * `Select range` toggle only for a coarse pointer and a chart that is wider
+ * than its viewport.
  */
 const streamsCard = (
   h: Html.H<ReviewMessage>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
   selection: TimeRange | null,
+  touch: TouchGesture,
   unit: DistanceUnit,
 ) => {
   const seconds = reviewSeconds(detail);
   const targets = stepTargets(steps);
   const boundaries = steps.length === 0 ? {} : { boundaries: stepBoundaries(steps) };
   return h.section.class("rr-card", "rr-rv-streams").children(
-    h.div
-      .class("rr-rv-card-head")
-      .children(
-        cardHeading(h, steps.length === 0 ? "Samples" : "Streams"),
-        targets.length === 0 ? null : chartLegend(h, streamLegend(sharedRange(steps))),
-      ),
+    h.div.class("rr-rv-card-head").children(
+      cardHeading(h, steps.length === 0 ? "Samples" : "Streams"),
+      targets.length === 0 ? null : chartLegend(h, streamLegend(sharedRange(steps))),
+      h.button
+        .class("rr-chip", "rr-rv-touch")
+        .attrs({ type: "button", "aria-pressed": ariaFlag(touch === "select") })
+        .on("click", ReviewMessage.ToggledTouch())
+        .children("Select range"),
+    ),
     h.div
       .class("rr-chart-scroll")
       .attrs({ tabindex: "0", role: "region", "aria-label": "Run streams" })
       .children(
-        h.div.class("rr-rv-streams-body").children(
-          steps.length === 0 ? null : alignedStrip(h, steps, seconds),
-          TimeSeriesChartView(h, {
-            key: "chart",
-            props: {
-              title: "Samples",
-              lanes: reviewLanes(detail, unit),
-              distanceUnit: unit,
-              sampleSeconds: 1,
-              durationSeconds: seconds,
-              width: CHART_WIDTH,
-              selection:
-                selection === null
-                  ? null
-                  : { startSeconds: selection.startSec, endSeconds: selection.endSec },
-              ...boundaries,
-              ...(targets.length === 0 ? {} : { targets }),
-              ...(steps.length === 0
-                ? {}
-                : {
-                    steps: Arr.map(steps, (step) => ({
-                      name: step.name,
-                      startSeconds: step.startedAtSec,
-                      endSeconds: step.endedAtSec,
-                    })),
-                  }),
-            },
-            onEmit: chartMessage,
-          }),
-        ),
+        h.div
+          .class("rr-rv-streams-body")
+          .attr("data-touch", touch)
+          .children(
+            steps.length === 0 ? null : alignedStrip(h, steps, seconds),
+            TimeSeriesChartView(h, {
+              key: "chart",
+              props: {
+                title: "Samples",
+                lanes: reviewLanes(detail, unit),
+                distanceUnit: unit,
+                sampleSeconds: 1,
+                durationSeconds: seconds,
+                width: CHART_WIDTH,
+                selection:
+                  selection === null
+                    ? null
+                    : { startSeconds: selection.startSec, endSeconds: selection.endSec },
+                ...boundaries,
+                ...(targets.length === 0 ? {} : { targets }),
+                ...(steps.length === 0
+                  ? {}
+                  : {
+                      steps: Arr.map(steps, (step) => ({
+                        name: step.name,
+                        startSeconds: step.startedAtSec,
+                        endSeconds: step.endedAtSec,
+                      })),
+                    }),
+              },
+              onEmit: chartMessage,
+            }),
+          ),
       ),
   );
 };
@@ -928,11 +952,12 @@ const steadyLine = <M>(
 };
 
 /**
- * The model of the review: the selected range, whether its stretch sheet
- * is open, the state of its trim, and the text of a failed trim.
+ * The model of the review: the selected range, what a swipe over the chart
+ * does, whether the stretch sheet is open, the state of its trim, and the text of a failed trim.
  */
 const ReviewModel = Schema.Struct({
   selection: Schema.NullOr(Schema.Struct({ startSec: Schema.Finite, endSec: Schema.Finite })),
+  touch: TouchGesture,
   sheet: Schema.Boolean,
   trim: TrimState,
   trimFailure: Schema.NullOr(Schema.String),
@@ -1063,7 +1088,7 @@ const review = (
             props: { userId, earlierRunId: previous.id, readouts },
           }),
     routeCard(h, detail, steps, summary, unit),
-    streamsCard(h, detail, steps, model.selection, unit),
+    streamsCard(h, detail, steps, model.selection, model.touch, unit),
     inspectorSlot(h, userId, run, summary, model, unit),
     steps.length === 0 ? null : stepsTable(h, detail, steps, unit),
   );
@@ -1139,7 +1164,13 @@ export const RunReviewPage = Html.component({
   },
 })
   .make({
-    init: () => ({ selection: null, sheet: false, trim: "idle" as const, trimFailure: null }),
+    init: () => ({
+      selection: null,
+      touch: "pan" as const,
+      sheet: false,
+      trim: "idle" as const,
+      trimFailure: null,
+    }),
     update: {
       SelectedRange: ($, { startSeconds, endSeconds }) => {
         const total = AsyncResult.isSuccess($.queries.run) ? reviewSeconds($.queries.run.value) : 0;
@@ -1150,6 +1181,8 @@ export const RunReviewPage = Html.component({
         });
       },
       ClearedRange: ($) => $.evolve({ selection: null, sheet: false, ...IDLE_TRIM }),
+      FinishedRange: ($) => $.evolve({ touch: "pan" }),
+      ToggledTouch: ($) => $.evolve({ touch: $.model.touch === "pan" ? "select" : "pan" }),
       OpenedSheet: ($) =>
         $.evolve({ sheet: $.model.selection !== null, ...IDLE_TRIM }).run(
           HtmlCommand.scrollIntoView(INSPECTOR_SLOT, () => Component.noop, { block: "nearest" }),

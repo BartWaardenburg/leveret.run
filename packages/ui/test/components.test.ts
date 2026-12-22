@@ -347,14 +347,19 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         expect(play.root.emitted).toStrictEqual([
           ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 1800 }),
           ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 3300 }),
+          ChartEvents.FinishedRange(),
         ]);
         // The label reads the end of the range.
         yield* play.expect(Locator.attr("data-readout")).toHaveText("55:00, 200 W");
         yield* play.fire(Locator.attr("data-slot", "80"), "pointerenter", at(1820, pointerType));
         yield* play.expect(Locator.attr("data-readout")).toHaveText("30:11, 200 W");
+        // The parent owns the selection: without it the chart draws no shade.
+        expect(play.root.all(Locator.attr("data-selection"))).toHaveLength(0);
         play.root.setProps({ ...props, selection: { startSeconds: 300, endSeconds: 3300 } });
         yield* TestHost.settle;
-        yield* play.expect(Locator.attr("data-selection", "300-3300")).toExist();
+        const shade = play.root.get(Locator.attr("data-selection"));
+        expect(attr(shade, "data-selection")).toBe("300-3300");
+        expect(Locator.all(shade, Locator.tag("line"))).toHaveLength(2);
       }).pipe(Effect.provide(halfSize(1200))),
     );
   }
@@ -380,12 +385,91 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       expect(play.root.emitted).toStrictEqual([
         ChartEvents.SelectedRange({ startSeconds: 1800, endSeconds: 3600 }),
         ChartEvents.SelectedRange({ startSeconds: 0, endSeconds: 1800 }),
+        ChartEvents.FinishedRange(),
       ]);
       // The release ends the drag, and a press with another button starts none.
       yield* play.fire(Locator.attr("data-slot", "9"), "pointerenter", at(200));
       yield* play.fire(pressed, "pointerdown", { ...at(1800), button: 2 });
       yield* play.expectIgnored();
-      expect(play.root.emitted).toHaveLength(2);
+      expect(play.root.emitted).toHaveLength(3);
+    }).pipe(Effect.provide(halfSize(1200))),
+  );
+
+  it.effect("TimeSeriesChartView reads its place again when it changes its size in a drag", () => {
+    const wide = (1200 + chartLayout.left + chartLayout.right) / 2;
+    const box = { left: 20, width: wide };
+    const host = TestHtmlHost.layer({
+      measure: () => ({
+        x: box.left,
+        y: 0,
+        left: box.left,
+        top: 0,
+        width: box.width,
+        height: 100,
+        right: box.left + box.width,
+        bottom: 100,
+      }),
+    });
+    return Effect.gen(function* () {
+      const { play, at } = yield* dragChart(3600);
+      const pressed = Locator.attr("data-slot", "13");
+      yield* play.fire(pressed, "pointerdown", at(300));
+      yield* play.fire(pressed, "pointermove", at(1800));
+      // The chart is half as wide now and starts at another place.
+      box.left = 100;
+      box.width = wide / 2;
+      const x = 100 + chartLayout.left / 4 + (3300 / 3600) * 300;
+      yield* play.fire(pressed, "pointerup", { ...at(0), x });
+      expect(
+        Arr.filter(play.root.emitted, (event) => event._tag === "SelectedRange"),
+      ).toStrictEqual([
+        ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 1800 }),
+        ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 3300 }),
+      ]);
+    }).pipe(Effect.provide(host));
+  });
+
+  for (const before of [null, { startSeconds: 600, endSeconds: 900 }]) {
+    const kept = before === null ? "no selection" : "the selection from before";
+    const undone = before === null ? ChartEvents.ClearedRange() : ChartEvents.SelectedRange(before);
+
+    it.effect(`TimeSeriesChartView gives ${kept} back when a second finger touches it`, () =>
+      Effect.gen(function* () {
+        const { play, at } = yield* dragChart(3600, before);
+        const first = Locator.attr("data-slot", "13");
+        const second = Locator.attr("data-slot", "106");
+        const finger = (id: number, time: number) => ({ ...at(time, "touch"), pointerId: id });
+        yield* play.fire(first, "pointerdown", finger(2, 300));
+        yield* play.fire(first, "pointermove", finger(2, 1500));
+        yield* play.fire(second, "pointerdown", finger(3, 2400));
+        yield* play.fire(first, "pointerup", finger(2, 1500));
+        yield* play.fire(second, "pointerup", finger(3, 2400));
+        expect(play.root.emitted).toStrictEqual([
+          ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 1500 }),
+          undone,
+        ]);
+      }).pipe(Effect.provide(halfSize(1200))),
+    );
+  }
+
+  it.effect("TimeSeriesChartView ignores another pointer in a mouse drag", () =>
+    Effect.gen(function* () {
+      const { play, at } = yield* dragChart(3600);
+      const pressed = Locator.attr("data-slot", "13");
+      const other = Locator.attr("data-slot", "106");
+      const pen = (time: number) => ({ ...at(time, "pen"), pointerId: 9 });
+      yield* play.fire(pressed, "pointerdown", at(300));
+      yield* play.fire(other, "pointerdown", pen(2400));
+      yield* play.fire(other, "pointerup", pen(2400));
+      yield* play.fire(other, "pointercancel", pen(2400));
+      yield* play.fire(pressed, "pointermove", at(1500));
+      yield* play.fire(pressed, "pointerup", at(1500));
+      expect(
+        Arr.filter(play.root.emitted, (event) => event._tag === "SelectedRange"),
+      ).toStrictEqual([
+        ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 1500 }),
+        ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 1500 }),
+      ]);
     }).pipe(Effect.provide(halfSize(1200))),
   );
 
