@@ -163,6 +163,30 @@ describe("the prediction of a race", () => {
     );
   });
 
+  it("counts the same days as a prediction on the morning of the race", () => {
+    const raceDay = 100;
+    const recent = Arr.map([50, 60, 70, 80], (index) =>
+      trainingRun(index, { averageSpeedMps: 3 + index / 100 }),
+    );
+    const secondsWith = (index: number) => {
+      const extra = trainingRun(index, { id: "extra", averageSpeedMps: 9 });
+      const { points, races } = predictionHistory(
+        historyOf({
+          runs: [extra, ...recent, { ...strongRace(2400), date: dayOf(raceDay) }],
+          stateDates: [dayOf(raceDay)],
+        }),
+        MODEL,
+      );
+      const morning = Arr.filter(points, (point) => point.run === null)[0];
+      expect(races[0]?.prediction, `run ${raceDay - index} days before`).toEqual(
+        morning?.prediction,
+      );
+      return races[0]?.prediction.seconds;
+    };
+    expect(secondsWith(raceDay - 90)).not.toBe(secondsWith(raceDay - 92));
+    expect(secondsWith(raceDay - 91)).toBe(secondsWith(raceDay - 92));
+  });
+
   it("uses no error of another race of the same day for its range", () => {
     const earlier = Arr.map([21, 35, 49, 63, 77], (day) => race(day, 0.02));
     const later = { ...race(91, 0.02), id: "later", startedAtMs: (FIRST_DAY + 92) * 86_400_000 };

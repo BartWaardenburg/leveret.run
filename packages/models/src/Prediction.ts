@@ -5,14 +5,12 @@
  */
 
 import { collect } from "./Collect.ts";
+import { isInCriticalPowerWindow } from "./CriticalPower.ts";
 import { parseIsoDateToEpochDay } from "./IsoDate.ts";
 import { tenKmPowerShare } from "./RacePowerTable.ts";
 
 /** Model version tag stored alongside predictions. */
 export const PREDICTION_MODEL_VERSION = "prediction-v1";
-
-/** The days before the prediction whose runs and efforts count. */
-export const PREDICTION_WINDOW_DAYS = 90;
 
 /** The number of own races from which the range uses their errors. */
 export const MIN_OWN_RACES = 5;
@@ -35,7 +33,11 @@ const MIN_ECONOMY_RUNS = 3;
 /** The exponent of Riegel for the time over the distance (ADR 0010). */
 const RIEGEL_EXPONENT = 1.06;
 
-/** The longest distance of the half marathon class, in meters. */
+/**
+ * The longest distance of the half marathon class, in meters. It is above
+ * 21,097.5 m because runners enter 21.1 km for a half marathon, and the
+ * published table also uses 21,100 m.
+ */
 const HALF_MARATHON_CLASS_M = 21_100;
 
 /** The published numbers that the race power table does not give. */
@@ -58,7 +60,9 @@ export interface PredictionModel {
 /**
  * The model that the server runs.
  *
- * `tenKmShareOfCp`, both sources read on 2026-12-22:
+ * `tenKmShareOfCp` is a choice of the model that two published sources
+ * support, both read on 2026-12-22. It does not say that the 10 km power
+ * equals critical power for each runner:
  * - https://scientifictriathlon.com/tts143/ gives the rows of the race power
  *   table as "% of FTP (or 10k power)", with 10 km at 100 %.
  * - https://www.triathlete.com/training/why-and-how-to-run-with-a-power-meter/
@@ -161,10 +165,14 @@ export const quantile = (values: ReadonlyArray<number>, share: number): number |
 
 const isPositive = (value: number): boolean => Number.isFinite(value) && value > 0;
 
+/** Tells if the model predicts a race over this distance. */
+export const isPredictedDistance = (distanceM: number): boolean =>
+  distanceM >= MIN_RACE_DISTANCE_M && distanceM <= MAX_RACE_DISTANCE_M;
+
 /** Tells if a day is in the window that ends on `asOfDay`. */
 const inWindow = (date: string, asOfDay: number): boolean => {
   const day = parseIsoDateToEpochDay(date);
-  return day !== null && day <= asOfDay && asOfDay - day <= PREDICTION_WINDOW_DAYS;
+  return day !== null && isInCriticalPowerWindow(day, asOfDay);
 };
 
 /**
@@ -301,7 +309,7 @@ export const predictRace = (
 ): Prediction | PredictionRefused => {
   const { cpWatts, distanceM } = input;
   const asOfDay = parseIsoDateToEpochDay(input.asOf);
-  if (!(distanceM >= MIN_RACE_DISTANCE_M && distanceM <= MAX_RACE_DISTANCE_M)) {
+  if (!isPredictedDistance(distanceM)) {
     return refused("distance-out-of-range");
   }
   if (cpWatts === null || !isPositive(cpWatts)) {

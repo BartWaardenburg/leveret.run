@@ -7,7 +7,7 @@
  */
 
 import { collect } from "./Collect.ts";
-import { CRITICAL_POWER_WINDOW_DAYS, fitCriticalPowerFromWindow } from "./CriticalPower.ts";
+import { fitCriticalPowerFromWindow, isInCriticalPowerWindow } from "./CriticalPower.ts";
 import { formatEpochDayToIsoDate, parseIsoDateToEpochDay } from "./IsoDate.ts";
 import type { PowerCurvePoint } from "./PowerCurve.ts";
 import {
@@ -129,7 +129,7 @@ const windowRuns = (
   asOfDay: number,
 ): ReadonlyArray<SortedRun> => {
   let start = count;
-  while (start > 0 && asOfDay - (runs[start - 1]?.day ?? 0) <= CRITICAL_POWER_WINDOW_DAYS) {
+  while (start > 0 && isInCriticalPowerWindow(runs[start - 1]?.day ?? 0, asOfDay)) {
     start -= 1;
   }
   return runs.slice(start, count);
@@ -192,18 +192,28 @@ interface Moment {
   readonly predict: (distanceM: number) => ReturnType<typeof predictRace>;
 }
 
-type MomentAt = (asOf: string, count: number, errors: ReadonlyArray<DatedError>) => Moment;
+/** What a moment knows: the first `count` runs, and the errors of earlier races. */
+interface MomentInput {
+  /** The last day of the window. */
+  readonly asOf: string;
+  /** The last day whose critical power setting counts. */
+  readonly settingDate: string;
+  readonly count: number;
+  readonly errors: ReadonlyArray<DatedError>;
+}
 
-/** Gives the predictions on a day after the first `count` runs. */
+type MomentAt = (input: MomentInput) => Moment;
+
+/** Gives the predictions of a moment. */
 const makeMomentAt = (
   runs: ReadonlyArray<SortedRun>,
   chooseCp: PredictionHistoryInput["chooseCp"],
   model: PredictionModel,
 ): MomentAt => {
   const fittedCp = makeFittedCp(runs);
-  return (asOf, count, errors) => {
+  return ({ asOf, count, errors, settingDate }) => {
     const recent = windowRuns(runs, count, parseIsoDateToEpochDay(asOf) ?? 0);
-    const cp = chooseCp(asOf, fittedCp(count));
+    const cp = chooseCp(settingDate, fittedCp(count));
     const context = {
       asOf,
       cpWatts: cp?.watts ?? null,
@@ -215,18 +225,23 @@ const makeMomentAt = (
   };
 };
 
-/** Predicts a race from the runs, the critical power and the race errors before its day. */
+/**
+ * Predicts a race from the runs, the critical power setting and the race
+ * errors before its day. The window is the one of a prediction on the morning
+ * of the race.
+ */
 const racePoint = (
   run: SortedRun,
   runs: ReadonlyArray<SortedRun>,
   errors: ReadonlyArray<DatedError>,
   momentAt: MomentAt,
 ): RacePoint | null => {
-  const { cp, predict } = momentAt(
-    formatEpochDayToIsoDate(run.day - 1),
-    countBefore(runs, run.date),
-    collect(errors, (error) => (error.date < run.date ? error : undefined)),
-  );
+  const { cp, predict } = momentAt({
+    asOf: run.date,
+    settingDate: formatEpochDayToIsoDate(run.day - 1),
+    count: countBefore(runs, run.date),
+    errors: collect(errors, (error) => (error.date < run.date ? error : undefined)),
+  });
   const prediction = predict(run.distanceM);
   return cp === null || prediction.status !== "predicted" || !(run.durationSec > 0)
     ? null
@@ -302,11 +317,12 @@ export const predictionHistory = (
       races.push(race);
       errors.push({ date, error: Math.log(race.actualSeconds / race.prediction.seconds) });
     }
-    points.push(...pointsOf(entry, momentAt(date, count, errors), input.distancesM));
+    const moment = momentAt({ asOf: date, settingDate: date, count, errors });
+    points.push(...pointsOf(entry, moment, input.distancesM));
   }
 
   const end = [...input.stateDates, runs.at(-1)?.date ?? ""].sort(compareText).at(-1) ?? "";
-  const last = momentAt(end, runs.length, errors);
+  const last = momentAt({ asOf: end, settingDate: end, count: runs.length, errors });
   const probe = last.predict(PROBE_DISTANCE_M);
   return {
     points,
