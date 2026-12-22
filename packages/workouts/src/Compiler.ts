@@ -20,6 +20,7 @@ import {
   type WorkoutStepKind,
   type WorkoutStepTarget,
 } from "@leveret/contract/Workout";
+import { TARGET_LIMITS } from "@leveret/contract/Workouts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -135,6 +136,16 @@ const ensureOrderedRange = <A>(
   return build();
 };
 
+const clampWatts = (watts: number): number =>
+  Math.min(TARGET_LIMITS.watts.max, Math.max(TARGET_LIMITS.watts.min, watts));
+
+/** A power target inside the range that a watch can use. */
+const powerTarget = (minWatts: number, maxWatts: number): StepTarget => ({
+  type: "power",
+  minWatts: clampWatts(minWatts),
+  maxWatts: clampWatts(maxWatts),
+});
+
 const compilePercentCpTarget = (
   lowPct: number,
   highPct: number,
@@ -150,7 +161,7 @@ const compilePercentCpTarget = (
       }),
     );
   }
-  return Effect.succeed({ type: "power", minWatts, maxWatts });
+  return Effect.succeed(powerTarget(minWatts, maxWatts));
 };
 
 const compileStepTarget = (
@@ -170,12 +181,7 @@ const compileStepTarget = (
         target.minWatts,
         target.maxWatts,
         "Watts target must have positive bounds with minWatts <= maxWatts.",
-        () =>
-          Effect.succeed({
-            type: "power",
-            minWatts: target.minWatts,
-            maxWatts: target.maxWatts,
-          }),
+        () => Effect.succeed(powerTarget(target.minWatts, target.maxWatts)),
       );
     case "paceSecPerKm":
       return ensureOrderedRange(
@@ -281,6 +287,7 @@ export const plannedDurationSeconds = (run: PreparedRun): number | null => {
 /**
  * Compiles a versioned `Workout` into a flat `PreparedRun` for one runner and date.
  * Repeats are expanded in order and `%CP` ranges are rounded to integer watts.
+ * Each power target stays inside `TARGET_LIMITS.watts`.
  */
 export const compileWorkout = (
   workout: Workout,

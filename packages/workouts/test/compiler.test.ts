@@ -394,3 +394,55 @@ describe("workout compiler", () => {
       }),
   );
 });
+
+describe("the power targets of a compiled workout", () => {
+  it.effect("stay from 10 to 3 000 W for each critical power and each percentage", () =>
+    Effect.gen(function* () {
+      const workoutOf = (target: WorkoutStepTarget): Workout => ({
+        version: WORKOUT_VERSION,
+        id: "limits",
+        name: "Limits",
+        family: "easy",
+        elements: [
+          {
+            type: "step",
+            kind: "work",
+            name: "Run",
+            end: { type: "seconds", seconds: 60 },
+            target,
+          },
+        ],
+      });
+      const cases = [
+        { cpWatts: 50, target: { type: "percentCp", lowPct: 10, highPct: 15 }, watts: [10, 10] },
+        {
+          cpWatts: 1000,
+          target: { type: "percentCp", lowPct: 90, highPct: 500 },
+          watts: [900, 3000],
+        },
+        {
+          cpWatts: 1e20,
+          target: { type: "percentCp", lowPct: 95, highPct: 100 },
+          watts: [3000, 3000],
+        },
+        {
+          cpWatts: 250,
+          target: { type: "watts", minWatts: 1, maxWatts: 1e308 },
+          watts: [10, 3000],
+        },
+      ] as const;
+      for (const { cpWatts, target, watts } of cases) {
+        const run = yield* compileWorkout(workoutOf(target), {
+          cpWatts,
+          runId: "run",
+          scheduledAt: "2026-12-21",
+        });
+        expect(run.steps[0]?.target).toEqual({
+          type: "power",
+          minWatts: watts[0],
+          maxWatts: watts[1],
+        });
+      }
+    }),
+  );
+});
