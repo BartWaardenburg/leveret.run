@@ -226,6 +226,26 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       }),
   );
 
+  it.effect("TimeSeriesChartView names miles in the pace lane and its readout", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Workout",
+        lanes: [{ kind: "pace", values: [480, 470, 460, 450, 440] }],
+        distanceUnit: "mi",
+      });
+      yield* play.expect(Locator.text("PACE /MI")).toExist();
+      yield* play.fire(Locator.attr("data-slot", "0"), "pointerenter", {
+        button: 0,
+        x: 0,
+        y: 0,
+        pointerId: 1,
+        pointerType: "mouse",
+      });
+      yield* play.expect(Locator.attr("data-readout")).toHaveText("0:00, 8:00 /mi");
+      yield* play.expect(Locator.text("PACE /KM")).toBeAbsent();
+    }),
+  );
+
   it.effect("TimeSeriesChartView shows a crosshair and a readout for the hovered time", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(TimeSeriesChartView, {

@@ -4,6 +4,7 @@
  * load. It reads the same run query as the review, so it adds no request.
  */
 import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -11,9 +12,10 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { clockText, finite, kilometres, numberText } from "../../format.ts";
-import { GetRun } from "../../leveret.ts";
+import { clockText, finite, numberText } from "../../format.ts";
+import { GetRun, GetSettings } from "../../leveret.ts";
 import { FAMILY_NAMES } from "../../runStats.ts";
+import { distanceText, unitOf } from "../../units.ts";
 
 /** The text of a value that is not loaded yet. */
 const MISSING = "-";
@@ -53,14 +55,14 @@ const cell = <M>(h: Html.H<M>, key: string, label: string, value: string) =>
   h.div.key(key).class("rr-ribbon-cell").attr("data-cell", key).children(h.dt(label), h.dd(value));
 
 /** The cells of a loaded run. */
-const runCells = <M>(h: Html.H<M>, detail: RunDetailDocument) => {
+const runCells = <M>(h: Html.H<M>, detail: RunDetailDocument, unit: DistanceUnit) => {
   const run = detail.run;
   const plan = planText(detail.stepResults ?? []);
   return [
     run.family === undefined ? null : cell(h, "family", "Family", FAMILY_NAMES[run.family]),
     plan === null ? null : cell(h, "plan", "Plan", plan),
     cell(h, "elapsed", "Elapsed", clockText(run.durationSec)),
-    cell(h, "distance", "Distance", `${numberText(kilometres(run.distanceM), 2)} km`),
+    cell(h, "distance", "Distance", distanceText(run.distanceM, unit)),
     run.load === undefined ? null : cell(h, "load", "Load", numberText(run.load)),
   ];
 };
@@ -80,6 +82,7 @@ export const RunRibbon = Html.component({
       query: GetRun,
       args: ({ props }) => ({ userId: props.userId, runId: props.runId }),
     },
+    settings: { query: GetSettings, args: ({ props }) => ({ userId: props.userId }) },
   },
 })
   .make({
@@ -109,9 +112,11 @@ export const RunRibbon = Html.component({
                 ),
                 h.dd(status),
               ),
-            ...(AsyncResult.isSuccess(result) ? runCells(h, result.value) : []),
+            ...(AsyncResult.isSuccess(result)
+              ? runCells(h, result.value, unitOf(h.queries.settings))
+              : []),
           ),
         );
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(GetRun.layer)));
+  .pipe(Component.provide(Layer.mergeAll(GetRun.layer, GetSettings.layer)));

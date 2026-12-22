@@ -7,6 +7,7 @@
  */
 import type { RunDetailDocument, RunStepResult, RunSummary } from "@leveret/contract/Runs";
 import { icon, type IconName } from "@leveret/ui/components/icons";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -17,15 +18,15 @@ import * as Str from "effect/String";
 import {
   clockText,
   finite,
-  kilometres,
   numberText,
   paceSecPerKm,
   rowDayText,
   signedWhole,
   timeText,
 } from "../../format.ts";
-import { GetRun } from "../../leveret.ts";
+import { GetRun, GetSettings } from "../../leveret.ts";
 import { AppRoute } from "../../routes.ts";
+import { distanceNumber, paceNumber, unitOf } from "../../units.ts";
 import { reviewSteps, sharedRange, stepAt, stepRange, stepShares, weightedMean } from "./steps.ts";
 
 /** A planned power range, in watts. */
@@ -58,7 +59,7 @@ const Rep = Schema.Struct({
 /** The numbers of the readouts row of one run. */
 const Readouts = Schema.Struct({
   startedAt: Schema.Finite,
-  distanceKm: Schema.NullOr(Schema.Finite),
+  distanceM: Schema.NullOr(Schema.Finite),
   paceSecPerKm: Schema.NullOr(Schema.Finite),
   durationSec: Schema.Finite,
   averagePowerW: Schema.NullOr(Schema.Finite),
@@ -177,7 +178,7 @@ export const reviewReadouts = (
   const shares = split.in === null ? null : { ...split, in: split.in };
   return {
     startedAt: run.startedAt,
-    distanceKm: kilometres(run.distanceM),
+    distanceM: finite(run.distanceM),
     paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
     durationSec: run.durationSec,
     averagePowerW: finite(run.averagePowerW),
@@ -211,7 +212,7 @@ export const runReadouts = (detail: RunDetailDocument): Readouts =>
  */
 export const summaryReadouts = (run: RunSummary): Readouts => ({
   startedAt: run.startedAt,
-  distanceKm: kilometres(run.distanceM),
+  distanceM: finite(run.distanceM),
   paceSecPerKm: paceSecPerKm(run.averageSpeedMps),
   durationSec: run.durationSec,
   averagePowerW: finite(run.averagePowerW),
@@ -309,7 +310,11 @@ interface Cell {
 const valueText = (value: number | null, decimals = 0): string => numberText(value, decimals);
 
 /** The six cells of the grid of a workout with work steps. */
-const workoutCells = (now: Readouts, before: Readouts | null): ReadonlyArray<Cell> => {
+const workoutCells = (
+  now: Readouts,
+  before: Readouts | null,
+  unit: DistanceUnit,
+): ReadonlyArray<Cell> => {
   const day = before === null ? "" : dayMonthText(before.startedAt);
   const vs = (
     pick: (readouts: Readouts) => number | null,
@@ -342,22 +347,22 @@ const workoutCells = (now: Readouts, before: Readouts | null): ReadonlyArray<Cel
       unit: "bpm",
       detail: vs((r) => r.workHeartRateBpm, "bpm", false),
     },
-    ...sharedCells(now),
+    ...sharedCells(now, unit),
   ];
 };
 
 /** The cells that every run shows: distance with pace, normalised power, and peak heart rate. */
-const sharedCells = (now: Readouts): ReadonlyArray<Cell> => [
+const sharedCells = (now: Readouts, unit: DistanceUnit): ReadonlyArray<Cell> => [
   {
     key: "distance",
     icon: "distance",
     label: "Distance",
-    value: valueText(now.distanceKm, 2),
-    unit: "km",
+    value: distanceNumber(now.distanceM, unit),
+    unit,
     detail:
       now.paceSecPerKm === null
         ? null
-        : { _tag: "note", text: `${clockText(now.paceSecPerKm)} /km avg` },
+        : { _tag: "note", text: `${paceNumber(now.paceSecPerKm, unit)} /${unit} avg` },
   },
   {
     key: "normalisedPower",
@@ -381,7 +386,11 @@ const sharedCells = (now: Readouts): ReadonlyArray<Cell> => [
 ];
 
 /** The six cells of the grid of a run without work steps. */
-const runCells = (now: Readouts, before: Readouts | null): ReadonlyArray<Cell> => {
+const runCells = (
+  now: Readouts,
+  before: Readouts | null,
+  unit: DistanceUnit,
+): ReadonlyArray<Cell> => {
   const day = before === null ? "" : dayMonthText(before.startedAt);
   return [
     {
@@ -412,7 +421,7 @@ const runCells = (now: Readouts, before: Readouts | null): ReadonlyArray<Cell> =
           ? null
           : change(now.averageHeartRateBpm, before.averageHeartRateBpm, "bpm", false, day),
     },
-    ...sharedCells(now),
+    ...sharedCells(now, unit),
   ];
 };
 
@@ -754,10 +763,11 @@ export const readoutsRow = <M>(
   h: Html.H<M>,
   now: Readouts,
   earlier: EarlierRun | null,
+  unit: DistanceUnit,
 ): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> => {
   const before = earlier === null ? null : earlier.readouts;
   const workout = now.reps.length > 0;
-  const cells = workout ? workoutCells(now, before) : runCells(now, before);
+  const cells = workout ? workoutCells(now, before, unit) : runCells(now, before, unit);
   const compare = earlier !== null && workout && samePlan(now, earlier.readouts);
   return h.div
     .class("rr-rv-readouts")
@@ -793,6 +803,7 @@ export const ReviewReadouts = Html.component({
       query: GetRun,
       args: ({ props }) => ({ userId: props.userId, runId: props.earlierRunId }),
     },
+    settings: { query: GetSettings, args: ({ props }) => ({ userId: props.userId }) },
   },
 })
   .make({
@@ -808,6 +819,7 @@ export const ReviewReadouts = Html.component({
               readouts: runReadouts(h.queries.earlier.value),
             }
           : null,
+        unitOf(h.queries.settings),
       ),
   })
-  .pipe(Component.provide(Layer.mergeAll(GetRun.layer)));
+  .pipe(Component.provide(Layer.mergeAll(GetRun.layer, GetSettings.layer)));

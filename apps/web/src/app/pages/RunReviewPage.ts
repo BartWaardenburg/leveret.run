@@ -17,6 +17,7 @@ import {
   routePart,
   type RouteTone,
 } from "@leveret/ui/geometry/route";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import { computeAerobicDecoupling } from "@leveret/models/Load";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -31,7 +32,6 @@ import {
   clockText,
   finite,
   isoText,
-  kilometres,
   numberText,
   paceSecPerKm,
   rowDayText,
@@ -42,6 +42,7 @@ import {
 import { DownloadGpx, gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
 import {
   GetRun,
+  GetSettings,
   LeveretClient,
   ListRuns,
   RunsTag,
@@ -51,6 +52,7 @@ import {
   keptResult,
 } from "../leveret.ts";
 import { asUser } from "../pageUser.ts";
+import { distanceNumber, distanceText, paceIn, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
 import { MapCanvas } from "../map/MapCanvas.ts";
 import { runMapData } from "../map/mapData.ts";
 import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../rangeInspector.ts";
@@ -167,9 +169,13 @@ export const earlierRunsOfFamily = (
   );
 };
 
-/** The power, heart rate and pace lanes of a run, one value per elapsed second. */
+/**
+ * The power, heart rate and pace lanes of a run, one value per elapsed
+ * second. The pace is in seconds per `unit`, as the pace lane shows it.
+ */
 const reviewLanes = (
   detail: RunDetailDocument,
+  unit: DistanceUnit,
 ): ReadonlyArray<{
   readonly kind: "power" | "heartRate" | "pace";
   readonly values: ReadonlyArray<number | null>;
@@ -183,7 +189,10 @@ const reviewLanes = (
     },
     {
       kind: "pace",
-      values: atElapsedSeconds(elapsed, Arr.map(detail.columns.speedMps, paceSecPerKm)),
+      values: atElapsedSeconds(
+        elapsed,
+        Arr.map(detail.columns.speedMps, (speed) => paceIn(paceSecPerKm(speed), unit)),
+      ),
     },
   ];
 };
@@ -285,13 +294,13 @@ const streamLegend = (target: PowerRange | null): ReadonlyArray<LegendEntry> => 
   { name: "Under", color: palette.ochre, mark: "dashed" },
 ];
 
-/** The planned extent of a step: a duration, a distance in km, or `Open`. */
-const plannedText = (step: RunStepResult): string => {
+/** The planned extent of a step: a duration, a distance, or `Open`. */
+const plannedText = (step: RunStepResult, unit: DistanceUnit): string => {
   if (step.plannedDurationSec !== null) {
     return clockText(step.plannedDurationSec);
   }
   if (step.plannedDistanceM !== null) {
-    return `${numberText(kilometres(step.plannedDistanceM), 2)} km`;
+    return distanceText(step.plannedDistanceM, unit);
   }
   return "Open";
 };
@@ -405,8 +414,8 @@ const hasTarget = (step: RunStepResult): boolean =>
  * The plan of a step below its name, such as `4:00 @ 285–300 W`. A warm-up,
  * recovery or cool-down without any target reads as easy (`12:00 easy`).
  */
-const stepPlanText = (step: RunStepResult): string => {
-  const planned = plannedText(step);
+const stepPlanText = (step: RunStepResult, unit: DistanceUnit): string => {
+  const planned = plannedText(step, unit);
   const range = stepRange(step);
   if (range !== null) {
     return `${planned} @ ${rangeText(range)} W`;
@@ -430,11 +439,14 @@ const shareCells = <M>(h: Html.H<M>, shares: StepShares) => [
 type ColumnAlign = "start" | "end" | "center";
 
 /** The column heads of the steps table. The unit of a number is in its head. */
-const stepColumns = (target: PowerRange | null): ReadonlyArray<readonly [string, ColumnAlign]> => [
+const stepColumns = (
+  target: PowerRange | null,
+  unit: DistanceUnit,
+): ReadonlyArray<readonly [string, ColumnAlign]> => [
   ["Step", "start"],
   ["Time", "end"],
-  ["Km", "end"],
-  ["Pace /km", "end"],
+  [UNIT_HEADS[unit], "end"],
+  [`Pace /${unit}`, "end"],
   ["Power W", "end"],
   [target === null ? "Target W" : `Target ${rangeText(target)} W`, "center"],
   ["In", "end"],
@@ -478,16 +490,21 @@ const targetCell = <M>(h: Html.H<M>, step: RunStepResult) => {
  * One step of the steps table, with the share in target that the API
  * stored for the step. A step without a target has no range bar and no shares.
  */
-const stepRow = <M>(h: Html.H<M>, detail: RunDetailDocument, step: RunStepResult) => {
+const stepRow = <M>(
+  h: Html.H<M>,
+  detail: RunDetailDocument,
+  step: RunStepResult,
+  unit: DistanceUnit,
+) => {
   const shares = hasTarget(step) ? stepShares(detail, [step]) : NO_SHARES;
   return h.tr
     .key(String(step.stepIndex))
     .attr("data-kind", step.kind)
     .children(
-      stepNameCell(h, step.kind, step.name, stepPlanText(step)),
+      stepNameCell(h, step.kind, step.name, stepPlanText(step, unit)),
       numberCell(h, clockText(step.actualDurationSec)),
-      numberCell(h, numberText(kilometres(step.actualDistanceM), 2)),
-      numberCell(h, clockText(paceSecPerKm(step.averageSpeedMps))),
+      numberCell(h, distanceNumber(step.actualDistanceM, unit)),
+      numberCell(h, paceNumber(paceSecPerKm(step.averageSpeedMps), unit)),
       numberCell(h, numberText(step.averagePowerW), true),
       targetCell(h, step),
       ...shareCells(h, shares),
@@ -517,6 +534,7 @@ const workTotalRow = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
+  unit: DistanceUnit,
 ) => {
   const work = Arr.filter(steps, (step) => step.kind === "work");
   if (work.length === 0) {
@@ -533,8 +551,8 @@ const workTotalRow = <M>(
       .children(
         stepNameCell(h, "work", "Work total", repsText(work)),
         numberCell(h, clockText(seconds)),
-        numberCell(h, numberText(kilometres(metres), 2)),
-        numberCell(h, clockText(paceOf(seconds, metres))),
+        numberCell(h, distanceNumber(metres, unit)),
+        numberCell(h, paceNumber(paceOf(seconds, metres), unit)),
         numberCell(h, numberText(power), true),
         target === null ? h.td() : h.td.class("rr-rv-target").children(rangeBar(h, target, power)),
         ...shareCells(h, shares),
@@ -554,6 +572,7 @@ const stepsTable = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
+  unit: DistanceUnit,
 ) => {
   const shown = Arr.filter(steps, (step) => step.kind !== "recovery");
   const target = sharedRange(Arr.filter(shown, (step) => step.kind === "work"));
@@ -568,7 +587,7 @@ const stepsTable = <M>(
           .children(
             h.thead(
               h.tr(
-                Arr.map(stepColumns(target), ([label, align]) =>
+                Arr.map(stepColumns(target, unit), ([label, align]) =>
                   h.th
                     .key(label)
                     .attrs({ scope: "col", "data-align": align })
@@ -577,8 +596,8 @@ const stepsTable = <M>(
                 ),
               ),
             ),
-            h.tbody(Arr.map(shown, (step) => stepRow(h, detail, step))),
-            workTotalRow(h, detail, steps),
+            h.tbody(Arr.map(shown, (step) => stepRow(h, detail, step, unit))),
+            workTotalRow(h, detail, steps, unit),
           ),
       ),
   );
@@ -604,6 +623,7 @@ const streamsCard = (
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
   selection: TimeRange | null,
+  unit: DistanceUnit,
 ) => {
   const seconds = reviewSeconds(detail);
   const targets = stepTargets(steps);
@@ -625,7 +645,8 @@ const streamsCard = (
             key: "chart",
             props: {
               title: "Samples",
-              lanes: reviewLanes(detail),
+              lanes: reviewLanes(detail, unit),
+              distanceUnit: unit,
               sampleSeconds: 1,
               durationSeconds: seconds,
               width: CHART_WIDTH,
@@ -716,11 +737,11 @@ const routeStat = <M>(h: Html.H<M>, label: string, value: string, unit: string) 
   h.div.children(h.dt(label), h.dd(h.b(value), value === "-" ? null : h.small(` ${unit}`)));
 
 /** The line after the route heading, such as `10.42 km, +24 m`. */
-const routeLine = (distanceKm: number | null, gainM: number | null): string =>
+const routeLine = (distanceM: number | null, gainM: number | null, unit: DistanceUnit): string =>
   Arr.join(
     Arr.filter(
       [
-        distanceKm === null ? "" : `${numberText(distanceKm, 2)} km`,
+        distanceM === null ? "" : distanceText(distanceM, unit),
         gainM === null ? "" : `+${numberText(gainM)} m`,
       ],
       (part) => part !== "",
@@ -738,6 +759,7 @@ const routeSide = <M>(
   detail: RunDetailDocument,
   profile: ReturnType<typeof elevationProfile>,
   beside: "map" | "alone",
+  unit: DistanceUnit,
 ) =>
   h.div
     .class("rr-rv-route-side")
@@ -745,7 +767,7 @@ const routeSide = <M>(
       h.dl
         .class("rr-rv-route-stats")
         .children(
-          routeStat(h, "Distance", numberText(kilometres(detail.run.distanceM), 2), "km"),
+          routeStat(h, "Distance", distanceNumber(detail.run.distanceM, unit), unit),
           routeStat(h, "Elevation gain", numberText(finite(detail.run.elevationGainM)), "m"),
         ),
       profile === null
@@ -768,8 +790,9 @@ const routeHead = <M>(
   h: Html.H<M>,
   detail: RunDetailDocument,
   geometry: ReturnType<typeof routeGeometry>,
+  unit: DistanceUnit,
 ) => {
-  const line = routeLine(kilometres(detail.run.distanceM), finite(detail.run.elevationGainM));
+  const line = routeLine(finite(detail.run.distanceM), finite(detail.run.elevationGainM), unit);
   return h.div.class("rr-rv-card-head").children(
     h.div
       .class("rr-rv-route-title")
@@ -797,24 +820,26 @@ const routeCard = <M>(
   detail: RunDetailDocument,
   steps: ReadonlyArray<RunStepResult>,
   summary: RangeSummary | null,
+  unit: DistanceUnit,
 ) => {
   const tones = sampleTones(detail, steps);
-  const geometry = routeGeometry(detail.columns, tones, MAP_FRAME);
+  const geometry = routeGeometry(detail.columns, tones, MAP_FRAME, unit);
   const profile = elevationProfile(
     detail.columns.distanceM,
     detail.columns.altitudeM,
     ELEVATION_FRAME,
+    unit,
   );
   if (geometry === null && profile === null) {
     return null;
   }
-  const side = routeSide(h, detail, profile, geometry === null ? "alone" : "map");
-  const distance = `Route: ${numberText(kilometres(detail.run.distanceM), 2)} km`;
+  const side = routeSide(h, detail, profile, geometry === null ? "alone" : "map", unit);
+  const distance = `Route: ${distanceText(detail.run.distanceM, unit)}`;
   return h.section
     .class("rr-card", "rr-rv-route")
     .attr("data-card", geometry === null ? "elevation" : "route")
     .children(
-      routeHead(h, detail, geometry),
+      routeHead(h, detail, geometry, unit),
       geometry === null
         ? side
         : h.div.class("rr-rv-route-body").children(
@@ -822,7 +847,8 @@ const routeCard = <M>(
               MapCanvas(h, {
                 key: `map-${detail.run.id}`,
                 props: {
-                  data: runMapData(detail.columns, tones, summary),
+                  data: runMapData(detail.columns, tones, summary, unit),
+                  distanceUnit: unit,
                   interactive: "view",
                   label: distance,
                   frame: "review",
@@ -930,6 +956,7 @@ const inspectorSlot = (
   run: RunSummary,
   summary: RangeSummary | null,
   model: ReviewModel,
+  unit: DistanceUnit,
 ) => {
   const open =
     model.sheet && summary !== null && summary.distanceM !== null && summary.distanceM > 0;
@@ -939,11 +966,17 @@ const inspectorSlot = (
     .children(
       summary === null
         ? null
-        : selectionStrip(h, summary, open, {
-            state: model.trim,
-            runDurationSec: run.durationSec,
-            failure: model.trimFailure,
-          }),
+        : selectionStrip(
+            h,
+            summary,
+            open,
+            {
+              state: model.trim,
+              runDurationSec: run.durationSec,
+              failure: model.trimFailure,
+            },
+            unit,
+          ),
       summary === null || !open
         ? null
         : SaveStretchSheet(h, {
@@ -974,6 +1007,7 @@ const review = (
   detail: RunDetailDocument,
   earlier: ReadonlyArray<RunSummary>,
   model: ReviewModel,
+  unit: DistanceUnit,
 ) => {
   const run = detail.run;
   const summary = model.selection === null ? null : rangeSummary(detail, model.selection);
@@ -1015,17 +1049,22 @@ const review = (
     // its steps, and the run list has no steps. A run without reps compares
     // the averages of the run list.
     previous === undefined
-      ? readoutsRow(h, readouts, null)
+      ? readoutsRow(h, readouts, null, unit)
       : readouts.reps.length === 0
-        ? readoutsRow(h, readouts, { runId: previous.id, readouts: summaryReadouts(previous) })
+        ? readoutsRow(
+            h,
+            readouts,
+            { runId: previous.id, readouts: summaryReadouts(previous) },
+            unit,
+          )
         : ReviewReadouts(h, {
             key: `readouts-${run.id}-${previous.id}`,
             props: { userId, earlierRunId: previous.id, readouts },
           }),
-    routeCard(h, detail, steps, summary),
-    streamsCard(h, detail, steps, model.selection),
-    inspectorSlot(h, userId, run, summary, model),
-    steps.length === 0 ? null : stepsTable(h, detail, steps),
+    routeCard(h, detail, steps, summary, unit),
+    streamsCard(h, detail, steps, model.selection, unit),
+    inspectorSlot(h, userId, run, summary, model, unit),
+    steps.length === 0 ? null : stepsTable(h, detail, steps, unit),
   );
 };
 
@@ -1095,6 +1134,7 @@ export const RunReviewPage = Html.component({
       args: ({ props }) => ({ userId: props.userId, runId: props.runId }),
     },
     runs: { query: ListRuns, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
   },
 })
   .make({
@@ -1193,7 +1233,12 @@ export const RunReviewPage = Html.component({
               ? earlierRunsOfFamily(value.run, h.queries.runs.value.runs, 1)
               : [],
             model,
+            unitOf(h.queries.settings),
           ),
       }),
   })
-  .pipe(Component.provide(Layer.mergeAll(GetRun.layer, ListRuns.layer, TrimRun.layer)));
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(GetRun.layer, ListRuns.layer, GetSettings.layer, TrimRun.layer),
+    ),
+  );

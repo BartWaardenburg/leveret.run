@@ -5,6 +5,7 @@ import { palette } from "@leveret/tokens/tokens";
 import { heartRateMicroBar, type ResultTone, resultPill } from "@leveret/ui/components/EffortView";
 import { icon } from "@leveret/ui/components/icons";
 import { heartRateBar } from "@leveret/ui/geometry/effort";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -24,7 +25,9 @@ import {
   typedNumber,
 } from "../../forms.ts";
 import { clockText, numberText, signedWhole } from "../../format.ts";
+import { distanceNumber, distanceText, paceNumber, UNIT_HEADS, unitOf } from "../../units.ts";
 import {
+  GetSettings,
   LeveretClient,
   ListRoutes,
   ListStretches,
@@ -240,12 +243,12 @@ const rowValue = <M>(h: Html.H<M>, before: string, value: string, after: string)
     );
 
 /** The column heads of the stretch list. Each row names its values for a screen reader. */
-const stretchColumns = <M>(h: Html.H<M>) =>
+const stretchColumns = <M>(h: Html.H<M>, unit: DistanceUnit) =>
   h.div
     .class("rr-prep-stretch-cols")
     .attr("aria-hidden", "true")
     .children(
-      h.span("Km"),
+      h.span(UNIT_HEADS[unit]),
       h.span("Grade %"),
       h.span("Attempts"),
       h.span("Last"),
@@ -276,7 +279,12 @@ const stretchIcon = <M>(h: Html.H<M>, stretch: PersonalStretch) =>
   );
 
 /** One row of the stretch list: a button that shows the stretch in the detail card. */
-const stretchRow = (h: Html.H<StretchesMessage>, stretch: PersonalStretch, chosen: boolean) => {
+const stretchRow = (
+  h: Html.H<StretchesMessage>,
+  stretch: PersonalStretch,
+  chosen: boolean,
+  unit: DistanceUnit,
+) => {
   const summary = summaryOf(stretch);
   const gap = bestGap(summary);
   const newest = summary.all[0];
@@ -291,7 +299,7 @@ const stretchRow = (h: Html.H<StretchesMessage>, stretch: PersonalStretch, chose
         h.span
           .class("rr-prep-stretch-values")
           .children(
-            rowValue(h, "", numberText(stretch.distanceM / 1000, 1), " km"),
+            rowValue(h, "", distanceNumber(stretch.distanceM, unit, 1), ` ${unit}`),
             rowValue(h, "grade ", gradeText(stretch), "%"),
             rowValue(h, "", String(stretch.attempts.length), " attempts"),
             rowValue(h, "last ", newest === undefined ? "-" : shortDate(newest.date), ""),
@@ -345,6 +353,7 @@ const listCard = (
   chosen: string | null,
   form: StretchForm,
   state: FormState,
+  unit: DistanceUnit,
 ) =>
   h.section
     .class("rr-card", "rr-prep-stretch-list")
@@ -364,11 +373,13 @@ const listCard = (
       stretches.length === 0
         ? h.p.class("rr-muted", "rr-prep-stretch-empty").children("No stretches yet.")
         : [
-            stretchColumns(h),
+            stretchColumns(h, unit),
             h.ul
               .key("list")
               .children(
-                Arr.map(stretches, (stretch) => stretchRow(h, stretch, stretch.id === chosen)),
+                Arr.map(stretches, (stretch) =>
+                  stretchRow(h, stretch, stretch.id === chosen, unit),
+                ),
               ),
           ],
     );
@@ -378,7 +389,12 @@ const headStat = <M>(h: Html.H<M>, label: string, value: string) =>
   h.div.key(label).children(h.dt(label), h.dd(value));
 
 /** The head of the detail card: the name, the shape of the stretch and the three times. */
-const detailHead = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: StretchSummary) => {
+const detailHead = <M>(
+  h: Html.H<M>,
+  stretch: PersonalStretch,
+  summary: StretchSummary,
+  unit: DistanceUnit,
+) => {
   const gap = bestGap(summary);
   return h.div
     .class("rr-prep-stretch-head")
@@ -386,7 +402,7 @@ const detailHead = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: StretchS
       h.div(
         h.h2(stretch.name),
         h.p(
-          `${numberText(stretch.distanceM / 1000, 2)} km, +${numberText(stretch.elevationGainM)} m, ${
+          `${distanceText(stretch.distanceM, unit)}, +${numberText(stretch.elevationGainM)} m, ${
             stretch.avgGradePct >= 0 ? "+" : "\u2212"
           }${numberText(Math.abs(stretch.avgGradePct), 1)}% avg`,
         ),
@@ -695,6 +711,7 @@ interface RowContext {
   readonly summary: StretchSummary;
   readonly highestBpm: number | null;
   readonly spread: number;
+  readonly unit: DistanceUnit;
 }
 
 /** One row of the attempts table. */
@@ -722,7 +739,7 @@ const attemptRow = <M>(
           ),
       ),
       h.td.class("rr-num", "rr-prep-time-cell").children(clockText(attempt.elapsedSeconds)),
-      h.td.class("rr-num").children(clockText(pace)),
+      h.td.class("rr-num").children(paceNumber(pace, context.unit)),
       h.td.class("rr-num").children(numberText(attempt.averagePowerW)),
       h.td
         .class("rr-num")
@@ -759,10 +776,10 @@ const attemptRow = <M>(
     );
 };
 
-const ATTEMPT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
+const attemptColumns = (unit: DistanceUnit): ReadonlyArray<readonly [string, boolean]> => [
   ["Date", false],
   ["Time", true],
-  ["Pace /km", true],
+  [`Pace /${unit}`, true],
   ["Power W", true],
   ["HR bpm", true],
   ["Efficiency W/bpm", true],
@@ -776,12 +793,18 @@ const attemptCount = (summary: StretchSummary): string =>
     : `${summary.all.length}, ${summary.recent.length} in 90 days`;
 
 /** The attempts block: the head and the table of every attempt, newest first. */
-const attemptsBlock = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: StretchSummary) => {
+const attemptsBlock = <M>(
+  h: Html.H<M>,
+  stretch: PersonalStretch,
+  summary: StretchSummary,
+  unit: DistanceUnit,
+) => {
   const context: RowContext = {
     stretch,
     summary,
     highestBpm: highest(summary.all, (attempt) => attempt.averageHeartRateBpm),
     spread: efficiencySpread(summary.all, summary.averageEfficiency),
+    unit,
   };
   return h.div.class("rr-prep-attempts").children(
     h.div
@@ -807,7 +830,7 @@ const attemptsBlock = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: Stret
               .children(
                 h.thead(
                   h.tr(
-                    Arr.map(ATTEMPT_COLUMNS, ([label, numeric]) =>
+                    Arr.map(attemptColumns(unit), ([label, numeric]) =>
                       h.th
                         .key(label)
                         .attr("scope", "col")
@@ -825,34 +848,44 @@ const attemptsBlock = <M>(h: Html.H<M>, stretch: PersonalStretch, summary: Stret
 };
 
 /** The map panel of the split: the map of the route that holds the stretch. */
-const routePanel = <M>(h: Html.H<M>, route: SavedRoute) =>
+const routePanel = <M>(h: Html.H<M>, route: SavedRoute, unit: DistanceUnit) =>
   h.div
     .class("rr-prep-stretch-route")
-    .children(h.h3.class("rr-micro").children(`Route: ${route.name}`), routeMap(h, route));
+    .children(h.h3.class("rr-micro").children(`Route: ${route.name}`), routeMap(h, route, unit));
 
 /**
  * The middle of the detail card. With a known route, the route map sits
  * on the left and the efficiency chart on the right. Without a route, the
  * efficiency chart takes the full width.
  */
-const detailMiddle = <M>(h: Html.H<M>, summary: StretchSummary, route: SavedRoute | undefined) =>
+const detailMiddle = <M>(
+  h: Html.H<M>,
+  summary: StretchSummary,
+  route: SavedRoute | undefined,
+  unit: DistanceUnit,
+) =>
   route === undefined
     ? efficiencyBlock(h, summary, EFF_WIDTH.full)
     : h.div
         .class("rr-prep-stretch-split")
-        .children(routePanel(h, route), efficiencyBlock(h, summary, EFF_WIDTH.split));
+        .children(routePanel(h, route, unit), efficiencyBlock(h, summary, EFF_WIDTH.split));
 
 /** The detail card of the chosen stretch: the head, the route and efficiency split, and the attempts. */
-const detailCard = <M>(h: Html.H<M>, stretch: PersonalStretch, route: SavedRoute | undefined) => {
+const detailCard = <M>(
+  h: Html.H<M>,
+  stretch: PersonalStretch,
+  route: SavedRoute | undefined,
+  unit: DistanceUnit,
+) => {
   const summary = summaryOf(stretch);
   return h.article
     .key(stretch.id)
     .class("rr-card", "rr-prep-stretch-detail")
     .attr("aria-label", stretch.name)
     .children(
-      detailHead(h, stretch, summary),
-      detailMiddle(h, summary, route),
-      attemptsBlock(h, stretch, summary),
+      detailHead(h, stretch, summary, unit),
+      detailMiddle(h, summary, route, unit),
+      attemptsBlock(h, stretch, summary, unit),
     );
 };
 
@@ -896,6 +929,7 @@ export const StretchesLibrary = Html.component({
   queries: {
     stretches: { query: ListStretches, args: userQueryArgs },
     routes: { query: ListRoutes, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
   },
 })
   .make({
@@ -931,11 +965,12 @@ export const StretchesLibrary = Html.component({
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
             onSuccess: ({ value }) => {
+              const unit = unitOf(h.queries.settings);
               const chosen = chosenStretch(value.stretches, model.chosen);
               return h.div
                 .class("rr-prep-stretch-body")
                 .children(
-                  listCard(h, value.stretches, chosen?.id ?? null, model.form, model.state),
+                  listCard(h, value.stretches, chosen?.id ?? null, model.form, model.state, unit),
                   chosen === undefined
                     ? null
                     : detailCard(
@@ -947,6 +982,7 @@ export const StretchesLibrary = Html.component({
                             : [],
                           chosen,
                         ),
+                        unit,
                       ),
                 );
             },
@@ -954,5 +990,7 @@ export const StretchesLibrary = Html.component({
         ),
   })
   .pipe(
-    Component.provide(Layer.mergeAll(ListStretches.layer, ListRoutes.layer, CreateStretch.layer)),
+    Component.provide(
+      Layer.mergeAll(ListStretches.layer, ListRoutes.layer, GetSettings.layer, CreateStretch.layer),
+    ),
   );

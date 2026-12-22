@@ -8,11 +8,12 @@ import { cumulativeDistancesM, decodePolyline } from "@leveret/models/Route";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
 import {
-  kilometreStep,
+  distanceStep,
   projectRoute,
   type RoutePoint,
   routeSegments,
 } from "@leveret/ui/geometry/route";
+import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,7 +28,9 @@ import { DownloadGpx, routeFromGpx } from "../../gpx.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
 import { routeMapData } from "../../map/mapData.ts";
 import { AppRoute } from "../../routes.ts";
+import { distanceNumber, unitOf } from "../../units.ts";
 import {
+  GetSettings,
   LeveretClient,
   ListRoutes,
   ListStretches,
@@ -163,12 +166,12 @@ const GRID_STEP = 20;
 /** The colour of the map grid lines on the paper ground. */
 const GRID_COLOR = "#EFE7DA";
 
-/** The half length of a kilometre tick across the route line, in pixels. */
+/** The half length of a distance tick across the route line, in pixels. */
 const TICK_HALF = 4;
 
-/** One kilometre tick: a short line across the route at a whole kilometre. */
+/** One distance tick: a short line across the route at a whole kilometre or mile. */
 interface Tick {
-  readonly km: number;
+  readonly distance: number;
   readonly x1: number;
   readonly y1: number;
   readonly x2: number;
@@ -180,7 +183,7 @@ interface Tick {
  * map segment that holds it, or `null` when that segment has no length.
  */
 const tickAt = (
-  km: number,
+  distance: number,
   target: number,
   along: ReadonlyArray<number>,
   projected: ReadonlyArray<RoutePoint | null>,
@@ -202,32 +205,35 @@ const tickAt = (
   const y = from.y + (to.y - from.y) * share;
   const nx = (-(to.y - from.y) / length) * TICK_HALF;
   const ny = ((to.x - from.x) / length) * TICK_HALF;
-  return { km, x1: x - nx, y1: y - ny, x2: x + nx, y2: y + ny };
+  return { distance, x1: x - nx, y1: y - ny, x2: x + nx, y2: y + ny };
 };
 
 /**
- * The kilometre ticks of a route on the map. The distance along the outline
+ * The distance ticks of a route on the map. The distance along the outline
  * is scaled to the distance of the route, so the ticks fall at the whole
- * kilometres of the saved distance.
+ * kilometres or miles of the saved distance.
  */
-const kilometreTicks = (
+const distanceTicks = (
   points: ReadonlyArray<{ readonly lat: number; readonly lon: number }>,
   projected: ReadonlyArray<RoutePoint | null>,
   distanceM: number,
+  unit: DistanceUnit,
 ): ReadonlyArray<Tick> => {
   const along = cumulativeDistancesM(points);
   const outline = along[along.length - 1] ?? 0;
   if (outline <= 0 || distanceM <= 0) {
     return [];
   }
-  const totalKm = distanceM / 1000;
-  const step = kilometreStep(totalKm);
-  const kms = Arr.filter(
-    Arr.map(Arr.range(1, Math.ceil(totalKm / step)), (index) => index * step),
-    (km) => km < totalKm,
+  const total = distanceM / METRES_PER_UNIT[unit];
+  const step = distanceStep(total);
+  const distances = Arr.filter(
+    Arr.map(Arr.range(1, Math.ceil(total / step)), (index) => index * step),
+    (distance) => distance < total,
   );
   return Arr.filter(
-    Arr.map(kms, (km) => tickAt(km, (km * 1000 * outline) / distanceM, along, projected)),
+    Arr.map(distances, (distance) =>
+      tickAt(distance, (distance * outline) / total, along, projected),
+    ),
     (tick) => tick !== null,
   );
 };
@@ -297,12 +303,13 @@ const finishMark = <M>(h: Html.H<M>, point: RoutePoint) =>
 
 /**
  * The map of a route card: the grid on the paper ground, the outline of the
- * route in deep olive on a white edge, a tick at each kilometre, the start
+ * route in deep olive on a white edge, a tick at each kilometre or mile, the start
  * mark, and a finish mark for a route that does not end at its start.
  */
 export const routeMap = <M>(
   h: Html.H<M>,
   route: Pick<SavedRoute, "name" | "polyline" | "distanceM" | "shape">,
+  unit: DistanceUnit,
 ): MapBox<M> => {
   const points = decodePolyline(route.polyline);
   const projected = projectRoute(
@@ -317,7 +324,7 @@ export const routeMap = <M>(
           projected,
           Arr.map(projected, () => "run" as const),
         );
-  const ticks = projected === null ? [] : kilometreTicks(points, projected, route.distanceM);
+  const ticks = projected === null ? [] : distanceTicks(points, projected, route.distanceM, unit);
   const known = projected === null ? [] : Arr.filter(projected, (point) => point !== null);
   const start = known[0];
   const finish = known[known.length - 1];
@@ -351,7 +358,7 @@ export const routeMap = <M>(
           }),
         ]),
         ...Arr.flatMap(ticks, (tick) => [
-          h.line.key(`tick-edge${tick.km}`).attrs({
+          h.line.key(`tick-edge${tick.distance}`).attrs({
             x1: tick.x1.toFixed(1),
             y1: tick.y1.toFixed(1),
             x2: tick.x2.toFixed(1),
@@ -360,7 +367,7 @@ export const routeMap = <M>(
             "stroke-width": "3",
             "stroke-linecap": "round",
           }),
-          h.line.key(`tick${tick.km}`).attrs({
+          h.line.key(`tick${tick.distance}`).attrs({
             x1: tick.x1.toFixed(1),
             y1: tick.y1.toFixed(1),
             x2: tick.x2.toFixed(1),
@@ -584,6 +591,7 @@ const routeCard = (
   deleting: string | null,
   focusRouteId: string | null,
   exportOpener: string | null,
+  unit: DistanceUnit,
 ) =>
   h.article
     .key(route.id)
@@ -597,8 +605,9 @@ const routeCard = (
           interactive: "none",
           label: `${route.name} map`,
           frame: "card",
+          distanceUnit: unit,
         },
-        slots: { fallback: routeMap(h, route) },
+        slots: { fallback: routeMap(h, route, unit) },
       }),
       h.div
         .class("rr-prep-route-body")
@@ -615,8 +624,8 @@ const routeCard = (
               fact(
                 h,
                 "Distance",
-                numberText(route.distanceM / 1000, 2),
-                "km",
+                distanceNumber(route.distanceM, unit),
+                unit,
                 stretchCount === null ? null : stretchesText(stretchCount),
               ),
               fact(h, "Climb", `+${numberText(route.elevationGainM)}`, "m", null),
@@ -747,6 +756,7 @@ export const RoutesLibrary = Html.component({
   queries: {
     routes: { query: ListRoutes, args: userQueryArgs },
     stretches: { query: ListStretches, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
   },
 })
   .make({
@@ -815,6 +825,7 @@ export const RoutesLibrary = Html.component({
       },
     },
     view: (h, model) => {
+      const unit = unitOf(h.queries.settings);
       const counts = AsyncResult.isSuccess(h.queries.stretches)
         ? stretchCounts(h.queries.stretches.value.stretches)
         : null;
@@ -842,14 +853,20 @@ export const RoutesLibrary = Html.component({
                           model.deleting,
                           model.focusRouteId,
                           model.exportOpener,
+                          unit,
                         ),
                       ),
                     ),
           }),
-          exportDialog(h, exportOf(h.queries.routes, model.exporting), {
-            cancel: RoutesMessage.ClosedExport(),
-            download: RoutesMessage.DownloadedExport(),
-          }),
+          exportDialog(
+            h,
+            exportOf(h.queries.routes, model.exporting),
+            {
+              cancel: RoutesMessage.ClosedExport(),
+              download: RoutesMessage.DownloadedExport(),
+            },
+            unit,
+          ),
         );
     },
   })
@@ -858,6 +875,7 @@ export const RoutesLibrary = Html.component({
       Layer.mergeAll(
         ListRoutes.layer,
         ListStretches.layer,
+        GetSettings.layer,
         ImportGpxRoute.layer,
         DeleteRoute.layer,
       ),

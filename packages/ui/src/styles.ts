@@ -642,7 +642,7 @@ textarea.rr-input { padding: 8px 12px; }
   .rr-runs-grid > [data-col="load"] { grid-area: load; }
   .rr-runs-grid > [data-col="result"] { grid-area: result; justify-content: flex-end; }
   .rr-cell-result .rr-none { display: none; }
-  .rr-runs-grid > [data-col="km"], .rr-runs-grid > [data-col="time"], .rr-runs-grid > [data-col="power"], .rr-runs-grid > [data-col="hr"] { display: none; }
+  .rr-runs-grid > [data-col="distance"], .rr-runs-grid > [data-col="time"], .rr-runs-grid > [data-col="power"], .rr-runs-grid > [data-col="hr"] { display: none; }
   .rr-run-stats { grid-area: stats; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 2px; }
   .rr-run-stats > span { display: grid; gap: 1px; font-size: 14px; font-weight: 600; font-variant-numeric: var(--font-numeric); white-space: nowrap; }
   .rr-run-stats > span small { font-size: 11px; font-weight: 400; color: var(--color-muted); }
@@ -671,7 +671,7 @@ textarea.rr-input { padding: 8px 12px; }
   .rr-empty { padding: 22px 20px; }
   .rr-step-card { padding: 20px; }
   .rr-toggle, .rr-select { flex: 1 1 auto; }
-  .rr-route-map [data-km-label] { display: none; }
+  .rr-route-map [data-distance-label] { display: none; }
   .rr-route-thumb { width: 64px; height: 64px; }
   .rr-setting { grid-template-columns: minmax(0, 1fr); }
   .rr-shoe { grid-template-columns: 44px minmax(0, 1fr); }

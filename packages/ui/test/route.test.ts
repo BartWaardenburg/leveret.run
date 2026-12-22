@@ -2,8 +2,8 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import {
   elevationProfile,
-  kilometreMarks,
-  kilometreStep,
+  distanceMarks,
+  distanceStep,
   MIN_ROUTE_POINTS,
   projectRoute,
   routeGeometry,
@@ -66,39 +66,45 @@ describe("the strokes and the kilometre marks of a trace", () => {
     ]);
   });
 
-  it("keeps at most twelve kilometre marks on one map", () => {
-    expect(kilometreStep(8)).toBe(1);
-    expect(kilometreStep(21.1)).toBe(2);
-    expect(kilometreStep(42.2)).toBe(5);
-    expect(kilometreStep(5000)).toBe(100);
+  it("keeps at most twelve distance marks on one map", () => {
+    expect(distanceStep(8)).toBe(1);
+    expect(distanceStep(21.1)).toBe(2);
+    expect(distanceStep(42.2)).toBe(5);
+    expect(distanceStep(5000)).toBe(100);
   });
 
   it("marks each whole kilometre before the last one", () => {
-    const marks = kilometreMarks(points, [0, 600, 1200, 1800, 2400, 2900]);
+    const marks = distanceMarks(points, [0, 600, 1200, 1800, 2400, 2900], "km");
     expect(marks).toStrictEqual([
-      { km: 1, x: 20, y: 0 },
-      { km: 2, x: 40, y: 0 },
+      { distance: 1, x: 20, y: 0 },
+      { distance: 2, x: 40, y: 0 },
     ]);
+  });
+
+  it("marks each whole mile in miles", () => {
+    const marks = distanceMarks(points, [0, 600, 1200, 1800, 2400, 2900], "mi");
+    expect(marks).toStrictEqual([{ distance: 1, x: 30, y: 0 }]);
   });
 
   it("gives no route to a run without GPS", () => {
     const columns = { lat: [null, null], lon: [null, null], distanceM: [0, 100] };
-    expect(routeGeometry(columns, [], FRAME)).toBeNull();
+    expect(routeGeometry(columns, [], FRAME, "km")).toBeNull();
   });
 });
 
 describe("the elevation profile of a run", () => {
   it("has no profile with fewer than two samples with a distance and an altitude", () => {
-    expect(elevationProfile([0, null], [5, 6], FRAME)).toBeNull();
-    expect(elevationProfile([0, 0], [5, 6], FRAME)).toBeNull();
+    expect(elevationProfile([0, null], [5, 6], FRAME, "km")).toBeNull();
+    expect(elevationProfile([0, 0], [5, 6], FRAME, "km")).toBeNull();
   });
 
   it("keeps a flat run flat on an axis of at least 10 m", () => {
-    const profile = elevationProfile([0, 500, 1000], [4, 4, 4], FRAME);
+    const profile = elevationProfile([0, 500, 1000], [4, 4, 4], FRAME, "km");
     expect(profile?.minM).toBe(4);
     expect(profile?.maxM).toBe(4);
-    expect(profile?.totalKm).toBe(1);
+    expect(profile?.total).toBe(1);
     expect(profile?.line).toBe("M10 50L100 50L190 50");
+    expect(elevationProfile([0, 500, 1000], [4, 4, 4], FRAME, "mi")?.total).toBe(0.62);
   });
 });
 

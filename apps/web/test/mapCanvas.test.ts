@@ -186,6 +186,7 @@ describe("the map data of a run", () => {
       { lat, lon, distanceM: [0, 100, 200, null, 400, 500, 600] },
       ["easy", "easy", "easy", "easy", "in", "over", "over"],
       null,
+      "km",
     );
     expect(Arr.map(data.lines, (line) => [line.tone, line.coordinates.length])).toStrictEqual([
       ["easy", 3],
@@ -207,6 +208,7 @@ describe("the map data of a run", () => {
       },
       Arr.makeBy(count, (index) => (index < count / 2 ? "easy" : "in")),
       null,
+      "km",
     );
     const points = Arr.reduce(data.lines, 0, (total, line) => total + line.coordinates.length);
     expect(points).toBeLessThanOrEqual(MAX_MAP_POINTS + 4);
@@ -222,6 +224,7 @@ describe("the map data of a run", () => {
       { lat, lon, distanceM: [0, 100, null, 300, 400] },
       ["run", "run", "run", "run", "run"],
       { from: 4, to: 0 },
+      "km",
     );
     const highlights = Arr.filter(data.lines, (line) => line.role === "highlight");
     expect(Arr.map(highlights, (line) => line.coordinates)).toStrictEqual([
@@ -248,6 +251,7 @@ describe("the map data of a run", () => {
       },
       Arr.makeBy(count, () => "run"),
       { from: 0, to: count - 1 },
+      "km",
     );
     const highlights = Arr.filter(data.lines, (line) => line.role === "highlight");
     expect(highlights).toHaveLength(2);

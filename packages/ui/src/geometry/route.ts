@@ -5,6 +5,7 @@
  * mark and kilometre marks), and the elevation profile over the distance.
  */
 import * as Arr from "effect/Array";
+import { type DistanceUnit, METRES_PER_UNIT } from "./units.ts";
 import { coordinate, finiteOrNull } from "./number.ts";
 
 /** A point of the trace in the pixels of the map. */
@@ -33,19 +34,19 @@ export interface RouteSegment {
   readonly d: string;
 }
 
-/** A kilometre mark on the trace. */
-export interface KilometreMark {
-  readonly km: number;
+/** A mark on the trace at a whole number of the distance unit. */
+export interface DistanceMark {
+  readonly distance: number;
   readonly x: number;
   readonly y: number;
 }
 
-/** The whole map: the strokes, the start and finish, and the kilometre marks. */
+/** The whole map: the strokes, the start and finish, and the distance marks. */
 export interface RouteGeometry {
   readonly segments: ReadonlyArray<RouteSegment>;
   readonly start: RoutePoint;
   readonly finish: RoutePoint;
-  readonly kilometres: ReadonlyArray<KilometreMark>;
+  readonly marks: ReadonlyArray<DistanceMark>;
 }
 
 /** The fewest samples with a position that make a trace. */
@@ -54,11 +55,8 @@ export const MIN_ROUTE_POINTS = 2;
 /** The shortest step between two drawn points of a stroke, in pixels. */
 const MIN_STEP_PX = 1.2;
 
-/** The most kilometre marks on one map. */
-const MAX_KILOMETRE_MARKS = 12;
-
-/** Metres per kilometre. */
-const METRES_PER_KM = 1000;
+/** The most distance marks on one map. */
+const MAX_DISTANCE_MARKS = 12;
 
 /** A coordinate that is a usable latitude or longitude. */
 const usable = (value: number | null | undefined, limit: number): number | null => {
@@ -186,10 +184,10 @@ export const routeSegments = (
   return segments;
 };
 
-/** The step between two kilometre marks, so a map shows at most `MAX_KILOMETRE_MARKS`. */
-export const kilometreStep = (totalKm: number): number => {
+/** The step between two distance marks, in the distance unit, so a map shows at most `MAX_DISTANCE_MARKS`. */
+export const distanceStep = (total: number): number => {
   for (const step of [1, 2, 5, 10, 20, 50]) {
-    if (totalKm / step <= MAX_KILOMETRE_MARKS) {
+    if (total / step <= MAX_DISTANCE_MARKS) {
       return step;
     }
   }
@@ -197,13 +195,15 @@ export const kilometreStep = (totalKm: number): number => {
 };
 
 /**
- * The kilometre marks of the trace: the first sample with a position at or
- * past each whole kilometre of the step, before the last kilometre.
+ * The distance marks of the trace: the first sample with a position at or
+ * past each multiple of the step in `unit`, before the end of the route.
  */
-export const kilometreMarks = (
+export const distanceMarks = (
   points: ReadonlyArray<RoutePoint | null>,
   distanceM: ReadonlyArray<number | null>,
-): ReadonlyArray<KilometreMark> => {
+  unit: DistanceUnit,
+): ReadonlyArray<DistanceMark> => {
+  const metres = METRES_PER_UNIT[unit];
   let total = 0;
   for (const value of distanceM) {
     const finite = finiteOrNull(value);
@@ -211,15 +211,15 @@ export const kilometreMarks = (
       total = finite;
     }
   }
-  const totalKm = total / METRES_PER_KM;
-  const step = kilometreStep(totalKm);
-  const marks: Array<KilometreMark> = [];
+  const length = total / metres;
+  const step = distanceStep(length);
+  const marks: Array<DistanceMark> = [];
   let next = step;
   for (const [index, point] of points.entries()) {
     const distance = finiteOrNull(distanceM[index]);
-    if (point !== null && distance !== null && next < totalKm && distance >= next * METRES_PER_KM) {
-      marks.push({ km: next, x: point.x, y: point.y });
-      while (next * METRES_PER_KM <= distance) {
+    if (point !== null && distance !== null && next < length && distance >= next * metres) {
+      marks.push({ distance: next, x: point.x, y: point.y });
+      while (next * metres <= distance) {
         next += step;
       }
     }
@@ -266,6 +266,7 @@ export const routeGeometry = (
   },
   tones: ReadonlyArray<RouteTone>,
   frame: RouteFrame,
+  unit: DistanceUnit,
 ): RouteGeometry | null => {
   const points = projectRoute(columns.lat, columns.lon, frame);
   if (points === null) {
@@ -281,7 +282,7 @@ export const routeGeometry = (
     segments: routeSegments(points, tones),
     start,
     finish,
-    kilometres: kilometreMarks(points, columns.distanceM),
+    marks: distanceMarks(points, columns.distanceM, unit),
   };
 };
 
@@ -291,7 +292,9 @@ export interface ElevationProfile {
   readonly area: string;
   readonly minM: number;
   readonly maxM: number;
-  readonly totalKm: number;
+  /** The distance of the run in `unit`. */
+  readonly total: number;
+  readonly unit: DistanceUnit;
 }
 
 /** The most points of an elevation profile. */
@@ -309,6 +312,7 @@ export const elevationProfile = (
   distanceM: ReadonlyArray<number | null>,
   altitudeM: ReadonlyArray<number | null>,
   frame: RouteFrame,
+  unit: DistanceUnit,
 ): ElevationProfile | null => {
   const pairs: Array<{ readonly distance: number; readonly altitude: number }> = [];
   const count = Math.min(distanceM.length, altitudeM.length);
@@ -374,6 +378,7 @@ export const elevationProfile = (
     area,
     minM: Math.round(low),
     maxM: Math.round(high),
-    totalKm: Math.round((total / METRES_PER_KM) * 100) / 100,
+    total: Math.round((total / METRES_PER_UNIT[unit]) * 100) / 100,
+    unit,
   };
 };

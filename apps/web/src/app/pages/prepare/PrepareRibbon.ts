@@ -1,6 +1,7 @@
 import type { SavedRoute } from "@leveret/contract/Routes";
 import type { RunSummary } from "@leveret/contract/Runs";
 import type { PersonalStretch } from "@leveret/contract/Stretches";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import * as Layer from "effect/Layer";
@@ -17,6 +18,7 @@ import {
   ListStretches,
   userQueryArgs,
 } from "../../leveret.ts";
+import { distanceText, unitOf } from "../../units.ts";
 import { STARTER_CATALOGUE } from "../../workoutCatalogue.ts";
 import { type RunnerPhysiology, runnerPhysiology } from "./physiology.ts";
 
@@ -102,12 +104,16 @@ const lastCpTest = (runs: ReadonlyArray<RunSummary>): string | null => {
 };
 
 /** The cells of the routes tab: the number of saved routes and their mapped distance. */
-const routeCells = <M>(h: Html.H<M>, routes: ReadonlyArray<SavedRoute> | null) => {
+const routeCells = <M>(
+  h: Html.H<M>,
+  routes: ReadonlyArray<SavedRoute> | null,
+  unit: DistanceUnit,
+) => {
   const metres =
     routes === null ? null : Arr.reduce(routes, 0, (sum, route) => sum + route.distanceM);
   return [
     cell(h, "saved", "Saved", routes === null ? MISSING : String(routes.length)),
-    cell(h, "mapped", "Mapped", metres === null ? MISSING : `${numberText(metres / 1000, 1)} km`),
+    cell(h, "mapped", "Mapped", metres === null ? MISSING : distanceText(metres, unit, 1)),
   ];
 };
 
@@ -157,7 +163,11 @@ export const PrepareRibbon = Html.component({
       const { routes, stretches, runs, fitness, settings } = h.queries;
       const cells =
         tab === "routes"
-          ? routeCells(h, AsyncResult.isSuccess(routes) ? routes.value.routes : null)
+          ? routeCells(
+              h,
+              AsyncResult.isSuccess(routes) ? routes.value.routes : null,
+              unitOf(settings),
+            )
           : tab === "stretches"
             ? stretchCells(h, AsyncResult.isSuccess(stretches) ? stretches.value.stretches : null)
             : workoutCells(h, runnerPhysiology(runs, fitness, settings));

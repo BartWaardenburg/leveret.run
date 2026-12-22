@@ -3,7 +3,7 @@ import type { RunDetailDocument } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { CP_CHANGE_MIN_W, cpChange } from "../src/app/criticalPower.ts";
-import { unitsSample } from "../src/app/format.ts";
+import { unitsSample } from "../src/app/units.ts";
 import { decodePolyline, elevationGainM } from "@leveret/models/Route";
 import { gpxFilename, gpxFromRun, hasGpsTrack, routeFromGpx } from "../src/app/gpx.ts";
 import {

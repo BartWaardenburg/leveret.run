@@ -536,8 +536,9 @@ describe("the form requests", () => {
       brand: "Hoka",
       model: "Mach 6",
       customName: "",
-      startingKm: "",
-      limitKm: "",
+      starting: "",
+      limit: "",
+      unit: "km" as const,
       families: [],
     };
     expect(shoeRequest(form)).toStrictEqual({
@@ -559,11 +560,11 @@ describe("the form requests", () => {
       ok: false,
       reason: "Enter a brand and a model.",
     });
-    expect(shoeRequest({ ...form, startingKm: "-1" })).toStrictEqual({
+    expect(shoeRequest({ ...form, starting: "-1" })).toStrictEqual({
       ok: false,
       reason: "Starting km cannot be negative.",
     });
-    expect(shoeRequest({ ...form, limitKm: "0" })).toStrictEqual({
+    expect(shoeRequest({ ...form, limit: "0" })).toStrictEqual({
       ok: false,
       reason: "Limit must be a positive number of km.",
     });

@@ -9,6 +9,7 @@ import {
 import type { FitnessReportDocument } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import { icon } from "@leveret/ui/components/icons";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -22,6 +23,7 @@ import { Html } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
 import { compareTable } from "../compareTable.ts";
 import { clockText, numberText, paceSecPerKm, shortDayText, wholeChange } from "../format.ts";
+import { distanceText, paceNumber, shortDistance, unitOf } from "../units.ts";
 import {
   GetFitness,
   GetPlan,
@@ -336,11 +338,8 @@ const SEASON_BAR_HEIGHT = 128;
 const isRaceDistance = Schema.is(RaceDistanceSchema);
 const isAdaptation = Schema.is(AdaptationSchema);
 
-/** The pace of a speed per km as `m:ss`, or `-`. */
-const paceText = (speedMps: number | null): string => clockText(paceSecPerKm(speedMps));
-
-/** Formats a distance in km without a trailing `.0`. */
-const kmEdge = (km: number): string => numberText(km, km % 1 === 0 ? 0 : 1);
+/** A plan distance in the unit without a trailing `.0`. A plan stores its distances in km. */
+const planDistance = (km: number, unit: DistanceUnit): string => shortDistance(km * 1000, unit);
 
 /** The CP that the plan uses: the manual CP or the fitted CP, or `null`. */
 const cpOf = (
@@ -638,13 +637,14 @@ const goalStats = <M>(
   prediction: RacePrediction | null,
   cpWatts: number | null,
   targetCp: number | null,
+  unit: DistanceUnit,
 ) =>
   h.dl.class("rr-plan-goal-stats").children(
     h.div.children(
       h.dt("Target"),
       h.dd.class("rr-plan-goal-value").children(clockText(goal)),
       h.dd.children(
-        `${clockText(goal === null ? null : goal / (RACE_METRES[distance] / 1000))} /km`,
+        `${paceNumber(goal === null ? null : goal / (RACE_METRES[distance] / 1000), unit)} /${unit}`,
       ),
     ),
     h.div.children(
@@ -693,6 +693,7 @@ const goalCard = (
   model: PlanModel,
   prediction: RacePrediction | null,
   cpWatts: number | null,
+  unit: DistanceUnit,
 ) => {
   const goal = activeGoalOf(model);
   const targetCp =
@@ -704,7 +705,7 @@ const goalCard = (
     .attr("aria-label", "Race goal")
     .children(
       goalHead(h, model),
-      goalStats(h, model.distance, goal, prediction, cpWatts, targetCp),
+      goalStats(h, model.distance, goal, prediction, cpWatts, targetCp, unit),
       prediction === null ? null : rangeTrack(h, prediction, goal),
     );
 };
@@ -796,7 +797,7 @@ const barHeight = (load: number, peak: number): string =>
   `${Math.max(2, Math.round((load / peak) * SEASON_BAR_HEIGHT))}px`;
 
 /** One week of the season strip: the phase band, the load bar, the load and the tag. */
-const weekColumn = <M>(h: Html.H<M>, column: WeekColumn, peak: number) => {
+const weekColumn = <M>(h: Html.H<M>, column: WeekColumn, peak: number, unit: DistanceUnit) => {
   const { week, before } = column;
   const tag = weekTag(week, column.change);
   return h.div
@@ -839,7 +840,9 @@ const weekColumn = <M>(h: Html.H<M>, column: WeekColumn, peak: number) => {
             ? null
             : h.span
                 .class("rr-plan-week-sub")
-                .children(column.longRun > 0 ? `Long ${kmEdge(column.longRun)} km` : ""),
+                .children(
+                  column.longRun > 0 ? `Long ${planDistance(column.longRun, unit)} ${unit}` : "",
+                ),
           h.span.class("rr-plan-week-tag").attr("data-tone", tag.tone).children(tag.text),
         ),
     );
@@ -858,7 +861,7 @@ const raceFlag = <M>(h: Html.H<M>) =>
   );
 
 /** The race at the end of the season strip: its date, distance, goal time and name. */
-const raceColumn = <M>(h: Html.H<M>, race: GoalRace) =>
+const raceColumn = <M>(h: Html.H<M>, race: GoalRace, unit: DistanceUnit) =>
   h.div
     .class("rr-plan-race")
     .attrs({ role: "group", "aria-label": `Race, ${race.name}, ${dateText(race.date)}` })
@@ -871,7 +874,7 @@ const raceColumn = <M>(h: Html.H<M>, race: GoalRace) =>
         .class("rr-plan-week-body")
         .children(
           h.div.class("rr-plan-bar-area").children(raceFlag(h)),
-          h.span.class("rr-plan-week-load").children(`${numberText(race.distanceKm, 1)} km`),
+          h.span.class("rr-plan-week-load").children(distanceText(race.distanceKm * 1000, unit, 1)),
           h.span.class("rr-plan-week-sub").children(clockText(race.targetMinSec)),
           h.span.class("rr-plan-week-tag").attr("data-tone", "race").children(race.name),
         ),
@@ -920,7 +923,12 @@ const seasonPreview = (model: PlanModel, block: PlanBlock) => {
  * a dashed outline of the old load. The strip shows the block weeks as they
  * are: each adaptation is already in them.
  */
-const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) => {
+const seasonCard = (
+  h: Html.H<PlanMessage>,
+  model: PlanModel,
+  block: PlanBlock,
+  unit: DistanceUnit,
+) => {
   const { applied, proposal, preview, weeks: shownWeeks } = seasonPreview(model, block);
   const changed = Arr.map(planDiff(applied, preview), (row) => row.week);
   const covered = coveredWeeks(block.weeks, proposal);
@@ -985,10 +993,11 @@ const seasonCard = (h: Html.H<PlanMessage>, model: PlanModel, block: PlanBlock) 
                       longRun: longRunOf(week.week),
                     },
                     peak,
+                    unit,
                   ),
                 ),
               ),
-            model.goalRace === null ? null : raceColumn(h, model.goalRace),
+            model.goalRace === null ? null : raceColumn(h, model.goalRace, unit),
           ),
         ),
     );
@@ -1226,12 +1235,12 @@ const cpShare = (watts: number | null, cpWatts: number | null): number | null =>
   watts === null || cpWatts === null || cpWatts <= 0 ? null : (watts / cpWatts) * 100;
 
 /** The column heads of the split targets, with the numeric columns aligned to the right. */
-const SPLIT_COLUMNS: ReadonlyArray<readonly [string, boolean]> = [
+const splitColumns = (unit: DistanceUnit): ReadonlyArray<readonly [string, boolean]> => [
   ["Segment", false],
   ["Fuel", false],
   ["Target W", true],
   ["% CP", true],
-  ["Est. pace /km", true],
+  [`Est. pace /${unit}`, true],
   ["Split", true],
   ["Cumulative", true],
 ];
@@ -1257,6 +1266,7 @@ const splitRows = (
   targetSec: number | null,
   economy: number | null,
   cpWatts: number | null,
+  unit: DistanceUnit,
 ): ReadonlyArray<SplitRow> => {
   const splits = raceSplits(distance);
   const weightedMetres = Arr.reduce(
@@ -1278,9 +1288,12 @@ const splitRows = (
     return {
       label:
         index > 0 && index === splits.length - 1
-          ? `${kmEdge(split.fromKm)} km to Finish`
-          : `${kmEdge(split.fromKm)} to ${kmEdge(split.toKm)} km`,
-      gels: Arr.map(split.fuelKm, (km) => `Gel ${gels.indexOf(km) + 1} at ${kmEdge(km)} km`),
+          ? `${planDistance(split.fromKm, unit)} ${unit} to Finish`
+          : `${planDistance(split.fromKm, unit)} to ${planDistance(split.toKm, unit)} ${unit}`,
+      gels: Arr.map(
+        split.fuelKm,
+        (km) => `Gel ${gels.indexOf(km) + 1} at ${planDistance(km, unit)} ${unit}`,
+      ),
       watts: metrics.watts,
       share: cpShare(metrics.watts, cpWatts),
       speed: metrics.speed,
@@ -1291,7 +1304,7 @@ const splitRows = (
 };
 
 /** One row of the split targets. A split above the CP shows in deep heather. */
-const splitRow = <M>(h: Html.H<M>, row: SplitRow, index: number) =>
+const splitRow = <M>(h: Html.H<M>, row: SplitRow, index: number, unit: DistanceUnit) =>
   h.tr
     .key(String(index))
     .attr("data-over", row.share !== null && row.share > 100 ? "true" : undefined)
@@ -1300,7 +1313,7 @@ const splitRow = <M>(h: Html.H<M>, row: SplitRow, index: number) =>
       h.td.children(Arr.map(row.gels, (gel) => h.span.key(gel).class("rr-plan-gel").children(gel))),
       h.td.class("rr-num", "rr-plan-power").children(numberText(row.watts)),
       h.td.class("rr-num", "rr-plan-share").children(shareText(row.share)),
-      h.td.class("rr-num").children(paceText(row.speed)),
+      h.td.class("rr-num").children(paceNumber(paceSecPerKm(row.speed), unit)),
       h.td.class("rr-num").children(clockText(row.seconds)),
       h.td.class("rr-num", "rr-plan-power").children(clockText(row.cumulative)),
     );
@@ -1312,6 +1325,7 @@ const splitTotal = <M>(
   rows: ReadonlyArray<SplitRow>,
   targetSec: number | null,
   cpWatts: number | null,
+  unit: DistanceUnit,
 ) => {
   const gels = Arr.reduce(rows, 0, (sum, row) => sum + row.gels.length);
   const work = Arr.reduce(rows, 0, (sum, row) => sum + (row.watts ?? 0) * (row.seconds ?? 0));
@@ -1321,10 +1335,10 @@ const splitTotal = <M>(
   const gelText = gels === 0 ? "" : `, ${gels} ${gels === 1 ? "gel" : "gels"}`;
   return h.tr(
     h.th.attr("scope", "row").children("Total and average"),
-    h.td(`${kmEdge(Math.round(km * 10) / 10)} km${gelText}`),
+    h.td(`${planDistance(km, unit)} ${unit}${gelText}`),
     h.td.class("rr-num", "rr-plan-power").children(numberText(averageWatts)),
     h.td.class("rr-num", "rr-plan-share").children(shareText(cpShare(averageWatts, cpWatts))),
-    h.td.class("rr-num").children(clockText(targetSec === null ? null : targetSec / km)),
+    h.td.class("rr-num").children(paceNumber(targetSec === null ? null : targetSec / km, unit)),
     h.td,
     h.td.class("rr-num", "rr-plan-total").children(clockText(targetSec)),
   );
@@ -1341,9 +1355,10 @@ const powerPlanCard = <M>(
   goalSec: number | null,
   prediction: RacePrediction | null,
   cpWatts: number | null,
+  unit: DistanceUnit,
 ) => {
   const targetSec = goalSec ?? prediction?.seconds ?? null;
-  const rows = splitRows(distance, targetSec, prediction?.economy ?? null, cpWatts);
+  const rows = splitRows(distance, targetSec, prediction?.economy ?? null, cpWatts, unit);
   return h.section
     .class("rr-card", "rr-plan-splits")
     .attr("aria-label", "Race power plan")
@@ -1359,7 +1374,7 @@ const powerPlanCard = <M>(
             .children(
               h.thead(
                 h.tr(
-                  Arr.map(SPLIT_COLUMNS, ([label, numeric]) =>
+                  Arr.map(splitColumns(unit), ([label, numeric]) =>
                     h.th
                       .key(label)
                       .attr("scope", "col")
@@ -1368,8 +1383,8 @@ const powerPlanCard = <M>(
                   ),
                 ),
               ),
-              h.tbody(Arr.map(rows, (row, index) => splitRow(h, row, index))),
-              h.tfoot(splitTotal(h, distance, rows, targetSec, cpWatts)),
+              h.tbody(Arr.map(rows, (row, index) => splitRow(h, row, index, unit))),
+              h.tfoot(splitTotal(h, distance, rows, targetSec, cpWatts, unit)),
             ),
         ),
     );
@@ -1617,6 +1632,7 @@ const PlanEditor = Html.component({
       const settings = AsyncResult.isSuccess(h.queries.settings)
         ? h.queries.settings.value.settings
         : null;
+      const unit = unitOf(h.queries.settings);
       const block = shownBlock(model, latestFitness(fitness));
       const cpWatts = cpOf(fitness, settings);
       const prediction = predictRace(model.distance, cpWatts, runs);
@@ -1639,8 +1655,8 @@ const PlanEditor = Html.component({
               .attrs({ id: "plan-goal-problem", role: "alert" })
               .children(GOAL_PROBLEM)
           : null,
-        goalCard(h, model, prediction, cpWatts),
-        seasonCard(h, model, block),
+        goalCard(h, model, prediction, cpWatts, unit),
+        seasonCard(h, model, block, unit),
         h.div.class("rr-plan-bottom").children(
           adaptCard(h, model, block),
           CpUpdateCard(h, {
@@ -1648,7 +1664,7 @@ const PlanEditor = Html.component({
             props: { userId: h.props.userId },
           }),
         ),
-        powerPlanCard(h, model.distance, activeGoalOf(model), prediction, cpWatts),
+        powerPlanCard(h, model.distance, activeGoalOf(model), prediction, cpWatts, unit),
       );
     },
   })

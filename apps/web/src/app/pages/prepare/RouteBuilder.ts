@@ -14,7 +14,8 @@ import {
   type GeoPoint,
   routeShape,
 } from "@leveret/models/Route";
-import { kilometreMarks } from "@leveret/ui/geometry/route";
+import { distanceMarks } from "@leveret/ui/geometry/route";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -28,6 +29,7 @@ import { numberText } from "../../format.ts";
 import { DownloadGpx } from "../../gpx.ts";
 import {
   GetRouterStatus,
+  GetSettings,
   LeveretClient,
   RoutesTag,
   userQueryArgs,
@@ -37,6 +39,7 @@ import { asUser } from "../../pageUser.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
 import { type MapData, routeMapData } from "../../map/mapData.ts";
 import { AppRoute } from "../../routes.ts";
+import { distanceText, UNIT_HEADS, unitOf } from "../../units.ts";
 import { ariaFlag } from "../../view.ts";
 import { builderInspector, type InspectorView } from "./BuilderInspector.ts";
 import {
@@ -276,29 +279,36 @@ const selectedLines = (
 
 /**
  * The map of the builder: the route line, the legs next to the selected
- * waypoint, the start, the finish, the kilometre pins, and the waypoints.
+ * waypoint, the start, the finish, a pin at each whole kilometre or mile, and the waypoints.
  */
 const builderMapData = (
   draft: Draft,
   route: SnapRouteResponse | null,
   line: ReadonlyArray<GeoPoint>,
   selectedId: string | null,
+  unit: DistanceUnit,
 ): MapData => {
   const base = routeMapData(line);
   const selectedIndex = Option.getOrElse(
     Arr.findFirstIndex(draft.waypoints, (waypoint) => waypoint.id === selectedId),
     () => -1,
   );
-  const kilometres = Arr.map(
-    kilometreMarks(
+  const pins = Arr.map(
+    distanceMarks(
       Arr.map(line, (point) => ({ x: point.lon, y: point.lat })),
       cumulativeDistancesM(line),
+      unit,
     ),
-    (mark) => ({ kind: "km" as const, label: String(mark.km), lon: mark.x, lat: mark.y }),
+    (mark) => ({
+      kind: "distance" as const,
+      label: String(mark.distance),
+      lon: mark.x,
+      lat: mark.y,
+    }),
   );
   return {
     lines: [...base.lines, ...selectedLines(line, route, selectedIndex)],
-    marks: [...kilometres, ...base.marks],
+    marks: [...pins, ...base.marks],
     waypoints: Arr.map(draft.waypoints, (waypoint) => ({
       id: waypoint.id,
       lon: waypoint.lon,
@@ -328,7 +338,7 @@ const centreOf = (model: BuilderModel): GeoPoint => {
   }
   const route = model.route;
   const line = route === null ? [] : decodePolyline(route.polyline);
-  return dataCentre(builderMapData(model.builder.draft, route, line, null));
+  return dataCentre(builderMapData(model.builder.draft, route, line, null, "km"));
 };
 
 /** What the map tells the builder. */
@@ -358,7 +368,7 @@ const mapMessage = (event: MapEvent): BuilderMessage => {
 };
 
 /** The text of the status region: the state of the route update. */
-const statusText = (model: BuilderModel): string => {
+const statusText = (model: BuilderModel, unit: DistanceUnit): string => {
   switch (model.request._tag) {
     case "Pending":
       return "Updating route";
@@ -366,7 +376,7 @@ const statusText = (model: BuilderModel): string => {
       return model.request.reason;
     case "Ready": {
       const route = model.request.route;
-      const distance = `Route ${numberText(route.distanceM / 1000, 2)} km`;
+      const distance = `Route ${distanceText(route.distanceM, unit)}`;
       return hasTerrain(route)
         ? `${distance}, +${numberText(route.elevationGainM)} m climb`
         : distance;
@@ -451,7 +461,7 @@ const toolbar = (h: Html.H<BuilderMessage>, model: BuilderModel) => {
 };
 
 /** The map legend of Paper. */
-const legend = (h: Html.H<BuilderMessage>) =>
+const legend = (h: Html.H<BuilderMessage>, unit: DistanceUnit) =>
   h.div
     .class("rr-builder-legend")
     .attr("aria-hidden", "true")
@@ -460,7 +470,7 @@ const legend = (h: Html.H<BuilderMessage>) =>
       h.ul(
         h.li.attr("data-kind", "route").children(h.i(), "Snapped route"),
         h.li.attr("data-kind", "selected").children(h.i(), "Selected section"),
-        h.li.attr("data-kind", "km").children(h.i(), "Km pin"),
+        h.li.attr("data-kind", "distance").children(h.i(), `${UNIT_HEADS[unit]} pin`),
         h.li.attr("data-kind", "waypoint").children(h.i(), "Waypoint"),
       ),
     );
@@ -550,34 +560,39 @@ const hostKey = ({ key }: { readonly key: string }): BuilderMessage | undefined 
   HOST_KEYS.get(key);
 
 /** The SVG map under the live map: the drawn line on the grid of the route cards. */
-const fallbackMap = (h: Html.H<BuilderMessage>, model: BuilderModel) => {
+const fallbackMap = (h: Html.H<BuilderMessage>, model: BuilderModel, unit: DistanceUnit) => {
   const route = model.route;
-  return routeMap(h, {
-    name: routeName(model.name),
-    polyline: route === null ? "" : route.polyline,
-    distanceM: route === null ? 0 : route.distanceM,
-    shape: route === null ? "point_to_point" : shapeOf(model.builder.draft, route),
-  });
+  return routeMap(
+    h,
+    {
+      name: routeName(model.name),
+      polyline: route === null ? "" : route.polyline,
+      distanceM: route === null ? 0 : route.distanceM,
+      shape: route === null ? "point_to_point" : shapeOf(model.builder.draft, route),
+    },
+    unit,
+  );
 };
 
 /**
  * The map stage: the map, the keyboard host over it, the toolbar, the
  * legend, and the status region of the route update.
  */
-const mapStage = (h: Html.H<BuilderMessage>, model: BuilderModel) => {
+const mapStage = (h: Html.H<BuilderMessage>, model: BuilderModel, unit: DistanceUnit) => {
   const route = model.route;
   const line = route === null ? [] : decodePolyline(route.polyline);
   return h.div.class("rr-builder-stage").children(
     MapCanvas(h, {
       key: "builder-map",
       props: {
-        data: builderMapData(model.builder.draft, route, line, model.builder.selectedId),
+        data: builderMapData(model.builder.draft, route, line, model.builder.selectedId, unit),
         interactive: "edit",
         label: "Route map",
         frame: "builder",
+        distanceUnit: unit,
         pan: model.pan,
       },
-      slots: { fallback: fallbackMap(h, model) },
+      slots: { fallback: fallbackMap(h, model, unit) },
       onEmit: mapMessage,
     }),
     h.div
@@ -585,21 +600,22 @@ const mapStage = (h: Html.H<BuilderMessage>, model: BuilderModel) => {
       .attrs({ tabindex: "0", role: "application", "aria-label": "Route map" })
       .on("keydown", hostKey, { preventDefault: true }),
     toolbar(h, model),
-    legend(h),
+    legend(h, unit),
     h.p
       .class("rr-builder-status")
       .attrs({ role: "status", "data-state": model.request._tag })
-      .children(statusText(model)),
+      .children(statusText(model, unit)),
   );
 };
 
 /** What the inspector shows for the model. */
-const inspectorView = (model: BuilderModel): InspectorView => {
+const inspectorView = (model: BuilderModel, unit: DistanceUnit): InspectorView => {
   const route = model.route;
   const { draft } = model.builder;
   const distances = waypointDistancesM(draft.waypoints, route);
   return {
     name: model.name,
+    unit,
     distanceM: route === null ? null : route.distanceM,
     climb:
       route === null || !hasTerrain(route)
@@ -629,7 +645,10 @@ export const RouteBuilder = Html.component({
   props: Schema.Struct({ userId: Schema.String }),
   model: BuilderModel,
   message: BuilderMessage,
-  queries: { router: { query: GetRouterStatus, args: userQueryArgs } },
+  queries: {
+    router: { query: GetRouterStatus, args: userQueryArgs },
+    settings: { query: GetSettings, args: userQueryArgs },
+  },
 })
   .make({
     init: () => ({
@@ -758,6 +777,7 @@ export const RouteBuilder = Html.component({
     ],
     view: (h, model) => {
       const route = model.route;
+      const unit = unitOf(h.queries.settings);
       const serviceDown = isServiceDown(route, h.queries.router);
       const share = route === null ? null : snappedShare(route);
       return h.div.class("rr-builder-shell").children(
@@ -774,21 +794,39 @@ export const RouteBuilder = Html.component({
             h.div
               .class("rr-builder-main")
               .children(
-                mapStage(h, model),
+                mapStage(h, model, unit),
                 serviceDown ? serviceDownPanel(h, readyRoute(model) !== null) : null,
                 route === null
-                  ? elevationStrip(h, null, 0, 0)
-                  : elevationStrip(h, route.elevation, route.elevationGainM, route.elevationLossM),
+                  ? elevationStrip(h, null, 0, 0, unit)
+                  : elevationStrip(
+                      h,
+                      route.elevation,
+                      route.elevationGainM,
+                      route.elevationLossM,
+                      unit,
+                    ),
               ),
-            builderInspector(h, inspectorView(model)),
+            builderInspector(h, inspectorView(model, unit)),
           ),
-        exportDialog(h, model.exportFrom === null ? null : routeExport(model), {
-          cancel: BuilderMessage.ClosedExport(),
-          download: BuilderMessage.Downloaded(),
-        }),
+        exportDialog(
+          h,
+          model.exportFrom === null ? null : routeExport(model),
+          {
+            cancel: BuilderMessage.ClosedExport(),
+            download: BuilderMessage.Downloaded(),
+          },
+          unit,
+        ),
       );
     },
   })
   .pipe(
-    Component.provide(Layer.mergeAll(GetRouterStatus.layer, SnapRoute.layer, SaveDrawnRoute.layer)),
+    Component.provide(
+      Layer.mergeAll(
+        GetRouterStatus.layer,
+        GetSettings.layer,
+        SnapRoute.layer,
+        SaveDrawnRoute.layer,
+      ),
+    ),
   );

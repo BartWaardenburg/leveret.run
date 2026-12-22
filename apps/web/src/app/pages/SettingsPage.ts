@@ -13,7 +13,8 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
-import { finite, numberText, unitsSample } from "../format.ts";
+import { finite, numberText } from "../format.ts";
+import { unitsSample } from "../units.ts";
 import {
   GetFitness,
   GetSettings,

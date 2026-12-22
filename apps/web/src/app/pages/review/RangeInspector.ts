@@ -6,11 +6,13 @@
 import { RunDetailDocument } from "@leveret/contract/Runs";
 import { MIN_TRIM_DURATION_SEC } from "@leveret/models/Trim";
 import { icon } from "@leveret/ui/components/icons";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
-import { clockText, kilometres, numberText } from "../../format.ts";
+import { clockText, numberText } from "../../format.ts";
+import { distanceNumber, paceNumber } from "../../units.ts";
 import type { RangeSummary } from "../../rangeInspector.ts";
 
 /**
@@ -133,6 +135,7 @@ export const selectionStrip = (
   summary: RangeSummary,
   sheetOpen: boolean,
   trim: TrimView,
+  unit: DistanceUnit,
 ): Section => {
   const hasDistance = summary.distanceM !== null && summary.distanceM > 0;
   return h.section
@@ -147,9 +150,9 @@ export const selectionStrip = (
       h.dl
         .class("rr-selection-cells")
         .children(
-          readout(h, "Selected", numberText(kilometres(summary.distanceM), 2), "km"),
+          readout(h, "Selected", distanceNumber(summary.distanceM, unit), unit),
           readout(h, "Time", clockText(summary.durationSec), ""),
-          readout(h, "Pace", clockText(summary.paceSecPerKm), "/km"),
+          readout(h, "Pace", paceNumber(summary.paceSecPerKm, unit), `/${unit}`),
           readout(h, "Power", numberText(summary.averagePowerW), "W"),
           readout(h, "HR", numberText(summary.averageHeartRateBpm), "bpm"),
           readout(h, "Efficiency", numberText(efficiencyOf(summary), 2), "W/bpm"),
