@@ -1,0 +1,321 @@
+import Foundation
+import LeveretAPI
+import LeveretCore
+@testable import Leveret
+
+/// The data of one account on the fake server.
+struct FakeAccount {
+    var runs: [RunRecord] = []
+    var details: [String: RunDetail] = [:]
+    var scheduled: [ScheduledRun] = []
+    /// The scheduled runs that a client deleted. The server accepts no write for them.
+    var deletedScheduled: Set<String> = []
+    var routes: [RouteRecord] = []
+    var settings: SettingsRecord = .defaults
+    var cpWatts: Double = 280
+}
+
+/// A request as the fake server received it.
+struct FakeRequest: Sendable {
+    let method: String
+    let path: String
+    let token: String?
+    let body: Data
+
+    var key: String { "\(method) \(path)" }
+}
+
+/// The API in memory, with the revision rules of the real server for the scheduled runs.
+///
+/// A key names requests as `GET /runs`. A key that ends with `/` stands for each path that starts with it.
+@MainActor
+final class FakeServer: HTTPSending {
+    /// A failure that the server gives in place of its answer.
+    enum Failure {
+        case status(Int)
+        /// The server stores the write, and the phone gets no answer.
+        case answerLost
+    }
+
+    let baseURL: URL
+    var accounts: [String: FakeAccount] = [:]
+    /// The account of each session token.
+    var tokens: [String: String] = [:]
+    /// The account of the next passkey sign-in.
+    var passkeyAccount = "a"
+    var isOffline = false
+    var failures: [String: Failure] = [:]
+    private(set) var requests: [FakeRequest] = []
+    private var signIns = 0
+    /// The keys whose next answer waits. The server computes the answer before it waits.
+    private var holds: Set<String> = []
+    private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
+
+    private static var servers: [String: FakeServer] = [:]
+
+    init() throws {
+        let host = "\(UUID().uuidString.lowercased()).test"
+        guard let url = URL(string: "https://\(host)") else { throw URLError(.badURL) }
+        baseURL = url
+        Self.servers[host] = self
+    }
+
+    func stop() {
+        if let host = baseURL.host() { Self.servers[host] = nil }
+        waiting.values.forEach { $0.resume() }
+        waiting = [:]
+    }
+
+    /// A URL session whose requests all go to the fake server of their host.
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FakeServerProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    static func server(host: String) -> FakeServer? { servers[host] }
+
+    // MARK: Control
+
+    func count(_ key: String) -> Int { requests.count { Self.matches(key, $0.key) } }
+
+    /// Holds the next answer for `key` until ``release(_:)``.
+    func hold(_ key: String) { holds.insert(key) }
+
+    /// Waits until the server holds an answer for `key`.
+    func holding(_ key: String) async throws { try await eventually("a held \(key)") { self.waiting[key] != nil } }
+
+    func release(_ key: String) { waiting.removeValue(forKey: key)?.resume() }
+
+    private static func matches(_ key: String, _ request: String) -> Bool {
+        key.hasSuffix("/") ? request.hasPrefix(key) : request == key
+    }
+
+    // MARK: Requests
+
+    nonisolated func send(_ request: URLRequest) async throws -> (Data, Int) {
+        try await answer(FakeRequest(request))
+    }
+
+    func answer(_ request: FakeRequest) async throws -> (Data, Int) {
+        requests.append(request)
+        if isOffline { throw URLError(.notConnectedToInternet) }
+        let failure = failures.first { Self.matches($0.key, request.key) }?.value
+        if case let .status(status) = failure { return (Data("{}".utf8), status) }
+        let answer = try respond(to: request)
+        if let key = holds.first(where: { Self.matches($0, request.key) }) {
+            holds.remove(key)
+            await withCheckedContinuation { waiting[key] = $0 }
+        }
+        if case .answerLost = failure { throw URLError(.networkConnectionLost) }
+        return answer
+    }
+
+    private func respond(to request: FakeRequest) throws -> (Data, Int) {
+        switch request.key {
+        case "POST /auth/passkey/login/options":
+            return (Data(#"{"challengeId":"c1","options":{"challenge":"AAAA","rpId":"leveret.run"}}"#.utf8), 200)
+        case "POST /auth/passkey/login/verify":
+            signIns += 1
+            let token = "passkey-\(passkeyAccount)-\(signIns)"
+            tokens[token] = passkeyAccount
+            return try json(AuthSession(userId: passkeyAccount, deviceId: "phone", sessionToken: token, expiresAt: 1_900_000_000_000))
+        case "POST /auth/logout":
+            if let token = request.token { tokens[token] = nil }
+            return (Data("{}".utf8), 200)
+        default: break
+        }
+        guard let token = request.token, let user = tokens[token], var account = accounts[user] else { return (Data("{}".utf8), 401) }
+        let answer = try respond(to: request, user: user, account: &account)
+        accounts[user] = account
+        return answer
+    }
+
+    private func respond(to request: FakeRequest, user: String, account: inout FakeAccount) throws -> (Data, Int) {
+        let id = String(request.path.split(separator: "/").dropFirst().first ?? "")
+        switch request.key {
+        case "GET /auth/session": return try json(SessionInfo(userId: user, deviceId: "phone", expiresAt: 1_900_000_000_000))
+        case "GET /runs": return try json(["runs": account.runs])
+        case "GET /runs/next": return (Data(#"{"version":1,"runs":[]}"#.utf8), 200)
+        case "GET /prepared-runs": return (Data(#"{"version":2,"runs":[],"routes":[]}"#.utf8), 200)
+        case "GET /fitness":
+            let load = account.runs.reduce(0) { $0 + Double($1.durationSec) / 60 }
+            return try json(FitnessReport(
+                latestCpWatts: account.cpWatts, series: [FitnessPoint(date: Sample.today, load: load, fitness: 40, fatigue: 50, form: -10)], cpHistory: []
+            ))
+        case "GET /records": return try json(RecordsReport(year: 2026, distances: []))
+        case "GET /shoes": return (Data(#"{"shoes":[]}"#.utf8), 200)
+        case "GET /stretches": return (Data(#"{"stretches":[]}"#.utf8), 200)
+        case "GET /routes": return try json(["routes": account.routes])
+        case "GET /settings": return try json(["settings": account.settings])
+        case "PATCH /settings":
+            account.settings.timeZone = TimeZone.current.identifier
+            return try json(["settings": account.settings])
+        case "GET /plan": return try json(TrainingPlanDocument(plan: nil))
+        case "GET /workouts": return (Data(#"{"workouts":[]}"#.utf8), 200)
+        case "GET /workouts/catalogue": return (Data(#"{"templates":[]}"#.utf8), 200)
+        case "GET /account/export": return (Data(#"{"version":1,"exportedAt":1798012800000,"secret":"\#(user)"}"#.utf8), 200)
+        case "GET /scheduled-runs": return try json(["runs": account.scheduled])
+        case "POST /scheduled-runs/batch":
+            let batch = try JSONDecoder().decode(Batch.self, from: request.body)
+            // The server takes each operation of a batch or none.
+            var changed = account
+            var runs: [ScheduledRun] = []
+            var deleted: [String] = []
+            for operation in batch.operations {
+                switch Self.apply(operation, to: &changed) {
+                case let .stored(run): runs.append(run)
+                case .deleted: deleted.append(operation.id)
+                case .conflict: return (Data("{}".utf8), 409)
+                }
+            }
+            account = changed
+            return try json(BatchAnswer(runs: runs, deletedIds: deleted))
+        default: break
+        }
+        switch (request.method, request.path.split(separator: "/").first ?? "") {
+        case ("GET", "runs"):
+            guard let detail = account.details[id] else { return (Data("{}".utf8), 404) }
+            return try json(detail)
+        case ("POST", "runs") where request.path.hasSuffix("/trim"):
+            guard var detail = account.details[id], let index = account.runs.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
+            let range = try JSONDecoder().decode(RunTrimRange.self, from: request.body)
+            detail.trim = range
+            detail.canRestore = true
+            detail.run.durationSec = range.endSec - range.startSec
+            detail.run.changeSeq += 1
+            account.details[id] = detail
+            account.runs[index] = detail.run
+            return try json(detail)
+        case ("PUT", "scheduled-runs"):
+            let write = try JSONDecoder().decode(Batch.Write.self, from: request.body)
+            guard case let .stored(run) = Self.apply(.init(type: "put", id: id, run: write), to: &account) else { return (Data("{}".utf8), 409) }
+            return try json(["run": run])
+        case ("DELETE", "routes"):
+            guard account.routes.contains(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
+            account.routes.removeAll { $0.id == id }
+            for index in account.scheduled.indices where account.scheduled[index].routeId == id {
+                account.scheduled[index].routeId = nil
+                account.scheduled[index].revision += 1
+            }
+            return (Data(#"{"version":1,"deletedRouteId":"\#(id)","changeSeq":2}"#.utf8), 200)
+        default: return (Data("{}".utf8), 404)
+        }
+    }
+
+    private func json(_ value: some Encodable) throws -> (Data, Int) { (try JSONEncoder().encode(value), 200) }
+
+    // MARK: Scheduled runs
+
+    private struct BatchAnswer: Encodable { let runs: [ScheduledRun]; let deletedIds: [String] }
+
+    private struct Batch: Decodable {
+        struct Link: Decodable { let runId: String }
+        struct Write: Decodable {
+            let date: String
+            let source: WorkoutSource
+            let routeId: String?
+            let status: ScheduledRunStatus
+            let link: Link?
+            let baseRevision: Int?
+        }
+        struct Operation: Decodable {
+            let type: String
+            let id: String
+            var run: Write?
+            var baseRevision: Int?
+        }
+
+        let operations: [Operation]
+    }
+
+    private enum WriteOutcome { case stored(ScheduledRun), deleted, conflict }
+
+    private static func apply(_ operation: Batch.Operation, to account: inout FakeAccount) -> WriteOutcome {
+        let index = account.scheduled.firstIndex { $0.id == operation.id }
+        guard let write = operation.run else {
+            guard let index, account.scheduled[index].revision == operation.baseRevision else { return .conflict }
+            account.scheduled.remove(at: index)
+            account.deletedScheduled.insert(operation.id)
+            return .deleted
+        }
+        guard !account.deletedScheduled.contains(operation.id) else { return .conflict }
+        var next = ScheduledRun(
+            id: operation.id, date: write.date, source: write.source, workout: WorkoutTitle(name: "Workout", family: .easy),
+            routeId: write.routeId, status: write.link == nil ? write.status : .done, runId: write.link?.runId
+        )
+        guard let index else {
+            guard write.baseRevision == nil else { return .conflict }
+            account.scheduled.append(next)
+            return .stored(next)
+        }
+        let present = account.scheduled[index]
+        next.workout = present.workout
+        next.revision = present.revision
+        // A repeat of a stored write changes nothing.
+        if next == present { return .stored(present) }
+        guard write.baseRevision == present.revision else { return .conflict }
+        next.revision += 1
+        account.scheduled[index] = next
+        return .stored(next)
+    }
+}
+
+extension FakeRequest {
+    init(_ request: URLRequest) {
+        let header = request.value(forHTTPHeaderField: "Authorization")
+        self.init(
+            method: request.httpMethod ?? "GET", path: request.url?.path() ?? "", token: header.map { String($0.dropFirst("Bearer ".count)) },
+            body: request.httpBody ?? request.httpBodyStream.map(Self.read) ?? Data()
+        )
+    }
+
+    /// `URLSession` gives the body to a protocol as a stream.
+    private static func read(_ stream: InputStream) -> Data {
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { data.append(contentsOf: buffer[..<count]) }
+        return data
+    }
+}
+
+/// Gives each request of a test session to the fake server of its host.
+private final class FakeServerProtocol: URLProtocol {
+    /// The loader of one request. Only the task of the request uses it after the start.
+    private struct Loader: @unchecked Sendable {
+        let loader: FakeServerProtocol
+
+        func finish(_ data: Data, _ response: HTTPURLResponse) {
+            loader.client?.urlProtocol(loader, didReceive: response, cacheStoragePolicy: .notAllowed)
+            loader.client?.urlProtocol(loader, didLoad: data)
+            loader.client?.urlProtocolDidFinishLoading(loader)
+        }
+
+        func fail(_ error: any Error) { loader.client?.urlProtocol(loader, didFailWithError: error) }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, let host = url.host() else { return }
+        let received = FakeRequest(request)
+        let loader = Loader(loader: self)
+        Task {
+            do {
+                guard let server = await FakeServer.server(host: host) else { throw URLError(.cannotFindHost) }
+                let (data, status) = try await server.answer(received)
+                let headers = ["Content-Type": "application/json"]
+                guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) else {
+                    throw URLError(.badServerResponse)
+                }
+                loader.finish(data, response)
+            } catch {
+                loader.fail(error)
+            }
+        }
+    }
+}
