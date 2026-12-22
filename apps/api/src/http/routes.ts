@@ -23,6 +23,7 @@ import {
   type StravaImportResult,
 } from "@leveret/contract/Runs";
 import type { PlannedForRun } from "@leveret/contract/ScheduledRuns";
+import type { PredictionEffect } from "@leveret/contract/Prediction";
 import { DEFAULT_MCP_SCOPES, MCP_DOCUMENT_VERSION } from "@leveret/contract/Mcp";
 import {
   decodeSampleColumns,
@@ -87,6 +88,7 @@ import {
   workoutList,
 } from "../plan/service.ts";
 import { toPlannedForRun } from "../plan/present.ts";
+import { toPredictionDocument, toPredictionPoint } from "../prediction/document.ts";
 import { noWeather, type WeatherLookup } from "../weather/WeatherKit.ts";
 import { planInputProblem, settingsInputProblem, toRunSummary } from "./documents.ts";
 import type { TileBackend } from "./tileRoutes.ts";
@@ -96,8 +98,8 @@ import type {
   DeleteEntityResult,
   ExportSource,
   OriginalRunSummary,
-  PlannedSource,
   PlanWriteError,
+  PredictionSource,
   RecordRunInput,
   RecordRunResult,
   RecordWatchRecordingResult,
@@ -170,6 +172,10 @@ export interface ApiBackend {
     runId: string,
   ) => Effect.Effect<DeletedRun | null, InternalError>;
   readonly getFitnessReport: (userId: string) => Effect.Effect<StoredFitnessReport, InternalError>;
+  readonly getPrediction: (
+    userId: string,
+    nowMs: number,
+  ) => Effect.Effect<PredictionSource, InternalError>;
   readonly getRecords: (
     userId: string,
     nowMs: number,
@@ -329,9 +335,17 @@ const requireFullSession = Effect.filterOrFail(
     }),
 );
 
-/** The `planned` key of a run detail. A run without a plan has no key. */
-const plannedKey = (planned: PlannedSource | null): { readonly planned?: PlannedForRun } =>
-  planned === null ? {} : { planned: toPlannedForRun(planned) };
+/** The keys of a run detail that a run without a plan or without an earlier prediction leaves out. */
+const contextKeys = ({
+  planned,
+  predictionEffect,
+}: RunDocumentSource): {
+  readonly planned?: PlannedForRun;
+  readonly predictionEffect?: PredictionEffect;
+} => ({
+  ...(planned === null ? {} : { planned: toPlannedForRun(planned) }),
+  ...(predictionEffect === null ? {} : { predictionEffect }),
+});
 
 /** Reads a run with its scheduled run, or fails for an unknown run. */
 const requireRunDocument = (
@@ -1032,7 +1046,8 @@ export const makeApiRoutes = (
       .handle("detail", ({ params }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const { planned, run } = yield* requireRunDocument(backend, session.userId, params.runId);
+          const source = yield* requireRunDocument(backend, session.userId, params.runId);
+          const { run } = source;
           const bytes = yield* backend.getRunObject(run.sampleObjectKey);
           if (bytes === null) {
             return yield* new InternalError({
@@ -1058,7 +1073,7 @@ export const makeApiRoutes = (
             stepResults: Arr.fromIterable(run.stepResults),
             trim: hasTrim ? { startSec: run.trimStartSec, endSec: run.trimEndSec } : null,
             canRestore: hasTrim,
-            ...plannedKey(planned),
+            ...contextKeys(source),
           };
         }),
       )
@@ -1182,18 +1197,15 @@ export const makeApiRoutes = (
             stepResults: Arr.fromIterable(updated.run.stepResults),
             trim: { startSec: validation.startSec, endSec: validation.endSec },
             canRestore: true,
-            ...plannedKey(updated.planned),
+            ...contextKeys(updated),
           };
         }),
       )
       .handle("restore", ({ params }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const { planned, run: existing } = yield* requireRunDocument(
-            backend,
-            session.userId,
-            params.runId,
-          );
+          const source = yield* requireRunDocument(backend, session.userId, params.runId);
+          const { run: existing } = source;
           const bytes = yield* backend.getRunObject(existing.sampleObjectKey);
           if (bytes === null) {
             return yield* new InternalError({
@@ -1211,7 +1223,7 @@ export const makeApiRoutes = (
               stepResults: Arr.fromIterable(existing.stepResults),
               trim: null,
               canRestore: false,
-              ...plannedKey(planned),
+              ...contextKeys(source),
             };
           }
           const lastElapsed =
@@ -1272,7 +1284,7 @@ export const makeApiRoutes = (
             stepResults: Arr.fromIterable(updated.run.stepResults),
             trim: null,
             canRestore: false,
-            ...plannedKey(updated.planned),
+            ...contextKeys(updated),
           };
         }),
       )
@@ -1392,9 +1404,22 @@ export const makeApiRoutes = (
         return {
           version: RUN_DOCUMENT_VERSION,
           latestCpWatts: report.latestCpWatts,
+          ...(report.latestWPrimeJoules === null
+            ? {}
+            : { latestWPrimeJoules: report.latestWPrimeJoules }),
           series: Arr.fromIterable(report.series),
           cpHistory: Arr.fromIterable(report.cpHistory),
         };
+      }),
+    ),
+  );
+
+  const predictionHandlers = HttpApiBuilder.group(LeveretApi, "prediction", (group) =>
+    group.handle("get", () =>
+      Effect.gen(function* () {
+        const session = yield* requireFullSession;
+        const nowMs = yield* Clock.currentTimeMillis;
+        return toPredictionDocument(yield* backend.getPrediction(session.userId, nowMs));
       }),
     ),
   );
@@ -1643,8 +1668,17 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const nowMs = yield* Clock.currentTimeMillis;
-          const { plan, routes, runs, scheduledRuns, settings, shoes, stretches, workouts } =
-            yield* backend.getExportSource(session.userId);
+          const {
+            plan,
+            predictions,
+            routes,
+            runs,
+            scheduledRuns,
+            settings,
+            shoes,
+            stretches,
+            workouts,
+          } = yield* backend.getExportSource(session.userId);
           return {
             version: ACCOUNT_DOCUMENT_VERSION,
             exportedAt: toIsoDateTime(nowMs),
@@ -1656,6 +1690,7 @@ export const makeApiRoutes = (
             runs: Arr.map(runs, toRunSummary),
             workouts,
             scheduledRuns,
+            predictions: Arr.map(predictions, toPredictionPoint),
           };
         }),
       )
@@ -1767,6 +1802,7 @@ export const makeApiRoutes = (
       workoutsHandlers,
       scheduledRunsHandlers,
       fitnessHandlers,
+      predictionHandlers,
       recordsHandlers,
       shoesHandlers,
       routesHandlers,
@@ -1841,6 +1877,8 @@ const unauthenticatedBackend: ApiBackend = {
   updateRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   deleteRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getFitnessReport: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  getPrediction: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getRecords: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),

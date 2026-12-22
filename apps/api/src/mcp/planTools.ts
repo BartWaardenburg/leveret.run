@@ -62,7 +62,7 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
     name: "list_workouts",
     title: "List workouts",
     description: "Lists the saved workouts with their steps and revisions.",
-    scope: "read_plan",
+    scopes: ["read_plan"],
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     run: ({ plan }, userId, args) =>
       decodeArguments(NoArguments, args, () => toOutcome(workoutList(plan, userId))),
@@ -72,7 +72,7 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
     title: "List catalogue",
     description:
       "Lists the workout templates with their parameters, default steps, and planned time, distance, and load.",
-    scope: "read_plan",
+    scopes: ["read_plan"],
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     run: ({ plan }, userId, args) =>
       decodeArguments(NoArguments, args, () => toOutcome(workoutCatalogue(plan, userId))),
@@ -81,7 +81,7 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
     name: "list_scheduled_runs",
     title: "List scheduled runs",
     description: "Lists the scheduled runs from one day to another, with both days included.",
-    scope: "read_plan",
+    scopes: ["read_plan"],
     inputSchema: inputSchemaOf(ListScheduledRunsArguments),
     run: ({ plan }, userId, args) =>
       decodeArguments(ListScheduledRunsArguments, args, (range) =>
@@ -92,7 +92,7 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
     name: "save_workout",
     title: "Save workout",
     description: `Creates or changes a saved workout. ${REVISION_RULE} Scheduled runs of today and later take the change.`,
-    scope: "write_plan",
+    scopes: ["write_plan"],
     inputSchema: inputSchemaOf(SaveWorkoutArguments),
     run: ({ plan }, userId, args) =>
       decodeArguments(SaveWorkoutArguments, args, ({ workoutId, ...request }) =>
@@ -104,7 +104,7 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
     title: "Delete workout",
     description:
       "Deletes a saved workout. Send the revision that you read as baseRevision. Scheduled runs keep their copy of it.",
-    scope: "write_plan",
+    scopes: ["write_plan"],
     inputSchema: inputSchemaOf(DeleteWorkoutArguments),
     run: ({ plan }, userId, args) =>
       decodeArguments(DeleteWorkoutArguments, args, ({ baseRevision, workoutId }) =>
@@ -121,7 +121,7 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
     name: "schedule_run",
     title: "Schedule run",
     description: `Puts a saved workout or a catalogue template on a day, or changes a scheduled run. ${REVISION_RULE}`,
-    scope: "write_plan",
+    scopes: ["write_plan"],
     inputSchema: inputSchemaOf(ScheduleRunArguments),
     run: ({ plan }, userId, args) =>
       decodeArguments(ScheduleRunArguments, args, ({ scheduledRunId, ...run }) =>
@@ -132,7 +132,7 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
     name: "delete_scheduled_run",
     title: "Delete scheduled run",
     description: "Deletes a scheduled run. Send the revision that you read as baseRevision.",
-    scope: "write_plan",
+    scopes: ["write_plan"],
     inputSchema: inputSchemaOf(DeleteScheduledRunArguments),
     run: ({ plan }, userId, args) =>
       decodeArguments(DeleteScheduledRunArguments, args, ({ baseRevision, scheduledRunId }) =>

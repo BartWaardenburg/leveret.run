@@ -774,6 +774,8 @@ extension Components {
             public var workouts: [Components.Schemas.SavedWorkout]
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/scheduledRuns`.
             public var scheduledRuns: [Components.Schemas.StoredScheduledRun]
+            /// - Remark: Generated from `#/components/schemas/AccountExportDocument/predictions`.
+            public var predictions: [Components.Schemas.PredictionPoint]?
             /// Creates a new `AccountExportDocument`.
             ///
             /// - Parameters:
@@ -786,6 +788,7 @@ extension Components {
             ///   - runs:
             ///   - workouts:
             ///   - scheduledRuns:
+            ///   - predictions:
             public init(
                 version: Components.Schemas.AccountExportDocument.VersionPayload,
                 exportedAt: Components.Schemas.IsoDateTime,
@@ -795,7 +798,8 @@ extension Components {
                 stretches: [Components.Schemas.PersonalStretch],
                 runs: [Components.Schemas.RunSummary],
                 workouts: [Components.Schemas.SavedWorkout],
-                scheduledRuns: [Components.Schemas.StoredScheduledRun]
+                scheduledRuns: [Components.Schemas.StoredScheduledRun],
+                predictions: [Components.Schemas.PredictionPoint]? = nil
             ) {
                 self.version = version
                 self.exportedAt = exportedAt
@@ -806,6 +810,7 @@ extension Components {
                 self.runs = runs
                 self.workouts = workouts
                 self.scheduledRuns = scheduledRuns
+                self.predictions = predictions
             }
             public enum CodingKeys: String, CodingKey {
                 case version
@@ -817,6 +822,7 @@ extension Components {
                 case runs
                 case workouts
                 case scheduledRuns
+                case predictions
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -856,6 +862,10 @@ extension Components {
                     [Components.Schemas.StoredScheduledRun].self,
                     forKey: .scheduledRuns
                 )
+                self.predictions = try container.decodeIfPresent(
+                    [Components.Schemas.PredictionPoint].self,
+                    forKey: .predictions
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "exportedAt",
@@ -865,7 +875,90 @@ extension Components {
                     "stretches",
                     "runs",
                     "workouts",
-                    "scheduledRuns"
+                    "scheduledRuns",
+                    "predictions"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PredictionPoint`.
+        public struct PredictionPoint: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PredictionPoint/date`.
+            public var date: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PredictionPoint/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionPoint/seconds`.
+            public var seconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionPoint/lowSeconds`.
+            public var lowSeconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionPoint/highSeconds`.
+            public var highSeconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionPoint/runId`.
+            public var runId: Swift.String?
+            /// Creates a new `PredictionPoint`.
+            ///
+            /// - Parameters:
+            ///   - date:
+            ///   - distanceM:
+            ///   - seconds:
+            ///   - lowSeconds:
+            ///   - highSeconds:
+            ///   - runId:
+            public init(
+                date: Swift.String,
+                distanceM: Swift.Double,
+                seconds: Swift.Double,
+                lowSeconds: Swift.Double,
+                highSeconds: Swift.Double,
+                runId: Swift.String? = nil
+            ) {
+                self.date = date
+                self.distanceM = distanceM
+                self.seconds = seconds
+                self.lowSeconds = lowSeconds
+                self.highSeconds = highSeconds
+                self.runId = runId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case date
+                case distanceM
+                case seconds
+                case lowSeconds
+                case highSeconds
+                case runId
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.date = try container.decode(
+                    Swift.String.self,
+                    forKey: .date
+                )
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.seconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .seconds
+                )
+                self.lowSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .lowSeconds
+                )
+                self.highSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .highSeconds
+                )
+                self.runId = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .runId
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "date",
+                    "distanceM",
+                    "seconds",
+                    "lowSeconds",
+                    "highSeconds",
+                    "runId"
                 ])
             }
         }
@@ -2015,6 +2108,8 @@ extension Components {
             public var efficiencyWPerBpm: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/RunSummary/weather`.
             public var weather: Components.Schemas.RunWeather?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/isRace`.
+            public var isRace: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/RunSummary/scheduledRunId`.
             public var scheduledRunId: Swift.String?
             /// - Remark: Generated from `#/components/schemas/RunSummary/localDate`.
@@ -2046,6 +2141,7 @@ extension Components {
             ///   - decouplingPct:
             ///   - efficiencyWPerBpm:
             ///   - weather:
+            ///   - isRace:
             ///   - scheduledRunId:
             ///   - localDate:
             ///   - timeZone:
@@ -2069,6 +2165,7 @@ extension Components {
                 decouplingPct: Swift.Double? = nil,
                 efficiencyWPerBpm: Swift.Double? = nil,
                 weather: Components.Schemas.RunWeather? = nil,
+                isRace: Swift.Bool? = nil,
                 scheduledRunId: Swift.String? = nil,
                 localDate: Swift.String? = nil,
                 timeZone: Swift.String? = nil,
@@ -2092,6 +2189,7 @@ extension Components {
                 self.decouplingPct = decouplingPct
                 self.efficiencyWPerBpm = efficiencyWPerBpm
                 self.weather = weather
+                self.isRace = isRace
                 self.scheduledRunId = scheduledRunId
                 self.localDate = localDate
                 self.timeZone = timeZone
@@ -2116,6 +2214,7 @@ extension Components {
                 case decouplingPct
                 case efficiencyWPerBpm
                 case weather
+                case isRace
                 case scheduledRunId
                 case localDate
                 case timeZone
@@ -2189,6 +2288,10 @@ extension Components {
                     Components.Schemas.RunWeather.self,
                     forKey: .weather
                 )
+                self.isRace = try container.decodeIfPresent(
+                    Swift.Bool.self,
+                    forKey: .isRace
+                )
                 self.scheduledRunId = try container.decodeIfPresent(
                     Swift.String.self,
                     forKey: .scheduledRunId
@@ -2230,6 +2333,7 @@ extension Components {
                     "decouplingPct",
                     "efficiencyWPerBpm",
                     "weather",
+                    "isRace",
                     "scheduledRunId",
                     "localDate",
                     "timeZone",
@@ -4845,6 +4949,534 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/PredictionDocument`.
+        public struct PredictionDocument: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/version`.
+            public var version: Components.Schemas.PredictionDocument.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/modelVersion`.
+            public var modelVersion: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/computedAt`.
+            public var computedAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/cpWatts`.
+            public var cpWatts: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/cpSource`.
+            @frozen public enum CpSourcePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case manual = "manual"
+                case fitted = "fitted"
+            }
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/cpSource`.
+            public var cpSource: Components.Schemas.PredictionDocument.CpSourcePayload?
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/refusal`.
+            public var refusal: Components.Schemas.PredictionRefusal?
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/goalRace`.
+            public var goalRace: Components.Schemas.GoalRace?
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/goal`.
+            public var goal: Components.Schemas.RacePrediction?
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/target`.
+            public var target: Components.Schemas.PredictionTarget?
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/standard`.
+            public var standard: [Components.Schemas.RacePrediction]
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/history`.
+            public var history: [Components.Schemas.PredictionPoint]
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/backtest`.
+            public var backtest: Components.Schemas.PredictionBacktest
+            /// Creates a new `PredictionDocument`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - modelVersion:
+            ///   - computedAt:
+            ///   - cpWatts:
+            ///   - cpSource:
+            ///   - refusal:
+            ///   - goalRace:
+            ///   - goal:
+            ///   - target:
+            ///   - standard:
+            ///   - history:
+            ///   - backtest:
+            public init(
+                version: Components.Schemas.PredictionDocument.VersionPayload,
+                modelVersion: Swift.String,
+                computedAt: Swift.Int64,
+                cpWatts: Swift.Double? = nil,
+                cpSource: Components.Schemas.PredictionDocument.CpSourcePayload? = nil,
+                refusal: Components.Schemas.PredictionRefusal? = nil,
+                goalRace: Components.Schemas.GoalRace? = nil,
+                goal: Components.Schemas.RacePrediction? = nil,
+                target: Components.Schemas.PredictionTarget? = nil,
+                standard: [Components.Schemas.RacePrediction],
+                history: [Components.Schemas.PredictionPoint],
+                backtest: Components.Schemas.PredictionBacktest
+            ) {
+                self.version = version
+                self.modelVersion = modelVersion
+                self.computedAt = computedAt
+                self.cpWatts = cpWatts
+                self.cpSource = cpSource
+                self.refusal = refusal
+                self.goalRace = goalRace
+                self.goal = goal
+                self.target = target
+                self.standard = standard
+                self.history = history
+                self.backtest = backtest
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case modelVersion
+                case computedAt
+                case cpWatts
+                case cpSource
+                case refusal
+                case goalRace
+                case goal
+                case target
+                case standard
+                case history
+                case backtest
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.PredictionDocument.VersionPayload.self,
+                    forKey: .version
+                )
+                self.modelVersion = try container.decode(
+                    Swift.String.self,
+                    forKey: .modelVersion
+                )
+                self.computedAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .computedAt
+                )
+                self.cpWatts = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .cpWatts
+                )
+                self.cpSource = try container.decodeIfPresent(
+                    Components.Schemas.PredictionDocument.CpSourcePayload.self,
+                    forKey: .cpSource
+                )
+                self.refusal = try container.decodeIfPresent(
+                    Components.Schemas.PredictionRefusal.self,
+                    forKey: .refusal
+                )
+                self.goalRace = try container.decodeIfPresent(
+                    Components.Schemas.GoalRace.self,
+                    forKey: .goalRace
+                )
+                self.goal = try container.decodeIfPresent(
+                    Components.Schemas.RacePrediction.self,
+                    forKey: .goal
+                )
+                self.target = try container.decodeIfPresent(
+                    Components.Schemas.PredictionTarget.self,
+                    forKey: .target
+                )
+                self.standard = try container.decode(
+                    [Components.Schemas.RacePrediction].self,
+                    forKey: .standard
+                )
+                self.history = try container.decode(
+                    [Components.Schemas.PredictionPoint].self,
+                    forKey: .history
+                )
+                self.backtest = try container.decode(
+                    Components.Schemas.PredictionBacktest.self,
+                    forKey: .backtest
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "modelVersion",
+                    "computedAt",
+                    "cpWatts",
+                    "cpSource",
+                    "refusal",
+                    "goalRace",
+                    "goal",
+                    "target",
+                    "standard",
+                    "history",
+                    "backtest"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PredictionBacktest`.
+        public struct PredictionBacktest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktest/raceCount`.
+            public var raceCount: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktest/heldCount`.
+            public var heldCount: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktest/medianAbsErrorPct`.
+            public var medianAbsErrorPct: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktest/riegelMedianAbsErrorPct`.
+            public var riegelMedianAbsErrorPct: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktest/danielsMedianAbsErrorPct`.
+            public var danielsMedianAbsErrorPct: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktest/rows`.
+            public var rows: [Components.Schemas.PredictionBacktestRow]
+            /// Creates a new `PredictionBacktest`.
+            ///
+            /// - Parameters:
+            ///   - raceCount:
+            ///   - heldCount:
+            ///   - medianAbsErrorPct:
+            ///   - riegelMedianAbsErrorPct:
+            ///   - danielsMedianAbsErrorPct:
+            ///   - rows:
+            public init(
+                raceCount: Swift.Int,
+                heldCount: Swift.Int,
+                medianAbsErrorPct: Swift.Double? = nil,
+                riegelMedianAbsErrorPct: Swift.Double? = nil,
+                danielsMedianAbsErrorPct: Swift.Double? = nil,
+                rows: [Components.Schemas.PredictionBacktestRow]
+            ) {
+                self.raceCount = raceCount
+                self.heldCount = heldCount
+                self.medianAbsErrorPct = medianAbsErrorPct
+                self.riegelMedianAbsErrorPct = riegelMedianAbsErrorPct
+                self.danielsMedianAbsErrorPct = danielsMedianAbsErrorPct
+                self.rows = rows
+            }
+            public enum CodingKeys: String, CodingKey {
+                case raceCount
+                case heldCount
+                case medianAbsErrorPct
+                case riegelMedianAbsErrorPct
+                case danielsMedianAbsErrorPct
+                case rows
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.raceCount = try container.decode(
+                    Swift.Int.self,
+                    forKey: .raceCount
+                )
+                self.heldCount = try container.decode(
+                    Swift.Int.self,
+                    forKey: .heldCount
+                )
+                self.medianAbsErrorPct = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .medianAbsErrorPct
+                )
+                self.riegelMedianAbsErrorPct = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .riegelMedianAbsErrorPct
+                )
+                self.danielsMedianAbsErrorPct = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .danielsMedianAbsErrorPct
+                )
+                self.rows = try container.decode(
+                    [Components.Schemas.PredictionBacktestRow].self,
+                    forKey: .rows
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "raceCount",
+                    "heldCount",
+                    "medianAbsErrorPct",
+                    "riegelMedianAbsErrorPct",
+                    "danielsMedianAbsErrorPct",
+                    "rows"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PredictionBacktestRow`.
+        public struct PredictionBacktestRow: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktestRow/date`.
+            public var date: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktestRow/runId`.
+            public var runId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktestRow/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktestRow/actualSeconds`.
+            public var actualSeconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktestRow/predictedSeconds`.
+            public var predictedSeconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktestRow/lowSeconds`.
+            public var lowSeconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktestRow/highSeconds`.
+            public var highSeconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktestRow/errorPct`.
+            public var errorPct: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionBacktestRow/held`.
+            public var held: Swift.Bool
+            /// Creates a new `PredictionBacktestRow`.
+            ///
+            /// - Parameters:
+            ///   - date:
+            ///   - runId:
+            ///   - distanceM:
+            ///   - actualSeconds:
+            ///   - predictedSeconds:
+            ///   - lowSeconds:
+            ///   - highSeconds:
+            ///   - errorPct:
+            ///   - held:
+            public init(
+                date: Swift.String,
+                runId: Swift.String,
+                distanceM: Swift.Double,
+                actualSeconds: Swift.Double,
+                predictedSeconds: Swift.Double,
+                lowSeconds: Swift.Double,
+                highSeconds: Swift.Double,
+                errorPct: Swift.Double,
+                held: Swift.Bool
+            ) {
+                self.date = date
+                self.runId = runId
+                self.distanceM = distanceM
+                self.actualSeconds = actualSeconds
+                self.predictedSeconds = predictedSeconds
+                self.lowSeconds = lowSeconds
+                self.highSeconds = highSeconds
+                self.errorPct = errorPct
+                self.held = held
+            }
+            public enum CodingKeys: String, CodingKey {
+                case date
+                case runId
+                case distanceM
+                case actualSeconds
+                case predictedSeconds
+                case lowSeconds
+                case highSeconds
+                case errorPct
+                case held
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.date = try container.decode(
+                    Swift.String.self,
+                    forKey: .date
+                )
+                self.runId = try container.decode(
+                    Swift.String.self,
+                    forKey: .runId
+                )
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.actualSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .actualSeconds
+                )
+                self.predictedSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .predictedSeconds
+                )
+                self.lowSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .lowSeconds
+                )
+                self.highSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .highSeconds
+                )
+                self.errorPct = try container.decode(
+                    Swift.Double.self,
+                    forKey: .errorPct
+                )
+                self.held = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .held
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "date",
+                    "runId",
+                    "distanceM",
+                    "actualSeconds",
+                    "predictedSeconds",
+                    "lowSeconds",
+                    "highSeconds",
+                    "errorPct",
+                    "held"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RacePrediction`.
+        public struct RacePrediction: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RacePrediction/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RacePrediction/seconds`.
+            public var seconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RacePrediction/lowSeconds`.
+            public var lowSeconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RacePrediction/highSeconds`.
+            public var highSeconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RacePrediction/powerWatts`.
+            public var powerWatts: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RacePrediction/rangeSource`.
+            @frozen public enum RangeSourcePayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case ownRaces = "own-races"
+                case published = "published"
+            }
+            /// - Remark: Generated from `#/components/schemas/RacePrediction/rangeSource`.
+            public var rangeSource: Components.Schemas.RacePrediction.RangeSourcePayload
+            /// - Remark: Generated from `#/components/schemas/RacePrediction/riegelSeconds`.
+            public var riegelSeconds: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/RacePrediction/danielsSeconds`.
+            public var danielsSeconds: Swift.Double?
+            /// Creates a new `RacePrediction`.
+            ///
+            /// - Parameters:
+            ///   - distanceM:
+            ///   - seconds:
+            ///   - lowSeconds:
+            ///   - highSeconds:
+            ///   - powerWatts:
+            ///   - rangeSource:
+            ///   - riegelSeconds:
+            ///   - danielsSeconds:
+            public init(
+                distanceM: Swift.Double,
+                seconds: Swift.Double,
+                lowSeconds: Swift.Double,
+                highSeconds: Swift.Double,
+                powerWatts: Swift.Double,
+                rangeSource: Components.Schemas.RacePrediction.RangeSourcePayload,
+                riegelSeconds: Swift.Double? = nil,
+                danielsSeconds: Swift.Double? = nil
+            ) {
+                self.distanceM = distanceM
+                self.seconds = seconds
+                self.lowSeconds = lowSeconds
+                self.highSeconds = highSeconds
+                self.powerWatts = powerWatts
+                self.rangeSource = rangeSource
+                self.riegelSeconds = riegelSeconds
+                self.danielsSeconds = danielsSeconds
+            }
+            public enum CodingKeys: String, CodingKey {
+                case distanceM
+                case seconds
+                case lowSeconds
+                case highSeconds
+                case powerWatts
+                case rangeSource
+                case riegelSeconds
+                case danielsSeconds
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.seconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .seconds
+                )
+                self.lowSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .lowSeconds
+                )
+                self.highSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .highSeconds
+                )
+                self.powerWatts = try container.decode(
+                    Swift.Double.self,
+                    forKey: .powerWatts
+                )
+                self.rangeSource = try container.decode(
+                    Components.Schemas.RacePrediction.RangeSourcePayload.self,
+                    forKey: .rangeSource
+                )
+                self.riegelSeconds = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .riegelSeconds
+                )
+                self.danielsSeconds = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .danielsSeconds
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "distanceM",
+                    "seconds",
+                    "lowSeconds",
+                    "highSeconds",
+                    "powerWatts",
+                    "rangeSource",
+                    "riegelSeconds",
+                    "danielsSeconds"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PredictionTarget`.
+        public struct PredictionTarget: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PredictionTarget/targetSeconds`.
+            public var targetSeconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionTarget/requiredCpWatts`.
+            public var requiredCpWatts: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionTarget/gapWatts`.
+            public var gapWatts: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionTarget/insideRange`.
+            public var insideRange: Swift.Bool
+            /// Creates a new `PredictionTarget`.
+            ///
+            /// - Parameters:
+            ///   - targetSeconds:
+            ///   - requiredCpWatts:
+            ///   - gapWatts:
+            ///   - insideRange:
+            public init(
+                targetSeconds: Swift.Double,
+                requiredCpWatts: Swift.Double,
+                gapWatts: Swift.Double,
+                insideRange: Swift.Bool
+            ) {
+                self.targetSeconds = targetSeconds
+                self.requiredCpWatts = requiredCpWatts
+                self.gapWatts = gapWatts
+                self.insideRange = insideRange
+            }
+            public enum CodingKeys: String, CodingKey {
+                case targetSeconds
+                case requiredCpWatts
+                case gapWatts
+                case insideRange
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.targetSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .targetSeconds
+                )
+                self.requiredCpWatts = try container.decode(
+                    Swift.Double.self,
+                    forKey: .requiredCpWatts
+                )
+                self.gapWatts = try container.decode(
+                    Swift.Double.self,
+                    forKey: .gapWatts
+                )
+                self.insideRange = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .insideRange
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "targetSeconds",
+                    "requiredCpWatts",
+                    "gapWatts",
+                    "insideRange"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PredictionRefusal`.
+        @frozen public enum PredictionRefusal: String, Codable, Hashable, Sendable, CaseIterable {
+            case noCp = "no-cp"
+            case tooFewRuns = "too-few-runs"
+        }
         /// - Remark: Generated from `#/components/schemas/FitnessReportDocument`.
         public struct FitnessReportDocument: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/version`.
@@ -4853,6 +5485,8 @@ extension Components {
             }
             /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/version`.
             public var version: Components.Schemas.FitnessReportDocument.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/latestWPrimeJoules`.
+            public var latestWPrimeJoules: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/series`.
             public var series: [Components.Schemas.FitnessDailyPoint]
             /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/cpHistory`.
@@ -4861,19 +5495,23 @@ extension Components {
             ///
             /// - Parameters:
             ///   - version:
+            ///   - latestWPrimeJoules:
             ///   - series:
             ///   - cpHistory:
             public init(
                 version: Components.Schemas.FitnessReportDocument.VersionPayload,
+                latestWPrimeJoules: Swift.Double? = nil,
                 series: [Components.Schemas.FitnessDailyPoint],
                 cpHistory: [Components.Schemas.CpHistoryEntry]
             ) {
                 self.version = version
+                self.latestWPrimeJoules = latestWPrimeJoules
                 self.series = series
                 self.cpHistory = cpHistory
             }
             public enum CodingKeys: String, CodingKey {
                 case version
+                case latestWPrimeJoules
                 case series
                 case cpHistory
             }
@@ -4882,6 +5520,10 @@ extension Components {
                 self.version = try container.decode(
                     Components.Schemas.FitnessReportDocument.VersionPayload.self,
                     forKey: .version
+                )
+                self.latestWPrimeJoules = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .latestWPrimeJoules
                 )
                 self.series = try container.decode(
                     [Components.Schemas.FitnessDailyPoint].self,
@@ -4893,6 +5535,7 @@ extension Components {
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
+                    "latestWPrimeJoules",
                     "series",
                     "cpHistory"
                 ])
@@ -6931,6 +7574,8 @@ extension Components {
             public var canRestore: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/RunDetailDocument/planned`.
             public var planned: Components.Schemas.PlannedForRun?
+            /// - Remark: Generated from `#/components/schemas/RunDetailDocument/predictionEffect`.
+            public var predictionEffect: Components.Schemas.PredictionEffect?
             /// Creates a new `RunDetailDocument`.
             ///
             /// - Parameters:
@@ -6939,18 +7584,21 @@ extension Components {
             ///   - columns:
             ///   - canRestore:
             ///   - planned:
+            ///   - predictionEffect:
             public init(
                 version: Components.Schemas.RunDetailDocument.VersionPayload,
                 run: Components.Schemas.RunSummary,
                 columns: Components.Schemas.RunSampleColumns,
                 canRestore: Swift.Bool? = nil,
-                planned: Components.Schemas.PlannedForRun? = nil
+                planned: Components.Schemas.PlannedForRun? = nil,
+                predictionEffect: Components.Schemas.PredictionEffect? = nil
             ) {
                 self.version = version
                 self.run = run
                 self.columns = columns
                 self.canRestore = canRestore
                 self.planned = planned
+                self.predictionEffect = predictionEffect
             }
             public enum CodingKeys: String, CodingKey {
                 case version
@@ -6958,6 +7606,7 @@ extension Components {
                 case columns
                 case canRestore
                 case planned
+                case predictionEffect
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -6981,12 +7630,66 @@ extension Components {
                     Components.Schemas.PlannedForRun.self,
                     forKey: .planned
                 )
+                self.predictionEffect = try container.decodeIfPresent(
+                    Components.Schemas.PredictionEffect.self,
+                    forKey: .predictionEffect
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "run",
                     "columns",
                     "canRestore",
-                    "planned"
+                    "planned",
+                    "predictionEffect"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PredictionEffect`.
+        public struct PredictionEffect: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PredictionEffect/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionEffect/beforeSeconds`.
+            public var beforeSeconds: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PredictionEffect/afterSeconds`.
+            public var afterSeconds: Swift.Double
+            /// Creates a new `PredictionEffect`.
+            ///
+            /// - Parameters:
+            ///   - distanceM:
+            ///   - beforeSeconds:
+            ///   - afterSeconds:
+            public init(
+                distanceM: Swift.Double,
+                beforeSeconds: Swift.Double,
+                afterSeconds: Swift.Double
+            ) {
+                self.distanceM = distanceM
+                self.beforeSeconds = beforeSeconds
+                self.afterSeconds = afterSeconds
+            }
+            public enum CodingKeys: String, CodingKey {
+                case distanceM
+                case beforeSeconds
+                case afterSeconds
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.beforeSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .beforeSeconds
+                )
+                self.afterSeconds = try container.decode(
+                    Swift.Double.self,
+                    forKey: .afterSeconds
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "distanceM",
+                    "beforeSeconds",
+                    "afterSeconds"
                 ])
             }
         }

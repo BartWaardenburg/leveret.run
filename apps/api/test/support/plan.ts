@@ -2,6 +2,7 @@
 import type { PutScheduledRunRequest } from "@leveret/contract/ScheduledRuns";
 import type { Workout } from "@leveret/contract/Workout";
 import type { PutWorkoutRequest } from "@leveret/contract/Workouts";
+import type { PredictionModel } from "@leveret/models/Prediction";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { identity } from "effect/Function";
@@ -83,7 +84,7 @@ type ApiCall = (
 const Json = Schema.fromJsonString(Schema.Unknown);
 
 /** A clock that always gives one moment. */
-const clockAt = (nowMs: number): Clock.Clock => ({
+export const clockAt = (nowMs: number): Clock.Clock => ({
   currentTimeMillisUnsafe: () => nowMs,
   currentTimeMillis: Effect.succeed(nowMs),
   currentTimeNanosUnsafe: () => BigInt(nowMs) * 1_000_000n,
@@ -108,12 +109,15 @@ interface PlanApiOptions {
   readonly adapt?: (backend: ApiBackend, sql: UserStoreSql) => ApiBackend;
   /** The object store of the backend. */
   readonly objects?: Map<string, Uint8Array>;
+  /** The prediction model of the backend. */
+  readonly model?: PredictionModel;
 }
 
 /** The API on in-memory stores with something in between. */
 export const openPlanApiWith = Effect.fnUntraced(function* ({
   adapt = identity,
   middleware = identity,
+  model,
   objects,
   wrapSql = identity,
 }: PlanApiOptions): Effect.fn.Return<PlanApi, never, Scope.Scope> {
@@ -126,6 +130,7 @@ export const openPlanApiWith = Effect.fnUntraced(function* ({
       undefined,
       undefined,
       objects,
+      model,
     ),
     sql,
   );
