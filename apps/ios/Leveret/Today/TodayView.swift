@@ -12,10 +12,14 @@ struct TodayView: View {
     @State private var showsPairing = false
     @State private var showsImporter = false
     @State private var showsRecovery = false
+    @State private var showsSignIn = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: PhoneLayout.gutter) {
+                if model.signInRequired {
+                    SessionExpiredCard { showsSignIn = true }
+                }
                 if let next = model.nextRun {
                     NextRunCard(run: next, onPlan: { planning = next }, onPair: { showsPairing = true })
                 } else {
@@ -55,6 +59,9 @@ struct TodayView: View {
             PlanAndSendSheet(run: run)
         }
         .sheet(isPresented: $showsRecovery) { RecoveryContextSheet() }
+        .sheet(isPresented: $showsSignIn) {
+            NavigationStack { SignInView() }
+        }
         .sheet(isPresented: $showsPairing) {
             NavigationStack { WatchPairingView() }
         }
@@ -352,5 +359,25 @@ private struct RecoverySummaryCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens the 30-day context")
+    }
+}
+
+/// The card at the top of Today after the server refused the session. The cached data stays visible.
+private struct SessionExpiredCard: View {
+    let onSignIn: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Session expired")
+                .scaledFont(17, weight: .semibold)
+                .foregroundStyle(Tokens.Colour.ink)
+            Text("Sign in again to sync. Leveret keeps the data on this iPhone.")
+                .scaledFont(15)
+                .foregroundStyle(Tokens.Colour.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            GlassPill("Sign in", systemImage: "person.badge.key", prominent: true, action: onSignIn)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .leveretCard()
     }
 }

@@ -59,14 +59,22 @@ struct PhoneAPI: Sendable {
 
     // MARK: Generated client
 
+    /// The prepared runs of `GET /runs/next`, and the document as the generated type encodes it.
+    ///
+    /// The watch decodes the same generated type, so the phone can pass the document to the watch.
+    struct NextRuns: Sendable {
+        var runs: [PlannedRun]
+        var document: Data?
+    }
+
     /// `GET /runs/next`.
-    func nextRuns() async throws(PhoneAPIError) -> [PlannedRun] {
+    func nextRuns() async throws(PhoneAPIError) -> NextRuns {
         let output: Operations.Runs_next.Output
         do { output = try await client.runs_next(.init()) } catch { throw Self.classify(error) }
         switch output {
         case let .ok(response):
             guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
-            return body.runs.map(PlannedRun.init(prepared:))
+            return NextRuns(runs: body.runs.map(PlannedRun.init(prepared:)), document: try? JSONEncoder().encode(body))
         case .unauthorized: throw .unauthorized
         default: throw .unavailable("Prepared runs not available")
         }

@@ -3,10 +3,10 @@ import SwiftUI
 
 /// One planned run: the steps with their targets, the day, a route, and the state on the watch.
 ///
-/// The watch reads the prepared runs of the server with `GET /runs/next`. A workout from the catalogue
-/// stays on the phone, because the API has no request to store a planned run. The day and the route
-/// of a planned run are phone edits too. The phone cannot see when the watch loads a run, so the
-/// sheet never says that the watch has the run.
+/// The watch reads the prepared runs of the server with `GET /runs/next`, and the phone also sends them
+/// over WatchConnectivity. A workout from the catalogue stays on the phone, because the API has no
+/// request to store a planned run. The day and the route of a planned run are phone edits too. The
+/// sheet says "On Watch" only after the watch reported the runs in its cache.
 struct PlanAndSendSheet: View {
     let run: PlannedRun
 
@@ -100,11 +100,23 @@ struct PlanAndSendSheet: View {
             SectionTitle(title: "Watch")
             if let watch = model.watch {
                 if run.isOnServer {
-                    Label("Available for \(watch.deviceLabel)", systemImage: "applewatch")
-                        .foregroundStyle(Tokens.Colour.olive)
-                    Text("Watch loads this run on next sync.")
-                        .scaledFont(13)
-                        .foregroundStyle(Tokens.Colour.muted)
+                    switch watchHolds {
+                    case true?:
+                        Label("On Watch", systemImage: "applewatch")
+                            .foregroundStyle(Tokens.Colour.olive)
+                    case false?:
+                        Label("Not on Watch yet", systemImage: "applewatch")
+                            .foregroundStyle(Tokens.Colour.muted)
+                        Text("Watch loads this run on next sync.")
+                            .scaledFont(13)
+                            .foregroundStyle(Tokens.Colour.muted)
+                    case nil:
+                        Label("Available for \(watch.deviceLabel)", systemImage: "applewatch")
+                            .foregroundStyle(Tokens.Colour.olive)
+                        Text("Watch loads this run on next sync.")
+                            .scaledFont(13)
+                            .foregroundStyle(Tokens.Colour.muted)
+                    }
                     GlassPill(isChecking ? "Checking" : "Check the server", systemImage: "arrow.triangle.2.circlepath", prominent: true) {
                         Task {
                             isChecking = true
@@ -125,6 +137,12 @@ struct PlanAndSendSheet: View {
         }
         .scaledFont(15, weight: .medium)
         .leveretCard()
+    }
+
+    /// `true` when the watch reported this run in its cache, `false` when it did not, and `nil` before a report.
+    private var watchHolds: Bool? {
+        guard model.watchLink.status != nil else { return nil }
+        return model.watchHeldRunIds.contains(run.id)
     }
 
     private var hasChanges: Bool {

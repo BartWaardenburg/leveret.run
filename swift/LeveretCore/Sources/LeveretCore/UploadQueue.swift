@@ -71,6 +71,12 @@ public struct UploadQueue: Sendable {
         directory.appendingPathComponent("journal", isDirectory: true)
     }
 
+    /// The directory of the relay ledger of this queue. The queue reads only the files directly in
+    /// ``directory``, so ``pending()`` never takes a file of this directory for an entry.
+    public var relayDirectory: URL {
+        directory.appendingPathComponent("relay", isDirectory: true)
+    }
+
     /// Opens the queue of `owner`, an account identifier, in its own directory under `root`.
     public static func forOwner(_ owner: String, root: URL) throws(UploadQueueError) -> UploadQueue {
         guard !owner.isEmpty else { throw .invalidOwner }

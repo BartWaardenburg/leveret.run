@@ -8,6 +8,7 @@ struct RootView: View {
     @State private var model = WatchModel()
     @State private var settings = WatchSettingsStore()
     @State private var run: RunSession?
+    @State private var phoneLink = WatchPhoneLink()
 
     var body: some View {
         Group {
@@ -37,6 +38,7 @@ struct RootView: View {
         .background(Tokens.Watch.ground)
         .onAppear {
             RunCommandRouter.shared.connect { handle($0) }
+            phoneLink.start(model: model, settings: settings)
         }
     }
 
@@ -431,6 +433,10 @@ struct PairingView: View {
                         .watchFont(.text(.semibold), size: 17)
                         .foregroundStyle(Tokens.Watch.over)
                         .multilineTextAlignment(.center)
+                    Text("Open Leveret on iPhone to pair.")
+                        .watchFont(.text(.regular), size: 13)
+                        .foregroundStyle(Tokens.Watch.label)
+                        .multilineTextAlignment(.center)
                 case .unpaired, .paired:
                     LeveretMark().frame(width: 44, height: 44)
                     Text("Leveret")
@@ -439,6 +445,10 @@ struct PairingView: View {
                     Button("Pair Watch") { model.startPairing() }
                         .buttonStyle(WatchButtonStyle(.primary))
                         .padding(.top, 4)
+                    Text("Or open Leveret on iPhone.")
+                        .watchFont(.text(.regular), size: 13)
+                        .foregroundStyle(Tokens.Watch.label)
+                        .multilineTextAlignment(.center)
                 case .requesting:
                     ProgressView().tint(Tokens.Watch.inTarget)
                 case let .showing(code):

@@ -1,0 +1,397 @@
+import Foundation
+import LeveretAPI
+import LeveretCore
+import LeveretDevice
+import UIKit
+
+/// The link of the phone to its watch over WatchConnectivity.
+///
+/// The phone sends the prepared runs and the account settings as the application context. It reads the
+/// status of the watch, pairs its own watch with a credential handoff, and uploads the recordings that
+/// the watch relays through the phone.
+@MainActor
+final class PhoneWatchLink {
+    /// The largest application context in bytes.
+    private static let contextLimit = 60_000
+    /// The time that a stored or failed relay stays on the screen.
+    private static let relayHold: Duration = .seconds(10)
+    /// The shortest time between two automatic pairing attempts.
+    private static let autoPairCooldown: TimeInterval = 10 * 60
+
+    private let session = WCWatchLinkSession()
+    private let relay: PhoneRelayEngine
+    private weak var model: LeveretPhoneModel?
+    private var eventTask: Task<Void, Never>?
+    private var clearTask: Task<Void, Never>?
+    /// The offers of the relayed runs of this session, by run.
+    private var offers: [String: RecordingRelayOffer] = [:]
+    /// The last context that went to the watch, without its time.
+    private var lastContextKey: Data?
+    private var lastAutoPairAttempt: Date?
+
+    init() {
+        relay = PhoneRelayEngine(session: session)
+    }
+
+    func start(model: LeveretPhoneModel) {
+        guard eventTask == nil else { return }
+        self.model = model
+        relay.offerReceived = { [weak self] offer in self?.offerReceived(offer) }
+        relay.phaseChanged = { [weak self] runId, phase in self?.phaseChanged(runId: runId, phase: phase) }
+        relay.refreshRequested = { [weak model] in
+            Task { await model?.refresh() }
+        }
+        relay.signInRequested = { [weak model] in model?.requireSignIn() }
+        session.activate()
+        let events = session.events
+        eventTask = Task { [weak self] in
+            for await event in events {
+                await self?.handle(event)
+            }
+        }
+        configureRelay()
+    }
+
+    func sceneBecameActive() {
+        Task {
+            await revokeStaleHandoff()
+            sendContext()
+            evaluatePairing()
+            await retryRelay()
+        }
+    }
+
+    func sessionChanged() {
+        configureRelay()
+        offers = [:]
+        lastContextKey = nil
+        lastAutoPairAttempt = nil
+        sendContext()
+        evaluatePairing()
+        Task { await retryRelay() }
+    }
+
+    func accountDocumentsChanged() {
+        sendContext()
+        Task { await retryRelay() }
+    }
+
+    /// Pairs the watch with the button of the pairing screen. The button clears the decline flag.
+    func pairFromButton() async -> String? {
+        guard let model else { return "Leveret is not ready" }
+        model.setAutoPairDeclined(false)
+        guard model.canPairWatchFromPhone else {
+            return "Open Leveret on Apple Watch and keep it near this iPhone."
+        }
+        return await runHandoff(replacing: model.watch?.deviceId)
+    }
+
+    // MARK: Events
+
+    private func handle(_ event: WatchLinkEvent) async {
+        guard let model else { return }
+        switch event {
+        case let .stateChanged(state):
+            model.setWatchLinkState(state)
+            sendContext()
+            evaluatePairing()
+        case let .context(data):
+            if case let .status(status) = WatchLinkEnvelope.decode(data) {
+                model.setWatchStatus(status)
+                evaluatePairing()
+            }
+        case let .queued(data):
+            if case let .credentialResult(result) = WatchLinkEnvelope.decode(data) {
+                await handleResult(result)
+            }
+        case let .message(data):
+            if case let .relayProgress(note) = WatchLinkEnvelope.decode(data) { progressNote(note) }
+        case let .file(url, metadata):
+            await withBackgroundTime { await self.relay.handleFile(at: url, metadata: metadata) }
+        case .transferProgress, .transferFinished:
+            break
+        }
+    }
+
+    // MARK: Context
+
+    /// Sends the prepared runs of the server and the settings of the account when they changed.
+    ///
+    /// A catalogue workout of the phone has no server document, so it does not go to the watch.
+    private func sendContext() {
+        guard let model, model.mode == .live, let userId = model.session?.userId else { return }
+        let state = session.state
+        guard state.isActivated, state.hasCounterpart else { return }
+        let settings = model.settings
+        let generated = model.preparedRunsFetchedAt ?? Date()
+        let context = WatchLinkContext(
+            accountId: userId,
+            generatedAtMs: Int64(generated.timeIntervalSince1970 * 1000),
+            preparedRunsJSON: model.preparedRunsDocument,
+            settings: WatchAccountSettings(
+                changeSeq: settings.changeSeq, distanceUnit: settings.distanceUnit, powerDisplay: settings.powerDisplay.rawValue,
+                powerSmoothingSec: settings.powerSmoothingSec, autoPauseEasy: settings.autoPauseEasy, cpWatts: model.currentCp
+            )
+        )
+        guard let fitted = context.fitted(maxBytes: Self.contextLimit),
+              let payload = WatchLinkEnvelope.encode(.context(fitted))
+        else { return }
+        guard payload != lastContextKey else { return }
+        do {
+            try session.updateContext(payload)
+            lastContextKey = payload
+        } catch {
+            lastContextKey = nil
+        }
+    }
+
+    // MARK: Credential handoff
+
+    private func evaluatePairing() {
+        guard let model, !model.watchLink.isPairing else { return }
+        let decision = WatchPairingPlan.decide(model.watchPairingFacts)
+        guard decision != .none else { return }
+        if let last = lastAutoPairAttempt, Date().timeIntervalSince(last) < Self.autoPairCooldown { return }
+        lastAutoPairAttempt = Date()
+        let replacing = decision == .renew ? model.watch?.deviceId : nil
+        Task { _ = await runHandoff(replacing: replacing) }
+    }
+
+    /// Runs the three watch endpoints for the watch, then sends the token in a queued message.
+    ///
+    /// Returns an error text, or `nil` after the message left. The answer of the watch comes later.
+    private func runHandoff(replacing: String?) async -> String? {
+        guard let model, let api = model.api, let current = model.session, let userId = current.userId else {
+            return "Sign in on this iPhone first."
+        }
+        guard !model.watchLink.isPairing, model.watchLink.pendingHandoff == nil else { return "A pairing is already running." }
+        let server = api.baseURL
+        let label = model.watchLink.status?.deviceLabel ?? "Apple Watch"
+        model.setWatchPairing(true, message: nil)
+
+        let code: WatchPairingCode
+        do {
+            code = try await PasskeyService(baseURL: server).requestWatchCode(deviceLabel: label)
+        } catch {
+            return finishPairing("Cannot reach Leveret")
+        }
+        let claimed: WatchLink
+        do {
+            claimed = try await api.claimWatch(code: code.code)
+        } catch {
+            return finishPairing(error.message)
+        }
+        let poller = WatchService(serverURL: server, token: { nil })
+        var token: String?
+        var owner: String?
+        for attempt in 0..<5 {
+            if case let .claimed(sessionToken, claimedUser) = try? await poller.pollPairing(code) {
+                token = sessionToken
+                owner = claimedUser
+                break
+            }
+            if attempt < 4 { try? await Task.sleep(for: .seconds(1)) }
+        }
+        guard let token, owner == userId, model.session?.token == current.token else {
+            await revoke(claimed.deviceId)
+            return finishPairing("The pairing did not finish. Try again.")
+        }
+        let pending = PendingWatchHandoff(
+            handoffId: UUID().uuidString, deviceId: claimed.deviceId, deviceLabel: claimed.deviceLabel,
+            startedAtMs: Int64(Date().timeIntervalSince1970 * 1000), expiresAtMs: claimed.expiresAt, replacesDeviceId: replacing
+        )
+        let handoff = WatchCredentialHandoff(
+            handoffId: pending.handoffId, sessionToken: token, userId: userId, deviceId: claimed.deviceId,
+            apiBaseURL: server.absoluteString, expiresAtMs: claimed.expiresAt
+        )
+        guard let payload = WatchLinkEnvelope.encode(.credential(handoff)) else {
+            await revoke(claimed.deviceId)
+            return finishPairing("The pairing did not finish. Try again.")
+        }
+        // The pending handoff and the message leave in one main actor turn, so a crash leaves no token behind.
+        model.setPendingHandoff(pending)
+        session.sendQueued(payload)
+        model.setWatchPairing(false, message: "Waiting for Apple Watch")
+        return nil
+    }
+
+    /// Revokes a watch session on the server. A failure leaves the session until it expires.
+    private func revoke(_ deviceId: String) async {
+        _ = try? await model?.api?.revokeSession(id: deviceId)
+    }
+
+    private func finishPairing(_ message: String) -> String {
+        model?.setWatchPairing(false, message: message)
+        return message
+    }
+
+    private func handleResult(_ result: WatchCredentialResult) async {
+        guard let model else { return }
+        let pending = model.watchLink.pendingHandoff
+        switch WatchPairingPlan.action(for: result, pending: pending) {
+        case let .adopt(revokeReplaced):
+            guard let pending else { return }
+            model.adoptHandedOffWatch(WatchLink(deviceId: pending.deviceId, deviceLabel: pending.deviceLabel, expiresAt: pending.expiresAtMs))
+            model.setPendingHandoff(nil)
+            model.setWatchPairing(false, message: nil)
+            if let old = revokeReplaced, old != pending.deviceId { await revoke(old) }
+        case let .revoke(deviceId, reason):
+            await revoke(deviceId)
+            model.setPendingHandoff(nil)
+            model.setWatchPairing(false, message: reason)
+        case .ignore:
+            break
+        }
+    }
+
+    /// Revokes a handoff that got no answer within 15 minutes.
+    private func revokeStaleHandoff() async {
+        guard let model, let pending = model.watchLink.pendingHandoff,
+              WatchPairingPlan.isStale(pending, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+        else { return }
+        await revoke(pending.deviceId)
+        model.setPendingHandoff(nil)
+        model.setWatchPairing(false, message: "Apple Watch did not answer. Try again.")
+    }
+
+    // MARK: Relay
+
+    private func configureRelay() {
+        guard let model else { return }
+        let isLive = model.mode == .live
+        let server = model.api?.baseURL
+        let token = model.session?.token
+        var uploader: PhoneRelayEngine.Uploader?
+        if isLive, let server, let token {
+            uploader = { runId, sha256, data in
+                await Self.upload(server: server, token: token, runId: runId, sha256: sha256, data: data)
+            }
+        }
+        relay.configure(isLive: isLive, userId: model.session?.userId, queueRoot: Self.relayQueueRoot(), uploader: uploader)
+    }
+
+    /// Sends one relayed recording with the request and the receipt check of the watch.
+    private nonisolated static func upload(server: URL, token: String, runId: String, sha256: String, data: Data) async -> RelayUploadResult {
+        let service = WatchService(serverURL: server, token: { token })
+        do {
+            switch try await service.uploadRecording(runId: runId, sha256: sha256, data: data) {
+            case let .stored(receiptRunId, receiptSha256, _): return .stored(runId: receiptRunId, sha256: receiptSha256)
+            case .conflict: return .conflict
+            case let .rejected(message): return .rejected(message: message)
+            }
+        } catch .unauthorized {
+            return .unauthorized
+        } catch {
+            return .retryableFailure("Upload failed")
+        }
+    }
+
+    private func retryRelay() async {
+        guard model?.mode == .live, !relay.pendingEntries.isEmpty else { return }
+        await withBackgroundTime { await self.relay.retryPending() }
+    }
+
+    /// The folder of the relay queues, resolved one time per process.
+    ///
+    /// The recordings hold heart rate, so the folder must be excluded from the backup. When Application
+    /// Support cannot be excluded, the queues go to `Library/Caches`, which the system never backs up.
+    /// Without a usable folder the relay has no queue: the phone then refuses each file, and the watch keeps it.
+    private static func relayQueueRoot() -> URL? { resolvedRelayQueueRoot }
+
+    private static let resolvedRelayQueueRoot: URL? = {
+        let manager = FileManager.default
+        guard let support = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
+              let caches = manager.urls(for: .cachesDirectory, in: .userDomainMask).first
+        else { return nil }
+        return BackupExcludedFolder.resolve(
+            primary: support.appendingPathComponent("relay-queues", isDirectory: true),
+            fallback: caches.appendingPathComponent("relay-queues", isDirectory: true)
+        )
+    }()
+
+    /// Keeps the application running in the background while `work` runs.
+    private func withBackgroundTime(_ work: () async -> Void) async {
+        let task = BackgroundTask()
+        task.begin()
+        await work()
+        task.end()
+    }
+
+    // MARK: Relay progress
+
+    private func progressNote(_ note: RelayProgressNote) {
+        guard let model, model.mode == .live else { return }
+        if var current = model.relay, current.runId == note.runId {
+            guard current.phase == .transferring else { return }
+            current.transferFraction = note.fraction
+            model.setRelay(current)
+            return
+        }
+        if let current = model.relay, current.phase == .uploading { return }
+        clearTask?.cancel()
+        model.setRelay(RecordingRelayProgress(
+            runId: note.runId,
+            title: model.nextRuns.first { $0.date == model.today }?.name ?? "Run",
+            deviceLabel: model.watchLink.status?.deviceLabel ?? "Apple Watch",
+            distanceM: 0,
+            durationSec: 0,
+            phase: .transferring,
+            transferFraction: note.fraction
+        ))
+    }
+
+    private func offerReceived(_ offer: RecordingRelayOffer) {
+        guard let model else { return }
+        offers[offer.runId] = offer
+        clearTask?.cancel()
+        model.setRelay(progress(for: offer, phase: .transferring, fraction: 1))
+    }
+
+    private func phaseChanged(runId: String, phase: RecordingRelayProgress.Phase) {
+        guard let model else { return }
+        let next: RecordingRelayProgress
+        if let current = model.relay, current.runId == runId {
+            next = current.moved(to: phase)
+        } else if let offer = offers[runId] {
+            next = progress(for: offer, phase: .transferring, fraction: 1).moved(to: phase)
+        } else {
+            next = RecordingRelayProgress(
+                runId: runId, title: "Run", deviceLabel: model.watchLink.status?.deviceLabel ?? "Apple Watch",
+                distanceM: 0, durationSec: 0, phase: .transferring, transferFraction: 1
+            ).moved(to: phase)
+        }
+        clearTask?.cancel()
+        model.setRelay(next)
+        guard phase == .stored || phase == .failed else { return }
+        clearTask = Task { [weak model] in
+            try? await Task.sleep(for: Self.relayHold)
+            guard !Task.isCancelled, let model, model.relay?.runId == runId, model.relay?.phase == phase else { return }
+            model.setRelay(nil)
+        }
+    }
+
+    private func progress(for offer: RecordingRelayOffer, phase: RecordingRelayProgress.Phase, fraction: Double) -> RecordingRelayProgress {
+        RecordingRelayProgress(
+            runId: offer.runId, title: offer.title, deviceLabel: offer.deviceLabel, distanceM: offer.distanceM,
+            durationSec: offer.durationSec, phase: phase, transferFraction: fraction
+        )
+    }
+}
+
+/// One `UIApplication` background task.
+@MainActor
+private final class BackgroundTask {
+    private var identifier = UIBackgroundTaskIdentifier.invalid
+
+    func begin() {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: "Leveret watch relay") { [weak self] in
+            self?.end()
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}

@@ -1,5 +1,7 @@
 import Foundation
+import LeveretAPI
 import LeveretCore
+import LeveretDevice
 import Observation
 
 /// The state of the phone application: the local copy of the account, the plan edits and the sync state.
@@ -79,6 +81,20 @@ final class LeveretPhoneModel {
     var watchHeldRunIds: Set<String> { watchState.heldRunIds }
     /// Runs after a change of a value that the widgets or the Live Activity show.
     @ObservationIgnored var sharedStateDidChange: @MainActor () -> Void = {}
+    /// The links to the watch and to Apple Health. `PhoneBridges` sets itself at launch.
+    @ObservationIgnored weak var bridges: (any PhoneBridgeActions)?
+    /// The session of the phone, or `nil` in the demo.
+    private(set) var session: StoredSession?
+    /// `true` after the server refused the session. The cache stays, and Today offers the sign-in.
+    private(set) var signInRequired = false
+    /// The body of `GET /runs/next` for the context of the watch, or `nil`.
+    private(set) var preparedRunsDocument: Data?
+    /// The time of the fetch of ``preparedRunsDocument``, or `nil`.
+    private(set) var preparedRunsFetchedAt: Date?
+    /// The WatchConnectivity link and the credential handoff.
+    private(set) var watchLink = PhoneWatchLinkState()
+    /// Apple Health on this iPhone.
+    private(set) var health = PhoneHealthState()
     /// The original samples of the trimmed demo runs, so a restore works without a server.
     private var demoOriginals: [String: RunDetail] = [:]
     /// The goal time of the half marathon in seconds.
@@ -91,19 +107,36 @@ final class LeveretPhoneModel {
 
     private let cache: PhoneCache
     private let now: @Sendable () -> Date
-    private var api: PhoneAPI?
+    private let passkeys: any PasskeyAuthorizer
+    /// The requests of the signed-in session, or `nil` in the demo.
+    private(set) var api: PhoneAPI?
     /// Increments at each sign-in, sign-out and demo load. A request that started in an earlier session
     /// compares its copy after each `await` and drops its response, so the response of an old account
     /// never lands in the state of the next session.
     private var sessionEpoch = 0
+    /// The latest passkey sign-in or registration. Its result becomes the session only while it is current.
+    private var authAttempts = AuthAttemptGate()
 
-    init(cacheDirectory: URL? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+    init(
+        cacheDirectory: URL? = nil,
+        now: @escaping @Sendable () -> Date = { Date() },
+        passkeys: (any PasskeyAuthorizer)? = nil
+    ) {
         let base = cacheDirectory
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
                 .appendingPathComponent("phone-cache", isDirectory: true)
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("phone-cache", isDirectory: true)
         cache = PhoneCache(directory: base)
         self.now = now
+        self.passkeys = passkeys ?? Self.systemPasskeys()
+    }
+
+    private static func systemPasskeys() -> any PasskeyAuthorizer {
+        #if os(iOS)
+        ASPasskeyAuthorizer()
+        #else
+        FakePasskeyAuthorizer()
+        #endif
     }
 
     /// A store with the demo data, for previews.
@@ -117,26 +150,33 @@ final class LeveretPhoneModel {
 
     /// Loads the cache or the demo data, then refreshes from the server.
     func start() async {
-        if let server = PhoneCredentials.serverURL, let token = PhoneCredentials.token {
-            beginSession(api: PhoneAPI(baseURL: server, token: token))
+        if let server = PhoneCredentials.serverURL, let stored = PhoneCredentials.session {
+            beginSession(api: PhoneAPI(baseURL: server, token: stored.token), session: stored)
             loadCache()
             await refresh()
+            if stored.userId == nil { await identifySession() }
         } else {
             loadDemo()
         }
     }
 
     /// Stores the address and the token, clears the cache and loads the account.
+    ///
+    /// After the first refresh the phone asks `GET /auth/session` for the account, because the watch relay
+    /// accepts only recordings of that account.
     func connect(server: String, token: String) async -> Bool {
-        guard PhoneCredentials.save(server: server, token: token), let url = PhoneCredentials.serverURL else {
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stored = StoredSession(token: trimmed, method: .manual)
+        guard PhoneCredentials.save(server: server, session: stored), let url = PhoneCredentials.serverURL else {
             errorMessage = "Address or token not valid"
             return false
         }
         storageFailures = [:]
         clearCache()
         clearState()
-        beginSession(api: PhoneAPI(baseURL: url, token: token))
+        beginSession(api: PhoneAPI(baseURL: url, token: trimmed), session: stored)
         await refresh()
+        await identifySession()
         return true
     }
 
@@ -148,6 +188,166 @@ final class LeveretPhoneModel {
         }
         clearCache()
         loadDemo()
+    }
+
+    /// Ends the session on the server without waiting for the answer, then forgets it on this iPhone.
+    func signOut() {
+        if let token = session?.token, let server = api?.baseURL {
+            Task.detached { try? await PasskeyService(baseURL: server).logout(token: token) }
+        }
+        disconnect()
+    }
+
+    // MARK: Passkeys
+
+    /// Signs in with a passkey of the relying party.
+    ///
+    /// With `immediateOnly`, the system shows no sheet when this iPhone has no passkey. A failure in under
+    /// half a second then means that no sheet showed, and the outcome is `noLocalPasskey`.
+    func signInWithPasskey(immediateOnly: Bool) async -> PasskeySignInOutcome {
+        guard let server = PhoneCredentials.defaultServerURL else { return .unavailable("This build has no server address.") }
+        let attempt = authAttempts.begin(sessionEpoch: sessionEpoch)
+        defer { authAttempts.end(attempt) }
+        let service = PasskeyService(baseURL: server)
+        let options: PasskeyLoginOptions
+        do {
+            options = try PasskeyWire.loginOptions(from: try await service.loginOptions())
+        } catch let error as PasskeyWireError {
+            return isCurrent(attempt) ? .failed(error.message) : .cancelled
+        } catch {
+            return isCurrent(attempt) ? .failed(Self.message(error)) : .cancelled
+        }
+        guard isCurrent(attempt) else { return .cancelled }
+        let clock = ContinuousClock()
+        let started = clock.now
+        let assertion: PasskeyAssertion
+        do {
+            assertion = try await passkeys.assert(
+                challenge: options.challenge, relyingParty: options.relyingParty, immediateOnly: immediateOnly
+            )
+        } catch {
+            guard isCurrent(attempt) else { return .cancelled }
+            if case .notAvailable = error { return .unavailable("Passkeys are not available in this build.") }
+            if immediateOnly, clock.now - started < .milliseconds(500) { return .noLocalPasskey }
+            if case let .failed(text) = error { return .failed(text) }
+            return .cancelled
+        }
+        guard isCurrent(attempt) else { return .cancelled }
+        let body = PasskeyWire.loginBody(
+            challengeId: options.challengeId, deviceLabel: PhoneDevice.label, credentialId: assertion.credentialId,
+            clientDataJSON: assertion.clientDataJSON, authenticatorData: assertion.authenticatorData,
+            signature: assertion.signature, userHandle: assertion.userId
+        )
+        let auth: AuthSession
+        do {
+            auth = try await service.loginVerify(body: body)
+        } catch {
+            return isCurrent(attempt) ? .failed(Self.message(error)) : .cancelled
+        }
+        return await adopt(auth, server: server, method: .passkey, attempt: attempt)
+    }
+
+    /// Creates a new account with a new passkey. Each call makes a new account on the server.
+    func createAccountWithPasskey() async -> PasskeySignInOutcome {
+        guard let server = PhoneCredentials.defaultServerURL else { return .unavailable("This build has no server address.") }
+        let attempt = authAttempts.begin(sessionEpoch: sessionEpoch)
+        defer { authAttempts.end(attempt) }
+        let service = PasskeyService(baseURL: server)
+        let options: PasskeyRegistrationOptions
+        do {
+            options = try PasskeyWire.registrationOptions(from: try await service.registerOptions(deviceLabel: PhoneDevice.label))
+        } catch let error as PasskeyWireError {
+            return isCurrent(attempt) ? .failed(error.message) : .cancelled
+        } catch {
+            return isCurrent(attempt) ? .failed(Self.message(error)) : .cancelled
+        }
+        guard isCurrent(attempt) else { return .cancelled }
+        let registration: PasskeyRegistration
+        do {
+            registration = try await passkeys.register(
+                challenge: options.challenge, relyingParty: options.relyingParty, userName: options.userName, userId: options.userId
+            )
+        } catch {
+            guard isCurrent(attempt) else { return .cancelled }
+            switch error {
+            case .notAvailable: return .unavailable("Passkeys are not available in this build.")
+            case .cancelled: return .cancelled
+            case let .failed(text): return .failed(text)
+            }
+        }
+        guard isCurrent(attempt) else { return .cancelled }
+        let body = PasskeyWire.registrationBody(
+            challengeId: options.challengeId, deviceLabel: PhoneDevice.label, credentialId: registration.credentialId,
+            clientDataJSON: registration.clientDataJSON, attestationObject: registration.attestationObject
+        )
+        let auth: AuthSession
+        do {
+            auth = try await service.registerVerify(body: body)
+        } catch {
+            return isCurrent(attempt) ? .failed(Self.message(error)) : .cancelled
+        }
+        return await adopt(auth, server: server, method: .passkey, attempt: attempt)
+    }
+
+    /// `true` while the result of `attempt` can still become the session.
+    private func isCurrent(_ attempt: AuthAttempt) -> Bool {
+        authAttempts.isCurrent(attempt, sessionEpoch: sessionEpoch)
+    }
+
+    /// Stores a new session of the server, clears the cache and loads the account.
+    ///
+    /// A session of an attempt that is no longer current changes nothing on this iPhone. The phone ends that
+    /// session on the server without waiting for the answer.
+    private func adopt(_ auth: AuthSession, server: URL, method: StoredSession.Method, attempt: AuthAttempt) async -> PasskeySignInOutcome {
+        guard isCurrent(attempt) else {
+            let token = auth.sessionToken
+            Task.detached { try? await PasskeyService(baseURL: server).logout(token: token) }
+            return .cancelled
+        }
+        let stored = StoredSession(
+            token: auth.sessionToken, userId: auth.userId, deviceId: auth.deviceId, expiresAtMs: auth.expiresAt, method: method
+        )
+        guard PhoneCredentials.save(server: server.absoluteString, session: stored) else {
+            return .failed("The Keychain refused the session.")
+        }
+        storageFailures = [:]
+        clearCache()
+        clearState()
+        beginSession(api: PhoneAPI(baseURL: server, token: auth.sessionToken), session: stored)
+        await refresh()
+        return .signedIn
+    }
+
+    /// Asks `GET /auth/session` for the account and the device of a manual session, and stores them.
+    private func identifySession() async {
+        guard let current = session, let server = api?.baseURL else { return }
+        let epoch = sessionEpoch
+        let info: SessionInfo
+        do {
+            info = try await PasskeyService(baseURL: server).session(token: current.token)
+        } catch {
+            if error == .unauthorized, epoch == sessionEpoch { signInRequired = true }
+            return
+        }
+        guard epoch == sessionEpoch, session?.token == current.token else { return }
+        let identified = current.identified(userId: info.userId, deviceId: info.deviceId, expiresAtMs: info.expiresAt)
+        if PhoneCredentials.update(identified) {
+            storageFailures["credentials"] = nil
+        } else {
+            storageFailures["credentials"] = "The session is not stored on this iPhone"
+        }
+        session = identified
+        bridges?.sessionChanged()
+    }
+
+    private static func message(_ error: any Error) -> String {
+        switch error as? PasskeyServiceError {
+        case .unauthorized: "The server refused the passkey."
+        case let .rejected(text): text
+        case .rateLimited: "Too many requests. Wait a minute."
+        case let .unavailable(text): text
+        case nil: error.localizedDescription
+        }
     }
 
     /// Fetches every document. A document that fails keeps its local copy.
@@ -178,7 +378,13 @@ final class LeveretPhoneModel {
 
         var failures: [PhoneAPIError] = []
         apply(results.runs, failures: &failures) { runs = $0.sorted { $0.startedAt > $1.startedAt }; persist(runs, "runs") }
-        apply(results.next, failures: &failures) { nextRuns = $0; persist(nextRuns, "next-runs") }
+        apply(results.next, failures: &failures) {
+            nextRuns = $0.runs
+            preparedRunsDocument = $0.document
+            preparedRunsFetchedAt = now()
+            persist(nextRuns, "next-runs")
+            persist(preparedRunsDocument, "next-runs-document")
+        }
         apply(results.fitness, failures: &failures) { fitness = $0; persist(fitness, "fitness") }
         apply(results.records, failures: &failures) { records = $0; persist(records, "records") }
         apply(results.shoes, failures: &failures) { shoes = $0; persist(shoes, "shoes") }
@@ -190,12 +396,14 @@ final class LeveretPhoneModel {
         if let failure = failures.first {
             sync = .offline(cache.load([RunRecord].self, key: "runs")?.savedAt)
             log(.failed, failure.message)
-            if failure == .unauthorized { errorMessage = "Session expired. Add a new token in Settings." }
+            if failures.contains(.unauthorized) { signInRequired = true }
         } else {
             sync = .synced(now())
+            signInRequired = false
             log(.refreshed, "\(runs.count) runs, \(nextRuns.count) planned")
         }
         sharedStateDidChange()
+        bridges?.accountDocumentsChanged()
     }
 
     // MARK: Runs
@@ -380,6 +588,7 @@ final class LeveretPhoneModel {
         }
         persist(settings, "settings")
         sharedStateDidChange()
+        bridges?.accountDocumentsChanged()
         return true
     }
 
@@ -444,7 +653,11 @@ final class LeveretPhoneModel {
         // The identifier of a session is the device identifier, so a revoked watch credential ends that pairing.
         let revokesPairedWatch = watch.map { $0.deviceId == session.id } ?? false
         let noWatchLeft = session.scope == .watch && accountSessions.allSatisfy { $0.scope != .watch }
-        if revokesPairedWatch || noWatchLeft { forgetWatch() }
+        if revokesPairedWatch || noWatchLeft {
+            forgetWatch()
+            // Without the flag, the unpaired watch asks for a credential and the phone pairs it again at once.
+            setAutoPairDeclined(true)
+        }
         log(.deleted, "Revoked \(session.label)")
         return true
     }
@@ -561,6 +774,87 @@ final class LeveretPhoneModel {
         guard ids != watchHeldRunIds else { return }
         watchState.heldRunIds = ids
         sharedStateDidChange()
+    }
+
+    // MARK: Watch link
+
+    /// `true` when the phone can pair its own watch now: live, with a known account and an active link.
+    var canPairWatchFromPhone: Bool {
+        WatchPairingPlan.canHandOff(watchPairingFacts)
+    }
+
+    /// The facts of the phone for `WatchPairingPlan`.
+    var watchPairingFacts: WatchPairingFacts {
+        WatchPairingFacts(
+            isLive: mode == .live, phoneUserId: session?.userId, isActivated: watchLink.link.isActivated,
+            hasCounterpart: watchLink.link.hasCounterpart, status: watchLink.status,
+            pairedWatchExpiresAtMs: watch?.expiresAt, autoPairDeclined: watchLink.autoPairDeclined,
+            hasPendingHandoff: watchLink.pendingHandoff != nil, nowMs: Int64(now().timeIntervalSince1970 * 1000)
+        )
+    }
+
+    func setWatchLinkState(_ state: WatchLinkState) {
+        guard watchLink.link != state else { return }
+        watchLink.link = state
+    }
+
+    /// Stores the last status of the watch. The cached runs count only for a watch of this account.
+    func setWatchStatus(_ status: WatchLinkStatus) {
+        watchLink.status = status
+        let ownWatch = status.ownerId != nil && status.ownerId == session?.userId
+        setWatchHeldRunIds(ownWatch ? Set(status.heldRunIds) : [])
+    }
+
+    /// Marks the start or the end of the pairing requests, with a text for the pairing screen.
+    func setWatchPairing(_ isPairing: Bool, message: String?) {
+        watchLink.isPairing = isPairing
+        watchLink.message = message
+    }
+
+    /// Stores the handoff that waits for the watch. The cache holds no token.
+    func setPendingHandoff(_ pending: PendingWatchHandoff?) {
+        watchLink.pendingHandoff = pending
+        persistHandoff()
+    }
+
+    func setAutoPairDeclined(_ declined: Bool) {
+        guard watchLink.autoPairDeclined != declined else { return }
+        watchLink.autoPairDeclined = declined
+        persistHandoff()
+    }
+
+    /// Stores the pairing that the watch accepted from this iPhone.
+    func adoptHandedOffWatch(_ link: WatchLink) {
+        watch = link
+        persist(watch, "watch")
+        sharedStateDidChange()
+        log(.edited, "Paired \(link.deviceLabel)")
+    }
+
+    /// Opens the sign-in after the server refused the session, for example during a relay upload.
+    func requireSignIn() {
+        signInRequired = true
+    }
+
+    private func persistHandoff() {
+        persist(WatchHandoffRecord(pendingHandoff: watchLink.pendingHandoff, autoPairDeclined: watchLink.autoPairDeclined), "watch-handoff")
+    }
+
+    // MARK: Apple Health
+
+    func setHealth(_ state: PhoneHealthState) {
+        guard health != state else { return }
+        health = state
+    }
+
+    /// The runs of the account for the duplicate rule.
+    var knownRuns: [KnownRun] {
+        runs.map { run in
+            KnownRun(
+                runId: run.id,
+                window: RunTimeWindow(sourceId: run.sourceId, startedAtMs: run.startedAt, durationSec: Double(run.durationSec))
+            )
+        }
     }
 
     // MARK: Routes
@@ -931,11 +1225,16 @@ final class LeveretPhoneModel {
     }
 
     /// Starts a session. The watch state of the earlier session never carries over.
-    private func beginSession(api: PhoneAPI?) {
+    private func beginSession(api: PhoneAPI?, session: StoredSession?) {
         sessionEpoch += 1
         watchState = .empty
         self.api = api
+        self.session = session
+        signInRequired = false
+        watchLink.status = nil
+        watchLink.message = nil
         mode = api == nil ? .demo : .live
+        bridges?.sessionChanged()
     }
 
     private func log(_ kind: SyncEvent.Kind, _ text: String) {
@@ -1024,6 +1323,12 @@ final class LeveretPhoneModel {
         stretches = cache.load([StretchRecord].self, key: "stretches")?.value ?? []
         settings = cache.load(SettingsRecord.self, key: "settings")?.value ?? .defaults
         watch = cache.load(WatchLink.self, key: "watch")?.value
+        let document = cache.load(Data.self, key: "next-runs-document")
+        preparedRunsDocument = document?.value
+        preparedRunsFetchedAt = document?.savedAt
+        let handoff = cache.load(WatchHandoffRecord.self, key: "watch-handoff")?.value
+        watchLink.pendingHandoff = handoff?.pendingHandoff
+        watchLink.autoPairDeclined = handoff?.autoPairDeclined ?? false
         syncLog = cache.load([SyncEvent].self, key: "sync-log")?.value ?? []
         trainingPlan = cache.load(TrainingPlan.self, key: "training-plan")?.value
         keptCpFit = cache.load(Double.self, key: "cp-kept")?.value
@@ -1033,7 +1338,11 @@ final class LeveretPhoneModel {
     }
 
     private func loadDemo() {
-        beginSession(api: nil)
+        beginSession(api: nil, session: nil)
+        preparedRunsDocument = nil
+        preparedRunsFetchedAt = nil
+        watchLink.pendingHandoff = nil
+        watchLink.autoPairDeclined = false
         let seed = DemoSeed.make(today: today)
         runs = seed.runs
         runPlans = seed.runPlans
@@ -1083,6 +1392,10 @@ final class LeveretPhoneModel {
         deletion = nil
         keptCpFit = nil
         demoOriginals = [:]
+        preparedRunsDocument = nil
+        preparedRunsFetchedAt = nil
+        watchLink.pendingHandoff = nil
+        watchLink.autoPairDeclined = false
     }
 
     /// The cache key of the samples of a run. A hash keeps any run identifier a safe file name.

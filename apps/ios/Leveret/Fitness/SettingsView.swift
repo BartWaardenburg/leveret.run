@@ -311,12 +311,16 @@ private struct AddShoeSheet: View {
     }
 }
 
-/// Pairs the watch: the runner enters the 6-digit code that the watch shows, and the phone claims it.
+/// Pairs the watch of this iPhone over WatchConnectivity, or a watch that shows a 6-digit code.
+///
+/// "Pair Watch" sends a session to the Leveret Watch app of this iPhone. For the code, the runner enters
+/// the code that the watch shows, and the phone claims it.
 struct WatchPairingView: View {
     @Environment(LeveretPhoneModel.self) private var model
     @State private var code = ""
     @State private var message: String?
     @State private var isClaiming = false
+    @State private var handoffMessage: String?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -331,6 +335,9 @@ struct WatchPairingView: View {
                             .foregroundStyle(Tokens.Colour.muted)
                     }
                     .leveretCard()
+                }
+                if model.mode == .live {
+                    phoneHandoff
                 }
                 VStack(spacing: 16) {
                     Text("Pairing code").scaledFont(17, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
@@ -380,16 +387,51 @@ struct WatchPairingView: View {
         }
         .leveretScreen()
         .navigationTitle("Watch")
-        .onAppear { focused = model.watch == nil }
+        .onAppear { focused = model.watch == nil && !model.canPairWatchFromPhone }
+    }
+
+    /// The pairing of the watch of this iPhone, without a code.
+    private var phoneHandoff: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Watch of this iPhone").scaledFont(17, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
+            Text(handoffText)
+                .scaledFont(15)
+                .foregroundStyle(Tokens.Colour.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let text = handoffMessage ?? model.watchLink.message {
+                Text(text)
+                    .scaledFont(14)
+                    .foregroundStyle(Tokens.Colour.deepHeather)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            GlassPill(isHandingOff ? "Pairing" : "Pair Watch", systemImage: "applewatch", prominent: true) {
+                Task {
+                    handoffMessage = nil
+                    handoffMessage = await model.bridges?.pairWatchFromPhone()
+                }
+            }
+            .disabled(!model.canPairWatchFromPhone || isHandingOff)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .leveretCard()
+    }
+
+    private var isHandingOff: Bool {
+        model.watchLink.isPairing || model.watchLink.pendingHandoff != nil
+    }
+
+    private var handoffText: String {
+        let link = model.watchLink.link
+        if model.watchLink.pendingHandoff != nil { return "Waiting for the watch. Open Leveret on the watch." }
+        if !link.isActivated { return "WatchConnectivity is not active on this iPhone." }
+        if !link.hasCounterpart { return "Install Leveret on the watch of this iPhone." }
+        return "Sends a session to Leveret on the watch of this iPhone."
     }
 }
 
 /// The account connection, Apple Health, the sync log and the exports.
 struct SyncCenterView: View {
     @Environment(LeveretPhoneModel.self) private var model
-    @State private var server = ""
-    @State private var token = ""
-    @State private var isConnecting = false
 
     var body: some View {
         Form {
@@ -404,28 +446,21 @@ struct SyncCenterView: View {
             Section("Account") {
                 if model.mode == .live {
                     LabeledContent("Server", value: PhoneCredentials.serverURL?.host() ?? "-")
+                    LabeledContent("Sign-in", value: model.session?.method == .passkey ? "Passkey" : "Sign-in code")
                     Button("Sync now") { Task { await model.refresh() } }
                         .disabled(model.isSyncing)
-                    Button("Sign out", role: .destructive) { model.disconnect() }
+                    Button("Sign out", role: .destructive) { model.signOut() }
                 } else {
-                    TextField("Server address", text: $server)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    SecureField("Sign-in code", text: $token)
-                    Button(isConnecting ? "Connecting" : "Connect") {
-                        Task {
-                            isConnecting = true
-                            if await model.connect(server: server, token: token) { token = "" }
-                            isConnecting = false
-                        }
-                    }
-                    .disabled(isConnecting || PhoneCredentials.validURL(server) == nil || token.isEmpty)
+                    NavigationLink("Sign in") { SignInView() }
                 }
             }
             Section("Apple Health") {
-                LabeledContent("Status", value: "Not connected")
-                LabeledContent("Workouts", value: "Watch uploads")
+                NavigationLink {
+                    HealthAccessView()
+                } label: {
+                    LabeledContent("Status", value: HealthStatusText.status(model.health.access))
+                }
+                LabeledContent("Workouts", value: healthWorkoutsText)
             }
             Section("Export") {
                 if let csv = runsCSV() {
@@ -455,6 +490,17 @@ struct SyncCenterView: View {
         .scrollContentBackground(.hidden)
         .background(Tokens.Colour.canvas.ignoresSafeArea())
         .navigationTitle("Sync and data")
+    }
+
+    /// The number of Apple Health runs that Leveret does not have, or the default source of the runs.
+    private var healthWorkoutsText: String {
+        guard model.mode == .live, model.health.access == .connected, let ledger = model.health.ledger else {
+            return "Watch uploads"
+        }
+        let count = HealthImportPlan.classify(ledger.runs.map(\.run), known: model.knownRuns)
+            .filter { $0.runClass == .new }
+            .count
+        return "\(count) not in Leveret"
     }
 
     private func runsCSV() -> URL? {

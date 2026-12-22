@@ -1,5 +1,6 @@
 import Foundation
 import LeveretAPI
+import LeveretDevice
 import Security
 
 /// The watch-scoped bearer token and the account that owns it, in the Keychain of the watch.
@@ -92,25 +93,65 @@ enum WatchFiles {
         return folder
     }
 
-    /// The folder that holds one upload queue per account, created when it does not exist.
-    static func uploadRoot() -> URL? {
-        supportFolder()?.appendingPathComponent("upload-queues", isDirectory: true)
+    /// The folder that holds one upload queue per account, resolved one time per process.
+    ///
+    /// The recordings hold heart rate, so the folder must be excluded from the backup. When Application
+    /// Support cannot be excluded, the queues go to `Library/Caches`, which the system never backs up.
+    /// The result is `nil` only when neither folder can be created.
+    static func uploadRoot() -> URL? { resolvedUploadRoot }
+
+    private static let resolvedUploadRoot: URL? = {
+        guard let support = supportFolder(),
+              let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        else { return nil }
+        return BackupExcludedFolder.resolve(
+            primary: support.appendingPathComponent("upload-queues", isDirectory: true),
+            fallback: caches.appendingPathComponent("Leveret/upload-queues", isDirectory: true)
+        )
+    }()
+
+    /// The folder for the copy of a recording during a transfer to the iPhone.
+    static func relayFolder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("relay", isDirectory: true)
+    }
+
+    /// The API address: the `LeveretAPIBaseURL` key of the build, or else the address of the last
+    /// credential that the iPhone handed over. `nil` when the watch has neither.
+    static func apiBaseURL() -> URL? {
+        buildAPIBaseURL() ?? UserDefaults.standard.string(forKey: handoffServerKey).flatMap(httpURL)
     }
 
     /// The API address from the `LeveretAPIBaseURL` key of the Info.plist, or `nil` when the build sets none.
-    static func apiBaseURL() -> URL? {
-        guard let text = Bundle.main.object(forInfoDictionaryKey: "LeveretAPIBaseURL") as? String,
-              !text.isEmpty,
-              let url = URL(string: text),
-              url.scheme == "https" || url.scheme == "http"
-        else { return nil }
+    static func buildAPIBaseURL() -> URL? {
+        (Bundle.main.object(forInfoDictionaryKey: "LeveretAPIBaseURL") as? String).flatMap(httpURL)
+    }
+
+    /// Stores the address of an accepted credential of the iPhone, for a build without an address.
+    static func storeHandoffServer(_ address: String) {
+        UserDefaults.standard.set(address, forKey: handoffServerKey)
+    }
+
+    private static let handoffServerKey = "run.leveret.watch.handoffServer"
+
+    private static func httpURL(_ text: String) -> URL? {
+        guard !text.isEmpty, let url = URL(string: text), url.scheme == "https" || url.scheme == "http", url.host() != nil else {
+            return nil
+        }
         return url
     }
 }
 
 /// The prepared runs of the last successful fetch, in a JSON file, so the runner can start a run offline.
+///
+/// A side file `prepared-runs.meta.json` holds the time of the document. The watch replaces the cache with
+/// a document of the iPhone only when that document is newer.
 enum PreparedRunCache {
     private static let fileName = "prepared-runs.json"
+    private static let metaFileName = "prepared-runs.meta.json"
+
+    private struct Meta: Codable {
+        var generatedAtMs: Int64
+    }
 
     /// Returns the cached runs, or `nil` when the watch has none.
     static func load() -> Components.Schemas.PreparedRuns? {
@@ -120,15 +161,27 @@ enum PreparedRunCache {
         return try? JSONDecoder().decode(Components.Schemas.PreparedRuns.self, from: data)
     }
 
-    /// Replaces the cached runs. The write is atomic, so a crash leaves the old file.
-    static func save(_ runs: Components.Schemas.PreparedRuns) {
+    /// The time of the cached document in milliseconds since 1970, or `nil` without a cache.
+    static func generatedAtMs() -> Int64? {
+        guard let folder = WatchFiles.supportFolder(),
+              let data = try? Data(contentsOf: folder.appendingPathComponent(metaFileName))
+        else { return nil }
+        return (try? JSONDecoder().decode(Meta.self, from: data))?.generatedAtMs
+    }
+
+    /// Replaces the cached runs and their time. The writes are atomic, so a crash leaves the old file.
+    static func save(_ runs: Components.Schemas.PreparedRuns, generatedAtMs: Int64) {
         guard let folder = WatchFiles.supportFolder(), let data = try? JSONEncoder().encode(runs) else { return }
         try? data.write(to: folder.appendingPathComponent(fileName), options: .atomic)
+        if let meta = try? JSONEncoder().encode(Meta(generatedAtMs: generatedAtMs)) {
+            try? meta.write(to: folder.appendingPathComponent(metaFileName), options: .atomic)
+        }
     }
 
     /// Removes the cached runs, for example after the watch loses its pairing.
     static func clear() {
         guard let folder = WatchFiles.supportFolder() else { return }
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(fileName))
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(metaFileName))
     }
 }

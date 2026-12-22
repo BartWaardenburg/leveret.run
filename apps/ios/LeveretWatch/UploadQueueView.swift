@@ -113,6 +113,7 @@ private struct UploadQueueRow: View {
         case .uploading: return "Uploading"
         case .failed: return "No connection"
         case .refused: return "Refused"
+        case .viaPhone: return "Waiting for iPhone"
         }
     }
 
@@ -128,6 +129,7 @@ private struct UploadQueueRow: View {
         case .uploading: return Tokens.Watch.inTarget
         case .failed: return Tokens.Watch.under
         case .refused: return Tokens.Watch.over
+        case .viaPhone: return Tokens.Watch.inTarget
         }
     }
 }
