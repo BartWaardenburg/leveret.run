@@ -1,4 +1,5 @@
 import type { RouteBreakdownEntry, RouteShape, SavedRoute } from "@leveret/contract/Routes";
+import { cumulativeDistancesM, decodePolyline } from "@leveret/models/Route";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
 import {
@@ -17,7 +18,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { numberText } from "../../format.ts";
-import { decodePolyline, routeFromGpx } from "../../gpx.ts";
+import { routeFromGpx } from "../../gpx.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
 import { routeMapData } from "../../map/mapData.ts";
 import {
@@ -133,23 +134,6 @@ const GRID_COLOR = "#EFE7DA";
 /** The half length of a kilometre tick across the route line, in pixels. */
 const TICK_HALF = 4;
 
-/** The radius of the earth, in metres. */
-const EARTH_RADIUS_M = 6_371_000;
-
-/** The distance between two positions, in metres. */
-const haversineM = (
-  a: { readonly lat: number; readonly lon: number },
-  b: { readonly lat: number; readonly lon: number },
-): number => {
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad;
-  const dLon = (b.lon - a.lon) * rad;
-  const root =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(root)));
-};
-
 /** One kilometre tick: a short line across the route at a whole kilometre. */
 interface Tick {
   readonly km: number;
@@ -158,21 +142,6 @@ interface Tick {
   readonly x2: number;
   readonly y2: number;
 }
-
-/** The distance along an outline at each of its points, in metres from the first point. */
-const distancesAlong = (
-  points: ReadonlyArray<{ readonly lat: number; readonly lon: number }>,
-): ReadonlyArray<number> => {
-  const along: Array<number> = [];
-  let total = 0;
-  let previous: { readonly lat: number; readonly lon: number } | null = null;
-  for (const point of points) {
-    total += previous === null ? 0 : haversineM(previous, point);
-    along.push(total);
-    previous = point;
-  }
-  return along;
-};
 
 /**
  * The tick at `target` metres along the outline: a short line across the
@@ -214,7 +183,7 @@ const kilometreTicks = (
   projected: ReadonlyArray<RoutePoint | null>,
   distanceM: number,
 ): ReadonlyArray<Tick> => {
-  const along = distancesAlong(points);
+  const along = cumulativeDistancesM(points);
   const outline = along[along.length - 1] ?? 0;
   if (outline <= 0 || distanceM <= 0) {
     return [];

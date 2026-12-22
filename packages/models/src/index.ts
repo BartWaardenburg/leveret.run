@@ -62,6 +62,32 @@ export {
 } from "./PowerCurve.ts";
 
 export {
+  CLIMB_THRESHOLD_M,
+  cumulativeDistancesM,
+  decodePolyline,
+  directRoute,
+  EARTH_RADIUS_M,
+  elevationGainM,
+  elevationLossM,
+  elevationSamples,
+  encodePolyline,
+  haversineM,
+  pathDistanceM,
+  resampleProfile,
+  routeShape,
+  simplifyPolyline,
+  syntheticElevationM,
+  WATCH_TOLERANCE_M,
+  type DirectRouteResult,
+  type ElevatedPoint,
+  type ElevationColumns,
+  type GeoPoint,
+  type ProfileSample,
+  type RouteLegSpan,
+  type RouteShapeKind,
+} from "./Route.ts";
+
+export {
   computeRunSignature,
   SIGNATURE_MODEL_VERSION,
   SIGNATURE_POINT_COUNT,

@@ -4,14 +4,8 @@ import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { CP_CHANGE_MIN_W, cpChange } from "../src/app/criticalPower.ts";
 import { unitsSample } from "../src/app/format.ts";
-import {
-  decodePolyline,
-  elevationGainM,
-  gpxFilename,
-  gpxFromRun,
-  hasGpsTrack,
-  routeFromGpx,
-} from "../src/app/gpx.ts";
+import { decodePolyline, elevationGainM } from "@leveret/models/Route";
+import { gpxFilename, gpxFromRun, hasGpsTrack, routeFromGpx } from "../src/app/gpx.ts";
 import {
   clampRange,
   rangeSummary,
@@ -94,8 +88,7 @@ describe("the GPX export", () => {
       expect(imported.route.distanceM).toBeGreaterThan(990);
       expect(imported.route.distanceM).toBeLessThan(1000);
       // The import counts a climb in steps of 3 m, as for the source samples.
-      const source = Arr.map(track.altitudeM, (ele) => ({ lat: 0, lon: 0, ele }));
-      expect(imported.route.elevationGainM).toBe(Math.round(elevationGainM(source)));
+      expect(imported.route.elevationGainM).toBe(Math.round(elevationGainM(track.altitudeM)));
       const outline = decodePolyline(imported.route.polyline);
       expect(outline[0]).toStrictEqual({ lat: 52, lon: 5 });
       expect(outline.at(-1)).toStrictEqual({ lat: 52.00897, lon: 5 });
@@ -143,11 +136,7 @@ describe("the range inspector", () => {
 
   it("sums the time, distance, power, heart rate, pace, cadence, climb and grade of a range", () => {
     // 7.5 m of climb counts in steps of at least 3 m above the last low point.
-    const altitudes = Arr.map(Arr.range(19, 94), (second) => ({
-      lat: 0,
-      lon: 0,
-      ele: 10 + second / 10,
-    }));
+    const altitudes = Arr.map(Arr.range(19, 94), (second) => 10 + second / 10);
     const gainM = elevationGainM(altitudes);
     expect(Math.round(gainM)).toBe(6);
     expect(rangeSummary(detail, { startSec: 19, endSec: 94 })).toMatchObject({
