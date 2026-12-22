@@ -185,7 +185,10 @@ describe("the prepare page", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.click(HtmlLocator.role("tab", { name: "Workouts" }));
-        const verdict = HtmlLocator.role("status");
+        const verdict = Locator.inside(
+          HtmlLocator.role("region", { name: "W' balance" }),
+          HtmlLocator.role("status"),
+        );
         yield* play.expect(verdict).toHaveText("Feasible");
         yield* play.change(HtmlLocator.label("Work (% CP)"), "140");
         yield* play.expect(verdict).toHaveText("Not feasible at Threshold");

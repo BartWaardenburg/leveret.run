@@ -18,7 +18,7 @@ interface LeaveChoices<M> {
 }
 
 /** The dialog for a runner who leaves unsaved changes, open as a modal while `open`. Escape stays. */
-const leaveDialog = <M>(
+export const leaveDialog = <M>(
   h: Html.H<M>,
   open: boolean,
   choices: LeaveChoices<M>,

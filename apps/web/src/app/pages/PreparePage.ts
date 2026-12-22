@@ -91,6 +91,15 @@ const tabList = (h: Html.H<typeof PrepareMessage.Type>, current: PrepareTab) =>
       ),
     );
 
+/** The model on a tab. */
+const onTab = (
+  model: { readonly builderOpen: boolean },
+  tab: PrepareTab,
+): { readonly tab: PrepareTab; readonly builderOpen: boolean } => ({
+  tab,
+  builderOpen: model.builderOpen || tab === "workouts",
+});
+
 /**
  * The prepare workspace: the saved routes with their surface breakdown
  * and a GPX import, the Personal Stretches with their attempts,
@@ -109,14 +118,18 @@ export const PreparePage = Html.component({
     saved: Schema.NullOr(Schema.String),
     shown: Schema.Boolean,
   }),
-  model: Schema.Struct({ tab: PrepareTab }),
+  model: Schema.Struct({
+    tab: PrepareTab,
+    /** The workout builder stays mounted after its first visit, so a change of tab keeps its edits. */
+    builderOpen: Schema.Boolean,
+  }),
   message: PrepareMessage,
 }).make({
-  init: () => ({ tab: "routes" as const }),
+  init: () => ({ tab: "routes" as const, builderOpen: false }),
   update: {
-    ChoseTab: ($, { tab }) => $.evolve({ tab }),
+    ChoseTab: ($, { tab }) => $.set(onTab($.model, tab)),
     MovedToTab: ($, { tab }) =>
-      $.evolve({ tab }).run(HtmlCommand.focus(TAB_REFS[tab], () => Component.noop)),
+      $.set(onTab($.model, tab)).run(HtmlCommand.focus(TAB_REFS[tab], () => Component.noop)),
   },
   head: () => [Head.title("Prepare")],
   view: (h, model) => {
@@ -136,7 +149,7 @@ export const PreparePage = Html.component({
         case "stretches":
           return StretchesLibrary(h, { key: `stretches-${userId}`, props: { userId, shown } });
         case "workouts":
-          return WorkoutBuilder(h, { key: `workouts-${userId}`, props: { userId } });
+          return null;
       }
     })();
     return h.div.children(
@@ -155,7 +168,20 @@ export const PreparePage = Html.component({
               "aria-labelledby": `prepare-tab-${model.tab}`,
             })
             .class("rr-stack")
-            .children(panel),
+            .children(
+              panel,
+              model.builderOpen
+                ? h.div
+                    .key("workouts")
+                    .attr("hidden", model.tab === "workouts" ? undefined : "")
+                    .children(
+                      WorkoutBuilder(h, {
+                        key: `workouts-${userId}`,
+                        props: { userId, shown },
+                      }),
+                    )
+                : null,
+            ),
         ),
     );
   },

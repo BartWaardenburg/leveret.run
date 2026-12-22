@@ -64,25 +64,32 @@ export const prepareStyle = `
 
 .rr-prep-workouts { display: grid; grid-template-columns: 460px minmax(0, 1fr); gap: 16px; align-items: start; }
 .rr-prep-catalogue { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
-.rr-prep-catalogue-head { margin: 0; padding: 0 2px; font-size: 13px; font-weight: 600; line-height: 16px; }
+.rr-prep-catalogue-head { margin: 0; padding: 6px 16px 0; color: var(--color-label); font-size: var(--text-micro); font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
+.rr-prep-catalogue-none { margin: 0; padding: 0 16px 6px; color: var(--color-muted); font-size: 13px; }
+.rr-prep-catalogue > .rr-banner { margin: 0; }
 .rr-prep-catalogue ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .rr-prep-workout { display: grid; gap: 10px; width: 100%; padding: 14px 16px 12px; border: 0; border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-ink); text-align: left; box-shadow: var(--shadow-card); }
-.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A24; }
+.rr-prep-workout-skeleton .rr-skeleton:first-child { width: 55%; }
+.rr-prep-workout-skeleton .rr-skeleton:last-child { height: 30px; }
+button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A24; }
 .rr-prep-workout[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--color-ink), var(--shadow-card); }
 .rr-prep-workout-head { display: grid; grid-template-columns: minmax(0, 1fr) 64px 72px; align-items: center; }
 .rr-prep-workout-head > :not(:first-child) { text-align: right; font-variant-numeric: var(--font-numeric); }
 .rr-prep-workout-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .rr-prep-workout-head b[data-tone="tight"] { color: #6E5216; }
 .rr-prep-workout-head b[data-tone="empty"] { color: var(--color-deep-heather); }
-.rr-prep-workout-cols { padding: 0 16px; color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; white-space: nowrap; }
+.rr-prep-workout-cols { padding: 0 16px; color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
 .rr-prep-workout-head b { font-size: 14.5px; font-weight: 600; line-height: 18px; }
 .rr-prep-grow { flex: 1 1 auto; }
 .rr-prep-mini { display: block; width: 100%; height: auto; }
 
 .rr-prep-builder-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
 .rr-prep-builder { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px 20px 20px; }
-.rr-prep-builder-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
-.rr-prep-builder-head h2 { margin: 0; font-family: var(--font-serif); font-size: 24px; font-weight: 600; letter-spacing: var(--tracking-tight); line-height: 30px; }
+.rr-prep-builder-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.rr-prep-builder-name { flex: 1 1 260px; max-width: 360px; min-width: 0; font-size: 15px; font-weight: 600; }
+.rr-prep-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; font-weight: 500; }
+.rr-prep-status:is([data-state="Failed"], [data-state="Conflicted"]) > [role="status"] { color: var(--color-deep-heather); font-weight: 600; }
+.rr-prep-builder-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .rr-prep-builder-head .rr-muted { font-size: 12px; font-variant-numeric: var(--font-numeric); }
 .rr-prep-builder-head .rr-button { align-self: center; min-height: 32px; padding: 0 12px; font-size: 12px; }
 .rr-prep-steps-wrap { position: relative; overflow-x: auto; }

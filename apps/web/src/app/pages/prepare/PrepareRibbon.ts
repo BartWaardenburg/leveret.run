@@ -2,6 +2,7 @@ import type { SavedRoute } from "@leveret/contract/Routes";
 import type { RunSummary } from "@leveret/contract/Runs";
 import type { PersonalStretch } from "@leveret/contract/Stretches";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import { TEMPLATES } from "@leveret/workouts";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import * as Layer from "effect/Layer";
@@ -21,7 +22,6 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { distanceText, unitOf } from "../../units.ts";
-import { STARTER_CATALOGUE } from "../../workoutCatalogue.ts";
 import { type RunnerPhysiology, runnerPhysiology } from "./physiology.ts";
 
 /** The tab of the prepare page that the ribbon describes. */
@@ -124,7 +124,7 @@ const stretchCells = <M>(h: Html.H<M>, stretches: ReadonlyArray<PersonalStretch>
 const workoutCells = <M>(h: Html.H<M>, physiology: RunnerPhysiology) => {
   const test = physiology.runs === null ? null : lastCpTest(physiology.runs);
   return [
-    cell(h, "catalogue", "Catalogue", String(STARTER_CATALOGUE.length)),
+    cell(h, "catalogue", "Catalogue", String(TEMPLATES.length)),
     cell(h, "cp", "CP", physiology.cp === null ? MISSING : `${numberText(physiology.cp.watts)} W`),
     physiology.fittedWPrimeJ === null
       ? null

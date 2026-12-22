@@ -76,6 +76,7 @@ import {
 import { unsavedChanges } from "../leaveGuard.ts";
 import { PlanSave } from "../planSave.ts";
 import { CpUpdateCard } from "./plan/CpUpdateCard.ts";
+import { WeekTable } from "./plan/WeekTable.ts";
 import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } from "../view.ts";
 
 const RaceDistanceSchema = Schema.Literals(["5k", "10k", "half", "marathon"]);
@@ -1704,6 +1705,10 @@ const PlanEditor = Html.component({
               .attrs({ id: "plan-goal-problem", role: "alert" })
               .children(GOAL_PROBLEM)
           : null,
+        WeekTable(h, {
+          key: `week-${h.props.userId}`,
+          props: { userId: h.props.userId, weeks: model.block?.weeks ?? [], shown: h.props.shown },
+        }),
         goalCard(h, model, prediction, cpWatts, unit),
         seasonCard(h, model, block, unit),
         h.div.class("rr-plan-bottom").children(
