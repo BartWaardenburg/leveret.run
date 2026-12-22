@@ -573,12 +573,13 @@ extension RouteRecord {
     }
 }
 
-/// One planned offline map region for the Offline maps screen. The phone does not store map tiles yet.
-struct OfflineMapRegion: Hashable, Sendable, Identifiable {
-    var routeId: String
-    var name: String
-    /// The estimated size of the map tiles of the region. These bytes are not on this iPhone.
-    var estimatedBytes: Int
-
-    var id: String { routeId }
+/// The values that choose the map source of a route. A map loads again when one of them changes.
+struct MapSourceKey: Hashable, Sendable {
+    var first: GeoPoint?
+    var last: GeoPoint?
+    var count: Int
+    /// The region of the covering pack, or `nil`.
+    var pack: String?
+    /// `true` when the iPhone can draw the tiles of the server.
+    var online: Bool
 }

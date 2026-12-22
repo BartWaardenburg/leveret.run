@@ -57,8 +57,12 @@ struct RunReviewView: View {
                 if let detail {
                     let route = detail.columns.route
                     if route.count > 1 {
-                        RouteMap(points: route, colours: stepColours(detail, steps: steps, count: route.count))
-                            .frame(height: 220)
+                        RouteMapSurface(
+                            points: route,
+                            tones: stepTones(detail, steps: steps, count: route.count),
+                            colours: stepColours(detail, steps: steps, count: route.count)
+                        )
+                        .frame(height: 220)
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Workout, power and HR")
@@ -215,6 +219,15 @@ struct RunReviewView: View {
             RoundedRectangle(cornerRadius: 1.5).fill(colour).frame(width: 12, height: 3)
             Text(title).scaledFont(12).foregroundStyle(Tokens.Colour.muted)
         }
+    }
+
+    /// The map tone at each route point: the step and its side of the target, as on the web review.
+    private func stepTones(_ detail: RunDetail, steps: [RunStepResult], count: Int) -> [MapRouteTone] {
+        let positioned = zip(detail.columns.elapsedSec, zip(detail.columns.lat, detail.columns.lon))
+            .filter { $0.1.0 != nil && $0.1.1 != nil }
+            .map { Double($0.0) }
+        guard positioned.count == count else { return [] }
+        return MapRouteTone.tones(elapsedSec: positioned, steps: steps)
     }
 
     /// The colour of the step kind at each route point. Without step results every point is olive.
@@ -380,7 +393,7 @@ private struct RepBreakdown: View {
 }
 
 /// Legend entries side by side. The entries stack when one line is too narrow.
-private struct FlowLegend<Content: View>: View {
+struct FlowLegend<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {

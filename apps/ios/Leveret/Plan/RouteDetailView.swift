@@ -22,7 +22,7 @@ struct RouteDetailView: View {
     private func content(_ route: RouteRecord) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
-                RouteMap(points: route.points).frame(height: 260)
+                RouteMapSurface(points: route.points).frame(height: 260)
                 HStack(spacing: 24) {
                     Readout(value: RunFormat.distance(meters: route.distanceM), unit: "km", label: "Distance")
                     Readout(value: "\(Int(route.elevationGainM))", unit: "m", label: "Climb")
@@ -99,26 +99,34 @@ struct RouteDetailView: View {
         }
     }
 
+    /// The map pack of this route: its size on this iPhone, or the estimate with a download action.
     private func offlineCard(_ route: RouteRecord) -> some View {
-        let region = model.offlineMapRegions.first { $0.routeId == route.id }
-        return NavigationLink {
-            OfflineMapsView()
-        } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 6) {
-                    SectionTitle(title: "Offline region")
-                    Label(regionText(region), systemImage: "map")
-                        .scaledFont(15)
-                        .foregroundStyle(Tokens.Colour.muted)
-                }
+        let state = model.packState(for: route)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionTitle(title: "Offline map")
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .scaledFont(13, weight: .semibold)
-                    .foregroundStyle(Tokens.Colour.muted)
+                OfflinePackControl(routeId: route.id, state: state)
             }
-            .leveretCard()
+            HStack(alignment: .firstTextBaseline) {
+                OfflinePackStatus(state: state)
+                Spacer()
+                Text(packSize(state))
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Tokens.Colour.ink)
+            }
+            if let blocker = model.packDownloadBlocker, state.manifest == nil {
+                Text(blocker).scaledFont(13).foregroundStyle(Tokens.Colour.muted)
+            }
+            NavigationLink {
+                OfflineMapsView()
+            } label: {
+                Label("All offline routes", systemImage: "map")
+                    .scaledFont(15)
+                    .foregroundStyle(Tokens.Colour.olive)
+            }
         }
-        .buttonStyle(.plain)
+        .leveretCard()
     }
 
     /// The rows of the stretches. The ideal width of a name is zero, so a long name wraps and does not stack the columns.
@@ -155,9 +163,14 @@ struct RouteDetailView: View {
         return "\(stretch.name), \(Int(stretch.distanceM)) meters, \(RunFormat.shown(stretch.avgGradePct, digits: 1)) percent, \(stretch.attempts.count) runs, \(best)"
     }
 
-    private func regionText(_ region: OfflineMapRegion?) -> String {
-        guard let region else { return "No map region" }
-        return "Estimated \(OfflineMaps.size(region.estimatedBytes)). Tile packs not yet available."
+    /// The size of the pack on this iPhone, or the estimate of a download.
+    private func packSize(_ state: OfflinePackState) -> String {
+        switch state {
+        case let .notDownloaded(estimatedBytes): "About \(OfflineMaps.size(estimatedBytes))"
+        case let .downloading(_, _, bytes): OfflineMaps.size(bytes)
+        case let .downloaded(manifest), let .updateAvailable(manifest): OfflineMaps.size(manifest.byteCount)
+        case .waitingForWiFi, .failed: ""
+        }
     }
 
     /// Writes the GPX file of the route to the temporary folder and returns its URL.

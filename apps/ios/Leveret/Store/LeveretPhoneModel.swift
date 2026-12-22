@@ -105,6 +105,40 @@ final class LeveretPhoneModel {
     /// A later good write of the same key removes its entry.
     private(set) var storageFailures: [String: String] = [:]
 
+    /// The offline map packs on this iPhone, read from the tile store.
+    private(set) var storedPacks: [OfflinePackManifest] = []
+    /// The downloads that run, wait or failed in this session, by route.
+    private(set) var activePacks: [String: OfflinePackState] = [:]
+    /// The bytes of all packs and the shared glyph files on disk.
+    private(set) var offlinePackBytes = 0
+    /// The free space for important data on this iPhone, or `nil` when the system does not report it.
+    private(set) var freeDeviceBytes: Int?
+    /// The map manifest of the server, or `nil` before the first answer and in the demo.
+    private(set) var mapManifest: MapTileManifest?
+    /// The network path, for the map source and the Wi-Fi rule of the downloads.
+    let mapNetwork = MapNetwork()
+    /// `true` when a pack downloads only on a Wi-Fi network. Stored in `UserDefaults`, on by default.
+    var downloadOnWiFiOnly: Bool = UserDefaults.standard.object(forKey: LeveretPhoneModel.wifiOnlyKey) as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(downloadOnWiFiOnly, forKey: Self.wifiOnlyKey)
+            enforceWiFiRule()
+        }
+    }
+
+    private static let wifiOnlyKey = "offline-maps-wifi-only"
+    private let tileStore: OfflineTileStore
+    private let packDownloader: OfflinePackDownloader
+    /// The download task of each route. It waits for Wi-Fi, runs transfers, and ends after a saved or a failed pack.
+    @ObservationIgnored private var packTasks: [String: Task<Void, Never>] = [:]
+    /// The running transfer of each route. The Wi-Fi rule cancels a transfer, and its download task then waits.
+    @ObservationIgnored private var packTransfers: [String: Task<OfflinePackState?, Never>] = [:]
+    /// The routes whose transfer the Wi-Fi rule stopped. Their download tasks wait for Wi-Fi and go on.
+    @ObservationIgnored private var pausedTransfers: Set<String> = []
+    /// The reset of the tile store for the current session. Its value is the generation of the session.
+    @ObservationIgnored private var packSession: Task<Int, Never>?
+    /// The tile plan of each route at its change sequence.
+    @ObservationIgnored private var packPlans: [String: (changeSeq: Int, plan: Result<[TileCoordinate], OfflinePackPlanError>)] = [:]
+
     private let cache: PhoneCache
     private let now: @Sendable () -> Date
     private let passkeys: any PasskeyAuthorizer
@@ -127,8 +161,12 @@ final class LeveretPhoneModel {
                 .appendingPathComponent("phone-cache", isDirectory: true)
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("phone-cache", isDirectory: true)
         cache = PhoneCache(directory: base)
+        let store = OfflineTileStore()
+        tileStore = store
+        packDownloader = OfflinePackDownloader(store: store)
         self.now = now
         self.passkeys = passkeys ?? Self.systemPasskeys()
+        mapNetwork.onChange = { [weak self] in self?.enforceWiFiRule() }
     }
 
     private static func systemPasskeys() -> any PasskeyAuthorizer {
@@ -158,6 +196,7 @@ final class LeveretPhoneModel {
         } else {
             loadDemo()
         }
+        await loadOfflinePacks()
     }
 
     /// Stores the address and the token, clears the cache and loads the account.
@@ -375,6 +414,7 @@ final class LeveretPhoneModel {
             plan: await planResult
         )
         guard epoch == sessionEpoch else { return }
+        let routesRefreshed = (try? results.routes.get()) != nil
 
         var failures: [PhoneAPIError] = []
         apply(results.runs, failures: &failures) { runs = $0.sorted { $0.startedAt > $1.startedAt }; persist(runs, "runs") }
@@ -404,6 +444,8 @@ final class LeveretPhoneModel {
         }
         sharedStateDidChange()
         bridges?.accountDocumentsChanged()
+        if routesRefreshed { await pruneOrphanPacks(routeIds: Set(routes.map(\.id))) }
+        await loadOfflinePacks()
     }
 
     // MARK: Runs
@@ -902,6 +944,7 @@ final class LeveretPhoneModel {
         }
         routes.removeAll { $0.id == id }
         persist(routes, "routes")
+        await deletePack(routeId: id)
         return true
     }
 
@@ -1006,14 +1049,263 @@ final class LeveretPhoneModel {
 
     // MARK: Offline maps
 
-    /// The planned offline map regions: one corridor region for each saved route with a line.
+    /// The state of the pack of each saved route.
+    var offlinePacks: [String: OfflinePackState] {
+        Dictionary(uniqueKeysWithValues: routes.map { ($0.id, packState(for: $0)) })
+    }
+
+    /// The state of the pack of `route`: a running, waiting or failed download, else the pack on this iPhone.
+    func packState(for route: RouteRecord) -> OfflinePackState {
+        if let active = activePacks[route.id] { return active }
+        let stored = storedPacks.first { $0.routeId == route.id }
+        // The estimate of a pack that is not on this iPhone: the tiles of the corridor at the average tile size.
+        let estimate = (try? packPlan(route).get().count).map { $0 * OfflineMaps.bytesPerTile } ?? 0
+        return OfflinePackState.of(
+            manifest: stored, routeChangeSeq: route.changeSeq, tilesetId: mapManifest?.tilesetId ?? "", estimatedBytes: estimate
+        )
+    }
+
+    /// The reason that this iPhone cannot download a pack now, or `nil` when it can.
+    var packDownloadBlocker: String? {
+        if mode == .demo { return "Sign in to download map packs." }
+        guard let mapManifest else { return "The map tiles of the server are not known yet." }
+        return mapManifest.available ? nil : "The server has no map tiles yet."
+    }
+
+    /// The bytes on this iPhone: the packs on disk and the saved routes.
+    var offlineStorage: OfflineStorageBreakdown {
+        OfflineStorageBreakdown(regionBytes: offlinePackBytes, routeBytes: savedRouteBytes)
+    }
+
+    /// Reads the packs and the free space, and asks the server for the map manifest.
     ///
-    /// The phone does not store map tiles yet, so each size is an estimate and no region is on this iPhone.
-    var offlineMapRegions: [OfflineMapRegion] {
-        routes.compactMap { route in
-            guard let bounds = GeoBounds.around(route.points) else { return nil }
-            return OfflineMapRegion(routeId: route.id, name: route.name, estimatedBytes: OfflineMaps.estimatedBytes(bounds))
+    /// The demo reads no pack: a pack of an account never shows without its session.
+    func loadOfflinePacks() async {
+        let epoch = sessionEpoch
+        let generation = await packSession?.value
+        guard epoch == sessionEpoch else { return }
+        // A failed download keeps its tiles for the retry, so only a folder without a task or a state is left over.
+        let keep = Set(packTasks.keys).union(activePacks.keys).map { OfflinePackPlan.regionId(routeId: $0) }
+        var packs: [OfflinePackManifest] = []
+        if mode == .live, generation != nil { packs = await tileStore.packs(keeping: Set(keep)) }
+        let bytes = await tileStore.totalBytes()
+        guard epoch == sessionEpoch else { return }
+        storedPacks = packs
+        offlinePackBytes = bytes
+        freeDeviceBytes = Self.freeBytes()
+        guard let api else { return }
+        guard let manifest = try? await api.mapManifest(), epoch == sessionEpoch else { return }
+        mapManifest = manifest
+    }
+
+    /// Removes the pack and stops the download of each route that is not in `routeIds`.
+    ///
+    /// The caller gives the routes of a good refresh, so a route that the runner deleted on another device
+    /// leaves no pack on this iPhone.
+    private func pruneOrphanPacks(routeIds: Set<String>) async {
+        let epoch = sessionEpoch
+        guard mode == .live, await packSession?.value != nil, epoch == sessionEpoch else { return }
+        let running = Set(packTasks.keys).union(activePacks.keys).subtracting(routeIds)
+        running.forEach(stopPack)
+        let keep = Set(packTasks.keys).union(activePacks.keys).map { OfflinePackPlan.regionId(routeId: $0) }
+        let packs = await tileStore.packs(keeping: Set(keep))
+        guard epoch == sessionEpoch else { return }
+        let orphans = Set(OfflinePackPlan.orphans(packs, routeIds: routeIds).map(\.routeId)).union(running)
+        for routeId in orphans {
+            _ = await tileStore.delete(regionId: OfflinePackPlan.regionId(routeId: routeId))
         }
+    }
+
+    /// Starts the download of the pack of a route. With the Wi-Fi rule on, the download waits for a Wi-Fi network,
+    /// and it stops and waits again when the path turns expensive.
+    func downloadPack(routeId: String) {
+        guard packTasks[routeId] == nil, packDownloadBlocker == nil, let packSession,
+              let route = routes.first(where: { $0.id == routeId }), let api, let manifest = mapManifest
+        else { return }
+        guard case let .success(tiles) = packPlan(route), let bounds = OfflinePackPlan.bounds(for: route.points) else {
+            activePacks[routeId] = .failed(reason: "The route is too long for one map pack", completedTiles: 0, totalTiles: 0)
+            return
+        }
+        let tileTemplate = manifest.tileTemplate(apiBase: api.baseURL)
+        let glyphTemplate = manifest.labels ? MapTileManifest.glyphTemplate(apiBase: api.baseURL) : nil
+        let epoch = sessionEpoch
+        activePacks[routeId] = .downloading(completedTiles: 0, totalTiles: tiles.count, bytes: 0)
+        packTasks[routeId] = Task { [weak self] in
+            let generation = await packSession.value
+            while !Task.isCancelled {
+                guard let self, epoch == self.sessionEpoch else { return }
+                if self.mustWaitForWiFi {
+                    self.showWaitingForWiFi(routeId)
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    continue
+                }
+                let request = OfflinePackRequest(
+                    routeId: route.id, name: route.name, routeChangeSeq: route.changeSeq, tiles: tiles, bounds: bounds,
+                    zoomLevels: OfflineMaps.zoomLevels, tileTemplate: tileTemplate, glyphTemplate: glyphTemplate,
+                    tilesetId: manifest.tilesetId, wifiOnly: self.downloadOnWiFiOnly, generation: generation
+                )
+                let last = await self.transfer(request, epoch: epoch)
+                guard !Task.isCancelled, epoch == self.sessionEpoch else { return }
+                if last == nil, self.pausedTransfers.remove(routeId) != nil { continue }
+                if last == .waitingForWiFi {
+                    // The system refused a request on an expensive path before the path monitor saw the change.
+                    self.showWaitingForWiFi(routeId)
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    continue
+                }
+                self.packTasks[routeId] = nil
+                if last == nil || last?.manifest != nil { self.activePacks[routeId] = nil }
+                await self.loadOfflinePacks()
+                return
+            }
+        }
+    }
+
+    /// Runs one transfer of a download, and returns its last state, or `nil` after a stop.
+    private func transfer(_ request: OfflinePackRequest, epoch: Int) async -> OfflinePackState? {
+        let routeId = request.routeId
+        let downloader = packDownloader
+        let task = Task { [weak self] () -> OfflinePackState? in
+            var last: OfflinePackState?
+            for await state in downloader.download(request) {
+                guard let self, epoch == self.sessionEpoch else { return nil }
+                last = state
+                if state != .waitingForWiFi { self.activePacks[routeId] = state }
+            }
+            return Task.isCancelled ? nil : last
+        }
+        packTransfers[routeId] = task
+        let last = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        if packTransfers[routeId] == task { packTransfers[routeId] = nil }
+        return last
+    }
+
+    /// `true` when a download must wait: the Wi-Fi rule is on, and the path is expensive or not connected.
+    private var mustWaitForWiFi: Bool {
+        OfflineTileFetch.waitsForWiFi(
+            wifiOnly: downloadOnWiFiOnly, isConnected: mapNetwork.isConnected, isExpensive: mapNetwork.isExpensive
+        )
+    }
+
+    /// Stops each running transfer when the Wi-Fi rule forbids the path. The downloads keep their tiles and wait.
+    private func enforceWiFiRule() {
+        guard mustWaitForWiFi else { return }
+        for (routeId, transfer) in packTransfers {
+            pausedTransfers.insert(routeId)
+            transfer.cancel()
+            showWaitingForWiFi(routeId)
+        }
+    }
+
+    private func showWaitingForWiFi(_ routeId: String) {
+        if activePacks[routeId] != .waitingForWiFi { activePacks[routeId] = .waitingForWiFi }
+    }
+
+    /// Stops the download of a route and forgets its state. The tiles on disk stay.
+    private func stopPack(_ routeId: String) {
+        packTasks.removeValue(forKey: routeId)?.cancel()
+        packTransfers.removeValue(forKey: routeId)?.cancel()
+        pausedTransfers.remove(routeId)
+        activePacks[routeId] = nil
+    }
+
+    /// Stops the download of a route. The store removes the tiles of the unfinished download.
+    func cancelPack(routeId: String) {
+        stopPack(routeId)
+        guard let packSession else { return }
+        let store = tileStore
+        let regionId = OfflinePackPlan.regionId(routeId: routeId)
+        Task { [weak self] in
+            await store.discardPartial(regionId, generation: await packSession.value)
+            await self?.loadOfflinePacks()
+        }
+    }
+
+    /// Removes the pack of a route from this iPhone, and returns the freed bytes.
+    @discardableResult
+    func deletePack(routeId: String) async -> Int {
+        stopPack(routeId)
+        let freed = await tileStore.delete(regionId: OfflinePackPlan.regionId(routeId: routeId))
+        await loadOfflinePacks()
+        return freed
+    }
+
+    /// The pack on this iPhone that covers `points`, or `nil`.
+    func pack(covering points: [GeoPoint]) -> OfflinePackManifest? {
+        guard let bounds = GeoBounds.around(points, paddingDegrees: 0) else { return nil }
+        return storedPacks.first { $0.bounds.contains(bounds.centre) }
+    }
+
+    /// The values that choose the map source of `points`. A change of one of them loads the map again.
+    func mapSourceKey(for points: [GeoPoint]) -> MapSourceKey {
+        MapSourceKey(
+            first: points.first, last: points.last, count: points.count, pack: pack(covering: points)?.regionId,
+            online: mode == .live && mapNetwork.isConnected && mapManifest?.available == true
+        )
+    }
+
+    /// The map style of `points`: a covering pack, else the tiles of the server, else `nil` for the drawn route.
+    func mapStyle(for points: [GeoPoint]) async -> ResolvedMapStyle? {
+        if let pack = pack(covering: points) {
+            return await MapStyleLoader.style(for: .pack(pack), store: tileStore)
+        }
+        guard mode == .live, mapNetwork.isConnected, let manifest = mapManifest, manifest.available, let base = api?.baseURL else { return nil }
+        let source = MapTileSource.online(
+            tiles: manifest.tileTemplate(apiBase: base),
+            glyphs: manifest.labels ? MapTileManifest.glyphTemplate(apiBase: base) : nil
+        )
+        return await MapStyleLoader.style(for: source, store: tileStore)
+    }
+
+    /// The tile plan of a route, computed once per change of the route.
+    private func packPlan(_ route: RouteRecord) -> Result<[TileCoordinate], OfflinePackPlanError> {
+        if let cached = packPlans[route.id], cached.changeSeq == route.changeSeq { return cached.plan }
+        let plan = OfflinePackPlan.tiles(for: route.points)
+        packPlans[route.id] = (route.changeSeq, plan)
+        return plan
+    }
+
+    /// Stops each download of the session and forgets the session state of the packs.
+    private func resetOfflinePacks() {
+        packTasks.values.forEach { $0.cancel() }
+        packTransfers.values.forEach { $0.cancel() }
+        packTasks = [:]
+        packTransfers = [:]
+        pausedTransfers = []
+        activePacks = [:]
+        packPlans = [:]
+        mapManifest = nil
+    }
+
+    /// Forgets the packs of the earlier account. A pack holds the route name and its area.
+    ///
+    /// The next ``beginSession(api:session:)`` resets the tile store, and the store removes the packs from disk.
+    private func clearOfflinePacks() {
+        resetOfflinePacks()
+        storedPacks = []
+        offlinePackBytes = 0
+    }
+
+    /// Resets the tile store for the session of `owner`, after the reset of the session before it.
+    ///
+    /// Without an owner the store removes every pack. A download of an earlier session writes no byte,
+    /// because the store refuses each write of an earlier generation.
+    private func startPackSession(owner: String?) {
+        let previous = packSession
+        let store = tileStore
+        packSession = Task {
+            _ = await previous?.value
+            return await store.resetForSession(ownerId: owner)
+        }
+    }
+
+    /// The free space for important data on the volume of the app.
+    private static func freeBytes() -> Int? {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        guard let capacity = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage
+        else { return nil }
+        return Int(capacity)
     }
 
     /// The bytes of the saved routes on this iPhone: the size of the route cache file.
@@ -1227,6 +1519,7 @@ final class LeveretPhoneModel {
     /// Starts a session. The watch state of the earlier session never carries over.
     private func beginSession(api: PhoneAPI?, session: StoredSession?) {
         sessionEpoch += 1
+        resetOfflinePacks()
         watchState = .empty
         self.api = api
         self.session = session
@@ -1234,6 +1527,7 @@ final class LeveretPhoneModel {
         watchLink.status = nil
         watchLink.message = nil
         mode = api == nil ? .demo : .live
+        startPackSession(owner: api == nil ? nil : session.map { OfflineTileStore.owner(token: $0.token) })
         bridges?.sessionChanged()
     }
 
@@ -1296,6 +1590,7 @@ final class LeveretPhoneModel {
     }
 
     private func clearCache() {
+        clearOfflinePacks()
         do {
             try cache.clear()
         } catch {

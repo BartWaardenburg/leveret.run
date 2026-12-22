@@ -29,6 +29,10 @@ packages:
     path: ../../swift/LeveretDevice
   LeveretAPI:
     path: ../../swift/LeveretAPI
+  # The map renderer of the iPhone (ADR 0007). The watch and the widgets do not link it.
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    exactVersion: 7.1.0
 
 targets:
   Leveret:
@@ -45,6 +49,7 @@ targets:
       - package: LeveretCore
       - package: LeveretDevice
       - package: LeveretAPI
+      - package: MapLibre
       - target: LeveretWatch
       - target: LeveretWidgets
     info:
@@ -76,7 +81,7 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_NSHealthShareUsageDescription: Leveret reads your running workouts, routes, heart rate and running power from Apple Health.
+        INFOPLIST_KEY_NSHealthShareUsageDescription: Leveret reads your running workouts, routes, distance, heart rate and running power from Apple Health.
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: Leveret saves the runs of your Leveret Watch to Apple Health.
 
   LeveretWidgets:

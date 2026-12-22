@@ -117,6 +117,14 @@ struct PhoneAPI: Sendable {
         }
     }
 
+    /// `GET /map/manifest`: the tiles and the labels of the server.
+    ///
+    /// The generated `MapManifest` leaves out the nullable `tileUrlTemplate` and `bounds` and refuses the
+    /// document of the server, so the phone decodes the copy in `LeveretCore`.
+    func mapManifest() async throws(PhoneAPIError) -> MapTileManifest {
+        try await request("GET", "/map/manifest")
+    }
+
     /// `POST /auth/watch/claim` with the code that the watch shows.
     func claimWatch(code: String) async throws(PhoneAPIError) -> WatchLink {
         let output: Operations.Auth_watchClaim.Output
