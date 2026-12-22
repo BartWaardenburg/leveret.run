@@ -2483,6 +2483,148 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/MapManifest`.
+        public struct MapManifest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MapManifest/version`.
+            public var version: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/MapManifest/available`.
+            public var available: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/MapManifest/labels`.
+            public var labels: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/MapManifest/minZoom`.
+            public var minZoom: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MapManifest/maxZoom`.
+            public var maxZoom: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/MapManifest/tilesetId`.
+            public var tilesetId: Swift.String
+            /// Creates a new `MapManifest`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - available:
+            ///   - labels:
+            ///   - minZoom:
+            ///   - maxZoom:
+            ///   - tilesetId:
+            public init(
+                version: Swift.Double,
+                available: Swift.Bool,
+                labels: Swift.Bool,
+                minZoom: Swift.Int,
+                maxZoom: Swift.Int,
+                tilesetId: Swift.String
+            ) {
+                self.version = version
+                self.available = available
+                self.labels = labels
+                self.minZoom = minZoom
+                self.maxZoom = maxZoom
+                self.tilesetId = tilesetId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case available
+                case labels
+                case minZoom
+                case maxZoom
+                case tilesetId
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Swift.Double.self,
+                    forKey: .version
+                )
+                self.available = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .available
+                )
+                self.labels = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .labels
+                )
+                self.minZoom = try container.decode(
+                    Swift.Int.self,
+                    forKey: .minZoom
+                )
+                self.maxZoom = try container.decode(
+                    Swift.Int.self,
+                    forKey: .maxZoom
+                )
+                self.tilesetId = try container.decode(
+                    Swift.String.self,
+                    forKey: .tilesetId
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "available",
+                    "labels",
+                    "minZoom",
+                    "maxZoom",
+                    "tilesetId"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/MapBounds`.
+        public struct MapBounds: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/MapBounds/west`.
+            public var west: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/MapBounds/south`.
+            public var south: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/MapBounds/east`.
+            public var east: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/MapBounds/north`.
+            public var north: Swift.Double
+            /// Creates a new `MapBounds`.
+            ///
+            /// - Parameters:
+            ///   - west:
+            ///   - south:
+            ///   - east:
+            ///   - north:
+            public init(
+                west: Swift.Double,
+                south: Swift.Double,
+                east: Swift.Double,
+                north: Swift.Double
+            ) {
+                self.west = west
+                self.south = south
+                self.east = east
+                self.north = north
+            }
+            public enum CodingKeys: String, CodingKey {
+                case west
+                case south
+                case east
+                case north
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.west = try container.decode(
+                    Swift.Double.self,
+                    forKey: .west
+                )
+                self.south = try container.decode(
+                    Swift.Double.self,
+                    forKey: .south
+                )
+                self.east = try container.decode(
+                    Swift.Double.self,
+                    forKey: .east
+                )
+                self.north = try container.decode(
+                    Swift.Double.self,
+                    forKey: .north
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "west",
+                    "south",
+                    "east",
+                    "north"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse`.
         public struct DeleteRouteResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/DeleteRouteResponse/version`.

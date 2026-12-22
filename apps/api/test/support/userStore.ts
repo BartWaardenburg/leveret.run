@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { DatabaseSync } from "node:sqlite";
 import type { ApiBackend } from "../../src/http/routes.ts";
+import { noMapTiles } from "../../src/maps/backend.ts";
 import {
   createRoute,
   createShoe,
@@ -129,6 +130,7 @@ export const makeSqliteBackend = (
   > = unusedAccountBackendParts,
 ): ApiBackend => ({
   ...accountParts,
+  tiles: noMapTiles,
   setRunWeather: (_userId, runId, weather) => mapStoreError(setRunWeather(sql, runId, weather)),
   auth: {
     secureCookie: false,

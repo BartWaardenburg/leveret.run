@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "manifests": [
+    {
+      "name": "no archive",
+      "manifest": {
+        "version": 1,
+        "available": false,
+        "labels": false,
+        "tileUrlTemplate": null,
+        "minZoom": 0,
+        "maxZoom": 15,
+        "bounds": null,
+        "tilesetId": ""
+      }
+    },
+    {
+      "name": "archive with labels",
+      "manifest": {
+        "version": 1,
+        "available": true,
+        "labels": true,
+        "tileUrlTemplate": null,
+        "minZoom": 0,
+        "maxZoom": 15,
+        "bounds": { "west": 3.2, "south": 50.7, "east": 7.3, "north": 53.6 },
+        "tilesetId": "6c1b3f0a9e2d4c5b8a7f6e5d4c3b2a19"
+      }
+    },
+    {
+      "name": "other tile host",
+      "manifest": {
+        "version": 1,
+        "available": true,
+        "labels": false,
+        "tileUrlTemplate": "https://tiles.example.org/{z}/{x}/{y}.mvt",
+        "minZoom": 0,
+        "maxZoom": 15,
+        "bounds": null,
+        "tilesetId": "url-1f3a9c2e"
+      }
+    }
+  ]
+}

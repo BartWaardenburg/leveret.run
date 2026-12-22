@@ -18,7 +18,8 @@
     "@leveret/ui": "workspace:*",
     "@leveret/workouts": "workspace:*",
     "alchemy": "catalog:",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "maplibre-gl": "6.23.0"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

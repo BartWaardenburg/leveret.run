@@ -3,6 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
@@ -10,11 +12,34 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { build } from "vite-plus";
+import { MAP_SCRIPT } from "../src/app/map/MapCanvas.ts";
 import { CLIENT_SCRIPT } from "../src/app/pages.ts";
 
 /**
- * The names of the files that the build of the web package writes, without
- * writing them. Vite loads the `vite.config.ts` of the package root.
+ * One file of the build: its name, its text and its export names. An asset
+ * that is not text has empty text.
+ */
+interface BundleFile {
+  readonly name: string;
+  readonly text: string;
+  readonly exports: ReadonlyArray<string>;
+}
+
+const fileExports = (file: object): ReadonlyArray<string> =>
+  Predicate.hasProperty(file, "exports") && Arr.isArray(file.exports)
+    ? Arr.filter(file.exports, Predicate.isString)
+    : [];
+
+const fileText = (file: object): string =>
+  Predicate.hasProperty(file, "code") && Predicate.isString(file.code)
+    ? file.code
+    : Predicate.hasProperty(file, "source") && Predicate.isString(file.source)
+      ? file.source
+      : "";
+
+/**
+ * The files that the build of the web package writes, without writing them.
+ * Vite loads the `vite.config.ts` of the package root.
  */
 const clientBundleFiles = Effect.promise(() =>
   build({
@@ -24,11 +49,13 @@ const clientBundleFiles = Effect.promise(() =>
   }),
 ).pipe(
   Effect.map((result) =>
-    Arr.flatMap(Arr.ensure(result), (bundle) =>
+    Arr.flatMap(Arr.ensure(result), (bundle): ReadonlyArray<BundleFile> =>
       Predicate.hasProperty(bundle, "output") && Arr.isArray(bundle.output)
         ? Arr.flatMap(bundle.output, (file) =>
-            Predicate.hasProperty(file, "fileName") && Predicate.isString(file.fileName)
-              ? [file.fileName]
+            Predicate.isObject(file) &&
+            Predicate.hasProperty(file, "fileName") &&
+            Predicate.isString(file.fileName)
+              ? [{ name: file.fileName, text: fileText(file), exports: fileExports(file) }]
               : [],
           )
         : [],
@@ -37,10 +64,44 @@ const clientBundleFiles = Effect.promise(() =>
 );
 
 describe("the client bundle", () => {
-  it.effect("is one file under the name that the page links", () =>
+  it.effect(
+    "is the client, the map entry and the map worker under the names that the pages load",
+    () =>
+      Effect.gen(function* () {
+        const files = yield* clientBundleFiles;
+        expect(
+          Arr.sort(
+            Arr.map(files, (file) => file.name),
+            Order.String,
+          ),
+        ).toStrictEqual([
+          Str.slice(1)(CLIENT_SCRIPT),
+          Str.slice(1)(MAP_SCRIPT),
+          "maplibre-gl-worker.mjs",
+        ]);
+      }),
+  );
+
+  // `MapCanvas` reads `mountLeveretMap` from the loaded module. Without the
+  // export, every map stays on its fallback SVG.
+  it.effect("keeps the export of the map entry", () =>
     Effect.gen(function* () {
       const files = yield* clientBundleFiles;
-      expect(files).toStrictEqual([Str.slice(1)(CLIENT_SCRIPT)]);
+      const map = Arr.findFirst(files, (file) => file.name === Str.slice(1)(MAP_SCRIPT));
+      expect(Option.getOrNull(Option.map(map, (file) => file.exports))).toStrictEqual([
+        "mountLeveretMap",
+      ]);
+    }),
+  );
+
+  it.effect("keeps MapLibre out of the client file", () =>
+    Effect.gen(function* () {
+      const files = yield* clientBundleFiles;
+      const client = Arr.findFirst(files, (file) => file.name === Str.slice(1)(CLIENT_SCRIPT));
+      expect(Option.isSome(client)).toBe(true);
+      expect(
+        Option.exists(client, (file) => Str.includes("maplibre")(Str.toLowerCase(file.text))),
+      ).toBe(false);
     }),
   );
 });

@@ -18,6 +18,7 @@ import {
   WatchCodeResponse,
   WatchPollResponse,
 } from "../../packages/contract/src/Auth.ts";
+import { MapManifest } from "../../packages/contract/src/Maps.ts";
 import { TrainingPlanDocument } from "../../packages/contract/src/Plan.ts";
 import { PreparedRuns } from "../../packages/contract/src/PreparedRun.ts";
 import {
@@ -254,6 +255,24 @@ test(
     expect(page.text).toMatch(/<nav [^>]*aria-label="Main"/u);
     expect(page.text).toContain('data-state="signed-out"');
     expect(page.text).toContain("--color-sand: #F7EFE2;");
+  }),
+);
+
+test(
+  "answers the map manifest without an archive and an empty tile through both Workers",
+  Effect.gen(function* () {
+    const { apiUrl, webUrl } = yield* context;
+    const manifest = yield* sendJson(HttpClientRequest.get(`${apiUrl}/map/manifest`), MapManifest);
+    expect(manifest.status).toBe(200);
+    expect(manifest.data.available).toBe(false);
+    expect(manifest.data.tileUrlTemplate).toBeNull();
+    expect(manifest.headers["cache-control"]).toBe("public, max-age=300");
+
+    const tile = yield* sendText(HttpClientRequest.get(`${apiUrl}/tiles/0/0/0.mvt`));
+    expect(tile.status).toBe(204);
+
+    const proxied = yield* sendText(HttpClientRequest.get(`${webUrl}/api/tiles/0/0/0.mvt`));
+    expect(proxied.status).toBe(204);
   }),
 );
 

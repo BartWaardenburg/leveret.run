@@ -7,13 +7,13 @@ Leveret is a pnpm monorepo for TypeScript (Cloudflare Workers and Effect UI) plu
 | Path | Ownership | Key constraints |
 |---|---|---|
 | `alchemy.run.ts` | Single Cloudflare stack entry point | Imports top-level app entry modules only |
-| `apps/api/` | API Worker serving `LeveretApi` | Alchemy imports allowed only in top-level `apps/api/src/*.ts` |
-| `apps/web/` | Web Worker rendering Effect UI pages | Entry module provides Router and `HttpClient` only; components provide domain layers |
+| `apps/api/` | API Worker serving `LeveretApi`, and the map tiles and glyphs from the `MapTiles` R2 bucket (`src/http/tileRoutes.ts`, `src/maps/`) | Alchemy imports allowed only in top-level `apps/api/src/*.ts` |
+| `apps/web/` | Web Worker rendering Effect UI pages, the client bundle `client.js`, and the map entry `map.js` (`src/map.ts`, the only module that imports MapLibre) | Entry module provides Router and `HttpClient` only; components provide domain layers; `client.js` holds no MapLibre code |
 | `apps/ios/` | Xcode project (`Leveret` phone and `LeveretWatch` targets) | Generated from `apps/ios/project.yml`; not checked by TypeScript tools |
 | `packages/contract/` | Effect schemas, `LeveretApi` `HttpApi`, `openapi.json`, and shared test vectors in `vectors/` | Zero I/O, no Node built-ins, no Workers runtime APIs |
 | `packages/models/` | Pure training model functions | Zero imports (not even `effect`), zero I/O, deterministic |
 | `packages/db/` | SQL migrations for the D1 accounts database | Pure SQL migration files |
-| `packages/tokens/` | Reed Rhythm design tokens as typed data, and the script that writes `generated/tokens.css` and `swift/LeveretCore/Sources/LeveretCore/DesignTokens.swift` | No Node built-ins in `src/`; `pnpm tokens:check` fails when a written file is older than the tokens |
+| `packages/tokens/` | Reed Rhythm design tokens as typed data, the Leveret Heath map style (`src/mapStyle.ts`), and the script that writes `generated/tokens.css`, `swift/LeveretCore/Sources/LeveretCore/DesignTokens.swift` and `apps/ios/Leveret/Resources/leveret-map-style.json` | No Node built-ins in `src/`; `pnpm tokens:check` fails when a written file is older than the tokens |
 | `packages/ui/` | Pure chart geometry (`src/geometry/`), Effect UI views (`src/components/`), and shared geometry vectors in `vectors/` | No React, no Storybook, no Node built-ins in `src/`; the geometry emits no `NaN` |
 | `packages/workouts/` | Workout compiler, ADR 0011 validation, starter workout catalogue, and shared 1 Hz step state machine | Zero I/O, no Node built-ins; step machine matches `swift/LeveretCore/Sources/LeveretCore/StepStateMachine.swift` |
 | `swift/LeveretCore/` | Step state machine, recording writer, run journal, upload queue per account | Foundation only; runs `swift test` on Linux |
@@ -22,6 +22,7 @@ Leveret is a pnpm monorepo for TypeScript (Cloudflare Workers and Effect UI) plu
 | `tooling/oxlint/` | Custom oxlint plugin (`leveret/no-throw`, `leveret/no-try-catch`) | Loaded by root `vite.config.ts` |
 | `tooling/fallow/` | Custom fallow architecture rule pack (`architecture.jsonc`) | Enforces zone and import boundaries |
 | `tooling/env/` | `.env.schema` configuration contract and tests | Fails if any config variable is undeclared |
+| `tooling/maps/` | Manual build and upload of the PMTiles archive and the glyph files of the `MapTiles` bucket | CI never runs it; records the build date and the attribution |
 | `tooling/content-check/` | Public-repository content scanner (Effect 4) | Blocks secrets, personal e-mails, numbered `workers.dev`, private data paths, and em-dashes |
 | `scripts/` | Repository quality scripts and adapter generator | Node built-ins and Python stdlib only |
 | `.agents/` | Canonical skills, reviewer agents, and path-scoped rules | Source of truth for `.claude/` and `.codex/` adapters |

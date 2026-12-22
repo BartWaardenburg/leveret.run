@@ -2032,6 +2032,38 @@
         }
       }
     },
+    "/map/manifest": {
+      "get": {
+        "tags": [
+          "map"
+        ],
+        "operationId": "map.manifest",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "MapManifest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapManifest"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/stretches": {
       "get": {
         "tags": [
@@ -4795,6 +4827,99 @@
         ],
         "additionalProperties": false
       },
+      "MapManifest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "enum": [
+              1
+            ]
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "boolean"
+          },
+          "tileUrlTemplate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minZoom": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30
+          },
+          "maxZoom": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30
+          },
+          "bounds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapBounds"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tilesetId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "available",
+          "labels",
+          "tileUrlTemplate",
+          "minZoom",
+          "maxZoom",
+          "bounds",
+          "tilesetId"
+        ],
+        "additionalProperties": false
+      },
+      "MapBounds": {
+        "type": "object",
+        "properties": {
+          "west": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "south": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "east": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "north": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          }
+        },
+        "required": [
+          "west",
+          "south",
+          "east",
+          "north"
+        ],
+        "additionalProperties": false
+      },
       "DeleteRouteResponse": {
         "type": "object",
         "properties": {
@@ -6872,6 +6997,9 @@
     },
     {
       "name": "routes"
+    },
+    {
+      "name": "map"
     },
     {
       "name": "stretches"

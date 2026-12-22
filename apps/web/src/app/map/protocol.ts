@@ -1,0 +1,62 @@
+/**
+ * The contract between the map entry `src/map.ts` and the `MapCanvas`
+ * component. It holds types only, so neither side loads the other's code:
+ * the client bundle has no MapLibre code, and the map entry has no Effect code.
+ */
+import type { leveretMapStyle } from "@leveret/tokens/mapStyle";
+import type { MapData } from "./mapData.ts";
+
+/** A MapLibre style document of the Leveret Heath style. */
+export type MapStyle = ReturnType<typeof leveretMapStyle>;
+
+/** A control point of a route that the builder moves. */
+export type MapWaypoint = MapData["waypoints"][number];
+
+/**
+ * How a map behaves:
+ *
+ * - `none`: a still picture for a card, created when the card nears the viewport;
+ * - `view`: pan and zoom that keep the page scroll, and the arrow keys;
+ * - `edit`: every gesture, the keyboard, and draggable waypoints.
+ */
+type MapInteraction = "none" | "view" | "edit";
+
+/** The settings of one map. */
+export interface MapOptions {
+  readonly style: MapStyle;
+  readonly interactive: MapInteraction;
+  readonly gestureText: { readonly desktop: string; readonly touch: string };
+}
+
+/** What a map reports to its component. */
+export type MapEvent =
+  | { readonly type: "ready" }
+  | { readonly type: "failed"; readonly reason: string }
+  | { readonly type: "moved"; readonly metresPerPixel: number }
+  | { readonly type: "clicked"; readonly lon: number; readonly lat: number }
+  | {
+      readonly type: "waypointMoved";
+      readonly id: string;
+      readonly lon: number;
+      readonly lat: number;
+    }
+  | { readonly type: "waypointSelected"; readonly id: string };
+
+/** A mounted map. */
+export interface LeveretMap {
+  readonly setData: (data: MapData) => void;
+  readonly setStyle: (style: MapStyle) => void;
+  readonly fit: () => void;
+  readonly zoomBy: (delta: number) => void;
+  readonly remove: () => void;
+}
+
+/** The exports of the map entry `/map.js`. */
+export interface LeveretMapModule {
+  readonly mountLeveretMap: (
+    host: HTMLElement,
+    options: MapOptions,
+    data: MapData,
+    emit: (event: MapEvent) => void,
+  ) => LeveretMap;
+}

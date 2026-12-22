@@ -54,6 +54,7 @@ import type * as FileSystem from "effect/FileSystem";
 import type * as Etag from "effect/http/Etag";
 import type * as HttpPlatform from "effect/http/HttpPlatform";
 import type * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -72,9 +73,11 @@ import {
   restoreAccountDeletion,
 } from "../account/purge.ts";
 import { type AccountsSql, AccountsStoreError } from "../auth/store.ts";
+import { noMapTiles } from "../maps/backend.ts";
 import type { McpTokenService } from "../mcp/tokens.ts";
 import { noWeather, type WeatherLookup } from "../weather/WeatherKit.ts";
 import { planInputProblem, toRunSummary } from "./documents.ts";
+import type { TileBackend } from "./tileRoutes.ts";
 import type {
   DeleteEntityResult,
   OriginalRunSummary,
@@ -199,6 +202,8 @@ export interface ApiBackend {
   readonly accountsSql: AccountsSql;
   readonly mcpTokens: McpTokenService;
   readonly weather: WeatherLookup;
+  /** The map manifest, the tiles and the glyphs. */
+  readonly tiles: TileBackend;
 }
 
 const DELETION_GRACE_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -619,6 +624,9 @@ const importStravaActivity = (
       null,
     );
   });
+
+/** How long a client may keep the map manifest, in seconds. */
+const MAP_MANIFEST_MAX_AGE = 300;
 
 const healthHandlers = HttpApiBuilder.group(LeveretApi, "health", (group) =>
   group.handle("health", () => Effect.succeed({ status: "ok" as const })),
@@ -1288,6 +1296,20 @@ export const makeApiRoutes = (
       ),
   );
 
+  const mapHandlers = HttpApiBuilder.group(LeveretApi, "map", (group) =>
+    group.handle("manifest", () =>
+      HttpEffect.appendPreResponseHandler((_request, response) =>
+        Effect.succeed(
+          HttpServerResponse.setHeader(
+            response,
+            "cache-control",
+            `public, max-age=${MAP_MANIFEST_MAX_AGE}`,
+          ),
+        ),
+      ).pipe(Effect.andThen(backend.tiles.manifest)),
+    ),
+  );
+
   const stretchesHandlers = HttpApiBuilder.group(LeveretApi, "stretches", (group) =>
     group
       .handle("list", () =>
@@ -1543,6 +1565,7 @@ export const makeApiRoutes = (
       recordsHandlers,
       shoesHandlers,
       routesHandlers,
+      mapHandlers,
       stretchesHandlers,
       settingsHandlers,
       planHandlers,
@@ -1641,6 +1664,7 @@ const unauthenticatedBackend: ApiBackend = {
     recordCall: () => Effect.void,
   },
   weather: noWeather,
+  tiles: noMapTiles,
 };
 
 /** Default API routes layer for unit tests exercising public endpoints and 401 checks. */

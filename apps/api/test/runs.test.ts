@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type ApiBackend, apiRoutes, makeApiRoutes } from "../src/http/routes.ts";
+import { noMapTiles } from "../src/maps/backend.ts";
 import { unusedAccountBackendParts } from "./support/accounts.ts";
 
 const makeTestBackend = (
@@ -18,6 +19,7 @@ const makeTestBackend = (
   latestCpWatts: number | null = null,
 ): ApiBackend => ({
   ...unusedAccountBackendParts,
+  tiles: noMapTiles,
   auth: {
     secureCookie: false,
     beginRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
@@ -75,6 +77,7 @@ const PUBLIC_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
   "POST /auth/passkey/login/verify",
   "POST /auth/watch/code",
   "POST /auth/watch/poll",
+  "GET /map/manifest",
 ]);
 
 const WATCH_ALLOWED_ENDPOINT_KEYS: ReadonlySet<string> = new Set([

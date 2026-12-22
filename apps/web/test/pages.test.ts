@@ -299,6 +299,7 @@ describe("the API proxy", () => {
           cookie: COOKIE,
           authorization: "Bearer token-2",
           accept: "application/json",
+          "if-none-match": '"tile-1"',
           "x-forwarded-for": "203.0.113.9",
         },
       });
@@ -312,6 +313,7 @@ describe("the API proxy", () => {
       expect(request?.headers["cookie"]).toBe(COOKIE);
       expect(request?.headers["authorization"]).toBe("Bearer token-2");
       expect(request?.headers["accept"]).toBe("application/json");
+      expect(request?.headers["if-none-match"]).toBe('"tile-1"');
       expect(request?.headers["x-forwarded-for"]).toBeUndefined();
     }),
   );

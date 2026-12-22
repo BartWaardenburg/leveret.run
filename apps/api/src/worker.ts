@@ -25,11 +25,15 @@ import {
 } from "./auth/store.ts";
 import { userStoreTestHooksConfig } from "./config/testLane.ts";
 import { type ApiBackend, makeApiRoutes } from "./http/routes.ts";
+import { tileRoutes } from "./http/tileRoutes.ts";
 import {
   accountPurgeTestRoute,
   type UserStoreTestBackend,
   userStoreTestRoutes,
 } from "./http/testRoutes.ts";
+import { makeTileBackend, type MapTilesStore } from "./maps/backend.ts";
+import { mapTilesConfig } from "./maps/config.ts";
+import { bindMapTilesBucket } from "./MapTilesBucket.ts";
 import { mcpRoutes } from "./mcp/server.ts";
 import { makeMcpTokenService } from "./mcp/tokens.ts";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
@@ -42,8 +46,8 @@ const ACCOUNT_PURGE_CRON = "17 * * * *";
 
 /**
  * The API Worker. It serves the `LeveretApi` of `@leveret/contract` and owns
- * the accounts D1 binding, `RunSamples` R2 bucket, and per-user `UserStore`
- * Durable Object namespace. Alchemy loads the Worker from the default export.
+ * the accounts D1 binding, the `RunSamples` and `MapTiles` R2 buckets, and
+ * the per-user `UserStore` Durable Object namespace. Alchemy loads the Worker from the default export.
  */
 export default class Api extends Cloudflare.Worker<Api>()(
   "Api",
@@ -51,6 +55,8 @@ export default class Api extends Cloudflare.Worker<Api>()(
   Effect.gen(function* () {
     const accountsDb = yield* bindAccountsDatabase;
     const runSamples = yield* bindRunSamplesBucket;
+    const mapTiles = yield* bindMapTilesBucket;
+    const tilesConfig = yield* mapTilesConfig;
     const userStores = yield* UserStore;
     const enableTestHooks = yield* userStoreTestHooksConfig;
     const authConfig = yield* webAuthnConfig;
@@ -190,7 +196,27 @@ export default class Api extends Cloudflare.Worker<Api>()(
       ),
     );
 
+    const mapTilesStoreFor = (context: Context.Context<RuntimeContext>): MapTilesStore => ({
+      head: (key) =>
+        mapTiles.head(key).pipe(
+          Effect.map((object) => (object === null ? null : { etag: object.etag })),
+          Effect.mapError((error) => new InternalError({ message: String(error) })),
+          Effect.provideContext(context),
+        ),
+      get: (key, range) =>
+        mapTiles.get(key, range === null ? undefined : { range }).pipe(
+          Effect.flatMap((object) =>
+            object === null
+              ? Effect.succeed(null)
+              : Effect.map(object.bytes(), (bytes) => ({ bytes, etag: object.etag })),
+          ),
+          Effect.mapError((error) => new InternalError({ message: String(error) })),
+          Effect.provideContext(context),
+        ),
+    });
+
     const apiBackendFor = (context: Context.Context<RuntimeContext>): ApiBackend => ({
+      tiles: makeTileBackend(mapTilesStoreFor(context), tilesConfig),
       auth: makePasskeyAuthService(accountsSqlFor(context), authConfig),
       accountsSql: accountsSqlFor(context),
       mcpTokens: makeMcpTokenService(accountsSqlFor(context)),
@@ -440,7 +466,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
     return {
       fetch: Effect.flatMap(Effect.context<RuntimeContext>(), (context) => {
         const backend = apiBackendFor(context);
-        const liveApiRoutes = Layer.merge(makeApiRoutes(backend), mcpRoutes(backend));
+        const liveApiRoutes = Layer.mergeAll(
+          makeApiRoutes(backend),
+          mcpRoutes(backend),
+          tileRoutes(backend.tiles),
+        );
         const routes = enableTestHooks
           ? Layer.mergeAll(
               liveApiRoutes,
@@ -461,6 +491,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
         UserStoreLive,
         Cloudflare.D1.QueryDatabaseBinding,
         Cloudflare.R2.ReadWriteBucketBinding,
+        Cloudflare.R2.ReadBucketBinding,
         Cloudflare.Workers.CronEventSourceLive,
         FetchHttpClient.layer,
       ),
