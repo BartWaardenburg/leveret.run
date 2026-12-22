@@ -1,17 +1,10 @@
-import type { GoalRace } from "@leveret/contract/Plan";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import { updateRunMetrics } from "../src/userStore/documents.ts";
-import { putPlan, updateSettings } from "../src/userStore/entities.ts";
+import { updateSettings } from "../src/userStore/entities.ts";
 import { getPrediction, getPredictionEffect } from "../src/userStore/predictions.ts";
-import type {
-  RecordRunInput,
-  StoredRunMetricsUpdate,
-  UserStoreSql,
-} from "../src/userStore/schema.ts";
+import type { RecordRunInput, UserStoreSql } from "../src/userStore/schema.ts";
 import {
   deleteRun,
   getFitnessReport,
@@ -21,29 +14,21 @@ import {
   recordWatchRecording,
   updateRun,
 } from "../src/userStore/store.ts";
-import { clockAt } from "./support/plan.ts";
 import {
+  at,
+  copyToVersion10,
+  GOAL,
   MADE_MODEL,
+  NOW,
   predictionTables,
   recordAll,
   seasonDay,
   seasonRace,
   seasonRun,
+  setGoal,
+  updateOf,
 } from "./support/prediction.ts";
 import { interruptAfter, openMemoryStore, setTimeZone } from "./support/userStore.ts";
-
-const NOW = Date.parse("2026-08-20T12:00:00Z");
-
-const GOAL: GoalRace = {
-  name: "Goal",
-  date: "2026-10-18",
-  distanceKm: 15,
-  targetMinSec: 4500,
-  targetMaxSec: 4700,
-};
-
-const setGoal = (sql: UserStoreSql, goalRace: GoalRace | null) =>
-  putPlan(sql, { goalRace, blockWeeks: [], adaptations: [] }, NOW);
 
 const read = (sql: UserStoreSql, model = MADE_MODEL) => getPrediction(sql, NOW, model);
 
@@ -51,33 +36,7 @@ const read = (sql: UserStoreSql, model = MADE_MODEL) => getPrediction(sql, NOW, 
 const currentTables = (sql: UserStoreSql, model = MADE_MODEL) =>
   Effect.andThen(read(sql, model), predictionTables(sql));
 
-const at =
-  (moment: string) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    Effect.provideService(effect, Clock.Clock, clockAt(Date.parse(moment)));
-
 const season = Arr.makeBy(20, (index) => seasonRun(index * 3));
-
-const updateOf = (input: RecordRunInput): StoredRunMetricsUpdate => ({
-  durationSec: input.durationSec,
-  distanceM: input.distanceM,
-  averagePowerW: input.averagePowerW,
-  maxPowerW: input.maxPowerW,
-  averageHeartRateBpm: input.averageHeartRateBpm,
-  maxHeartRateBpm: input.maxHeartRateBpm,
-  averageSpeedMps: input.averageSpeedMps,
-  averageCadenceSpm: input.averageCadenceSpm,
-  elevationGainM: input.elevationGainM,
-  signature64: input.signature64,
-  bestPowers: input.bestPowers,
-  bestEfforts: input.bestEfforts ?? [],
-  decouplingPct: null,
-  efficiencyWPerBpm: null,
-  powerW: input.powerW,
-  trimStartSec: null,
-  trimEndSec: null,
-  originalDurationSec: input.durationSec,
-});
 
 /** The tables of a new store that gets `inputs` in this order, with a race mark on `raceIds`. */
 const tablesOf = (inputs: ReadonlyArray<RecordRunInput>, raceIds: ReadonlyArray<string> = []) =>
@@ -139,6 +98,29 @@ describe("the rows of an ingest", () => {
         yield* act(sql);
         expect(yield* currentTables(plain)).toEqual(expected);
       }
+    }),
+  );
+
+  it.effect("gives a run each identifier, also on the day of a change of the settings", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      const ids = ["state", "run", "null", `${seasonDay(60)}|5000`];
+      yield* recordAll(sql, [
+        ...season,
+        ...Arr.map(ids, (id, index) =>
+          seasonRun(60, {
+            id,
+            sourceId: id,
+            startedAt: Date.parse(`${seasonDay(60)}T08:00:00Z`) + index * 3_600_000,
+          }),
+        ),
+      ]);
+      yield* at(`${seasonDay(60)}T12:00:00Z`)(
+        updateSettings(sql, { cpMode: "manual", manualCpWatts: 300 }),
+      );
+      const { history } = yield* read(sql);
+      expect(Arr.map(history.slice(-5), (point) => point.runId)).toEqual([null, ...ids]);
+      expect((yield* getPredictionEffect(sql, "state", MADE_MODEL))?.distanceM).toBe(21_097.5);
     }),
   );
 
@@ -408,6 +390,23 @@ describe("the goal and the effect of a run", () => {
   );
 });
 
+describe("the limits of the goal distance", () => {
+  it.effect("holds for the distance that the runner gave, before it is rounded", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* recordAll(sql, season);
+      const distances = [2.99999, 3, 50, 50.00001];
+      const goals = yield* Effect.forEach(distances, (distanceKm) =>
+        Effect.andThen(
+          setGoal(sql, { ...GOAL, distanceKm }),
+          Effect.map(read(sql), ({ goal }) => goal?.distanceM ?? null),
+        ),
+      );
+      expect(goals).toEqual([null, 3000, 50_000, null]);
+    }),
+  );
+});
+
 describe("the model of the rows", () => {
   it.effect("computes each row again for another version", () =>
     Effect.gen(function* () {
@@ -425,39 +424,6 @@ describe("the model of the rows", () => {
     }),
   );
 });
-
-const NamedRow = Schema.Struct({ name: Schema.String });
-
-const namesOf = (sql: UserStoreSql, query: string) =>
-  Effect.gen(function* () {
-    const rows = yield* Schema.decodeUnknownEffect(Schema.Array(NamedRow))(yield* sql.exec(query));
-    return Arr.map(rows, (row) => row.name);
-  });
-
-/** Copies each row of a current store to an empty store of version 10. */
-const copyToVersion10 = (from: UserStoreSql, to: UserStoreSql) =>
-  Effect.gen(function* () {
-    yield* migrateStore(to, 10);
-    yield* to.exec("PRAGMA foreign_keys = OFF");
-    const tables = yield* namesOf(
-      to,
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'store_meta'",
-    );
-    for (const table of tables) {
-      const columns = yield* namesOf(to, `SELECT name FROM pragma_table_info('${table}')`);
-      const list = Arr.join(columns, ", ");
-      const marks = Arr.join(
-        Arr.map(columns, () => "?"),
-        ", ",
-      );
-      for (const row of yield* from.exec(`SELECT ${list} FROM ${table} ORDER BY rowid`)) {
-        yield* to.exec(
-          `INSERT INTO ${table} (${list}) VALUES (${marks})`,
-          Arr.map(columns, (column) => row[column] ?? null),
-        );
-      }
-    }
-  });
 
 describe("migration 11", () => {
   it.effect("gives a populated store of version 10 its predictions and its W'", () =>
@@ -479,18 +445,29 @@ describe("migration 11", () => {
     }),
   );
 
-  it.effect("keeps a manual critical power for each earlier day", () =>
-    Effect.gen(function* () {
-      const current = yield* openMemoryStore;
-      yield* recordAll(current, season);
-      yield* updateSettings(current, { cpMode: "manual", manualCpWatts: 300 });
-      const old = yield* openMemoryStore;
-      yield* copyToVersion10(current, old);
-      const source = yield* read(old);
-      expect(source.cp).toEqual({ watts: 300, source: "manual" });
-      const rows = yield* old.exec("SELECT DISTINCT cp_source FROM predictions");
-      expect(rows).toEqual([{ cp_source: "manual" }]);
-    }),
+  it.effect(
+    "dates a manual critical power on the day of the migration in the zone of the runner",
+    () =>
+      Effect.gen(function* () {
+        const current = yield* openMemoryStore;
+        yield* setTimeZone(current, "Europe/Amsterdam");
+        yield* recordAll(current, season);
+        yield* updateSettings(current, { cpMode: "manual", manualCpWatts: 300 });
+        const old = yield* openMemoryStore;
+        yield* copyToVersion10(current, old);
+        yield* at("2026-08-10T22:30:00Z")(migrateStore(old));
+        const source = yield* read(old);
+        expect(source.cp).toEqual({ watts: 300, source: "manual" });
+        const rows = yield* old.exec("SELECT DISTINCT date FROM predictions WHERE cp_source = ?", [
+          "manual",
+        ]);
+        expect(rows).toEqual([{ date: "2026-08-11" }]);
+
+        const auto = yield* openMemoryStore;
+        yield* setTimeZone(auto, "Europe/Amsterdam");
+        yield* recordAll(auto, season);
+        expect(Arr.dropRight(source.history, 1)).toEqual((yield* read(auto)).history);
+      }),
   );
 });
 
@@ -558,35 +535,6 @@ describe("the critical power of the fitness and of the prediction", () => {
     }),
   );
 
-  it.effect("gives each run the load of its critical power in both orders", () =>
-    Effect.gen(function* () {
-      // Alone, the last run has a critical power that is 38 W below the one of its window.
-      const long = Arr.map(season, (run, index) => ({
-        ...run,
-        bestPowers: Arr.map([120, 300, 600, 900], (durationSec) => ({
-          durationSec,
-          watts: 300 - 2 * index + 15_000 / durationSec,
-        })),
-        powerW: Arr.makeBy(3600, () => 240),
-        durationSec: 3600,
-      }));
-      const [forward, backward] = yield* Effect.forEach([long, Arr.reverse(long)], (order) =>
-        Effect.gen(function* () {
-          const sql = yield* openMemoryStore;
-          yield* recordAll(sql, order);
-          return Arr.map(yield* sql.exec("SELECT load FROM runs ORDER BY started_at"), (row) =>
-            Number(row["load"]),
-          );
-        }),
-      );
-      // Each refit rounds the load to 0.1.
-      const errors = Arr.map(forward ?? [], (load, index) =>
-        Math.abs(load - (backward?.[index] ?? 0)),
-      );
-      expect(Math.max(...errors)).toBeLessThan(0.35);
-    }),
-  );
-
   it.effect("takes a late import of the same day into each run of that day", () =>
     Effect.gen(function* () {
       const morning = seasonRun(60, { startedAt: Date.parse(`${seasonDay(60)}T06:00:00Z`) });
@@ -616,6 +564,27 @@ describe("the critical power of the fitness and of the prediction", () => {
       const before = yield* changeSeqs();
       yield* recordAll(sql, [seasonRun(0)]);
       expect(Arr.filter(yield* changeSeqs(), (row) => row["id"] !== "run-0")).toEqual(before);
+    }),
+  );
+
+  it.effect("gives a run with another fit the change number of that write", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      // Without power the load does not follow the fit. The effect on the prediction does.
+      const last = seasonRun(60, { averagePowerW: null, powerW: [] });
+      yield* recordAll(sql, [...Arr.drop(season, 1), last]);
+      const documentOf = Effect.all({
+        run: getRun(sql, last.id),
+        effect: getPredictionEffect(sql, last.id, MADE_MODEL),
+      });
+      const before = yield* documentOf;
+      const strong = Arr.map(last.bestPowers, (point) => ({ ...point, watts: point.watts + 30 }));
+      yield* recordAll(sql, [seasonRun(1, { bestPowers: strong })]);
+      const after = yield* documentOf;
+      const [inserted] = yield* sql.exec("SELECT change_seq FROM runs WHERE id = 'run-1'");
+      expect(after.run?.load).toBe(before.run?.load);
+      expect(after.effect).not.toEqual(before.effect);
+      expect(after.run?.changeSeq).toBe(inserted?.["change_seq"]);
     }),
   );
 

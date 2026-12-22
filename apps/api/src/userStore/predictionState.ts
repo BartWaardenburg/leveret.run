@@ -1,8 +1,7 @@
 /**
  * The writes that a change of the store does for the predictions: the first
- * day whose predictions are old, the critical power settings by day, and the
- * race mark of a run on the goal day. Each function runs inside the
- * transaction of the write that it belongs to.
+ * day whose predictions are old, and the critical power settings by day. Each
+ * function runs inside the transaction of the write that it belongs to.
  */
 import type { CpMode } from "@leveret/contract/Settings";
 import * as Effect from "effect/Effect";
@@ -42,30 +41,3 @@ export const recordCpSetting = <R>(
     ]);
     yield* markPredictionsStale(sql, today);
   });
-
-/** A run on the goal day within 3 % of the goal distance. */
-const IS_GOAL_RACE = `EXISTS (
-  SELECT 1 FROM training_plan p
-  WHERE p.goal_race IS NOT NULL
-    AND json_extract(p.goal_race, '$.date') = runs.local_date
-    AND ABS(runs.distance_m - 1000 * json_extract(p.goal_race, '$.distanceKm'))
-      <= 30 * json_extract(p.goal_race, '$.distanceKm')
-)`;
-
-/** Marks a new run as a race when it is the goal race of the plan. */
-export const markNewGoalRace = <R>(
-  sql: UserStoreSql<R>,
-  runId: string,
-): Effect.Effect<void, UserStoreError, R> =>
-  Effect.asVoid(sql.exec(`UPDATE runs SET is_race = 1 WHERE id = ? AND ${IS_GOAL_RACE}`, [runId]));
-
-/** Marks the stored runs that are the goal race of a new goal. */
-export const markStoredGoalRaces = <R>(
-  sql: UserStoreSql<R>,
-  changeSeq: number,
-): Effect.Effect<void, UserStoreError, R> =>
-  Effect.asVoid(
-    sql.exec(`UPDATE runs SET is_race = 1, change_seq = ? WHERE is_race = 0 AND ${IS_GOAL_RACE}`, [
-      changeSeq,
-    ]),
-  );

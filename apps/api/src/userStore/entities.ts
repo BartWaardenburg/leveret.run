@@ -48,14 +48,15 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
-import {
-  FIRST_PREDICTION_DAY,
-  markPredictionsStale,
-  markStoredGoalRaces,
-  recordCpSetting,
-} from "./predictionState.ts";
+import { FIRST_PREDICTION_DAY, markPredictionsStale, recordCpSetting } from "./predictionState.ts";
 import { releaseRoute } from "./runLink.ts";
-import { decodeRow, incrementChangeSeq, migrateStore, readTimeZone } from "./store.ts";
+import {
+  advanceGoalRuns,
+  decodeRow,
+  incrementChangeSeq,
+  migrateStore,
+  readTimeZone,
+} from "./store.ts";
 import { fillRunZones, freshFillRuns, type ZoneFill } from "./zoneFill.ts";
 
 const NullableFinite = Schema.NullOr(Schema.Finite);
@@ -897,7 +898,7 @@ export const putPlan = <R>(
         [goalRaceJson, blockWeeksJson, adaptationsJson, nowMs, changeSeq],
       );
       if (!isSameRace(input.goalRace, previousGoal)) {
-        yield* markStoredGoalRaces(sql, changeSeq);
+        yield* advanceGoalRuns(sql, previousGoal, input.goalRace, changeSeq);
         yield* markPredictionsStale(sql, FIRST_PREDICTION_DAY);
       }
 

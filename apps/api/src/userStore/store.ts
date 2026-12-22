@@ -7,11 +7,12 @@ import { StepKind } from "@leveret/contract/PreparedRun";
 import { RunSignature64, type RunStepResult, RunSurface, RunWeather } from "@leveret/contract/Runs";
 import { isDuplicateRun } from "@leveret/ingest/Duplicate";
 import {
-  CRITICAL_POWER_WINDOW_DAYS,
   type DatedPowerCurve,
   fitCriticalPowerFromWindow,
+  isInCriticalPowerWindow,
 } from "@leveret/models/CriticalPower";
 import { computeFitnessSeries, type DailyLoadInput } from "@leveret/models/Fitness";
+import { parseIsoDateToEpochDay } from "@leveret/models/IsoDate";
 import { computeRunLoad } from "@leveret/models/Load";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -41,9 +42,10 @@ import {
   type UserStoreSnapshot,
   type UserStoreSql,
 } from "./schema.ts";
-import { markNewGoalRace, markPredictionsStale } from "./predictionState.ts";
+import { markPredictionsStale, recordCpSetting } from "./predictionState.ts";
+import { isRaceRun, RaceChoice, type RaceGoal, readRaceGoal } from "./raceMark.ts";
 import { linkRecording, releaseRun } from "./runLink.ts";
-import { addDays, DEFAULT_TIME_ZONE, isTimeZone, localDateOf } from "../time/localDate.ts";
+import { DEFAULT_TIME_ZONE, isTimeZone, localDateOf } from "../time/localDate.ts";
 
 const MetaValueRow = Schema.Struct({ value: Schema.Finite });
 
@@ -87,7 +89,7 @@ const RawRunRow = Schema.Struct({
   scheduled_run_id: Schema.NullOr(Schema.String),
   time_zone: Schema.NullOr(Schema.String),
   local_date: Schema.NullOr(Schema.String),
-  is_race: Schema.Finite,
+  race_choice: Schema.NullOr(RaceChoice),
 });
 
 const RawRunCandidateRow = Schema.Struct({
@@ -290,8 +292,8 @@ export const migrateStore = <R>(
             currentVersion = migration.version;
           }
         }
-        if (previousVersion < DATED_FIT_VERSION && currentVersion >= DATED_FIT_VERSION) {
-          yield* refitAllRuns(sql);
+        if (previousVersion < PREDICTION_VERSION && currentVersion >= PREDICTION_VERSION) {
+          yield* completeVersion11(sql);
         }
         return { previousVersion, currentVersion };
       }),
@@ -436,56 +438,48 @@ const resolveEffectiveCpForLoad = (
 const durationLoad = (durationSec: number): number =>
   durationSec > 0 ? Math.round((durationSec / 60) * 10) / 10 : 0;
 
-/** The load of a run with one decimal, from its power samples or else from its duration. */
-export const computeStoredRunLoad = (
-  input: {
-    readonly strydCpWatts: number | null;
-    readonly averagePowerW: number | null;
-    readonly powerW: ReadonlyArray<number | null>;
-    readonly durationSec: number;
-  },
-  leveretCpWatts: number | null,
-): number => {
-  const effectiveCp = resolveEffectiveCpForLoad(leveretCpWatts, input);
-  if (effectiveCp !== null && input.powerW.length > 0) {
-    const result = computeRunLoad(input.powerW, effectiveCp);
-    if (result.validSeconds > 0) {
-      return Math.round(result.load * 10) / 10;
-    }
-  }
-  return durationLoad(input.durationSec);
+/**
+ * The load of a run at 1 W of critical power, or `null` without power
+ * samples. The load goes with one over the square of critical power, so this
+ * base gives the load for each critical power without the samples.
+ */
+export const loadBaseOf = (powerW: ReadonlyArray<number | null>): number | null => {
+  const { load, validSeconds } = computeRunLoad(powerW, 1);
+  return validSeconds > 0 ? load : null;
 };
 
-/** What the store knows of the power of a run without its samples. */
+/** The stored values of a run that give its load. */
 export interface StoredLoad {
-  readonly load: number;
+  readonly loadBase: number | null;
   readonly durationSec: number;
   readonly strydCpWatts: number | null;
   readonly averagePowerW: number | null;
 }
 
 /**
- * The stored load of a run for another fitted critical power, without its
- * samples. The load goes with one over the square of the critical power in
- * use, which is the Stryd value or the average power without a fitted one.
- * The error is the rounding of the stored load.
+ * The load of a run with one decimal, for a fitted critical power. Each write
+ * uses this function on the unrounded base, so an earlier critical power
+ * leaves no trace in the load.
  */
-export const rescaledLoad = (
-  stored: StoredLoad,
-  fromCpWatts: number | null,
-  toCpWatts: number | null,
-): number => {
-  if (stored.averagePowerW === null) {
-    return stored.load;
-  }
-  const from = resolveEffectiveCpForLoad(fromCpWatts, stored);
-  const to = resolveEffectiveCpForLoad(toCpWatts, stored);
-  if (from === to || from === null) {
-    return stored.load;
-  }
-  return to === null
+export const storedRunLoad = (stored: StoredLoad, leveretCpWatts: number | null): number => {
+  const cpWatts = resolveEffectiveCpForLoad(leveretCpWatts, stored);
+  return cpWatts === null || stored.loadBase === null
     ? durationLoad(stored.durationSec)
-    : Math.round(stored.load * (from / to) ** 2 * 10) / 10;
+    : Math.round((stored.loadBase / cpWatts ** 2) * 10) / 10;
+};
+
+/** The load of a run and the base that it comes from. */
+interface RunLoad {
+  readonly base: number | null;
+  readonly load: number;
+}
+
+const computeStoredRunLoad = (
+  input: Omit<StoredLoad, "loadBase"> & { readonly powerW: ReadonlyArray<number | null> },
+  leveretCpWatts: number | null,
+): RunLoad => {
+  const base = loadBaseOf(input.powerW);
+  return { base, load: storedRunLoad({ ...input, loadBase: base }, leveretCpWatts) };
 };
 
 /** Computes the daily load, fitness, fatigue and form of all runs again. */
@@ -579,7 +573,7 @@ const insertRunChildren = <R>(
 
 const buildRunInsertParams = (
   input: RecordRunInput,
-  runLoad: number,
+  { base, load }: RunLoad,
   signatureJson: string,
   changeSeq: number,
   timeZone: string,
@@ -599,7 +593,7 @@ const buildRunInsertParams = (
   input.averageCadenceSpm,
   input.elevationGainM,
   input.strydCpWatts,
-  runLoad,
+  load,
   signatureJson,
   input.sampleObjectKey,
   input.sampleSha256,
@@ -616,6 +610,7 @@ const buildRunInsertParams = (
   input.efficiencyWPerBpm ?? null,
   timeZone,
   localDate,
+  base,
 ];
 
 const insertRunAndUpdateFitness = <R>(
@@ -659,8 +654,8 @@ const insertRunAndUpdateFitness = <R>(
         average_speed_mps, average_cadence_spm, elevation_gain_m, stryd_cp_watts,
         load, signature_64, sample_object_key, sample_sha256, original_object_key,
         original_sha256, change_seq, family, title, shoe_id, effort, note, surface,
-        decoupling_pct, efficiency_w_per_bpm, time_zone, local_date
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        decoupling_pct, efficiency_w_per_bpm, time_zone, local_date, load_base
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       buildRunInsertParams(input, runLoad, signatureJson, changeSeq, timeZone, runDate),
     );
 
@@ -683,7 +678,6 @@ const insertRunAndUpdateFitness = <R>(
     if (Arr.some(existingCurves, (curve) => curve.date >= runDate)) {
       yield* recomputeCpAndLoadFromDate(sql, runDate, changeSeq);
     }
-    yield* markNewGoalRace(sql, input.id);
     yield* markPredictionsStale(sql, runDate);
 
     yield* recomputeFitnessDaily(sql, changeSeq);
@@ -887,6 +881,7 @@ const toStepResult = (row: typeof RawStepResultRow.Type): RunStepResult => ({
 
 const hydrateRun = (
   raw: typeof RawRunRow.Type,
+  goal: RaceGoal | null,
   bestPowers: ReadonlyArray<BestPowerInput>,
   stepResults: ReadonlyArray<RunStepResult>,
   settingsZone: string,
@@ -909,6 +904,7 @@ const hydrateRun = (
       raw.weather_json === null
         ? null
         : yield* decodeRow(WeatherJsonSchema, "hydrateRun.weather", raw.weather_json);
+    const localDate = runDayOf(raw, settingsZone);
     return {
       id: raw.id,
       sourceId: raw.source_id,
@@ -945,10 +941,13 @@ const hydrateRun = (
       originalDurationSec: raw.original_duration_sec,
       originalSummary,
       weather,
-      isRace: raw.is_race !== 0,
+      isRace: isRaceRun(
+        { choice: raw.race_choice, date: localDate, distanceM: raw.distance_m },
+        goal,
+      ),
       scheduledRunId: raw.scheduled_run_id,
       timeZone: raw.time_zone ?? settingsZone,
-      localDate: runDayOf(raw, settingsZone),
+      localDate,
       changeSeq: raw.change_seq,
     };
   });
@@ -965,6 +964,7 @@ export const listRuns = <R>(
     );
     const stepRows = yield* sql.exec("SELECT * FROM run_step_results ORDER BY step_index ASC");
     const settingsZone = yield* readTimeZone(sql);
+    const goal = yield* readRaceGoal(sql);
 
     const bpByRun = new Map<string, Array<BestPowerInput>>();
     for (const raw of bpRows) {
@@ -986,6 +986,7 @@ export const listRuns = <R>(
       Effect.flatMap(decodeRow(RawRunRow, "listRuns.runs", raw), (decoded) =>
         hydrateRun(
           decoded,
+          goal,
           bpByRun.get(decoded.id) ?? [],
           stepsByRun.get(decoded.id) ?? [],
           settingsZone,
@@ -1024,7 +1025,13 @@ export const getRun = <R>(
     const stepResults = yield* Effect.forEach(stepRows, (raw) =>
       Effect.map(decodeRow(RawStepResultRow, "getRun.stepResults", raw), toStepResult),
     );
-    return yield* hydrateRun(decoded, bestPowers, stepResults, yield* readTimeZone(sql));
+    return yield* hydrateRun(
+      decoded,
+      yield* readRaceGoal(sql),
+      bestPowers,
+      stepResults,
+      yield* readTimeZone(sql),
+    );
   });
 
 const assertShoeExists = <R>(
@@ -1042,6 +1049,10 @@ const assertShoeExists = <R>(
           });
         }
       });
+
+/** The race choice of a patch, or `null` for a patch that keeps the stored choice. */
+const raceChoiceOf = ({ isRace }: StoredRunPatch): "yes" | "no" | null =>
+  isRace === undefined ? null : isRace ? "yes" : "no";
 
 /** The run with the values of the patch. An absent key keeps the stored value. */
 const patchedRun = (existing: StoredRun, patch: StoredRunPatch): StoredRun => ({
@@ -1074,7 +1085,7 @@ export const updateRun = <R>(
       yield* sql.exec(
         `UPDATE runs
          SET title = ?, family = ?, shoe_id = ?, effort = ?, note = ?, surface = ?,
-             is_race = ?, change_seq = ?
+             race_choice = COALESCE(?, race_choice), change_seq = ?
          WHERE id = ?`,
         [
           next.title,
@@ -1083,7 +1094,7 @@ export const updateRun = <R>(
           next.effort,
           next.note,
           next.surface,
-          next.isRace ? 1 : 0,
+          raceChoiceOf(patch),
           changeSeq,
           runId,
         ],
@@ -1100,7 +1111,7 @@ const RunCpRecomputeRow = Schema.Struct({
   id: Schema.String,
   started_at: Schema.Finite,
   local_date: Schema.NullOr(Schema.String),
-  load: Schema.Finite,
+  load_base: NullableFinite,
   duration_sec: Schema.Finite,
   stryd_cp_watts: NullableFinite,
   average_power_w: NullableFinite,
@@ -1124,9 +1135,18 @@ const writeStoredFit = <R>(
 
 /** Tells if the window of a run on `date` holds `fromDate`. `null` stands for each day. */
 const isReachedFrom = (date: string, fromDate: string | null): boolean =>
-  fromDate === null || (date >= fromDate && date <= addDays(fromDate, CRITICAL_POWER_WINDOW_DAYS));
+  fromDate === null ||
+  isInCriticalPowerWindow(
+    parseIsoDateToEpochDay(fromDate) ?? Number.NaN,
+    parseIsoDateToEpochDay(date) ?? Number.NaN,
+  );
 
-/** Stores another fit of a run and the load that follows from it. Gives `true` when a value changed. */
+/**
+ * Stores another fit of a run and the load that follows from it. Gives `true`
+ * when a value changed. The run document holds the load and the effect on the
+ * prediction, which both use the fit. So another critical power gives the run
+ * the new `change_seq`, also with an equal load. No run document holds W'.
+ */
 const writeRefit = <R>(
   sql: UserStoreSql<R>,
   row: typeof RunCpRecomputeRow.Type,
@@ -1134,21 +1154,21 @@ const writeRefit = <R>(
   changeSeq: number,
 ): Effect.Effect<boolean, UserStoreError, R> =>
   Effect.gen(function* () {
-    if (fit.cpWatts === row.leveret_cp_watts && fit.wPrimeJoules === row.w_prime_joules) {
+    const sameCp = fit.cpWatts === row.leveret_cp_watts;
+    if (sameCp && fit.wPrimeJoules === row.w_prime_joules) {
       return false;
     }
     yield* writeStoredFit(sql, row.id, fit, changeSeq);
-    const load = rescaledLoad(
-      {
-        load: row.load,
-        durationSec: row.duration_sec,
-        strydCpWatts: row.stryd_cp_watts,
-        averagePowerW: row.average_power_w,
-      },
-      row.leveret_cp_watts,
-      fit.cpWatts,
-    );
-    if (load !== row.load) {
+    if (!sameCp) {
+      const load = storedRunLoad(
+        {
+          loadBase: row.load_base,
+          durationSec: row.duration_sec,
+          strydCpWatts: row.stryd_cp_watts,
+          averagePowerW: row.average_power_w,
+        },
+        fit.cpWatts,
+      );
       yield* sql.exec("UPDATE runs SET load = ?, change_seq = ? WHERE id = ?", [
         load,
         changeSeq,
@@ -1173,7 +1193,7 @@ const recomputeCpAndLoadFromDate = <R>(
     const settingsZone = yield* readTimeZone(sql);
     const curves = yield* loadDatedPowerCurves(sql);
     const runRows = yield* sql.exec(
-      `SELECT r.id, r.started_at, r.local_date, r.load, r.duration_sec, r.stryd_cp_watts,
+      `SELECT r.id, r.started_at, r.local_date, r.load_base, r.duration_sec, r.stryd_cp_watts,
               r.average_power_w, c.leveret_cp_watts, c.w_prime_joules
        FROM runs r
        LEFT JOIN cp_history c ON c.run_id = r.id
@@ -1191,14 +1211,115 @@ const recomputeCpAndLoadFromDate = <R>(
     return changed;
   });
 
-/** The version from which each critical power is the fit of its day with all runs up to it. */
-const DATED_FIT_VERSION = 11;
+const GoalRunRow = Schema.Struct({
+  id: Schema.String,
+  started_at: Schema.Finite,
+  local_date: Schema.NullOr(Schema.String),
+  distance_m: Schema.Finite,
+  race_choice: Schema.NullOr(RaceChoice),
+});
 
-/** Fits each run of a store from before `DATED_FIT_VERSION`, with its W', load and daily series. */
-const refitAllRuns = <R>(sql: UserStoreSql<R>): Effect.Effect<void, UserStoreError, R> =>
+/**
+ * Gives `changeSeq` to each run whose race mark changes with another goal.
+ * Gives `true` when there is such a run.
+ */
+export const advanceGoalRuns = <R>(
+  sql: UserStoreSql<R>,
+  previous: RaceGoal | null,
+  next: RaceGoal | null,
+  changeSeq: number,
+): Effect.Effect<boolean, UserStoreError, R> =>
   Effect.gen(function* () {
+    const settingsZone = yield* readTimeZone(sql);
+    let changed = false;
+    for (const raw of yield* sql.exec(
+      "SELECT id, started_at, local_date, distance_m, race_choice FROM runs",
+    )) {
+      const row = yield* decodeRow(GoalRunRow, "advanceGoalRuns", raw);
+      const run = {
+        choice: row.race_choice,
+        date: runDayOf(row, settingsZone),
+        distanceM: row.distance_m,
+      };
+      if (isRaceRun(run, previous) !== isRaceRun(run, next)) {
+        yield* sql.exec("UPDATE runs SET change_seq = ? WHERE id = ?", [changeSeq, row.id]);
+        changed = true;
+      }
+    }
+    return changed;
+  });
+
+const LoadBaseRow = Schema.Struct({
+  id: Schema.String,
+  load: Schema.Finite,
+  duration_sec: Schema.Finite,
+  stryd_cp_watts: NullableFinite,
+  average_power_w: NullableFinite,
+  leveret_cp_watts: NullableFinite,
+});
+
+/**
+ * Gives each run of an older store a load base from its rounded load and the
+ * critical power of that load. The base keeps this one rounding of at most
+ * 0.05, and no later change adds another. A trim, a restore or a zone fill
+ * with the samples writes the exact base.
+ */
+const fillLoadBases = <R>(sql: UserStoreSql<R>): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const rows = yield* sql.exec(
+      `SELECT r.id, r.load, r.duration_sec, r.stryd_cp_watts, r.average_power_w, c.leveret_cp_watts
+       FROM runs r LEFT JOIN cp_history c ON c.run_id = r.id`,
+    );
+    for (const raw of rows) {
+      const row = yield* decodeRow(LoadBaseRow, "fillLoadBases", raw);
+      const cpWatts = resolveEffectiveCpForLoad(row.leveret_cp_watts, {
+        strydCpWatts: row.stryd_cp_watts,
+        averagePowerW: row.average_power_w,
+      });
+      const isDurationLoad =
+        row.average_power_w === null && row.load === durationLoad(row.duration_sec);
+      if (cpWatts !== null && !isDurationLoad) {
+        yield* sql.exec("UPDATE runs SET load_base = ? WHERE id = ?", [
+          row.load * cpWatts ** 2,
+          row.id,
+        ]);
+      }
+    }
+  });
+
+const ManualCpRow = Schema.Struct({ manual_cp_watts: NullableFinite });
+
+/** The settings of an older store tell no day for the manual value, so it starts today. */
+const dateManualCp = <R>(sql: UserStoreSql<R>): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const first = Arr.head(
+      yield* sql.exec(
+        "SELECT manual_cp_watts FROM user_settings WHERE id = 1 AND cp_mode = 'manual'",
+      ),
+    );
+    if (Option.isSome(first)) {
+      const row = yield* decodeRow(ManualCpRow, "dateManualCp", first.value);
+      const today = localDateOf(yield* Clock.currentTimeMillis, yield* readTimeZone(sql));
+      yield* recordCpSetting(sql, today, { cpMode: "manual", manualCpWatts: row.manual_cp_watts });
+    }
+  });
+
+/** The version that adds the predictions. */
+const PREDICTION_VERSION = 11;
+
+/**
+ * Fills the values of version 11 that need code: the load bases, the day of a
+ * manual critical power, the fit of each run with its load, and the change
+ * numbers of the runs that match the stored goal.
+ */
+const completeVersion11 = <R>(sql: UserStoreSql<R>): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    yield* fillLoadBases(sql);
+    yield* dateManualCp(sql);
     const nextChangeSeq = (yield* readMetaInteger(sql, "change_seq")) + 1;
-    if (yield* recomputeCpAndLoadFromDate(sql, null, nextChangeSeq)) {
+    const refitted = yield* recomputeCpAndLoadFromDate(sql, null, nextChangeSeq);
+    const marked = yield* advanceGoalRuns(sql, null, yield* readRaceGoal(sql), nextChangeSeq);
+    if (refitted || marked) {
       yield* recomputeFitnessDaily(sql, yield* incrementChangeSeq(sql));
     }
   });
@@ -1277,7 +1398,7 @@ const resolveUpdatedRunLoad = (
   existing: StoredRun,
   update: StoredRunMetricsUpdate,
   leveretCpWatts: number | null,
-): number =>
+): RunLoad =>
   computeStoredRunLoad(
     {
       strydCpWatts: existing.strydCpWatts,
@@ -1367,6 +1488,7 @@ export const applyRunMetricsUpdate = <R>(
              average_cadence_spm = ?,
              elevation_gain_m = ?,
              load = ?,
+             load_base = ?,
              signature_64 = ?,
              decoupling_pct = ?,
              efficiency_w_per_bpm = ?,
@@ -1386,7 +1508,8 @@ export const applyRunMetricsUpdate = <R>(
           update.averageSpeedMps,
           update.averageCadenceSpm,
           update.elevationGainM,
-          nextLoad,
+          nextLoad.load,
+          nextLoad.base,
           signatureJson,
           update.decouplingPct,
           update.efficiencyWPerBpm,

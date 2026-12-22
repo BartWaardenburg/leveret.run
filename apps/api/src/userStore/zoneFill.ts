@@ -21,7 +21,7 @@ import {
   migrateStore,
   readMetaInteger,
   recomputeFitnessDaily,
-  rescaledLoad,
+  storedRunLoad,
   type StoredLoad,
 } from "./store.ts";
 
@@ -31,7 +31,7 @@ const FillRow = Schema.Struct({
   id: Schema.String,
   started_at: Schema.Finite,
   local_date: Schema.NullOr(Schema.String),
-  load: Schema.Finite,
+  load_base: NullableFinite,
   duration_sec: Schema.Finite,
   stryd_cp_watts: NullableFinite,
   average_power_w: NullableFinite,
@@ -57,10 +57,10 @@ export interface ZoneFillRun extends StoredLoad {
   readonly trimEndSec: number | null;
 }
 
-/** The load of a run for a fitted critical power, computed from its samples. */
+/** The load base of a run, computed from its samples. `null` without power. */
 export interface ZoneFillLoad {
   readonly runId: string;
-  readonly load: number;
+  readonly loadBase: number | null;
 }
 
 /** The runs whose loads a fill needs, and the `change_seq` of the store at the read. */
@@ -130,7 +130,7 @@ const planFill = <R>(
   Effect.gen(function* () {
     const rows = yield* Effect.forEach(
       yield* sql.exec(
-        `SELECT r.id, r.started_at, r.local_date, r.load, r.duration_sec, r.stryd_cp_watts,
+        `SELECT r.id, r.started_at, r.local_date, r.load_base, r.duration_sec, r.stryd_cp_watts,
                 r.average_power_w, r.sample_object_key, r.trim_start_sec, r.trim_end_sec,
                 c.leveret_cp_watts
          FROM runs r
@@ -162,7 +162,7 @@ const planFill = <R>(
           previousCpWatts: row.leveret_cp_watts,
           leveretCpWatts: cpWatts,
           wPrimeJoules,
-          load: row.load,
+          loadBase: row.load_base,
           durationSec: row.duration_sec,
           strydCpWatts: row.stryd_cp_watts,
           averagePowerW: row.average_power_w,
@@ -208,15 +208,6 @@ export const freshFillRuns = <R>(
     return runs;
   });
 
-/**
- * The load of a run after the fill. A run without a load from its samples
- * takes the stored load for the new critical power.
- */
-const filledLoad = (run: FilledRun, loads: ReadonlyMap<string, number>): number =>
-  run.previousCpWatts === run.leveretCpWatts
-    ? run.load
-    : (loads.get(run.runId) ?? rescaledLoad(run, run.previousCpWatts, run.leveretCpWatts));
-
 const writeZone = <R>(
   sql: UserStoreSql<R>,
   { date, runId }: FilledRun,
@@ -245,9 +236,11 @@ export const fillRunZones = <R>(
   loads: ReadonlyArray<ZoneFillLoad>,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
-    const loadByRun = new Map(Arr.map(loads, (entry) => [entry.runId, entry.load] as const));
+    const baseByRun = new Map(Arr.map(loads, (entry) => [entry.runId, entry.loadBase] as const));
     for (const run of runs) {
-      const load = filledLoad(run, loadByRun);
+      // A run whose samples cannot be read keeps its stored base.
+      const read = baseByRun.get(run.runId);
+      const loadBase = read === undefined ? run.loadBase : read;
       if (run.takesZone) {
         yield* writeZone(sql, run, timeZone);
       }
@@ -256,8 +249,9 @@ export const fillRunZones = <R>(
         run.runId,
       ]);
       if (run.takesZone || run.previousCpWatts !== run.leveretCpWatts) {
-        yield* sql.exec("UPDATE runs SET load = ?, change_seq = ? WHERE id = ?", [
-          load,
+        yield* sql.exec("UPDATE runs SET load = ?, load_base = ?, change_seq = ? WHERE id = ?", [
+          storedRunLoad({ ...run, loadBase }, run.leveretCpWatts),
+          loadBase,
           changeSeq,
           run.runId,
         ]);

@@ -450,9 +450,10 @@ export const LATEST_SCHEMA_VERSION = 11;
  * adds the tombstones of deleted scheduled runs and of deleted runs, adds the plan link, the time
  * zone and the local date to `runs`, and adds the time zone and the power zone boundaries to
  * `user_settings`.
- * Version 11 adds the stored race predictions, the critical power settings by day, the race mark on
- * `runs`, and the W' on `cp_history`. Each prediction starts old, so the first read computes it. The
- * migration also fits the critical power of each stored run again, with all runs up to its day.
+ * Version 11 adds the stored race predictions, the critical power settings by day, the W' on
+ * `cp_history`, and on `runs` the race choice of the runner and the load base. Each prediction starts
+ * old, so the first read computes it. `completeVersion11` in `store.ts` fills the values that need
+ * code.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -734,9 +735,9 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
     version: 11,
     statements: [
       `ALTER TABLE cp_history ADD COLUMN w_prime_joules REAL`,
-      `ALTER TABLE runs ADD COLUMN is_race INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE runs ADD COLUMN race_choice TEXT`,
+      `ALTER TABLE runs ADD COLUMN load_base REAL`,
       `CREATE TABLE predictions (
-        id TEXT PRIMARY KEY NOT NULL,
         date TEXT NOT NULL,
         distance_m REAL NOT NULL,
         run_id TEXT,
@@ -753,6 +754,11 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         model_version TEXT NOT NULL
       ) STRICT`,
       `CREATE INDEX idx_predictions_distance_date ON predictions (distance_m, date)`,
+      // A row without a run is the state at the start of a day.
+      `CREATE UNIQUE INDEX idx_predictions_run ON predictions (run_id, distance_m)
+       WHERE run_id IS NOT NULL`,
+      `CREATE UNIQUE INDEX idx_predictions_state ON predictions (date, distance_m)
+       WHERE run_id IS NULL`,
       `CREATE TABLE race_predictions (
         run_id TEXT PRIMARY KEY NOT NULL,
         date TEXT NOT NULL,
@@ -774,8 +780,6 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         cp_mode TEXT NOT NULL,
         manual_cp_watts REAL
       ) STRICT`,
-      `INSERT INTO cp_settings (date, cp_mode, manual_cp_watts)
-       SELECT '0001-01-01', cp_mode, manual_cp_watts FROM user_settings WHERE cp_mode = 'manual'`,
       `CREATE TABLE prediction_state (
         id INTEGER PRIMARY KEY NOT NULL,
         stale_from TEXT,

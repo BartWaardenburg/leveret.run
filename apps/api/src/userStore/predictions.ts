@@ -11,6 +11,7 @@ import { PredictionRefusal } from "@leveret/contract/Prediction";
 import type { GoalRace } from "@leveret/contract/Plan";
 import { CpMode } from "@leveret/contract/Settings";
 import {
+  isPredictedDistance,
   type Prediction,
   PREDICTION_MODEL,
   type PredictionModel,
@@ -32,6 +33,7 @@ import { effectiveCpWatts } from "../plan/effectiveCp.ts";
 import { addDays, localDateOf } from "../time/localDate.ts";
 import { getPlan } from "./entities.ts";
 import { FIRST_PREDICTION_DAY } from "./predictionState.ts";
+import { isRaceRun, RaceChoice } from "./raceMark.ts";
 import type {
   PredictionSource,
   SqlParam,
@@ -63,7 +65,7 @@ const RunRow = Schema.Struct({
   distance_m: Schema.Finite,
   average_power_w: NullableFinite,
   average_speed_mps: NullableFinite,
-  is_race: Schema.Finite,
+  race_choice: Schema.NullOr(RaceChoice),
 });
 
 const CurvePointRow = Schema.Struct({
@@ -144,6 +146,7 @@ const groupByRun = <Row extends { readonly run_id: string }, Value>(
 
 const loadHistoryRuns = <R>(
   sql: UserStoreSql<R>,
+  goalRace: GoalRace | null,
 ): Effect.Effect<ReadonlyArray<HistoryRun>, UserStoreError, R> =>
   Effect.gen(function* () {
     const settingsZone = yield* readTimeZone(sql);
@@ -152,7 +155,7 @@ const loadHistoryRuns = <R>(
       "predictions.runs",
       yield* sql.exec(
         `SELECT id, started_at, local_date, duration_sec, distance_m, average_power_w,
-                average_speed_mps, is_race
+                average_speed_mps, race_choice
          FROM runs`,
       ),
     );
@@ -172,18 +175,21 @@ const loadHistoryRuns = <R>(
       ),
       (row) => ({ distanceM: row.distance_m, seconds: row.elapsed_seconds }),
     );
-    return Arr.map(runs, (row) => ({
-      id: row.id,
-      date: runDayOf(row, settingsZone),
-      startedAtMs: row.started_at,
-      durationSec: row.duration_sec,
-      distanceM: row.distance_m,
-      averagePowerW: row.average_power_w,
-      averageSpeedMps: row.average_speed_mps,
-      isRace: row.is_race !== 0,
-      powerCurve: curves.get(row.id) ?? [],
-      efforts: efforts.get(row.id) ?? [],
-    }));
+    return Arr.map(runs, (row) => {
+      const date = runDayOf(row, settingsZone);
+      return {
+        id: row.id,
+        date,
+        startedAtMs: row.started_at,
+        durationSec: row.duration_sec,
+        distanceM: row.distance_m,
+        averagePowerW: row.average_power_w,
+        averageSpeedMps: row.average_speed_mps,
+        isRace: isRaceRun({ choice: row.race_choice, date, distanceM: row.distance_m }, goalRace),
+        powerCurve: curves.get(row.id) ?? [],
+        efforts: efforts.get(row.id) ?? [],
+      };
+    });
   });
 
 type CpSetting = typeof CpSettingRow.Type;
@@ -213,9 +219,17 @@ const chooseCpFrom =
       : { watts, source: effectiveCpWatts(setting, null) === null ? "fitted" : "manual" };
   };
 
-/** The distance of the goal race in meters, to 0.1 m. */
-const goalDistanceM = (goalRace: GoalRace | null): number | null =>
-  goalRace === null ? null : Math.round(goalRace.distanceKm * 10_000) / 10;
+/**
+ * The distance of the goal race in meters, to 0.1 m. A distance outside the
+ * model keeps its digits, because the rounded one can be inside the limits.
+ */
+const goalDistanceM = (goalRace: GoalRace | null): number | null => {
+  if (goalRace === null) {
+    return null;
+  }
+  const meters = goalRace.distanceKm * 1000;
+  return isPredictedDistance(meters) ? Math.round(meters * 10) / 10 : meters;
+};
 
 const readGoalRace = <R>(
   sql: UserStoreSql<R>,
@@ -251,10 +265,9 @@ const writeHistory = <R>(
   Effect.gen(function* () {
     for (const { cp, date, distanceM, prediction, run } of points) {
       yield* sql.exec(
-        `INSERT INTO predictions (id, date, distance_m, run_id, started_at, ${PREDICTION_COLUMNS})
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO predictions (date, distance_m, run_id, started_at, ${PREDICTION_COLUMNS})
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          `${date}|${distanceM}|${run?.id ?? "state"}`,
           date,
           distanceM,
           run?.id ?? null,
@@ -322,7 +335,7 @@ const refreshPredictions = <R>(
     const settings = yield* readCpSettings(sql);
     const history = predictionHistory(
       {
-        runs: yield* loadHistoryRuns(sql),
+        runs: yield* loadHistoryRuns(sql, goalRace),
         distancesM: Arr.dedupe([...STANDARD_DISTANCES_M, ...(goalM === null ? [] : [goalM])]),
         stateDates: Arr.map(settings, (entry) => entry.date),
         chooseCp: chooseCpFrom(settings),
