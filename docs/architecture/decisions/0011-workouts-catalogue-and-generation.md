@@ -82,9 +82,10 @@ The rules have the version `rules-v1`. A change of a rule or of a number changes
 
 - `POST /plan/generate` needs a goal race and a critical power. It refuses with 400 and a `reason`: `no-goal`, `race-in-past`, `race-too-far` (more than 52 weeks) or `no-cp`.
 - The phases are base, build, peak, taper and race. A race of 15 km or more has 2 taper weeks. A shorter race has 1.
-- Each fourth week of base and build is a deload week with 80 percent of the load.
+- A deload week has 80 percent of the load. The count goes back from the last week before the taper: 3 loading weeks, then 1 deload week. So the last 3 weeks before the taper always load, in the peak too.
+- The first 2 weeks of a plan are never a deload week. A plan can then start with 4 or 5 loading weeks. All later blocks have at most 3.
 - A week can rise by 6 percent, and only in the last 24 weeks before the race. An earlier week holds its load. A rise over 40 weeks gives a load that nobody asked for.
-- The first week starts from the mean load of the last 4 full weeks. With a shorter history it starts from 7 times the fitness. It is at least 80.
+- The first week starts from the mean load of the last 4 full weeks, or of the 2 or 3 full weeks that exist. With fewer it starts from 7 times the fitness. It is at least 80.
 - The load of a normal week stops at a value for the race distance: 350 (5 km), 400 (10 km), 500 (half marathon) or 600 (longer). A runner who starts above it can rise by 10 percent.
 - The taper weeks have 75 and 55 percent of the highest load. The race week has 40 percent, without the race.
 - The fitness limits come after these numbers and can only lower a week. The calculation treats added load as load on the last day of the week, which is the strictest case.
@@ -94,12 +95,16 @@ The rules have the version `rules-v1`. A change of a rule or of a number changes
 #### The run days
 
 - The run days are the most frequent weekdays of the last 8 weeks, from 3 to 6 days. The long run goes on the usual day of the long runs.
+- With fewer than 8 full weeks of history, only those weeks give the number of run days.
 - A runner without a history gets Tuesday, Thursday and Sunday.
 - There is no run on the 2 days before the race and on the race day.
 
 #### The long run
 
-- It rises by 2 km from week to week, only as late as the race needs it. Until then it stays at or below 75 percent of its cap.
+- The rise to the cap is spread over all full weeks. The step is the distance to the cap divided by the full weeks that are left, this week included. It is a whole number from 0 to 2 km.
+- The last full week before the taper has the cap, when steps of 2 km can reach it. After a week that was cut, the next steps grow.
+- A new plan starts at 75 percent of the cap or lower, also for a runner who already runs longer. From its fifth week on, a plan that is built again goes on from the longest run of the last 4 weeks.
+- A deload week has 75 percent of the last full week.
 - The cap is 14 km (5 km race), 18 km (10 km), 24 km (half marathon) or 32 km (marathon and longer).
 - It is at most 3 hours and at most 50 percent of the load of the week.
 - In the 14 days before the race it is at most 60 percent of the longest one. In the 6 days before the race there is none.
@@ -108,13 +113,26 @@ The rules have the version `rules-v1`. A change of a rule or of a number changes
 
 #### The hard runs
 
-- A runner with a fitness below 20 gets no hard run.
+- A runner with a fitness below 20 gets no hard run. A runner with a short history also needs 28 days since the first run.
 - A runner with fewer than 6 runs in the last 28 days first gets 3 weeks without a hard run.
 - A normal week has 1 hard run, or 2 from 5 run days. A deload or a taper week has at most 1.
 - Two hard runs have at least 2 days between them. The last hard run is 4 days before the race or earlier.
 - The load of a hard run is at most 1.5 times the fitness, with 40 as the lowest limit. It is also at most 30 percent of the week.
 - The templates are tempo and steady repeats (base), threshold and steady repeats (build), VO2 and threshold repeats (peak), and threshold repeats (taper). A template that does not fit gives its place to the next one.
 - A run with 90 percent of its work time inside the target raises the next run of the template. Below 70 percent it lowers the next one. After 28 days the template starts again from its default.
+
+#### A short history
+
+Fitness starts at 0 on the day of the first stored run. It then rises without a rise in training. With a constant daily load `L`, it rises 0.35 `L` in the 28 days up to day 42, and 0.18 `L` in the 28 days up to day 70.
+
+- A week has a short history when it starts less than 70 days after the first run with a load. A gap in an old history does not make it short.
+- The 2 limits on the rise of fitness do not apply to such a week. Its limit is the mean load of the last 2 to 4 full weeks. Each normal week after the first can add 6 percent.
+- With fewer than 2 full weeks, all limits apply and the plan starts low.
+- The hard runs read the fitness without its start at 0: the fitness divided by `1 - e^(-days / 42)`. The form for the workout of a day uses the same correction. Without it, a normal week looks like a form that needs recovery.
+- The correction trusts a few weeks of data. The minimum of 28 days before the first hard run limits that risk.
+- The suggestion for a day without a plan uses the mean load as the budget of its week.
+
+The numbers 70, 28 and 2 are choices of Leveret.
 
 #### Easy runs and adaptations
 
@@ -170,8 +188,8 @@ An empty list means that the day has its run, or that rest fits better.
 - The limit of one run also counts for a suggested long run. A runner with a low fitness then gets an easy run in its place.
 - A runner with a fitness near 25 stays at `2 x 4 min threshold` for the whole plan, and VO2 repeats never fit.
 - With few run days, 75 minutes is the limit of an easy run. A runner with a high fitness and 5 run days then loses some fitness in the base phase.
-- After a fast rise of load, the 4-week limit can leave no load for this week. The plan then has rest days, and the suggestion is empty.
-- Fitness starts at 0 on the day of the first stored run. A trained runner with 3 weeks of history looks like a runner with a fast rise. The first weeks of the plan can then have 1 or 2 runs. An import of older runs solves it.
+- After a fast rise of load in a history of 70 days or more, the 4-week limit can leave no load for this week. The plan then has rest days, and the suggestion is empty.
+- A runner with fewer than 2 full weeks of history starts at a low load, also when the runner is trained. An import of older runs solves it.
 
 ### Validation of each generated workout
 
