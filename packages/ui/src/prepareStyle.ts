@@ -155,7 +155,6 @@ button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A
 .rr-prep-balance-plot svg { display: block; width: 100%; height: 120px; }
 .rr-prep-balance-plot svg * { vector-effect: non-scaling-stroke; }
 .rr-prep-balance-dot { position: absolute; width: 8px; height: 8px; border: 1.8px solid var(--color-ink); border-radius: 50%; background: var(--color-surface); transform: translate(-50%, -50%); }
-.rr-prep-balance-note { margin: 0; color: var(--color-muted); font-size: 11.5px; line-height: 16px; }
 .rr-prep-balance-rep { position: absolute; bottom: 6px; color: var(--color-ink); font-size: 10px; font-weight: 500; line-height: 12px; white-space: nowrap; transform: translateX(-50%); }
 .rr-prep-balance-floor { position: absolute; top: 0; right: 0; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 5px; background: var(--color-ink); color: var(--color-surface); font-size: 11px; font-weight: 500; line-height: 14px; white-space: nowrap; }
 .rr-prep-balance-safety { position: absolute; right: 12px; bottom: 12px; color: var(--color-deep-heather); font-size: 10px; font-weight: 500; line-height: 12px; }

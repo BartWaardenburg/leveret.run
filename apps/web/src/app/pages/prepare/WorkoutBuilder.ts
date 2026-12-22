@@ -774,16 +774,15 @@ const balanceChart = <M>(
 const readout = <M>(h: Html.H<M>, label: string, value: string) =>
   h.div.key(label).children(h.dt(label), h.dd(value));
 
-/**
- * The line under the title of the W' card: how work drains W', and the
- * share of the gap that the first recovery step gives back.
- */
-const balanceNote = (built: Workout, physiology: Physiology): string => {
+/** The share of the W' gap that the first recovery step gives back, or `null` without such a step. */
+const recoveryReadout = <M>(h: Html.H<M>, built: Workout, physiology: Physiology) => {
   const recovery = firstRecovery(built, physiology);
-  const minutes = recovery === null ? 0 : recovery.seconds / 60;
-  return recovery === null
-    ? "Work drains W\u2032 only above CP."
-    : `Work drains W\u2032 only above CP. Each ${numberText(minutes, Number.isInteger(minutes) ? 0 : 1)} min recovery gives back ${pctText(recovery.share)} of the gap.`;
+  if (recovery === null) {
+    return null;
+  }
+  const minutes = recovery.seconds / 60;
+  const time = numberText(minutes, Number.isInteger(minutes) ? 0 : 1);
+  return readout(h, "Recovery gain", `${pctText(recovery.share)} in ${time} min`);
 };
 
 /**
@@ -811,10 +810,7 @@ const balanceCard = <M>(
     .attr("aria-label", "W' balance")
     .children(
       h.div.class("rr-prep-balance-head").children(
-        h.div(
-          h.h3("Live W\u2032 balance stress test"),
-          h.p.class("rr-prep-balance-note").children(balanceNote(built, physiology)),
-        ),
+        h.h3("Live W\u2032 balance stress test"),
         h.span
           .class("rr-prep-verdict")
           .attr("data-ok", String(verdict.ok))
@@ -850,6 +846,7 @@ const balanceCard = <M>(
               ),
           readout(h, "Finish", pctText(finish)),
         ),
+          recoveryReadout(h, built, physiology),
       verdict.ok
         ? null
         : h.p

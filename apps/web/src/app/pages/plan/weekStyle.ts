@@ -10,7 +10,7 @@ export const weekStyle = `
 .rr-cal-link { align-self: start; }
 .rr-cal-pager { display: flex; gap: 6px; margin-left: auto; }
 .rr-cal-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
-.rr-cal-body { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 12px 20px; align-items: start; }
+.rr-cal-body { display: grid; grid-template-columns: minmax(0, 1fr) 18.5em; gap: 12px 20px; align-items: start; }
 .rr-cal-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .rr-cal-row h3 { margin: 0 0 8px; font-size: 13px; line-height: 16px; }
 .rr-cal-row h3 span { margin-left: 6px; color: var(--color-muted); font-size: 12px; font-weight: 500; }
@@ -40,16 +40,19 @@ export const weekStyle = `
 .rr-cal-volume thead th { color: var(--color-label); font-size: var(--text-micro); line-height: 12px; }
 .rr-cal-volume .rr-strong { font-weight: 600; }
 .rr-cal-choice { display: grid; gap: 12px; }
-.rr-cal-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 12px; }
+.rr-cal-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.7em, 1fr)); gap: 12px; }
 .rr-cal-params:empty { display: none; }
 .rr-cal-choice .rr-prep-mini { display: block; width: 100%; height: 34px; }
 .rr-cal-edit { display: flex; flex-wrap: wrap; gap: 8px; }
-@container (max-width: 1160px) {
+@container (max-width: 89em) {
   .rr-cal-body { grid-template-columns: minmax(0, 1fr); }
 }
-@container (max-width: 860px) {
+@container (max-width: 66em) {
   .rr-cal-row ul { grid-template-columns: minmax(0, 1fr); }
   .rr-cal-day { min-height: 0; }
-  .rr-cal-volume { width: 100%; max-width: 260px; margin-left: auto; table-layout: fixed; }
+  .rr-cal-volume { width: 100%; max-width: 20em; margin-left: auto; table-layout: fixed; }
+}
+@container (max-width: 66em) and (min-width: 900px) {
+  .rr-cal-row ul { grid-template-columns: repeat(auto-fill, minmax(14em, 1fr)); }
 }
 `;

@@ -520,15 +520,15 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-plan-goal-name h2 { margin: 0; font-family: var(--font-serif); font-size: 22px; font-weight: 600; letter-spacing: -0.01em; line-height: 26px; }
 .rr-plan-goal-name span { color: var(--color-muted); font-size: 15px; font-weight: 500; line-height: 26px; }
 .rr-plan-goal-stats { display: flex; flex-wrap: wrap; gap: 12px 16px; margin: 14px 0 0; }
-.rr-plan-goal-stats > div { display: flex; flex: none; flex-direction: column; gap: 4px; width: 150px; }
-.rr-plan-goal-stats > div:nth-child(2) { width: 260px; }
-.rr-plan-goal-stats > div:nth-child(3) { width: 180px; }
+.rr-plan-goal-stats > div { display: flex; flex: none; flex-direction: column; gap: 4px; width: 11.6em; max-width: 100%; }
+.rr-plan-goal-stats > div:nth-child(2) { width: 20em; }
+.rr-plan-goal-stats > div:nth-child(3) { width: 13.9em; }
 .rr-plan-goal-stats dt { color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
 .rr-plan-goal-stats dd { margin: 0; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; }
 .rr-plan-goal-stats dd[data-tone="in"] { color: var(--color-olive); }
-.rr-plan-goal-stats .rr-plan-goal-value { display: flex; align-items: baseline; gap: 4px; color: var(--color-ink); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 32px; white-space: nowrap; }
+.rr-plan-goal-stats .rr-plan-goal-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; color: var(--color-ink); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 32px; white-space: nowrap; }
 .rr-plan-goal-stats .rr-plan-goal-facts { display: flex; flex-wrap: wrap; gap: 0 16px; }
-.rr-plan-goal-stats .rr-plan-cp { display: grid; gap: 4px; width: 120px; margin: 4px 0 0; }
+.rr-plan-goal-stats .rr-plan-cp { display: grid; gap: 4px; width: 9.3em; margin: 4px 0 0; }
 .rr-plan-cp > div { display: flex; align-items: baseline; justify-content: space-between; }
 .rr-plan-goal-stats .rr-plan-cp dt { color: var(--color-muted); font-size: 12px; letter-spacing: 0; line-height: 16px; text-transform: none; }
 .rr-plan-goal-stats .rr-plan-cp dd { color: var(--color-ink); font-weight: 600; font-variant-numeric: var(--font-numeric); }
