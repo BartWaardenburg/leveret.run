@@ -6,13 +6,14 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Html, HtmlServer } from "effect/ui/html";
-import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { AppShell } from "../src/components/AppShell.ts";
 import { MetricStatView, MISSING_VALUE } from "../src/components/MetricStatView.ts";
 import { RunSignatureView } from "../src/components/RunSignatureView.ts";
 import {
   ChartEvents,
+  chartLayout,
   slotAfterKey,
   slotRange,
   TimeSeriesChartView,
@@ -301,6 +302,54 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
       expect(attr(shade, "data-selection")).toBe("3-8");
       expect(Locator.all(shade, Locator.tag("line"))).toHaveLength(2);
     }),
+  );
+
+  it.effect("TimeSeriesChartView keeps a drag whose pointer leaves the chart", () =>
+    Effect.gen(function* () {
+      // 11 samples on a chart of 1100 px plot width: a slot of 100 px, and half of that on the screen.
+      const lanes = [{ kind: "power" as const, values: Arr.makeBy(11, (second) => 200 + second) }];
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
+        title: "Leave",
+        lanes,
+        width: 1100 + chartLayout.left + chartLayout.right,
+      });
+      const at = (x: number) => ({ button: 0, x, y: 0, pointerId: 1, pointerType: "mouse" });
+      const slotX = (slot: number) => 20 + chartLayout.left / 2 + slot * 50 + 25;
+      const pressed = Locator.attr("data-slot", "2");
+      const chart = HtmlLocator.role("img");
+      yield* play.fire(pressed, "pointerdown", at(slotX(2)));
+      yield* play.fire(pressed, "pointermove", at(slotX(4)));
+      yield* play.fire(chart, "pointerleave", at(slotX(4)));
+      yield* play.fire(pressed, "pointermove", at(slotX(7)));
+      // Beside the plot, the drag reads the last slot.
+      yield* play.fire(pressed, "pointermove", at(5000));
+      yield* play.fire(pressed, "pointerup", at(slotX(6)));
+      expect(play.root.emitted).toStrictEqual(
+        Arr.map([4, 7, 10, 6], (endSeconds) =>
+          ChartEvents.SelectedRange({ startSeconds: 2, endSeconds }),
+        ),
+      );
+      // The release ends the drag, and a press with another button starts none.
+      yield* play.fire(Locator.attr("data-slot", "9"), "pointerenter", at(slotX(9)));
+      yield* play.fire(pressed, "pointerdown", { ...at(slotX(2)), button: 2 });
+      yield* play.expectIgnored();
+      expect(play.root.emitted).toHaveLength(4);
+    }).pipe(
+      Effect.provide(
+        TestHtmlHost.layer({
+          measure: () => ({
+            x: 20,
+            y: 0,
+            left: 20,
+            top: 0,
+            width: 584,
+            height: 100,
+            right: 604,
+            bottom: 100,
+          }),
+        }),
+      ),
+    ),
   );
 
   it.effect("TimeSeriesChartView selects both ends of a range with the keyboard", () =>

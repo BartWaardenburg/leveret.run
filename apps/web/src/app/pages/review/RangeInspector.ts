@@ -1,6 +1,6 @@
 /**
  * The range inspector of a run review: the messages of the selection and
- * the sticky strip with the numbers of the selected range and the trim
+ * the strip with the numbers of the selected range and the trim
  * confirmation.
  */
 import { RunDetailDocument } from "@leveret/contract/Runs";
@@ -119,14 +119,14 @@ const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim:
 };
 
 /**
- * The sticky strip of a selected range, as the Paper range inspector draws
+ * The strip of a selected range, as the Paper range inspector draws
  * it: the distance, time, pace, power, heart rate, efficiency and cadence
  * on a paper strip, then the span with the Clear, Trim to selection and
  * Save as Stretch actions. Trim to selection opens a confirmation with
  * the new duration. A range under 10 seconds cannot be a trim. Escape in the strip clears the range. A range without a distance
  * at its first or last sample has no distance, no pace and no stretch, and
- * the strip says so. The strip stays in the page flow while the stretch
- * sheet below it is open, so the sheet is not hidden behind the strip.
+ * the strip says so. `data-sheet` keeps the strip in the page flow while
+ * the stretch sheet below it is open, so the sheet is not behind the strip.
  */
 export const selectionStrip = (
   h: Html.H<ReviewMessage>,

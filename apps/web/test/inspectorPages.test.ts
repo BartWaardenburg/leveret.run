@@ -96,6 +96,29 @@ describe("the range inspector of a run review", () => {
       }),
     );
 
+    it.effect("opens the strip below the chart, so a drag does not move the chart", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* dragSlots(play, 10, 50);
+        const page = play.root.get(Locator.className("rr-review"));
+        const order = Arr.map(
+          Locator.all(page, Locator.attr("class")),
+          (node) => node.attrs?.["class"] ?? "",
+        );
+        const parts = Arr.filter(
+          Arr.map(order, (name) =>
+            Str.includes("rr-selection")(name)
+              ? "strip"
+              : Str.includes("rr-chart-hit")(name)
+                ? "chart"
+                : null,
+          ),
+          (part) => part !== null,
+        );
+        expect(Arr.dedupe(parts)).toStrictEqual(["chart", "strip"]);
+      }),
+    );
+
     it.effect("keeps the chart and its focus in place when a keyboard range appears", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));

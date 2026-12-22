@@ -26,7 +26,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import {
   clockText,
   finite,
@@ -912,11 +912,14 @@ const ReviewModel = Schema.Struct({
 
 type ReviewModel = typeof ReviewModel.Type;
 
+/** The slot of the selected range, so an open sheet can scroll into view. */
+const INSPECTOR_SLOT = Html.ref("RangeInspectorSlot", "div");
+
 /**
- * The slot of the sticky strip of the selected range and its Save as Stretch
- * sheet. The slot is always in the tree, so a new range does not move the
- * chart and the range controls after it. A moved element loses the focus
- * and the pointer drag that it holds. A range without a distance shows no
+ * The slot of the strip of the selected range and its Save as Stretch sheet.
+ * The slot is below the chart, so a strip that opens or grows during a drag
+ * does not move the chart under the pointer. On a wide screen the strip
+ * sticks to the bottom of the viewport. A range without a distance shows no
  * sheet, because a stretch needs the distance.
  */
 const inspectorSlot = (
@@ -928,31 +931,34 @@ const inspectorSlot = (
 ) => {
   const open =
     model.sheet && summary !== null && summary.distanceM !== null && summary.distanceM > 0;
-  return h.div.class("rr-inspector-slot").children(
-    summary === null
-      ? null
-      : selectionStrip(h, summary, open, {
-          state: model.trim,
-          runDurationSec: run.durationSec,
-          failure: model.trimFailure,
-        }),
-    summary === null || !open
-      ? null
-      : SaveStretchSheet(h, {
-          key: `sheet-${userId}-${summary.range.startSec}-${summary.range.endSec}`,
-          props: {
-            runId: run.id,
-            startedAt: run.startedAt,
-            durationSec: summary.durationSec,
-            distanceM: summary.distanceM,
-            elevationGainM: summary.elevationGainM,
-            avgGradePct: summary.avgGradePct,
-            averagePowerW: summary.averagePowerW,
-            averageHeartRateBpm: summary.averageHeartRateBpm,
-          },
-          onEmit: () => ReviewMessage.ClosedSheet(),
-        }),
-  );
+  return h.div
+    .ref(INSPECTOR_SLOT)
+    .class("rr-inspector-slot")
+    .children(
+      summary === null
+        ? null
+        : selectionStrip(h, summary, open, {
+            state: model.trim,
+            runDurationSec: run.durationSec,
+            failure: model.trimFailure,
+          }),
+      summary === null || !open
+        ? null
+        : SaveStretchSheet(h, {
+            key: `sheet-${userId}-${summary.range.startSec}-${summary.range.endSec}`,
+            props: {
+              runId: run.id,
+              startedAt: run.startedAt,
+              durationSec: summary.durationSec,
+              distanceM: summary.distanceM,
+              elevationGainM: summary.elevationGainM,
+              avgGradePct: summary.avgGradePct,
+              averagePowerW: summary.averagePowerW,
+              averageHeartRateBpm: summary.averageHeartRateBpm,
+            },
+            onEmit: () => ReviewMessage.ClosedSheet(),
+          }),
+    );
 };
 
 /** The start of a run as `Tue 15 Dec 2026 at 06:42`, in UTC. */
@@ -1013,9 +1019,9 @@ const review = (
             key: `readouts-${run.id}-${previous.id}`,
             props: { userId, earlierRunId: previous.id, readouts },
           }),
-    inspectorSlot(h, userId, run, summary, model),
     routeCard(h, detail, steps, summary),
     streamsCard(h, detail, steps, model.selection),
+    inspectorSlot(h, userId, run, summary, model),
     steps.length === 0 ? null : stepsTable(h, detail, steps),
   );
 };
@@ -1068,11 +1074,11 @@ const IDLE_TRIM = { trim: "idle", trimFailure: null } as const;
 /**
  * The review of one run, as the Paper review draws it: the header with the
  * family, the start, the title, the steady-section decoupling and the edit,
- * delete, export and restore controls; the readouts row; the strip of a
- * selected range with its Save as Stretch sheet and its trim confirmation;
- * the route map with the elevation profile and the selected part; the
- * workout strip above the 1 Hz chart lanes with the target bands and the
- * selected range; and the planned and actual steps.
+ * delete, export and restore controls; the readouts row; the route map with
+ * the elevation profile and the selected part; the workout strip above the
+ * 1 Hz chart lanes with the target bands and the selected range; the strip
+ * of a selected range with its Save as Stretch sheet and its trim
+ * confirmation; and the planned and actual steps.
  */
 export const RunReviewPage = Html.component({
   name: "RunReviewPage",
@@ -1099,7 +1105,10 @@ export const RunReviewPage = Html.component({
         });
       },
       ClearedRange: ($) => $.evolve({ selection: null, sheet: false, ...IDLE_TRIM }),
-      OpenedSheet: ($) => $.evolve({ sheet: $.model.selection !== null, ...IDLE_TRIM }),
+      OpenedSheet: ($) =>
+        $.evolve({ sheet: $.model.selection !== null, ...IDLE_TRIM }).run(
+          HtmlCommand.scrollIntoView(INSPECTOR_SLOT, () => Component.noop, { block: "nearest" }),
+        ),
       AskedTrim: ($) => {
         const summary =
           AsyncResult.isSuccess($.queries.run) && $.model.selection !== null

@@ -426,9 +426,10 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-range { width: 100%; min-width: 0; height: 24px; margin: 0; accent-color: var(--color-deep-heather); }
 .rr-range:focus-visible { outline: 2px solid var(--color-olive); outline-offset: 2px; }
 .rr-range-value { min-width: 4.5em; color: var(--color-ink); font-weight: 600; text-align: right; font-variant-numeric: var(--font-numeric); }
-.rr-selection { position: sticky; top: 36px; z-index: 4; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 20px; padding: 12px 18px; box-shadow: var(--shadow-card); }
-.rr-inspector-slot { display: contents; }
-.rr-selection[data-sheet="open"] { position: relative; top: auto; }
+.rr-selection { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px 20px; padding: 12px 18px; box-shadow: var(--shadow-card); }
+.rr-inspector-slot { position: sticky; bottom: 12px; z-index: 4; display: grid; gap: 14px; }
+.rr-inspector-slot:empty { display: none; }
+.rr-inspector-slot:has([data-sheet="open"]) { position: static; }
 .rr-selection-note { grid-column: 1 / -1; margin: 0; font-size: 12.5px; }
 .rr-selection-span { margin: 0; font-size: 13px; white-space: nowrap; }
 .rr-selection-span b { font-weight: 600; font-variant-numeric: var(--font-numeric); }
@@ -648,7 +649,6 @@ textarea.rr-input { padding: 8px 12px; }
   .rr-route-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rr-calibrate { grid-template-columns: minmax(0, 1fr); }
   .rr-meter { min-width: 0; }
-  .rr-selection { top: 56px; }
 }
 
 @media (min-width: ${NARROW_BREAKPOINT + 1}px) {
@@ -656,7 +656,8 @@ textarea.rr-input { padding: 8px 12px; }
 }
 
 @media (max-width: 640px) {
-  .rr-selection { position: static; top: auto; grid-template-columns: minmax(0, 1fr); }
+  .rr-inspector-slot { position: static; }
+  .rr-selection { grid-template-columns: minmax(0, 1fr); }
   .rr-selection-cells { grid-row: auto; }
   .rr-selection-actions { grid-column: 1 / -1; }
   .rr-selection-actions > .rr-button { flex: 1 1 auto; }
