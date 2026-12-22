@@ -338,6 +338,7 @@ describe("the MCP endpoint", () => {
           "get_run",
           "get_fitness",
           "get_plan",
+          "get_prediction",
           "list_workouts",
           "list_catalogue",
           "list_scheduled_runs",
@@ -406,9 +407,19 @@ describe("the MCP endpoint", () => {
 
         const fitness = yield* rpc(plaintext, callTool("get_fitness"));
         expect(fitness.body).toMatchObject({ result: { isError: false } });
+        const { result: fitnessResult } = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ result: Schema.Struct({ structuredContent: Schema.Unknown }) }),
+        )(fitness.body);
+        expect(fitnessResult.structuredContent).toHaveProperty("latestCpWatts", null);
+        expect(fitnessResult.structuredContent).not.toHaveProperty("latestWPrimeJoules");
 
         const plan = yield* rpc(plaintext, callTool("get_plan"));
         expect(plan.body).toMatchObject({ result: { structuredContent: { plan: null } } });
+
+        const prediction = yield* rpc(plaintext, callTool("get_prediction"));
+        expect(prediction.body).toMatchObject({
+          result: { isError: false, structuredContent: { version: 1, refusal: "no-cp" } },
+        });
 
         const listed = yield* account("GET", "/account/mcp-tokens");
         expect(listed.body).toMatchObject({
@@ -433,6 +444,7 @@ describe("the MCP endpoint", () => {
         ).toEqual([
           "get_fitness:ok",
           "get_plan:ok",
+          "get_prediction:ok",
           "get_run:error",
           "get_run:ok",
           "list_runs:error",
@@ -489,7 +501,11 @@ describe("the MCP endpoint", () => {
         const { rpc, createToken } = yield* setup;
         const reader = yield* createToken({ label: "Reader", scopes: ["read_plan"] });
         const writer = yield* createToken({ label: "Writer", scopes: ["write_plan"] });
+        const runner = yield* createToken({ label: "Runner", scopes: ["read_runs"] });
         const cases = [
+          // The prediction holds values of the plan and of the runs.
+          { token: reader.plaintext, tool: "get_prediction" },
+          { token: runner.plaintext, tool: "get_prediction" },
           { token: writer.plaintext, tool: "list_workouts" },
           { token: writer.plaintext, tool: "list_catalogue" },
           { token: writer.plaintext, tool: "list_scheduled_runs" },

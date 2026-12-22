@@ -2,7 +2,12 @@
  * Domain schemas, errors, and versioned SQLite migrations for the per-user
  * Durable Object store (docs/architecture/decisions/0015-phone-first.md).
  */
-import type { PutTrainingPlanRequest, TrainingPlan } from "@leveret/contract/Plan";
+import type { GoalRace, PutTrainingPlanRequest, TrainingPlan } from "@leveret/contract/Plan";
+import type {
+  PredictionEffect,
+  PredictionRefusal,
+  PredictionTarget,
+} from "@leveret/contract/Prediction";
 import type { BestEffortRecord, DistanceRecords } from "@leveret/contract/Records";
 import type { CreateRouteRequest, SavedRoute } from "@leveret/contract/Routes";
 import type {
@@ -17,6 +22,8 @@ import type { UpdateSettingsRequest, UserSettings } from "@leveret/contract/Sett
 import type { CreateShoeRequest, Shoe, UpdateShoeRequest } from "@leveret/contract/Shoes";
 import type { CreateStretchRequest, PersonalStretch } from "@leveret/contract/Stretches";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
+import type { Prediction } from "@leveret/models/Prediction";
+import type { BacktestReport, CpChoice } from "@leveret/models/PredictionHistory";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -211,6 +218,7 @@ export interface StoredRun {
   readonly originalDurationSec: number | null;
   readonly originalSummary: OriginalRunSummary | null;
   readonly weather: RunWeather | null;
+  readonly isRace: boolean;
   readonly scheduledRunId: string | null;
   readonly timeZone: string;
   /** The calendar day of the start in `timeZone`. */
@@ -300,6 +308,8 @@ export interface StoredCpHistory {
 
 export interface StoredFitnessReport {
   readonly latestCpWatts: number | null;
+  /** The W' of the fit that gives `latestCpWatts`. */
+  readonly latestWPrimeJoules: number | null;
   readonly series: ReadonlyArray<StoredFitnessDaily>;
   readonly cpHistory: ReadonlyArray<StoredCpHistory>;
 }
@@ -369,10 +379,38 @@ export interface PlannedSource {
   readonly route: PlannedRouteLine | null;
 }
 
-/** A run and its scheduled run, read in one transaction. */
+/** A stored prediction for one distance. */
+export interface StoredPrediction extends Omit<Prediction, "status" | "speedPerWatt"> {
+  readonly date: string;
+  readonly distanceM: number;
+  /** `null` for the start of a day with a new critical power setting. */
+  readonly runId: string | null;
+  /** The start of the run. 0 without a run. */
+  readonly startedAt: number;
+}
+
+/** The predicted time before and after a run. */
+export type StoredPredictionEffect = PredictionEffect;
+
+/** The prediction of the runner, read in one transaction. */
+export interface PredictionSource {
+  readonly modelVersion: string;
+  readonly computedAt: number;
+  readonly cp: CpChoice | null;
+  readonly refusal: typeof PredictionRefusal.Type | null;
+  readonly goalRace: GoalRace | null;
+  readonly goal: StoredPrediction | null;
+  readonly target: PredictionTarget | null;
+  readonly standard: ReadonlyArray<StoredPrediction>;
+  readonly history: ReadonlyArray<StoredPrediction>;
+  readonly backtest: BacktestReport;
+}
+
+/** A run with its scheduled run and its effect on the prediction, read in one transaction. */
 export interface RunDocumentSource {
   readonly run: StoredRun;
   readonly planned: PlannedSource | null;
+  readonly predictionEffect: StoredPredictionEffect | null;
 }
 
 /** The data of the account export, read in one transaction. */
@@ -385,6 +423,7 @@ export interface ExportSource {
   readonly runs: ReadonlyArray<StoredRun>;
   readonly workouts: ReadonlyArray<SavedWorkout>;
   readonly scheduledRuns: ReadonlyArray<StoredScheduledRun>;
+  readonly predictions: ReadonlyArray<StoredPrediction>;
 }
 
 interface UserStoreMigration {
@@ -392,7 +431,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 10;
+export const LATEST_SCHEMA_VERSION = 11;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -411,6 +450,10 @@ export const LATEST_SCHEMA_VERSION = 10;
  * adds the tombstones of deleted scheduled runs and of deleted runs, adds the plan link, the time
  * zone and the local date to `runs`, and adds the time zone and the power zone boundaries to
  * `user_settings`.
+ * Version 11 adds the stored race predictions, the critical power settings by day, the W' on
+ * `cp_history`, and on `runs` the race choice of the runner and the load base. Each prediction starts
+ * old, so the first read computes it. `completeVersion11` in `store.ts` fills the values that need
+ * code.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -686,6 +729,67 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       `CREATE INDEX idx_runs_local_date ON runs (local_date)`,
       `ALTER TABLE user_settings ADD COLUMN time_zone TEXT NOT NULL DEFAULT 'UTC'`,
       `ALTER TABLE user_settings ADD COLUMN zone_boundaries_pct TEXT NOT NULL DEFAULT '[75,85,93,100]'`,
+    ],
+  },
+  {
+    version: 11,
+    statements: [
+      `ALTER TABLE cp_history ADD COLUMN w_prime_joules REAL`,
+      `ALTER TABLE runs ADD COLUMN race_choice TEXT`,
+      `ALTER TABLE runs ADD COLUMN load_base REAL`,
+      `CREATE TABLE predictions (
+        date TEXT NOT NULL,
+        distance_m REAL NOT NULL,
+        run_id TEXT,
+        started_at INTEGER NOT NULL,
+        seconds REAL NOT NULL,
+        low_seconds REAL NOT NULL,
+        high_seconds REAL NOT NULL,
+        power_watts REAL NOT NULL,
+        cp_watts REAL NOT NULL,
+        cp_source TEXT NOT NULL,
+        range_source TEXT NOT NULL,
+        riegel_seconds REAL,
+        daniels_seconds REAL,
+        model_version TEXT NOT NULL
+      ) STRICT`,
+      `CREATE INDEX idx_predictions_distance_date ON predictions (distance_m, date)`,
+      // A row without a run is the state at the start of a day.
+      `CREATE UNIQUE INDEX idx_predictions_run ON predictions (run_id, distance_m)
+       WHERE run_id IS NOT NULL`,
+      `CREATE UNIQUE INDEX idx_predictions_state ON predictions (date, distance_m)
+       WHERE run_id IS NULL`,
+      `CREATE TABLE race_predictions (
+        run_id TEXT PRIMARY KEY NOT NULL,
+        date TEXT NOT NULL,
+        distance_m REAL NOT NULL,
+        actual_seconds REAL NOT NULL,
+        seconds REAL NOT NULL,
+        low_seconds REAL NOT NULL,
+        high_seconds REAL NOT NULL,
+        power_watts REAL NOT NULL,
+        cp_watts REAL NOT NULL,
+        cp_source TEXT NOT NULL,
+        range_source TEXT NOT NULL,
+        riegel_seconds REAL,
+        daniels_seconds REAL,
+        model_version TEXT NOT NULL
+      ) STRICT`,
+      `CREATE TABLE cp_settings (
+        date TEXT PRIMARY KEY NOT NULL,
+        cp_mode TEXT NOT NULL,
+        manual_cp_watts REAL
+      ) STRICT`,
+      `CREATE TABLE prediction_state (
+        id INTEGER PRIMARY KEY NOT NULL,
+        stale_from TEXT,
+        model_version TEXT,
+        computed_at INTEGER NOT NULL DEFAULT 0,
+        cp_watts REAL,
+        cp_source TEXT,
+        refusal TEXT
+      ) STRICT`,
+      `INSERT INTO prediction_state (id, stale_from) VALUES (1, '0001-01-01')`,
     ],
   },
 ];

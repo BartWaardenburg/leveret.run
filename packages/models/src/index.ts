@@ -161,3 +161,28 @@ export {
   type TimeInZoneEntry,
   type TimeInZonesResult,
 } from "./zones.ts";
+
+export {
+  predictRace,
+  PREDICTION_MODEL,
+  PREDICTION_MODEL_VERSION,
+  requiredCpWatts,
+  type Prediction,
+  type PredictionCalibration,
+  type PredictionInput,
+  type PredictionModel,
+  type PredictionRefusal,
+} from "./Prediction.ts";
+
+export {
+  backtest,
+  backtestReport,
+  predictionHistory,
+  type BacktestReport,
+  type CpChoice,
+  type HistoryRun,
+  type PredictionHistory,
+  type PredictionHistoryInput,
+} from "./PredictionHistory.ts";
+
+export { RACE_POWER_TABLE, tenKmPowerShare } from "./RacePowerTable.ts";

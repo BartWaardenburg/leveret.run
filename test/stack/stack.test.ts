@@ -20,6 +20,7 @@ import {
 } from "../../packages/contract/src/Auth.ts";
 import { MapManifest } from "../../packages/contract/src/Maps.ts";
 import { TrainingPlanDocument } from "../../packages/contract/src/Plan.ts";
+import { PredictionDocument } from "../../packages/contract/src/Prediction.ts";
 import { PreparedRuns } from "../../packages/contract/src/PreparedRun.ts";
 import {
   RECORDING_FORMAT_VERSION,
@@ -56,6 +57,7 @@ import { THRESHOLD_5X4M_WORKOUT } from "../../packages/workouts/src/Catalogue.ts
 import { StretchListDocument, StretchResponse } from "../../packages/contract/src/Stretches.ts";
 import { encodeRecording } from "../../packages/ingest/src/RecordingCodec.ts";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -1749,5 +1751,101 @@ test(
     expect(purge.status).toBe(200);
     expect(purge.data.purged).toContain(userId);
     expect(purge.data.failed).toEqual([]);
+  }),
+);
+
+test(
+  "answers with the prediction of the runner after imports, a race mark, a goal and a manual critical power",
+  Effect.gen(function* () {
+    const { apiUrl } = yield* context;
+    const authenticator = yield* makeSoftwareAuthenticator;
+    const regOpts = yield* postJson(
+      `${apiUrl}/auth/passkey/register/options`,
+      { deviceLabel: "Prediction" },
+      PasskeyRegisterOptionsResponse,
+    );
+    const attestation = yield* authenticator.register(
+      String(regOpts.data.options["challenge"]),
+      "localhost",
+      "http://localhost",
+    );
+    const regVerify = yield* postJson(
+      `${apiUrl}/auth/passkey/register/verify`,
+      { challengeId: regOpts.data.challengeId, deviceLabel: "Prediction", response: attestation },
+      AuthSessionResponse,
+    );
+    const headers = { authorization: `Bearer ${regVerify.data.sessionToken}` };
+    const readPrediction = sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/prediction`), headers),
+      PredictionDocument,
+    );
+
+    const empty = yield* readPrediction;
+    expect(empty.status).toBe(200);
+    expect(empty.data).toMatchObject({ refusal: "no-cp", standard: [], history: [] });
+
+    // The prediction counts the runs of the last 90 days.
+    const now = yield* Clock.currentTimeMillis;
+    const days = Arr.map([14, 12, 10], (daysAgo) =>
+      DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now - daysAgo * 86_400_000)),
+    );
+    const runIds = yield* Effect.forEach(days, (day) =>
+      Effect.map(
+        postJson(
+          `${apiUrl}/imports/fit`,
+          {
+            filename: `${day}.fit`,
+            fitBase64: buildSyntheticFitBase64(`${day}T07:30:00.000Z`, 1260),
+          },
+          ImportFitResponse,
+          headers,
+        ),
+        (imported) => imported.data.runId,
+      ),
+    );
+    const marked = yield* patchJson(
+      `${apiUrl}/runs/${runIds[2]}`,
+      { isRace: true },
+      UpdateRunResponse,
+      headers,
+    );
+    expect(marked.data.run.isRace).toBe(true);
+    const goalRace = {
+      name: "Goal",
+      date: DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now + 100 * 86_400_000)),
+      distanceKm: 10,
+      targetMinSec: 2700,
+      targetMaxSec: 2900,
+    };
+    yield* putJson(
+      `${apiUrl}/plan`,
+      { goalRace, blockWeeks: [], adaptations: [] },
+      TrainingPlanDocument,
+      headers,
+    );
+    yield* patchJson(
+      `${apiUrl}/settings`,
+      { cpMode: "manual", manualCpWatts: 280 },
+      SettingsDocument,
+      headers,
+    );
+
+    const prediction = yield* readPrediction;
+    expect(prediction.status).toBe(200);
+    expect(prediction.data).toMatchObject({
+      cpWatts: 280,
+      cpSource: "manual",
+      goalRace,
+      // 10 km is at the critical power itself, and the range has the published error share.
+      goal: { distanceM: 10_000, powerWatts: 280, rangeSource: "published" },
+      target: { targetSeconds: 2800 },
+      // The race has no critical power before its day.
+      backtest: { raceCount: 0 },
+    });
+    expect(prediction.data).not.toHaveProperty("refusal");
+    expect(prediction.data.standard).toHaveLength(4);
+    const { highSeconds = 0, seconds = 1 } = prediction.data.goal ?? {};
+    expect(highSeconds / seconds).toBeCloseTo(1.08, 6);
+    expect(prediction.data.computedAt).toBeGreaterThan(empty.data.computedAt);
   }),
 );
