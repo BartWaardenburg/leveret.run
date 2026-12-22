@@ -23,7 +23,9 @@ import {
   ShoesTag,
   writeFailureText,
   userQueryArgs,
+  keptResult,
 } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { FAMILY_NAMES } from "../../runStats.ts";
 import { ariaFlag, loading, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
@@ -70,19 +72,20 @@ type ShoesMessage = typeof ShoesMessage.Type;
 
 /** Adds one shoe with `POST /shoes`. */
 class CreateShoe extends Command.Service<CreateShoe>()("leveret/CreateShoe", {
-  args: CreateShoeRequest,
+  args: { userId: Schema.String, payload: CreateShoeRequest },
   success: ShoesMessage,
   invalidates: () => [ShoesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return (payload) =>
+      return ({ userId, payload }) =>
         client.shoes.create({ payload }).pipe(
           Effect.match({
             onSuccess: () => ShoesMessage.SavedShoe(),
             onFailure: (error) => ShoesMessage.FailedShoe({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -90,14 +93,14 @@ class CreateShoe extends Command.Service<CreateShoe>()("leveret/CreateShoe", {
 
 /** Retires a shoe at the current time, or puts it back in use, with `PATCH /shoes/:shoeId`. */
 class SetShoeRetired extends Command.Service<SetShoeRetired>()("leveret/SetShoeRetired", {
-  args: { shoeId: Schema.String, retire: Schema.Boolean },
+  args: { userId: Schema.String, shoeId: Schema.String, retire: Schema.Boolean },
   success: ShoesMessage,
   invalidates: () => [ShoesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ shoeId, retire }) =>
+      return ({ userId, shoeId, retire }) =>
         Clock.currentTimeMillis.pipe(
           Effect.flatMap((now) =>
             client.shoes.update({
@@ -109,6 +112,7 @@ class SetShoeRetired extends Command.Service<SetShoeRetired>()("leveret/SetShoeR
             onSuccess: () => ShoesMessage.ChangedShoe(),
             onFailure: (error) => ShoesMessage.FailedChange({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -555,7 +559,10 @@ export const ShoesCard = Html.component({
       SubmittedForm: ($) =>
         submitForm($.model.state, shoeRequest($.model.form), {
           ignore: () => $.evolve({}),
-          send: (request) => $.evolve({ state: FormState.Saving() }).run(CreateShoe.make(request)),
+          send: (request) =>
+            $.evolve({ state: FormState.Saving() }).run(
+              CreateShoe.make({ userId: $.props.userId, payload: request }),
+            ),
           fail: (reason) => $.evolve({ state: FormState.Failed({ reason }) }),
         }),
       SavedShoe: ($) =>
@@ -567,7 +574,9 @@ export const ShoesCard = Html.component({
         $.evolve({ confirming: $.model.confirming === shoeId ? null : shoeId, failure: null }),
       KeptShoe: ($) => $.evolve({ confirming: null }),
       ToggledRetired: ($, args) =>
-        $.evolve({ failure: null, confirming: null }).run(SetShoeRetired.make(args)),
+        $.evolve({ failure: null, confirming: null }).run(
+          SetShoeRetired.make({ userId: $.props.userId, ...args }),
+        ),
       ChangedShoe: ($) => $.evolve({ failure: null }),
       FailedChange: ($, { reason }) => $.evolve({ failure: reason }),
     },
@@ -595,7 +604,7 @@ export const ShoesCard = Html.component({
             model.failure === null
               ? null
               : h.p.attr("role", "alert").class("rr-alert", "rr-set-flush").children(model.failure),
-            AsyncResult.match(h.queries.shoes, {
+            AsyncResult.match(keptResult(h.queries.shoes), {
               onInitial: () => loading(h),
               onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
               onSuccess: ({ value }) =>

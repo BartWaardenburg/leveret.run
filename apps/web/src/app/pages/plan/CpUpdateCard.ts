@@ -26,6 +26,7 @@ import {
   userQueryArgs,
   writeFailureText,
 } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { SavedZones } from "../../savedZones.ts";
 import {
   changeText,
@@ -59,12 +60,13 @@ class AcceptFittedCp extends Command.Service<AcceptFittedCp>()("leveret/AcceptFi
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ watts }) =>
+      return ({ userId, watts }) =>
         client.settings.update({ payload: { manualCpWatts: watts } }).pipe(
           Effect.match({
             onSuccess: (document) => CpUpdateMessage.SavedCp({ document }),
             onFailure: (error) => CpUpdateMessage.FailedCp({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));

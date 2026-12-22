@@ -48,7 +48,9 @@ import {
   ShoesTag,
   userQueryArgs,
   writeFailureText,
+  keptResult,
 } from "../leveret.ts";
+import { asUser } from "../pageUser.ts";
 import { MapCanvas } from "../map/MapCanvas.ts";
 import { runMapData } from "../map/mapData.ts";
 import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../rangeInspector.ts";
@@ -947,6 +949,7 @@ const inspectorSlot = (
         : SaveStretchSheet(h, {
             key: `sheet-${userId}-${summary.range.startSec}-${summary.range.endSec}`,
             props: {
+              userId,
               runId: run.id,
               startedAt: run.startedAt,
               durationSec: summary.durationSec,
@@ -1041,12 +1044,13 @@ class TrimRun extends Command.Service<TrimRun>()("leveret/TrimRun", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ runId, startSec, endSec }) =>
+      return ({ userId, runId, startSec, endSec }) =>
         client.runs.trim({ params: { runId }, payload: { startSec, endSec } }).pipe(
           Effect.match({
             onSuccess: (document) => ReviewMessage.TrimmedRun({ document }),
             onFailure: (error) => ReviewMessage.FailedTrim({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -1167,7 +1171,7 @@ export const RunReviewPage = Html.component({
       Head.title(AsyncResult.isSuccess(queries.run) ? runTitle(queries.run.value.run) : "Run"),
     ],
     view: (h, model) =>
-      AsyncResult.match(h.queries.run, {
+      AsyncResult.match(keptResult(h.queries.run), {
         onInitial: () => h.section.class("rr-page").children(pageHeading(h, "Run"), loading(h)),
         onFailure: (failure) => {
           const error = AsyncResult.error(failure);

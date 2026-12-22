@@ -32,6 +32,7 @@ import {
   userQueryArgs,
   writeFailureText,
 } from "../leveret.ts";
+import { asUser } from "../pageUser.ts";
 import {
   activeWeekNumber,
   ADAPTATION_NAMES,
@@ -152,12 +153,13 @@ class PutPlan extends Command.Service<PutPlan>()("leveret/PutPlan", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ goalRace, block }) =>
+      return ({ userId, goalRace, block }) =>
         client.plan.put({ payload: planRequest(goalRace, block) }).pipe(
           Effect.match({
             onSuccess: (document) => PlanMessage.SavedPlan({ document }),
             onFailure: (error) => PlanMessage.FailedPlan({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));

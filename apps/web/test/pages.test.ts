@@ -18,6 +18,7 @@ import {
   apiRoutes,
   prepareRoutes,
   sampleRun,
+  session,
   signedInRoutes,
   signedOutRoutes,
   unauthorized,
@@ -48,6 +49,9 @@ const send = (path: string, api: Layer.Layer<HttpClient.HttpClient>, init: Reque
       body: yield* Effect.promise(() => response.text()),
     };
   });
+
+/** The answer of an API that is down. */
+const serverDown = { status: 500, body: { message: "Down." } };
 
 const signedIn = (): ApiFake => apiRoutes(signedInRoutes);
 
@@ -499,6 +503,30 @@ describe("the API proxy", () => {
       });
       expect(response.status).toBe(403);
       expect(api.requests).toStrictEqual([]);
+    }),
+  );
+
+  it.effect.each<readonly [string, string, typeof session, number, ReadonlyArray<string>]>([
+    ["the user of the session", "user-1", session, 200, ["GET /auth/session", "PUT /plan"]],
+    ["another user", "user-2", session, 401, ["GET /auth/session"]],
+    ["a user without a session", "user-1", unauthorized, 401, ["GET /auth/session"]],
+    ["a user while the API is down", "user-1", serverDown, 502, ["GET /auth/session"]],
+  ])("checks a write from the page of %s", ([, pageUser, sessionAnswer, status, calls]) =>
+    Effect.gen(function* () {
+      const api = apiRoutes({
+        "/auth/session": sessionAnswer,
+        "PUT /plan": { status: 200, body: { version: 1, plan: null } },
+      });
+      const response = yield* send("/api/plan", api.layer, {
+        method: "PUT",
+        headers: { "x-leveret-user": pageUser, "content-type": "application/json", cookie: COOKIE },
+        body: "{}",
+      });
+      expect(response.status).toBe(status);
+      expect(
+        Arr.map(api.requests, ({ method, url }) => `${method} ${new URL(url).pathname}`),
+      ).toStrictEqual(calls);
+      expect(api.requests[0]?.headers["cookie"]).toBe(COOKIE);
     }),
   );
 

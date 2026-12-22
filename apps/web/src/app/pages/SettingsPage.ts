@@ -22,7 +22,9 @@ import {
   writeFailureText,
   userQueryArgs,
   SettingsTag,
+  keptResult,
 } from "../leveret.ts";
+import { asUser } from "../pageUser.ts";
 import { AppRoute } from "../routes.ts";
 import { criticalPowerFit } from "../runStats.ts";
 import { ariaFlag, loading, readFailure } from "../view.ts";
@@ -80,13 +82,14 @@ class UpdateSettings extends Command.Service<UpdateSettings>()("leveret/UpdateSe
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ patch }) =>
+      return ({ userId, patch }) =>
         client.settings.update({ payload: patch }).pipe(
           Effect.match({
             onSuccess: (document) => SettingsMessage.SavedSettings({ document }),
             onFailure: (error) =>
               SettingsMessage.FailedSettings({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -433,7 +436,7 @@ export const SettingsPage = Html.component({
                   .children(h.span.attr("aria-hidden", "true"), cpStatusText(cpWatts, wPrimeKj)),
           ),
         tabList(h, model.tab),
-        AsyncResult.match(h.queries.settings, {
+        AsyncResult.match(keptResult(h.queries.settings), {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) => {

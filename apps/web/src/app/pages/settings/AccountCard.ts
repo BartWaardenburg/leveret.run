@@ -27,7 +27,9 @@ import {
   ListAccountSessions,
   userQueryArgs,
   writeFailureText,
+  keptResult,
 } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { loading, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
@@ -54,19 +56,20 @@ type AccountMessage = typeof AccountMessage.Type;
 
 /** Revokes one session of another device with `DELETE /account/sessions/:sessionId`. */
 class RevokeSession extends Command.Service<RevokeSession>()("leveret/RevokeSession", {
-  args: { sessionId: Schema.String },
+  args: { userId: Schema.String, sessionId: Schema.String },
   success: AccountMessage,
   invalidates: () => [AccountTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ sessionId }) =>
+      return ({ userId, sessionId }) =>
         client.account.revokeSession({ params: { sessionId } }).pipe(
           Effect.match({
             onSuccess: () => AccountMessage.RevokedSession(),
             onFailure: (error) => AccountMessage.Failed({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -87,12 +90,13 @@ class ChangeDeletion extends Command.Service<ChangeDeletion>()("leveret/ChangeDe
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ schedule }) =>
+      return ({ userId, schedule }) =>
         (schedule ? client.account.scheduleDeletion() : client.account.cancelDeletion()).pipe(
           Effect.match({
             onSuccess: (status) => AccountMessage.ChangedDeletion({ status }),
             onFailure: (error) => AccountMessage.Failed({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -446,7 +450,9 @@ export const AccountCard = Html.component({
     update: {
       ClickedRevoke: ($, { sessionId }) =>
         $.model.revoking === null
-          ? $.evolve({ revoking: sessionId, failure: null }).run(RevokeSession.make({ sessionId }))
+          ? $.evolve({ revoking: sessionId, failure: null }).run(
+              RevokeSession.make({ userId: $.props.userId, sessionId }),
+            )
           : $.evolve({}),
       RevokedSession: ($) => $.evolve({ revoking: null }),
       AskedDeletion: ($) => $.evolve({ step: "confirming", failure: null }),
@@ -487,7 +493,7 @@ export const AccountCard = Html.component({
                   settingsTitle(h, "Account & sign-in"),
                   h.span.class("rr-set-chip").children("Passkey"),
                 ),
-              AsyncResult.match(h.queries.sessions, {
+              AsyncResult.match(keptResult(h.queries.sessions), {
                 onInitial: () => loading(h),
                 onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
                 onSuccess: ({ value }) => signInCard(h, value.sessions, model.revoking),
@@ -496,7 +502,7 @@ export const AccountCard = Html.component({
         ),
         h.div.class("rr-set-stack").children(
           privacyCard(h, counts),
-          AsyncResult.match(h.queries.deletion, {
+          AsyncResult.match(keptResult(h.queries.deletion), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
             onSuccess: ({ value }) => deletionCard(h, value, model.step),

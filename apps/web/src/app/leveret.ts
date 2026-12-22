@@ -30,16 +30,24 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 import { HtmlFiles } from "effect/ui/html";
+import { pageClient, SessionEnd } from "./pageUser.ts";
 
 /** The typed client of `LeveretApi`. */
 export class LeveretClient extends Context.Service<
   LeveretClient,
   HttpApiClient.ForApi<typeof LeveretApi>
 >()("@leveret/web/LeveretClient") {
-  static readonly layer = Layer.effect(LeveretClient, HttpApiClient.make(LeveretApi));
+  static readonly layer = Layer.effect(
+    LeveretClient,
+    Effect.flatMap(SessionEnd, (ended) =>
+      HttpApiClient.make(LeveretApi, { transformClient: pageClient(ended) }),
+    ),
+  ).pipe(Layer.provide(SessionEnd.layer));
 }
 
 /** The API answered 401: the browser has no valid session. */
@@ -62,6 +70,18 @@ const ReadError = Schema.Union([SignedOut, ApiUnavailable]);
 /** Maps an error of the API client to the error that a page shows. */
 const readError = (error: unknown): SignedOut | ApiUnavailable =>
   Schema.is(Unauthorized)(error) ? new SignedOut() : new ApiUnavailable();
+
+/**
+ * The result that a view shows. A read without a session keeps the last
+ * value on the screen, so the forms below it keep their unsaved changes
+ * while the runner signs in again.
+ */
+export const keptResult = <A, E extends { readonly _tag: string }>(
+  result: AsyncResult.AsyncResult<A, E>,
+): AsyncResult.AsyncResult<A, E> =>
+  AsyncResult.isFailure(result) && Option.exists(AsyncResult.error(result), Schema.is(SignedOut))
+    ? Option.getOrElse(result.previousSuccess, () => result)
+    : result;
 
 /** The queries that show the session of the user. */
 export const SessionTag = Query.Tag("leveret/session");

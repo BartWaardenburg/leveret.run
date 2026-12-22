@@ -7,6 +7,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { formInput } from "../../forms.ts";
 import { clockText, numberText } from "../../format.ts";
 import { LeveretClient, StretchesTag, writeFailureText } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { stretchDraft, stretchFromRange } from "../../rangeInspector.ts";
 import { AppRoute } from "../../routes.ts";
 
@@ -59,19 +60,20 @@ const SHEET_ERROR_ID = "stretch-sheet-error";
 
 /** Saves a Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRangeStretch", {
-  args: CreateStretchRequest,
+  args: { userId: Schema.String, payload: CreateStretchRequest },
   success: SheetMessage,
   invalidates: () => [StretchesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return (payload) =>
+      return ({ userId, payload }) =>
         client.stretches.create({ payload }).pipe(
           Effect.match({
             onSuccess: ({ stretch }) => SheetMessage.SavedStretch({ name: stretch.name }),
             onFailure: (error) => SheetMessage.FailedStretch({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -79,6 +81,7 @@ class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRang
 
 /** The props of the sheet: the run and the numbers of the selected range. */
 const SheetProps = Schema.Struct({
+  userId: Schema.String,
   runId: Schema.String,
   startedAt: Schema.Finite,
   durationSec: Schema.Finite,
@@ -150,7 +153,9 @@ export const SaveStretchSheet = Html.component({
           startedAt: $.props.startedAt,
         });
         return checked.ok
-          ? $.evolve({ state: SheetState.Saving() }).run(CreateStretch.make(checked.request))
+          ? $.evolve({ state: SheetState.Saving() }).run(
+              CreateStretch.make({ userId: $.props.userId, payload: checked.request }),
+            )
           : $.evolve({
               state: SheetState.Failed({ field: checked.field, reason: checked.reason }),
             }).run(HtmlCommand.focus(fieldRef(checked.field), () => Component.noop));

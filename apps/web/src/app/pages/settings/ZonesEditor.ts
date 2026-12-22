@@ -9,6 +9,7 @@ import { Html } from "effect/ui/html";
 import { type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
 import { numberText } from "../../format.ts";
 import { GetSettings, LeveretClient, SettingsTag, writeFailureText } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { SavedZones } from "../../savedZones.ts";
 import { ariaFlag } from "../../view.ts";
 import {
@@ -50,12 +51,13 @@ class UpdateCpSettings extends Command.Service<UpdateCpSettings>()("leveret/Upda
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ patch }) =>
+      return ({ userId, patch }) =>
         client.settings.update({ payload: patch }).pipe(
           Effect.match({
             onSuccess: (document) => ZonesMessage.SavedCp({ document }),
             onFailure: (error) => ZonesMessage.FailedCp({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));

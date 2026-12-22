@@ -20,7 +20,9 @@ import {
   ListMcpTokens,
   userQueryArgs,
   writeFailureText,
+  keptResult,
 } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { headCell, loading, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
@@ -64,20 +66,21 @@ type McpMessage = typeof McpMessage.Type;
 
 /** Creates a token with `POST /account/mcp-tokens`. */
 class CreateMcpToken extends Command.Service<CreateMcpToken>()("leveret/CreateMcpToken", {
-  args: { label: Schema.String, scopes: Schema.Array(McpScope) },
+  args: { userId: Schema.String, label: Schema.String, scopes: Schema.Array(McpScope) },
   success: McpMessage,
   invalidates: () => [AccountTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ label, scopes }) =>
+      return ({ userId, label, scopes }) =>
         client.account.createMcpToken({ payload: { label, scopes } }).pipe(
           Effect.match({
             onSuccess: (created) =>
               McpMessage.CreatedToken({ label: created.token.label, plaintext: created.plaintext }),
             onFailure: (error) => McpMessage.Failed({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -85,19 +88,20 @@ class CreateMcpToken extends Command.Service<CreateMcpToken>()("leveret/CreateMc
 
 /** Revokes a token with `DELETE /account/mcp-tokens/:tokenId`. */
 class RevokeMcpToken extends Command.Service<RevokeMcpToken>()("leveret/RevokeMcpToken", {
-  args: { tokenId: Schema.String },
+  args: { userId: Schema.String, tokenId: Schema.String },
   success: McpMessage,
   invalidates: () => [AccountTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ tokenId }) =>
+      return ({ userId, tokenId }) =>
         client.account.revokeMcpToken({ params: { tokenId } }).pipe(
           Effect.match({
             onSuccess: () => McpMessage.RevokedToken(),
             onFailure: (error) => McpMessage.Failed({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -312,7 +316,7 @@ export const McpTokensCard = Html.component({
           return $.evolve({ failure: "Choose at least one permission." });
         }
         return $.evolve({ busy: { _tag: "Creating" }, failure: null, secret: null }).run(
-          CreateMcpToken.make({ label, scopes: $.model.scopes }),
+          CreateMcpToken.make({ userId: $.props.userId, label, scopes: $.model.scopes }),
         );
       },
       CreatedToken: ($, { label, plaintext }) =>
@@ -326,7 +330,7 @@ export const McpTokensCard = Html.component({
       ClickedRevoke: ($, { tokenId }) =>
         $.model.busy._tag === "Idle"
           ? $.evolve({ busy: { _tag: "Revoking", tokenId }, failure: null }).run(
-              RevokeMcpToken.make({ tokenId }),
+              RevokeMcpToken.make({ userId: $.props.userId, tokenId }),
             )
           : $.evolve({}),
       RevokedToken: ($) => $.evolve({ busy: { _tag: "Idle" } }),
@@ -348,7 +352,7 @@ export const McpTokensCard = Html.component({
             .class("rr-set-card-head")
             .children(settingsTitle(h, "MCP server"), h.span.class("rr-set-chip").children("Beta")),
           model.secret === null ? null : secretBanner(h, model.secret, model.copied),
-          AsyncResult.match(h.queries.tokens, {
+          AsyncResult.match(keptResult(h.queries.tokens), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
             onSuccess: ({ value }) => [

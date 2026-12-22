@@ -33,6 +33,7 @@ import {
   userQueryArgs,
   writeFailureText,
 } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
 import { type MapData, routeMapData } from "../../map/mapData.ts";
 import { AppRoute } from "../../routes.ts";
@@ -117,19 +118,20 @@ const WaitForSnap = Command.make("leveret/WaitForSnap", { args: { seq: Schema.In
 
 /** Sends the waypoints of a draft to `POST /routes/snap`. */
 class SnapRoute extends Command.Service<SnapRoute>()("leveret/SnapRoute", {
-  args: { seq: Schema.Int, request: SnapRouteRequest },
+  args: { userId: Schema.String, seq: Schema.Int, request: SnapRouteRequest },
   success: BuilderMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ seq, request }) =>
+      return ({ userId, seq, request }) =>
         client.routes.snap({ payload: request }).pipe(
           Effect.match({
             onSuccess: (route) => BuilderMessage.Snapped({ seq, route }),
             onFailure: (error) =>
               BuilderMessage.SnapFailed({ seq, reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -137,19 +139,20 @@ class SnapRoute extends Command.Service<SnapRoute>()("leveret/SnapRoute", {
 
 /** Saves the drawn route with `POST /routes`. */
 class SaveDrawnRoute extends Command.Service<SaveDrawnRoute>()("leveret/SaveDrawnRoute", {
-  args: { payload: CreateRouteRequest },
+  args: { userId: Schema.String, payload: CreateRouteRequest },
   success: BuilderMessage,
   invalidates: () => [RoutesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ payload }) =>
+      return ({ userId, payload }) =>
         client.routes.create({ payload }).pipe(
           Effect.match({
             onSuccess: ({ route }) => BuilderMessage.Saved({ name: route.name }),
             onFailure: (error) => BuilderMessage.SaveFailed({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -684,7 +687,13 @@ export const RouteBuilder = Html.component({
       LeftNudge: ($) => $.evolve({ nudging: null }),
       SnapDue: ($, { seq }) =>
         $.model.request._tag === "Pending" && $.model.request.seq === seq
-          ? $.evolve({}).run(SnapRoute.make({ seq, request: snapRequest($.model.builder.draft) }))
+          ? $.evolve({}).run(
+              SnapRoute.make({
+                userId: $.props.userId,
+                seq,
+                request: snapRequest($.model.builder.draft),
+              }),
+            )
           : $.evolve({}),
       Snapped: ($, { seq, route }) => {
         const request = answered($.model.request, seq, RouteRequest.Ready({ route }));
@@ -700,7 +709,11 @@ export const RouteBuilder = Html.component({
         }
         const seq = $.model.seq + 1;
         return $.evolve({ seq, request: RouteRequest.Pending({ seq }) }).run(
-          SnapRoute.make({ seq, request: snapRequest($.model.builder.draft) }),
+          SnapRoute.make({
+            userId: $.props.userId,
+            seq,
+            request: snapRequest($.model.builder.draft),
+          }),
         );
       },
       ClickedSave: ($) => {
@@ -708,7 +721,7 @@ export const RouteBuilder = Html.component({
         return route === null || $.model.saving
           ? $.evolve({})
           : $.evolve({ saving: true, failure: null }).run(
-              SaveDrawnRoute.make({ payload: savePayload($.model, route) }),
+              SaveDrawnRoute.make({ userId: $.props.userId, payload: savePayload($.model, route) }),
             );
       },
       Saved: ($, { name }) =>

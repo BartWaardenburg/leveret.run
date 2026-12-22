@@ -5,8 +5,9 @@ import { leveretMark } from "@leveret/ui/components/LeveretMark";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
-import { Command, Component, Head, Router, UiSchema, type View } from "effect/ui";
+import { Command, Component, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
 import { GetSession, LeveretClient, RunsTag, SessionTag } from "./leveret.ts";
 import { FitnessPage } from "./pages/FitnessPage.ts";
@@ -19,8 +20,10 @@ import { RunsPage } from "./pages/RunsPage.ts";
 import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
+import { SessionEnd } from "./pageUser.ts";
 import { AppRoute } from "./routes.ts";
 import { PlanRibbon } from "./PlanRibbon.ts";
+import { SignInAgain } from "./SignInAgain.ts";
 import { TelemetryRibbon } from "./TelemetryRibbon.ts";
 import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
@@ -75,6 +78,9 @@ const SignOutState = UiSchema.TaggedEnum({
 
 const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
+  OpenedSession: { userId: Schema.String },
+  EndedSession: {},
+  CheckedSession: {},
   ClickedSignOut: {},
   SignedOut: {},
   FailedSignOut: {},
@@ -105,6 +111,26 @@ class SignOut extends Command.Service<SignOut>()("leveret/SignOut", {
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
+
+/** Reads the session again after an API answer that the session ended. */
+class CheckSession extends Command.Service<CheckSession>()("leveret/CheckSession", {
+  success: AppMessage,
+  invalidates: () => [GetSession],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(() => Effect.succeed(AppMessage.CheckedSession())),
+  );
+}
+
+/** Each API answer that the session of the browser ended. */
+const endedSessions = Subscription.make(
+  "ended-sessions",
+  Stream.unwrap(
+    Effect.map(SessionEnd, (ended) =>
+      Stream.map(Stream.fromPubSub(ended), () => AppMessage.EndedSession()),
+    ),
+  ),
+);
 
 /** The title of a page that shows the data of one user, or `null` for a public page. */
 const protectedTitle = (route: AppRoute): string | null =>
@@ -170,25 +196,57 @@ type SessionResult = AsyncResult.AsyncResult<
 const activeUserId = (session: SessionResult): string | null =>
   AsyncResult.isSuccess(session) && session.value !== null ? session.value.userId : null;
 
+/** The notice of a protected page without an active session, or `null` with one. */
+const sessionNotice = <M>(h: Html.H<M>, session: SessionResult, kept: boolean) =>
+  AsyncResult.match(session, {
+    onInitial: () => null,
+    onFailure: () => apiAlert(h),
+    onSuccess: ({ value }) => {
+      if (value !== null) {
+        return null;
+      }
+      return kept ? SignInAgain(h, { key: "sign-in-again" }) : signInPrompt(h);
+    },
+  });
+
 /**
- * A page that shows the data of one user. It renders only for the user of
- * the active session. Each user gets a separate instance and separate
- * cache entries, so no page shows the data of a previous user.
+ * A page that shows the data of one user. It shows only for the user of the
+ * active session. Each user gets a separate instance and separate cache
+ * entries, so no page shows the data of a previous user.
+ *
+ * `lastUserId` is the user whose session ended without a sign-out in this
+ * tab. The page of that user stays mounted and hidden, so its unsaved
+ * changes are there when the same user signs in again. A sign-in of another
+ * user removes the page.
  */
-const signedInPage = <M, A>(
+const signedInPage = <M, R>(
   h: Html.H<M>,
   session: SessionResult,
+  lastUserId: string | null,
   title: string,
-  page: (userId: string) => A,
-) =>
-  AsyncResult.match(session, {
-    onInitial: () => h.div.class("rr-page").children(pageHeading(h, title), loading(h)),
-    onFailure: () => h.div.class("rr-page").children(apiAlert(h), pageHeading(h, title)),
-    onSuccess: ({ value }) =>
-      value === null
-        ? h.div.class("rr-page").children(signInPrompt(h), pageHeading(h, title))
-        : page(value.userId),
-  });
+  page: (userId: string) => View.Content<M, R>,
+) => {
+  const active = activeUserId(session);
+  const userId = active ?? lastUserId;
+  return h.div.children(
+    active === null
+      ? h.div
+          .key("notice")
+          .class("rr-page")
+          .children(
+            sessionNotice(h, session, lastUserId !== null),
+            pageHeading(h, title),
+            AsyncResult.isInitial(session) ? loading(h) : null,
+          )
+      : null,
+    userId === null
+      ? null
+      : h.div
+          .key("page")
+          .attr("hidden", active === null ? "" : undefined)
+          .children(page(userId)),
+  );
+};
 
 /**
  * The sign-out action: the button, and the alert of a failed sign-out. The
@@ -248,24 +306,43 @@ const onboardingBar = (
 export const App = Html.component({
   name: "App",
   props: Schema.Struct({ route: AppRoute }),
-  model: Schema.Struct({ route: AppRoute, signOut: SignOutState }),
+  model: Schema.Struct({
+    route: AppRoute,
+    signOut: SignOutState,
+    /** The user of the last session, or `null` before a session and after a sign-out. */
+    lastUserId: Schema.NullOr(Schema.String),
+  }),
   message: AppMessage,
   queries: { session: { query: GetSession, args: () => ({}) } },
 })
   .make({
-    init: ($) => ({ route: $.props.route, signOut: SignOutState.Idle() }),
+    init: ($) => ({ route: $.props.route, signOut: SignOutState.Idle(), lastUserId: null }),
     update: {
       ChangedRoute: ($, { route }) => $.evolve({ route }),
+      OpenedSession: ($, { userId }) => $.evolve({ lastUserId: userId }),
+      EndedSession: ($) => $.evolve({}).run(CheckSession.make()),
+      CheckedSession: ($) => $.evolve({}),
       ClickedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
       SignedOut: ($) =>
-        $.evolve({ signOut: SignOutState.Idle() }).run(
+        $.evolve({ signOut: SignOutState.Idle(), lastUserId: null }).run(
           AppNavigation.SignIn.push().pipe(Command.asNoop),
         ),
       FailedSignOut: ($) => $.evolve({ signOut: SignOutState.Failed() }),
     },
-    subscriptions: ({ model }) => [
-      Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
-    ],
+    subscriptions: ({ model, queries }) => {
+      const userId = activeUserId(queries.session);
+      return [
+        Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
+        endedSessions,
+        ...(userId === null
+          ? []
+          : [
+              Subscription.make("open-session", userId, (id) =>
+                Stream.succeed(AppMessage.OpenedSession({ userId: id })),
+              ),
+            ]),
+      ];
+    },
     head: ({ model, queries }) => {
       const title = protectedTitle(model.route);
       return [
@@ -275,7 +352,7 @@ export const App = Html.component({
         ...(title !== null && activeUserId(queries.session) === null ? [Head.title(title)] : []),
       ];
     },
-    view: (h, { route, signOut }) => {
+    view: (h, { route, signOut, lastUserId }) => {
       const session = h.queries.session;
       const key = (userId: string, page: AppRoute) => `${userId}${AppRoute.printPath(page)}`;
       if (route._tag === "SignIn") {
@@ -293,67 +370,72 @@ export const App = Html.component({
         props: { links: NAV_LINKS, footLinks: FOOT_LINKS, current: currentLink(route) },
         slots: {
           actions:
-            activeUserId(session) === null
-              ? h.a
-                  .attrs({
-                    href: AppRoute.SignIn.href(),
-                    "aria-current":
-                      currentLink(route) === AppRoute.SignIn.href() ? "page" : undefined,
-                  })
-                  .class("rr-rail-action")
-                  .children(icon(h, "signIn", 18), h.span.class("rr-rail-tip").children("Sign in"))
-              : signOutAction(h, signOut, "rr-rail-action"),
+            activeUserId(session) !== null
+              ? signOutAction(h, signOut, "rr-rail-action")
+              : lastUserId !== null
+                ? null
+                : h.a
+                    .attrs({
+                      href: AppRoute.SignIn.href(),
+                      "aria-current":
+                        currentLink(route) === AppRoute.SignIn.href() ? "page" : undefined,
+                    })
+                    .class("rr-rail-action")
+                    .children(
+                      icon(h, "signIn", 18),
+                      h.span.class("rr-rail-tip").children("Sign in"),
+                    ),
           ribbon: ribbonFor(h, activeUserId(session), route),
           content: h.div(
             AppRoute.match(route, {
               Home: (page) =>
-                signedInPage(h, session, "Runs", (userId) =>
+                signedInPage(h, session, lastUserId, "Runs", (userId) =>
                   RunsPage(h, { key: key(userId, page), props: { userId } }),
                 ),
               Runs: (page) =>
-                signedInPage(h, session, "Runs", (userId) =>
+                signedInPage(h, session, lastUserId, "Runs", (userId) =>
                   RunsPage(h, { key: key(userId, page), props: { userId } }),
                 ),
               RunReview: (page) =>
-                signedInPage(h, session, "Run", (userId) =>
+                signedInPage(h, session, lastUserId, "Run", (userId) =>
                   RunReviewPage(h, {
                     key: key(userId, page),
                     props: { userId, runId: page.params.runId },
                   }),
                 ),
               Import: (page) =>
-                signedInPage(h, session, "Import", (userId) =>
-                  ImportPage(h, { key: key(userId, page) }),
+                signedInPage(h, session, lastUserId, "Import", (userId) =>
+                  ImportPage(h, { key: key(userId, page), props: { userId } }),
                 ),
               Fitness: (page) =>
-                signedInPage(h, session, "Fitness", (userId) =>
+                signedInPage(h, session, lastUserId, "Fitness", (userId) =>
                   FitnessPage(h, { key: key(userId, page), props: { userId } }),
                 ),
               Prepare: (page) =>
-                signedInPage(h, session, "Prepare", (userId) =>
+                signedInPage(h, session, lastUserId, "Prepare", (userId) =>
                   PreparePage(h, {
                     key: key(userId, page),
                     props: { userId, builder: false, saved: page.search.saved ?? null },
                   }),
                 ),
               RouteBuilder: (page) =>
-                signedInPage(h, session, "New route", (userId) =>
+                signedInPage(h, session, lastUserId, "New route", (userId) =>
                   PreparePage(h, {
                     key: key(userId, page),
                     props: { userId, builder: true, saved: null },
                   }),
                 ),
               Plan: (page) =>
-                signedInPage(h, session, "Plan", (userId) =>
+                signedInPage(h, session, lastUserId, "Plan", (userId) =>
                   PlanPage(h, { key: key(userId, page), props: { userId } }),
                 ),
               Settings: (page) =>
-                signedInPage(h, session, "Settings", (userId) =>
+                signedInPage(h, session, lastUserId, "Settings", (userId) =>
                   SettingsPage(h, { key: key(userId, page), props: { userId } }),
                 ),
               Watch: (page) =>
-                signedInPage(h, session, "Watch", (userId) =>
-                  WatchPage(h, { key: key(userId, page) }),
+                signedInPage(h, session, lastUserId, "Watch", (userId) =>
+                  WatchPage(h, { key: key(userId, page), props: { userId } }),
                 ),
               SignIn: (page) => SignInPage(h, { key: AppRoute.printPath(page) }),
               NotFound: () =>
@@ -369,4 +451,14 @@ export const App = Html.component({
       });
     },
   })
-  .pipe(Component.provide(Layer.mergeAll(GetSession.layer, SignOut.layer, AtomRegistry.layer)));
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(
+        GetSession.layer,
+        SignOut.layer,
+        CheckSession.layer,
+        SessionEnd.layer,
+        AtomRegistry.layer,
+      ),
+    ),
+  );

@@ -34,7 +34,9 @@ import {
   RoutesTag,
   writeFailureText,
   userQueryArgs,
+  keptResult,
 } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { ariaFlag, loading, readFailure } from "../../view.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 
@@ -84,7 +86,7 @@ type RoutesMessage = typeof RoutesMessage.Type;
  * without a profile.
  */
 class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGpxRoute", {
-  args: { file: Schema.instanceOf(File) },
+  args: { userId: Schema.String, file: Schema.instanceOf(File) },
   success: RoutesMessage,
   invalidates: () => [RoutesTag],
 }) {
@@ -103,7 +105,7 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
               Effect.orElseSucceed(() => route),
             )
           : Effect.succeed(route);
-      return ({ file }) =>
+      return ({ userId, file }) =>
         Effect.gen(function* () {
           const text = yield* HtmlFiles.readAsText(file);
           const parsed = routeFromGpx(text, file.name);
@@ -117,6 +119,7 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
           Effect.catch((error) =>
             Effect.succeed(RoutesMessage.FailedRoute({ reason: writeFailureText(error) })),
           ),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -124,19 +127,20 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
 
 /** Deletes one saved route with `DELETE /routes/:routeId`. */
 class DeleteRoute extends Command.Service<DeleteRoute>()("leveret/DeleteRoute", {
-  args: { routeId: Schema.String },
+  args: { userId: Schema.String, routeId: Schema.String },
   success: RoutesMessage,
   invalidates: () => [RoutesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ routeId }) =>
+      return ({ userId, routeId }) =>
         client.routes.remove({ params: { routeId } }).pipe(
           Effect.match({
             onSuccess: () => RoutesMessage.DeletedRoute(),
             onFailure: (error) => RoutesMessage.FailedDelete({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -763,7 +767,9 @@ export const RoutesLibrary = Html.component({
         }
         const problem = sizeProblem(file);
         return problem === null
-          ? $.evolve({ importing: true, notice: Notice.None() }).run(ImportGpxRoute.make({ file }))
+          ? $.evolve({ importing: true, notice: Notice.None() }).run(
+              ImportGpxRoute.make({ userId: $.props.userId, file }),
+            )
           : $.evolve({ notice: Notice.Failed({ reason: problem }) });
       },
       SavedRoute: ($, { name }) => $.evolve({ importing: false, notice: Notice.Saved({ name }) }),
@@ -779,7 +785,9 @@ export const RoutesLibrary = Html.component({
         ),
       ConfirmedDelete: ($, { routeId }) =>
         $.model.deleting === null
-          ? $.evolve({ deleting: routeId }).run(DeleteRoute.make({ routeId }))
+          ? $.evolve({ deleting: routeId }).run(
+              DeleteRoute.make({ userId: $.props.userId, routeId }),
+            )
           : $.evolve({}),
       DeletedRoute: ($) =>
         $.evolve({
@@ -816,7 +824,7 @@ export const RoutesLibrary = Html.component({
         .children(
           gpxImport(h, model.importing, model.notice),
           noticeLine(h, model.notice, h.props.saved),
-          AsyncResult.match(h.queries.routes, {
+          AsyncResult.match(keptResult(h.queries.routes), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
             onSuccess: ({ value }) =>

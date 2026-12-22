@@ -27,6 +27,7 @@ import {
   writeFailureText,
   userQueryArgs,
 } from "../leveret.ts";
+import { asUser } from "../pageUser.ts";
 import { AppRoute } from "../routes.ts";
 import { FAMILY_NAMES, SURFACE_NAMES, shoeName } from "../runStats.ts";
 import { ariaFlag } from "../view.ts";
@@ -83,19 +84,20 @@ const failedWrite = (error: unknown): ControlsMessage =>
 
 /** Saves the edited fields of a run with `PATCH /runs/:runId`. A changed shoe changes its mileage. */
 class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
-  args: { runId: Schema.String, patch: UpdateRunRequest },
+  args: { userId: Schema.String, runId: Schema.String, patch: UpdateRunRequest },
   success: ControlsMessage,
   invalidates: () => [RunsTag, ShoesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ runId, patch }) =>
+      return ({ userId, runId, patch }) =>
         client.runs.update({ params: { runId }, payload: patch }).pipe(
           Effect.match({
             onSuccess: () => ControlsMessage.SavedRun(),
             onFailure: failedWrite,
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -103,19 +105,20 @@ class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
 
 /** Deletes a run with `DELETE /runs/:runId`. */
 class DeleteRun extends Command.Service<DeleteRun>()("leveret/DeleteRun", {
-  args: { runId: Schema.String },
+  args: { userId: Schema.String, runId: Schema.String },
   success: ControlsMessage,
   invalidates: () => [RunsTag, ShoesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ runId }) =>
+      return ({ userId, runId }) =>
         client.runs.remove({ params: { runId } }).pipe(
           Effect.match({
             onSuccess: () => ControlsMessage.DeletedRun(),
             onFailure: failedWrite,
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -135,13 +138,14 @@ class RestoreRun extends Command.Service<RestoreRun>()("leveret/RestoreRun", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ runId }) =>
+      return ({ userId, runId }) =>
         client.runs.restore({ params: { runId } }).pipe(
           Effect.match({
             onSuccess: (document) => ControlsMessage.RestoredRun({ document }),
             onFailure: (error) =>
               ControlsMessage.FailedRestore({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -453,14 +457,20 @@ export const RunControls = Html.component({
         $.model.panel._tag === "Saving"
           ? $.evolve({})
           : $.evolve({ panel: Panel.Saving(), failure: null }).run(
-              UpdateRun.make({ runId: $.props.run.id, patch: runPatch($.model.form) }),
+              UpdateRun.make({
+                userId: $.props.userId,
+                runId: $.props.run.id,
+                patch: runPatch($.model.form),
+              }),
             ),
       SavedRun: ($) => $.evolve({ panel: Panel.Closed(), saved: true }),
       AskedDelete: ($) => $.evolve({ panel: Panel.Confirming(), failure: null, saved: false }),
       ConfirmedDelete: ($) =>
         $.model.panel._tag === "Deleting"
           ? $.evolve({})
-          : $.evolve({ panel: Panel.Deleting() }).run(DeleteRun.make({ runId: $.props.run.id })),
+          : $.evolve({ panel: Panel.Deleting() }).run(
+              DeleteRun.make({ userId: $.props.userId, runId: $.props.run.id }),
+            ),
       DeletedRun: ($) =>
         $.evolve({ panel: Panel.Closed() }).run(AppNavigation.Runs.push().pipe(Command.asNoop)),
       Failed: ($, { reason }) =>

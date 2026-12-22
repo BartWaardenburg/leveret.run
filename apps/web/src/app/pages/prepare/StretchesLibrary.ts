@@ -1,9 +1,6 @@
+import { CreateStretchRequest } from "@leveret/contract/Stretches";
 import type { SavedRoute } from "@leveret/contract/Routes";
-import type {
-  CreateStretchRequest,
-  PersonalStretch,
-  StretchAttempt,
-} from "@leveret/contract/Stretches";
+import type { PersonalStretch, StretchAttempt } from "@leveret/contract/Stretches";
 import { palette } from "@leveret/tokens/tokens";
 import { heartRateMicroBar, type ResultTone, resultPill } from "@leveret/ui/components/EffortView";
 import { icon } from "@leveret/ui/components/icons";
@@ -34,7 +31,9 @@ import {
   StretchesTag,
   writeFailureText,
   userQueryArgs,
+  keptResult,
 } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { ariaFlag, loading, readFailure } from "../../view.ts";
 import { routeMap } from "./RoutesLibrary.ts";
 
@@ -67,25 +66,21 @@ type StretchesMessage = typeof StretchesMessage.Type;
 
 /** Saves one Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateStretch", {
-  args: {
-    name: Schema.NonEmptyString,
-    distanceM: Schema.Finite,
-    elevationGainM: Schema.Finite,
-    avgGradePct: Schema.Finite,
-  },
+  args: { userId: Schema.String, payload: CreateStretchRequest },
   success: StretchesMessage,
   invalidates: () => [StretchesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return (payload) =>
+      return ({ userId, payload }) =>
         client.stretches.create({ payload }).pipe(
           Effect.match({
             onSuccess: ({ stretch }) => StretchesMessage.SavedStretch({ name: stretch.name }),
             onFailure: (error) =>
               StretchesMessage.FailedStretch({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -914,7 +909,9 @@ export const StretchesLibrary = Html.component({
         submitForm($.model.state, stretchRequest($.model.form), {
           ignore: () => $.evolve({}),
           send: (request) =>
-            $.evolve({ state: FormState.Saving() }).run(CreateStretch.make(request)),
+            $.evolve({ state: FormState.Saving() }).run(
+              CreateStretch.make({ userId: $.props.userId, payload: request }),
+            ),
           fail: (reason) => $.evolve({ state: FormState.Failed({ reason }) }),
         }),
       SavedStretch: ($, { name }) =>
@@ -930,7 +927,7 @@ export const StretchesLibrary = Html.component({
           model.saved === null
             ? null
             : h.p.attr("role", "status").class("rr-status").children(`Saved: ${model.saved}`),
-          AsyncResult.match(h.queries.stretches, {
+          AsyncResult.match(keptResult(h.queries.stretches), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
             onSuccess: ({ value }) => {
