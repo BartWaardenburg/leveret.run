@@ -30,6 +30,11 @@ private func snapshot(
     SharedSnapshot(generatedAtMs: 1, source: source, distanceUnit: unit, fitness: fitness, upcoming: upcoming, week: week)
 }
 
+private let british = Locale(identifier: "en_GB")
+
+/// The middle dot U+00B7 and the bullet U+2022, built from their code points.
+private let separatorDots: [Character] = [0x00B7, 0x2022].compactMap(UnicodeScalar.init).map(Character.init)
+
 // MARK: Fitness widget
 
 @Test func theFitnessWidgetShowsEachValue() throws {
@@ -92,7 +97,7 @@ func theFormIsASignedWholeNumber(form: Double, shown: String, spoken: String) th
 // MARK: Next run widget
 
 @Test func theNextRunWidgetShowsTheRunAndTheWeek() throws {
-    let content = try #require(WidgetContent.nextRun(snapshot: snapshot(), today: "2026-12-22"))
+    let content = try #require(WidgetContent.nextRun(snapshot: snapshot(), today: "2026-12-22", locale: british))
     let run = try #require(content.run)
     #expect(content.title == "5 x 4 min threshold")
     #expect(run.day == "Sat 26")
@@ -108,7 +113,7 @@ func theFormIsASignedWholeNumber(form: Double, shown: String, spoken: String) th
 }
 
 @Test func aRunThatTheWatchDoesNotHoldHasNoBadge() throws {
-    let content = try #require(WidgetContent.nextRun(snapshot: snapshot(upcoming: [plannedRun(date: "2026-12-22", onWatch: false)]), today: "2026-12-22"))
+    let content = try #require(WidgetContent.nextRun(snapshot: snapshot(upcoming: [plannedRun(date: "2026-12-22", onWatch: false)]), today: "2026-12-22", locale: british))
     #expect(content.run?.onWatch == false)
     #expect(content.run?.day == "Tue 22")
     #expect(!content.accessibilityLabel.contains("on Watch"))
@@ -159,6 +164,16 @@ func theFormIsASignedWholeNumber(form: Double, shown: String, spoken: String) th
         snapshot: snapshot(week: SharedSnapshot.Week(startDate: "2026-12-21", doneKm: 5, plannedKm: 0)), today: "2026-12-22"
     ))
     #expect(unplanned.week.fraction == 0)
+}
+
+@Test func theShortDayFollowsTheLocale() throws {
+    let dutch = try #require(WidgetContent.nextRun(snapshot: snapshot(), today: "2026-12-22", locale: Locale(identifier: "nl_NL")))
+    #expect(dutch.run?.day == "za 26")
+    let english = try #require(WidgetContent.nextRun(snapshot: snapshot(), today: "2026-12-22", locale: british))
+    #expect(english.run?.day == "Sat 26")
+    for day in [dutch.run?.day, english.run?.day].compactMap({ $0 }) {
+        #expect(!day.contains(where: separatorDots.contains), "\(day)")
+    }
 }
 
 @Test func theNextRunWidgetWithoutASnapshotOpensTheApp() {
@@ -256,14 +271,14 @@ private func activity(
     let sample = WidgetContent.sample(today: "2026-12-22")
     let fitness = try #require(WidgetContent.fitness(snapshot: sample))
     #expect(fitness.cpValue == "305")
-    let next = try #require(WidgetContent.nextRun(snapshot: sample, today: "2026-12-22"))
+    let next = try #require(WidgetContent.nextRun(snapshot: sample, today: "2026-12-22", locale: british))
     #expect(next.run?.day == "Thu 24")
     #expect(next.week.done == "24.7")
     #expect(next.run?.steps.filter { $0.kind == .work }.count == 5)
 }
 
 @Test func noWidgetStringHoldsASeparatorDot() throws {
-    let forbidden: [Character] = ["\u{00B7}", "\u{2022}", "\u{2014}"]
+    let forbidden = separatorDots + ["\u{2014}"]
     var texts: [String] = [WidgetContent.openAppTitle, WidgetContent.demoLabel, WidgetContent.onWatchLabel, WidgetContent.missingValue]
     for source in [SharedSnapshot.Source.live, .demo] {
         for unit in DistanceUnitChoice.allCases {
@@ -272,9 +287,11 @@ private func activity(
             texts += [fitness.cpLabel, fitness.cpValue, fitness.cpUnit, fitness.wPrime.label, fitness.wPrime.value]
             texts += [fitness.form.label, fitness.form.value, fitness.accessibilityLabel]
             for today in ["2026-12-22", "2026-12-28"] {
-                let next = try #require(WidgetContent.nextRun(snapshot: value, today: today))
-                texts += [next.title, next.week.label, next.week.done, next.week.planned, next.accessibilityLabel].compactMap { $0 }
-                texts += [next.run?.day, next.run?.distance].compactMap { $0 }
+                for locale in [british, Locale(identifier: "nl_NL"), Locale(identifier: "en_US")] {
+                    let next = try #require(WidgetContent.nextRun(snapshot: value, today: today, locale: locale))
+                    texts += [next.title, next.week.label, next.week.done, next.week.planned, next.accessibilityLabel].compactMap { $0 }
+                    texts += [next.run?.day, next.run?.distance].compactMap { $0 }
+                }
             }
         }
     }
@@ -287,5 +304,61 @@ private func activity(
     }
     for text in texts {
         #expect(!text.contains(where: forbidden.contains), "\(text)")
+    }
+}
+
+// MARK: Corrupt values
+
+private let corruptValues: [Double] = [1e30, -1e30, .nan, .infinity, -.infinity]
+
+@Test func corruptFitnessValuesShowAHyphen() throws {
+    for value in corruptValues {
+        let fitness = SharedSnapshot.Fitness(cpWatts: value, wPrimeJoules: value, form: value, formDate: "2026-12-22")
+        let content = try #require(WidgetContent.fitness(snapshot: snapshot(fitness: fitness)))
+        #expect(content.cpValue == WidgetContent.missingValue)
+        #expect(content.wPrime.value == WidgetContent.missingValue)
+        #expect(content.form.value == WidgetContent.missingValue)
+        #expect(content.accessibilityLabel == "Critical power not known. W prime not known. Form not known.")
+    }
+}
+
+@Test func corruptDistancesShowAHyphen() throws {
+    for value in corruptValues {
+        let run = SharedSnapshot.PlannedRun(
+            id: "corrupt",
+            name: "5 x 4 min threshold",
+            date: "2026-12-26",
+            family: .reps,
+            plannedMeters: value,
+            plannedSeconds: value,
+            steps: steps,
+            onWatch: true
+        )
+        let week = SharedSnapshot.Week(startDate: "2026-12-21", doneKm: value, plannedKm: value)
+        let content = try #require(WidgetContent.nextRun(snapshot: snapshot(upcoming: [run], week: week), today: "2026-12-22", locale: british))
+        #expect(content.run?.distance == WidgetContent.missingValue)
+        #expect(content.week.done == nil)
+        #expect(content.week.planned == nil)
+        #expect(content.week.fraction == nil)
+        #expect(content.accessibilityLabel == "Next run: 5 x 4 min threshold, Saturday 26, on Watch. Week: not known.")
+    }
+}
+
+@Test func corruptSyncValuesShowAHyphen() {
+    for value in corruptValues {
+        let content = WidgetContent.syncActivity(
+            phase: .uploading,
+            fraction: value,
+            isStale: false,
+            deviceLabel: "Watch Ultra",
+            title: "Morning run",
+            routeName: nil,
+            distanceM: value,
+            durationSec: value,
+            unit: .km
+        )
+        #expect(content.distance == WidgetContent.missingValue)
+        #expect(content.duration == WidgetContent.missingValue)
+        #expect((0...1).contains(content.fraction))
     }
 }

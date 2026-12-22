@@ -11,17 +11,23 @@ import OSLog
 ///
 /// `Activity` is not `Sendable`, so the controller keeps only the identifier of the activity. Each update and
 /// each end looks up the activity by its identifier inside one nonisolated call.
+///
+/// Each start, update and end goes into one serial queue. A call reads ``activityId`` when it runs, not when the
+/// plan decides it. So a fast restart cannot update or end the wrong activity, and two activities never run.
 @MainActor
 final class SyncActivityController {
     private typealias SyncActivity = Activity<LeveretSyncAttributes>
     private typealias SyncContent = ActivityContent<LeveretSyncAttributes.ContentState>
 
     private let logger = Logger(subsystem: "run.leveret.app", category: "live-activity")
-    /// The identifier of the running activity, or `nil`.
+    /// The identifier of the running activity, or `nil`. Only the queued calls write it after adoption.
     private var activityId: String?
+    /// The state that the plan sees. It changes when the plan decides a step, before the queued call runs.
     private var current: SyncActivityPlan.Current?
+    /// Counts the starts, so a start that fails clears ``current`` only when no later start replaced it.
+    private var startCount = 0
     private var adoptedExisting = false
-    /// The last ActivityKit call. Each call waits for the one before it, so an update never lands after the end.
+    /// The last queued ActivityKit call. Each call waits for the one before it, so the calls run in plan order.
     private var lastCall: Task<Void, Never>?
 
     /// Applies the plan to `relay`.
@@ -75,39 +81,46 @@ final class SyncActivityController {
                 durationSec: relay.durationSec,
                 distanceUnit: unit
             )
-            do {
-                let activity = try SyncActivity.request(
-                    attributes: attributes,
-                    content: SyncContent(state: Self.state(content), staleDate: staleDate),
-                    pushType: nil
-                )
-                activityId = activity.id
-                current = SyncActivityPlan.Current(runId: relay.runId, content: content)
-            } catch {
-                activityId = nil
-                current = nil
-                logger.error("The sync Live Activity did not start: \(String(describing: error), privacy: .public)")
-            }
+            let first = SyncContent(state: Self.state(content), staleDate: staleDate)
+            current = SyncActivityPlan.Current(runId: relay.runId, content: content)
+            startCount += 1
+            let start = startCount
+            enqueue { [weak self] in self?.start(attributes: attributes, content: first, startNumber: start) }
         case let .update(content, staleDate):
-            guard let id = activityId else { return }
             current?.content = content
             let next = SyncContent(state: Self.state(content), staleDate: staleDate)
-            enqueue { await Self.update(id: id, content: next) }
+            enqueue { [weak self] in
+                guard let id = self?.activityId else { return }
+                await Self.update(id: id, content: next)
+            }
         case let .end(content, dismissal):
-            let id = activityId
-            activityId = nil
             current = nil
-            guard let id else { return }
             let policy: ActivityUIDismissalPolicy = switch dismissal {
             case .immediate: .immediate
             case let .at(date): .after(date)
             }
             let final = SyncContent(state: Self.state(content), staleDate: nil)
-            enqueue { await Self.end(id: id, content: final, policy: policy) }
+            enqueue { [weak self] in
+                guard let self, let id = activityId else { return }
+                activityId = nil
+                await Self.end(id: id, content: final, policy: policy)
+            }
         }
     }
 
-    private func enqueue(_ call: @escaping @Sendable () async -> Void) {
+    /// Requests the activity. Runs from the queue, after each call that the plan decided before it.
+    private func start(attributes: LeveretSyncAttributes, content: SyncContent, startNumber: Int) {
+        do {
+            let activity = try SyncActivity.request(attributes: attributes, content: content, pushType: nil)
+            activityId = activity.id
+        } catch {
+            activityId = nil
+            if startNumber == startCount { current = nil }
+            logger.error("The sync Live Activity did not start: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    private func enqueue(_ call: @escaping @MainActor () async -> Void) {
         let previous = lastCall
         lastCall = Task {
             await previous?.value

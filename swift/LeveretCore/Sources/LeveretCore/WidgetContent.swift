@@ -49,8 +49,8 @@ public enum WidgetContent {
         guard let snapshot else { return nil }
         let values = snapshot.fitness
         let cp = wholeNumber(values?.cpWatts)
-        let wPrime = values?.wPrimeJoules.flatMap { $0.isFinite ? $0 : nil }.map { RunFormat.fixed($0 / 1000, digits: 1) }
-        let form = values?.form.flatMap(signedWhole)
+        let wPrime = bounded(values?.wPrimeJoules).map { RunFormat.fixed($0 / 1000, digits: 1) }
+        let form = bounded(values?.form).flatMap(signedWhole)
 
         var spoken = ["Critical power \(cp.map { "\($0) watts" } ?? "not known")."]
         spoken.append("W prime \(wPrime.map { "\($0) kilojoules" } ?? "not known").")
@@ -74,9 +74,9 @@ public enum WidgetContent {
     public struct NextRun: Hashable, Sendable {
         /// The name of the run.
         public let title: String
-        /// The weekday and the day of the month, for example `Sat 19`.
+        /// The short weekday and the day of the month in the order of the locale, for example `Sat 19` or `za 19`.
         public let day: String
-        /// The planned distance with its unit, for example `10.4 km`.
+        /// The planned distance with its unit, for example `10.4 km`, or a hyphen.
         public let distance: String
         public let onWatch: Bool
         public let steps: [PreparedStep]
@@ -109,15 +109,15 @@ public enum WidgetContent {
     /// Returns the next run widget values for the entry day `today` (`yyyy-MM-dd`), or `nil` without a snapshot.
     ///
     /// The next run is the first upcoming run on or after `today`. The week row shows its numbers only when
-    /// `today` is inside the week of the snapshot.
-    public static func nextRun(snapshot: SharedSnapshot?, today: String) -> NextRunCard? {
+    /// `today` is inside the week of the snapshot. `locale` sets the words and the order of the short day.
+    public static func nextRun(snapshot: SharedSnapshot?, today: String, locale: Locale = .current) -> NextRunCard? {
         guard let snapshot else { return nil }
         let unit = snapshot.distanceUnit
         let run = snapshot.upcoming.first { $0.date >= today }.map { planned in
             NextRun(
                 title: planned.name,
-                day: shortDay(planned.date),
-                distance: "\(RunFormat.distance(meters: planned.plannedMeters, unit: unit)) \(unitText(unit))",
+                day: shortDay(planned.date, locale: locale),
+                distance: distanceWithUnit(meters: planned.plannedMeters, unit: unit),
                 onWatch: planned.onWatch,
                 steps: planned.steps
             )
@@ -126,18 +126,17 @@ public enum WidgetContent {
 
         var spoken: [String] = []
         if let run, let planned = snapshot.upcoming.first(where: { $0.date >= today }) {
-            var parts = [
-                "Next run: \(run.title)",
-                longDay(planned.date),
-                "\(RunFormat.distance(meters: planned.plannedMeters, unit: unit)) \(spokenUnit(unit))",
-            ]
+            var parts = ["Next run: \(run.title)", longDay(planned.date)]
+            if let meters = bounded(planned.plannedMeters) {
+                parts.append("\(RunFormat.distance(meters: meters, unit: unit)) \(spokenUnit(unit))")
+            }
             if run.onWatch { parts.append("on Watch") }
             spoken.append(parts.joined(separator: ", ") + ".")
         } else {
             spoken.append("No run planned.")
         }
-        if let done = week.done, let snapshotWeek = snapshot.week {
-            let planned = RunFormat.distance(meters: snapshotWeek.plannedKm * 1000, unit: unit)
+        if let done = week.done, let plannedKm = snapshot.week?.plannedKm {
+            let planned = RunFormat.distance(meters: plannedKm * 1000, unit: unit)
             spoken.append("Week: \(done) of \(planned) \(spokenUnit(unit)).")
         } else {
             spoken.append("Week: not known.")
@@ -227,8 +226,8 @@ public enum WidgetContent {
             headline = "Waiting for Watch"
             message = nil
         }
-        let distance = RunFormat.distance(meters: distanceM, unit: unit, digits: 2)
-        let duration = RunFormat.duration(seconds: durationSec)
+        let distance = bounded(distanceM).map { RunFormat.distance(meters: $0, unit: unit, digits: 2) } ?? missingValue
+        let duration = bounded(durationSec).map { RunFormat.duration(seconds: $0) } ?? missingValue
         var spoken = [headline + ".", message, "\(title).", routeName.map { "\($0)." }]
             .compactMap { $0 }
         spoken.append("\(distance) \(spokenUnit(unit)) in \(duration).")
@@ -296,43 +295,68 @@ public enum WidgetContent {
 
     // MARK: Private
 
-    private static let shortWeekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    /// The largest magnitude that a widget formats. A corrupt snapshot can hold values such as `1e30`, and the
+    /// conversion of such a value to `Int` stops the process. A larger value shows as a hyphen.
+    private static let largestValue = 1_000_000.0
+
     private static let longWeekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
     private static func weekRow(_ week: SharedSnapshot.Week?, unit: DistanceUnitChoice, today: String) -> Week {
         guard let week,
+              let doneKm = bounded(week.doneKm),
+              let plannedKm = bounded(week.plannedKm),
               let start = IsoDay.epochDay(week.startDate),
               let day = IsoDay.epochDay(today),
               (start..<(start + 7)).contains(day)
         else {
             return Week(label: "Week", done: nil, planned: nil, fraction: nil)
         }
-        let fraction = week.plannedKm > 0 ? min(1, max(0, week.doneKm / week.plannedKm)) : 0
+        let fraction = plannedKm > 0 ? min(1, max(0, doneKm / plannedKm)) : 0
         return Week(
             label: "Week",
-            done: RunFormat.distance(meters: week.doneKm * 1000, unit: unit),
-            planned: "/ \(RunFormat.distance(meters: week.plannedKm * 1000, unit: unit)) \(unitText(unit))",
+            done: RunFormat.distance(meters: doneKm * 1000, unit: unit),
+            planned: "/ \(RunFormat.distance(meters: plannedKm * 1000, unit: unit)) \(unitText(unit))",
             fraction: fraction.isFinite ? fraction : 0
         )
     }
 
+    /// Returns `value` when it is finite and not larger than ``largestValue``, otherwise `nil`.
+    private static func bounded(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, abs(value) <= largestValue else { return nil }
+        return value
+    }
+
     private static func wholeNumber(_ value: Double?) -> String? {
-        guard let value, value.isFinite else { return nil }
-        return RunFormat.fixed(value, digits: 0)
+        bounded(value).map { RunFormat.fixed($0, digits: 0) }
+    }
+
+    private static func distanceWithUnit(meters: Double, unit: DistanceUnitChoice) -> String {
+        guard let meters = bounded(meters) else { return missingValue }
+        return "\(RunFormat.distance(meters: meters, unit: unit)) \(unitText(unit))"
     }
 
     /// A signed whole number: `−7` with the minus sign U+2212, `0`, or `+4`.
     private static func signedWhole(_ value: Double) -> (shown: String, spoken: String)? {
-        guard value.isFinite else { return nil }
+        guard value.isFinite, abs(value) <= largestValue else { return nil }
         let whole = Int(value.rounded())
         if whole < 0 { return ("\u{2212}\(-whole)", "minus \(-whole)") }
         if whole > 0 { return ("+\(whole)", "plus \(whole)") }
         return ("0", "0")
     }
 
-    private static func shortDay(_ date: String) -> String {
-        guard let day = IsoDay.epochDay(date) else { return date }
-        return "\(shortWeekdays[IsoDay.mondayIndex(epochDay: day)]) \(dayOfMonth(date))"
+    /// The short weekday and the day of the month in the words and the order of `locale`, for example `Sat 26`
+    /// in `en_GB` and `za 26` in `nl_NL`.
+    private static func shortDay(_ date: String, locale: Locale) -> String {
+        guard let day = IsoDay.epochDay(date), let utc = TimeZone(identifier: "UTC") else { return date }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        calendar.locale = locale
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.locale = locale
+        formatter.timeZone = utc
+        formatter.setLocalizedDateFormatFromTemplate("EEEd")
+        return formatter.string(from: Date(timeIntervalSince1970: Double(day) * 86_400))
     }
 
     private static func longDay(_ date: String) -> String {
