@@ -43,7 +43,7 @@ pnpm verify:full
 - `pnpm tokens:write`: write the CSS and Swift token files and `apps/ios/Leveret/Resources/leveret-map-style.json` after a change to `packages/tokens/src/tokens.ts` or `packages/tokens/src/mapStyle.ts`. Commit them with the change.
 - `pnpm ui:vectors:write`: write the shared geometry vectors in `packages/ui/vectors/` after a deliberate change to the chart geometry. The Swift charts read the same files.
 - `pnpm env:scan`: run `varlock scan` against `.env.schema`.
-- `pnpm stack:dev`: start `alchemy dev` through Varlock with local state.
+- `pnpm stack:dev`: start `alchemy dev` through Varlock with local state. The web Worker runs on `http://localhost:1338`, the origin of `WEBAUTHN_ORIGIN` in `.env.schema`. When that port is busy, Alchemy takes another port and the API refuses passkeys. Stop the process on the port, or set `WEBAUTHN_ORIGIN` to the printed web URL.
 - `tooling/dev-without-credentials.sh --stage <name>`: run `alchemy dev` without Cloudflare credentials.
 - `swift test --package-path swift/LeveretCore`: run `LeveretCore` tests (Linux and macOS).
 - `swift test --package-path swift/LeveretDevice`: run `LeveretDevice` fake-source tests (macOS).
