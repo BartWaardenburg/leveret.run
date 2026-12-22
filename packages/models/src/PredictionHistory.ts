@@ -150,18 +150,20 @@ const fitAfter = (runs: ReadonlyArray<SortedRun>, count: number): number | null 
 
 /**
  * Gives the fitted critical power after the first `count` runs: the fit on
- * the day of the last of them. A refused fit keeps the one of the run before.
+ * the day of the last of them. A refused fit keeps the one of an earlier day.
  */
 const makeFittedCp = (runs: ReadonlyArray<SortedRun>): ((count: number) => number | null) => {
   const known = new Map<number, number | null>();
   return (count) => {
-    for (let index = count; index > 0; index -= 1) {
+    let index = count;
+    while (index > 0) {
       const cached = known.get(index);
       const watts = cached === undefined ? fitAfter(runs, index) : cached;
       known.set(index, watts);
       if (watts !== null) {
         return watts;
       }
+      index = countBefore(runs, runs[index - 1]?.date ?? "");
     }
     return null;
   };

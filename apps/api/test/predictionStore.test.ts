@@ -523,6 +523,117 @@ describe("the W' of the latest critical power", () => {
   );
 });
 
+describe("the critical power of the fitness and of the prediction", () => {
+  /** The last run has a lower power than the runs before it, so its fit needs them. */
+  const falling = Arr.map(season, (run, index) => ({
+    ...run,
+    bestPowers: Arr.map(run.bestPowers, (point) => ({ ...point, watts: point.watts - index })),
+  }));
+
+  const fitnessOf = (sql: UserStoreSql) =>
+    Effect.gen(function* () {
+      const report = yield* getFitnessReport(sql);
+      return {
+        latestCpWatts: report.latestCpWatts,
+        latestWPrimeJoules: report.latestWPrimeJoules,
+        cpHistory: report.cpHistory,
+      };
+    });
+
+  it.effect("is one value after an import in date order, in reverse order and in a mix", () =>
+    Effect.gen(function* () {
+      const [first, ...rest] = falling;
+      const orders = [falling, Arr.reverse(falling), [...rest, ...(first ? [first] : [])]];
+      const reports = yield* Effect.forEach(orders, (order) =>
+        Effect.gen(function* () {
+          const sql = yield* openMemoryStore;
+          yield* recordAll(sql, order);
+          const report = yield* fitnessOf(sql);
+          expect((yield* read(sql)).cp).toEqual({ watts: report.latestCpWatts, source: "fitted" });
+          return report;
+        }),
+      );
+      expect(reports[1]).toEqual(reports[0]);
+      expect(reports[2]).toEqual(reports[0]);
+    }),
+  );
+
+  it.effect("gives each run the load of its critical power in both orders", () =>
+    Effect.gen(function* () {
+      // Alone, the last run has a critical power that is 38 W below the one of its window.
+      const long = Arr.map(season, (run, index) => ({
+        ...run,
+        bestPowers: Arr.map([120, 300, 600, 900], (durationSec) => ({
+          durationSec,
+          watts: 300 - 2 * index + 15_000 / durationSec,
+        })),
+        powerW: Arr.makeBy(3600, () => 240),
+        durationSec: 3600,
+      }));
+      const [forward, backward] = yield* Effect.forEach([long, Arr.reverse(long)], (order) =>
+        Effect.gen(function* () {
+          const sql = yield* openMemoryStore;
+          yield* recordAll(sql, order);
+          return Arr.map(yield* sql.exec("SELECT load FROM runs ORDER BY started_at"), (row) =>
+            Number(row["load"]),
+          );
+        }),
+      );
+      // Each refit rounds the load to 0.1.
+      const errors = Arr.map(forward ?? [], (load, index) =>
+        Math.abs(load - (backward?.[index] ?? 0)),
+      );
+      expect(Math.max(...errors)).toBeLessThan(0.35);
+    }),
+  );
+
+  it.effect("takes a late import of the same day into each run of that day", () =>
+    Effect.gen(function* () {
+      const morning = seasonRun(60, { startedAt: Date.parse(`${seasonDay(60)}T06:00:00Z`) });
+      const evening = { ...seasonRun(60), id: "evening", sourceId: "evening" };
+      const [forward, backward] = yield* Effect.forEach(
+        [
+          [morning, evening],
+          [evening, morning],
+        ],
+        (order) =>
+          Effect.gen(function* () {
+            const sql = yield* openMemoryStore;
+            yield* recordAll(sql, [...falling, ...order]);
+            expect((yield* read(sql)).cp?.watts).toBe((yield* fitnessOf(sql)).latestCpWatts);
+            return (yield* fitnessOf(sql)).latestCpWatts;
+          }),
+      );
+      expect(backward).toBe(forward);
+    }),
+  );
+
+  it.effect("changes no run whose window does not hold the late import", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      const changeSeqs = () => sql.exec("SELECT id, change_seq FROM runs ORDER BY id");
+      yield* recordAll(sql, [seasonRun(91), seasonRun(100)]);
+      const before = yield* changeSeqs();
+      yield* recordAll(sql, [seasonRun(0)]);
+      expect(Arr.filter(yield* changeSeqs(), (row) => row["id"] !== "run-0")).toEqual(before);
+    }),
+  );
+
+  it.effect("becomes one value in a version 10 store with an import out of date order", () =>
+    Effect.gen(function* () {
+      const current = yield* openMemoryStore;
+      yield* recordAll(current, falling);
+      const old = yield* openMemoryStore;
+      yield* copyToVersion10(current, old);
+      // An older version fitted a run with the runs that the store held at its import.
+      yield* old.exec("UPDATE cp_history SET leveret_cp_watts = 200 WHERE run_id = 'run-57'");
+      yield* migrateStore(old);
+      expect(yield* fitnessOf(old)).toEqual(yield* fitnessOf(current));
+      expect((yield* read(old)).cp?.watts).toBe((yield* fitnessOf(old)).latestCpWatts);
+    }),
+  );
+});
+
 describe("the purge", () => {
   it.effect("leaves no table", () =>
     Effect.gen(function* () {

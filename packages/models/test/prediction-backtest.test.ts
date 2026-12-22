@@ -251,6 +251,23 @@ describe("the points of a history", () => {
     expect(points.at(-1)).toMatchObject({ run: { id: "run-302" }, cp: { watts: CP_WATTS } });
   });
 
+  it("keeps the fit of an earlier day when the runs of the last day refuse theirs", () => {
+    const bad = (id: string, watts: ReadonlyArray<number>) =>
+      trainingRun(161, {
+        id,
+        powerCurve: Arr.map(watts, (value, index) => ({
+          durationSeconds: [120, 300, 600, 900][index] ?? 0,
+          watts: value,
+        })),
+      });
+    const morning = { ...bad("a", [420, 340, 310, 305]), startedAtMs: 1 };
+    const evening = { ...bad("b", [300, 300, 300, 900]), startedAtMs: 2 };
+    const cpOf = (runs: ReadonlyArray<HistoryRun>) =>
+      predictionHistory(historyOf({ runs: [...training, ...runs] }), MODEL).current.cp?.watts;
+    expect(cpOf([morning])).not.toBe(CP_WATTS);
+    expect(cpOf([morning, evening])).toBe(CP_WATTS);
+  });
+
   it("gives the reason of a refusal and the critical power for the last day", () => {
     expect(predictionHistory(historyOf({ runs: [] }), MODEL).current).toEqual({
       cp: null,

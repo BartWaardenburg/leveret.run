@@ -451,7 +451,8 @@ export const LATEST_SCHEMA_VERSION = 11;
  * zone and the local date to `runs`, and adds the time zone and the power zone boundaries to
  * `user_settings`.
  * Version 11 adds the stored race predictions, the critical power settings by day, the race mark on
- * `runs`, and the W' on `cp_history`. Each prediction starts old, so the first read computes it.
+ * `runs`, and the W' on `cp_history`. Each prediction starts old, so the first read computes it. The
+ * migration also fits the critical power of each stored run again, with all runs up to its day.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {

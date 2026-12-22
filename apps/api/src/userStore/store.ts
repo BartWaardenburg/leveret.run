@@ -6,7 +6,11 @@
 import { StepKind } from "@leveret/contract/PreparedRun";
 import { RunSignature64, type RunStepResult, RunSurface, RunWeather } from "@leveret/contract/Runs";
 import { isDuplicateRun } from "@leveret/ingest/Duplicate";
-import { type DatedPowerCurve, fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
+import {
+  CRITICAL_POWER_WINDOW_DAYS,
+  type DatedPowerCurve,
+  fitCriticalPowerFromWindow,
+} from "@leveret/models/CriticalPower";
 import { computeFitnessSeries, type DailyLoadInput } from "@leveret/models/Fitness";
 import { computeRunLoad } from "@leveret/models/Load";
 import * as Arr from "effect/Array";
@@ -39,7 +43,7 @@ import {
 } from "./schema.ts";
 import { markNewGoalRace, markPredictionsStale } from "./predictionState.ts";
 import { linkRecording, releaseRun } from "./runLink.ts";
-import { DEFAULT_TIME_ZONE, isTimeZone, localDateOf } from "../time/localDate.ts";
+import { addDays, DEFAULT_TIME_ZONE, isTimeZone, localDateOf } from "../time/localDate.ts";
 
 const MetaValueRow = Schema.Struct({ value: Schema.Finite });
 
@@ -285,6 +289,9 @@ export const migrateStore = <R>(
             ]);
             currentVersion = migration.version;
           }
+        }
+        if (previousVersion < DATED_FIT_VERSION && currentVersion >= DATED_FIT_VERSION) {
+          yield* refitAllRuns(sql);
         }
         return { previousVersion, currentVersion };
       }),
@@ -673,6 +680,9 @@ const insertRunAndUpdateFitness = <R>(
         changeSeq,
       ],
     );
+    if (Arr.some(existingCurves, (curve) => curve.date >= runDate)) {
+      yield* recomputeCpAndLoadFromDate(sql, runDate, changeSeq);
+    }
     yield* markNewGoalRace(sql, input.id);
     yield* markPredictionsStale(sql, runDate);
 
@@ -1095,6 +1105,7 @@ const RunCpRecomputeRow = Schema.Struct({
   stryd_cp_watts: NullableFinite,
   average_power_w: NullableFinite,
   leveret_cp_watts: NullableFinite,
+  w_prime_joules: NullableFinite,
 });
 
 const writeStoredFit = <R>(
@@ -1111,47 +1122,84 @@ const writeStoredFit = <R>(
     ),
   );
 
+/** Tells if the window of a run on `date` holds `fromDate`. `null` stands for each day. */
+const isReachedFrom = (date: string, fromDate: string | null): boolean =>
+  fromDate === null || (date >= fromDate && date <= addDays(fromDate, CRITICAL_POWER_WINDOW_DAYS));
+
+/** Stores another fit of a run and the load that follows from it. Gives `true` when a value changed. */
+const writeRefit = <R>(
+  sql: UserStoreSql<R>,
+  row: typeof RunCpRecomputeRow.Type,
+  fit: StoredFit,
+  changeSeq: number,
+): Effect.Effect<boolean, UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (fit.cpWatts === row.leveret_cp_watts && fit.wPrimeJoules === row.w_prime_joules) {
+      return false;
+    }
+    yield* writeStoredFit(sql, row.id, fit, changeSeq);
+    const load = rescaledLoad(
+      {
+        load: row.load,
+        durationSec: row.duration_sec,
+        strydCpWatts: row.stryd_cp_watts,
+        averagePowerW: row.average_power_w,
+      },
+      row.leveret_cp_watts,
+      fit.cpWatts,
+    );
+    if (load !== row.load) {
+      yield* sql.exec("UPDATE runs SET load = ?, change_seq = ? WHERE id = ?", [
+        load,
+        changeSeq,
+        row.id,
+      ]);
+    }
+    return true;
+  });
+
+/**
+ * Fits critical power again for the runs that a change on `fromDate` reaches:
+ * the runs whose window holds that day, or each run for `null`. Each fit uses
+ * all runs up to its day, so the order of the imports does not change it.
+ * Gives `true` when a stored value changed.
+ */
 const recomputeCpAndLoadFromDate = <R>(
   sql: UserStoreSql<R>,
-  fromDate: string,
+  fromDate: string | null,
   changeSeq: number,
-): Effect.Effect<void, UserStoreError, R> =>
+): Effect.Effect<boolean, UserStoreError, R> =>
   Effect.gen(function* () {
     const settingsZone = yield* readTimeZone(sql);
     const curves = yield* loadDatedPowerCurves(sql);
     const runRows = yield* sql.exec(
       `SELECT r.id, r.started_at, r.local_date, r.load, r.duration_sec, r.stryd_cp_watts,
-              r.average_power_w, c.leveret_cp_watts
+              r.average_power_w, c.leveret_cp_watts, c.w_prime_joules
        FROM runs r
        LEFT JOIN cp_history c ON c.run_id = r.id
        ORDER BY r.started_at ASC`,
     );
-
+    let changed = false;
     for (const raw of runRows) {
       const row = yield* decodeRow(RunCpRecomputeRow, "recomputeCpAndLoadFromDate", raw);
       const runDate = runDayOf(row, settingsZone);
-      if (runDate < fromDate) {
-        continue;
+      if (isReachedFrom(runDate, fromDate)) {
+        const wrote = yield* writeRefit(sql, row, fitStoredCp(curves, runDate), changeSeq);
+        changed = changed || wrote;
       }
-      const { cpWatts: nextCp, wPrimeJoules } = fitStoredCp(curves, runDate);
-      yield* writeStoredFit(sql, row.id, { cpWatts: nextCp, wPrimeJoules }, changeSeq);
-      const nextLoad = rescaledLoad(
-        {
-          load: row.load,
-          durationSec: row.duration_sec,
-          strydCpWatts: row.stryd_cp_watts,
-          averagePowerW: row.average_power_w,
-        },
-        row.leveret_cp_watts,
-        nextCp,
-      );
-      if (nextLoad !== row.load) {
-        yield* sql.exec("UPDATE runs SET load = ?, change_seq = ? WHERE id = ?", [
-          nextLoad,
-          changeSeq,
-          row.id,
-        ]);
-      }
+    }
+    return changed;
+  });
+
+/** The version from which each critical power is the fit of its day with all runs up to it. */
+const DATED_FIT_VERSION = 11;
+
+/** Fits each run of a store from before `DATED_FIT_VERSION`, with its W', load and daily series. */
+const refitAllRuns = <R>(sql: UserStoreSql<R>): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const nextChangeSeq = (yield* readMetaInteger(sql, "change_seq")) + 1;
+    if (yield* recomputeCpAndLoadFromDate(sql, null, nextChangeSeq)) {
+      yield* recomputeFitnessDaily(sql, yield* incrementChangeSeq(sql));
     }
   });
 
@@ -1385,39 +1433,7 @@ export const readCpHistory = <R>(
     );
   });
 
-const LatestFitRow = Schema.Struct({
-  run_id: Schema.String,
-  date: Schema.String,
-  leveret_cp_watts: Schema.Finite,
-  w_prime_joules: NullableFinite,
-});
-
-/**
- * The W' for a critical power from before migration 11. The stored value is
- * the fit of an ingest, which knows the runs up to its own, or the fit of a
- * later computation, which knows each run. `null` when neither gives it.
- */
-const refitWPrime = <R>(
-  sql: UserStoreSql<R>,
-  { date, leveret_cp_watts: cpWatts, run_id: runId }: typeof LatestFitRow.Type,
-): Effect.Effect<number | null, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const curves = yield* loadDatedPowerCurves(sql);
-    const known = Option.match(
-      Arr.findFirstIndex(curves, (curve) => curve.runId === runId),
-      { onNone: () => curves, onSome: (index) => Arr.take(curves, index + 1) },
-    );
-    const fit = Arr.findFirst(
-      [fitStoredCp(known, date), fitStoredCp(curves, date)],
-      (candidate) => candidate.cpWatts === cpWatts,
-    );
-    const wPrimeJoules = Option.isNone(fit) ? null : fit.value.wPrimeJoules;
-    yield* sql.exec("UPDATE cp_history SET w_prime_joules = ? WHERE run_id = ?", [
-      wPrimeJoules,
-      runId,
-    ]);
-    return wPrimeJoules;
-  });
+const LatestFitRow = Schema.Struct({ w_prime_joules: NullableFinite });
 
 /** The W' of the entry that gives the latest critical power. */
 const readLatestWPrime = <R>(
@@ -1425,7 +1441,7 @@ const readLatestWPrime = <R>(
 ): Effect.Effect<number | null, UserStoreError, R> =>
   Effect.gen(function* () {
     const [raw] = yield* sql.exec(
-      `SELECT run_id, date, leveret_cp_watts, w_prime_joules FROM cp_history
+      `SELECT w_prime_joules FROM cp_history
        WHERE leveret_cp_watts IS NOT NULL
        ORDER BY date DESC, change_seq DESC, rowid DESC LIMIT 1`,
     );
@@ -1433,7 +1449,7 @@ const readLatestWPrime = <R>(
       return null;
     }
     const row = yield* decodeRow(LatestFitRow, "readLatestWPrime", raw);
-    return row.w_prime_joules ?? (yield* refitWPrime(sql, row));
+    return row.w_prime_joules;
   });
 
 const readFitnessReport = <R>(

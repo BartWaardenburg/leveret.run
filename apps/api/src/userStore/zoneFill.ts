@@ -121,8 +121,7 @@ const firstChangedDay = (
 
 /**
  * The runs from the first changed day on, with the critical power that an
- * ingest in the zone gives them. An ingest fits a run with the runs that the
- * store already holds, so the order is the order of the inserts (`rowid`).
+ * ingest in the zone gives them: the fit of their day with all runs up to it.
  */
 const planFill = <R>(
   sql: UserStoreSql<R>,
@@ -145,11 +144,15 @@ const planFill = <R>(
       return [];
     }
     const pointsByRun = yield* readCurvePoints(sql);
-    const curves: Array<DatedPowerCurve> = [];
+    const dateOf = (row: typeof FillRow.Type): string =>
+      row.local_date ?? localDateOf(row.started_at, timeZone);
+    const curves: ReadonlyArray<DatedPowerCurve> = Arr.map(rows, (row) => ({
+      date: dateOf(row),
+      points: pointsByRun.get(row.id) ?? [],
+    }));
     const filled: Array<FilledRun> = [];
     for (const row of rows) {
-      const date = row.local_date ?? localDateOf(row.started_at, timeZone);
-      curves.push({ date, points: pointsByRun.get(row.id) ?? [] });
+      const date = dateOf(row);
       if (date >= firstDay) {
         const { cpWatts, wPrimeJoules } = fitStoredCp(curves, date);
         filled.push({
