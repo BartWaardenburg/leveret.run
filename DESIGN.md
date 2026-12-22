@@ -111,6 +111,7 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - One main number per step. The workout strip shows the position in the workout.
 - A step change is a full-screen signal with a haptic pattern.
 - No illustration during a run.
+- The power target shows in full at each case size and text size, and its numbers never shrink. When space is short, the target bar gets shorter first, then the word `Under`, `In` or `Over` gets smaller, and then the bar goes away. A low battery replaces the bar. When the battery has no space, its text shortens to the percentage, and then the arrow and its colour show the zone without the word.
 
 ### Route page
 
