@@ -4,7 +4,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Command, UiSchema } from "effect/ui";
-import { LeveretClient, RunsTag, SessionTag, verifyPasskey } from "./leveret.ts";
+import { GetSession, LeveretClient, verifyPasskey } from "./leveret.ts";
 import { PasskeyFailed, Passkeys } from "./passkeys.ts";
 import { changesSession } from "./sessionMarker.ts";
 
@@ -31,14 +31,15 @@ const PasskeyAction = Schema.Literals(["register", "signIn"]);
 /**
  * Runs one passkey ceremony: options from the API, the ceremony of the
  * browser, then the check by the API, which sets the session cookie. The
- * page reads no session token: the `/api` proxy keeps it from the browser.
+ * page reads no session token: the `/api` proxy keeps it from the browser. The
+ * App reads the data of the pages again after the answer for the new session.
  */
 export class RunPasskeyCeremony extends Command.Service<RunPasskeyCeremony>()(
   "leveret/RunPasskeyCeremony",
   {
     args: { action: PasskeyAction },
     success: CeremonyResult,
-    invalidates: () => [SessionTag, RunsTag],
+    invalidates: () => [GetSession],
   },
 ) {
   static readonly layer = this.toLayer(

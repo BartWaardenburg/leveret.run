@@ -601,7 +601,7 @@ const todayOf = (now: number | null): string | null => (now === null ? null : is
  */
 export const FitnessPage = Html.component({
   name: "FitnessPage",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Struct({
     scope: RecordScope,
     range: ChartRange,
@@ -627,7 +627,8 @@ export const FitnessPage = Html.component({
       ChoseRange: ($, { range }) => $.evolve({ range }),
       ReadClock: ($, { now }) => $.evolve({ now }),
     },
-    subscriptions: () => [clockSubscription((now) => FitnessMessage.ReadClock({ now }))],
+    subscriptions: ({ props }) =>
+      props.shown ? [clockSubscription((now) => FitnessMessage.ReadClock({ now }))] : [],
     head: () => [Head.title("Fitness")],
     view: (h, model) =>
       h.section.class("rr-page", "rr-fit").children(

@@ -21,18 +21,23 @@ import {
   SessionAnswer,
   sessionUserId,
   SessionTag,
+  UserTag,
 } from "./leveret.ts";
 import {
   afterAnswer,
   afterNavigation,
+  afterRefusal,
   afterReturn,
+  isHidden,
   isProtected,
+  isWaitingFor,
   keptPages,
+  mountedPages,
   ownerId,
   PageOwner,
+  readsAgain,
   samePage,
   type SessionSeen,
-  whileChecking,
   withoutAnswer,
 } from "./pageOwner.ts";
 import { FitnessPage } from "./pages/FitnessPage.ts";
@@ -113,7 +118,7 @@ const AppMessage = UiSchema.TaggedEnum({
   ChangedVisibility: { visible: Schema.Boolean, marker: Marker },
   ReturnedToPage: { marker: Marker },
   ClickedSignOut: {},
-  SignedOut: {},
+  SignedOut: { marker: Marker },
   FailedSignOut: {},
 });
 
@@ -135,9 +140,11 @@ class SignOut extends Command.Service<SignOut>()("leveret/SignOut", {
         client.auth.logout().pipe(
           changesSession,
           Effect.match({
-            onSuccess: () => AppMessage.SignedOut(),
+            onSuccess: () => AppMessage.SignedOut({ marker: readMarker() }),
             onFailure: (error) =>
-              Schema.is(Unauthorized)(error) ? AppMessage.SignedOut() : AppMessage.FailedSignOut(),
+              Schema.is(Unauthorized)(error)
+                ? AppMessage.SignedOut({ marker: readMarker() })
+                : AppMessage.FailedSignOut(),
           }),
         );
     }),
@@ -173,6 +180,17 @@ const checkSession = () =>
     ),
   );
 
+/**
+ * Reads the data of the mounted pages again. A read of a hidden page can have
+ * failed, and another tab can have changed the data, while no page could show.
+ */
+class ReadPagesAgain extends Command.Service<ReadPagesAgain>()("leveret/ReadPagesAgain", {
+  success: Schema.Void,
+  invalidates: () => [UserTag],
+}) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
+}
+
 /** Each API answer that the session of the browser ended. */
 const endedSessions = Subscription.make(
   "ended-sessions",
@@ -202,10 +220,10 @@ const returnsToPage = [
  */
 const heldSession = ([userId, marker]: readonly [string | null, string | null]) =>
   Stream.suspend(() => {
-    const now = readMarker();
     if (marker !== null) {
       return Stream.succeed(AppMessage.AnsweredSession({ userId, marker }));
     }
+    const now = readMarker();
     return isNewerThanPage(now)
       ? Stream.make(
           AppMessage.AnsweredSession({ userId, marker }),
@@ -302,7 +320,7 @@ const sessionSeen = (answer: SessionAnswer): SessionSeen => ({
  */
 const shownUser = (owner: PageOwner, session: SessionResult): string | null => {
   const answer = lastAnswer(session);
-  return owner._tag === "Checking" || answer === null ? null : sessionUserId(answer);
+  return isHidden(owner) || answer === null ? null : sessionUserId(answer);
 };
 
 /**
@@ -365,11 +383,11 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
   const key = `${userId}${AppRoute.printPath(route)}`;
   const props = { userId };
   return AppRoute.match(route, {
-    Home: () => RunsPage(h, { key, props }),
-    Runs: () => RunsPage(h, { key, props }),
+    Home: () => RunsPage(h, { key, props: { userId, shown } }),
+    Runs: () => RunsPage(h, { key, props: { userId, shown } }),
     RunReview: ({ params }) => RunReviewPage(h, { key, props: { userId, runId: params.runId } }),
     Import: () => ImportPage(h, { key, props }),
-    Fitness: () => FitnessPage(h, { key, props }),
+    Fitness: () => FitnessPage(h, { key, props: { userId, shown } }),
     Prepare: ({ search }) =>
       PreparePage(h, {
         key,
@@ -404,19 +422,19 @@ const PageFrame = Html.component({
 
 /**
  * The mounted pages of one user. Only the page of the current route shows,
- * and only for the user of the active session. The pages of the owner stay
- * mounted and hidden while they may not show, so their unsaved changes are
- * there when the same user signs in again. Each user gets separate instances
- * and separate cache entries, so no page shows the data of a previous user.
+ * and only for the user of the active session. The other pages stay mounted
+ * and hidden, so their unsaved changes are there when the same user signs in
+ * again. Each user gets separate instances and separate cache entries, so no
+ * page shows the data of a previous user.
  */
 const userPages = <M>(h: Html.H<M>, owner: PageOwner, shown: string | null, route: AppRoute) => {
-  const userId = shown ?? ownerId(owner);
+  const mine = ownerId(owner);
+  const userId = shown ?? mine;
   if (userId === null) {
     return [];
   }
-  const kept = userId === ownerId(owner) ? keptPages(owner) : [];
-  const others = Arr.filter(kept, (page) => !samePage(page, route));
-  return Arr.map([...others, ...(isProtected(route) ? [route] : [])], (page) => {
+  const pages = userId === mine ? mountedPages(owner, route) : isProtected(route) ? [route] : [];
+  return Arr.map(pages, (page) => {
     const visible = shown !== null && samePage(page, route);
     return PageFrame(h, {
       key: `${userId}${AppRoute.printPath(page)}`,
@@ -540,25 +558,37 @@ export const App = Html.component({
     init: ($) => ({
       route: $.props.route,
       signOut: SignOutState.Idle(),
-      owner: PageOwner.Visitor(),
+      owner: PageOwner.Visitor({ marker: null }),
       visible: true,
     }),
     update: {
       ChangedRoute: ($, { route }) =>
-        $.evolve({ route, owner: afterNavigation($.model.owner, $.model.route, route) }),
-      AnsweredSession: ($, seen) => $.evolve({ owner: afterAnswer($.model.owner, seen) }),
+        $.evolve({ route, owner: afterNavigation($.model.owner, $.model.route) }),
+      AnsweredSession: ($, seen) => {
+        const owner = afterAnswer($.model.owner, seen, $.model.route);
+        const next = $.evolve({ owner });
+        return readsAgain($.model.owner, owner)
+          ? next.run(ReadPagesAgain.make().pipe(Command.asNoop))
+          : next;
+      },
       UnansweredSession: ($, { phase }) => $.evolve({ owner: withoutAnswer($.model.owner, phase) }),
       EndedSession: ($, { marker }) =>
-        $.evolve({ owner: whileChecking($.model.owner, marker) }).run(checkSession()),
+        $.evolve({ owner: afterRefusal($.model.owner, marker, $.model.route) }).run(checkSession()),
       ChangedVisibility: ($, { visible, marker }) =>
         visible && !$.model.visible
-          ? $.evolve({ visible, owner: afterReturn($.model.owner, marker) }).run(checkSession())
+          ? $.evolve({ visible, owner: afterReturn($.model.owner, marker, $.model.route) }).run(
+              checkSession(),
+            )
           : $.evolve({ visible }),
       ReturnedToPage: ($, { marker }) =>
-        $.evolve({ owner: afterReturn($.model.owner, marker) }).run(checkSession()),
+        isWaitingFor($.model.owner, marker)
+          ? $.evolve({})
+          : $.evolve({ owner: afterReturn($.model.owner, marker, $.model.route) }).run(
+              checkSession(),
+            ),
       ClickedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
-      SignedOut: ($) =>
-        $.evolve({ signOut: SignOutState.Idle(), owner: PageOwner.Visitor() }).run(
+      SignedOut: ($, { marker }) =>
+        $.evolve({ signOut: SignOutState.Idle(), owner: PageOwner.Visitor({ marker }) }).run(
           AppNavigation.SignIn.push().pipe(Command.asNoop),
         ),
       FailedSignOut: ($) => $.evolve({ signOut: SignOutState.Failed() }),
@@ -568,7 +598,7 @@ export const App = Html.component({
       return [
         Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
         endedSessions,
-        ...(model.owner._tag === "Visitor" ? [] : returnsToPage),
+        ...returnsToPage,
         ...(model.owner._tag === "Checking" && model.owner.phase === "waiting" ? [lateAnswer] : []),
         ...(answer === null
           ? []
@@ -604,9 +634,13 @@ export const App = Html.component({
                   h,
                   shown === null ? null : signOutAction(h, signOut, "rr-onb-signout"),
                 ),
-                h.main
-                  .class("rr-onb-main")
-                  .children(SignInPage(h, { key: AppRoute.printPath(route) })),
+                h.main.class("rr-onb-main").children(
+                  owner._tag === "Checking" && owner.phase !== "waiting" ? checkBanner(h) : null,
+                  SignInPage(h, {
+                    key: AppRoute.printPath(route),
+                    props: { checking: owner._tag === "Checking" },
+                  }),
+                ),
               )
           : null,
         signingIn && keptPages(owner).length === 0
@@ -629,6 +663,12 @@ export const App = Html.component({
   })
   .pipe(
     Component.provide(
-      Layer.mergeAll(GetSession.layer, SignOut.layer, CheckSession.layer, SessionEnd.layer),
+      Layer.mergeAll(
+        GetSession.layer,
+        SignOut.layer,
+        CheckSession.layer,
+        ReadPagesAgain.layer,
+        SessionEnd.layer,
+      ),
     ),
   );

@@ -90,6 +90,9 @@ export const keptResult = <A, E extends { readonly _tag: string }>(
 /** The queries that show the session of the user. */
 export const SessionTag = Query.Tag("leveret/session");
 
+/** The queries that show data of the user. */
+export const UserTag = Query.Tag("leveret/user");
+
 /** The queries that show runs, fitness or critical power. An import makes them stale. */
 export const RunsTag = Query.Tag("leveret/runs");
 
@@ -225,7 +228,7 @@ export class ListRuns extends Query.Service<ListRuns>()("leveret/ListRuns", {
   success: RunListDocument,
   error: ReadError,
   staleTime: "30 seconds",
-  tags: [RunsTag, SessionTag],
+  tags: [RunsTag, SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -241,7 +244,7 @@ export class GetRun extends Query.Service<GetRun>()("leveret/GetRun", {
   success: RunDetailDocument,
   error: Schema.Union([SignedOut, ApiUnavailable, RunMissing]),
   staleTime: "5 minutes",
-  tags: [RunsTag, SessionTag],
+  tags: [RunsTag, SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -263,7 +266,7 @@ export class GetFitness extends Query.Service<GetFitness>()("leveret/GetFitness"
   success: FitnessReportDocument,
   error: ReadError,
   staleTime: "1 minute",
-  tags: [RunsTag, SessionTag],
+  tags: [RunsTag, SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -280,7 +283,7 @@ export class GetRecords extends Query.Service<GetRecords>()("leveret/GetRecords"
   success: RecordsDocument,
   error: ReadError,
   staleTime: "1 minute",
-  tags: [RunsTag, SessionTag],
+  tags: [RunsTag, SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -296,7 +299,7 @@ export class ListShoes extends Query.Service<ListShoes>()("leveret/ListShoes", {
   success: ShoeListDocument,
   error: ReadError,
   staleTime: "1 minute",
-  tags: [ShoesTag, SessionTag],
+  tags: [ShoesTag, SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -312,7 +315,7 @@ export class ListRoutes extends Query.Service<ListRoutes>()("leveret/ListRoutes"
   success: RouteListDocument,
   error: ReadError,
   staleTime: "1 minute",
-  tags: [RoutesTag, SessionTag],
+  tags: [RoutesTag, SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -331,7 +334,7 @@ export class GetRouterStatus extends Query.Service<GetRouterStatus>()("leveret/G
   success: RouterStatus,
   error: ReadError,
   staleTime: "30 seconds",
-  tags: [SessionTag],
+  tags: [SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -348,7 +351,7 @@ export class ListStretches extends Query.Service<ListStretches>()("leveret/ListS
   success: StretchListDocument,
   error: ReadError,
   staleTime: "1 minute",
-  tags: [StretchesTag, SessionTag],
+  tags: [StretchesTag, SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -365,7 +368,7 @@ export class GetSettings extends Query.Service<GetSettings>()("leveret/GetSettin
   success: SettingsDocument,
   error: ReadError,
   staleTime: "5 minutes",
-  tags: [SettingsTag, SessionTag],
+  tags: [SettingsTag, SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -381,7 +384,7 @@ export class GetPlan extends Query.Service<GetPlan>()("leveret/GetPlan", {
   success: TrainingPlanDocument,
   error: ReadError,
   staleTime: "1 minute",
-  tags: [PlanTag, SessionTag],
+  tags: [PlanTag, SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -399,7 +402,7 @@ export class ListAccountSessions extends Query.Service<ListAccountSessions>()(
     success: AccountSessionsDocument,
     error: ReadError,
     staleTime: "30 seconds",
-    tags: [AccountTag, SessionTag],
+    tags: [AccountTag, SessionTag, UserTag],
   },
 ) {
   static readonly layer = this.toLayer(
@@ -417,7 +420,7 @@ export class ListMcpTokens extends Query.Service<ListMcpTokens>()("leveret/ListM
   success: McpTokensDocument,
   error: ReadError,
   staleTime: "30 seconds",
-  tags: [AccountTag, SessionTag],
+  tags: [AccountTag, SessionTag, UserTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -436,7 +439,7 @@ export class GetAccountDeletion extends Query.Service<GetAccountDeletion>()(
     success: AccountDeletionStatus,
     error: ReadError,
     staleTime: "30 seconds",
-    tags: [AccountTag, RunsTag, ShoesTag, RoutesTag, StretchesTag, PlanTag, SessionTag],
+    tags: [AccountTag, RunsTag, ShoesTag, RoutesTag, StretchesTag, PlanTag, SessionTag, UserTag],
   },
 ) {
   static readonly layer = this.toLayer(

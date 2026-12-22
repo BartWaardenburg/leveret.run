@@ -8,32 +8,41 @@ import { UiSchema } from "effect/ui";
 import { AppRoute } from "./routes.ts";
 import { sameMarker } from "./sessionMarker.ts";
 
+/** The session marker of an answer or of a check. */
+const Marker = Schema.NullOr(Schema.String);
+
 /**
- * The owner of the pages in this tab.
+ * The owner of the pages in this tab. `marker` is the session marker of the
+ * last answer about the session, or of the check that runs.
  *
  * - `Visitor`: no user signed in, or the user signed out here.
- * - `Open`: the page of the user shows. `marker` is the session marker of
- *   the last answer about the session.
- * - `Checking`: the session can belong to another user, so the pages stay
- *   mounted and hidden until an answer for `marker`. `phase` tells if the
- *   runner can try again.
- * - `Ended`: the session of the user ended. The pages stay mounted and
- *   hidden until a sign-in.
+ * - `Open`: the page of the user shows. `kept` holds the hidden pages of the
+ *   user besides the current one.
+ * - `Checking`: the session can belong to another user, so no page of a user
+ *   shows until an answer for `marker`. `userId` is `null` for a visitor.
+ *   `phase` tells if the runner can try again.
+ * - `Ended`: the session of the user ended. No page shows until a sign-in.
  *
- * `kept` holds the pages besides the current one that stay mounted, because
- * the runner left them while they were hidden. Their unsaved changes are
- * there when the same user comes back to them.
+ * `kept` holds every page that stays mounted in `Checking` and `Ended`: the
+ * pages that were mounted when the pages went out of sight. A navigation
+ * mounts no other page at that time. The unsaved changes of a kept page are
+ * there when the same user comes back to it.
+ *
+ * `refusals` counts the reads that the API refused for the marker while the
+ * session of the user went on.
  */
 export const PageOwner = UiSchema.TaggedEnum({
-  Visitor: {},
+  Visitor: { marker: Marker },
   Open: {
     userId: Schema.String,
-    marker: Schema.NullOr(Schema.String),
+    marker: Marker,
+    refusals: Schema.Int,
     kept: Schema.Array(AppRoute),
   },
   Checking: {
-    userId: Schema.String,
-    marker: Schema.NullOr(Schema.String),
+    userId: Schema.NullOr(Schema.String),
+    marker: Marker,
+    refusals: Schema.Int,
     phase: Schema.Literals(["waiting", "late", "failed"]),
     kept: Schema.Array(AppRoute),
   },
@@ -48,7 +57,7 @@ export interface SessionSeen {
   readonly marker: string | null;
 }
 
-/** The pages that stay mounted besides the current one. */
+/** The hidden pages that stay mounted. In `Open`, the current page can be one of them. */
 export const keptPages = (owner: PageOwner): ReadonlyArray<AppRoute> =>
   owner._tag === "Visitor" ? [] : owner.kept;
 
@@ -64,41 +73,94 @@ export const samePage = (left: AppRoute, right: AppRoute): boolean =>
 export const isProtected = (route: AppRoute): boolean =>
   route._tag !== "SignIn" && route._tag !== "NotFound";
 
-/** The owner after a navigation. A hidden page that the runner leaves stays mounted. */
-export const afterNavigation = (owner: PageOwner, from: AppRoute, to: AppRoute): PageOwner => {
-  if (owner._tag === "Visitor") {
-    return owner;
+/** Tells if no page of a user may show. */
+export const isHidden = (owner: PageOwner): boolean =>
+  owner._tag === "Checking" || owner._tag === "Ended";
+
+/** The mounted pages of the owner at a route. A route opens its page only while pages may show. */
+export const mountedPages = (owner: PageOwner, route: AppRoute): ReadonlyArray<AppRoute> => {
+  if (isHidden(owner)) {
+    return keptPages(owner);
   }
-  const left = owner._tag !== "Open" && isProtected(from) ? [from] : [];
-  const others = Arr.filter(owner.kept, (route) => !samePage(route, from));
-  const kept = Arr.filter([...others, ...left], (route) => !samePage(route, to));
-  return { ...owner, kept };
+  const others = Arr.filter(keptPages(owner), (page) => !samePage(page, route));
+  return isProtected(route) ? [...others, route] : others;
 };
 
-/** The owner after an answer about the session. An answer for an older marker does not end a check. */
-export const afterAnswer = (owner: PageOwner, { userId, marker }: SessionSeen): PageOwner => {
+/** The owner after a navigation. A page that the runner leaves closes, but not while the pages are hidden. */
+export const afterNavigation = (owner: PageOwner, from: AppRoute): PageOwner =>
+  owner._tag === "Open"
+    ? { ...owner, kept: Arr.filter(owner.kept, (page) => !samePage(page, from)) }
+    : owner;
+
+/** The owner after an answer about the session at a route. An answer for an older marker does not end a check. */
+export const afterAnswer = (
+  owner: PageOwner,
+  { userId, marker }: SessionSeen,
+  route: AppRoute,
+): PageOwner => {
   if (owner._tag === "Checking" && owner.marker !== marker) {
     return owner;
   }
+  const mine = ownerId(owner);
   if (userId === null) {
-    return owner._tag === "Visitor"
-      ? owner
-      : PageOwner.Ended({ userId: owner.userId, kept: owner.kept });
+    return mine === null
+      ? PageOwner.Visitor({ marker })
+      : PageOwner.Ended({ userId: mine, kept: mountedPages(owner, route) });
   }
-  const kept = ownerId(owner) === userId ? keptPages(owner) : [];
-  return PageOwner.Open({ userId, marker, kept });
+  return PageOwner.Open({
+    userId,
+    marker,
+    refusals: owner._tag === "Checking" ? owner.refusals : 0,
+    kept: mine === userId ? keptPages(owner) : [],
+  });
 };
 
-/** The owner while a check for `marker` runs that must hide the pages. */
-export const whileChecking = (owner: PageOwner, marker: string | null): PageOwner =>
-  owner._tag === "Open" || owner._tag === "Checking"
-    ? PageOwner.Checking({ userId: owner.userId, marker, phase: "waiting", kept: owner.kept })
-    : owner;
+/** The owner while a check for `marker` runs that must hide the page of a route. */
+const whileChecking = (owner: PageOwner, marker: string | null, route: AppRoute): PageOwner =>
+  owner._tag === "Ended"
+    ? owner
+    : PageOwner.Checking({
+        userId: ownerId(owner),
+        marker,
+        refusals: owner._tag !== "Visitor" && owner.marker === marker ? owner.refusals : 0,
+        phase: "waiting",
+        kept: owner._tag === "Visitor" ? [] : mountedPages(owner, route),
+      });
+
+/** The owner after the API refused a read for want of a session. */
+export const afterRefusal = (
+  owner: PageOwner,
+  marker: string | null,
+  route: AppRoute,
+): PageOwner => {
+  const next = whileChecking(owner, marker, route);
+  return owner._tag === "Open" && next._tag === "Checking"
+    ? { ...next, refusals: next.refusals + 1 }
+    : next;
+};
 
 /** The owner after the runner comes back to a tab in which the marker is `marker` now. */
-export const afterReturn = (owner: PageOwner, marker: string | null): PageOwner =>
-  owner._tag === "Open" && sameMarker(owner.marker, marker) ? owner : whileChecking(owner, marker);
+export const afterReturn = (owner: PageOwner, marker: string | null, route: AppRoute): PageOwner =>
+  (owner._tag === "Open" || owner._tag === "Visitor") && sameMarker(owner.marker, marker)
+    ? owner
+    : whileChecking(owner, marker, route);
+
+/** Tells if a check for `marker` already waits for its answer. */
+export const isWaitingFor = (owner: PageOwner, marker: string | null): boolean =>
+  owner._tag === "Checking" && owner.phase === "waiting" && sameMarker(owner.marker, marker);
 
 /** The owner when a check has no answer in time or fails. A page that shows stays open. */
 export const withoutAnswer = (owner: PageOwner, phase: "late" | "failed"): PageOwner =>
   owner._tag === "Checking" ? { ...owner, phase } : owner;
+
+/**
+ * Tells if the pages must read their data again: the pages of the user come
+ * back after a time in which a read could fail or give the data of another
+ * session. A read that the API refuses again for one session is not a matter
+ * of the session, so it starts no further round.
+ */
+export const readsAgain = (before: PageOwner, after: PageOwner): boolean =>
+  after._tag === "Open" &&
+  (before._tag === "Ended" ||
+    (before._tag === "Checking" && after.refusals < 2) ||
+    (before._tag === "Open" && before.marker !== after.marker));

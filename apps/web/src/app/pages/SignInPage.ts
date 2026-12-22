@@ -43,10 +43,13 @@ const statusLine = <M>(h: Html.H<M>, model: typeof SignInModel.Type) =>
  * import of earlier runs, and the pairing of the Watch. A success goes to
  * the runs. A signed-in user sees no ceremony buttons, so a second account
  * is never created by mistake. The import and the pairing need a session,
- * so their links show only for a signed-in user.
+ * so their links show only for a signed-in user. `checking` is `true` while
+ * the App does not know if another tab changed the session. No button shows
+ * then, so a click never makes a second account.
  */
 export const SignInPage = Html.component({
   name: "SignInPage",
+  props: Schema.Struct({ checking: Schema.Boolean }),
   model: SignInModel,
   message: SignInMessage,
   queries: { session: { query: GetSession, args: () => ({}) } },
@@ -69,8 +72,11 @@ export const SignInPage = Html.component({
     head: () => [Head.title("Sign in")],
     view: (h, model) => {
       const working = model._tag === "Working";
+      const checking = h.props.checking;
       const signedIn =
-        AsyncResult.isSuccess(h.queries.session) && sessionUserId(h.queries.session.value) !== null;
+        !checking &&
+        AsyncResult.isSuccess(h.queries.session) &&
+        sessionUserId(h.queries.session.value) !== null;
       return h.section.class("rr-page", "rr-onb").children(
         h.div.class("rr-onb-head").children(h.h1.children("Three short steps, then you run.")),
         h.div.class("rr-onb-steps").children(
@@ -80,40 +86,42 @@ export const SignInPage = Html.component({
             state: signedIn ? "done" : "todo",
             emblem: leveretMark(h, 56),
             title: "Welcome to Leveret",
-            body: AsyncResult.match(h.queries.session, {
-              onInitial: () => loading(h),
-              onFailure: () => apiAlert(h),
-              onSuccess: ({ value }) =>
-                sessionUserId(value) === null
-                  ? [
-                      h.button
-                        .attr("type", "button")
-                        .class("rr-onb-primary")
-                        .disabled(working)
-                        .on("click", SignInMessage.ClickedSignIn())
-                        .children(icon(h, "passkey", 18), "Sign in with passkey"),
-                      h.p
-                        .class("rr-onb-note")
-                        .children(faceGlyph(h), "Face ID, Touch ID or a security key"),
-                      h.button
-                        .attr("type", "button")
-                        .class("rr-onb-secondary")
-                        .disabled(working)
-                        .on("click", SignInMessage.ClickedRegister())
-                        .children("Create account with passkey"),
-                      statusLine(h, model),
-                    ]
-                  : [
-                      h.a
-                        .attr("href", AppRoute.Runs.href())
-                        .class("rr-onb-primary")
-                        .children("Go to runs"),
-                      h.p
-                        .attr("data-state", "signed-in")
-                        .class("rr-onb-note")
-                        .children(icon(h, "check", 16), "Signed in"),
-                    ],
-            }),
+            body: checking
+              ? loading(h)
+              : AsyncResult.match(h.queries.session, {
+                  onInitial: () => loading(h),
+                  onFailure: () => apiAlert(h),
+                  onSuccess: ({ value }) =>
+                    sessionUserId(value) === null
+                      ? [
+                          h.button
+                            .attr("type", "button")
+                            .class("rr-onb-primary")
+                            .disabled(working)
+                            .on("click", SignInMessage.ClickedSignIn())
+                            .children(icon(h, "passkey", 18), "Sign in with passkey"),
+                          h.p
+                            .class("rr-onb-note")
+                            .children(faceGlyph(h), "Face ID, Touch ID or a security key"),
+                          h.button
+                            .attr("type", "button")
+                            .class("rr-onb-secondary")
+                            .disabled(working)
+                            .on("click", SignInMessage.ClickedRegister())
+                            .children("Create account with passkey"),
+                          statusLine(h, model),
+                        ]
+                      : [
+                          h.a
+                            .attr("href", AppRoute.Runs.href())
+                            .class("rr-onb-primary")
+                            .children("Go to runs"),
+                          h.p
+                            .attr("data-state", "signed-in")
+                            .class("rr-onb-note")
+                            .children(icon(h, "check", 16), "Signed in"),
+                        ],
+                }),
           }),
           stepCard(h, {
             step: 2,

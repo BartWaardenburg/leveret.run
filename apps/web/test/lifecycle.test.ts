@@ -854,13 +854,14 @@ describe("the account card of the settings", () => {
           };
           vi.stubGlobal("localStorage", { getItem: () => markers.at(-1) ?? null, setItem });
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          expect(markers).toHaveLength(1);
           yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
           yield* play.click(HtmlLocator.role("button", { name: "Delete account" }));
           yield* play.click(HtmlLocator.role("button", { name: "Schedule deletion" }));
-          expect(markers).toHaveLength(1);
-          yield* play.click(HtmlLocator.role("button", { name: "Cancel deletion" }));
           expect(markers).toHaveLength(2);
-          expect(markers[0]).not.toBe(markers[1]);
+          yield* play.click(HtmlLocator.role("button", { name: "Cancel deletion" }));
+          expect(markers).toHaveLength(3);
+          expect(new Set(markers).size).toBe(3);
           // The tab that changes the deletion keeps its page.
           yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toExist();
         }).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllGlobals()))),

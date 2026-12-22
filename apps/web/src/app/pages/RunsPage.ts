@@ -596,7 +596,7 @@ const runsList = (
  */
 export const RunsPage = Html.component({
   name: "RunsPage",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Struct({
     query: Schema.String,
     family: FamilyFilter,
@@ -624,7 +624,8 @@ export const RunsPage = Html.component({
       ClearedFilters: ($) => $.evolve(NO_FILTER),
       ReadClock: ($, { now }) => $.evolve({ now }),
     },
-    subscriptions: () => [clockSubscription((now) => RunsMessage.ReadClock({ now }))],
+    subscriptions: ({ props }) =>
+      props.shown ? [clockSubscription((now) => RunsMessage.ReadClock({ now }))] : [],
     head: () => [Head.title("Runs")],
     view: (h, model) => {
       const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
