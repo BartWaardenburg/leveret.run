@@ -30,7 +30,17 @@ import Testing
             #expect(await phone.model.saveGoal(marathon) == .saved)
             #expect(phone.model.trainingPlan?.goalRace == marathon && server.accounts["a"]?.plan?.goalRace == marathon)
             let sent = try bodies(server).map(\.baseRevision)
-            #expect(sent == [nil])
+            #expect(sent == [0])
+        }
+    }
+
+    @Test func aFirstGoalDoesNotReplaceThePlanOfAnotherDevice() async throws {
+        try await withPhone { phone, server in
+            await phone.signIn(as: "a")
+            #expect(phone.model.trainingPlan == nil)
+            server.accounts["a"]?.plan = Sample.racer("Alpha").plan
+            #expect(await phone.model.saveGoal(marathon) == .changedElsewhere)
+            #expect(server.accounts["a"]?.plan?.goalRace == Sample.race && phone.model.trainingPlan?.goalRace == Sample.race)
         }
     }
 

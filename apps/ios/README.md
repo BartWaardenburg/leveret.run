@@ -110,7 +110,7 @@ The server holds the plan. The phone keeps the last answer in its cache, and it 
 The Plan tab shows the goal race and opens `GoalSheet`. The prediction card and the build sheet open the same sheet when no goal race exists.
 
 - `GoalEntry` in `swift/LeveretCore` holds the rules of the form. It has the same distances and time formats as the web app.
-- `PUT /plan` sends the revision that the phone knows. After a conflict, the sheet keeps the typed values and shows them next to the newer goal.
+- `PUT /plan` sends the revision that the phone knows, or 0 when it knows no plan. After a conflict, the sheet keeps the typed values and shows them next to the newer goal.
 - The phone refuses a race date in the past before it sends a request.
 
 ### Build a plan
@@ -133,6 +133,12 @@ When today has no run, the Today tab shows the workouts of `POST /workouts/today
 - An answer belongs to one day, one plan and one set of settings. The phone hides it when one of them changes.
 - `Add` makes the identifier of the run from the day and the Today screen, not from the workout. Two picks then never add two runs.
 - After a lost answer, the phone reads the schedule before the next `Add`. The second workout replaces the first one.
+
+## Edits of a run, and new routes and shoes
+
+- An edit of a run sends the `changeSeq` of the run that the sheet opened with. After a conflict, the phone reads the run again.
+- When no other device changed an edited field, the phone sends the edit again. Otherwise the sheet keeps the typed values and shows them next to the newer values.
+- The phone makes the identifier of a new route or shoe. A second attempt after a lost answer sends the same identifier, so the server stores one item.
 
 ## Prediction
 

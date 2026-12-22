@@ -11,6 +11,9 @@ struct FakeAccount {
     /// The scheduled runs that a client deleted. The server accepts no write for them.
     var deletedScheduled: Set<String> = []
     var routes: [RouteRecord] = []
+    var shoes: [ShoeRecord] = []
+    /// The identifiers of deleted routes. The server never uses one again.
+    var deletedRoutes: Set<String> = []
     var settings: SettingsRecord = .defaults
     var cpWatts: Double = 280
     var plan: TrainingPlan?
@@ -188,7 +191,30 @@ final class FakeServer: HTTPSending {
                 latestCpWatts: account.cpWatts, series: [FitnessPoint(date: Sample.today, load: load, fitness: 40, fatigue: 50, form: -10)], cpHistory: []
             ))
         case "GET /records": return try json(RecordsReport(year: 2026, distances: []))
-        case "GET /shoes": return (Data(#"{"shoes":[]}"#.utf8), 200)
+        case "GET /shoes": return try json(["shoes": account.shoes])
+        case "POST /shoes":
+            let new = try JSONDecoder().decode(ShoeBody.self, from: request.body)
+            let shoe = ShoeRecord(
+                id: new.id ?? UUID().uuidString, brand: new.brand, model: new.model, customName: nil, startingKm: 0, limitKm: new.limitKm,
+                loggedKm: 0, defaultFamilies: [], retiredAt: nil, changeSeq: 1
+            )
+            if let stored = account.shoes.first(where: { $0.id == shoe.id }) {
+                return stored == shoe ? try json(["shoe": stored]) : (Data("{}".utf8), 409)
+            }
+            account.shoes.append(shoe)
+            return try json(["shoe": shoe])
+        case "POST /routes":
+            let new = try JSONDecoder().decode(NewRouteBody.self, from: request.body)
+            let route = RouteRecord(
+                id: new.id ?? UUID().uuidString, name: new.name, distanceM: new.distanceM, elevationGainM: new.elevationGainM, shape: new.shape,
+                surfaceBreakdown: [], waytypeBreakdown: [], polyline: new.polyline, changeSeq: 1
+            )
+            if let stored = account.routes.first(where: { $0.id == route.id }) {
+                return stored == route ? try json(["route": stored]) : (Data("{}".utf8), 409)
+            }
+            guard !account.deletedRoutes.contains(route.id) else { return (Data("{}".utf8), 409) }
+            account.routes.append(route)
+            return try json(["route": route])
         case "GET /stretches": return (Data(#"{"stretches":[]}"#.utf8), 200)
         case "GET /routes": return try json(["routes": account.routes])
         case "GET /settings": return try json(["settings": account.settings])
@@ -201,7 +227,11 @@ final class FakeServer: HTTPSending {
         case "GET /plan": return try json(TrainingPlanDocument(plan: account.plan))
         case "PUT /plan":
             let body = try JSONDecoder().decode(PlanBody.self, from: request.body)
-            guard body.baseRevision == nil || body.baseRevision == account.plan?.revision else { return (Data("{}".utf8), 409) }
+            // The base 0 writes only without a plan. A repeat of the stored plan changes nothing.
+            if let plan = account.plan, plan.goalRace == body.goalRace, plan.blockWeeks == body.blockWeeks, plan.adaptations == body.adaptations {
+                return try json(TrainingPlanDocument(plan: plan))
+            }
+            guard body.baseRevision == nil || body.baseRevision == account.plan?.revision ?? 0 else { return (Data("{}".utf8), 409) }
             account.plan = TrainingPlan(
                 goalRace: body.goalRace, blockWeeks: body.blockWeeks, adaptations: body.adaptations, updatedAt: 2, changeSeq: 2,
                 revision: (account.plan?.revision ?? 0) + 1, generation: account.plan?.generation.map { _ in PlanGeneration(stale: true) }
@@ -236,7 +266,12 @@ final class FakeServer: HTTPSending {
             return try json(detail)
         case ("PATCH", "runs"):
             guard let index = account.runs.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
-            if let isRace = try JSONDecoder().decode(RaceBody.self, from: request.body).isRace {
+            let edit = try JSONDecoder().decode(RunBody.self, from: request.body)
+            guard edit.baseChangeSeq == nil || edit.baseChangeSeq == account.runs[index].changeSeq else { return (Data("{}".utf8), 409) }
+            if let title = edit.title { account.runs[index].title = title }
+            if let note = edit.note { account.runs[index].note = note }
+            if let effort = edit.effort { account.runs[index].effort = effort }
+            if let isRace = edit.isRace {
                 account.runs[index].isRace = isRace
                 account.prediction.goal?.rangeSource = isRace ? .ownRaces : .published
             }
@@ -260,6 +295,7 @@ final class FakeServer: HTTPSending {
         case ("DELETE", "routes"):
             guard account.routes.contains(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
             account.routes.removeAll { $0.id == id }
+            account.deletedRoutes.insert(id)
             for index in account.scheduled.indices where account.scheduled[index].routeId == id {
                 account.scheduled[index].routeId = nil
                 account.scheduled[index].revision += 1
@@ -306,7 +342,14 @@ final class FakeServer: HTTPSending {
     }
 
     private struct GenerateBody: Decodable { let applyToken: String? }
-    private struct RaceBody: Decodable { let isRace: Bool? }
+    private struct RunBody: Decodable { let title, note: String?; let effort: Int?; let isRace: Bool?; let baseChangeSeq: Int? }
+    private struct ShoeBody: Decodable { let id: String?; let brand, model: String; let limitKm: Double? }
+    private struct NewRouteBody: Decodable {
+        let id: String?
+        let name, polyline: String
+        let distanceM, elevationGainM: Double
+        let shape: RouteShapeChoice
+    }
 
     private struct PreparedAnswer: Encodable {
         struct Run: Encodable { let id, scheduledRunId, name, date, family: String; let steps: [String] = [] }

@@ -436,6 +436,8 @@ struct RunPatch: Encodable, Hashable, Sendable {
     var surface: PatchField<RunSurfaceChoice> = .unchanged
     /// The choice of the runner. The server has no value that removes a choice, so this field never clears.
     var isRace: PatchField<Bool> = .unchanged
+    /// The `changeSeq` of the run that the edit starts from. The server refuses the edit when the run has another one.
+    var baseChangeSeq: Int?
 
     /// The patch that changes `run` into the edited values. An empty title or note clears the field.
     init(
@@ -446,8 +448,10 @@ struct RunPatch: Encodable, Hashable, Sendable {
         effort: Int?,
         note: String?,
         surface: RunSurfaceChoice?,
-        isRace: Bool? = nil
+        isRace: Bool? = nil,
+        baseChangeSeq: Int? = nil
     ) {
+        self.baseChangeSeq = baseChangeSeq
         self.title = .change(from: run.title, to: Self.text(title))
         self.family = .change(from: run.family, to: family)
         self.shoeId = .change(from: run.shoeId, to: shoeId)
@@ -472,10 +476,11 @@ struct RunPatch: Encodable, Hashable, Sendable {
         try container.encode(patch: note, forKey: .note)
         try container.encode(patch: surface, forKey: .surface)
         try container.encode(patch: isRace, forKey: .isRace)
+        try container.encodeIfPresent(baseChangeSeq, forKey: .baseChangeSeq)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case title, family, shoeId, effort, note, surface, isRace
+        case title, family, shoeId, effort, note, surface, isRace, baseChangeSeq
     }
 
     /// Returns `run` with the changes.
@@ -491,7 +496,8 @@ struct RunPatch: Encodable, Hashable, Sendable {
         return copy
     }
 
-    private static func text(_ value: String?) -> String? {
+    /// `nil` for text without a visible character.
+    static func text(_ value: String?) -> String? {
         guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return value
     }

@@ -64,7 +64,7 @@ func aTimeParses(distance: GoalEntry.Distance, time: String, seconds: Int?) {
 @Test func anUpdateStartsFromTheStoredRevision() {
     let plan = TrainingPlan(goalRace: race, blockWeeks: [], adaptations: [], updatedAt: 1, changeSeq: 1, revision: 4)
     #expect(TrainingPlanUpdate(changing: plan) == TrainingPlanUpdate(goalRace: race, blockWeeks: [], adaptations: [], baseRevision: 4))
-    #expect(TrainingPlanUpdate(changing: nil).baseRevision == nil)
+    #expect(TrainingPlanUpdate(changing: nil).baseRevision == 0)
 }
 
 @Test func onlyANewerPlanReplacesTheStoredOne() {

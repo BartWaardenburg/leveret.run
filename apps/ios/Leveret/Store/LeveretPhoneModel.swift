@@ -77,6 +77,14 @@ final class LeveretPhoneModel {
         case notSaved(String)
     }
 
+    /// The outcome of an edit of a run.
+    enum RunSave: Equatable, Sendable {
+        case saved
+        /// Another device changed an edited field. The value is the run of the server.
+        case changedElsewhere(RunRecord)
+        case notSaved
+    }
+
     /// The generation of a plan: the edits that go first, the dry run, the write, and the read after it.
     struct PlanBuild: Equatable, Sendable {
         enum Phase: Equatable, Sendable {
@@ -163,6 +171,7 @@ final class LeveretPhoneModel {
     /// The facts of the last request for the prediction, or `nil` before the first one of the session.
     @ObservationIgnored private var askedPrediction: PredictionFacts?
     /// The number of reads of the prediction that have no answer yet, without the reads of a refresh.
+    private var newItemIds = NewItemIds()
     private var predictionReads = 0
     /// The order of the writes and the refreshes. It decides whether a response, a detail or a total is current.
     private var versions = AccountVersions()
@@ -778,29 +787,53 @@ final class LeveretPhoneModel {
         persist(detail, Self.detailKey(updated.id))
     }
 
-    /// Sends the changes of a run. Returns `true` when the server accepted them.
-    @discardableResult
-    func updateRun(id: String, patch: RunPatch) async -> Bool {
-        guard let current = run(id: id) else { return false }
-        guard !patch.isEmpty else { return true }
+    /// Sends the edit of a run that the runner opened as `opened`.
+    ///
+    /// The version of a run also changes without an edit, for example after a new zone calculation. After a conflict the
+    /// phone reads the run again, and it sends the edit again when no other device changed an edited field.
+    func save(_ edit: RunEdit, of opened: RunRecord) async -> RunSave {
         let epoch = sessionEpoch
-        let updated: RunRecord
-        if let api {
+        var (edit, base) = (edit, opened)
+        for _ in 0..<Self.runSaveAttempts {
+            let patch = edit.patch(from: base)
+            guard !patch.isEmpty else { return .saved }
+            let updated: RunRecord
             do {
-                updated = try await api.updateRun(id: id, patch: patch)
+                updated = try await api?.updateRun(id: base.id, patch: patch) ?? patch.applied(to: run(id: base.id) ?? base)
+            } catch .conflict {
+                guard epoch == sessionEpoch, let api else { return .notSaved }
+                let newer: RunRecord
+                do { newer = try await api.runDetail(id: base.id).run } catch {
+                    fail(error, epoch: epoch)
+                    return .notSaved
+                }
+                guard epoch == sessionEpoch else { return .notSaved }
+                storeEdited(newer)
+                let (before, after) = (RunEdit(base), RunEdit(newer))
+                guard edit.conflicts(opened: before, newer: after).isEmpty else { return .changedElsewhere(newer) }
+                (edit, base) = (edit.onTop(of: after, opened: before), newer)
+                continue
             } catch {
-                return fail(error, epoch: epoch)
+                fail(error, epoch: epoch)
+                return .notSaved
             }
-            guard epoch == sessionEpoch else { return false }
-        } else {
-            updated = patch.applied(to: current)
+            guard epoch == sessionEpoch else { return .notSaved }
+            storeEdited(updated)
+            log(.edited, updated.displayTitle)
+            return .saved
         }
-        let held = run(id: id).flatMap(heldSamples)
-        // The server sends the present values of the run, which another client can have trimmed.
+        fail(.conflict, epoch: epoch)
+        return .notSaved
+    }
+
+    /// The number of times that the phone sends one edit while the run keeps changing.
+    private static let runSaveAttempts = 3
+
+    /// Stores the present values of a run from the server, which another client can have edited or trimmed.
+    private func storeEdited(_ updated: RunRecord) {
+        let held = run(id: updated.id).flatMap(heldSamples)
         if replaceRun(updated) { Task { await refresh() } }
         if let held { keepDetail(held, for: updated) }
-        log(.edited, updated.displayTitle)
-        return true
     }
 
     /// Deletes a run on the server and on the phone.
@@ -894,16 +927,23 @@ final class LeveretPhoneModel {
     @discardableResult
     func addShoe(brand: String, model: String, limitKm: Double?) async -> Bool {
         let epoch = sessionEpoch
+        let content = PhoneAPI.NewShoe(brand: brand, model: model, limitKm: limitKm)
         let shoe: ShoeRecord
         if let api {
-            do { shoe = try await api.createShoe(brand: brand, model: model, limitKm: limitKm) } catch { return fail(error, epoch: epoch) }
+            do { shoe = try await api.createShoe(content, id: newItemIds.id(for: content)) } catch {
+                if case .conflict = error, epoch == sessionEpoch { newItemIds.finish(content) }
+                return fail(error, epoch: epoch)
+            }
             guard epoch == sessionEpoch else { return false }
+            newItemIds.finish(content)
         } else {
             shoe = ShoeRecord(
                 id: "demo-shoe-\(shoes.count + 1)", brand: brand, model: model, customName: nil, startingKm: 0,
                 limitKm: limitKm, loggedKm: 0, defaultFamilies: [], retiredAt: nil, changeSeq: 0
             )
         }
+        // A refresh after a lost answer can have the shoe.
+        shoes.removeAll { $0.id == shoe.id }
         shoes.append(shoe)
         versions.recordWrite(.shoes)
         persist(shoes, "shoes")
@@ -1238,11 +1278,13 @@ final class LeveretPhoneModel {
         let epoch = sessionEpoch
         let saved: RouteRecord
         if let api {
-            do { saved = try await api.createRoute(request) } catch {
+            do { saved = try await api.createRoute(request, id: newItemIds.id(for: request)) } catch {
+                if case .conflict = error, epoch == sessionEpoch { newItemIds.finish(request) }
                 fail(error, epoch: epoch)
                 return nil
             }
             guard epoch == sessionEpoch else { return nil }
+            newItemIds.finish(request)
         } else {
             saved = RouteRecord(
                 id: "demo-route-\(routes.count + 1)", name: request.name, distanceM: request.distanceM,
@@ -1250,6 +1292,8 @@ final class LeveretPhoneModel {
                 waytypeBreakdown: request.waytypeBreakdown, polyline: request.polyline, changeSeq: 0
             )
         }
+        // A refresh after a lost answer can have the route.
+        routes.removeAll { $0.id == saved.id }
         routes.append(saved)
         versions.recordWrite(.routes)
         persist(routes, "routes")
@@ -2545,6 +2589,7 @@ final class LeveretPhoneModel {
         heldSuggestions = nil
         askedPrediction = nil
         predictionReads = 0
+        newItemIds = NewItemIds()
         conflictTimer?.cancel()
         conflictTimer = nil
         lostRunIds = []

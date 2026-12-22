@@ -175,9 +175,9 @@ import Testing
             let model = phone.model
             let run = try #require(model.run(id: "alpha-run"))
             server.hold("GET /prediction")
-            #expect(await model.updateRun(id: run.id, patch: RunPatch(
-                from: run, title: run.title ?? "", family: run.family, shoeId: run.shoeId, effort: run.effort, note: "", surface: nil, isRace: true
-            )))
+            var edit = RunEdit(run)
+            edit.isRace = true
+            #expect(await model.save(edit, of: run) == .saved)
             #expect(model.run(id: "alpha-run")?.isRace == true)
             #expect(server.accounts["a"]?.runs.first?.isRace == true)
             // The old value goes before the new one arrives.
@@ -193,8 +193,9 @@ import Testing
             let model = phone.model
             let reads = server.count("GET /prediction")
             var run = try #require(model.run(id: "alpha-run"))
-            let patch = RunPatch(from: run, title: "Evening", family: nil, shoeId: nil, effort: nil, note: "", surface: nil, isRace: false)
-            #expect(await model.updateRun(id: run.id, patch: patch))
+            var edit = RunEdit(run)
+            edit.title = "Evening"
+            #expect(await model.save(edit, of: run) == .saved)
             run = try #require(model.run(id: "alpha-run"))
             #expect(run.changeSeq == 2 && model.prediction?.goal?.seconds == 6432)
             #expect(server.count("GET /prediction") == reads)

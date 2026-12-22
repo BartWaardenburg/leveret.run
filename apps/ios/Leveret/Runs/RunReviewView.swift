@@ -581,69 +581,79 @@ struct FlowLegend<Content: View>: View {
 }
 
 /// Edits the title, the family, the surface, the shoe, the effort, the race mark and the note of a run.
+///
+/// The sheet stays open with the typed values until the server stored them.
 struct RunEditSheet: View {
-    let run: RunRecord
-
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var family: RecordingFamily?
-    @State private var surface: RunSurfaceChoice?
-    @State private var shoeId: String?
-    /// The effort from 1 to 5, or `nil` for a run without a rating.
-    @State private var effort: Int?
-    @State private var note = ""
-    @State private var isRace = false
+    /// The run that the edit starts from.
+    @State private var opened: RunRecord
+    @State private var edit: RunEdit
+    /// The fields that another device changed too.
+    @State private var conflicts: [RunEdit.Field] = []
+    @State private var isSaving = false
+
+    init(run: RunRecord) {
+        _opened = State(initialValue: run)
+        _edit = State(initialValue: RunEdit(run))
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Title", text: $title, prompt: Text(run.displayTitle))
-                Picker("Family", selection: $family) {
-                    Text("None").tag(RecordingFamily?.none)
-                    ForEach(RecordingFamily.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
-                }
-                Picker("Surface", selection: $surface) {
-                    Text("None").tag(RunSurfaceChoice?.none)
-                    ForEach(RunSurfaceChoice.allCases) { Text($0.title).tag(Optional($0)) }
-                }
-                Picker("Shoe", selection: $shoeId) {
-                    Text("None").tag(String?.none)
-                    ForEach(model.activeShoes) { Text($0.name).tag(Optional($0.id)) }
-                }
-                Picker("Effort", selection: $effort) {
-                    Text("Not rated").tag(Int?.none)
-                    ForEach(1...5, id: \.self) { value in
-                        Text("\(value) \(CheckInSheet.effortName(value))").tag(Optional(value))
+                if !conflicts.isEmpty {
+                    RunConflictSection(fields: conflicts, edit: edit, newer: RunEdit(opened)) {
+                        for field in conflicts { edit.take(field, from: RunEdit(opened)) }
+                        conflicts = []
                     }
                 }
-                Toggle("Race", isOn: $isRace).tint(Tokens.Colour.olive)
-                TextField("Note", text: $note, axis: .vertical).lineLimit(2...5)
+                fields
             }
+            .scrollContentBackground(.hidden)
+            .background(Tokens.Colour.canvas.ignoresSafeArea())
             .navigationTitle("Edit run")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        Task {
-                            let patch = RunPatch(
-                                from: run, title: title, family: family, shoeId: shoeId, effort: effort, note: note, surface: surface, isRace: isRace
-                            )
-                            if await model.updateRun(id: run.id, patch: patch) { dismiss() }
-                        }
-                    }
+                    Button("Save") { Task { await save() } }.disabled(isSaving)
                 }
             }
-            .onAppear {
-                title = run.title ?? ""
-                family = run.family
-                surface = run.surface
-                shoeId = run.shoeId
-                effort = run.effort
-                note = run.note ?? ""
-                isRace = run.isRace ?? false
+        }
+    }
+
+    @ViewBuilder
+    private var fields: some View {
+        TextField("Title", text: $edit.title, prompt: Text(opened.displayTitle))
+        Picker("Family", selection: $edit.family) {
+            Text("None").tag(RecordingFamily?.none)
+            ForEach(RecordingFamily.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+        }
+        Picker("Surface", selection: $edit.surface) {
+            Text("None").tag(RunSurfaceChoice?.none)
+            ForEach(RunSurfaceChoice.allCases) { Text($0.title).tag(Optional($0)) }
+        }
+        Picker("Shoe", selection: $edit.shoeId) {
+            Text("None").tag(String?.none)
+            ForEach(model.activeShoes) { Text($0.name).tag(Optional($0.id)) }
+        }
+        Picker("Effort", selection: $edit.effort) {
+            Text("Not rated").tag(Int?.none)
+            ForEach(1...5, id: \.self) { value in
+                Text("\(value) \(CheckInSheet.effortName(value))").tag(Optional(value))
             }
+        }
+        Toggle("Race", isOn: $edit.isRace).tint(Tokens.Colour.olive)
+        TextField("Note", text: $edit.note, axis: .vertical).lineLimit(2...5)
+    }
+
+    private func save() async {
+        isSaving = true
+        defer { isSaving = false }
+        switch await model.save(edit, of: opened) {
+        case .saved: dismiss()
+        case let .changedElsewhere(newer): (edit, opened, conflicts) = edit.resolved(from: opened, newer: newer)
+        case .notSaved: break
         }
     }
 }

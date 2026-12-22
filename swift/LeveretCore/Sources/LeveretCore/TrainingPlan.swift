@@ -181,10 +181,11 @@ public struct TrainingPlanUpdate: Encodable, Hashable, Sendable {
 
     /// The update that starts from `plan` with another goal race, or with other weeks and adaptations.
     ///
-    /// Each write of the plan takes its base revision here. Without a stored plan, the update has none.
+    /// Each write of the plan takes its base revision here. The value 0 writes only when the server has no plan.
     public init(changing plan: TrainingPlan?) {
         self.init(
-            goalRace: plan?.goalRace, blockWeeks: plan?.blockWeeks ?? [], adaptations: plan?.adaptations ?? [], baseRevision: plan?.revision
+            goalRace: plan?.goalRace, blockWeeks: plan?.blockWeeks ?? [], adaptations: plan?.adaptations ?? [],
+            baseRevision: plan == nil ? 0 : plan?.revision
         )
     }
 

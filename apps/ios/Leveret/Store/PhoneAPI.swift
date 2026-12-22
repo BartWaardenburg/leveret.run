@@ -243,9 +243,9 @@ struct PhoneAPI: Sendable {
         return body.shoes
     }
 
-    /// `POST /shoes` with the brand, the model and the optional limit in one request.
-    func createShoe(brand: String, model: String, limitKm: Double?) async throws(PhoneAPIError) -> ShoeRecord {
-        let created: ShoeBody = try await request("POST", "/shoes", body: NewShoe(brand: brand, model: model, limitKm: limitKm))
+    /// `POST /shoes` with the brand, the model and the optional limit in one request. A repeat with the same `id` gives the stored shoe.
+    func createShoe(_ shoe: NewShoe, id: String) async throws(PhoneAPIError) -> ShoeRecord {
+        let created: ShoeBody = try await request("POST", "/shoes", body: Identified(id: id, content: shoe))
         return created.shoe
     }
 
@@ -255,9 +255,9 @@ struct PhoneAPI: Sendable {
         return body.shoe
     }
 
-    /// `POST /routes`.
-    func createRoute(_ route: NewRoute) async throws(PhoneAPIError) -> RouteRecord {
-        let body: RouteBody = try await request("POST", "/routes", body: route)
+    /// `POST /routes`. A repeat with the same `id` gives the stored route.
+    func createRoute(_ route: NewRoute, id: String) async throws(PhoneAPIError) -> RouteRecord {
+        let body: RouteBody = try await request("POST", "/routes", body: Identified(id: id, content: route))
         return body.route
     }
 
@@ -349,7 +349,7 @@ struct PhoneAPI: Sendable {
     }
 
     /// A new route for `POST /routes`.
-    struct NewRoute: Encodable, Sendable {
+    struct NewRoute: Encodable, Hashable, Sendable {
         var name: String
         var distanceM: Double
         var elevationGainM: Double
@@ -359,8 +359,23 @@ struct PhoneAPI: Sendable {
         var polyline: String
     }
 
-    /// The body of `POST /shoes`. Synthesized encoding leaves out a `nil` limit.
-    private struct NewShoe: Encodable { var brand: String; var model: String; var limitKm: Double? }
+    /// A new shoe for `POST /shoes`. Synthesized encoding leaves out a `nil` limit.
+    struct NewShoe: Encodable, Hashable, Sendable { var brand: String; var model: String; var limitKm: Double? }
+
+    /// The fields of a new item with the identifier of the phone next to them.
+    private struct Identified<Content: Encodable & Sendable>: Encodable, Sendable {
+        let id: String
+        let content: Content
+
+        private enum CodingKeys: String, CodingKey { case id }
+
+        func encode(to encoder: any Encoder) throws {
+            try content.encode(to: encoder)
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+        }
+    }
+
     private struct FitUpload: Encodable { var filename: String; var fitBase64: String; var timeZone: String }
     private struct TimeZonePatch: Encodable { var timeZone: String }
     private struct ScheduledRunsBody: Decodable { var runs: [ScheduledRun] }

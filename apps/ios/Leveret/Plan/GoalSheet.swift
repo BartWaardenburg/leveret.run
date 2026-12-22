@@ -73,10 +73,11 @@ struct GoalSheet: View {
         case let .notSaved(reason): Section { problem(reason) }
         }
         PlanAccessSection()
-        Section("Race") {
-            TextField("Race", text: entry.name, prompt: Text(value.distance == .other ? "Name" : value.distance.title))
-        }
-        Section("Distance") {
+        Section {
+            LabeledContent("Race") {
+                TextField("Race", text: entry.name, prompt: Text(value.distance == .other ? "Name" : value.distance.title))
+                    .multilineTextAlignment(.trailing)
+            }
             Picker("Distance", selection: entry.distance) {
                 ForEach(GoalEntry.Distance.allCases) { Text($0.title).tag($0) }
             }
@@ -88,12 +89,10 @@ struct GoalSheet: View {
                 }
                 if !value.length.isEmpty, value.meters(unit: model.units) == nil { problem("Not a distance") }
             }
-        }
-        Section("Race date") {
             DatePicker("Race date", selection: day(entry.date), displayedComponents: .date)
             if !value.isDay(from: model.today) { problem("Date is in the past") }
         }
-        Section("Target time") {
+        Section {
             LabeledContent("Target time") {
                 TextField("Target time", text: entry.time, prompt: Text("h:mm:ss"))
                     .keyboardType(.numbersAndPunctuation)
@@ -112,29 +111,16 @@ struct GoalSheet: View {
         }
     }
 
-    private func problem(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle")
-            .scaledFont(15)
-            .foregroundStyle(Tokens.Colour.deepHeather)
-    }
+    private func problem(_ text: String) -> some View { ProblemLabel(text) }
 
     /// The typed goal next to the goal of the server.
     private func conflict(_ entry: GoalEntry) -> some View {
         let mine = values(entry.race(changing: opened, today: model.today, unit: model.units))
         let newer = values(model.trainingPlan?.goalRace)
-        return Section {
-            problem(PhoneAPIError.conflict.message)
-            CompareGrid {
-                CompareHeader(name: "Measure", columns: Self.columns)
-                ForEach(Array(["Race", "Race date", "Distance \(model.units.symbol)", "Target time"].enumerated()), id: \.offset) { index, name in
-                    CompareRow(name: name, columns: Self.columns, values: [mine[index], newer[index]], strongColumn: 0)
-                }
-            }
-            .padding(.vertical, 4)
-        }
+        return ConflictSection(rows: ["Race", "Race date", "Distance \(model.units.symbol)", "Target time"].enumerated().map { index, name in
+            .init(name: name, mine: mine[index], newer: newer[index])
+        })
     }
-
-    private static let columns = ["Yours", "Newer"]
 
     private func values(_ race: GoalRace?) -> [String] {
         guard let race else { return ["No goal", "-", "-", "-"] }
