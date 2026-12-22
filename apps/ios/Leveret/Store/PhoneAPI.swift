@@ -56,7 +56,7 @@ struct PhoneAPI: Sendable {
     private let client: Client
 
     /// A session without a response cache, so no response of an account stays on disk outside the account cache.
-    private static let uncached: URLSession = {
+    static let uncached: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.urlCache = nil
         return URLSession(configuration: configuration)

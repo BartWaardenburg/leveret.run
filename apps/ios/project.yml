@@ -160,13 +160,35 @@ targets:
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: Leveret reads power, speed and cadence from your running pod.
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: Leveret checks the GPS lock before a run and records the route of the run.
 
+  # The tests run in the phone app, which gives them the bundle resources and the packages.
+  LeveretTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: LeveretTests
+        type: syncedFolder
+      # The settings rules of the watch are plain Foundation code, so they run here without a watch simulator.
+      - path: LeveretWatch/WatchSettingsStore.swift
+        group: LeveretWatchSources
+    dependencies:
+      - target: Leveret
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: run.leveret.app.tests
+        TARGETED_DEVICE_FAMILY: "1"
+
 schemes:
   Leveret:
     build:
       targets:
         Leveret: all
+        LeveretTests: [test]
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - LeveretTests
     archive:
       config: Release
   LeveretWatch:

@@ -54,7 +54,18 @@ pnpm verify:full
 - `tooling/maps/build-netherlands.sh <build-date> <out-dir>`: build the map archive and the glyph files by hand (`tooling/maps/README.md`). CI never runs it.
 - `tooling/valhalla/build-graph.sh <tag>` and `tooling/valhalla/smoke.sh <base-url> [runs]`: build the Valhalla image by hand and time one leg and one height call (`tooling/valhalla/README.md`). CI never runs them. Check the scripts with `bash -n tooling/valhalla/*.sh`.
 
+- The tests of the phone app. They need Xcode 27.3 and an iOS simulator, and they run the store against a fake server:
+
+  ```bash
+  xcodebuild test -project apps/ios/Leveret.xcodeproj -scheme Leveret \
+    -destination 'platform=iOS Simulator,name=iPhone 17e' -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO
+  ```
+
+  Boot the simulator first. If you do not, `xcodebuild` boots it and shuts it down in each run.
+
 The `Swift` CI job runs the `LeveretCore` and `LeveretAPI` tests and the generator check in a pinned Linux Swift image.
+
+The `iOS` CI job runs the tests of the phone app and the `LeveretDevice` tests on the standard macOS runner `xcode-27`. It runs only when a file under `apps/ios` or `swift`, or the workflow itself, changed. The `CI gate` job accepts a skipped `iOS` job only in the other case.
 
 ## TypeScript and Effect conventions
 

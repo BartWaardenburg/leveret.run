@@ -1,4 +1,6 @@
 # actionlint configuration for .github/workflows/.
-# Add a runner label here when a workflow uses a custom runner label.
+# Add a runner label here when a workflow uses a label that actionlint does not know.
 self-hosted-runner:
-  labels: []
+  labels:
+    # A standard GitHub-hosted macOS runner, and not a self-hosted one.
+    - xcode-27
