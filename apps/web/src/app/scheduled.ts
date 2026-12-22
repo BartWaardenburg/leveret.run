@@ -3,7 +3,11 @@
  * each change of a scheduled run as one batch, so a change of two days is
  * stored in full or not at all.
  */
-import { ScheduledRunOperation, type ScheduledRun } from "@leveret/contract/ScheduledRuns";
+import {
+  type PutScheduledRunRequest,
+  type ScheduledRun,
+  ScheduledRunOperation,
+} from "@leveret/contract/ScheduledRuns";
 import type { SettingsDocument } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -20,6 +24,7 @@ import {
   LeveretClient,
   ScheduleTag,
   shownSettings,
+  withAnswerLimit,
   writeFailureText,
 } from "./leveret.ts";
 import { asUser } from "./pageUser.ts";
@@ -44,6 +49,7 @@ export class WriteSchedule extends Command.Service<WriteSchedule>()("leveret/Wri
       const client = yield* LeveretClient;
       return ({ userId, operations }) =>
         client.scheduledRuns.batch({ payload: { operations } }).pipe(
+          withAnswerLimit,
           Effect.match({
             onSuccess: () => ScheduleAnswer.Written(),
             onFailure: (error) =>
@@ -137,6 +143,11 @@ export const writeFailure = (write: ScheduleWrite): string | null => {
   }
 };
 
+/** Tells if a stored run has the lock and the link or the status of a put. */
+const hasState = (stored: ScheduledRun, { status, link, locked }: PutScheduledRunRequest) =>
+  (locked === undefined || (stored.locked ?? false) === locked) &&
+  (link?.type === "run" ? stored.runId === link.runId : stored.status === status);
+
 /** Tells if a read of the week holds the result of one operation. */
 const isStoredOperation = (
   operation: ScheduledRunOperation,
@@ -146,13 +157,13 @@ const isStoredOperation = (
   if (operation.type === "delete") {
     return stored === null;
   }
-  const { date, source, routeId, status, link } = operation.run;
+  const { date, source, routeId } = operation.run;
   return (
     stored !== null &&
     stored.date === date &&
     stored.routeId === routeId &&
     Equal.equals(stored.source, source) &&
-    (link?.type === "run" ? stored.runId === link.runId : stored.status === status)
+    hasState(stored, operation.run)
   );
 };
 
@@ -192,6 +203,8 @@ interface RunChange {
   readonly status?: "planned" | "skipped";
   /** The recorded run that did the workout. */
   readonly recordingId?: string;
+  /** `false` lets the next generation of the plan change the run again. */
+  readonly locked?: boolean;
 }
 
 /** The operation that changes a scheduled run and keeps its other values. */
@@ -208,6 +221,7 @@ export const changeRun = (run: ScheduledRun, change: RunChange): ScheduledRunOpe
       ...(change.recordingId === undefined
         ? {}
         : { link: { type: "run" as const, runId: change.recordingId } }),
+      ...(change.locked === undefined ? {} : { locked: change.locked }),
       baseRevision: run.revision,
     },
   };

@@ -66,6 +66,7 @@ import type { DayRange } from "./scheduleFields.ts";
 import {
   budgetOf,
   mondayOfDay,
+  readRange,
   weekDays,
   weekNumberOf,
   type WeekSources,
@@ -131,12 +132,6 @@ type SettingsResult = AsyncResult.AsyncResult<{ readonly settings: UserSettings 
 const firstMonday = (today: string, offset: number): string =>
   addDays(mondayOfDay(today), offset * 7);
 
-/** The days that the card reads: the week before, the two shown weeks and three more to move to. */
-const readRange = (monday: string): DayRange => ({
-  from: addDays(monday, -7),
-  to: addDays(monday, 34),
-});
-
 /** The names of the two shown weeks. */
 const weekNames = (monday: string, offset: number): readonly [string, string] => {
   const number = `Week ${weekNumberOf(monday)}`;
@@ -186,6 +181,8 @@ const writesOf = (
   switch (message._tag) {
     case "Skipped":
       return [changeRun(run, { status: "skipped" })];
+    case "Unlocked":
+      return [changeRun(run, { locked: false })];
     case "Restored":
       return [changeRun(run, { status: "planned" })];
     case "Removed":

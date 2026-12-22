@@ -316,7 +316,7 @@ describe("a change of the week", () => {
         yield* play.click(inSheet("Add to week"));
         yield* play
           .expect(Locator.inside(sheet, HtmlLocator.role("alert")))
-          .toHaveText("The API does not answer.");
+          .toHaveText("Leveret does not answer.");
         yield* play.click(inSheet("Retry"));
         yield* play.expect(inDay("2026-12-23", button("Track night"))).toExist();
         yield* play.expect(inSheet("Add to week")).toBeAbsent();

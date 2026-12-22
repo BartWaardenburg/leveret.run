@@ -27,6 +27,7 @@ import {
   ShoesTag,
   shownValue,
   userQueryArgs,
+  withAnswerLimit,
   writeFailureText,
 } from "../leveret.ts";
 import { asUser } from "../pageUser.ts";
@@ -36,7 +37,7 @@ import { ariaFlag, oldBanner } from "../view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
 
-/** The text fields of the edit form. An empty text clears the field. */
+/** The fields of the edit form. An empty text clears its field. */
 const RunForm = Schema.Struct({
   title: Schema.String,
   family: Schema.String,
@@ -44,10 +45,12 @@ const RunForm = Schema.Struct({
   effort: Schema.String,
   surface: Schema.String,
   note: Schema.String,
+  isRace: Schema.Boolean,
 });
 
 type RunForm = typeof RunForm.Type;
 
+/** The fields that the form holds as text. */
 const RunField = Schema.Literals(["title", "family", "shoeId", "effort", "surface", "note"]);
 
 /** The panel state: closed, the edit form, or the delete confirmation. */
@@ -63,6 +66,7 @@ const ControlsMessage = UiSchema.TaggedEnum({
   OpenedEditor: {},
   ClosedPanel: {},
   UpdatedField: { field: RunField, text: Schema.String },
+  ToggledRace: { isRace: Schema.Boolean },
   SubmittedEdit: {},
   SavedRun: {},
   AskedDelete: {},
@@ -95,6 +99,7 @@ class UpdateRun extends Command.Service<UpdateRun>()("leveret/UpdateRun", {
       const client = yield* LeveretClient;
       return ({ userId, runId, patch }) =>
         client.runs.update({ params: { runId }, payload: patch }).pipe(
+          withAnswerLimit,
           Effect.match({
             onSuccess: () => ControlsMessage.SavedRun(),
             onFailure: failedWrite,
@@ -161,6 +166,7 @@ const formOf = (run: RunSummary): RunForm => ({
   effort: run.effort === undefined ? "" : String(run.effort),
   surface: run.surface ?? "",
   note: run.note ?? "",
+  isRace: run.isRace ?? false,
 });
 
 const isFamily = Schema.is(WorkoutFamily);
@@ -186,6 +192,7 @@ const runValues = (form: RunForm) => ({
   effort: effortOf(form.effort),
   surface: isSurface(form.surface) ? form.surface : null,
   note: textOrNull(form.note),
+  isRace: form.isRace,
 });
 
 /**
@@ -197,7 +204,10 @@ export const runPatch = (form: RunForm, opened: RunForm): UpdateRunRequest => {
   const after = runValues(form);
   return Struct.pick(
     after,
-    Arr.filter(RunField.literals, (field) => after[field] !== before[field]),
+    Arr.filter(
+      [...RunField.literals, "isRace"] as const,
+      (field) => after[field] !== before[field],
+    ),
   );
 };
 
@@ -298,6 +308,13 @@ const editForm = (
               ControlsMessage.UpdatedField({ field: "note", text: value }),
             ),
         ),
+      h.label.class("rr-rv-race").children(
+        h.input
+          .attrs({ type: "checkbox", role: "switch", name: "isRace" })
+          .checked(form.isRace)
+          .on("change", ({ checked }) => ControlsMessage.ToggledRace({ isRace: checked })),
+        "Race",
+      ),
       h.div.class("rr-form-actions").children(
         h.button
           .attr("type", "button")
@@ -431,7 +448,7 @@ const panelBody = (
 
 /**
  * The controls of a run review: an edit form for the title, family, shoe,
- * effort, surface and note, saved with `PATCH /runs/:runId`, a delete with
+ * effort, surface, note and race mark, saved with `PATCH /runs/:runId`, a delete with
  * a confirmation that goes back to the runs list, the GPX export of a run
  * with a GPS track, which the review builds and downloads, the download of
  * the original recording, and the restore of a trimmed run.
@@ -481,6 +498,7 @@ export const RunControls = Html.component({
       ClosedPanel: ($) => $.evolve({ panel: Panel.Closed(), failure: null }),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
+      ToggledRace: ($, { isRace }) => $.evolve({ form: (form) => ({ ...form, isRace }) }),
       SubmittedEdit: ($) => {
         if ($.model.panel._tag === "Saving") {
           return $.evolve({});

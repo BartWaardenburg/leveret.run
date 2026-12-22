@@ -31,6 +31,8 @@ export const SheetMessage = UiSchema.TaggedEnum({
   Stored: {},
   Skipped: {},
   Restored: {},
+  /** Lets the next generation of the plan change the run again. */
+  Unlocked: {},
   Removed: {},
   Closed: {},
 });
@@ -139,6 +141,9 @@ const runActions = <M>(
       run.status === "skipped"
         ? action("Restore", SheetMessage.Restored(), off || isChanged(form))
         : action("Skip", SheetMessage.Skipped(), off || isChanged(form)),
+      run.locked === true
+        ? action("Unlock", SheetMessage.Unlocked(), off || isChanged(form))
+        : null,
       action("Remove", SheetMessage.Removed(), off),
     );
 };

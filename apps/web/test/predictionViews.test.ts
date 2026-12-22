@@ -1,0 +1,212 @@
+/** The race prediction on the plan page, the fitness page and the review of a run. */
+import { describe, expect, layer } from "@effect/vitest";
+import type { PredictionDocument } from "@leveret/contract/Prediction";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import { AtomRegistry } from "effect/reactivity";
+import { Router } from "effect/ui";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { App } from "../src/app/App.ts";
+import { AppRoute } from "../src/app/routes.ts";
+import {
+  type Answer,
+  type ApiFake,
+  apiRoutes,
+  bodiesOf,
+  pending,
+  prepareRoutes,
+  runDetail,
+  samplePlan,
+  samplePrediction,
+  sampleRun,
+  sent,
+} from "./apiFake.ts";
+import { planServer } from "./planFake.ts";
+
+const button = (name: string) => HtmlLocator.role("button", { name });
+const table = (name: string) => HtmlLocator.role("table", { name });
+const goal = HtmlLocator.role("region", { name: "Race goal" });
+const inGoal = (target: Locator.Locator) => Locator.inside(goal, target);
+const open = HtmlPlay.make(App, Router.props(AppRoute));
+
+const services = (url: string, api: ApiFake) =>
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api.layer).pipe(
+    Layer.provideMerge(TestHost.layer()),
+  );
+
+/** An API with the plan of `samplePlan` and one answer for the prediction. */
+const planApi = (prediction: Answer | ReadonlyArray<Answer>): ApiFake =>
+  apiRoutes({ ...prepareRoutes, ...planServer([]).routes, "/prediction": prediction });
+
+const refused = (refusal: NonNullable<PredictionDocument["refusal"]>): Answer => ({
+  status: 200,
+  body: {
+    version: 1,
+    modelVersion: "prediction-v1",
+    computedAt: 1,
+    refusal,
+    standard: [],
+    history: [],
+    backtest: { raceCount: 0, heldCount: 0, rows: [] },
+  } satisfies PredictionDocument,
+});
+
+const down: Answer = {
+  status: 500,
+  body: { _tag: "@leveret/contract/InternalError", message: "Internal error." },
+};
+const ready: Answer = { status: 200, body: samplePrediction };
+
+describe("the prediction of the goal race", () => {
+  layer(services("/plan", planApi(ready)), { buildPerTest: true })((it) => {
+    it.effect("shows the range, what the goal needs, the methods and the own races", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play
+          .expect(inGoal(HtmlLocator.role("img", { name: /^Predicted 1:38:37 to 1:44:43/u })))
+          .toExist();
+        yield* play.expect(table("Goal needs")).toHaveText(/Time1:41:401:40:00\u22121:40/u);
+        yield* play.expect(table("Goal needs")).toHaveText(/CP W288293\+5/u);
+        yield* play.expect(table("Methods")).toHaveText(/Riegel1:42:40Daniels1:43:10/u);
+        yield* play.expect(inGoal(Locator.text("Range from 3 races"))).toExist();
+        yield* play.expect(table("Own races")).toBeAbsent();
+        yield* play.click(button("Own races"));
+        yield* play.expect(table("Own races")).toHaveText(/Median error2\.12 of 3$/u);
+      }),
+    );
+
+    it.effect("shows the same range in the ribbon", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play
+          .expect(Locator.inside(Locator.attr("data-cell", "predicted"), Locator.tag("dd")))
+          .toHaveText("1:38:37 to 1:44:43");
+      }),
+    );
+  });
+
+  layer(services("/plan", planApi(refused("no-cp"))), { buildPerTest: true })((it) => {
+    it.effect("links to the settings without a CP", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play
+          .expect(inGoal(HtmlLocator.role("link", { name: "No CP" })))
+          .toHaveAttribute("href", "/settings");
+      }),
+    );
+  });
+
+  layer(services("/plan", planApi(refused("too-few-runs"))), { buildPerTest: true })((it) => {
+    it.effect("names the runs that it needs", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.expect(inGoal(Locator.text("Needs 3 runs with power"))).toExist();
+      }),
+    );
+  });
+
+  layer(services("/plan", planApi(pending)), { buildPerTest: true })((it) => {
+    it.effect("shows a busy place while it loads", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play
+          .expect(inGoal(HtmlLocator.role("group", { name: "Prediction" })))
+          .toHaveAttribute("aria-busy", "true");
+      }),
+    );
+  });
+
+  layer(services("/plan", planApi([down, ready])), { buildPerTest: true })((it) => {
+    it.effect("reads again on Retry", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.expect(inGoal(Locator.text("Prediction not loaded"))).toExist();
+        yield* play.click(inGoal(button("Retry")));
+        yield* play.expect(inGoal(Locator.text("Prediction not loaded"))).toBeAbsent();
+        yield* play.expect(table("Methods")).toExist();
+      }),
+    );
+  });
+});
+
+describe("the fitness page", () => {
+  const { goal: _goal, goalRace: _race, target: _target, ...withoutGoal } = samplePrediction;
+  const marathon = Arr.lastNonEmpty(Arr.appendAll([samplePrediction.standard[3]], []));
+
+  layer(
+    services(
+      "/fitness",
+      apiRoutes({ ...prepareRoutes, "/prediction": { status: 200, body: withoutGoal } }),
+    ),
+    { buildPerTest: true },
+  )((it) => {
+    it.effect("predicts the half marathon without a goal", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.expect(table("Prediction")).toHaveText(/Half marathon1:38:371:41:401:44:43$/u);
+      }),
+    );
+  });
+
+  layer(
+    services(
+      "/fitness",
+      apiRoutes({
+        ...prepareRoutes,
+        "/prediction": { status: 200, body: { ...samplePrediction, goal: marathon } },
+      }),
+    ),
+    { buildPerTest: true },
+  )((it) => {
+    it.effect("predicts the distance of the goal", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play.expect(table("Prediction")).toHaveText(/Marathon3:28:333:35:003:41:27$/u);
+      }),
+    );
+  });
+});
+
+describe("the review of a run", () => {
+  const path = `/runs/${sampleRun.id}`;
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "/plan": { status: 200, body: { version: 1, plan: samplePlan } },
+    [path]: {
+      status: 200,
+      body: {
+        ...runDetail,
+        predictionEffect: { distanceM: 21_097.5, beforeSeconds: 6130, afterSeconds: 6100 },
+      },
+    },
+    [`PATCH ${path}`]: {
+      status: 200,
+      body: { version: 1, run: { ...sampleRun, isRace: true }, changeSeq: 9 },
+    },
+  });
+
+  layer(services(path, api), { buildPerTest: true })((it) => {
+    it.effect("shows the predicted time before and after the run", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        yield* play
+          .expect(table("Prediction"))
+          .toHaveText("PredictionBeforeAfterChangeHalf marathon1:42:101:41:40\u22120:30");
+      }),
+    );
+
+    it.effect("marks the run as a race and sends only that", () =>
+      Effect.gen(function* () {
+        const play = yield* open;
+        const race = HtmlLocator.role("switch", { name: "Race" });
+        yield* play.click(button("Edit run"));
+        yield* play.click(race);
+        yield* play.click(button("Save changes"));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Run saved.");
+        expect(yield* bodiesOf(sent(api, "PATCH"))).toStrictEqual([{ isRace: true }]);
+      }),
+    );
+  });
+});

@@ -27,9 +27,11 @@ import {
   shownSettings,
   shownValue,
   userQueryArgs,
+  withAnswerLimit,
   writeFailureText,
 } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
+import { NO_ANSWER } from "../../scheduled.ts";
 import {
   changeText,
   type CpEffort,
@@ -64,6 +66,7 @@ class AcceptFittedCp extends Command.Service<AcceptFittedCp>()("leveret/AcceptFi
       const client = yield* LeveretClient;
       return ({ userId, watts }) =>
         client.settings.update({ payload: { manualCpWatts: watts } }).pipe(
+          withAnswerLimit,
           Effect.match({
             onSuccess: (document) => CpUpdateMessage.SavedCp({ document }),
             onFailure: (error) => CpUpdateMessage.FailedCp({ reason: writeFailureText(error) }),
@@ -255,6 +258,8 @@ export const CpUpdateCard = Html.component({
     failure: Schema.NullOr(Schema.String),
   }),
   message: CpUpdateMessage,
+  // No command waits for the answer after Back or Forward.
+  restore: (model) => (model.saving ? { ...model, saving: false, failure: NO_ANSWER } : model),
   queries: {
     fitness: { query: GetFitness, args: userQueryArgs },
     runs: { query: ListRuns, args: userQueryArgs },

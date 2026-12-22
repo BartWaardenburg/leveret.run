@@ -91,7 +91,7 @@ const alertText = (state: PairingState): string | null => {
     case "SignedOut":
       return "Signed out.";
     case "Unavailable":
-      return "The API does not answer.";
+      return "Leveret does not answer.";
     case "Idle":
     case "Claiming":
     case "Paired":

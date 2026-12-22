@@ -6,6 +6,7 @@
 import { fontStack, palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { compareTable } from "../../compareTable.ts";
@@ -162,7 +163,7 @@ const rangeBar = <M>(
 };
 
 /** What the history card needs beyond its rows. */
-interface HistoryContext {
+interface HistoryContext<M, R> {
   /**
    * The efforts behind the newest CP, or an empty list when the loaded runs
    * do not give that CP.
@@ -170,12 +171,17 @@ interface HistoryContext {
   readonly efforts: ReadonlyArray<CpEffort>;
   readonly checks: ReadonlyArray<{ readonly seconds: number; readonly ok: boolean }>;
   readonly hasRuns: boolean;
-  /** The sentence that names the CP of the race predictions, or `null` without a prediction. */
-  readonly prediction: string | null;
+  /** The predicted race time under the checks. */
+  readonly prediction: View.Content<M, R> | null;
 }
 
 /** The block under the newest CP: the efforts behind it and the efforts that predictions need. */
-const provenanceRow = <M>(h: Html.H<M>, cp: number, columns: number, context: HistoryContext) =>
+const provenanceRow = <M, R>(
+  h: Html.H<M>,
+  cp: number,
+  columns: number,
+  context: HistoryContext<M, R>,
+) =>
   h.tr
     .key("provenance")
     .class("rr-fit-why")
@@ -197,9 +203,7 @@ const provenanceRow = <M>(h: Html.H<M>, cp: number, columns: number, context: Hi
             .children(
               h.span.class("rr-micro").children("Prediction eligibility"),
               eligibility(h, context.checks),
-              context.prediction === null
-                ? null
-                : h.span.class("rr-fit-note").children(context.prediction),
+              context.prediction,
             ),
         ),
       ),
@@ -264,11 +268,11 @@ const LEGEND_TYPES: ReadonlyArray<CpRunSource> = ["test", "auto", "unknown"];
  * behind it in a block below its row. A history without a Leveret CP shows
  * the Stryd CPs.
  */
-export const cpHistoryCard = <M>(
+export const cpHistoryCard = <M, R>(
   h: Html.H<M>,
   rows: ReadonlyArray<CpRow>,
-  context: HistoryContext,
-): Section<M> => {
+  context: HistoryContext<M, R>,
+): View.Content<M, R> => {
   const source = historySource(rows);
   const range = cpRange(rows, source);
   const newestIndex = Option.getOrElse(

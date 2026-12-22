@@ -17,10 +17,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 
-/** The critical power and the W' of a runner. */
+/** The critical power, the W' and the speed of a runner. */
 export interface Physiology {
   readonly cpWatts: number;
   readonly wPrimeJoules: number;
+  /** The metres per second for each watt. It gives the time of a distance step. Absent when not known. */
+  readonly speedPerWatt?: number;
 }
 
 /** The W' of a runner without a measured value, in joules. */
@@ -216,13 +218,14 @@ const drawnSeconds = (item: WorkoutStep): number => {
 export const isTimed = (base: Workout): boolean =>
   Arr.every(flatSteps(base.elements), (item) => item.end.type === "seconds");
 
-/** `true` when the W' balance of a workout is known: each step has a time, and each work step a power target. */
+/** `true` when the W' balance of a workout is known: each work step has a time and a power target. */
 export const hasBalance = (base: Workout): boolean =>
-  isTimed(base) &&
   Arr.every(
     flatSteps(base.elements),
     (item) =>
-      item.kind !== "work" || item.target.type === "percentCp" || item.target.type === "watts",
+      item.kind !== "work" ||
+      (item.end.type === "seconds" &&
+        (item.target.type === "percentCp" || item.target.type === "watts")),
   );
 
 /** The duration of a step in seconds. A distance or button step has no known duration. */
@@ -285,6 +288,28 @@ const stepWatts = (item: WorkoutStep, cpWatts: number): number | null => {
       return null;
   }
 };
+
+/** A distance step with a power target as a step in seconds. Another step stays. */
+const timedStep = (item: WorkoutStep, { cpWatts, speedPerWatt }: Physiology): WorkoutStep => {
+  const watts = stepWatts(item, cpWatts);
+  return item.end.type !== "meters" || watts === null || speedPerWatt === undefined
+    ? item
+    : { ...item, end: { type: "seconds", seconds: item.end.meters / (speedPerWatt * watts) } };
+};
+
+/**
+ * A workout with its distance steps in seconds at the speed of the runner. A
+ * step without a power target keeps its distance, because nothing tells its
+ * speed. The W' balance of a workout needs these times.
+ */
+export const timedWorkout = (base: Workout, physiology: Physiology): Workout => ({
+  ...base,
+  elements: Arr.map(base.elements, (element): WorkoutElement =>
+    element.type === "step"
+      ? timedStep(element, physiology)
+      : { ...element, steps: Arr.map(element.steps, (inner) => timedStep(inner, physiology)) },
+  ),
+});
 
 /** One point of the W' balance trace: the elapsed seconds and the balance in joules. */
 export interface BalancePoint {
@@ -446,8 +471,8 @@ const blockOf = (
 
 /**
  * The steps of a workout in order on its time axis, with each repeat
- * unrolled. A step without a time takes the width of `drawnSeconds`. A step inside a repeat carries the index of its repeat element
- * and its round.
+ * unrolled. A step without a time takes the width of `drawnSeconds`. A step
+ * inside a repeat carries the index of its repeat element and its round.
  */
 export const plannedBlocks = (base: Workout): ReadonlyArray<PlannedBlock> => {
   const placed = Arr.flatMap(

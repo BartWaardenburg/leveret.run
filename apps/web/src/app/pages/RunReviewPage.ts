@@ -1,3 +1,4 @@
+import type { PredictionEffect } from "@leveret/contract/Prediction";
 import type { RunDetailDocument, RunStepResult, RunSummary } from "@leveret/contract/Runs";
 import { colorValue, palette, stepKindColors } from "@leveret/tokens/tokens";
 import {
@@ -44,7 +45,10 @@ import {
   runTitle,
   shortDayText,
   timeText,
+  signedClock,
 } from "../format.ts";
+import { compareTable } from "../compareTable.ts";
+import { raceName } from "../prediction.ts";
 import { runClock } from "../days.ts";
 import { DownloadGpx, gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
 import {
@@ -1089,6 +1093,30 @@ const reviewTitle = <M>(
     );
 };
 
+/** The predicted time before and after the run. */
+const effectRow = (h: Html.H<ReviewMessage>, effect: PredictionEffect, unit: DistanceUnit) =>
+  h.section
+    .class("rr-card", "rr-rv-effect")
+    .attr("aria-label", "Prediction")
+    .children(
+      compareTable(h, {
+        label: "Prediction",
+        columns: ["Prediction", "Before", "After", "Change"],
+        strong: [1],
+        rows: [
+          {
+            key: "effect",
+            name: raceName(effect.distanceM, unit),
+            cells: [
+              clockText(effect.beforeSeconds),
+              clockText(effect.afterSeconds),
+              signedClock(Math.round(effect.afterSeconds) - Math.round(effect.beforeSeconds)),
+            ],
+          },
+        ],
+      }),
+    );
+
 const review = (
   h: Html.H<ReviewMessage>,
   userId: string,
@@ -1140,6 +1168,7 @@ const review = (
             key: `readouts-${run.id}-${previous.id}`,
             props: { userId, earlierRunId: previous.id, readouts },
           }),
+    detail.predictionEffect === undefined ? null : effectRow(h, detail.predictionEffect, unit),
     routeCard(h, detail, steps, summary, unit),
     streamsCard(h, detail, steps, model.selection, model.touch, unit),
     inspectorSlot(h, userId, run, summary, model, unit, page),

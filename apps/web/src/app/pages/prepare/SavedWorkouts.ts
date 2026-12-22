@@ -21,6 +21,7 @@ import {
   SAFETY_SHARE,
   workoutSeconds,
   workoutVerdict,
+  timedWorkout,
   wPrimeTrace,
 } from "../../workoutCatalogue.ts";
 import { BuilderMessage, type CatalogueRow } from "./workoutCommands.ts";
@@ -34,7 +35,8 @@ const wPrimeCheck = (
   base: Workout,
   physiology: Physiology,
 ): { readonly tone: WPrimeTone; readonly floor: number } => {
-  const floor = balanceShare(lowestBalance(wPrimeTrace(base, physiology)), physiology);
+  const trace = wPrimeTrace(timedWorkout(base, physiology), physiology);
+  const floor = balanceShare(lowestBalance(trace), physiology);
   const tone: WPrimeTone = !workoutVerdict(base, physiology).ok
     ? "empty"
     : floor < SAFETY_SHARE
@@ -86,7 +88,7 @@ const catalogueCard = (
   chosen: boolean,
   physiology: Physiology,
 ) => {
-  const check = hasBalance(base) ? wPrimeCheck(base, physiology) : null;
+  const check = hasBalance(timedWorkout(base, physiology)) ? wPrimeCheck(base, physiology) : null;
   return h.li.key(row.id).children(
     h.button
       .class("rr-prep-workout")

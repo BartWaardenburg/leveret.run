@@ -1,5 +1,6 @@
 import { describe, expect, layer } from "@effect/vitest";
 import type { TrainingPlan } from "@leveret/contract/Plan";
+import type { PredictionDocument } from "@leveret/contract/Prediction";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -52,6 +53,19 @@ const racePlan: TrainingPlan = {
 
 const planOk = { status: 200, body: { version: 1, plan: racePlan } };
 
+/** The prediction of a runner with a CP and too few runs with power. */
+const tooFewRuns: PredictionDocument = {
+  version: 1,
+  modelVersion: "prediction-v1",
+  computedAt: 1_797_000_000_000,
+  cpWatts: 288,
+  cpSource: "fitted",
+  refusal: "too-few-runs",
+  standard: [],
+  history: [],
+  backtest: { raceCount: 0, heldCount: 0, rows: [] },
+};
+
 /** The 500 answer of a store that is down. */
 const serverError = {
   status: 500,
@@ -89,19 +103,19 @@ describe("the plan page", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const edit = HtmlLocator.role("button", { name: "Edit goal" });
-        const goal = HtmlLocator.label("Goal time");
+        const goal = HtmlLocator.label("Target time");
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
-        yield* play.expect(edit).toHaveAttribute("aria-expanded", "false");
         yield* play.expect(goal).toBeAbsent();
-        yield* play.expect(HtmlLocator.role("combobox", { name: "Distance" })).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("group", { name: "Distance" })).toBeAbsent();
 
         yield* play.click(edit);
-        yield* play.expect(edit).toHaveAttribute("aria-expanded", "true");
+        yield* play.expect(HtmlLocator.label("Race", { exact: true })).toBeFocused();
         yield* play.expect(goal).toExist();
         expect(HtmlLocator.value(play.root.get(goal))).toBe("5:30:00");
 
-        yield* play.click(edit);
+        yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
         yield* play.expect(goal).toBeAbsent();
+        yield* play.expect(edit).toBeFocused();
       }),
     );
 
@@ -130,7 +144,7 @@ describe("the plan page", () => {
       apiRoutes({
         ...workoutRoutes,
         "/plan": planOk,
-        "/runs": { status: 200, body: { version: 1, runs: [] } },
+        "/prediction": { status: 200, body: tooFewRuns },
       }).layer,
     ),
     { buildPerTest: true },
@@ -138,7 +152,8 @@ describe("the plan page", () => {
     it.effect("shows a short label without a prediction", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        yield* play.expect(Locator.className("rr-plan-goal-facts")).toHaveText("No prediction");
+        yield* play.expect(Locator.className("rr-plan-gap")).toHaveText("Needs 3 runs with power");
+        yield* play.expect(HtmlLocator.role("img", { name: /^Predicted / })).toBeAbsent();
       }),
     );
   });
@@ -149,7 +164,7 @@ describe("the plan page", () => {
       apiRoutes({
         ...workoutRoutes,
         "/plan": planOk,
-        "PUT /plan": [serverError, planOk, serverError, planOk],
+        "PUT /plan": [serverError, planOk, serverError],
       }).layer,
     ),
     { buildPerTest: true },
@@ -172,10 +187,10 @@ describe("the plan page", () => {
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
         yield* play.expect(ribbonDot("Synced")).toExist();
 
-        const goal = HtmlLocator.label("Goal time");
+        const goal = HtmlLocator.label("Target time");
         yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
         yield* play.type(goal, "5:20:00");
-        yield* play.change(goal, "5:20:00");
+        yield* play.click(HtmlLocator.role("button", { name: "Save goal" }));
         yield* play.expect(retry).toExist();
         yield* play.expect(ribbonDot("Not saved")).toExist();
         yield* play.expect(ribbonValue("target")).toHaveText("5:20:00");

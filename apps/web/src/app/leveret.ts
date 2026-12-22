@@ -17,9 +17,11 @@ import {
   NotFoundError,
   Unauthorized,
 } from "@leveret/contract/Errors";
+import { TodaySuggestionDocument } from "@leveret/contract/Generation";
 import { MapManifest } from "@leveret/contract/Maps";
 import { McpTokensDocument } from "@leveret/contract/Mcp";
 import { TrainingPlanDocument } from "@leveret/contract/Plan";
+import { PredictionDocument } from "@leveret/contract/Prediction";
 import { RecordsDocument } from "@leveret/contract/Records";
 import { RouteListDocument } from "@leveret/contract/Routes";
 import { RouterStatus } from "@leveret/contract/Routing";
@@ -424,6 +426,51 @@ export class GetPlan extends Query.Service<GetPlan>()("leveret/GetPlan", {
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
+/**
+ * The race predictions of the user. A run, the goal race and the critical
+ * power setting change them.
+ */
+export class GetPrediction extends Query.Service<GetPrediction>()("leveret/GetPrediction", {
+  args: UserArgs,
+  success: PredictionDocument,
+  error: ReadError,
+  staleTime: "1 minute",
+  tags: [RunsTag, SettingsTag, PlanTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId }) =>
+        client.prediction.get().pipe(Effect.mapError(readError), asUser(userId));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/**
+ * The workouts that fit a day. The planned runs, the recorded runs, the plan
+ * and the settings change them.
+ */
+export class GetTodaySuggestion extends Query.Service<GetTodaySuggestion>()(
+  "leveret/GetTodaySuggestion",
+  {
+    args: { ...UserArgs, date: Schema.String },
+    success: TodaySuggestionDocument,
+    error: ReadError,
+    staleTime: "1 minute",
+    tags: [ScheduleTag, RunsTag, SettingsTag, PlanTag, SessionTag],
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId, date }) =>
+        client.workouts
+          .today({ payload: { date } })
+          .pipe(withAnswerLimit, Effect.mapError(readError), asUser(userId));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
 /** The saved workouts of the user. */
 export class ListWorkouts extends Query.Service<ListWorkouts>()("leveret/ListWorkouts", {
   args: UserArgs,
@@ -534,6 +581,22 @@ export class GetAccountDeletion extends Query.Service<GetAccountDeletion>()(
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
+/** The time that a write or a slow request waits for its answer. */
+const ANSWER_LIMIT = "20 seconds";
+
+/**
+ * Ends a request without an answer as a failure, so no page waits forever.
+ * The server can still do the write: a write that uses this must be safe to
+ * send again.
+ */
+export const withAnswerLimit = <A, E, R>(
+  request: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | ApiUnavailable, R> =>
+  Effect.timeoutOrElse(request, {
+    duration: ANSWER_LIMIT,
+    orElse: () => Effect.fail(new ApiUnavailable()),
+  });
+
 /** Tells if a write failed because another device changed the document first. */
 export const isConflict: (error: unknown) => boolean = Schema.is(ConflictError);
 
@@ -558,7 +621,7 @@ export const writeFailureText = (error: unknown): string => {
   if (error instanceof HtmlFiles.FileReadError) {
     return "The file could not be read.";
   }
-  return "The API does not answer.";
+  return "Leveret does not answer.";
 };
 
 /** The body of a passkey check: the challenge and the credential JSON of the browser. */

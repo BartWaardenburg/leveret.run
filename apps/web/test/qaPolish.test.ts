@@ -14,10 +14,12 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { reviewSteps } from "../src/app/pages/review/steps.ts";
-import { activeWeekNumber, parseGoalClock, starterWeeks } from "../src/app/plan.ts";
+import { activeWeekNumber, parseGoalClock, RACE_METRES } from "../src/app/plan.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { setupStyle } from "../src/app/setupStyle.ts";
 import { apiRoutes, sampleSettings, sampleShoe, workoutDetail, workoutRoutes } from "./apiFake.ts";
+import { blockWeeks } from "./blockWeeks.ts";
+import { planServer } from "./planFake.ts";
 import { seasonRoutes } from "./seasonFake.ts";
 
 /** What the entry module provides: the Router at `url` and the API client. */
@@ -37,6 +39,7 @@ const manualSeasonRoutes = {
   "/settings": { status: 200, body: { version: 1, settings: manualSettings } },
 };
 
+/** The weeks with a deload, a B-race and a race week. */
 const planWithBadges: TrainingPlan = {
   goalRace: {
     name: "Spring Half",
@@ -46,7 +49,7 @@ const planWithBadges: TrainingPlan = {
     targetMaxSec: 5400,
   },
   blockWeeks: [
-    ...starterWeeks(45, "2027-01-04").slice(0, 10),
+    ...Arr.take(blockWeeks("2027-01-04"), 10),
     {
       weekNumber: 11,
       startDate: "2027-03-15",
@@ -71,19 +74,22 @@ const planWithBadges: TrainingPlan = {
   changeSeq: 1,
 };
 
+const badgeServer = planServer([]);
+badgeServer.plan = { ...planWithBadges, revision: 1 };
+
 describe("goal clock validation and active week", () => {
   it("rejects ambiguous 2-part shorthand and unrealistic times while accepting H:MM:SS", () => {
-    expect(parseGoalClock("1:29", "half")).toBeNull();
-    expect(parseGoalClock("1:29", "marathon")).toBeNull();
-    expect(parseGoalClock("1:29", "5k")).toBeNull();
-    expect(parseGoalClock("0:09:59", "half")).toBeNull();
-    expect(parseGoalClock("1:29:00", "half")).toBe(5340);
-    expect(parseGoalClock("2:58:30", "marathon")).toBe(10_710);
-    expect(parseGoalClock("22:00", "5k")).toBe(1320);
+    expect(parseGoalClock("1:29", RACE_METRES.half)).toBeNull();
+    expect(parseGoalClock("1:29", RACE_METRES.marathon)).toBeNull();
+    expect(parseGoalClock("1:29", RACE_METRES["5k"])).toBeNull();
+    expect(parseGoalClock("0:09:59", RACE_METRES.half)).toBeNull();
+    expect(parseGoalClock("1:29:00", RACE_METRES.half)).toBe(5340);
+    expect(parseGoalClock("2:58:30", RACE_METRES.marathon)).toBe(10_710);
+    expect(parseGoalClock("22:00", RACE_METRES["5k"])).toBe(1320);
   });
 
   it("picks the current week from startDate and falls back to week 1 outside the block", () => {
-    const weeks = starterWeeks(45, "2027-01-04");
+    const weeks = blockWeeks("2027-01-04");
     expect(activeWeekNumber(weeks, "2027-01-01")).toBe(1);
     expect(activeWeekNumber(weeks, "2027-01-19")).toBe(3);
     expect(activeWeekNumber(weeks, "2027-06-01")).toBe(1);
@@ -207,8 +213,7 @@ describe("QA polish across web pages", () => {
       "/plan",
       apiRoutes({
         ...workoutRoutes,
-        "/plan": { status: 200, body: { version: 1, plan: planWithBadges } },
-        "PUT /plan": { status: 200, body: { version: 1, plan: planWithBadges } },
+        ...badgeServer.routes,
       }).layer,
     ),
     { buildPerTest: true },
@@ -218,8 +223,9 @@ describe("QA polish across web pages", () => {
       () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-          const goal = HtmlLocator.label("Goal time");
+          const goal = HtmlLocator.label("Target time");
           const status = HtmlLocator.role("status");
+          const store = HtmlLocator.role("button", { name: "Save goal" });
           yield* play.expect(status).toHaveText("Saved");
           yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
           yield* play.expect(Locator.text("W4, deload")).toExist();
@@ -230,13 +236,11 @@ describe("QA polish across web pages", () => {
           yield* play.expect(powerPlan).toHaveText(/1:30:00/u);
 
           yield* play.type(goal, "1:29");
-          yield* play.change(goal, "1:29");
           yield* play.expect(goal).toHaveAttribute("aria-invalid", "true");
-          yield* play.expect(HtmlLocator.role("alert")).toExist();
-          yield* play.expect(status).toHaveText("Fix goal time to save");
+          yield* play.expect(store).toHaveAttribute("disabled", "");
 
           yield* play.type(goal, "1:25:00");
-          yield* play.change(goal, "1:25:00");
+          yield* play.click(store);
           yield* play.expect(status).toHaveText("Saved");
           yield* play.expect(powerPlan).toHaveText(/1:25:00/u);
         }),

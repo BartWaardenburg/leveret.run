@@ -211,6 +211,12 @@ export const seasonRoutes = {
   [`/runs/${routeRun.id}`]: { status: 200, body: routeDetail },
   "/fitness": {
     status: 200,
-    body: { version: 1, latestCpWatts: 301, series: seasonSeries, cpHistory: seasonCpHistory },
+    body: {
+      version: 1,
+      latestCpWatts: 301,
+      latestWPrimeJoules: 18_000,
+      series: seasonSeries,
+      cpHistory: seasonCpHistory,
+    },
   },
 };

@@ -14,7 +14,13 @@ import { Html } from "effect/ui/html";
 import { type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
 import { numberText } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
-import { GetSettings, LeveretClient, SettingsTag, writeFailureText } from "../../leveret.ts";
+import {
+  GetSettings,
+  LeveretClient,
+  SettingsTag,
+  withAnswerLimit,
+  writeFailureText,
+} from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
 import { ariaFlag } from "../../view.ts";
 import {
@@ -83,6 +89,7 @@ class UpdateCp extends Command.Service<UpdateCp>()("leveret/UpdateCp", {
       const client = yield* LeveretClient;
       return ({ userId, patch }) =>
         client.settings.update({ payload: patch }).pipe(
+          withAnswerLimit,
           Effect.match({
             onSuccess: (document) => ZonesMessage.SavedCp({ document }),
             onFailure: (error) => ZonesMessage.FailedCp({ reason: writeFailureText(error) }),
@@ -125,6 +132,7 @@ class SaveZones extends Command.Service<SaveZones>()("leveret/SaveZones", {
           });
           return ZonesMessage.SavedZones({ sent: draft, document });
         }).pipe(
+          withAnswerLimit,
           Effect.catch((error) =>
             Effect.succeed(ZonesMessage.FailedZones({ reason: writeFailureText(error) })),
           ),

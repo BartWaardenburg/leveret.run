@@ -155,7 +155,8 @@ const readsOf = (path: string): number => Arr.filter(browser.reads, (read) => re
 
 /** Keeps each read, and each write with its user, for the assertions. */
 const record = (user: string | null, method: string, path: string, body: string): void => {
-  if (method === "GET") {
+  // The suggestion for today is a read with a body.
+  if (method === "GET" || path === "/workouts/today") {
     browser.reads = [...browser.reads, path];
   } else if (user !== null) {
     browser.writes = [...browser.writes, { user, path, body }];
@@ -302,7 +303,13 @@ class FakeCredential {
 const signIn = HtmlLocator.role("button", { name: "Sign in with passkey" });
 const signOut = HtmlLocator.role("button", { name: "Sign out" });
 const retry = HtmlLocator.role("button", { name: "Retry" });
-const goal = HtmlLocator.label("Goal time");
+const goal = HtmlLocator.label("Target time");
+
+/** The button that sends the goal form. */
+const storeGoal = HtmlLocator.role("button", { name: "Save goal" });
+
+/** The fields of a form that takes no input. */
+const disabledFields = Locator.attr("disabled", "");
 
 /** The pages that the App keeps mounted and hidden. */
 const hiddenPages = Locator.attr("hidden", "");
@@ -346,7 +353,7 @@ describe("a session that ends while a page is open", () => {
       Effect.gen(function* () {
         const play = yield* editGoal;
         browser.account = null;
-        yield* play.change(goal, "5:20:00");
+        yield* play.click(storeGoal);
         yield* play.expect(signIn).toExist();
         yield* play.expect(signOut).toBeAbsent();
         expect(browser.writes).toStrictEqual([]);
@@ -383,7 +390,7 @@ describe("a session that ends while a page is open", () => {
         const play = yield* editGoal;
         browser.account = null;
         browser.passkey = "user-2";
-        yield* play.change(goal, "5:20:00");
+        yield* play.click(storeGoal);
         yield* play.click(signIn);
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
         yield* play.expect(retry).toBeAbsent();
@@ -397,7 +404,7 @@ describe("a session that ends while a page is open", () => {
       Effect.gen(function* () {
         const play = yield* editGoal;
         browser.account = "user-2";
-        yield* play.change(goal, "5:20:00");
+        yield* play.click(storeGoal);
         yield* play.expect(goal).toBeAbsent();
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
         yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
@@ -562,7 +569,7 @@ describe("a session that ends while a page is open", () => {
         const play = yield* editGoal;
         const first = storage.get(MARKER_KEY);
         browser.account = null;
-        yield* play.change(goal, "5:20:00");
+        yield* play.click(storeGoal);
         yield* play.click(signIn);
         yield* play.expect(signOut).toExist();
         const second = storage.get(MARKER_KEY);
@@ -592,7 +599,7 @@ describe("a session that ends while a page is open", () => {
       Effect.gen(function* () {
         const play = yield* editGoal;
         browser.account = null;
-        yield* play.change(goal, "5:20:00");
+        yield* play.click(storeGoal);
         yield* play.expect(signIn).toExist();
         yield* Effect.forEach(routes, goTo);
         return play;
@@ -955,46 +962,40 @@ describe("a session that ends while a page is open", () => {
         const play = yield* editGoal;
         yield* signInWithout("/plan");
         yield* play.expect(notRefreshed).toExist();
-        yield* play.change(goal, "5:20:00");
+        expect(isDisabled(play, "Save goal")).toBe(true);
         expect(browser.writes).toStrictEqual([]);
         expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
-        yield* play.expect(Locator.text("Plan not saved.")).toExist();
 
         browser.broken = null;
-        const banner = Locator.attr("data-tone", "offline");
-        yield* play.click(Locator.inside(banner, retry));
+        yield* play.click(Locator.inside(Locator.attr("data-tone", "offline"), retry));
         yield* play.expect(notRefreshed).toBeAbsent();
-        yield* play.click(retry);
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
+        yield* play.click(storeGoal);
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
         expect(browser.writes).toHaveLength(1);
         expect(browser.writes[0]?.body).toContain('"targetMinSec":19200');
       }),
     );
 
-    it.effect("keeps a newer goal unsaved when the save of an earlier goal succeeds", () =>
+    it.effect("locks the form during a save, and closes it at the answer after a failed read", () =>
       Effect.gen(function* () {
         const play = yield* editGoal;
         const held = yield* Deferred.make<void>();
         browser.holdsPlan = held;
-        yield* play.change(goal, "5:20:00");
+        yield* play.click(storeGoal);
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saving");
+        yield* play.expect(Locator.inside(disabledFields, goal)).toExist();
         yield* signInWithout("/plan");
         yield* play.expect(notRefreshed).toExist();
-        yield* play.type(goal, "5:10:00");
-        yield* play.change(goal, "5:10:00");
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
 
         browser.broken = null;
         yield* Deferred.succeed(held, undefined);
         yield* TestHost.settle;
         expect(browser.writes).toHaveLength(1);
         expect(browser.writes[0]?.body).toContain('"targetMinSec":19200');
-        yield* play.expect(Locator.text("Plan not saved.")).toExist();
-        yield* play.expect(Locator.text("Saved")).toBeAbsent();
-
-        yield* play.click(Locator.inside(Locator.attr("data-save", "failed"), retry));
+        yield* play.expect(goal).toBeAbsent();
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
-        expect(browser.writes).toHaveLength(2);
-        expect(browser.writes[1]?.body).toContain('"targetMinSec":18600');
       }),
     );
   });

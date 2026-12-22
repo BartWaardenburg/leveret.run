@@ -442,25 +442,6 @@ export const zoneShift = (
 };
 
 /**
- * The sentence that names the CP of the race predictions under the newest
- * CP of the history: this CP when the predictions use it, else the CP in
- * effect. `null` without a prediction.
- */
-export const predictionText = (
-  cpWatts: number,
-  effective: { readonly watts: number; readonly source: "manual" | "fitted" } | null,
-  predicts: boolean,
-): string | null => {
-  if (effective === null || !predicts) {
-    return null;
-  }
-  const watts = Math.round(effective.watts);
-  return watts === Math.round(cpWatts)
-    ? "Race predictions use this CP."
-    : `Race predictions use the ${effective.source === "manual" ? "manual " : ""}CP of ${watts} W.`;
-};
-
-/**
  * The CP history of a fitness report, newest first: each CP point with its
  * fit, and the fit of all loaded runs on the newest CP when it gives the CP
  * of the report.
