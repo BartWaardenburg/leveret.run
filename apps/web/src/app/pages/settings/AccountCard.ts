@@ -269,9 +269,9 @@ const DOWNLOAD_PATHS: ReadonlyArray<string> = [
   "M10 3v9.5M6 8.5l4 4 4-4M3.5 14.5v1A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5v-1",
 ];
 
-/** One count with its noun, as `1 run` or `12 runs`. */
+/** One count with its noun, as `1 run` or `12 runs`. No line breaks between the two. */
 const countText = (count: number, one: string, many: string): string =>
-  `${count} ${count === 1 ? one : many}`;
+  `${count}\u00A0${count === 1 ? one : many}`;
 
 /** The counts of the stored data, one text per kind. */
 const storedParts = (counts: AccountDeletionCounts): ReadonlyArray<string> => [
@@ -304,6 +304,7 @@ const archiveLinks = <M>(h: Html.H<M>, archives: ReadonlyArray<ExportArchive>) =
                 h.a
                   .attrs({ href: exportArchiveHref(archive), download: "" })
                   .children(
+                    glyph(h, DOWNLOAD_PATHS),
                     h.b(archiveName(archive, archives.length)),
                     h.span(fileSizeText(archive.bytes)),
                   ),

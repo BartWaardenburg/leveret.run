@@ -964,6 +964,8 @@ describe("the account card of the settings", () => {
         scheduledRuns: 2,
         sessions: 1,
       }),
-    ).toBe("1 run, 0 routes, 1 workout, 2 scheduled runs, 2 stretches, 1 shoe, 1 session");
+    ).toBe(
+      "1\u00A0run, 0\u00A0routes, 1\u00A0workout, 2\u00A0scheduled runs, 2\u00A0stretches, 1\u00A0shoe, 1\u00A0session",
+    );
   });
 });

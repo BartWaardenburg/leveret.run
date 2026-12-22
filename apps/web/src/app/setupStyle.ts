@@ -204,7 +204,8 @@ button.rr-set-session-end:hover:not(:disabled) { text-decoration: underline; tex
 .rr-set-export b { font-size: 13px; font-weight: 600; line-height: 16px; }
 .rr-set-archives { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; font-variant-numeric: var(--font-numeric); }
 .rr-set-archives li + li { border-top: 1px solid var(--color-hairline); }
-.rr-set-archives a { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 10px 0; color: var(--color-ink); text-decoration: none; }
+.rr-set-archives a { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 0; color: var(--color-ink); text-decoration: none; }
+.rr-set-archives svg { flex: none; color: var(--color-muted); }
 .rr-set-archives a:hover b { text-decoration: underline; text-underline-offset: 3px; }
 .rr-set-archives b { font-weight: 600; }
 .rr-set-archives span { margin-left: auto; font-weight: 600; text-align: right; }
