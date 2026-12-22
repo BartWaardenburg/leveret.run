@@ -15,20 +15,20 @@ private func preparedRuns(_ count: Int) -> Data {
 
 /// A week of 7 runs of 20 steps in the shape of `GET /runs/next` or `GET /prepared-runs`.
 ///
-/// With `longNames`, each run name has 80 characters, which is the limit of the server, and each step name
-/// is an 80 character name with the count that the compiler adds.
-private func weekOfRuns(version: Int, longNames: Bool = false) throws -> Data {
-    let longName = String(repeating: "Threshold ", count: 8)
+/// With a `letter`, each run name has 80 of these letters, which is the limit of the server, and each step
+/// name is such a name with the count that the compiler adds.
+private func weekOfRuns(version: Int, letter: String? = nil) throws -> Data {
+    let longName = letter.map { String(repeating: $0, count: 80) }
     let steps: [[String: Any]] = (1...20).map { index in
         [
-            "name": longNames ? "\(longName) \(index) of 20" : "Threshold interval \(index) of 20",
+            "name": longName.map { "\($0) \(index) of 20" } ?? "Threshold interval \(index) of 20",
             "kind": "work", "end": ["type": "time", "seconds": 240],
             "target": ["type": "power", "minWatts": 294, "maxWatts": 306],
         ]
     }
     let runs: [[String: Any]] = (1...7).map { day in
         var run: [String: Any] = [
-            "id": "sr.0195b6e0-7c00-7000-8000-00000000000\(day).12", "name": longNames ? longName : "20 x 4 min threshold",
+            "id": "sr.0195b6e0-7c00-7000-8000-00000000000\(day).12", "name": longName ?? "20 x 4 min threshold",
             "date": "2026-12-2\(day)", "family": "reps", "steps": steps,
         ]
         if version == 2 {
@@ -185,10 +185,10 @@ private let everyMessage: [WatchLinkMessage] = [
 }
 
 /// The context with both documents, and the size of its copy without version 1.
-private func contextWithBothDocuments(longNames: Bool = false) throws -> (context: WatchLinkContext, newOnly: Int) {
+private func contextWithBothDocuments(letter: String? = nil) throws -> (context: WatchLinkContext, newOnly: Int) {
     let context = WatchLinkContext(
-        accountId: "u1", generatedAtMs: 1, preparedRunsJSON: try weekOfRuns(version: 1, longNames: longNames),
-        preparedRunSetJSON: try weekOfRuns(version: 2, longNames: longNames), settings: settings
+        accountId: "u1", generatedAtMs: 1, preparedRunsJSON: try weekOfRuns(version: 1, letter: letter),
+        preparedRunSetJSON: try weekOfRuns(version: 2, letter: letter), settings: settings
     )
     var newOnly = context
     newOnly.preparedRunsJSON = nil
@@ -224,10 +224,13 @@ private func contextWithBothDocuments(longNames: Bool = false) throws -> (contex
     #expect(context.fitted(maxBytes: bareSize) == bare)
 }
 
-@Test func aWeekWithTheLongestNamesFitsInTheContext() throws {
-    let (context, newOnly) = try contextWithBothDocuments(longNames: true)
+/// The limit of a context is in bytes and the limit of a name is in characters, so the number of days that
+/// fit depends on the letters.
+@Test(arguments: [(letter: "T", days: 7), (letter: "\u{8DD1}", days: 5)])
+func aContextOf60000BytesKeepsTheDaysThatFit(letter: String, days: Int) throws {
+    let (context, newOnly) = try contextWithBothDocuments(letter: letter)
     let fitted = try #require(context.fitted(maxBytes: 60_000))
-    let days = try runIds(fitted.preparedRunSetJSON).count
-    print("Context with 7 runs of 20 steps and the longest names in version 2: \(newOnly) bytes, \(days) days fit")
-    #expect(days == 7)
+    print("Version 2 with 80 letters of \(letter.utf8.count) bytes: \(newOnly) bytes, \(days) days fit")
+    #expect(try #require(WatchLinkEnvelope.encode(.context(fitted))).count <= 60_000)
+    #expect(try runIds(fitted.preparedRunSetJSON) == Array(runIds(context.preparedRunSetJSON).prefix(days)))
 }
