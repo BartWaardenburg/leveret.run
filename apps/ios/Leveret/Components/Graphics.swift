@@ -1,40 +1,6 @@
 import LeveretCore
 import SwiftUI
 
-/// The workout strip: one block for each step on a time axis.
-///
-/// A work block is full height, a warm-up or a cool-down is two thirds, and a recovery is under half, so the
-/// rhythm of the workout reads at a glance. `progress` draws a needle at a share of the strip.
-struct WorkoutStrip: View {
-    let steps: [PreparedStep]
-    var height: CGFloat = 28
-    var progress: Double?
-
-    var body: some View {
-        Canvas { context, size in
-            let fractions = WorkoutStripLayout.fractions(steps)
-            let gap: CGFloat = fractions.count > 24 ? 1 : 2
-            for (step, fraction) in zip(steps, fractions) {
-                let x = size.width * fraction.start
-                let width = max(1, size.width * fraction.width - gap)
-                let share: CGFloat = switch step.kind {
-                case .work: 1
-                case .warmUp, .coolDown: 0.66
-                case .recovery: 0.42
-                }
-                let rect = CGRect(x: x, y: size.height * (1 - share), width: width, height: size.height * share)
-                context.fill(Path(roundedRect: rect, cornerRadius: 2.5), with: .color(step.kind.colour))
-            }
-            if let progress {
-                let x = size.width * min(1, max(0, progress))
-                context.fill(Path(CGRect(x: x - 1, y: -3, width: 2, height: size.height + 6)), with: .color(Tokens.Colour.ink))
-            }
-        }
-        .frame(height: height)
-        .accessibilityLabel(WorkoutStripLayout.structureLine(steps))
-    }
-}
-
 /// The run signature: olive pace bars above the line and heather heart rate bars below it.
 struct RunSignatureView: View {
     let signature: RunSignature
@@ -173,61 +139,6 @@ struct Sparkline: View {
                 let point = CGPoint(x: size.width, y: y(last))
                 context.fill(Path(ellipseIn: CGRect(x: point.x - 2.5, y: point.y - 2.5, width: 5, height: 5)), with: .color(colour))
             }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// The Leveret A1 heavy-track mark from `design/logo-final/leveret-mark.svg`, on a light ground.
-///
-/// Three filled tracks share one centre on the baseline: the inner arch and two ear tracks.
-struct LeveretLogo: View {
-    var body: some View {
-        Canvas { context, size in
-            let centre = (x: 23.46, y: 58.07)
-            let scale = min(size.width, size.height) / 64
-            func point(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * scale, y: y * scale) }
-            func polar(_ radius: Double, _ degrees: Double) -> CGPoint {
-                let angle = degrees * .pi / 180
-                return point(centre.x + radius * cos(angle), centre.y - radius * sin(angle))
-            }
-            func arc(_ path: inout Path, radius: Double, from start: Double, to end: Double) {
-                for step in 0...32 {
-                    path.addLine(to: polar(radius, start + (end - start) * Double(step) / 32))
-                }
-            }
-            func arch(inner: Double, outer: Double) -> Path {
-                var path = Path()
-                path.move(to: polar(outer, 0))
-                arc(&path, radius: outer, from: 0, to: 180)
-                arc(&path, radius: inner, from: 180, to: 0)
-                path.closeSubpath()
-                return path
-            }
-            func earTrack(inner: Double, outer: Double, bend: Double, ear: Double) -> Path {
-                let angle = bend * .pi / 180
-                let width = outer - inner
-                let middle = (inner + outer) / 2
-                let direction = (x: -sin(angle), y: -cos(angle))
-                let normal = (x: cos(angle), y: -sin(angle))
-                let tip = (x: centre.x + middle * cos(angle) + ear * direction.x, y: centre.y - middle * sin(angle) + ear * direction.y)
-                var path = Path()
-                path.move(to: polar(outer, 0))
-                arc(&path, radius: outer, from: 0, to: bend)
-                for step in 0...16 {
-                    let turn = Double.pi * Double(step) / 16
-                    path.addLine(to: point(
-                        tip.x + width / 2 * (normal.x * cos(turn) + direction.x * sin(turn)),
-                        tip.y + width / 2 * (normal.y * cos(turn) + direction.y * sin(turn))
-                    ))
-                }
-                arc(&path, radius: inner, from: bend, to: 0)
-                path.closeSubpath()
-                return path
-            }
-            context.fill(arch(inner: 8.86, outer: 19.27), with: .color(Tokens.Colour.deepOlive))
-            context.fill(earTrack(inner: 22.35, outer: 28.91, bend: 66, ear: 31.31), with: .color(Tokens.Colour.olive))
-            context.fill(earTrack(inner: 31.99, outer: 38.54, bend: 40, ear: 34.21), with: .color(Color(hex: 0x6E7A4C)))
         }
         .accessibilityHidden(true)
     }
