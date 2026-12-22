@@ -260,3 +260,27 @@ describe("a repeated delete of a run", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe("a second import of a stored run", () => {
+  it.effect("leaves only the objects of the stored run", () =>
+    Effect.gen(function* () {
+      const objects = new Map<string, Uint8Array>();
+      const { call, sql } = yield* openPlanApiWith({ objects });
+      // The GPX file starts 30 seconds later: another file and identifier, but the same run.
+      const files = [
+        ...Arr.take(importRequests(STARTED_AT), 2),
+        ...Arr.drop(importRequests(STARTED_AT + 30_000), 2),
+      ];
+      for (const { body, path } of files) {
+        expect((yield* call(FULL, "POST", path, yield* body)).status).toBe(200);
+      }
+      const later = importRequests(STARTED_AT + 30_000)[0];
+      const reply = yield* call(FULL, "POST", "/imports/fit", yield* later?.body ?? Effect.void);
+      expect(reply.body).toMatchObject({ deduplicated: true });
+      const [stored] = yield* sql.exec("SELECT original_object_key, sample_object_key FROM runs");
+      expect(new Set(objects.keys())).toEqual(
+        new Set([stored?.["original_object_key"], stored?.["sample_object_key"]]),
+      );
+    }).pipe(Effect.scoped),
+  );
+});

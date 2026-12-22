@@ -123,6 +123,7 @@ import type {
   StoredUpdateSettingsInput,
   StoredUpdateShoeInput,
 } from "../userStore/schema.ts";
+import type { StoredRunObjects } from "../userStore/runObjects.ts";
 import type { ZoneFill, ZoneFillPlan } from "../userStore/zoneFill.ts";
 import { saveSettings } from "./zoneFillLoads.ts";
 
@@ -161,6 +162,10 @@ export interface ApiBackend {
     runId: string,
     nowMs: number,
   ) => Effect.Effect<RunDocumentSource | null, InternalError>;
+  /** The object keys of all stored runs. */
+  readonly listRunObjects: (
+    userId: string,
+  ) => Effect.Effect<ReadonlyArray<StoredRunObjects>, InternalError>;
   readonly getExportSource: (userId: string) => Effect.Effect<ExportSource, InternalError>;
   readonly updateRun: (
     userId: string,
@@ -509,6 +514,27 @@ const enrichRunWeather = (
     );
 };
 
+/**
+ * Deletes the objects of an upload that the store did not record. An object
+ * that a stored run uses stays: two recordings can have the same samples.
+ */
+const deleteUnusedObjects = (
+  backend: ApiBackend,
+  userId: string,
+  keys: ReadonlyArray<string>,
+): Effect.Effect<void, InternalError> =>
+  Effect.gen(function* () {
+    const stored = yield* backend.listRunObjects(userId);
+    const used = new Set(
+      Arr.flatMap(stored, (run) => [run.originalObjectKey, run.sampleObjectKey]),
+    );
+    yield* Effect.forEach(
+      Arr.filter(keys, (key) => !used.has(key)),
+      backend.deleteRunObject,
+      { discard: true },
+    );
+  });
+
 /** The number of times that an import asks for another identifier after a delete of its run. */
 const DELETED_RUN_ID_RETRIES = 2;
 
@@ -523,6 +549,7 @@ interface ImportedOriginal {
  * the summary in the user store, which applies the ADR 0008 duplicate rule.
  * A new run gets its weather. A delete can close the identifier before the
  * store write: the import then removes its objects and takes the next one.
+ * A duplicate of a stored run also removes its objects.
  */
 const ingestParsedRun = (
   backend: ApiBackend,
@@ -606,9 +633,12 @@ const ingestParsedRun = (
         .pipe(
           Effect.tapError((error) =>
             Schema.is(DeletedRunIdError)(error)
-              ? Effect.forEach([originalObjectKey, sampleObjectKey], backend.deleteRunObject, {
-                  discard: true,
-                })
+              ? deleteUnusedObjects(backend, userId, [originalObjectKey, sampleObjectKey])
+              : Effect.void,
+          ),
+          Effect.tap(({ deduplicated }) =>
+            deduplicated
+              ? deleteUnusedObjects(backend, userId, [originalObjectKey, sampleObjectKey])
               : Effect.void,
           ),
         );
@@ -1006,9 +1036,11 @@ export const makeApiRoutes = (
             ),
           );
 
-          if (recorded.status !== "created" && recorded.deleted) {
-            yield* backend.deleteRunObject(sampleObjectKey);
-            yield* backend.deleteRunObject(originalObjectKey);
+          if (recorded.status !== "created") {
+            yield* deleteUnusedObjects(backend, session.userId, [
+              originalObjectKey,
+              sampleObjectKey,
+            ]);
           }
           if (recorded.status === "conflict") {
             return yield* new ConflictError({
@@ -1871,6 +1903,8 @@ const unauthenticatedBackend: ApiBackend = {
   getRecordingHash: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getRunDocument: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  listRunObjects: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getExportSource: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),

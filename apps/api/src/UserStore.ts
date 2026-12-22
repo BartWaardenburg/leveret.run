@@ -86,6 +86,7 @@ import {
   setRunWeather,
   updateRun,
 } from "./userStore/store.ts";
+import { listRunObjects, type StoredRunObjects } from "./userStore/runObjects.ts";
 import { deleteWorkout, listWorkouts, putWorkout } from "./userStore/workouts.ts";
 import { listZoneFillRuns, type ZoneFill, type ZoneFillPlan } from "./userStore/zoneFill.ts";
 
@@ -130,6 +131,11 @@ interface UserStoreShape {
     nowMs: number,
   ) => Effect.Effect<
     RunDocumentSource | null,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly listRunObjects: () => Effect.Effect<
+    ReadonlyArray<StoredRunObjects>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -373,6 +379,7 @@ export const UserStoreLive = UserStore.make(
         updateRunMetrics: (runId, update, nowMs) => updateRunMetrics(sql, runId, update, nowMs),
         getRecordingHash: (runId) => getRecordingHash(sql, runId),
         getRunDocument: (runId, nowMs) => getRunDocument(sql, runId, nowMs),
+        listRunObjects: () => listRunObjects(sql),
         getExportSource: () => getExportSource(sql),
         getPlan: () => getPlan(sql),
         putPlan: (input, nowMs) => putPlan(sql, input, nowMs),

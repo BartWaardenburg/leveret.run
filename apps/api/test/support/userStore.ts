@@ -2,6 +2,7 @@
  * A `UserStore` on an in-memory `node:sqlite` database, and an API backend
  * on it for route tests. `TOKENS` holds the bearer tokens of the test users.
  */
+import { listRunObjects } from "../../src/userStore/runObjects.ts";
 import { InternalError, Unauthorized } from "@leveret/contract/Errors";
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
 import * as Arr from "effect/Array";
@@ -336,6 +337,7 @@ export const makeSqliteBackend = (
     getRecordingHash: (userId, runId) => mapStoreError(getRecordingHash(storeOf(userId), runId)),
     getRunDocument: (userId, runId, nowMs) =>
       mapStoreError(getRunDocument(storeOf(userId), runId, nowMs, model)),
+    listRunObjects: (userId) => mapStoreError(listRunObjects(storeOf(userId))),
     getExportSource: (userId) => mapStoreError(getExportSource(storeOf(userId), model)),
     getPlan: (userId) => mapStoreError(getPlan(storeOf(userId))),
     putPlan: (userId, input, nowMs) => mapStoreError(putPlan(storeOf(userId), input, nowMs)),

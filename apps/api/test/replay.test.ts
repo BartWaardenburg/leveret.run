@@ -159,6 +159,59 @@ describe("a recording of a deleted run", () => {
   );
 });
 
+describe("two recordings with one run identifier at the same time", () => {
+  /** Uploads `outer`. Between its R2 writes and its store write, `inner` arrives and stays. */
+  const uploadAround = (outer: UploadRecordingRequest, inner: UploadRecordingRequest) =>
+    Effect.gen(function* () {
+      let act: Effect.Effect<unknown> = Effect.void;
+      const api = yield* openPlannedApi((backend) => ({
+        ...backend,
+        recordWatchRecording: (userId, input) =>
+          Effect.suspend(() => {
+            const pending = act;
+            act = Effect.void;
+            return Effect.andThen(pending, backend.recordWatchRecording(userId, input));
+          }),
+      }));
+      act = Effect.map(api.call(WATCH, "PUT", RECORDING, inner), ({ status }) =>
+        expect(status).toBe(200),
+      );
+      const { status } = yield* api.call(WATCH, "PUT", RECORDING, outer);
+      const [stored] = yield* api.sql.exec(
+        "SELECT original_object_key, sample_object_key FROM runs",
+      );
+      expect(new Set(api.objects.keys())).toEqual(
+        new Set([stored?.["original_object_key"], stored?.["sample_object_key"]]),
+      );
+      expect((yield* api.call(FULL, "GET", RUN)).status).toBe(200);
+      return status;
+    });
+
+  it.effect("removes the objects of the refused one", () =>
+    Effect.gen(function* () {
+      const first = yield* recordingUpload("run-1", "sr.s.1", STARTED_AT);
+      const other = yield* recordingUpload("run-1", "sr.s.1", STARTED_AT, 240);
+      expect(yield* uploadAround(other, first)).toBe(409);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the samples that the refused one shares with the stored run", () =>
+    Effect.gen(function* () {
+      const first = yield* recordingUpload("run-1", "sr.s.1", STARTED_AT);
+      const other = yield* recordingUpload("run-1", "sr.t.1", STARTED_AT);
+      expect(other.sha256).not.toBe(first.sha256);
+      expect(yield* uploadAround(other, first)).toBe(409);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the objects of a repeat with the same bytes", () =>
+    Effect.gen(function* () {
+      const upload = yield* recordingUpload("run-1", "sr.s.1", STARTED_AT);
+      expect(yield* uploadAround(upload, upload)).toBe(200);
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("the store after a delete of a run", () => {
   it.effect("refuses the identifier for an import and gives the next free one", () =>
     Effect.gen(function* () {

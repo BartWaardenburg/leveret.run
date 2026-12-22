@@ -384,6 +384,14 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
+      listRunObjects: (userId) =>
+        userStores
+          .getByName(userId)
+          .listRunObjects()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       getExportSource: (userId) =>
         userStores
           .getByName(userId)
