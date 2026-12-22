@@ -12,6 +12,7 @@ This folder holds the approved design direction of Leveret. The rules are in [`D
 The pages in `study/` show the real runs of the owner. The run data and the study are private and are not in git.
 
 - The data files are `stryd-runs.json`, `stryd-streams.json` and `stryd-workouts.json`. Keep them in `design/data/`.
+- The back-test of the race prediction reads the same files. Set `LEVERET_PRIVATE_RUNS_DIR` to their folder ([0010](../docs/architecture/decisions/0010-models.md)).
 - To use the pages, copy the three files into `study/` and run `node pack.mjs` there. The command writes `archive.js`.
 - Git ignores `study/`, `data/`, the data files and `archive.js`.
 - The screenshots in `study/` show values from these runs.

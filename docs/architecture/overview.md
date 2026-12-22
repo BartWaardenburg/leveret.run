@@ -109,7 +109,7 @@ tooling/              Lint plugin, fallow rules, token and client generators
 1. The watch closes the file, computes its hash, and saves the workout to Apple Health.
 2. The watch uploads the file directly and through the phone. The server takes the first and answers both with the same receipt.
 3. The ingest workflow writes the sample object and computes the stored values of the run.
-4. The fitness update computes critical power, fitness and the prediction again ([0010](decisions/0010-models.md)).
+4. The fitness update computes critical power and fitness again. The next read of the prediction computes its old rows again ([0010](decisions/0010-models.md)).
 5. The review screen reads the stored values from D1 and the samples of one run from R2. It finds the earlier runs of the same kind by the structure signature.
 
 ## Rules that hold everywhere
