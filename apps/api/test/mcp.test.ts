@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Str from "effect/String";
@@ -13,6 +14,7 @@ import { makeApiRoutes } from "../src/http/routes.ts";
 import { MCP_PROTOCOL_VERSION, mcpRoutes } from "../src/mcp/server.ts";
 import { recordRun } from "../src/userStore/store.ts";
 import { accountBackendParts, makeAccountsSql, openAccountsDb } from "./support/accounts.ts";
+import { repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
 import { makeMemorySql, makeSqliteBackend } from "./support/userStore.ts";
 
 const RUN_START_MS = Date.UTC(2026, 11, 1, 8);
@@ -30,6 +32,20 @@ const CreatedToken = Schema.Struct({
 
 const ToolNames = Schema.Struct({
   result: Schema.Struct({ tools: Schema.Array(Schema.Struct({ name: Schema.String })) }),
+});
+
+const ToolSchemas = Schema.Struct({
+  result: Schema.Struct({
+    tools: Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        inputSchema: Schema.StructWithRest(
+          Schema.Struct({ $defs: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)) }),
+          [Schema.Record(Schema.String, Schema.Unknown)],
+        ),
+      }),
+    ),
+  }),
 });
 
 const Json = Schema.fromJsonString(Schema.Unknown);
@@ -322,8 +338,17 @@ describe("the MCP endpoint", () => {
           "get_run",
           "get_fitness",
           "get_plan",
+          "list_workouts",
+          "list_catalogue",
+          "list_scheduled_runs",
         ]);
-        expect(yield* toolNames(planner.plaintext)).toEqual(["update_plan"]);
+        expect(yield* toolNames(planner.plaintext)).toEqual([
+          "update_plan",
+          "save_workout",
+          "delete_workout",
+          "schedule_run",
+          "delete_scheduled_run",
+        ]);
       }),
     ),
   );
@@ -454,6 +479,122 @@ describe("the MCP endpoint", () => {
             expect.objectContaining({ tool: "update_plan", outcome: "ok", tokenLabel: "Planner" }),
           ]),
         });
+      }),
+    ),
+  );
+
+  it.effect("refuses each plan tool to a token without its scope", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { rpc, createToken } = yield* setup;
+        const reader = yield* createToken({ label: "Reader", scopes: ["read_plan"] });
+        const writer = yield* createToken({ label: "Writer", scopes: ["write_plan"] });
+        const cases = [
+          { token: writer.plaintext, tool: "list_workouts" },
+          { token: writer.plaintext, tool: "list_catalogue" },
+          { token: writer.plaintext, tool: "list_scheduled_runs" },
+          { token: reader.plaintext, tool: "save_workout" },
+          { token: reader.plaintext, tool: "delete_workout" },
+          { token: reader.plaintext, tool: "schedule_run" },
+          { token: reader.plaintext, tool: "delete_scheduled_run" },
+        ];
+        for (const { token, tool } of cases) {
+          const denied = yield* rpc(token, callTool(tool));
+          expect(denied.status, tool).toBe(403);
+          expect(denied.body).toMatchObject({ error: { code: -32003 } });
+        }
+      }),
+    ),
+  );
+
+  it.effect("plans a run with the plan tools and explains a refused write", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { rpc, createToken } = yield* setup;
+        const { plaintext } = yield* createToken({
+          label: "Planner",
+          scopes: ["read_plan", "write_plan"],
+        });
+        const call = (name: string, args: unknown) =>
+          Effect.map(rpc(plaintext, callTool(name, args)), (reply) => {
+            expect(reply.status, name).toBe(200);
+            return reply.body;
+          });
+        const done = (data: unknown) => ({ result: { isError: false, structuredContent: data } });
+        const refused = (text: string) => ({
+          result: { isError: true, content: [{ text: expect.stringContaining(text) }] },
+        });
+
+        expect(yield* call("list_catalogue", {})).toMatchObject(
+          done({
+            templates: expect.arrayContaining([expect.objectContaining({ id: "reps-threshold" })]),
+          }),
+        );
+        const workout = {
+          workoutId: "w-1",
+          ...workoutRequest(repeatWorkout("w-1", 5), null, true),
+        };
+        expect(yield* call("save_workout", workout)).toMatchObject(
+          done({ workout: { revision: 1, workout: { name: "5 x 4 min threshold" } } }),
+        );
+        expect(yield* call("save_workout", { ...workout, workoutId: "w-2" })).toMatchObject(
+          refused("w-2"),
+        );
+        expect(yield* call("list_workouts", {})).toMatchObject(done({ workouts: [{ id: "w-1" }] }));
+
+        const run = { scheduledRunId: "s-1", ...runRequest("2026-12-22", null) };
+        expect(yield* call("schedule_run", run)).toMatchObject(done({ run: { id: "s-1" } }));
+        expect(yield* call("schedule_run", { ...run, date: "2026-12-23" })).toMatchObject(
+          refused("s-1"),
+        );
+        expect(yield* call("schedule_run", { ...run, date: "soon" })).toMatchObject(
+          refused("Invalid arguments"),
+        );
+        const week = { from: "2026-12-21", to: "2026-12-27" };
+        expect(yield* call("list_scheduled_runs", week)).toMatchObject(
+          done({ runs: [{ id: "s-1", date: "2026-12-22" }] }),
+        );
+        expect(yield* call("list_scheduled_runs", { from: week.to, to: week.from })).toMatchObject(
+          refused("from"),
+        );
+        expect(
+          yield* call("delete_scheduled_run", { scheduledRunId: "s-1", baseRevision: 7 }),
+        ).toMatchObject(refused("s-1"));
+        expect(
+          yield* call("delete_scheduled_run", { scheduledRunId: "s-1", baseRevision: 1 }),
+        ).toMatchObject(done({ deletedScheduledRunId: "s-1" }));
+        expect(yield* call("delete_workout", { workoutId: "w-1", baseRevision: 1 })).toMatchObject(
+          done({ deletedWorkoutId: "w-1" }),
+        );
+        expect(yield* call("delete_workout", { workoutId: "w-9", baseRevision: 1 })).toMatchObject(
+          refused("w-9"),
+        );
+      }),
+    ),
+  );
+
+  it.effect("describes the arguments of each plan tool with resolvable references", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { rpc, createToken } = yield* setup;
+        const { plaintext } = yield* createToken({ label: "Planner", scopes: ["write_plan"] });
+        const reply = yield* rpc(plaintext, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+        const { result } = yield* Schema.decodeUnknownEffect(ToolSchemas)(reply.body);
+        const schedule = Arr.filter(result.tools, (tool) => tool.name === "schedule_run").at(0);
+        expect(schedule?.inputSchema).toMatchObject({
+          type: "object",
+          required: ["scheduledRunId", "date", "source", "status"],
+        });
+        for (const { inputSchema } of result.tools) {
+          const definitions = Rec.keys(inputSchema.$defs ?? {});
+          const text = yield* toJson(inputSchema);
+          const references = Arr.map(
+            Arr.fromIterable(Str.matchAll(/"\$ref":"#\/\$defs\/([^"]+)"/gu)(text)),
+            (match) => match[1],
+          );
+          expect(Str.split(text, '"$ref"').length - 1).toBe(references.length);
+          expect(definitions).toEqual(expect.arrayContaining(references));
+        }
       }),
     ),
   );

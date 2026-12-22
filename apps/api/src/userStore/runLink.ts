@@ -1,0 +1,81 @@
+/**
+ * The link between a recorded run and its scheduled run. Each function runs
+ * inside the transaction of the write that it belongs to.
+ */
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import type { UserStoreError, UserStoreSql } from "./schema.ts";
+
+/** `sr.<scheduledRunId>.<revision>`, the identifier of a prepared run. */
+const PREPARED_RUN_ID = /^sr\.(.+)\.(\d+)$/u;
+
+/** The identifier of a prepared run. The recording header repeats it. */
+export const preparedRunIdOf = (scheduledRunId: string, revision: number): string =>
+  `sr.${scheduledRunId}.${revision}`;
+
+/** The scheduled run that a prepared run identifier names, or `null` for another form. */
+const scheduledRunIdOf = (preparedRunId: string): string | null =>
+  PREPARED_RUN_ID.exec(preparedRunId)?.[1] ?? null;
+
+/**
+ * Completes the scheduled run of a new recording. The revision of the
+ * identifier does not count: the runner can edit or move the run after the
+ * watch started it. The first recording keeps the link. A deleted scheduled
+ * run has no row, and its identifier never gets a new one.
+ */
+export const linkRecording = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  preparedRunId: string | null,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const scheduledRunId = preparedRunId === null ? null : scheduledRunIdOf(preparedRunId);
+    if (scheduledRunId === null) {
+      return;
+    }
+    const nowMs = yield* Clock.currentTimeMillis;
+    yield* sql.exec(
+      `UPDATE scheduled_runs
+       SET status = 'done', run_id = ?, revision = revision + 1, updated_at = ?, change_seq = ?
+       WHERE id = ? AND run_id IS NULL`,
+      [runId, nowMs, changeSeq, scheduledRunId],
+    );
+    yield* sql.exec(
+      `UPDATE runs SET scheduled_run_id = ?
+       WHERE id = ? AND EXISTS (SELECT 1 FROM scheduled_runs WHERE id = ? AND run_id = ?)`,
+      [scheduledRunId, runId, scheduledRunId, runId],
+    );
+  });
+
+/** Plans the scheduled run of a deleted recording again. */
+export const releaseRun = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    yield* sql.exec(
+      `UPDATE scheduled_runs
+       SET status = 'planned', run_id = NULL, revision = revision + 1, updated_at = ?, change_seq = ?
+       WHERE run_id = ?`,
+      [nowMs, changeSeq, runId],
+    );
+  });
+
+/** Takes a deleted route from each scheduled run that used it. */
+export const releaseRoute = <R>(
+  sql: UserStoreSql<R>,
+  routeId: string,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    yield* sql.exec(
+      `UPDATE scheduled_runs
+       SET route_id = NULL, revision = revision + 1, updated_at = ?, change_seq = ?
+       WHERE route_id = ?`,
+      [nowMs, changeSeq, routeId],
+    );
+  });

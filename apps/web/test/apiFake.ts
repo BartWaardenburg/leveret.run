@@ -238,7 +238,15 @@ export const sampleSessions: ReadonlyArray<AccountSession> = [
 export const sampleDeletion: AccountDeletionStatus = {
   version: 1,
   scheduledFor: null,
-  counts: { runs: 12, routes: 1, stretches: 1, shoes: 2, sessions: 3 },
+  counts: {
+    runs: 12,
+    routes: 1,
+    stretches: 1,
+    shoes: 2,
+    workouts: 0,
+    scheduledRuns: 0,
+    sessions: 3,
+  },
 };
 
 /** The Mondays of the 12 weeks of the saved plan. */
@@ -586,6 +594,8 @@ export const sampleSettings: UserSettings = {
   autoPauseEasy: false,
   cpMode: "auto",
   manualCpWatts: null,
+  timeZone: "UTC",
+  zoneBoundariesPct: [75, 85, 93, 100],
   changeSeq: 6,
 };
 

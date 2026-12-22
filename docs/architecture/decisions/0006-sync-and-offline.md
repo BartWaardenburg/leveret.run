@@ -55,6 +55,18 @@ The first path that arrives wins. The second gets the same answer.
 
 The same run identifier with another hash gets a refusal (409). The watch keeps the file, and the phone shows the conflict.
 
+A deleted run stays deleted, also when the watch or the phone sends its recording again:
+
+- A delete of a run leaves a tombstone with the run identifier, the hash of the original, the keys of its objects and the `changeSeq` of the delete.
+- No later run gets the identifier of a deleted run. So a late step or a repeat of the old delete cannot reach a newer run.
+- A repeated delete gives 200 and the `changeSeq` of the first delete. It writes nothing in the store, and it removes the objects again. An unknown identifier gives 404.
+- The same recording gets the normal receipt with `deduplicated: true`, and the server stores nothing. So the watch and the phone remove their file.
+- A recording with the identifier of a deleted run and another hash gets 409.
+- A file import (FIT, Strava) has no recording identifier, so it can import the run again. It never sets a plan link.
+- The identifier of an import is `run_<hash of the source>`. After a delete it is the first of `run_<hash>_2`, `run_<hash>_3` and so on without a tombstone.
+- The Worker asks the store for this identifier before it writes the objects. When a delete closes the identifier before the store write, the store refuses the run. The Worker then removes its objects and asks again, 3 attempts at most.
+- The purge of the account removes the tombstones.
+
 The ingest workflow has these steps:
 
 1. Decode the recording.
@@ -82,9 +94,80 @@ Each step writes with a condition, so a replay is safe.
 - The watch shows the time of the last sync, so the runner can see at home that the run is there.
 - A prepared run never changes after the start. An edit on the server makes a new revision.
 
+### The two prepared run documents
+
+| Endpoint             | Reader                       | Content                                                                                           |
+| -------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `GET /runs/next`     | Watch builds without routes  | Version 1: the compiled runs. A closed schema, so the document never gets a new key.              |
+| `GET /prepared-runs` | Watch builds with routes     | Version 2: the compiled runs, their planned totals, and each route one time. Open to new keys.    |
+
+- Both documents hold the planned runs from today to 6 days later. The day is the calendar day in the time zone of the settings.
+- The identifier of a prepared run is `sr.<scheduledRunId>.<revision>`. An edit or a move gives a new identifier.
+- A run without a power target needs no critical power. A run with one is absent until the critical power is known.
+- A route line has at most 1 500 points. Its hash is the first 16 characters of the SHA-256 of the line.
+
+### From the phone to the watch
+
+- The application context holds the bodies of both documents. The body of version 2 has an empty `routes` array.
+- A context has at most 60 000 bytes. When it is too large, the phone first removes version 1, because no version 1 watch build was shipped.
+- Then the phone removes the last runs of version 2 until the context fits.
+- The limit is in bytes, so the letters of the names decide how many days fit. With 20 steps per run and names of 80 characters, 7 days fit at 1 byte per character. At 3 bytes per character, 5 days fit.
+- Each route goes as one file with `transferFile`. Its metadata has the kind `route`, the route identifier and the hash.
+- The watch reports the route hashes that it holds. The phone sends a missing hash one time, and again after 10 minutes without a report.
+- A watch build that reports no route hashes gets no route file.
+
 ### Edits and conflicts
 
 The server owns each document. The web and the phone edit online. The watch does not edit: it reads prepared runs and writes recordings. So no merge of offline edits is necessary.
+
+Each saved workout and each scheduled run has a revision. The client makes the identifier, and each write names the revision that it starts from (`baseRevision`).
+
+| Stored row       | `baseRevision`           | Content of the request | Result                              |
+| ---------------- | ------------------------ | ---------------------- | ----------------------------------- |
+| None             | Absent                   | Any                    | The server creates revision 1       |
+| None             | A number                 | Any                    | 409                                 |
+| Present          | Any                      | Equal to the row       | 200, and the server writes nothing  |
+| Present          | The stored revision      | Different              | The revision goes up by one         |
+| Present          | Absent or another number | Different              | 409                                 |
+| Deleted run      | Any                      | Any                    | 409                                 |
+
+- The equal content rule makes a retry safe after a lost answer.
+- A batch of scheduled run writes is one transaction. One refused operation refuses the batch.
+- A batch names each scheduled run one time at most. A batch that names one run two times gives 400, because a retry of it is not safe.
+- The server builds the answer inside the transaction of the write. A write whose answer cannot be built changes nothing.
+- A list skips a stored row that does not decode, and the server logs the row. One bad row does not hide the other rows.
+- A stored snapshot outside the limits of a workout ([0011](0011-workouts-catalogue-and-generation.md)) is such a bad row.
+- One transaction reads all rows of a document (the detail of a run, the export). So the two sides of a link always agree. The read of the samples from R2 comes after it.
+
+The identifier of a scheduled run is never used again:
+
+- A delete leaves a tombstone with the identifier, the time and the `changeSeq` of the delete.
+- A write to a deleted identifier gives 409, also in a batch.
+- A repeated delete gives 200 and the `changeSeq` of the first delete, and writes nothing.
+- A delete of an unknown identifier gives 200 and leaves a tombstone too. A later create with that identifier gives 409.
+- A delete with an old revision gives 409.
+- The lists do not show the tombstones. The purge of the account removes them.
+
+A deleted saved workout keeps its row and its revision. A delete names its `baseRevision`, so a repeated delete cannot remove a workout that the runner restored.
+
+### The link of a recording to its scheduled run
+
+The recording header names the prepared run. The ingest reads the scheduled run identifier from it and ignores the revision, so an edit after the start of the run does not break the link.
+
+- The first recording links the scheduled run and makes it `done`. Another recording changes nothing.
+- A done run accepts only a change of its link. The key `link` of the request sets or removes the link, and an absent key keeps it.
+- A recording that names a deleted scheduled run links nothing.
+- A delete of the recording makes the scheduled run `planned` again. A delete of the scheduled run keeps the recording.
+- A delete of a route removes it from the scheduled runs and raises their revisions.
+
+### The day of a run
+
+- The ingest stores the time zone of the settings and the local date with each new run, also for UTC. A later change of the zone does not move the run.
+- Rows from before migration 10 have no zone. The first settings write with a time zone fills them.
+- The fill replays the ingest in its order. The Worker reads the power samples for the exact loads. After the fill, each value equals a direct ingest in that zone.
+- A run without readable samples gets its stored load, scaled to its new critical power.
+- The list of the runs to fill has the `changeSeq` of the store. The write compares it in its transaction. After a difference it stores nothing, and the Worker reads the list and the samples again.
+- After 3 attempts the request gives 500, which the clients can send again. The settings stay as they were.
 
 ## Why
 

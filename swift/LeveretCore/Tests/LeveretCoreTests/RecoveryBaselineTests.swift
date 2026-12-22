@@ -61,3 +61,17 @@ private func days(_ values: [Double?], endingOn end: String = "2026-12-17") -> [
     #expect(context.band == nil)
     #expect(RecoveryBaseline.context([], endingOn: "not a day").validDays == 0)
 }
+
+@Test func everyScreenShowsTheSameRoundedRecoveryRange() {
+    let samples = (0..<30).map { RecoverySample(date: IsoDay.string(epochDay: 20_000 + $0), value: 40 + Double($0) * 0.3) }
+    let context = RecoveryBaseline.context(samples, endingOn: IsoDay.string(epochDay: 20_029))
+    // The last value is 48.7, and the 10th and 90th percentiles are 40.87 and 47.83. All of them round to the nearest number.
+    #expect(RecoveryMeasure.restingHeartRate.nowLowHigh(context) == ["49", "41", "48"])
+    #expect(RecoveryMeasure.hrv.nowLowHigh(context) == ["49", "41", "48"])
+}
+
+@Test func aRecoveryRangeWithoutABandHasNoLimits() {
+    let context = RecoveryBaseline.context([RecoverySample(date: "2026-12-20", value: 7.7)], endingOn: "2026-12-20")
+    #expect(RecoveryMeasure.sleep.nowLowHigh(context) == ["7h 42m", "-", "-"])
+    #expect(RecoveryMeasure.sleep.text(6.999) == "7h 00m")
+}

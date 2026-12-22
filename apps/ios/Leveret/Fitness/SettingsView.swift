@@ -29,7 +29,7 @@ struct SettingsView: View {
                     Text("Power smoothing")
                     Picker("Power smoothing", selection: $draft.powerSmoothingSec) {
                         ForEach(SettingsRecord.powerSmoothingChoices, id: \.self) { seconds in
-                            Text("\(Int(seconds)) s").tag(seconds)
+                            Text("\(RunFormat.whole(seconds)) s").tag(seconds)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -57,10 +57,10 @@ struct SettingsView: View {
                 Section {
                     Button("Save") {
                         var changed = draft
-                        changed.manualCpWatts = Double(manualCp)
+                        changed.manualCpWatts = ManualCpEntry.watts(manualCp)
                         Task { await model.saveSettings(changed) }
                     }
-                    .disabled(draft.cpMode == .manual && (Double(manualCp) ?? 0) <= 0)
+                    .disabled(draft.cpMode == .manual && ManualCpEntry.watts(manualCp) == nil)
                 }
             }
             Section("Data") {
@@ -98,11 +98,11 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .onAppear {
             draft = model.settings
-            manualCp = model.settings.manualCpWatts.map { "\(Int($0))" } ?? ""
+            manualCp = model.settings.manualCpWatts.map(RunFormat.whole) ?? ""
         }
         .onChange(of: model.settings) { _, saved in
             draft = saved
-            manualCp = saved.manualCpWatts.map { "\(Int($0))" } ?? ""
+            manualCp = saved.manualCpWatts.map(RunFormat.whole) ?? ""
         }
     }
 
@@ -169,6 +169,7 @@ private struct ShoeColumnWidths: DynamicProperty {
 private struct ShoeColumnsHeader: View {
     let title: String
 
+    @Environment(LeveretPhoneModel.self) private var model
     private var widths = ShoeColumnWidths()
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -182,7 +183,7 @@ private struct ShoeColumnsHeader: View {
             Spacer()
             if !typeSize.isAccessibilitySize {
                 Group {
-                    ColumnLabel(text: "Km").frame(width: widths.km, alignment: .trailing)
+                    ColumnLabel(text: model.units.columnName).frame(width: widths.km, alignment: .trailing)
                     ColumnLabel(text: "Limit").frame(width: widths.limit, alignment: .trailing)
                 }
                 .accessibilityHidden(true)
@@ -195,6 +196,7 @@ private struct ShoeColumnsHeader: View {
 private struct ShoeRow: View {
     let shoe: ShoeRecord
 
+    @Environment(LeveretPhoneModel.self) private var model
     private var widths = ShoeColumnWidths()
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -225,7 +227,7 @@ private struct ShoeRow: View {
                     name
                         .layoutPriority(1)
                     Spacer(minLength: 0)
-                    Text("\(Int(shoe.totalKm))")
+                    Text(model.units.number(km: shoe.totalKm, digits: 0))
                         .foregroundStyle(Tokens.Colour.ink)
                         .frame(width: widths.km, alignment: .trailing)
                     Text(limitText)
@@ -243,7 +245,7 @@ private struct ShoeRow: View {
         VStack(alignment: .leading, spacing: 6) {
             name
             Group {
-                LabelledValue(label: "Km") { Text("\(Int(shoe.totalKm))").foregroundStyle(Tokens.Colour.ink) }
+                LabelledValue(label: model.units.columnName) { Text(model.units.number(km: shoe.totalKm, digits: 0)).foregroundStyle(Tokens.Colour.ink) }
                 LabelledValue(label: "Limit") { Text(limitText).foregroundStyle(Tokens.Colour.muted) }
             }
             .scaledFont(14)
@@ -260,7 +262,7 @@ private struct ShoeRow: View {
     }
 
     private var limitText: String {
-        shoe.limitKm.map { "\(Int($0))" } ?? "-"
+        shoe.limitKm.map { model.units.number(km: $0, digits: 0) } ?? "-"
     }
 
     @ViewBuilder private var wearBar: some View {
@@ -270,8 +272,8 @@ private struct ShoeRow: View {
     }
 
     private var spoken: String {
-        let limit = shoe.limitKm.map { "limit \(Int($0)) kilometers" } ?? "no limit"
-        return "\(shoe.name), \(Int(shoe.totalKm)) kilometers, \(limit)"
+        let limit = shoe.limitKm.map { "limit \(model.units.number(km: $0, digits: 0)) \(model.units.spokenName)" } ?? "no limit"
+        return "\(shoe.name), \(model.units.number(km: shoe.totalKm, digits: 0)) \(model.units.spokenName), \(limit)"
     }
 }
 
@@ -281,7 +283,8 @@ private struct AddShoeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var brand = ""
     @State private var modelName = ""
-    @State private var limit = "600"
+    /// The limit in the unit of the runner.
+    @State private var limit = ""
 
     var body: some View {
         NavigationStack {
@@ -290,7 +293,7 @@ private struct AddShoeSheet: View {
                 TextField("Model", text: $modelName)
                 HStack {
                     TextField("Limit", text: $limit).keyboardType(.numberPad)
-                    Text("km").foregroundStyle(Tokens.Colour.muted)
+                    Text(model.units.symbol).foregroundStyle(Tokens.Colour.muted)
                 }
             }
             .navigationTitle("Add shoe")
@@ -300,15 +303,18 @@ private struct AddShoeSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
                         Task {
-                            if await model.addShoe(brand: brand, model: modelName, limitKm: Double(limit).flatMap { $0 > 0 ? $0 : nil }) { dismiss() }
+                            if await model.addShoe(brand: brand, model: modelName, limitKm: entry.km) { dismiss() }
                         }
                     }
-                    .disabled(brand.trimmingCharacters(in: .whitespaces).isEmpty || modelName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(brand.trimmingCharacters(in: .whitespaces).isEmpty || modelName.trimmingCharacters(in: .whitespaces).isEmpty || entry == .invalid)
                 }
             }
         }
         .presentationDetents([.medium])
+        .onAppear { limit = ShoeLimitEntry.defaultText(unit: model.units) }
     }
+
+    private var entry: ShoeLimitEntry { ShoeLimitEntry(text: limit, unit: model.units) }
 }
 
 /// Pairs the watch of this iPhone over WatchConnectivity, or a watch that shows a 6-digit code.
@@ -508,8 +514,8 @@ struct SyncCenterView: View {
         for run in model.runs {
             let title = run.displayTitle.replacingOccurrences(of: "\"", with: "\"\"")
             lines.append([
-                run.day, "\"\(title)\"", run.family?.rawValue ?? "", "\(Int(run.distanceM))", "\(run.durationSec)",
-                run.averagePowerW.map { "\(Int($0))" } ?? "", run.averageHeartRateBpm.map { "\(Int($0))" } ?? "",
+                run.day, "\"\(title)\"", run.family?.rawValue ?? "", RunFormat.whole(run.distanceM), "\(run.durationSec)",
+                run.averagePowerW.map(RunFormat.whole) ?? "", run.averageHeartRateBpm.map(RunFormat.whole) ?? "",
             ].joined(separator: ","))
         }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("leveret-runs.csv")

@@ -192,6 +192,11 @@ struct LabelledValue<Value: View>: View {
     }
 }
 
+/// The layout values of `EqualColumns`.
+enum EqualColumnsLayout {
+    static let spacing: CGFloat = 8
+}
+
 /// Columns of equal width for the rows of a list, where each row is its own link and cannot share a `Grid`.
 ///
 /// The values stack, each on its own line after the name of its column from `labels`, at the accessibility sizes
@@ -222,7 +227,7 @@ struct EqualColumns<Cell: View>: View {
     }
 
     private var columns: some View {
-        EqualWidthLayout(spacing: 8) {
+        EqualWidthLayout(spacing: EqualColumnsLayout.spacing) {
             ForEach(Array(texts.enumerated()), id: \.offset) { index, text in
                 cell(index, text).lineLimit(1)
             }

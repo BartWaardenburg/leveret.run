@@ -1,8 +1,11 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import type { RunWeather } from "@leveret/contract/Runs";
+import type { ScheduledRunOperation, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
+import type { PutWorkoutRequest, SavedWorkout } from "@leveret/contract/Workouts";
 import { DurableObjectStorageError } from "alchemy/Workers/Workerd/DurableObjectStorage";
 import * as Effect from "effect/Effect";
+import { getExportSource, getRunDocument, updateRunMetrics } from "./userStore/documents.ts";
 import {
   createRoute,
   createShoe,
@@ -21,14 +24,29 @@ import {
   updateShoe,
 } from "./userStore/entities.ts";
 import {
+  applyScheduledRuns,
+  getPlanContext,
+  getPreparedSource,
+  listScheduledRuns,
+} from "./userStore/scheduledRuns.ts";
+import {
+  type ApplyScheduledRunsResult,
+  type DateRange,
   type DeleteEntityResult,
+  type ExportSource,
   type MigrateResult,
-  type PutPlannedRunInput,
-  type PutWorkoutInput,
+  type PlanContext,
+  PlanWriteError,
+  type PreparedSource,
+  type PutWorkoutResult,
   type RecordRunInput,
   type RecordRunResult,
   type RecordWatchRecordingResult,
+  type RunDocumentSource,
+  DeletedRunIdError,
+  type DeletedRun,
   type SqlParam,
+  StaleZoneFillError,
   type StoredAccountDeletionState,
   type StoredCreateRouteInput,
   type StoredCreateShoeInput,
@@ -50,42 +68,43 @@ import {
   UserStoreMigrationError,
   type UserStoreSnapshot,
   type UserStoreSql,
-  type WriteResult,
 } from "./userStore/schema.ts";
 import {
-  applyRunMetricsUpdate,
   deleteRun,
   getFitnessReport,
+  getImportRunId,
+  getRecordingHash,
   getRun,
   listRuns,
   migrateStore,
   purgeUserStoreData,
-  putPlannedRun,
-  putWorkout,
   readSnapshot,
   recordRun,
   recordWatchRecording,
   setRunWeather,
   updateRun,
 } from "./userStore/store.ts";
+import { deleteWorkout, listWorkouts, putWorkout } from "./userStore/workouts.ts";
+import { listZoneFillRuns, type ZoneFill, type ZoneFillPlan } from "./userStore/zoneFill.ts";
 
 /** RPC interface exposed by one per-user SQLite Durable Object. */
 interface UserStoreShape {
   readonly migrate: (
     targetVersion?: number,
   ) => Effect.Effect<MigrateResult, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly putWorkout: (
-    input: PutWorkoutInput,
-  ) => Effect.Effect<WriteResult, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly putPlannedRun: (
-    input: PutPlannedRunInput,
-  ) => Effect.Effect<WriteResult, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly snapshot: (
     targetVersion?: number,
   ) => Effect.Effect<UserStoreSnapshot, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getImportRunId: (
+    baseId: string,
+  ) => Effect.Effect<string, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly recordRun: (
     input: RecordRunInput,
-  ) => Effect.Effect<RecordRunResult, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  ) => Effect.Effect<
+    RecordRunResult,
+    DeletedRunIdError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly recordWatchRecording: (
     input: RecordRunInput,
   ) => Effect.Effect<
@@ -101,24 +120,36 @@ interface UserStoreShape {
   readonly getRun: (
     runId: string,
   ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getRecordingHash: (
+    runId: string,
+  ) => Effect.Effect<string | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getRunDocument: (
+    runId: string,
+    nowMs: number,
+  ) => Effect.Effect<
+    RunDocumentSource | null,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly getExportSource: () => Effect.Effect<
+    ExportSource,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly updateRun: (
     runId: string,
     patch: StoredRunPatch,
   ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly deleteRun: (
     runId: string,
-  ) => Effect.Effect<
-    DeleteEntityResult | null,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
+  ) => Effect.Effect<DeletedRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly getFitnessReport: () => Effect.Effect<
     StoredFitnessReport,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
   readonly getRecords: (
-    year: number,
+    nowMs: number,
   ) => Effect.Effect<StoredRecordsReport, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly listShoes: () => Effect.Effect<
     ReadonlyArray<StoredShoe>,
@@ -163,13 +194,26 @@ interface UserStoreShape {
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
+  readonly listZoneFillRuns: (
+    timeZone: string,
+  ) => Effect.Effect<ZoneFillPlan, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly updateSettings: (
     patch: StoredUpdateSettingsInput,
-  ) => Effect.Effect<StoredSettings, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly applyRunMetricsUpdate: (
+    fill: ZoneFill | null,
+  ) => Effect.Effect<
+    StoredSettings,
+    StaleZoneFillError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly updateRunMetrics: (
     runId: string,
     update: StoredRunMetricsUpdate,
-  ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+    nowMs: number,
+  ) => Effect.Effect<
+    RunDocumentSource | null,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly getPlan: () => Effect.Effect<
     StoredPlan | null,
     UserStoreError | UserStoreMigrationError,
@@ -196,6 +240,52 @@ interface UserStoreShape {
     runId: string,
     weather: RunWeather,
   ) => Effect.Effect<boolean, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly listWorkouts: (
+    includeDeleted: boolean,
+  ) => Effect.Effect<
+    ReadonlyArray<SavedWorkout>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly putWorkout: (
+    workoutId: string,
+    request: PutWorkoutRequest,
+    nowMs: number,
+  ) => Effect.Effect<
+    PutWorkoutResult,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly deleteWorkout: (
+    workoutId: string,
+    baseRevision: number,
+    nowMs: number,
+  ) => Effect.Effect<
+    DeleteEntityResult | null,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly listScheduledRuns: (
+    range: DateRange | null,
+  ) => Effect.Effect<
+    ReadonlyArray<StoredScheduledRun>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly applyScheduledRuns: (
+    operations: ReadonlyArray<ScheduledRunOperation>,
+    nowMs: number,
+  ) => Effect.Effect<
+    ApplyScheduledRunsResult,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly getPlanContext: (
+    nowMs: number,
+  ) => Effect.Effect<PlanContext, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getPreparedSource: (
+    nowMs: number,
+  ) => Effect.Effect<PreparedSource, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly purgeData: () => Effect.Effect<
     { readonly runs: number },
     UserStoreError,
@@ -209,7 +299,13 @@ interface UserStoreShape {
  * and schema migrations upgrade each store on its next access.
  */
 export class UserStore extends Cloudflare.DurableObject<UserStore, UserStoreShape>()("UserStore", {
-  errors: [UserStoreError, UserStoreMigrationError],
+  errors: [
+    DeletedRunIdError,
+    PlanWriteError,
+    StaleZoneFillError,
+    UserStoreError,
+    UserStoreMigrationError,
+  ],
 }) {}
 
 type DurableStorage = Effect.Success<typeof Cloudflare.DurableObjectState>["storage"];
@@ -247,9 +343,8 @@ export const UserStoreLive = UserStore.make(
       const sql = durableSqlOf(state.storage);
       return {
         migrate: (targetVersion) => migrateStore(sql, targetVersion),
-        putWorkout: (input) => putWorkout(sql, input),
-        putPlannedRun: (input) => putPlannedRun(sql, input),
         snapshot: (targetVersion) => readSnapshot(sql, targetVersion),
+        getImportRunId: (baseId) => getImportRunId(sql, baseId),
         recordRun: (input) => recordRun(sql, input),
         recordWatchRecording: (input) => recordWatchRecording(sql, input),
         listRuns: () => listRuns(sql),
@@ -257,7 +352,7 @@ export const UserStoreLive = UserStore.make(
         updateRun: (runId, patch) => updateRun(sql, runId, patch),
         deleteRun: (runId) => deleteRun(sql, runId),
         getFitnessReport: () => getFitnessReport(sql),
-        getRecords: (year) => getRecords(sql, year),
+        getRecords: (nowMs) => getRecords(sql, nowMs),
         listShoes: () => listShoes(sql),
         createShoe: (id, input) => createShoe(sql, id, input),
         updateShoe: (shoeId, patch) => updateShoe(sql, shoeId, patch),
@@ -267,14 +362,26 @@ export const UserStoreLive = UserStore.make(
         listStretches: () => listStretches(sql),
         createStretch: (id, input) => createStretch(sql, id, input),
         getSettings: () => getSettings(sql),
-        updateSettings: (patch) => updateSettings(sql, patch),
-        applyRunMetricsUpdate: (runId, update) => applyRunMetricsUpdate(sql, runId, update),
+        listZoneFillRuns: (timeZone) => listZoneFillRuns(sql, timeZone),
+        updateSettings: (patch, fill) => updateSettings(sql, patch, fill),
+        updateRunMetrics: (runId, update, nowMs) => updateRunMetrics(sql, runId, update, nowMs),
+        getRecordingHash: (runId) => getRecordingHash(sql, runId),
+        getRunDocument: (runId, nowMs) => getRunDocument(sql, runId, nowMs),
+        getExportSource: () => getExportSource(sql),
         getPlan: () => getPlan(sql),
         putPlan: (input, nowMs) => putPlan(sql, input, nowMs),
         getAccountDeletion: () => getAccountDeletion(sql),
         setAccountDeletion: (scheduledForMs, nowMs) =>
           setAccountDeletion(sql, scheduledForMs, nowMs),
         setRunWeather: (runId, weather) => setRunWeather(sql, runId, weather),
+        listWorkouts: (includeDeleted) => listWorkouts(sql, includeDeleted),
+        putWorkout: (workoutId, request, nowMs) => putWorkout(sql, workoutId, request, nowMs),
+        deleteWorkout: (workoutId, baseRevision, nowMs) =>
+          deleteWorkout(sql, workoutId, baseRevision, nowMs),
+        listScheduledRuns: (range) => listScheduledRuns(sql, range),
+        applyScheduledRuns: (operations, nowMs) => applyScheduledRuns(sql, operations, nowMs),
+        getPlanContext: (nowMs) => getPlanContext(sql, nowMs),
+        getPreparedSource: (nowMs) => getPreparedSource(sql, nowMs),
         purgeData: () => purgeUserStoreData(sql),
       };
     }),

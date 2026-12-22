@@ -870,8 +870,16 @@ describe("the account card of the settings", () => {
   );
 
   it("names the counts of a deletion in the singular and the plural", () => {
-    expect(deletionCountsText({ runs: 1, routes: 0, stretches: 2, shoes: 1, sessions: 1 })).toBe(
-      "1 run, 0 routes, 2 stretches, 1 shoe, 1 session",
-    );
+    expect(
+      deletionCountsText({
+        runs: 1,
+        routes: 0,
+        stretches: 2,
+        shoes: 1,
+        workouts: 0,
+        scheduledRuns: 0,
+        sessions: 1,
+      }),
+    ).toBe("1 run, 0 routes, 2 stretches, 1 shoe, 1 session");
   });
 });

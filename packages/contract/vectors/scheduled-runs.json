@@ -1,0 +1,226 @@
+{
+  "version": 1,
+  "today": "2026-12-21",
+  "timeZone": "Europe/Amsterdam",
+  "cpWatts": 300,
+  "runs": [
+    {
+      "id": "0195b6e0-7c00-7000-8000-0000000000a1",
+      "date": "2026-12-21",
+      "source": {
+        "type": "template",
+        "templateId": "easy",
+        "values": {
+          "minutes": 40
+        }
+      },
+      "workout": {
+        "version": 1,
+        "id": "easy~minutes=40",
+        "name": "40 min easy",
+        "family": "easy",
+        "elements": [
+          {
+            "type": "step",
+            "kind": "work",
+            "name": "Easy",
+            "end": {
+              "type": "seconds",
+              "seconds": 2400
+            },
+            "target": {
+              "type": "percentCp",
+              "lowPct": 68,
+              "highPct": 78
+            }
+          }
+        ]
+      },
+      "status": "done",
+      "runId": "0195b6e0-7c00-7000-8000-0000000000b1",
+      "revision": 2,
+      "updatedAt": 1797840000000,
+      "changeSeq": 14,
+      "steps": [
+        {
+          "name": "Easy",
+          "kind": "work",
+          "end": {
+            "type": "time",
+            "seconds": 2400
+          },
+          "target": {
+            "type": "power",
+            "minWatts": 204,
+            "maxWatts": 234
+          }
+        }
+      ],
+      "totals": {
+        "seconds": 2400,
+        "distanceM": 8000,
+        "load": 35.5
+      }
+    },
+    {
+      "id": "0195b6e0-7c00-7000-8000-0000000000a2",
+      "date": "2026-12-22",
+      "source": {
+        "type": "saved",
+        "workoutId": "0195b6e0-7c00-7000-8000-0000000000c1"
+      },
+      "workout": {
+        "version": 1,
+        "id": "0195b6e0-7c00-7000-8000-0000000000c1",
+        "name": "2 x 4 min threshold",
+        "family": "reps",
+        "elements": [
+          {
+            "type": "repeat",
+            "count": 2,
+            "steps": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Threshold",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 240
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 98,
+                  "highPct": 102
+                }
+              },
+              {
+                "type": "step",
+                "kind": "recovery",
+                "name": "Recovery",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 120
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 65,
+                  "highPct": 75
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "workoutRevision": 3,
+      "routeId": "route_0195b6e0",
+      "status": "planned",
+      "revision": 1,
+      "updatedAt": 1797843600000,
+      "changeSeq": 15,
+      "steps": [
+        {
+          "name": "Threshold 1 of 2",
+          "kind": "work",
+          "end": {
+            "type": "time",
+            "seconds": 240
+          },
+          "target": {
+            "type": "power",
+            "minWatts": 294,
+            "maxWatts": 306
+          }
+        },
+        {
+          "name": "Recovery 1 of 2",
+          "kind": "recovery",
+          "end": {
+            "type": "time",
+            "seconds": 120
+          },
+          "target": {
+            "type": "power",
+            "minWatts": 195,
+            "maxWatts": 225
+          }
+        },
+        {
+          "name": "Threshold 2 of 2",
+          "kind": "work",
+          "end": {
+            "type": "time",
+            "seconds": 240
+          },
+          "target": {
+            "type": "power",
+            "minWatts": 294,
+            "maxWatts": 306
+          }
+        },
+        {
+          "name": "Recovery 2 of 2",
+          "kind": "recovery",
+          "end": {
+            "type": "time",
+            "seconds": 120
+          },
+          "target": {
+            "type": "power",
+            "minWatts": 195,
+            "maxWatts": 225
+          }
+        }
+      ],
+      "totals": {
+        "seconds": 720,
+        "distanceM": 2400,
+        "load": 16.6
+      }
+    },
+    {
+      "id": "0195b6e0-7c00-7000-8000-0000000000a3",
+      "date": "2026-12-23",
+      "source": {
+        "type": "saved",
+        "workoutId": "0195b6e0-7c00-7000-8000-0000000000c2"
+      },
+      "workout": {
+        "version": 1,
+        "id": "0195b6e0-7c00-7000-8000-0000000000c2",
+        "name": "Free run",
+        "family": "easy",
+        "elements": [
+          {
+            "type": "step",
+            "kind": "work",
+            "name": "Easy",
+            "end": {
+              "type": "button"
+            },
+            "target": {
+              "type": "none"
+            }
+          }
+        ]
+      },
+      "workoutRevision": 1,
+      "status": "skipped",
+      "revision": 2,
+      "updatedAt": 1797840000000,
+      "changeSeq": 16,
+      "steps": [
+        {
+          "name": "Easy",
+          "kind": "work",
+          "end": {
+            "type": "button"
+          },
+          "target": {
+            "type": "none"
+          }
+        }
+      ],
+      "totals": {}
+    }
+  ]
+}

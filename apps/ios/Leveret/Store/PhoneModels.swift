@@ -54,6 +54,26 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var day: String { IsoDay.utcString(epochMs: startedAt) }
     var paceSecPerKm: Double? { RunFormat.secondsPerKm(meters: distanceM, seconds: Double(durationSec)) }
 
+    /// Returns this run with the fields that the runner can edit from `other`.
+    func withEdits(of other: RunRecord) -> RunRecord {
+        var run = self
+        run.title = other.title
+        run.family = other.family
+        run.shoeId = other.shoeId
+        run.effort = other.effort
+        run.note = other.note
+        run.surface = other.surface
+        return run
+    }
+
+    /// The run without the values that the runner edits and without the change sequence: only its measured values.
+    var measured: RunRecord {
+        var run = self
+        (run.title, run.family, run.shoeId, run.effort, run.note, run.surface) = (nil, nil, nil, nil, nil, nil)
+        run.changeSeq = 0
+        return run
+    }
+
     /// The title for a person, with the rule of `runTitle` in `apps/web/src/app/format.ts`.
     ///
     /// A title that the runner set wins. A file name that a person chose stays without its extension.
@@ -139,6 +159,14 @@ struct RunColumns: Codable, Hashable, Sendable {
         lon = try container.decodeIfPresent([Double?].self, forKey: .lon) ?? []
     }
 
+    /// The columns for the summary models of `LeveretCore`.
+    var samples: RunSampleSet {
+        RunSampleSet(
+            elapsedSec: elapsedSec, powerW: powerW, heartRateBpm: heartRateBpm, speedMps: speedMps,
+            altitudeM: altitudeM, distanceM: distanceM
+        )
+    }
+
     /// The route points of the samples that have a position.
     var route: [GeoPoint] {
         zip(lat, lon).compactMap { pair in
@@ -152,7 +180,8 @@ struct RunColumns: Codable, Hashable, Sendable {
 struct RunDetail: Codable, Hashable, Sendable, Identifiable {
     var run: RunRecord
     var columns: RunColumns
-    /// The planned and the done values of each workout step. A run without a plan has none.
+    /// The planned and the done values of each workout step, on the original timeline also after a trim.
+    /// A run without a plan has none. Screens use `LeveretPhoneModel.stepResults(for:)`.
     var stepResults: [RunStepResult]
     /// The kept range on the original timeline, or `nil` for an untrimmed run.
     var trim: RunTrimRange?
@@ -198,6 +227,11 @@ struct PlannedRun: Codable, Hashable, Sendable, Identifiable {
     var steps: [PreparedStep]
     /// `true` for a prepared run of the server, which the watch reads from `GET /runs/next`.
     var isOnServer: Bool
+    /// The length in meters of a workout whose name is its length, or `nil` for a workout with another name.
+    var lengthM: Double?
+
+    /// The name for a person. A length in the name has the unit of the runner.
+    func title(unit: DistanceUnitChoice) -> String { CatalogueWorkout.title(name: name, lengthM: lengthM, unit: unit) }
 
     var plannedSeconds: Double { WorkoutStripLayout.seconds(steps).reduce(0, +) }
 }
@@ -259,6 +293,17 @@ struct FitnessPoint: Codable, Hashable, Sendable {
     var fitness: Double
     var fatigue: Double
     var form: Double
+}
+
+extension FitnessPoint {
+    init(_ day: FitnessModel.Day) {
+        self.init(date: day.date, load: day.load, fitness: day.fitness, fatigue: day.fatigue, form: day.form)
+    }
+
+    /// The point for `FitnessModel`.
+    var day: FitnessModel.Day {
+        FitnessModel.Day(date: date, load: load, fitness: fitness, fatigue: fatigue, form: form)
+    }
 }
 
 /// One critical power estimate, from `CpHistoryEntry`.

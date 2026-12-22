@@ -23,15 +23,13 @@ struct PlanAndSendSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(run.name)
+                        FamilyLine(family: run.family) {
+                            Text(run.title(unit: model.units))
                                 .displayFont(26)
                                 .foregroundStyle(Tokens.Colour.ink)
-                            Spacer()
-                            FamilyPill(family: run.family)
                         }
                         WorkoutStrip(steps: run.steps, height: 30)
-                        Text(WorkoutStripLayout.structureLine(run.steps))
+                        Text(WorkoutStripLayout.structureLine(run.steps, unit: model.units))
                             .scaledFont(14)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
@@ -40,7 +38,7 @@ struct PlanAndSendSheet: View {
                     CompareGrid {
                         CompareHeader(name: "Step", columns: ["Target", "Length"])
                         ForEach(Array(run.steps.enumerated()), id: \.offset) { _, step in
-                            CompareRow(name: step.name, columns: ["Target", "Length"], values: [step.target.text ?? "-", endText(step.end)], strongColumn: 1)
+                            CompareRow(name: step.name, columns: ["Target", "Length"], values: [step.target.text(unit: model.units) ?? "-", endText(step.end)], strongColumn: 1)
                         }
                     }
                     .leveretCard()
@@ -50,7 +48,9 @@ struct PlanAndSendSheet: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(model.planWeek.filter { $0.date >= model.today }) { day in
-                                    Button(DayText.relative(day.date, today: model.today)) { date = day.date }
+                                    Button { date = day.date } label: {
+                                        Text(DayText.relative(day.date, today: model.today)).frame(minHeight: 30)
+                                    }
                                         .buttonStyle(.glass)
                                         .tint(date == day.date ? Tokens.Colour.olive : Tokens.Colour.ink)
                                 }
@@ -60,7 +60,7 @@ struct PlanAndSendSheet: View {
                         Picker("Route", selection: $routeId) {
                             Text("No route").tag(String?.none)
                             ForEach(model.routes) { route in
-                                Text("\(route.name), \(RunFormat.distance(meters: route.distanceM)) km").tag(Optional(route.id))
+                                Text("\(route.name), \(model.units.text(meters: route.distanceM))").tag(Optional(route.id))
                             }
                         }
                         .pickerStyle(.menu)
@@ -152,7 +152,7 @@ struct PlanAndSendSheet: View {
     private func endText(_ end: PreparedStepEnd) -> String {
         switch end {
         case let .time(seconds): RunFormat.duration(seconds: seconds)
-        case let .distance(meters): meters >= 1000 ? "\(RunFormat.fixed(meters / 1000, digits: 1)) km" : "\(Int(meters)) m"
+        case let .distance(meters): model.units.stepLength(meters: meters)
         case .button: "Lap"
         }
     }

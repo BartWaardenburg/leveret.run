@@ -9,6 +9,7 @@ struct OfflineMapsView: View {
     @Environment(LeveretPhoneModel.self) private var model
     @State private var pendingDelete: RouteRecord?
     @State private var freedText: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var model = model
@@ -29,7 +30,7 @@ struct OfflineMapsView: View {
                     Text("Save a route to download its map")
                         .scaledFont(15)
                         .foregroundStyle(Tokens.Colour.muted)
-                } else {
+                } else if !typeSize.isAccessibilitySize {
                     PackColumnHeaders()
                 }
                 ForEach(routes) { route in
@@ -58,9 +59,6 @@ struct OfflineMapsView: View {
                 Toggle("Download on Wi-Fi only", isOn: $model.downloadOnWiFiOnly)
                     .scaledFont(15)
                     .tint(Tokens.Colour.deepOlive)
-                Label("Routes sent to Watch include the route line. Watch shows the route without iPhone or signal.", systemImage: "applewatch")
-                    .scaledFont(15)
-                    .foregroundStyle(Tokens.Colour.ink)
             }
         }
         .scrollContentBackground(.hidden)
@@ -80,8 +78,6 @@ struct OfflineMapsView: View {
                     freedText = "Freed \(OfflineMaps.size(freed)) from \(route.name)."
                 }
             }
-        } message: { _ in
-            Text("The saved route stays. You can download the map again.")
         }
     }
 }
@@ -96,18 +92,15 @@ private struct StorageHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(OfflineMaps.size(storage.totalBytes))
-                    .displayFont(34)
-                    .foregroundStyle(Tokens.Colour.ink)
-                Text("used on iPhone")
-                    .scaledFont(15)
-                    .foregroundStyle(Tokens.Colour.muted)
-                Spacer(minLength: 8)
-                if let freeBytes {
-                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(freeBytes), countStyle: .file)) free")
-                        .scaledFont(13)
-                        .foregroundStyle(Tokens.Colour.muted)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    used
+                    Spacer(minLength: 8)
+                    free
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    used
+                    free
                 }
             }
             bar
@@ -129,6 +122,23 @@ private struct StorageHeader: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var used: some View {
+        Text(OfflineMaps.size(storage.totalBytes))
+            .displayFont(34)
+            .foregroundStyle(Tokens.Colour.ink)
+        Text("used on iPhone")
+            .scaledFont(15)
+            .foregroundStyle(Tokens.Colour.muted)
+    }
+
+    @ViewBuilder private var free: some View {
+        if let freeBytes {
+            Text("\(ByteCountFormatter.string(fromByteCount: Int64(freeBytes), countStyle: .file)) free")
+                .scaledFont(13)
+                .foregroundStyle(Tokens.Colour.muted)
+        }
     }
 
     private var bar: some View {
@@ -178,6 +188,7 @@ private struct PackRow: View {
     let route: RouteRecord
     let state: OfflinePackState
     private var columns = PackColumns()
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(route: RouteRecord, state: OfflinePackState) {
         self.route = route
@@ -185,36 +196,75 @@ private struct PackRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: PackColumns.spacing) {
-            RouteMap(points: route.points, showKilometres: false)
-                .frame(width: PackColumns.thumbnail, height: 44)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Tokens.Colour.canvas))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(route.name)
-                        .scaledFont(15, weight: .semibold)
-                        .foregroundStyle(Tokens.Colour.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(sizeText)
-                        .scaledFont(13)
-                        .foregroundStyle(state.manifest == nil ? Tokens.Colour.muted : Tokens.Colour.ink)
-                        .frame(width: columns.size, alignment: .trailing)
-                    Text(state.manifest.map { $0.downloadedAt.formatted(.dateTime.day().month(.abbreviated)) } ?? "")
-                        .scaledFont(13)
-                        .foregroundStyle(Tokens.Colour.muted)
-                        .frame(width: columns.date, alignment: .trailing)
-                }
-                HStack(alignment: .center, spacing: 8) {
-                    OfflinePackStatus(state: state)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    OfflinePackControl(routeId: route.id, state: state)
+        Group {
+            if typeSize.isAccessibilitySize {
+                stacked
+            } else {
+                HStack(alignment: .top, spacing: PackColumns.spacing) {
+                    thumbnail
+                    inColumns
                 }
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+
+    private var thumbnail: some View {
+        RouteMap(points: route.points)
+            .frame(width: PackColumns.thumbnail, height: 44)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Tokens.Colour.canvas))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityHidden(true)
+    }
+
+    private var inColumns: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                name.frame(maxWidth: .infinity, alignment: .leading)
+                size.frame(width: columns.size, alignment: .trailing)
+                saved.frame(width: columns.date, alignment: .trailing)
+            }
+            HStack(alignment: .center, spacing: 8) {
+                OfflinePackStatus(state: state)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                OfflinePackControl(routeId: route.id, state: state)
+            }
+        }
+    }
+
+    /// One value per line with its label, because the column headers hide at the accessibility sizes.
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            thumbnail
+            name
+            Group {
+                if !sizeText.isEmpty { LabelledValue(label: "Size") { size } }
+                if state.manifest != nil { LabelledValue(label: "Saved") { saved } }
+            }
+            .scaledFont(13)
+            OfflinePackStatus(state: state)
+            OfflinePackControl(routeId: route.id, state: state)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var name: some View {
+        Text(route.name)
+            .scaledFont(15, weight: .semibold)
+            .foregroundStyle(Tokens.Colour.ink)
+    }
+
+    private var size: some View {
+        Text(sizeText)
+            .scaledFont(13)
+            .foregroundStyle(state.manifest == nil ? Tokens.Colour.muted : Tokens.Colour.ink)
+    }
+
+    private var saved: some View {
+        Text(state.manifest.map { $0.downloadedAt.formatted(.dateTime.day().month(.abbreviated)) } ?? "")
+            .scaledFont(13)
+            .foregroundStyle(Tokens.Colour.muted)
     }
 
     private var sizeText: String {
@@ -285,13 +335,6 @@ struct OfflinePackControl: View {
     }
 
     private func button(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).lineLimit(1).fixedSize()
-        }
-        .scaledFont(13, weight: .semibold)
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .tint(Tokens.Colour.deepOlive)
+        Button(title, action: action).buttonStyle(CompactCapsuleStyle())
     }
 }

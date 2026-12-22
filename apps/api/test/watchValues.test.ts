@@ -1,0 +1,59 @@
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import { recordRun } from "../src/userStore/store.ts";
+import { openPlanApi, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
+import { runInput } from "./support/runs.ts";
+
+const FULL = "full-token";
+const WATCH = "watch-token";
+
+const openScheduledApi = Effect.gen(function* () {
+  const api = yield* openPlanApi;
+  const { body } = yield* api.call(FULL, "GET", "/scheduled-runs?from=2026-01-01&to=2026-01-01");
+  const today =
+    typeof body === "object" && body !== null && "today" in body ? String(body.today) : "";
+  yield* api.call(FULL, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 1), null));
+  const scheduled = yield* api.call(FULL, "PUT", "/scheduled-runs/s", runRequest(today, null));
+  expect(scheduled.status).toBe(200);
+  return api;
+});
+
+describe("the manual critical power", () => {
+  it.effect("is a value from 50 to 1 000 W, or none", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApi;
+      for (const [manualCpWatts, status] of [
+        [1e20, 400],
+        [1000.5, 400],
+        [49, 400],
+        [50, 200],
+        [1000, 200],
+        [null, 200],
+      ]) {
+        const reply = yield* call(FULL, "PATCH", "/settings", { manualCpWatts });
+        expect(reply.status, String(manualCpWatts)).toBe(status);
+      }
+      expect((yield* call(FULL, "PATCH", "/settings", { manualCpWatts: 1e20 })).body).toMatchObject(
+        {
+          message: "Manual critical power must be from 50 to 1000 watts.",
+        },
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("gives no target from a stored value outside the range", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openScheduledApi;
+      yield* call(FULL, "PATCH", "/settings", { cpMode: "manual", manualCpWatts: 300 });
+      yield* sql.exec("UPDATE user_settings SET manual_cp_watts = 1e20");
+      const unknown = yield* call(WATCH, "GET", "/prepared-runs");
+      expect(unknown.body).toMatchObject({ runs: [] });
+      expect(unknown.body).not.toHaveProperty("cpWatts");
+      yield* recordRun(sql, runInput("run-1", "2026-12-01T08:00:00Z"));
+      expect((yield* call(WATCH, "GET", "/prepared-runs")).body).toMatchObject({
+        cpWatts: 270,
+        runs: [{ scheduledRunId: "s" }],
+      });
+    }).pipe(Effect.scoped),
+  );
+});

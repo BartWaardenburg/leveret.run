@@ -35,6 +35,35 @@ Export formats come later, each as one function from this model: WorkoutKit (for
 - The planned workouts in the history of the owner are the first source: each structure that the owner ran becomes a template of the owner.
 - A template with parameters gives many workouts. "Large" comes from the parameters, not from thousands of files.
 
+`packages/workouts/src/catalogue/` holds the templates. `instantiate` makes a workout from a template and its values. `GET /workouts/catalogue` gives each template with its default steps and totals for the runner.
+
+### Saved workouts and scheduled runs
+
+- A saved workout belongs to one runner. A delete names the stored revision and keeps the row with `deleted: true`. A write from the new revision restores it.
+- With `autoName`, the server stores the name that `structureName` gives the structure. Without it, the server keeps the name of the request.
+- A scheduled run puts a workout and an optional route on a calendar day. Its source is a saved workout or a template with values.
+- A scheduled run holds a snapshot of its workout. An edit of the saved workout changes the snapshot of each planned run of today and later. A done run, a skipped run and a run of the past keep their snapshot.
+- The server compiles the snapshot at each read, so a new critical power changes the targets of the runs to come.
+- The critical power is the manual value when the runner set one, and else the last fitted value.
+- A manual critical power is from 50 to 1 000 watts. Another value gives 400. The server ignores a stored value outside this range.
+- Each compiled target of power stays from 10 to 3 000 watts.
+
+### Planned totals
+
+`plannedTotals` gives the time, the distance and the load of a workout. The speed of the runner is the total distance over the total time of the last 90 days. A total that needs an unknown value is absent.
+
+### Limits of a workout
+
+The server refuses a workout outside these limits with 400. The read of a stored snapshot applies the same limits:
+
+| Value                | Limit                                                                     |
+| -------------------- | ------------------------------------------------------------------------- |
+| One step             | 24 hours, 500 km                                                          |
+| All steps, repeated  | 48 hours, 1 000 km                                                        |
+| Target of power      | 10 to 500 percent of the critical power, or 10 to 3 000 watts             |
+| Target of pace       | 60 to 3 600 seconds per kilometre                                         |
+| Target of heart rate | 30 to 250 beats per minute                                                |
+
 ### Generation: rules first
 
 | Task                                     | Method                                                                                                                                                                     |

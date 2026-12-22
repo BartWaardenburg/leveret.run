@@ -16,12 +16,9 @@ import {
   LATEST_SCHEMA_VERSION,
   MigrateInput,
   type MigrateResult,
-  PutPlannedRunInput,
-  PutWorkoutInput,
   type UserStoreError,
   type UserStoreMigrationError,
   type UserStoreSnapshot,
-  type WriteResult,
 } from "../userStore/schema.ts";
 
 /** Backend callbacks connecting test HTTP routes to D1 and `UserStore` bindings. */
@@ -31,14 +28,6 @@ export interface UserStoreTestBackend {
     userId: string,
     targetVersion: number,
   ) => Effect.Effect<MigrateResult, UserStoreError | UserStoreMigrationError>;
-  readonly putWorkout: (
-    userId: string,
-    input: PutWorkoutInput,
-  ) => Effect.Effect<WriteResult, UserStoreError | UserStoreMigrationError>;
-  readonly putPlannedRun: (
-    userId: string,
-    input: PutPlannedRunInput,
-  ) => Effect.Effect<WriteResult, UserStoreError | UserStoreMigrationError>;
   readonly snapshot: (
     userId: string,
     targetVersion: number,
@@ -101,16 +90,6 @@ export const userStoreTestRoutes = (
     ),
     postUserStoreJson("/internal/test/user-store/:userId/migrate", MigrateInput, (userId, body) =>
       backend.migrate(userId, body.targetVersion ?? LATEST_SCHEMA_VERSION),
-    ),
-    postUserStoreJson(
-      "/internal/test/user-store/:userId/workouts",
-      PutWorkoutInput,
-      (userId, body) => backend.putWorkout(userId, body),
-    ),
-    postUserStoreJson(
-      "/internal/test/user-store/:userId/planned-runs",
-      PutPlannedRunInput,
-      (userId, body) => backend.putPlannedRun(userId, body),
     ),
     HttpRouter.add(
       "GET",

@@ -1,16 +1,23 @@
 /**
  * A `UserStore` on an in-memory `node:sqlite` database, and an API backend
- * on it for route tests. User `user-1` signs in with the bearer token
- * `full-token`.
+ * on it for route tests. `TOKENS` holds the bearer tokens of the test users.
  */
 import { InternalError, Unauthorized } from "@leveret/contract/Errors";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-import type { DatabaseSync } from "node:sqlite";
+import type * as Scope from "effect/Scope";
+import { DatabaseSync } from "node:sqlite";
 import type { ApiBackend } from "../../src/http/routes.ts";
 import { noMapTiles } from "../../src/maps/backend.ts";
+import type { PlanBackend } from "../../src/plan/service.ts";
 import { makeRouteService } from "../../src/routing/service.ts";
+import {
+  getExportSource,
+  getRunDocument,
+  updateRunMetrics,
+} from "../../src/userStore/documents.ts";
 import {
   createRoute,
   createShoe,
@@ -29,15 +36,27 @@ import {
   updateShoe,
 } from "../../src/userStore/entities.ts";
 import {
+  applyScheduledRuns,
+  getPlanContext,
+  getPreparedSource,
+  listScheduledRuns,
+} from "../../src/userStore/scheduledRuns.ts";
+import {
+  DeletedRunIdError,
+  PlanWriteError,
   type SqlParam,
   type SqlRow,
+  StaleZoneFillError,
+  type StoredSettings,
   UserStoreError,
+  type UserStoreMigrationError,
   type UserStoreSql,
 } from "../../src/userStore/schema.ts";
 import {
-  applyRunMetricsUpdate,
   deleteRun,
   getFitnessReport,
+  getImportRunId,
+  getRecordingHash,
   getRun,
   listRuns,
   recordRun,
@@ -45,6 +64,8 @@ import {
   setRunWeather,
   updateRun,
 } from "../../src/userStore/store.ts";
+import { deleteWorkout, listWorkouts, putWorkout } from "../../src/userStore/workouts.ts";
+import { listZoneFillRuns } from "../../src/userStore/zoneFill.ts";
 import { unusedAccountBackendParts } from "./accounts.ts";
 
 const SqlCellSchema = Schema.Union([
@@ -119,74 +140,203 @@ export const makeMemorySql = (db: DatabaseSync): UserStoreSql => {
   };
 };
 
+/**
+ * A store on which another request writes in the middle of a read. After the
+ * first statement that matches, `act` runs as soon as no transaction is
+ * open, because the Durable Object lets no other request into a transaction.
+ */
+export const interruptAfter = (
+  sql: UserStoreSql,
+  pattern: RegExp,
+): { readonly sql: UserStoreSql; readonly arm: (act: Effect.Effect<unknown>) => void } => {
+  let armed: Effect.Effect<unknown> | null = null;
+  let due: Effect.Effect<unknown> | null = null;
+  let depth = 0;
+  const fire = Effect.suspend(() => {
+    if (due === null || depth > 0) {
+      return Effect.void;
+    }
+    const act = due;
+    due = null;
+    return Effect.asVoid(act);
+  });
+  return {
+    arm: (act) => {
+      armed = act;
+    },
+    sql: {
+      exec: (query, params) =>
+        Effect.tap(sql.exec(query, params), () => {
+          if (armed !== null && pattern.test(query)) {
+            due = armed;
+            armed = null;
+          }
+          return fire;
+        }),
+      transaction: (effect) =>
+        Effect.suspend(() => {
+          depth += 1;
+          return sql.transaction(effect);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              depth -= 1;
+            }),
+          ),
+          Effect.tap(() => fire),
+        ),
+    },
+  };
+};
+
+/** An empty in-memory store that closes with the scope. */
+export const openMemoryStore: Effect.Effect<UserStoreSql, never, Scope.Scope> = Effect.map(
+  Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(":memory:")),
+    (opened) =>
+      Effect.sync(() => {
+        opened.close();
+      }),
+  ),
+  makeMemorySql,
+);
+
 const mapStoreError = <A, E>(eff: Effect.Effect<A, E>): Effect.Effect<A, InternalError> =>
   eff.pipe(Effect.mapError((error) => new InternalError({ message: String(error) })));
 
-export const makeSqliteBackend = (
+const toPlanFailure = (error: unknown): PlanWriteError | InternalError =>
+  Schema.is(PlanWriteError)(error) ? error : new InternalError({ message: String(error) });
+
+const toSettingsFailure = (error: unknown): StaleZoneFillError | InternalError =>
+  Schema.is(StaleZoneFillError)(error) ? error : new InternalError({ message: String(error) });
+
+const toRecordFailure = (error: unknown): DeletedRunIdError | InternalError =>
+  Schema.is(DeletedRunIdError)(error) ? error : new InternalError({ message: String(error) });
+
+/** Sets the time zone and fills the runs without one. Their loads are scaled, not computed. */
+export const setTimeZone = (
   sql: UserStoreSql,
+  timeZone: string,
+): Effect.Effect<StoredSettings, StaleZoneFillError | UserStoreError | UserStoreMigrationError> =>
+  Effect.gen(function* () {
+    const { changeSeq } = yield* listZoneFillRuns(sql, timeZone);
+    return yield* updateSettings(sql, { timeZone }, { changeSeq, loads: [] });
+  });
+
+/** The plan storage on in-memory stores. */
+export const makeMemoryPlan = (storeOf: (userId: string) => UserStoreSql): PlanBackend => ({
+  listWorkouts: (userId, includeDeleted) =>
+    mapStoreError(listWorkouts(storeOf(userId), includeDeleted)),
+  putWorkout: (userId, id, request, nowMs) =>
+    putWorkout(storeOf(userId), id, request, nowMs).pipe(Effect.mapError(toPlanFailure)),
+  deleteWorkout: (userId, id, baseRevision, nowMs) =>
+    deleteWorkout(storeOf(userId), id, baseRevision, nowMs).pipe(Effect.mapError(toPlanFailure)),
+  listScheduledRuns: (userId, range) => mapStoreError(listScheduledRuns(storeOf(userId), range)),
+  applyScheduledRuns: (userId, operations, nowMs) =>
+    applyScheduledRuns(storeOf(userId), operations, nowMs).pipe(Effect.mapError(toPlanFailure)),
+  getPlanContext: (userId, nowMs) => mapStoreError(getPlanContext(storeOf(userId), nowMs)),
+  getPreparedSource: (userId, nowMs) => mapStoreError(getPreparedSource(storeOf(userId), nowMs)),
+});
+
+type TestSession = Effect.Success<ReturnType<ApiBackend["auth"]["verifySessionToken"]>>;
+
+const testSession = (userId: string, scope: "full" | "watch"): TestSession => ({
+  userId,
+  deviceId: "dev-1",
+  tokenHash: "hash-1",
+  scope,
+  expiresAt: 1_900_000_000_000,
+});
+
+/** The sessions of the bearer tokens in route tests. */
+const TOKENS: Readonly<Record<string, TestSession>> = {
+  "full-token": testSession("user-1", "full"),
+  "watch-token": testSession("user-1", "watch"),
+  "other-token": testSession("user-2", "full"),
+};
+
+export const makeSqliteBackend = (
+  store: UserStoreSql | ((userId: string) => UserStoreSql),
   deletedKeys?: Array<string>,
   accountParts: Pick<
     ApiBackend,
     "accountsSql" | "mcpTokens" | "weather"
   > = unusedAccountBackendParts,
-): ApiBackend => ({
-  ...accountParts,
-  tiles: noMapTiles,
-  routing: makeRouteService({ valhalla: null }),
-  setRunWeather: (_userId, runId, weather) => mapStoreError(setRunWeather(sql, runId, weather)),
-  auth: {
-    secureCookie: false,
-    beginRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    completeRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    beginLogin: Effect.fail(new InternalError({ message: "not implemented" })),
-    completeLogin: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    verifySessionToken: (token) =>
-      token === "full-token"
-        ? Effect.succeed({
-            userId: "user-1",
-            deviceId: "dev-1",
-            tokenHash: "hash-1",
-            scope: "full",
-            expiresAt: 1_900_000_000_000,
-          })
-        : Effect.fail(new Unauthorized({ message: "Invalid session." })),
-    logoutSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    createWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    claimWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    pollWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    listSessions: () => Effect.succeed([]),
-    revokeSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    revokeNonCurrentSessionsForDeletion: () => Effect.void,
-  },
-  putRunObjectCreateOnly: () => Effect.void,
-  getRunObject: () => Effect.succeed(null),
-  deleteRunObject: (key) =>
-    Effect.sync(() => {
-      deletedKeys?.push(key);
-    }),
-  recordRun: (_userId, input) => mapStoreError(recordRun(sql, input)),
-  recordWatchRecording: (_userId, input) => mapStoreError(recordWatchRecording(sql, input)),
-  listRuns: () => mapStoreError(listRuns(sql)),
-  getRun: (_userId, runId) => mapStoreError(getRun(sql, runId)),
-  updateRun: (_userId, runId, patch) => mapStoreError(updateRun(sql, runId, patch)),
-  deleteRun: (_userId, runId) => mapStoreError(deleteRun(sql, runId)),
-  getFitnessReport: () => mapStoreError(getFitnessReport(sql)),
-  getRecords: (_userId, year) => mapStoreError(getRecords(sql, year)),
-  listShoes: () => mapStoreError(listShoes(sql)),
-  createShoe: (_userId, id, input) => mapStoreError(createShoe(sql, id, input)),
-  updateShoe: (_userId, shoeId, patch) => mapStoreError(updateShoe(sql, shoeId, patch)),
-  listRoutes: () => mapStoreError(listRoutes(sql)),
-  createRoute: (_userId, id, input) => mapStoreError(createRoute(sql, id, input)),
-  deleteRoute: (_userId, routeId) => mapStoreError(deleteRoute(sql, routeId)),
-  listStretches: () => mapStoreError(listStretches(sql)),
-  createStretch: (_userId, id, input) => mapStoreError(createStretch(sql, id, input)),
-  getSettings: () => mapStoreError(getSettings(sql)),
-  updateSettings: (_userId, patch) => mapStoreError(updateSettings(sql, patch)),
-  applyRunMetricsUpdate: (_userId, runId, update) =>
-    mapStoreError(applyRunMetricsUpdate(sql, runId, update)),
-  getPlan: () => mapStoreError(getPlan(sql)),
-  putPlan: (_userId, input, nowMs) => mapStoreError(putPlan(sql, input, nowMs)),
-  getAccountDeletion: () => mapStoreError(getAccountDeletion(sql)),
-  setAccountDeletion: (_userId, scheduledForMs, nowMs) =>
-    mapStoreError(setAccountDeletion(sql, scheduledForMs, nowMs)),
-});
+  objects: Map<string, Uint8Array> = new Map(),
+): ApiBackend => {
+  const storeOf = (userId: string): UserStoreSql =>
+    typeof store === "function" ? store(userId) : store;
+  return {
+    ...accountParts,
+    plan: makeMemoryPlan(storeOf),
+    tiles: noMapTiles,
+    routing: makeRouteService({ valhalla: null }),
+    setRunWeather: (userId, runId, weather) =>
+      mapStoreError(setRunWeather(storeOf(userId), runId, weather)),
+    auth: {
+      secureCookie: false,
+      beginRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
+      completeRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
+      beginLogin: Effect.fail(new InternalError({ message: "not implemented" })),
+      completeLogin: () => Effect.fail(new InternalError({ message: "not implemented" })),
+      verifySessionToken: (token) =>
+        Effect.mapError(
+          Effect.fromOption(Rec.get(TOKENS, token)),
+          () => new Unauthorized({ message: "Invalid session." }),
+        ),
+      logoutSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
+      createWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
+      claimWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
+      pollWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
+      listSessions: () => Effect.succeed([]),
+      revokeSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
+      revokeNonCurrentSessionsForDeletion: () => Effect.void,
+    },
+    putRunObjectCreateOnly: (key, bytes) =>
+      Effect.sync(() => {
+        objects.set(key, objects.get(key) ?? bytes);
+      }),
+    getRunObject: (key) => Effect.sync(() => objects.get(key) ?? null),
+    deleteRunObject: (key) =>
+      Effect.sync(() => {
+        objects.delete(key);
+        deletedKeys?.push(key);
+      }),
+    getImportRunId: (userId, baseId) => mapStoreError(getImportRunId(storeOf(userId), baseId)),
+    recordRun: (userId, input) =>
+      recordRun(storeOf(userId), input).pipe(Effect.mapError(toRecordFailure)),
+    recordWatchRecording: (userId, input) =>
+      mapStoreError(recordWatchRecording(storeOf(userId), input)),
+    listRuns: (userId) => mapStoreError(listRuns(storeOf(userId))),
+    getRun: (userId, runId) => mapStoreError(getRun(storeOf(userId), runId)),
+    updateRun: (userId, runId, patch) => mapStoreError(updateRun(storeOf(userId), runId, patch)),
+    deleteRun: (userId, runId) => mapStoreError(deleteRun(storeOf(userId), runId)),
+    getFitnessReport: (userId) => mapStoreError(getFitnessReport(storeOf(userId))),
+    getRecords: (userId, nowMs) => mapStoreError(getRecords(storeOf(userId), nowMs)),
+    listShoes: (userId) => mapStoreError(listShoes(storeOf(userId))),
+    createShoe: (userId, id, input) => mapStoreError(createShoe(storeOf(userId), id, input)),
+    updateShoe: (userId, shoeId, patch) =>
+      mapStoreError(updateShoe(storeOf(userId), shoeId, patch)),
+    listRoutes: (userId) => mapStoreError(listRoutes(storeOf(userId))),
+    createRoute: (userId, id, input) => mapStoreError(createRoute(storeOf(userId), id, input)),
+    deleteRoute: (userId, routeId) => mapStoreError(deleteRoute(storeOf(userId), routeId)),
+    listStretches: (userId) => mapStoreError(listStretches(storeOf(userId))),
+    createStretch: (userId, id, input) => mapStoreError(createStretch(storeOf(userId), id, input)),
+    getSettings: (userId) => mapStoreError(getSettings(storeOf(userId))),
+    listZoneFillRuns: (userId, timeZone) =>
+      mapStoreError(listZoneFillRuns(storeOf(userId), timeZone)),
+    updateSettings: (userId, patch, fill) =>
+      updateSettings(storeOf(userId), patch, fill).pipe(Effect.mapError(toSettingsFailure)),
+    updateRunMetrics: (userId, runId, update, nowMs) =>
+      mapStoreError(updateRunMetrics(storeOf(userId), runId, update, nowMs)),
+    getRecordingHash: (userId, runId) => mapStoreError(getRecordingHash(storeOf(userId), runId)),
+    getRunDocument: (userId, runId, nowMs) =>
+      mapStoreError(getRunDocument(storeOf(userId), runId, nowMs)),
+    getExportSource: (userId) => mapStoreError(getExportSource(storeOf(userId))),
+    getPlan: (userId) => mapStoreError(getPlan(storeOf(userId))),
+    putPlan: (userId, input, nowMs) => mapStoreError(putPlan(storeOf(userId), input, nowMs)),
+    getAccountDeletion: (userId) => mapStoreError(getAccountDeletion(storeOf(userId))),
+    setAccountDeletion: (userId, scheduledForMs, nowMs) =>
+      mapStoreError(setAccountDeletion(storeOf(userId), scheduledForMs, nowMs)),
+  };
+};

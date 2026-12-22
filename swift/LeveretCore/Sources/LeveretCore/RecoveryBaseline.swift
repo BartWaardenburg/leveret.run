@@ -33,6 +33,33 @@ public struct RecoveryContext: Hashable, Sendable {
     public let band: RecoveryBand?
 }
 
+/// The recovery signals of the phone, with the text of their values.
+public enum RecoveryMeasure: Hashable, Sendable {
+    case sleep
+    case restingHeartRate
+    case hrv
+
+    /// Returns a value as text without its unit: sleep hours as `7h 42m`, the other signals as a whole number.
+    public func text(_ value: Double) -> String {
+        guard abs(value) <= RunFormat.greatestValue else { return "-" }
+        switch self {
+        case .sleep:
+            let minutes = Int((value * 60).rounded())
+            let rest = minutes % 60
+            return "\(minutes / 60)h \(rest < 10 ? "0" : "")\(rest)m"
+        case .restingHeartRate, .hrv:
+            return RunFormat.fixed(value, digits: 0)
+        }
+    }
+
+    /// Returns the last value, the low end and the high end of the band, in the order of the columns.
+    ///
+    /// Every screen with the recovery range uses this function. A missing value is `-`.
+    public func nowLowHigh(_ context: RecoveryContext) -> [String] {
+        [context.latest?.value, context.band?.low, context.band?.high].map { $0.map(text) ?? "-" }
+    }
+}
+
 /// The 30-day baseline of a recovery signal.
 ///
 /// The baseline only describes the values. It gives no verdict, no score and no advice.

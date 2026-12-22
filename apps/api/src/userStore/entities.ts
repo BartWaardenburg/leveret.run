@@ -8,6 +8,7 @@ import { RouteBreakdownEntry, RouteShape } from "@leveret/contract/Routes";
 import { ElevationProfile, RouteCoordinate } from "@leveret/contract/Routing";
 import {
   CpMode,
+  DEFAULT_ZONE_BOUNDARIES_PCT,
   DistanceUnit,
   PowerDisplay,
   PowerSmoothingSec,
@@ -22,6 +23,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import {
   type DeleteEntityResult,
   LATEST_SCHEMA_VERSION,
@@ -40,10 +42,14 @@ import {
   type StoredUpdateSettingsInput,
   type StoredUpdateShoeInput,
   UserStoreError,
+  type StaleZoneFillError,
   type UserStoreMigrationError,
   type UserStoreSql,
 } from "./schema.ts";
-import { decodeRow, incrementChangeSeq, migrateStore } from "./store.ts";
+import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
+import { releaseRoute } from "./runLink.ts";
+import { decodeRow, incrementChangeSeq, migrateStore, readTimeZone } from "./store.ts";
+import { fillRunZones, freshFillRuns, type ZoneFill } from "./zoneFill.ts";
 
 const NullableFinite = Schema.NullOr(Schema.Finite);
 const NullableString = Schema.NullOr(Schema.String);
@@ -52,6 +58,7 @@ const FamiliesJsonSchema = Schema.fromJsonString(Schema.Array(WorkoutFamily));
 const BreakdownJsonSchema = Schema.fromJsonString(Schema.Array(RouteBreakdownEntry));
 const ControlPointsJsonSchema = Schema.fromJsonString(Schema.Array(RouteCoordinate));
 const ElevationJsonSchema = Schema.fromJsonString(ElevationProfile);
+const ZoneBoundariesJsonSchema = Schema.fromJsonString(Schema.Array(Schema.Finite));
 const GoalRaceJsonSchema = Schema.fromJsonString(GoalRace);
 const BlockWeeksJsonSchema = Schema.fromJsonString(Schema.Array(PlanBlockWeek));
 const AdaptationsJsonSchema = Schema.fromJsonString(Schema.Array(PlanAdaptation));
@@ -142,6 +149,8 @@ const RawSettingsRow = Schema.Struct({
   auto_pause_easy: Schema.Finite,
   cp_mode: CpMode,
   manual_cp_watts: NullableFinite,
+  time_zone: Schema.String,
+  zone_boundaries_pct: ZoneBoundariesJsonSchema,
   change_seq: Schema.Finite,
 });
 
@@ -153,10 +162,12 @@ const DEFAULT_USER_SETTINGS: StoredSettings = {
   autoPauseEasy: true,
   cpMode: "auto",
   manualCpWatts: null,
+  timeZone: DEFAULT_TIME_ZONE,
+  zoneBoundariesPct: DEFAULT_ZONE_BOUNDARIES_PCT,
   changeSeq: 0,
 };
 
-const encodeJsonField = <S extends Schema.Top>(
+export const encodeJsonField = <S extends Schema.Top>(
   schema: S,
   operation: string,
   value: S["Type"],
@@ -173,12 +184,14 @@ const encodeJsonField = <S extends Schema.Top>(
   );
 
 /** Returns ranked all-time and current-year Best Efforts per standard distance. */
+/** The records of all time and of the current year of the runner. */
 export const getRecords = <R>(
   sql: UserStoreSql<R>,
-  year: number,
+  nowMs: number,
 ): Effect.Effect<StoredRecordsReport, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+    const yearKey = Str.slice(0, 4)(localDateOf(nowMs, yield* readTimeZone(sql)));
     const rows = yield* sql.exec(
       "SELECT run_id, distance_m, elapsed_seconds, date, avg_power, avg_hr FROM best_efforts",
     );
@@ -194,9 +207,8 @@ export const getRecords = <R>(
     );
 
     const ranked = rankBestEfforts(entries);
-    const yearKey = String(year);
     return {
-      year,
+      year: Number(yearKey),
       distances: Arr.map(ranked.distances, (bucket) => ({
         distanceM: bucket.distanceM,
         allTime: Arr.fromIterable(bucket.allTime),
@@ -503,7 +515,7 @@ export const createRoute = <R>(
     }),
   );
 
-/** Deletes a saved route by id, returning `null` if absent. */
+/** Deletes a saved route by id and takes it from each scheduled run, returning `null` if absent. */
 export const deleteRoute = <R>(
   sql: UserStoreSql<R>,
   routeId: string,
@@ -520,6 +532,7 @@ export const deleteRoute = <R>(
         changeSeq,
         routeId,
       ]);
+      yield* releaseRoute(sql, routeId, changeSeq);
       yield* sql.exec("DELETE FROM routes WHERE id = ?", [routeId]);
       return { deletedId: routeId, changeSeq };
     }),
@@ -707,36 +720,65 @@ export const getSettings = <R>(
       autoPauseEasy: row.auto_pause_easy !== 0,
       cpMode: row.cp_mode,
       manualCpWatts: row.manual_cp_watts,
+      timeZone: row.time_zone,
+      zoneBoundariesPct: Arr.fromIterable(row.zone_boundaries_pct),
       changeSeq: row.change_seq,
     };
   });
 
-/** Merges partial settings updates into the singleton `user_settings` row. */
+/** The value of a patch field, or the current value for an absent field. `null` is a value. */
+const patched = <A>(value: A | undefined, current: A): A => (value === undefined ? current : value);
+
+const mergeSettings = (
+  current: StoredSettings,
+  patch: StoredUpdateSettingsInput,
+  changeSeq: number,
+): StoredSettings => ({
+  distanceUnit: patched(patch.distanceUnit, current.distanceUnit),
+  powerDisplay: patched(patch.powerDisplay, current.powerDisplay),
+  tempUnit: patched(patch.tempUnit, current.tempUnit),
+  powerSmoothingSec: patched(patch.powerSmoothingSec, current.powerSmoothingSec),
+  autoPauseEasy: patched(patch.autoPauseEasy, current.autoPauseEasy),
+  cpMode: patched(patch.cpMode, current.cpMode),
+  manualCpWatts: patched(patch.manualCpWatts, current.manualCpWatts),
+  timeZone: patched(patch.timeZone, current.timeZone),
+  zoneBoundariesPct: patched(patch.zoneBoundariesPct, current.zoneBoundariesPct),
+  changeSeq,
+});
+
+/**
+ * Merges partial settings updates into the singleton `user_settings` row. A
+ * patch with a time zone also gives that zone to each run without one.
+ * `fill` holds the loads that the caller computed from the samples. The
+ * write fails when the store changed after the caller read it.
+ */
 export const updateSettings = <R>(
   sql: UserStoreSql<R>,
   patch: StoredUpdateSettingsInput,
-): Effect.Effect<StoredSettings, UserStoreError | UserStoreMigrationError, R> =>
+  fill: ZoneFill | null = null,
+): Effect.Effect<
+  StoredSettings,
+  StaleZoneFillError | UserStoreError | UserStoreMigrationError,
+  R
+> =>
   sql.transaction(
     Effect.gen(function* () {
       const current = yield* getSettings(sql);
+      const fillRuns =
+        patch.timeZone === undefined ? [] : yield* freshFillRuns(sql, patch.timeZone, fill);
       const changeSeq = yield* incrementChangeSeq(sql);
-      const next: StoredSettings = {
-        distanceUnit: patch.distanceUnit ?? current.distanceUnit,
-        powerDisplay: patch.powerDisplay ?? current.powerDisplay,
-        tempUnit: patch.tempUnit ?? current.tempUnit,
-        powerSmoothingSec: patch.powerSmoothingSec ?? current.powerSmoothingSec,
-        autoPauseEasy: patch.autoPauseEasy ?? current.autoPauseEasy,
-        cpMode: patch.cpMode ?? current.cpMode,
-        manualCpWatts:
-          patch.manualCpWatts !== undefined ? patch.manualCpWatts : current.manualCpWatts,
-        changeSeq,
-      };
+      const next = mergeSettings(current, patch, changeSeq);
+      const zoneBoundariesJson = yield* encodeJsonField(
+        ZoneBoundariesJsonSchema,
+        "updateSettings.zoneBoundaries",
+        next.zoneBoundariesPct,
+      );
 
       yield* sql.exec(
         `INSERT INTO user_settings (
           id, distance_unit, power_display, temp_unit, power_smoothing_sec,
-          auto_pause_easy, cp_mode, manual_cp_watts, change_seq
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+          auto_pause_easy, cp_mode, manual_cp_watts, time_zone, zone_boundaries_pct, change_seq
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           distance_unit = excluded.distance_unit,
           power_display = excluded.power_display,
@@ -745,6 +787,8 @@ export const updateSettings = <R>(
           auto_pause_easy = excluded.auto_pause_easy,
           cp_mode = excluded.cp_mode,
           manual_cp_watts = excluded.manual_cp_watts,
+          time_zone = excluded.time_zone,
+          zone_boundaries_pct = excluded.zone_boundaries_pct,
           change_seq = excluded.change_seq`,
         [
           next.distanceUnit,
@@ -754,9 +798,12 @@ export const updateSettings = <R>(
           next.autoPauseEasy ? 1 : 0,
           next.cpMode,
           next.manualCpWatts,
+          next.timeZone,
+          zoneBoundariesJson,
           changeSeq,
         ],
       );
+      yield* fillRunZones(sql, fillRuns, next.timeZone, changeSeq, fill?.loads ?? []);
 
       return next;
     }),
@@ -847,7 +894,13 @@ export const putPlan = <R>(
 
 const readTableCount = <R>(
   sql: UserStoreSql<R>,
-  table: "runs" | "routes" | "stretches" | "shoes",
+  table:
+    | "runs"
+    | "routes"
+    | "stretches"
+    | "shoes"
+    | "scheduled_runs"
+    | "workouts WHERE deleted_at IS NULL",
 ): Effect.Effect<number, UserStoreError, R> =>
   Effect.gen(function* () {
     const rows = yield* sql.exec(`SELECT COUNT(*) AS count FROM ${table}`);
@@ -867,7 +920,9 @@ const readAccountCounts = <R>(
     const routes = yield* readTableCount(sql, "routes");
     const stretches = yield* readTableCount(sql, "stretches");
     const shoes = yield* readTableCount(sql, "shoes");
-    return { runs, routes, stretches, shoes };
+    const workouts = yield* readTableCount(sql, "workouts WHERE deleted_at IS NULL");
+    const scheduledRuns = yield* readTableCount(sql, "scheduled_runs");
+    return { runs, routes, stretches, shoes, workouts, scheduledRuns };
   });
 
 /** Reads the user's scheduled account deletion timestamp and stored item counts. */

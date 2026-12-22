@@ -40,6 +40,7 @@ public enum CpConsent {
         guard let fittedWatts, let currentWatts, fittedWatts.isFinite, currentWatts.isFinite, fittedWatts > 0, currentWatts > 0 else {
             return nil
         }
+        guard max(fittedWatts, currentWatts, abs(keptFittedWatts ?? 0)) <= RunFormat.greatestValue else { return nil }
         let fitted = Int(fittedWatts.rounded())
         let current = Int(currentWatts.rounded())
         guard abs(fitted - current) >= thresholdWatts else { return nil }
