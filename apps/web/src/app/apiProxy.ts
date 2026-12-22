@@ -126,7 +126,7 @@ const browserResponse = (
 const SessionUser = Schema.Struct({ userId: Schema.String });
 
 /**
- * Tells if a write comes from a page of another user than the user of the
+ * Tells if a request comes from a page of another user than the user of the
  * session. All tabs of a browser share one session cookie, so a page can
  * outlive the session of its user. A request without `PAGE_USER_HEADER`
  * does not come from a page of the app.
@@ -158,7 +158,7 @@ const isOtherUser = (
     );
 };
 
-/** The 401 answer of the contract for a write from a page of another user. */
+/** The 401 answer of the contract for a request from a page of another user. */
 const otherUserAnswer = HttpServerResponse.json(
   { _tag: "@leveret/contract/Unauthorized", message: "The session belongs to another user." },
   { status: 401 },
@@ -176,7 +176,7 @@ const pathOf = (url: string): string => new URL(url, "http://proxy.invalid").pat
  * are `POST`, `PUT`, `PATCH` and `DELETE`. The answer keeps its status, its
  * body and its `set-cookie` headers, except that a session check loses its
  * `sessionToken` field. A write from a page on another origin answers 403
- * and does not reach the API. A write from a page of another user than the
+ * and does not reach the API. A request from a page of another user than the
  * user of the session answers 401 and does not reach the API either. A
  * transport failure answers 502.
  */

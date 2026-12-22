@@ -14,7 +14,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { handleWebRequest } from "../src/app/webRoutes.ts";
-import { prepareRoutes, samplePlan, sampleRun, unauthorized } from "./apiFake.ts";
+import { apiRoutes, prepareRoutes, samplePlan, sampleRun, unauthorized } from "./apiFake.ts";
 
 /** A marathon plan whose goal time is `goalSec`. */
 const planWithGoal = (goalSec: number): TrainingPlan => ({
@@ -235,6 +235,27 @@ describe("a session that ends while a page is open", () => {
         yield* play.click(signIn);
         yield* play.expect(signOut).toExist();
         expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Title")))).toBe("Hill reps");
+      }),
+    );
+  });
+});
+
+describe("the reads of a page", () => {
+  const api = apiRoutes(prepareRoutes);
+
+  const host = Layer.mergeAll(Router.memory({ routes: AppRoute, url: "/runs" }), api.layer).pipe(
+    Layer.provideMerge(TestHost.layer()),
+  );
+
+  layer(host)("/runs", (it) => {
+    it.effect("name the user of the page, so the proxy can refuse another user", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(Locator.text("Pace /km")).toExist();
+        const reads = Arr.filter(api.requests, ({ url }) => Str.endsWith("/runs")(url));
+        expect(Arr.map(reads, ({ headers }) => headers["x-leveret-user"])).toStrictEqual([
+          "user-1",
+        ]);
       }),
     );
   });

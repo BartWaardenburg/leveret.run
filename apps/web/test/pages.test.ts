@@ -530,6 +530,16 @@ describe("the API proxy", () => {
     }),
   );
 
+  it.effect("refuses a read from the page of another user", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes(signedInRoutes);
+      const headers = { "x-leveret-user": "user-2", cookie: COOKIE };
+      const response = yield* send("/api/runs", api.layer, { headers });
+      expect(response.status).toBe(401);
+      expect(urlsOf(api.requests)).toStrictEqual(["http://api.test/auth/session"]);
+    }),
+  );
+
   it.effect("forwards a PATCH from a page on the same origin with its body", () =>
     Effect.gen(function* () {
       const api = apiRoutes({
