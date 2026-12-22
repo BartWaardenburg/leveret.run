@@ -6,6 +6,7 @@
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Predicate from "effect/Predicate";
@@ -521,7 +522,7 @@ export class PlanGroup extends HttpApiGroup.make("plan")
     HttpApiEndpoint.post("generate", "/plan/generate", {
       payload: GeneratePlanRequest,
       success: GeneratePlanResponse,
-      error: [PlanRefusedError, ForbiddenError, ConflictError, InternalError],
+      error: [BadRequestError, PlanRefusedError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}
@@ -614,6 +615,15 @@ const openDocumentSchemas = (
   return { ...spec, components: { ...components, schemas } };
 };
 
+/**
+ * Gives a request that does not decode the body of a `BadRequestError` with
+ * status 400, on each endpoint. It declares no error, because an endpoint that
+ * reads no input cannot give one.
+ */
+export class RequestDecoding extends HttpApiMiddleware.Service<RequestDecoding>()(
+  "@leveret/contract/RequestDecoding",
+) {}
+
 /** The complete API of the Worker. */
 export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(HealthGroup)
@@ -633,6 +643,7 @@ export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(SettingsGroup)
   .add(PlanGroup)
   .add(AccountGroup)
+  .middleware(RequestDecoding)
   .annotateMerge(
     OpenApi.annotations({
       title: "Leveret API",

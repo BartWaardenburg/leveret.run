@@ -481,6 +481,23 @@ describe("the MCP endpoint", () => {
           result: { isError: false, structuredContent: { plan: { blockWeeks: [] } } },
         });
 
+        const badDate = yield* rpc(
+          planner.plaintext,
+          callTool("update_plan", {
+            ...PLAN,
+            adaptations: [
+              {
+                id: "a-1",
+                kind: "illness",
+                startDate: "2027-02-29",
+                endDate: "2027-03-07",
+                capacityPct: 0,
+              },
+            ],
+          }),
+        );
+        expect(badDate.body).toMatchObject({ result: { isError: true } });
+
         const readBack = yield* rpc(planner.plaintext, callTool("get_plan"));
         expect(readBack.body).toMatchObject({
           result: { structuredContent: { plan: { goalRace: null, adaptations: [] } } },

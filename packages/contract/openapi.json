@@ -3616,11 +3616,18 @@
             }
           },
           "400": {
-            "description": "PlanRefusedError",
+            "description": "BadRequestError | PlanRefusedError",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlanRefusedErrorEncoded"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PlanRefusedErrorEncoded"
+                    }
+                  ]
                 }
               }
             }
@@ -6459,7 +6466,8 @@
               "no-goal",
               "race-in-past",
               "race-too-far",
-              "no-cp"
+              "no-cp",
+              "invalid-date"
             ]
           },
           "message": {

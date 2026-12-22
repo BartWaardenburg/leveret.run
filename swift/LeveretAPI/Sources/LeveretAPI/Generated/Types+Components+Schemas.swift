@@ -3718,6 +3718,7 @@ extension Components {
                 case raceInPast = "race-in-past"
                 case raceTooFar = "race-too-far"
                 case noCp = "no-cp"
+                case invalidDate = "invalid-date"
             }
             /// - Remark: Generated from `#/components/schemas/PlanRefusedErrorEncoded/reason`.
             public var reason: Components.Schemas.PlanRefusedErrorEncoded.ReasonPayload

@@ -1,6 +1,6 @@
 /**
  * The routes of the API Worker: the `LeveretApi` of `@leveret/contract` with
- * its handlers and `SessionAuth` middleware.
+ * its handlers and its middleware.
  */
 import { ACCOUNT_DOCUMENT_VERSION, type AccountDeletionStatus } from "@leveret/contract/Account";
 import { LeveretApi } from "@leveret/contract/Api";
@@ -92,6 +92,7 @@ import {
 import { toPlannedForRun } from "../plan/present.ts";
 import { toPredictionDocument, toPredictionPoint } from "../prediction/document.ts";
 import { noWeather, type WeatherLookup } from "../weather/WeatherKit.ts";
+import { requestDecodingLayer } from "./requestDecoding.ts";
 import { planInputProblem, settingsInputProblem, toRunSummary } from "./documents.ts";
 import type { TileBackend } from "./tileRoutes.ts";
 import { DeletedRunIdError } from "../userStore/schema.ts";
@@ -1834,7 +1835,7 @@ export const makeApiRoutes = (
       planHandlers,
       accountHandlers,
     ]),
-    Layer.provide(sessionAuthLayer),
+    Layer.provide([sessionAuthLayer, requestDecodingLayer]),
   );
 };
 

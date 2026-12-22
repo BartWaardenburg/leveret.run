@@ -15247,13 +15247,58 @@ public enum Operations {
             public struct BadRequest: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/plan/generate/POST/responses/400/content`.
                 @frozen public enum Body: Sendable, Hashable {
+                    /// - Remark: Generated from `#/paths/plan/generate/POST/responses/400/content/json`.
+                    public struct JsonPayload: Codable, Hashable, Sendable {
+                        /// - Remark: Generated from `#/paths/plan/generate/POST/responses/400/content/json/value1`.
+                        public var value1: Components.Schemas.BadRequestErrorEncoded?
+                        /// - Remark: Generated from `#/paths/plan/generate/POST/responses/400/content/json/value2`.
+                        public var value2: Components.Schemas.PlanRefusedErrorEncoded?
+                        /// Creates a new `JsonPayload`.
+                        ///
+                        /// - Parameters:
+                        ///   - value1:
+                        ///   - value2:
+                        public init(
+                            value1: Components.Schemas.BadRequestErrorEncoded? = nil,
+                            value2: Components.Schemas.PlanRefusedErrorEncoded? = nil
+                        ) {
+                            self.value1 = value1
+                            self.value2 = value2
+                        }
+                        public init(from decoder: any Swift.Decoder) throws {
+                            var errors: [any Swift.Error] = []
+                            do {
+                                self.value1 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            do {
+                                self.value2 = try .init(from: decoder)
+                            } catch {
+                                errors.append(error)
+                            }
+                            try Swift.DecodingError.verifyAtLeastOneSchemaIsNotNil(
+                                [
+                                    self.value1,
+                                    self.value2
+                                ],
+                                type: Self.self,
+                                codingPath: decoder.codingPath,
+                                errors: errors
+                            )
+                        }
+                        public func encode(to encoder: any Swift.Encoder) throws {
+                            try self.value1?.encode(to: encoder)
+                            try self.value2?.encode(to: encoder)
+                        }
+                    }
                     /// - Remark: Generated from `#/paths/plan/generate/POST/responses/400/content/application\/json`.
-                    case json(Components.Schemas.PlanRefusedErrorEncoded)
+                    case json(Operations.Plan_generate.Output.BadRequest.Body.JsonPayload)
                     /// The associated value of the enum case if `self` is `.json`.
                     ///
                     /// - Throws: An error if `self` is not `.json`.
                     /// - SeeAlso: `.json`.
-                    public var json: Components.Schemas.PlanRefusedErrorEncoded {
+                    public var json: Operations.Plan_generate.Output.BadRequest.Body.JsonPayload {
                         get throws {
                             switch self {
                             case let .json(body):
@@ -15272,7 +15317,7 @@ public enum Operations {
                     self.body = body
                 }
             }
-            /// PlanRefusedError
+            /// BadRequestError | PlanRefusedError
             ///
             /// - Remark: Generated from `#/paths//plan/generate/post(plan.generate)/responses/400`.
             ///
