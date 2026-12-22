@@ -1,4 +1,8 @@
 /** Synthetic runs for store and route tests. */
+import type { UploadRecordingRequest } from "@leveret/contract/Recording";
+import { encodeRecording } from "@leveret/ingest/RecordingCodec";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import type { RecordRunInput } from "../../src/userStore/schema.ts";
 
 /** A 30 minute run at 270 W whose power curve gives a critical power of 270 W. */
@@ -45,3 +49,45 @@ export const runInput = (
   originalSha256: `original-${id}`,
   ...overrides,
 });
+
+/** The upload of a watch recording of 60 seconds at `powerW`. */
+export const recordingUpload = (
+  runId: string,
+  preparedRunId: string,
+  startedAt: number,
+  powerW = 250,
+): Effect.Effect<UploadRecordingRequest> =>
+  Effect.gen(function* () {
+    const seconds = Arr.range(0, 59);
+    const constant = (value: number): ReadonlyArray<number> => Arr.map(seconds, () => value);
+    const encoded = yield* Effect.orDie(
+      encodeRecording({
+        header: {
+          version: 1,
+          runId,
+          preparedRunId,
+          powerSource: "pod",
+          device: "Watch",
+          startedAt,
+          sampleRateHz: 1,
+          columns: ["elapsedSec", "powerW", "heartRateBpm", "speedMps", "distanceM"],
+          stepEvents: [],
+        },
+        samples: {
+          elapsedSec: seconds,
+          powerW: constant(powerW),
+          heartRateBpm: constant(150),
+          speedMps: constant(3),
+          cadenceSpm: constant(176),
+          altitudeM: constant(10),
+          distanceM: Arr.map(seconds, (second) => second * 3),
+          lat: constant(52.3),
+          lon: constant(4.9),
+        },
+      }),
+    );
+    return {
+      sha256: encoded.sha256,
+      recordingBase64: Buffer.from(encoded.bytes).toString("base64"),
+    };
+  });

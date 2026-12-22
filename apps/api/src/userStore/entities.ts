@@ -42,13 +42,14 @@ import {
   type StoredUpdateSettingsInput,
   type StoredUpdateShoeInput,
   UserStoreError,
+  type StaleZoneFillError,
   type UserStoreMigrationError,
   type UserStoreSql,
 } from "./schema.ts";
 import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
 import { releaseRoute } from "./runLink.ts";
 import { decodeRow, incrementChangeSeq, migrateStore, readTimeZone } from "./store.ts";
-import { fillRunZones, type ZoneFillLoad } from "./zoneFill.ts";
+import { fillRunZones, freshFillRuns, type ZoneFill } from "./zoneFill.ts";
 
 const NullableFinite = Schema.NullOr(Schema.Finite);
 const NullableString = Schema.NullOr(Schema.String);
@@ -748,16 +749,23 @@ const mergeSettings = (
 /**
  * Merges partial settings updates into the singleton `user_settings` row. A
  * patch with a time zone also gives that zone to each run without one.
- * `loads` holds the loads that the caller computed from the samples.
+ * `fill` holds the loads that the caller computed from the samples. The
+ * write fails when the store changed after the caller read it.
  */
 export const updateSettings = <R>(
   sql: UserStoreSql<R>,
   patch: StoredUpdateSettingsInput,
-  loads: ReadonlyArray<ZoneFillLoad> = [],
-): Effect.Effect<StoredSettings, UserStoreError | UserStoreMigrationError, R> =>
+  fill: ZoneFill | null = null,
+): Effect.Effect<
+  StoredSettings,
+  StaleZoneFillError | UserStoreError | UserStoreMigrationError,
+  R
+> =>
   sql.transaction(
     Effect.gen(function* () {
       const current = yield* getSettings(sql);
+      const fillRuns =
+        patch.timeZone === undefined ? [] : yield* freshFillRuns(sql, patch.timeZone, fill);
       const changeSeq = yield* incrementChangeSeq(sql);
       const next = mergeSettings(current, patch, changeSeq);
       const zoneBoundariesJson = yield* encodeJsonField(
@@ -795,9 +803,7 @@ export const updateSettings = <R>(
           changeSeq,
         ],
       );
-      if (patch.timeZone !== undefined) {
-        yield* fillRunZones(sql, next.timeZone, changeSeq, loads);
-      }
+      yield* fillRunZones(sql, fillRuns, next.timeZone, changeSeq, fill?.loads ?? []);
 
       return next;
     }),

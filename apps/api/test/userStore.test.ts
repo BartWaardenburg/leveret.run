@@ -115,6 +115,16 @@ describe("user store SQLite migrations and change counter", () => {
       expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE name = 'planned_runs'")).toEqual(
         [],
       );
+
+      // The change number goes on from the value of the old store.
+      const changes = [
+        (yield* updateSettings(sql, { distanceUnit: "km" })).changeSeq,
+        (yield* recordRun(sql, runInput("new-run", "2026-10-20T08:00:00Z"))).changeSeq,
+        (yield* deleteRun(sql, "old-run"))?.changeSeq,
+        (yield* applyScheduledRuns(sql, [{ type: "delete", id: "s-1", baseRevision: 1 }], 1))
+          .changeSeq,
+      ];
+      expect(changes).toEqual([5, 6, 7, 8]);
     }).pipe(Effect.scoped),
   );
 
@@ -359,6 +369,7 @@ describe("user store SQLite migrations and change counter", () => {
         const sameHash = yield* recordWatchRecording(sql, baseInput);
         expect(sameHash).toEqual({
           status: "deduplicated",
+          deleted: false,
           runId: "watch-run-1",
           sha256: hashA,
           changeSeq: 1,
@@ -370,6 +381,7 @@ describe("user store SQLite migrations and change counter", () => {
         });
         expect(differentHash).toEqual({
           status: "conflict",
+          deleted: false,
           runId: "watch-run-1",
           existingSha256: hashA,
         });

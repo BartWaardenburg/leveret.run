@@ -6,7 +6,6 @@ import { RunDetailDocument, RunListDocument } from "@leveret/contract/Runs";
 import { ScheduledRunListDocument, ScheduledRunResponse } from "@leveret/contract/ScheduledRuns";
 import { SettingsDocument } from "@leveret/contract/Settings";
 import { WorkoutCatalogueDocument, WorkoutResponse } from "@leveret/contract/Workouts";
-import { encodeRecording } from "@leveret/ingest/RecordingCodec";
 import { decodePolyline, encodePolyline, nearestSegment, offsetPoint } from "@leveret/models/Route";
 import scheduledRunsVector from "../../../packages/contract/vectors/scheduled-runs.json" with { type: "json" };
 import { instantiate } from "@leveret/workouts/catalogue/index";
@@ -21,7 +20,7 @@ import { compileForRunner } from "../src/plan/compile.ts";
 import { addDays } from "../src/time/localDate.ts";
 import { recordRun } from "../src/userStore/store.ts";
 import { openPlanApi, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
-import { runInput } from "./support/runs.ts";
+import { recordingUpload, runInput } from "./support/runs.ts";
 
 const FULL = "full-token";
 const WATCH = "watch-token";
@@ -77,42 +76,6 @@ const openPlannedApi = Effect.gen(function* () {
     });
   return { ...api, today, createRoute, schedule };
 });
-
-const recordingUpload = (runId: string, preparedRunId: string, startedAt: number) =>
-  Effect.gen(function* () {
-    const seconds = Arr.range(0, 59);
-    const constant = (value: number): ReadonlyArray<number> => Arr.map(seconds, () => value);
-    const encoded = yield* Effect.orDie(
-      encodeRecording({
-        header: {
-          version: 1,
-          runId,
-          preparedRunId,
-          powerSource: "pod",
-          device: "Watch",
-          startedAt,
-          sampleRateHz: 1,
-          columns: ["elapsedSec", "powerW", "heartRateBpm", "speedMps", "distanceM"],
-          stepEvents: [],
-        },
-        samples: {
-          elapsedSec: seconds,
-          powerW: constant(250),
-          heartRateBpm: constant(150),
-          speedMps: constant(3),
-          cadenceSpm: constant(176),
-          altitudeM: constant(10),
-          distanceM: Arr.map(seconds, (second) => second * 3),
-          lat: constant(52.3),
-          lon: constant(4.9),
-        },
-      }),
-    );
-    return {
-      sha256: encoded.sha256,
-      recordingBase64: Buffer.from(encoded.bytes).toString("base64"),
-    };
-  });
 
 describe("the prepared runs of a scheduled plan", () => {
   it.effect("gives an empty list without a scheduled run", () =>

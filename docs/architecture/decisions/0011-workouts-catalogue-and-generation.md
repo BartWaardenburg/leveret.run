@@ -45,6 +45,8 @@ Export formats come later, each as one function from this model: WorkoutKit (for
 - A scheduled run holds a snapshot of its workout. An edit of the saved workout changes the snapshot of each planned run of today and later. A done run, a skipped run and a run of the past keep their snapshot.
 - The server compiles the snapshot at each read, so a new critical power changes the targets of the runs to come.
 - The critical power is the manual value when the runner set one, and else the last fitted value.
+- A manual critical power is from 50 to 1 000 watts. Another value gives 400. The server ignores a stored value outside this range.
+- Each compiled target of power stays from 10 to 3 000 watts.
 
 ### Planned totals
 
@@ -52,7 +54,7 @@ Export formats come later, each as one function from this model: WorkoutKit (for
 
 ### Limits of a workout
 
-The server refuses a workout outside these limits with 400:
+The server refuses a workout outside these limits with 400. The read of a stored snapshot applies the same limits:
 
 | Value                | Limit                                                                     |
 | -------------------- | ------------------------------------------------------------------------- |

@@ -5,12 +5,13 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { zoneFillLoads } from "../src/http/zoneFillLoads.ts";
-import { getRecords, updateSettings } from "../src/userStore/entities.ts";
+import { createShoe, getRecords, getSettings, updateSettings } from "../src/userStore/entities.ts";
 import type { RecordRunInput, UserStoreSql } from "../src/userStore/schema.ts";
-import { getRun, listRuns, recordRun } from "../src/userStore/store.ts";
+import { applyRunMetricsUpdate, getRun, listRuns, recordRun } from "../src/userStore/store.ts";
 import { listZoneFillRuns } from "../src/userStore/zoneFill.ts";
+import { openPlanApiWith } from "./support/plan.ts";
 import { runInput } from "./support/runs.ts";
-import { openMemoryStore } from "./support/userStore.ts";
+import { openMemoryStore, setTimeZone } from "./support/userStore.ts";
 
 const AMSTERDAM = "Europe/Amsterdam";
 
@@ -73,6 +74,9 @@ const RUNS: ReadonlyArray<RecordRunInput> = [
   runInput("import", "2026-12-19T09:00:00Z", { bestPowers: curveOf(310) }),
 ];
 
+/** A run whose critical power also appears with the fill. */
+const ARRIVAL = short("arrival", "2026-08-31T16:00:00Z", { timeZone: AMSTERDAM });
+
 /** A store with `RUNS` as a server before migration 10 left them. */
 const openLegacyStore = Effect.gen(function* () {
   const sql = yield* openMemoryStore;
@@ -90,7 +94,7 @@ const openDirectStore = Effect.gen(function* () {
 
 /** The sample object of a run, as the ingest writes it to R2. */
 const sampleObject = (key: string): Effect.Effect<Uint8Array | null, InternalError> => {
-  const run = Arr.findFirst(RUNS, (candidate) => candidate.sampleObjectKey === key);
+  const run = Arr.findFirst([...RUNS, ARRIVAL], (candidate) => candidate.sampleObjectKey === key);
   if (Option.isNone(run)) {
     return Effect.succeed(null);
   }
@@ -126,10 +130,10 @@ describe("the zone of the runs from before migration 10", () => {
       expect(yield* cpOf(filled, "appears")).toBeNull();
       expect(yield* cpOf(filled, "disappears")).toBeGreaterThan(0);
 
-      const runs = yield* listZoneFillRuns(filled, AMSTERDAM);
+      const { changeSeq, runs } = yield* listZoneFillRuns(filled, AMSTERDAM);
       const loads = yield* zoneFillLoads(runs, sampleObject);
       expect(loads).toHaveLength(runs.length);
-      yield* updateSettings(filled, { timeZone: AMSTERDAM }, loads);
+      yield* updateSettings(filled, { timeZone: AMSTERDAM }, { changeSeq, loads });
 
       expect(yield* cpOf(filled, "appears")).toBeGreaterThan(0);
       expect(yield* cpOf(filled, "disappears")).toBeNull();
@@ -141,10 +145,10 @@ describe("the zone of the runs from before migration 10", () => {
     Effect.gen(function* () {
       const direct = yield* openDirectStore;
       const filled = yield* openLegacyStore;
-      const runs = yield* listZoneFillRuns(filled, AMSTERDAM);
+      const { changeSeq, runs } = yield* listZoneFillRuns(filled, AMSTERDAM);
       const loads = yield* zoneFillLoads(runs, () => Effect.succeed(null));
       expect(loads).toEqual([]);
-      yield* updateSettings(filled, { timeZone: AMSTERDAM }, loads);
+      yield* updateSettings(filled, { timeZone: AMSTERDAM }, { changeSeq, loads });
       const expected = yield* listRuns(direct);
       const actual = yield* listRuns(filled);
       for (const [index, run] of actual.entries()) {
@@ -159,12 +163,101 @@ describe("the zone of the runs from before migration 10", () => {
     Effect.gen(function* () {
       const sql = yield* openLegacyStore;
       yield* recordRun(sql, runInput("new", "2026-12-22T23:30:00Z"));
-      yield* updateSettings(sql, { timeZone: AMSTERDAM });
+      yield* setTimeZone(sql, AMSTERDAM);
       expect(yield* getRun(sql, "new")).toMatchObject({
         timeZone: "UTC",
         localDate: "2026-12-22",
       });
-      expect(yield* listZoneFillRuns(sql, "Asia/Tokyo")).toEqual([]);
+      expect((yield* listZoneFillRuns(sql, "Asia/Tokyo")).runs).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("a write during the zone fill", () => {
+  /** The API on the first runs of a store from before migration 10. `onRead` runs before each sample read. */
+  const openFillApi = (onRead: (sql: UserStoreSql, read: number) => Effect.Effect<unknown>) =>
+    Effect.gen(function* () {
+      let reads = 0;
+      const api = yield* openPlanApiWith({
+        adapt: (backend, sql) => ({
+          ...backend,
+          getRunObject: (key) =>
+            Effect.gen(function* () {
+              const bytes = yield* sampleObject(key);
+              reads += 1;
+              yield* onRead(sql, reads);
+              return bytes;
+            }),
+        }),
+      });
+      yield* Effect.orDie(Effect.forEach(Arr.take(RUNS, 3), (run) => recordRun(api.sql, run)));
+      yield* Effect.orDie(api.sql.exec("UPDATE runs SET time_zone = NULL, local_date = NULL"));
+      return {
+        ...api,
+        setZone: api.call("full-token", "PATCH", "/settings", { timeZone: AMSTERDAM }),
+        readCount: () => reads,
+      };
+    });
+
+  const trimAppears = (sql: UserStoreSql) =>
+    Effect.gen(function* () {
+      const run = yield* getRun(sql, "appears");
+      return yield* applyRunMetricsUpdate(sql, "appears", {
+        durationSec: 12,
+        distanceM: 40,
+        averagePowerW: 316,
+        maxPowerW: 322,
+        averageHeartRateBpm: null,
+        maxHeartRateBpm: null,
+        averageSpeedMps: null,
+        averageCadenceSpm: null,
+        elevationGainM: null,
+        signature64: run?.signature64 ?? { paceSecPerKm: [], heartRateBpm: [] },
+        bestPowers: [{ durationSec: 5, watts: 320 }],
+        bestEfforts: [],
+        decouplingPct: null,
+        efficiencyWPerBpm: null,
+        powerW: Arr.map(Arr.range(0, 12), (index) => 310 + index),
+        trimStartSec: 0,
+        trimEndSec: 12,
+        originalDurationSec: 41,
+      });
+    });
+
+  const writes = [
+    { name: "a trim", write: (sql: UserStoreSql) => Effect.asVoid(trimAppears(sql)) },
+    {
+      name: "a new run",
+      write: (sql: UserStoreSql) => Effect.asVoid(recordRun(sql, ARRIVAL)),
+    },
+  ];
+  for (const { name, write } of writes) {
+    it.effect(`gives the values of a direct ingest after ${name}`, () =>
+      Effect.gen(function* () {
+        const direct = yield* openMemoryStore;
+        yield* updateSettings(direct, { timeZone: AMSTERDAM });
+        yield* Effect.forEach(Arr.take(RUNS, 3), (run) => recordRun(direct, run));
+        yield* write(direct);
+
+        const { setZone, sql } = yield* openFillApi((store, read) =>
+          read === 1 ? Effect.orDie(write(store)) : Effect.void,
+        );
+        expect((yield* setZone).status).toBe(200);
+        expect(yield* derivedTables(sql)).toEqual(yield* derivedTables(direct));
+      }).pipe(Effect.scoped),
+    );
+  }
+
+  it.effect("stops after 3 attempts and keeps the settings and the runs", () =>
+    Effect.gen(function* () {
+      const { readCount, setZone, sql } = yield* openFillApi((store, read) =>
+        Effect.orDie(createShoe(store, `shoe-${read}`, { brand: "Brand", model: "Model" })),
+      );
+      const before = yield* derivedTables(sql);
+      expect((yield* setZone).status).toBe(500);
+      expect(readCount()).toBe(6);
+      expect((yield* getSettings(sql)).timeZone).toBe("UTC");
+      expect(yield* derivedTables(sql)).toEqual(before);
     }).pipe(Effect.scoped),
   );
 });

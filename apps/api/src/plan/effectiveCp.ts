@@ -3,7 +3,7 @@
  * phone apply the same rule, so a workout has one set of targets on each
  * screen and on the watch.
  */
-import type { CpMode } from "@leveret/contract/Settings";
+import { type CpMode, MAX_MANUAL_CP_WATTS, MIN_MANUAL_CP_WATTS } from "@leveret/contract/Settings";
 
 /** The settings that choose between the fitted and the manual critical power. */
 interface CpSettings {
@@ -11,8 +11,9 @@ interface CpSettings {
   readonly manualCpWatts: number | null;
 }
 
-const positive = (watts: number | null): number | null =>
-  watts !== null && watts > 0 ? watts : null;
+/** A stored value outside the range counts as none, because its targets are not usable. */
+const usable = (watts: number | null): number | null =>
+  watts !== null && watts >= MIN_MANUAL_CP_WATTS && watts <= MAX_MANUAL_CP_WATTS ? watts : null;
 
 /** The manual critical power in manual mode, else the fitted one. `null` when the runner has none. */
 export const effectiveCpWatts = (
@@ -20,5 +21,5 @@ export const effectiveCpWatts = (
   fittedCpWatts: number | null,
 ): number | null =>
   settings.cpMode === "manual"
-    ? (positive(settings.manualCpWatts) ?? positive(fittedCpWatts))
-    : positive(fittedCpWatts);
+    ? (usable(settings.manualCpWatts) ?? usable(fittedCpWatts))
+    : usable(fittedCpWatts);

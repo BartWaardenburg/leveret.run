@@ -20,12 +20,12 @@ import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import vector from "../../../packages/contract/vectors/plan-api.json" with { type: "json" };
-import { plannedForRun } from "../src/plan/service.ts";
+import { toPlannedForRun } from "../src/plan/present.ts";
 import { createRoute, updateSettings } from "../src/userStore/entities.ts";
+import { getPlannedForRun } from "../src/userStore/scheduledRuns.ts";
 import { recordRun } from "../src/userStore/store.ts";
 import { openPlanApiAt, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
 import { runInput } from "./support/runs.ts";
-import { makeMemoryPlan } from "./support/userStore.ts";
 
 const NOW = Date.parse("2026-12-21T09:00:00.000Z");
 
@@ -169,13 +169,11 @@ describe("the vector of the plan endpoints", () => {
           response: reply.body,
         };
       }
-      const planned = yield* plannedForRun(
-        makeMemoryPlan(() => sql),
-        "user-1",
-        "run-1",
-      );
+      const source = yield* getPlannedForRun(sql, "run-1", NOW);
       exchanges["plannedForRun"] = {
-        response: yield* Schema.encodeUnknownEffect(PlannedForRun)(planned),
+        response: yield* Schema.encodeUnknownEffect(PlannedForRun)(
+          source === null ? null : toPlannedForRun(source),
+        ),
       };
 
       expect(yield* encode(exchanges)).not.toContain("null");

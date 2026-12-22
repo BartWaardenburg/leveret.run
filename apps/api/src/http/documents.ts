@@ -5,6 +5,8 @@
 import type { PutTrainingPlanRequest } from "@leveret/contract/Plan";
 import type { RunSummary } from "@leveret/contract/Runs";
 import {
+  MAX_MANUAL_CP_WATTS,
+  MIN_MANUAL_CP_WATTS,
   MAX_ZONE_BOUNDARY_PCT,
   MIN_ZONE_BOUNDARY_PCT,
   type UpdateSettingsRequest,
@@ -88,12 +90,18 @@ const zoneBoundariesProblem = (boundaries: ReadonlyArray<number>): string | null
     : null;
 };
 
+const manualCpProblem = (watts: number | null | undefined): string | null =>
+  typeof watts === "number" && (watts < MIN_MANUAL_CP_WATTS || watts > MAX_MANUAL_CP_WATTS)
+    ? `Manual critical power must be from ${MIN_MANUAL_CP_WATTS} to ${MAX_MANUAL_CP_WATTS} watts.`
+    : null;
+
 /** The domain problem of a settings update, or `null` when the update is valid. */
 export const settingsInputProblem = (patch: UpdateSettingsRequest): string | null => {
   if (patch.timeZone !== undefined && !isTimeZone(patch.timeZone)) {
     return `Time zone ${patch.timeZone} is not known.`;
   }
-  return patch.zoneBoundariesPct === undefined
-    ? null
+  const cpProblem = manualCpProblem(patch.manualCpWatts);
+  return cpProblem !== null || patch.zoneBoundariesPct === undefined
+    ? cpProblem
     : zoneBoundariesProblem(patch.zoneBoundariesPct);
 };

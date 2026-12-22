@@ -41,7 +41,7 @@ import { routingConfig } from "./routing/config.ts";
 import { makeRouteService } from "./routing/service.ts";
 import { fetchValhallaSend, makeValhallaClient } from "./routing/valhalla.ts";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
-import { PlanWriteError, UserStoreError } from "./userStore/schema.ts";
+import { PlanWriteError, StaleZoneFillError, UserStoreError } from "./userStore/schema.ts";
 import { UserStore, UserStoreLive } from "./UserStore.ts";
 import { makeWeatherKit, noWeather, weatherKitConfig } from "./weather/WeatherKit.ts";
 
@@ -279,14 +279,6 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
-      getPlannedForRun: (userId, runId, nowMs) =>
-        userStores
-          .getByName(userId)
-          .getPlannedForRun(runId, nowMs)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
     });
 
     const apiBackendFor = (context: Context.Context<RuntimeContext>): ApiBackend => ({
@@ -355,6 +347,30 @@ export default class Api extends Cloudflare.Worker<Api>()(
         userStores
           .getByName(userId)
           .getRun(runId)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getRecordingHash: (userId, runId) =>
+        userStores
+          .getByName(userId)
+          .getRecordingHash(runId)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getRunDocument: (userId, runId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .getRunDocument(runId, nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getExportSource: (userId) =>
+        userStores
+          .getByName(userId)
+          .getExportSource()
           .pipe(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
@@ -471,18 +487,22 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
-      updateSettings: (userId, patch, loads) =>
+      updateSettings: (userId, patch, fill) =>
         userStores
           .getByName(userId)
-          .updateSettings(patch, loads)
+          .updateSettings(patch, fill)
           .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.mapError((error) =>
+              Schema.is(StaleZoneFillError)(error)
+                ? error
+                : new InternalError({ message: String(error) }),
+            ),
             Effect.provideContext(context),
           ),
-      applyRunMetricsUpdate: (userId, runId, update) =>
+      updateRunMetrics: (userId, runId, update, nowMs) =>
         userStores
           .getByName(userId)
-          .applyRunMetricsUpdate(runId, update)
+          .updateRunMetrics(runId, update, nowMs)
           .pipe(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),

@@ -279,7 +279,7 @@ describe("a bad stored row", () => {
         {
           token: FULL,
           path: `/scheduled-runs?from=${today}&to=${today}`,
-          part: { runs: [{ id: "good" }, { id: "huge" }, { id: "route" }] },
+          part: { runs: [{ id: "good" }, { id: "route" }] },
         },
         { token: WATCH, path: "/runs/next", part: {} },
         { token: WATCH, path: "/prepared-runs", part: { routes: [] } },

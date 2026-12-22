@@ -878,7 +878,7 @@
         }
       ],
       "deletedIds": ["s-4"],
-      "changeSeq": 11
+      "changeSeq": 12
     }
   },
   "listWorkouts": {
@@ -3048,14 +3048,14 @@
     "response": {
       "version": 1,
       "deletedScheduledRunId": "s-3",
-      "changeSeq": 12
+      "changeSeq": 13
     }
   },
   "deleteWorkout": {
     "response": {
       "version": 1,
       "deletedWorkoutId": "w-2",
-      "changeSeq": 13
+      "changeSeq": 14
     }
   },
   "plannedForRun": {

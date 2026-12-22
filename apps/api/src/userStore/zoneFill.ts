@@ -8,10 +8,16 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
-import type { UserStoreError, UserStoreMigrationError, UserStoreSql } from "./schema.ts";
+import {
+  StaleZoneFillError,
+  type UserStoreError,
+  type UserStoreMigrationError,
+  type UserStoreSql,
+} from "./schema.ts";
 import {
   decodeRow,
   migrateStore,
+  readMetaInteger,
   recomputeFitnessDaily,
   rescaledLoad,
   type StoredLoad,
@@ -52,10 +58,22 @@ export interface ZoneFillRun extends StoredLoad {
 /** The load of a run for a fitted critical power, computed from its samples. */
 export interface ZoneFillLoad {
   readonly runId: string;
-  readonly leveretCpWatts: number | null;
   readonly load: number;
 }
 
+/** The runs whose loads a fill needs, and the `change_seq` of the store at the read. */
+export interface ZoneFillPlan {
+  readonly changeSeq: number;
+  readonly runs: ReadonlyArray<ZoneFillRun>;
+}
+
+/** The loads of a fill, computed from the plan at `changeSeq`. */
+export interface ZoneFill {
+  readonly changeSeq: number;
+  readonly loads: ReadonlyArray<ZoneFillLoad>;
+}
+
+/** A run that a fill changes. */
 interface FilledRun extends ZoneFillRun {
   readonly date: string;
   /** The run gets the zone. Another run in the list keeps its own zone. */
@@ -158,26 +176,43 @@ const planFill = <R>(
 export const listZoneFillRuns = <R>(
   sql: UserStoreSql<R>,
   timeZone: string,
-): Effect.Effect<ReadonlyArray<ZoneFillRun>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<ZoneFillPlan, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql);
+      const runs = yield* planFill(sql, timeZone);
+      return {
+        changeSeq: yield* readMetaInteger(sql, "change_seq"),
+        runs: Arr.filter(runs, (run) => run.previousCpWatts !== run.leveretCpWatts),
+      };
+    }),
+  );
+
+/**
+ * The runs that a write of `timeZone` changes. The loads of the caller hold
+ * only for the store that the caller read, so another `change_seq` fails.
+ */
+export const freshFillRuns = <R>(
+  sql: UserStoreSql<R>,
+  timeZone: string,
+  fill: ZoneFill | null,
+): Effect.Effect<ReadonlyArray<FilledRun>, StaleZoneFillError | UserStoreError, R> =>
   Effect.gen(function* () {
-    yield* migrateStore(sql);
     const runs = yield* planFill(sql, timeZone);
-    return Arr.filter(runs, (run) => run.previousCpWatts !== run.leveretCpWatts);
+    if (runs.length > 0 && fill?.changeSeq !== (yield* readMetaInteger(sql, "change_seq"))) {
+      return yield* new StaleZoneFillError({ message: "The runs changed during the zone fill." });
+    }
+    return runs;
   });
 
 /**
  * The load of a run after the fill. A run without a load from its samples
  * takes the stored load for the new critical power.
  */
-const filledLoad = (run: FilledRun, loads: ReadonlyMap<string, ZoneFillLoad>): number => {
-  if (run.previousCpWatts === run.leveretCpWatts) {
-    return run.load;
-  }
-  const computed = loads.get(run.runId);
-  return computed !== undefined && computed.leveretCpWatts === run.leveretCpWatts
-    ? computed.load
-    : rescaledLoad(run, run.previousCpWatts, run.leveretCpWatts);
-};
+const filledLoad = (run: FilledRun, loads: ReadonlyMap<string, number>): number =>
+  run.previousCpWatts === run.leveretCpWatts
+    ? run.load
+    : (loads.get(run.runId) ?? rescaledLoad(run, run.previousCpWatts, run.leveretCpWatts));
 
 const writeZone = <R>(
   sql: UserStoreSql<R>,
@@ -195,19 +230,19 @@ const writeZone = <R>(
   });
 
 /**
- * Gives each run without a time zone the zone of the runner and its local
+ * Gives each run of `runs` without a time zone the zone of the runner and its local
  * date, and computes the critical power, the load and the daily series of
  * these days again. A store without such a run stays as it is.
  */
 export const fillRunZones = <R>(
   sql: UserStoreSql<R>,
+  runs: ReadonlyArray<FilledRun>,
   timeZone: string,
   changeSeq: number,
   loads: ReadonlyArray<ZoneFillLoad>,
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
-    const runs = yield* planFill(sql, timeZone);
-    const loadByRun = new Map(Arr.map(loads, (entry) => [entry.runId, entry] as const));
+    const loadByRun = new Map(Arr.map(loads, (entry) => [entry.runId, entry.load] as const));
     for (const run of runs) {
       const load = filledLoad(run, loadByRun);
       if (run.takesZone) {

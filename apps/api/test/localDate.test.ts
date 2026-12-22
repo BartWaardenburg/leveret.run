@@ -18,7 +18,7 @@ import {
   recordWatchRecording,
 } from "../src/userStore/store.ts";
 import { runInput } from "./support/runs.ts";
-import { openMemoryStore } from "./support/userStore.ts";
+import { openMemoryStore, setTimeZone } from "./support/userStore.ts";
 
 const day = (iso: string, zone: string): string => localDateOf(Date.parse(iso), zone);
 
@@ -95,7 +95,7 @@ describe("the local date of a stored run", () => {
   it.effect("takes the zone of the settings when the client sends none or an unknown one", () =>
     Effect.gen(function* () {
       const sql = yield* openMemoryStore;
-      yield* updateSettings(sql, { timeZone: "Europe/Amsterdam" });
+      yield* setTimeZone(sql, "Europe/Amsterdam");
       yield* recordRun(sql, runInput("none", MONDAY_0030));
       yield* recordRun(
         sql,
@@ -113,10 +113,10 @@ describe("the local date of a stored run", () => {
   it.effect("keeps the stored day when the runner changes the zone later", () =>
     Effect.gen(function* () {
       const sql = yield* openMemoryStore;
-      yield* updateSettings(sql, { timeZone: "Europe/Amsterdam" });
+      yield* setTimeZone(sql, "Europe/Amsterdam");
       yield* recordRun(sql, runInput("home", MONDAY_0030));
       const before = yield* getRun(sql, "home");
-      yield* updateSettings(sql, { timeZone: "America/New_York" });
+      yield* setTimeZone(sql, "America/New_York");
       expect(yield* getRun(sql, "home")).toEqual(before);
     }).pipe(Effect.scoped),
   );
@@ -139,7 +139,7 @@ describe("the local date of a stored run", () => {
         yield* updateSettings(sql, { distanceUnit: "mi" });
         expect((yield* getRun(sql, "late"))?.localDate).toBe("2026-12-20");
 
-        yield* updateSettings(sql, { timeZone: "Europe/Amsterdam" });
+        yield* setTimeZone(sql, "Europe/Amsterdam");
         expect(yield* getRun(sql, "late")).toMatchObject({
           localDate: "2026-12-21",
           timeZone: "Europe/Amsterdam",
@@ -160,8 +160,8 @@ describe("the local date of a stored run", () => {
         ]);
 
         const runs = yield* listRuns(sql);
-        yield* updateSettings(sql, { timeZone: "Europe/Amsterdam" });
-        yield* updateSettings(sql, { timeZone: "Asia/Tokyo" });
+        yield* setTimeZone(sql, "Europe/Amsterdam");
+        yield* setTimeZone(sql, "Asia/Tokyo");
         expect(yield* listRuns(sql)).toEqual(runs);
         expect(yield* getFitnessReport(sql)).toEqual(report);
       }).pipe(Effect.scoped),
@@ -170,7 +170,7 @@ describe("the local date of a stored run", () => {
   it.effect("keeps the local day in the daily load after the delete of another run", () =>
     Effect.gen(function* () {
       const sql = yield* openMemoryStore;
-      yield* updateSettings(sql, { timeZone: "Europe/Amsterdam" });
+      yield* setTimeZone(sql, "Europe/Amsterdam");
       yield* recordRun(sql, runInput("stay", MONDAY_0030));
       yield* recordRun(sql, runInput("gone", "2026-12-19T11:00:00.000Z"));
       yield* deleteRun(sql, "gone");

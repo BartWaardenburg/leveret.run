@@ -5,6 +5,7 @@ import type { ScheduledRunOperation, StoredScheduledRun } from "@leveret/contrac
 import type { PutWorkoutRequest, SavedWorkout } from "@leveret/contract/Workouts";
 import { DurableObjectStorageError } from "alchemy/Workers/Workerd/DurableObjectStorage";
 import * as Effect from "effect/Effect";
+import { getExportSource, getRunDocument, updateRunMetrics } from "./userStore/documents.ts";
 import {
   createRoute,
   createShoe,
@@ -25,7 +26,6 @@ import {
 import {
   applyScheduledRuns,
   getPlanContext,
-  getPlannedForRun,
   getPreparedSource,
   listScheduledRuns,
 } from "./userStore/scheduledRuns.ts";
@@ -33,16 +33,18 @@ import {
   type ApplyScheduledRunsResult,
   type DateRange,
   type DeleteEntityResult,
+  type ExportSource,
   type MigrateResult,
   type PlanContext,
-  type PlannedSource,
   PlanWriteError,
   type PreparedSource,
   type PutWorkoutResult,
   type RecordRunInput,
   type RecordRunResult,
   type RecordWatchRecordingResult,
+  type RunDocumentSource,
   type SqlParam,
+  StaleZoneFillError,
   type StoredAccountDeletionState,
   type StoredCreateRouteInput,
   type StoredCreateShoeInput,
@@ -66,9 +68,9 @@ import {
   type UserStoreSql,
 } from "./userStore/schema.ts";
 import {
-  applyRunMetricsUpdate,
   deleteRun,
   getFitnessReport,
+  getRecordingHash,
   getRun,
   listRuns,
   migrateStore,
@@ -80,7 +82,7 @@ import {
   updateRun,
 } from "./userStore/store.ts";
 import { deleteWorkout, listWorkouts, putWorkout } from "./userStore/workouts.ts";
-import { listZoneFillRuns, type ZoneFillLoad, type ZoneFillRun } from "./userStore/zoneFill.ts";
+import { listZoneFillRuns, type ZoneFill, type ZoneFillPlan } from "./userStore/zoneFill.ts";
 
 /** RPC interface exposed by one per-user SQLite Durable Object. */
 interface UserStoreShape {
@@ -108,6 +110,22 @@ interface UserStoreShape {
   readonly getRun: (
     runId: string,
   ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getRecordingHash: (
+    runId: string,
+  ) => Effect.Effect<string | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getRunDocument: (
+    runId: string,
+    nowMs: number,
+  ) => Effect.Effect<
+    RunDocumentSource | null,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly getExportSource: () => Effect.Effect<
+    ExportSource,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly updateRun: (
     runId: string,
     patch: StoredRunPatch,
@@ -172,19 +190,24 @@ interface UserStoreShape {
   >;
   readonly listZoneFillRuns: (
     timeZone: string,
+  ) => Effect.Effect<ZoneFillPlan, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly updateSettings: (
+    patch: StoredUpdateSettingsInput,
+    fill: ZoneFill | null,
   ) => Effect.Effect<
-    ReadonlyArray<ZoneFillRun>,
+    StoredSettings,
+    StaleZoneFillError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly updateRunMetrics: (
+    runId: string,
+    update: StoredRunMetricsUpdate,
+    nowMs: number,
+  ) => Effect.Effect<
+    RunDocumentSource | null,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
-  readonly updateSettings: (
-    patch: StoredUpdateSettingsInput,
-    loads: ReadonlyArray<ZoneFillLoad>,
-  ) => Effect.Effect<StoredSettings, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly applyRunMetricsUpdate: (
-    runId: string,
-    update: StoredRunMetricsUpdate,
-  ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly getPlan: () => Effect.Effect<
     StoredPlan | null,
     UserStoreError | UserStoreMigrationError,
@@ -257,14 +280,6 @@ interface UserStoreShape {
   readonly getPreparedSource: (
     nowMs: number,
   ) => Effect.Effect<PreparedSource, UserStoreError | UserStoreMigrationError, RuntimeContext>;
-  readonly getPlannedForRun: (
-    runId: string,
-    nowMs: number,
-  ) => Effect.Effect<
-    PlannedSource | null,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
   readonly purgeData: () => Effect.Effect<
     { readonly runs: number },
     UserStoreError,
@@ -278,7 +293,7 @@ interface UserStoreShape {
  * and schema migrations upgrade each store on its next access.
  */
 export class UserStore extends Cloudflare.DurableObject<UserStore, UserStoreShape>()("UserStore", {
-  errors: [PlanWriteError, UserStoreError, UserStoreMigrationError],
+  errors: [PlanWriteError, StaleZoneFillError, UserStoreError, UserStoreMigrationError],
 }) {}
 
 type DurableStorage = Effect.Success<typeof Cloudflare.DurableObjectState>["storage"];
@@ -335,8 +350,11 @@ export const UserStoreLive = UserStore.make(
         createStretch: (id, input) => createStretch(sql, id, input),
         getSettings: () => getSettings(sql),
         listZoneFillRuns: (timeZone) => listZoneFillRuns(sql, timeZone),
-        updateSettings: (patch, loads) => updateSettings(sql, patch, loads),
-        applyRunMetricsUpdate: (runId, update) => applyRunMetricsUpdate(sql, runId, update),
+        updateSettings: (patch, fill) => updateSettings(sql, patch, fill),
+        updateRunMetrics: (runId, update, nowMs) => updateRunMetrics(sql, runId, update, nowMs),
+        getRecordingHash: (runId) => getRecordingHash(sql, runId),
+        getRunDocument: (runId, nowMs) => getRunDocument(sql, runId, nowMs),
+        getExportSource: () => getExportSource(sql),
         getPlan: () => getPlan(sql),
         putPlan: (input, nowMs) => putPlan(sql, input, nowMs),
         getAccountDeletion: () => getAccountDeletion(sql),
@@ -351,7 +369,6 @@ export const UserStoreLive = UserStore.make(
         applyScheduledRuns: (operations, nowMs) => applyScheduledRuns(sql, operations, nowMs),
         getPlanContext: (nowMs) => getPlanContext(sql, nowMs),
         getPreparedSource: (nowMs) => getPreparedSource(sql, nowMs),
-        getPlannedForRun: (runId, nowMs) => getPlannedForRun(sql, runId, nowMs),
         purgeData: () => purgeUserStoreData(sql),
       };
     }),

@@ -506,7 +506,12 @@ describe("a delete of something that a scheduled run uses", () => {
       expect(released).toMatchObject({ status: "planned", revision: 3 });
       expect(released).not.toHaveProperty("runId");
       yield* recordWatchRecording(sql, upload);
-      expect(yield* only(sql, "s-1")).toMatchObject({ status: "done", runId: "run-1" });
+      expect(yield* only(sql, "s-1")).toEqual(released);
+      yield* recordWatchRecording(
+        sql,
+        runInput("run-2", "2026-12-21T09:00:00Z", { preparedRunId: "sr.s-1.3" }),
+      );
+      expect(yield* only(sql, "s-1")).toMatchObject({ status: "done", runId: "run-2" });
     }),
   );
 

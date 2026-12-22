@@ -16,6 +16,7 @@ import {
 import type { Workout } from "@leveret/contract/Workout";
 import { EntityId } from "@leveret/contract/Workouts";
 import { instantiate } from "@leveret/workouts/catalogue/index";
+import { extentProblem } from "@leveret/workouts/Limits";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -34,7 +35,7 @@ import {
   type PreparedSource,
   PlanWriteError,
   type SqlRow,
-  type UserStoreError,
+  UserStoreError,
   type UserStoreMigrationError,
   type UserStoreSql,
 } from "./schema.ts";
@@ -46,7 +47,6 @@ import {
   readCpHistory,
   readableRow,
   readableRows,
-  readMetaInteger,
   readTimeZone,
 } from "./store.ts";
 import { readWorkout, WorkoutJson } from "./workouts.ts";
@@ -91,6 +91,16 @@ const RawSpeedRow = Schema.Struct({
   duration_sec: Schema.NullOr(Schema.Finite),
 });
 
+/** Refuses a snapshot outside the limits of a write, because no watch can use its values. */
+const checkedSnapshot = (
+  run: StoredScheduledRun,
+): Effect.Effect<StoredScheduledRun, UserStoreError> => {
+  const problem = extentProblem(run.workout);
+  return problem === null
+    ? Effect.succeed(run)
+    : Effect.fail(new UserStoreError({ operation: "scheduledRuns.limits", message: problem }));
+};
+
 const decodeScheduledRun = (raw: unknown): Effect.Effect<StoredScheduledRun, UserStoreError> =>
   Effect.flatMap(decodeRow(RawScheduledRunRow, "scheduledRuns.row", raw), (row) =>
     decodeRow(Schema.toType(StoredScheduledRun), "scheduledRuns.document", {
@@ -106,7 +116,7 @@ const decodeScheduledRun = (raw: unknown): Effect.Effect<StoredScheduledRun, Use
       updatedAt: row.updated_at,
       changeSeq: row.change_seq,
     }),
-  );
+  ).pipe(Effect.flatMap(checkedSnapshot));
 
 const readScheduledRun = <R>(
   sql: UserStoreSql<R>,
@@ -389,7 +399,10 @@ const putOne = <R>(
     yield* writeScheduledRun(sql, id, request, stored, nowMs);
   });
 
-/** Deletes one run. A missing run is a repeat of a delete that landed. */
+/**
+ * Deletes one run. The tombstone closes the identifier, also for a run that
+ * the store never had, so a repeat of the delete never removes a later run.
+ */
 const deleteOne = <R>(
   sql: UserStoreSql<R>,
   id: string,
@@ -397,15 +410,15 @@ const deleteOne = <R>(
   nowMs: number,
 ): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
   Effect.gen(function* () {
-    const stored = yield* readScheduledRun(sql, id);
-    if (stored === null) {
+    if ((yield* readDeleteSeq(sql, id)) !== null) {
       return;
     }
-    if (stored.revision !== baseRevision) {
+    const stored = yield* readScheduledRun(sql, id);
+    if (stored !== null && stored.revision !== baseRevision) {
       return yield* conflict(id);
     }
     const changeSeq = yield* incrementChangeSeq(sql);
-    yield* moveRunLink(sql, id, stored.runId, undefined, changeSeq);
+    yield* moveRunLink(sql, id, stored?.runId, undefined, changeSeq);
     yield* sql.exec("DELETE FROM scheduled_runs WHERE id = ?", [id]);
     yield* sql.exec(
       "INSERT INTO deleted_scheduled_runs (id, deleted_at, change_seq) VALUES (?, ?, ?)",
@@ -481,11 +494,10 @@ export const applyScheduledRuns = <R>(
           changes.push(run.changeSeq);
         }
       }
-      const lastChange = Math.max(0, ...changes);
       return {
         runs: yield* presentRuns(sql, runs, nowMs),
         deletedIds,
-        changeSeq: lastChange > 0 ? lastChange : yield* readMetaInteger(sql, "change_seq"),
+        changeSeq: Math.max(0, ...changes),
       };
     }),
   );

@@ -14,6 +14,11 @@ import { noMapTiles } from "../../src/maps/backend.ts";
 import type { PlanBackend } from "../../src/plan/service.ts";
 import { makeRouteService } from "../../src/routing/service.ts";
 import {
+  getExportSource,
+  getRunDocument,
+  updateRunMetrics,
+} from "../../src/userStore/documents.ts";
+import {
   createRoute,
   createShoe,
   createStretch,
@@ -33,7 +38,6 @@ import {
 import {
   applyScheduledRuns,
   getPlanContext,
-  getPlannedForRun,
   getPreparedSource,
   listScheduledRuns,
 } from "../../src/userStore/scheduledRuns.ts";
@@ -41,13 +45,16 @@ import {
   PlanWriteError,
   type SqlParam,
   type SqlRow,
+  StaleZoneFillError,
+  type StoredSettings,
   UserStoreError,
+  type UserStoreMigrationError,
   type UserStoreSql,
 } from "../../src/userStore/schema.ts";
 import {
-  applyRunMetricsUpdate,
   deleteRun,
   getFitnessReport,
+  getRecordingHash,
   getRun,
   listRuns,
   recordRun,
@@ -131,6 +138,55 @@ export const makeMemorySql = (db: DatabaseSync): UserStoreSql => {
   };
 };
 
+/**
+ * A store on which another request writes in the middle of a read. After the
+ * first statement that matches, `act` runs as soon as no transaction is
+ * open, because the Durable Object lets no other request into a transaction.
+ */
+export const interruptAfter = (
+  sql: UserStoreSql,
+  pattern: RegExp,
+): { readonly sql: UserStoreSql; readonly arm: (act: Effect.Effect<unknown>) => void } => {
+  let armed: Effect.Effect<unknown> | null = null;
+  let due: Effect.Effect<unknown> | null = null;
+  let depth = 0;
+  const fire = Effect.suspend(() => {
+    if (due === null || depth > 0) {
+      return Effect.void;
+    }
+    const act = due;
+    due = null;
+    return Effect.asVoid(act);
+  });
+  return {
+    arm: (act) => {
+      armed = act;
+    },
+    sql: {
+      exec: (query, params) =>
+        Effect.tap(sql.exec(query, params), () => {
+          if (armed !== null && pattern.test(query)) {
+            due = armed;
+            armed = null;
+          }
+          return fire;
+        }),
+      transaction: (effect) =>
+        Effect.suspend(() => {
+          depth += 1;
+          return sql.transaction(effect);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              depth -= 1;
+            }),
+          ),
+          Effect.tap(() => fire),
+        ),
+    },
+  };
+};
+
 /** An empty in-memory store that closes with the scope. */
 export const openMemoryStore: Effect.Effect<UserStoreSql, never, Scope.Scope> = Effect.map(
   Effect.acquireRelease(
@@ -149,6 +205,19 @@ const mapStoreError = <A, E>(eff: Effect.Effect<A, E>): Effect.Effect<A, Interna
 const toPlanFailure = (error: unknown): PlanWriteError | InternalError =>
   Schema.is(PlanWriteError)(error) ? error : new InternalError({ message: String(error) });
 
+const toSettingsFailure = (error: unknown): StaleZoneFillError | InternalError =>
+  Schema.is(StaleZoneFillError)(error) ? error : new InternalError({ message: String(error) });
+
+/** Sets the time zone and fills the runs without one. Their loads are scaled, not computed. */
+export const setTimeZone = (
+  sql: UserStoreSql,
+  timeZone: string,
+): Effect.Effect<StoredSettings, StaleZoneFillError | UserStoreError | UserStoreMigrationError> =>
+  Effect.gen(function* () {
+    const { changeSeq } = yield* listZoneFillRuns(sql, timeZone);
+    return yield* updateSettings(sql, { timeZone }, { changeSeq, loads: [] });
+  });
+
 /** The plan storage on in-memory stores. */
 export const makeMemoryPlan = (storeOf: (userId: string) => UserStoreSql): PlanBackend => ({
   listWorkouts: (userId, includeDeleted) =>
@@ -162,8 +231,6 @@ export const makeMemoryPlan = (storeOf: (userId: string) => UserStoreSql): PlanB
     applyScheduledRuns(storeOf(userId), operations, nowMs).pipe(Effect.mapError(toPlanFailure)),
   getPlanContext: (userId, nowMs) => mapStoreError(getPlanContext(storeOf(userId), nowMs)),
   getPreparedSource: (userId, nowMs) => mapStoreError(getPreparedSource(storeOf(userId), nowMs)),
-  getPlannedForRun: (userId, runId, nowMs) =>
-    mapStoreError(getPlannedForRun(storeOf(userId), runId, nowMs)),
 });
 
 type TestSession = Effect.Success<ReturnType<ApiBackend["auth"]["verifySessionToken"]>>;
@@ -190,10 +257,10 @@ export const makeSqliteBackend = (
     ApiBackend,
     "accountsSql" | "mcpTokens" | "weather"
   > = unusedAccountBackendParts,
+  objects: Map<string, Uint8Array> = new Map(),
 ): ApiBackend => {
   const storeOf = (userId: string): UserStoreSql =>
     typeof store === "function" ? store(userId) : store;
-  const objects = new Map<string, Uint8Array>();
   return {
     ...accountParts,
     plan: makeMemoryPlan(storeOf),
@@ -251,10 +318,14 @@ export const makeSqliteBackend = (
     getSettings: (userId) => mapStoreError(getSettings(storeOf(userId))),
     listZoneFillRuns: (userId, timeZone) =>
       mapStoreError(listZoneFillRuns(storeOf(userId), timeZone)),
-    updateSettings: (userId, patch, loads) =>
-      mapStoreError(updateSettings(storeOf(userId), patch, loads)),
-    applyRunMetricsUpdate: (userId, runId, update) =>
-      mapStoreError(applyRunMetricsUpdate(storeOf(userId), runId, update)),
+    updateSettings: (userId, patch, fill) =>
+      updateSettings(storeOf(userId), patch, fill).pipe(Effect.mapError(toSettingsFailure)),
+    updateRunMetrics: (userId, runId, update, nowMs) =>
+      mapStoreError(updateRunMetrics(storeOf(userId), runId, update, nowMs)),
+    getRecordingHash: (userId, runId) => mapStoreError(getRecordingHash(storeOf(userId), runId)),
+    getRunDocument: (userId, runId, nowMs) =>
+      mapStoreError(getRunDocument(storeOf(userId), runId, nowMs)),
+    getExportSource: (userId) => mapStoreError(getExportSource(storeOf(userId))),
     getPlan: (userId) => mapStoreError(getPlan(storeOf(userId))),
     putPlan: (userId, input, nowMs) => mapStoreError(putPlan(storeOf(userId), input, nowMs)),
     getAccountDeletion: (userId) => mapStoreError(getAccountDeletion(storeOf(userId))),

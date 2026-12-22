@@ -10,6 +10,7 @@ import { type DatedPowerCurve, fitCriticalPowerFromWindow } from "@leveret/model
 import { computeFitnessSeries, type DailyLoadInput } from "@leveret/models/Fitness";
 import { computeRunLoad } from "@leveret/models/Load";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -115,10 +116,10 @@ const RawStepResultRow = Schema.Struct({
   in_target_pct: NullableFinite,
 });
 
-const RawExistingRunHashRow = Schema.Struct({
-  id: Schema.String,
+const RawKnownRecordingRow = Schema.Struct({
   original_sha256: Schema.String,
   change_seq: Schema.Finite,
+  deleted: Schema.Finite,
 });
 
 const RawFitnessDailyRow = Schema.Struct({
@@ -686,11 +687,57 @@ export const recordRun = <R>(
     }),
   );
 
+/** The original of a run that the store holds, or that the runner deleted. */
+interface KnownRecording {
+  readonly sha256: string;
+  readonly changeSeq: number;
+  readonly deleted: boolean;
+}
+
+/** A stored run wins from its tombstone: an import can create a deleted run again. */
+const findRecording = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+): Effect.Effect<KnownRecording | null, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const first = Arr.head(
+      yield* sql.exec(
+        `SELECT original_sha256, change_seq, 0 AS deleted FROM runs WHERE id = ?
+         UNION ALL
+         SELECT original_sha256, change_seq, 1 AS deleted FROM deleted_runs WHERE id = ?
+         ORDER BY deleted ASC LIMIT 1`,
+        [runId, runId],
+      ),
+    );
+    if (Option.isNone(first)) {
+      return null;
+    }
+    const row = yield* decodeRow(RawKnownRecordingRow, "findRecording", first.value);
+    return {
+      sha256: row.original_sha256,
+      changeSeq: row.change_seq,
+      deleted: row.deleted !== 0,
+    };
+  });
+
+/** The hash of the original of a stored or a deleted run, or `null` for an unknown identifier. */
+export const getRecordingHash = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+): Effect.Effect<string | null, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+    return (yield* findRecording(sql, runId))?.sha256 ?? null;
+  });
+
 /**
  * Idempotently records a watch recording upload keyed by `input.id` (ADR 0006):
  * - same `id` and same `originalSha256` -> `deduplicated` (no state mutation);
  * - same `id` and different `originalSha256` -> `conflict` (HTTP 409);
  * - new `id` -> inserts run, power curve, step results, CP history, and fitness.
+ *
+ * The first two rules also hold for a run that the runner deleted, so a late
+ * repeat of an upload does not bring it back.
  */
 export const recordWatchRecording = <R>(
   sql: UserStoreSql<R>,
@@ -699,30 +746,12 @@ export const recordWatchRecording = <R>(
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
-      const existingRows = yield* sql.exec(
-        "SELECT id, original_sha256, change_seq FROM runs WHERE id = ?",
-        [input.id],
-      );
-      const existing = Arr.head(existingRows);
-      if (Option.isSome(existing)) {
-        const row = yield* decodeRow(
-          RawExistingRunHashRow,
-          "recordWatchRecording.existing",
-          existing.value,
-        );
-        if (row.original_sha256 === input.originalSha256) {
-          return {
-            status: "deduplicated" as const,
-            runId: row.id,
-            sha256: row.original_sha256,
-            changeSeq: row.change_seq,
-          };
-        }
-        return {
-          status: "conflict" as const,
-          runId: row.id,
-          existingSha256: row.original_sha256,
-        };
+      const known = yield* findRecording(sql, input.id);
+      if (known !== null) {
+        const { changeSeq, deleted, sha256 } = known;
+        return sha256 === input.originalSha256
+          ? { status: "deduplicated" as const, deleted, runId: input.id, sha256, changeSeq }
+          : { status: "conflict" as const, deleted, runId: input.id, existingSha256: sha256 };
       }
 
       const changeSeq = yield* insertRunAndUpdateFitness(sql, input);
@@ -1015,7 +1044,11 @@ const recomputeCpAndLoadFromDate = <R>(
     }
   });
 
-/** Deletes a run and its derived rows, plans its scheduled run again, recomputes CP, load, and fitness_daily, and advances `change_seq`. */
+/**
+ * Deletes a run and its derived rows, plans its scheduled run again,
+ * recomputes CP, load, and `fitness_daily`, and advances `change_seq`. The
+ * tombstone keeps the hash of the original for a late repeat of the upload.
+ */
 export const deleteRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
@@ -1039,6 +1072,11 @@ export const deleteRun = <R>(
       yield* sql.exec("DELETE FROM run_best_powers WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM run_step_results WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM cp_history WHERE run_id = ?", [runId]);
+      yield* sql.exec(
+        `INSERT OR REPLACE INTO deleted_runs (id, original_sha256, deleted_at, change_seq)
+         SELECT id, original_sha256, ?, ? FROM runs WHERE id = ?`,
+        [yield* Clock.currentTimeMillis, changeSeq, runId],
+      );
       yield* sql.exec("DELETE FROM runs WHERE id = ?", [runId]);
       yield* recomputeCpAndLoadFromDate(sql, deletedDate, changeSeq);
       yield* recomputeFitnessDaily(sql, changeSeq);

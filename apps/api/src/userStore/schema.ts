@@ -148,12 +148,15 @@ export type RecordWatchRecordingResult =
     }
   | {
       readonly status: "deduplicated";
+      /** The runner deleted the run, so the recording wrote nothing and needs no objects. */
+      readonly deleted: boolean;
       readonly runId: string;
       readonly sha256: string;
       readonly changeSeq: number;
     }
   | {
       readonly status: "conflict";
+      readonly deleted: boolean;
       readonly runId: string;
       readonly existingSha256: string;
     };
@@ -308,6 +311,12 @@ export interface DateRange {
   readonly to: string;
 }
 
+/** The store changed after the caller read the runs of a zone fill, so the fill wrote nothing. */
+export class StaleZoneFillError extends Schema.TaggedError<StaleZoneFillError>()(
+  "@leveret/api/StaleZoneFillError",
+  { message: Schema.String },
+) {}
+
 /** The result of a batch of scheduled run writes. */
 export interface ApplyScheduledRunsResult {
   readonly runs: ReadonlyArray<ScheduledRun>;
@@ -349,6 +358,24 @@ export interface PlannedSource {
   readonly route: PlannedRouteLine | null;
 }
 
+/** A run and its scheduled run, read in one transaction. */
+export interface RunDocumentSource {
+  readonly run: StoredRun;
+  readonly planned: PlannedSource | null;
+}
+
+/** The data of the account export, read in one transaction. */
+export interface ExportSource {
+  readonly settings: StoredSettings;
+  readonly shoes: ReadonlyArray<StoredShoe>;
+  readonly routes: ReadonlyArray<StoredRoute>;
+  readonly stretches: ReadonlyArray<StoredStretch>;
+  readonly plan: StoredPlan | null;
+  readonly runs: ReadonlyArray<StoredRun>;
+  readonly workouts: ReadonlyArray<SavedWorkout>;
+  readonly scheduledRuns: ReadonlyArray<StoredScheduledRun>;
+}
+
 interface UserStoreMigration {
   readonly version: number;
   readonly statements: ReadonlyArray<string>;
@@ -370,7 +397,7 @@ export const LATEST_SCHEMA_VERSION = 10;
  * Version 9 adds the control points, the watch line, the elevation profile and the routing
  * preference of a drawn route to `routes`.
  * Version 10 replaces `workouts` and `planned_runs` with the saved workouts and `scheduled_runs`,
- * and adds the plan link, the time zone and the local date to `runs`, and the time zone and the
+ * adds the tombstones of deleted scheduled runs and of deleted runs, and adds the plan link, the time zone and the local date to `runs`, and the time zone and the
  * power zone boundaries to `user_settings`.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
@@ -627,6 +654,12 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       ) STRICT`,
       `CREATE TABLE deleted_scheduled_runs (
         id TEXT PRIMARY KEY NOT NULL,
+        deleted_at INTEGER NOT NULL,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE TABLE deleted_runs (
+        id TEXT PRIMARY KEY NOT NULL,
+        original_sha256 TEXT NOT NULL,
         deleted_at INTEGER NOT NULL,
         change_seq INTEGER NOT NULL
       ) STRICT`,

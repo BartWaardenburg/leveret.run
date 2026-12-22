@@ -7,7 +7,6 @@ import { InternalError } from "@leveret/contract/Errors";
 import {
   type DeleteScheduledRunResponse,
   MAX_SCHEDULE_RANGE_DAYS,
-  type PlannedForRun,
   type PutScheduledRunRequest,
   type ScheduledRunBatchResponse,
   type ScheduledRunListDocument,
@@ -38,7 +37,6 @@ import {
   type DateRange,
   type DeleteEntityResult,
   type PlanContext,
-  type PlannedSource,
   type PreparedSource,
   PlanWriteError,
   type PutWorkoutResult,
@@ -81,11 +79,6 @@ export interface PlanBackend {
     userId: string,
     nowMs: number,
   ) => Effect.Effect<PreparedSource, InternalError>;
-  readonly getPlannedForRun: (
-    userId: string,
-    runId: string,
-    nowMs: number,
-  ) => Effect.Effect<PlannedSource | null, InternalError>;
 }
 
 /** The saved workouts without the deleted ones. */
@@ -250,34 +243,4 @@ export const removeScheduledRun = (
       nowMs,
     );
     return { version: PLAN_ITEMS_VERSION, deletedScheduledRunId: id, changeSeq };
-  });
-
-/** The plan of a recorded run for its review, or `null` for a run without a plan. */
-export const plannedForRun = (
-  plan: PlanBackend,
-  userId: string,
-  runId: string,
-): Effect.Effect<PlannedForRun | null, InternalError> =>
-  Effect.gen(function* () {
-    const source = yield* plan.getPlannedForRun(userId, runId, yield* Clock.currentTimeMillis);
-    if (source === null) {
-      return null;
-    }
-    const { context, route, run } = source;
-    return {
-      scheduledRunId: run.id,
-      date: run.date,
-      workout: run.workout,
-      totals: plannedTotals(run.workout, context.cpWatts, context.speedMps),
-      ...(route === null
-        ? {}
-        : {
-            route: {
-              id: route.id,
-              name: route.name,
-              distanceM: route.distanceM,
-              polyline: route.polyline,
-            },
-          }),
-    };
   });

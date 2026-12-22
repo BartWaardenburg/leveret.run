@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import { makeApiRoutes } from "../../src/http/routes.ts";
+import type { ApiBackend } from "../../src/http/routes.ts";
 import type { UserStoreSql } from "../../src/userStore/schema.ts";
 import { makeSqliteBackend, openMemoryStore } from "./userStore.ts";
 
@@ -98,12 +99,36 @@ interface PlanApi {
   readonly otherSql: UserStoreSql;
 }
 
-const makePlanApi = Effect.fnUntraced(function* (
-  middleware: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
-): Effect.fn.Return<PlanApi, never, Scope.Scope> {
+/** What a test puts between the API and its stores. */
+interface PlanApiOptions {
+  readonly middleware?: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+  /** Replaces the store that the API uses for `user-1`. The test keeps the plain one. */
+  readonly wrapSql?: (sql: UserStoreSql) => UserStoreSql;
+  /** Replaces parts of the backend. */
+  readonly adapt?: (backend: ApiBackend, sql: UserStoreSql) => ApiBackend;
+  /** The object store of the backend. */
+  readonly objects?: Map<string, Uint8Array>;
+}
+
+/** The API on in-memory stores with something in between. */
+export const openPlanApiWith = Effect.fnUntraced(function* ({
+  adapt = identity,
+  middleware = identity,
+  objects,
+  wrapSql = identity,
+}: PlanApiOptions): Effect.fn.Return<PlanApi, never, Scope.Scope> {
   const sql = yield* openMemoryStore;
+  const apiSql = wrapSql(sql);
   const otherSql = yield* openMemoryStore;
-  const backend = makeSqliteBackend((userId) => (userId === "user-1" ? sql : otherSql));
+  const backend = adapt(
+    makeSqliteBackend(
+      (userId) => (userId === "user-1" ? apiSql : otherSql),
+      undefined,
+      undefined,
+      objects,
+    ),
+    sql,
+  );
   const app = HttpRouter.toWebHandler(
     makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
     { disableLogger: true, middleware },
@@ -132,8 +157,8 @@ const makePlanApi = Effect.fnUntraced(function* (
 });
 
 /** The API on one in-memory store for each of `user-1` and `user-2`. */
-export const openPlanApi: Effect.Effect<PlanApi, never, Scope.Scope> = makePlanApi(identity);
+export const openPlanApi: Effect.Effect<PlanApi, never, Scope.Scope> = openPlanApiWith({});
 
 /** The same API at one moment, so each answer is the same in each run. */
 export const openPlanApiAt = (nowMs: number): Effect.Effect<PlanApi, never, Scope.Scope> =>
-  makePlanApi(Effect.provideService(Clock.Clock, clockAt(nowMs)));
+  openPlanApiWith({ middleware: Effect.provideService(Clock.Clock, clockAt(nowMs)) });

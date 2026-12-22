@@ -43,6 +43,12 @@ export const CpMode = Schema.Literals(["auto", "manual"]).annotate({
 
 export type CpMode = typeof CpMode.Type;
 
+/** The lowest manual critical power that the server accepts, in watts. */
+export const MIN_MANUAL_CP_WATTS = 50;
+
+/** The highest manual critical power that the server accepts, in watts. */
+export const MAX_MANUAL_CP_WATTS = 1000;
+
 /** The number of boundaries between the power zones. */
 export const ZONE_BOUNDARY_COUNT = 4;
 
@@ -89,6 +95,7 @@ export const UpdateSettingsRequest = Schema.Struct({
   powerSmoothingSec: Schema.optional(PowerSmoothingSec),
   autoPauseEasy: Schema.optional(Schema.Boolean),
   cpMode: Schema.optional(CpMode),
+  /** From `MIN_MANUAL_CP_WATTS` to `MAX_MANUAL_CP_WATTS`, else 400. `null` removes the value. */
   manualCpWatts: Schema.optional(Schema.NullOr(PositiveWatts)),
   /** A name that the server does not know gives 400. */
   timeZone: Schema.optional(Schema.NonEmptyString),
