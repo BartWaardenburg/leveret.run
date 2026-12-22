@@ -2,13 +2,18 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import { InternalError } from "@leveret/contract/Errors";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Etag from "effect/http/Etag";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { type AccountPurgeBackend, runAccountPurge } from "./account/purge.ts";
 import { bindAccountsDatabase } from "./AccountsDatabase.ts";
 import { webAuthnConfig } from "./auth/config.ts";
 import { makePasskeyAuthService } from "./auth/service.ts";
@@ -20,10 +25,20 @@ import {
 } from "./auth/store.ts";
 import { userStoreTestHooksConfig } from "./config/testLane.ts";
 import { type ApiBackend, makeApiRoutes } from "./http/routes.ts";
-import { type UserStoreTestBackend, userStoreTestRoutes } from "./http/testRoutes.ts";
+import {
+  accountPurgeTestRoute,
+  type UserStoreTestBackend,
+  userStoreTestRoutes,
+} from "./http/testRoutes.ts";
+import { mcpRoutes } from "./mcp/server.ts";
+import { makeMcpTokenService } from "./mcp/tokens.ts";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
 import { UserStoreError } from "./userStore/schema.ts";
 import { UserStore, UserStoreLive } from "./UserStore.ts";
+import { makeWeatherKit, noWeather, weatherKitConfig } from "./weather/WeatherKit.ts";
+
+/** The hourly cron of the account purge, at minute 17 to stay off the top of the hour. */
+const ACCOUNT_PURGE_CRON = "17 * * * *";
 
 /**
  * The API Worker. It serves the `LeveretApi` of `@leveret/contract` and owns
@@ -39,6 +54,12 @@ export default class Api extends Cloudflare.Worker<Api>()(
     const userStores = yield* UserStore;
     const enableTestHooks = yield* userStoreTestHooksConfig;
     const authConfig = yield* webAuthnConfig;
+    const weatherConfig = yield* weatherKitConfig;
+    const httpClient = yield* HttpClient.HttpClient;
+    const weather = Option.match(weatherConfig, {
+      onNone: () => noWeather,
+      onSome: (config) => makeWeatherKit(config, httpClient, Clock.currentTimeMillis),
+    });
 
     const accountsSqlFor = (context: Context.Context<RuntimeContext>): AccountsSql => ({
       query: (sql: string, params: ReadonlyArray<AccountsParam> = []) =>
@@ -120,8 +141,68 @@ export default class Api extends Cloudflare.Worker<Api>()(
           ),
     });
 
+    const listRunObjectKeys = (
+      prefix: string,
+      cursor?: string,
+    ): Effect.Effect<ReadonlyArray<string>, InternalError, RuntimeContext> =>
+      runSamples.list(cursor === undefined ? { prefix } : { prefix, cursor }).pipe(
+        Effect.mapError((error) => new InternalError({ message: String(error) })),
+        Effect.flatMap((page) => {
+          const keys = Arr.map(page.objects, (object) => object.key);
+          return page.truncated
+            ? Effect.map(listRunObjectKeys(prefix, page.cursor), (rest) => [...keys, ...rest])
+            : Effect.succeed(keys);
+        }),
+      );
+
+    const purgeBackendFor = (context: Context.Context<RuntimeContext>): AccountPurgeBackend => ({
+      sql: accountsSqlFor(context),
+      getAccountDeletion: (userId) =>
+        userStores
+          .getByName(userId)
+          .getAccountDeletion()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      purgeUserStore: (userId) =>
+        userStores
+          .getByName(userId)
+          .purgeData()
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      listObjectKeys: (prefix) => listRunObjectKeys(prefix).pipe(Effect.provideContext(context)),
+      deleteObjects: (keys) =>
+        runSamples.delete(Arr.fromIterable(keys)).pipe(
+          Effect.mapError((error) => new InternalError({ message: String(error) })),
+          Effect.provideContext(context),
+        ),
+    });
+
+    yield* Cloudflare.Workers.cron(ACCOUNT_PURGE_CRON, (controller) =>
+      Effect.flatMap(Effect.context<RuntimeContext>(), (context) =>
+        runAccountPurge(purgeBackendFor(context), controller.scheduledTime),
+      ).pipe(
+        Effect.tap((report) => Effect.logInfo("Account purge finished", report)),
+        Effect.tapError((error) => Effect.logError("Account purge failed", error)),
+      ),
+    );
+
     const apiBackendFor = (context: Context.Context<RuntimeContext>): ApiBackend => ({
       auth: makePasskeyAuthService(accountsSqlFor(context), authConfig),
+      accountsSql: accountsSqlFor(context),
+      mcpTokens: makeMcpTokenService(accountsSqlFor(context)),
+      weather,
+      setRunWeather: (userId, runId, runWeather) =>
+        userStores
+          .getByName(userId)
+          .setRunWeather(runId, runWeather)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       putRunObjectCreateOnly: (key, bytes, contentType) =>
         runSamples
           .put(key, bytes, {
@@ -358,9 +439,14 @@ export default class Api extends Cloudflare.Worker<Api>()(
 
     return {
       fetch: Effect.flatMap(Effect.context<RuntimeContext>(), (context) => {
-        const liveApiRoutes = makeApiRoutes(apiBackendFor(context));
+        const backend = apiBackendFor(context);
+        const liveApiRoutes = Layer.merge(makeApiRoutes(backend), mcpRoutes(backend));
         const routes = enableTestHooks
-          ? Layer.merge(liveApiRoutes, userStoreTestRoutes(testBackendFor(context)))
+          ? Layer.mergeAll(
+              liveApiRoutes,
+              userStoreTestRoutes(testBackendFor(context)),
+              accountPurgeTestRoute((nowMs) => runAccountPurge(purgeBackendFor(context), nowMs)),
+            )
           : liveApiRoutes;
         return routes.pipe(
           Layer.provide([HttpPlatform.layer, Etag.layer]),
@@ -375,6 +461,8 @@ export default class Api extends Cloudflare.Worker<Api>()(
         UserStoreLive,
         Cloudflare.D1.QueryDatabaseBinding,
         Cloudflare.R2.ReadWriteBucketBinding,
+        Cloudflare.Workers.CronEventSourceLive,
+        FetchHttpClient.layer,
       ),
     ),
   ),

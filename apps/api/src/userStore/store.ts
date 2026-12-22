@@ -4,7 +4,7 @@
  * executes in the Durable Object and in unit tests.
  */
 import { StepKind } from "@leveret/contract/PreparedRun";
-import { RunSignature64, type RunStepResult, RunSurface } from "@leveret/contract/Runs";
+import { RunSignature64, type RunStepResult, RunSurface, RunWeather } from "@leveret/contract/Runs";
 import { isDuplicateRun } from "@leveret/ingest/Duplicate";
 import { type DatedPowerCurve, fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
 import { computeFitnessSeries, type DailyLoadInput } from "@leveret/models/Fitness";
@@ -101,6 +101,7 @@ const RawRunRow = Schema.Struct({
   trim_end_sec: NullableFinite,
   original_duration_sec: NullableFinite,
   original_summary_json: Schema.NullOr(Schema.String),
+  weather_json: Schema.NullOr(Schema.String),
 });
 
 const RawRunCandidateRow = Schema.Struct({
@@ -158,6 +159,8 @@ const RawCpHistoryRow = Schema.Struct({
 });
 
 const SignatureJsonSchema = Schema.fromJsonString(RunSignature64);
+
+const WeatherJsonSchema = Schema.fromJsonString(RunWeather);
 
 const OriginalRunSummaryJsonSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -753,6 +756,10 @@ const hydrateRun = (
             "hydrateRun.originalSummary",
             raw.original_summary_json,
           );
+    const weather =
+      raw.weather_json === null
+        ? null
+        : yield* decodeRow(WeatherJsonSchema, "hydrateRun.weather", raw.weather_json);
     return {
       id: raw.id,
       sourceId: raw.source_id,
@@ -788,6 +795,7 @@ const hydrateRun = (
       trimEndSec: raw.trim_end_sec,
       originalDurationSec: raw.original_duration_sec,
       originalSummary,
+      weather,
       changeSeq: raw.change_seq,
     };
   });
@@ -1263,3 +1271,77 @@ export const readSnapshot = <R>(
       plannedRuns,
     };
   });
+
+/**
+ * Stores the WeatherKit conditions at the start of a run and advances
+ * `change_seq`. Returns `false` when the run does not exist.
+ */
+export const setRunWeather = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  weather: RunWeather,
+): Effect.Effect<boolean, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      const existing = yield* sql.exec("SELECT id FROM runs WHERE id = ?", [runId]);
+      if (existing.length === 0) {
+        return false;
+      }
+      const weatherJson = yield* Schema.encodeUnknownEffect(WeatherJsonSchema)(weather).pipe(
+        Effect.mapError(
+          (error) => new UserStoreError({ operation: "setRunWeather", message: String(error) }),
+        ),
+      );
+      const changeSeq = yield* incrementChangeSeq(sql);
+      yield* sql.exec("UPDATE runs SET weather_json = ?, change_seq = ? WHERE id = ?", [
+        weatherJson,
+        changeSeq,
+        runId,
+      ]);
+      return true;
+    }),
+  );
+
+/** Tables with a foreign key to another table of the store. The purge drops them first. */
+const CHILD_TABLES: ReadonlyArray<string> = [
+  "planned_runs",
+  "run_best_powers",
+  "run_step_results",
+  "cp_history",
+  "best_efforts",
+  "stretch_attempts",
+];
+
+const TableNameRow = Schema.Struct({ name: Schema.String });
+
+/**
+ * Drops every table of the user store, the child tables first, and returns
+ * the number of runs that the store held. A purged store is empty: the next
+ * call that migrates it creates empty tables again.
+ */
+export const purgeUserStoreData = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<{ readonly runs: number }, UserStoreError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      const rows = yield* sql.exec(
+        `SELECT name FROM sqlite_master
+         WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'`,
+      );
+      const names = yield* Effect.forEach(rows, (row) =>
+        Effect.map(decodeRow(TableNameRow, "purgeUserStoreData.tables", row), (r) => r.name),
+      );
+      const runs = Arr.contains(names, "runs")
+        ? Arr.length(yield* sql.exec("SELECT id FROM runs"))
+        : 0;
+      const ordered = [
+        ...Arr.filter(CHILD_TABLES, (name) => Arr.contains(names, name)),
+        ...Arr.filter(names, (name) => !Arr.contains(CHILD_TABLES, name)),
+      ];
+      for (const name of ordered) {
+        yield* sql.exec(`DROP TABLE IF EXISTS "${name}"`);
+      }
+      return { runs };
+    }),
+  );

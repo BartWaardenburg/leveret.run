@@ -1,0 +1,423 @@
+/**
+ * The MCP server card of the account tab: the tokens that let an assistant
+ * read runs and the plan through `POST /mcp`, the creation of a token with
+ * its scopes, and the audit trail of the recent calls. A new token shows its
+ * text once; the API keeps only a hash.
+ */
+import { type McpAuditEntry, McpScope, type McpToken } from "@leveret/contract/Mcp";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { shortDayText, timeText } from "../../format.ts";
+import {
+  AccountTag,
+  LeveretClient,
+  ListMcpTokens,
+  userQueryArgs,
+  writeFailureText,
+} from "../../leveret.ts";
+import { headCell, loading, readFailure } from "../../view.ts";
+import { settingsTitle } from "./settingsView.ts";
+
+/** The scopes of a new token when the runner changes nothing: read only. */
+const INITIAL_SCOPES: ReadonlyArray<McpScope> = ["read_runs", "read_plan"];
+
+/** The name and the reach of each scope. */
+const SCOPE_TEXT: Readonly<Record<McpScope, { readonly name: string; readonly detail: string }>> = {
+  read_runs: { name: "Read runs", detail: "Runs, fitness and critical power" },
+  read_plan: { name: "Read plan", detail: "Goal race, block weeks and adaptations" },
+  write_plan: { name: "Write plan", detail: "Replace the training plan" },
+};
+
+const RESULT_TEXT: Readonly<Record<McpAuditEntry["outcome"], string>> = {
+  ok: "Done",
+  denied: "Refused",
+  error: "Failed",
+};
+
+/** The request in flight: none, a new token, or the revoke of one token. */
+const Busy = Schema.Union([
+  Schema.TaggedStruct("Idle", {}),
+  Schema.TaggedStruct("Creating", {}),
+  Schema.TaggedStruct("Revoking", { tokenId: Schema.String }),
+]);
+
+const McpMessage = UiSchema.TaggedEnum({
+  UpdatedLabel: { text: Schema.String },
+  ToggledScope: { scope: McpScope, on: Schema.Boolean },
+  SubmittedToken: {},
+  CreatedToken: { label: Schema.String, plaintext: Schema.String },
+  ClickedRevoke: { tokenId: Schema.String },
+  RevokedToken: {},
+  ClickedCopy: {},
+  Copied: {},
+  ClosedSecret: {},
+  Failed: { reason: Schema.String },
+});
+
+type McpMessage = typeof McpMessage.Type;
+
+/** Creates a token with `POST /account/mcp-tokens`. */
+class CreateMcpToken extends Command.Service<CreateMcpToken>()("leveret/CreateMcpToken", {
+  args: { label: Schema.String, scopes: Schema.Array(McpScope) },
+  success: McpMessage,
+  invalidates: () => [AccountTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ label, scopes }) =>
+        client.account.createMcpToken({ payload: { label, scopes } }).pipe(
+          Effect.match({
+            onSuccess: (created) =>
+              McpMessage.CreatedToken({ label: created.token.label, plaintext: created.plaintext }),
+            onFailure: (error) => McpMessage.Failed({ reason: writeFailureText(error) }),
+          }),
+        );
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** Revokes a token with `DELETE /account/mcp-tokens/:tokenId`. */
+class RevokeMcpToken extends Command.Service<RevokeMcpToken>()("leveret/RevokeMcpToken", {
+  args: { tokenId: Schema.String },
+  success: McpMessage,
+  invalidates: () => [AccountTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ tokenId }) =>
+        client.account.revokeMcpToken({ params: { tokenId } }).pipe(
+          Effect.match({
+            onSuccess: () => McpMessage.RevokedToken(),
+            onFailure: (error) => McpMessage.Failed({ reason: writeFailureText(error) }),
+          }),
+        );
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** Writes the new token to the clipboard of the browser. */
+class CopyToken extends Command.Service<CopyToken>()("leveret/CopyToken", {
+  args: { text: Schema.String },
+  success: McpMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ text }: { readonly text: string }) =>
+      Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(
+        Effect.match({
+          onSuccess: () => McpMessage.Copied(),
+          onFailure: () =>
+            McpMessage.Failed({
+              reason: "The browser did not copy the token. Select it and copy.",
+            }),
+        }),
+      ),
+    ),
+  );
+}
+
+/** The stored prefix of a token with the rest hidden. */
+const maskedToken = (token: McpToken): string => `${token.prefix}********`;
+
+/** The scopes of a token, as `Read runs, Read plan`. */
+const scopesText = (scopes: ReadonlyArray<McpScope>): string =>
+  Arr.join(
+    Arr.map(scopes, (scope) => SCOPE_TEXT[scope].name),
+    ", ",
+  );
+
+/** The banner of a new token: its text, shown once, with copy and done. */
+const secretBanner = (
+  h: Html.H<McpMessage>,
+  secret: { readonly label: string; readonly plaintext: string },
+  copied: boolean,
+) =>
+  h.div
+    .class("rr-set-secret")
+    .attrs({ role: "status", "aria-label": `New token ${secret.label}` })
+    .children(
+      h.div
+        .class("rr-set-row-text")
+        .children(
+          h.span.class("rr-set-row-name").children(`New token ${secret.label}`),
+          h.span.class("rr-set-row-detail").children("Shown once. Copy it now."),
+        ),
+      h.code.class("rr-set-secret-text").children(secret.plaintext),
+      h.div.class("rr-set-actions-end").children(
+        h.button
+          .attr("type", "button")
+          .class("rr-set-btn", "rr-set-btn-ink")
+          .on("click", McpMessage.ClickedCopy())
+          .children(copied ? "Copied" : "Copy"),
+        h.button
+          .attr("type", "button")
+          .class("rr-set-btn")
+          .on("click", McpMessage.ClosedSecret())
+          .children("Done"),
+      ),
+    );
+
+/** One scope switch of the new token form. */
+const scopeRow = (h: Html.H<McpMessage>, scope: McpScope, on: boolean) => {
+  const nameId = `mcp-scope-${scope}`;
+  return h.div
+    .key(scope)
+    .class("rr-set-row")
+    .children(
+      h.div
+        .class("rr-set-row-text")
+        .children(
+          h.span.class("rr-set-row-name").attr("id", nameId).children(SCOPE_TEXT[scope].name),
+          h.span.class("rr-set-row-detail").children(SCOPE_TEXT[scope].detail),
+        ),
+      h.input
+        .class("rr-set-switch")
+        .attrs({ type: "checkbox", role: "switch", "aria-labelledby": nameId })
+        .checked(on)
+        .on("change", ({ checked }) => McpMessage.ToggledScope({ scope, on: checked })),
+    );
+};
+
+/** One token row: the label, the masked token, the scopes, the use, and a revoke. */
+const tokenRow = (h: Html.H<McpMessage>, token: McpToken, revoking: string | null) =>
+  h.li
+    .key(token.id)
+    .class("rr-set-session")
+    .attr("data-revoked", token.revokedAt === null ? "false" : "true")
+    .children(
+      h.div
+        .class("rr-set-row-text")
+        .children(
+          h.span
+            .class("rr-set-session-name")
+            .children(
+              h.span.class("rr-set-row-name").children(token.label),
+              h.code.class("rr-set-tag").children(maskedToken(token)),
+            ),
+          h.span
+            .class("rr-set-row-detail")
+            .children(
+              h.span(scopesText(token.scopes)),
+              " ",
+              h.span(
+                token.lastUsedAt === null
+                  ? `Added ${shortDayText(token.createdAt)}`
+                  : `Last used ${shortDayText(token.lastUsedAt)}`,
+              ),
+            ),
+        ),
+      token.revokedAt === null
+        ? h.button
+            .attrs({ type: "button", "aria-label": `Revoke ${token.label}` })
+            .class("rr-set-session-end")
+            .disabled(revoking !== null)
+            .on("click", McpMessage.ClickedRevoke({ tokenId: token.id }))
+            .children(revoking === token.id ? "Revoking" : "Revoke")
+        : h.span.class("rr-set-session-end").children("Revoked"),
+    );
+
+/** The audit trail: one row per call, newest first. */
+const auditTable = (h: Html.H<McpMessage>, audit: ReadonlyArray<McpAuditEntry>) =>
+  audit.length === 0
+    ? h.p.class("rr-set-card-note").children("No calls yet")
+    : h.div
+        .class("rr-table-wrap")
+        .attrs({ tabindex: "0", role: "region", "aria-label": "MCP audit trail" })
+        .children(
+          h.table
+            .class("rr-table")
+            .attr("aria-label", "MCP calls")
+            .children(
+              h.thead(
+                h.tr(
+                  headCell(h, "Date", false),
+                  headCell(h, "Time", true),
+                  headCell(h, "Call", false),
+                  headCell(h, "Token", false),
+                  headCell(h, "Result", false),
+                ),
+              ),
+              h.tbody(
+                Arr.map(audit, (entry) =>
+                  h.tr
+                    .key(entry.id)
+                    .attr("data-outcome", entry.outcome)
+                    .children(
+                      h.td.children(shortDayText(entry.createdAt)),
+                      h.td.class("rr-num").children(timeText(entry.createdAt)),
+                      h.td.children(h.code(entry.tool)),
+                      h.td.children(entry.tokenLabel),
+                      h.td.children(RESULT_TEXT[entry.outcome]),
+                    ),
+                ),
+              ),
+            ),
+        );
+
+/**
+ * The MCP server card: the tokens of `GET /account/mcp-tokens`, the form of
+ * a new token with the write scopes off, and the recent calls.
+ */
+export const McpTokensCard = Html.component({
+  name: "McpTokensCard",
+  props: Schema.Struct({ userId: Schema.String }),
+  model: Schema.Struct({
+    label: Schema.String,
+    scopes: Schema.Array(McpScope),
+    busy: Busy,
+    secret: Schema.NullOr(Schema.Struct({ label: Schema.String, plaintext: Schema.String })),
+    copied: Schema.Boolean,
+    failure: Schema.NullOr(Schema.String),
+  }),
+  message: McpMessage,
+  queries: { tokens: { query: ListMcpTokens, args: userQueryArgs } },
+})
+  .make({
+    init: () => ({
+      label: "",
+      scopes: INITIAL_SCOPES,
+      busy: { _tag: "Idle" as const },
+      secret: null,
+      copied: false,
+      failure: null,
+    }),
+    update: {
+      UpdatedLabel: ($, { text }) => $.evolve({ label: text }),
+      ToggledScope: ($, { scope, on }) =>
+        $.evolve({
+          scopes: (scopes) =>
+            on
+              ? Arr.filter(
+                  McpScope.literals,
+                  (value) => value === scope || Arr.contains(scopes, value),
+                )
+              : Arr.filter(scopes, (value) => value !== scope),
+        }),
+      SubmittedToken: ($) => {
+        const label = Str.trim($.model.label);
+        if ($.model.busy._tag !== "Idle") {
+          return $.evolve({});
+        }
+        if (label === "") {
+          return $.evolve({ failure: "Enter a name for the token." });
+        }
+        if ($.model.scopes.length === 0) {
+          return $.evolve({ failure: "Choose at least one permission." });
+        }
+        return $.evolve({ busy: { _tag: "Creating" }, failure: null, secret: null }).run(
+          CreateMcpToken.make({ label, scopes: $.model.scopes }),
+        );
+      },
+      CreatedToken: ($, { label, plaintext }) =>
+        $.evolve({
+          busy: { _tag: "Idle" },
+          secret: { label, plaintext },
+          copied: false,
+          label: "",
+          scopes: INITIAL_SCOPES,
+        }),
+      ClickedRevoke: ($, { tokenId }) =>
+        $.model.busy._tag === "Idle"
+          ? $.evolve({ busy: { _tag: "Revoking", tokenId }, failure: null }).run(
+              RevokeMcpToken.make({ tokenId }),
+            )
+          : $.evolve({}),
+      RevokedToken: ($) => $.evolve({ busy: { _tag: "Idle" } }),
+      ClickedCopy: ($) =>
+        $.model.secret === null
+          ? $.evolve({})
+          : $.evolve({}).run(CopyToken.make({ text: $.model.secret.plaintext })),
+      Copied: ($) => $.evolve({ copied: true }),
+      ClosedSecret: ($) => $.evolve({ secret: null, copied: false }),
+      Failed: ($, { reason }) => $.evolve({ busy: { _tag: "Idle" }, failure: reason }),
+    },
+    view: (h, model) => {
+      const revoking = model.busy._tag === "Revoking" ? model.busy.tokenId : null;
+      return h.section
+        .class("rr-set-card")
+        .attr("aria-label", "MCP server")
+        .children(
+          h.div
+            .class("rr-set-card-head")
+            .children(settingsTitle(h, "MCP server"), h.span.class("rr-set-chip").children("Beta")),
+          model.secret === null ? null : secretBanner(h, model.secret, model.copied),
+          AsyncResult.match(h.queries.tokens, {
+            onInitial: () => loading(h),
+            onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
+            onSuccess: ({ value }) => [
+              value.tokens.length === 0
+                ? null
+                : h.ul
+                    .class("rr-set-sessions")
+                    .attr("aria-label", "MCP tokens")
+                    .children(Arr.map(value.tokens, (token) => tokenRow(h, token, revoking))),
+              h.form
+                .class("rr-set-fields")
+                .attrs({ "aria-label": "New MCP token", novalidate: "" })
+                .on("submit", () => McpMessage.SubmittedToken())
+                .children(
+                  h.div.class("rr-set-field").children(
+                    h.label
+                      .class("rr-set-field-name")
+                      .attr("for", "mcp-token-label")
+                      .children("Token name"),
+                    h.span.class("rr-set-well").children(
+                      h.input
+                        .attrs({
+                          id: "mcp-token-label",
+                          type: "text",
+                          autocomplete: "off",
+                          maxlength: "64",
+                        })
+                        .value(model.label)
+                        .on("input", ({ value: text }) => McpMessage.UpdatedLabel({ text })),
+                    ),
+                  ),
+                  h.div
+                    .attrs({ role: "group", "aria-label": "Permissions" })
+                    .children(
+                      Arr.map(McpScope.literals, (scope) =>
+                        scopeRow(h, scope, Arr.contains(model.scopes, scope)),
+                      ),
+                    ),
+                  model.failure === null
+                    ? null
+                    : h.p
+                        .attr("role", "alert")
+                        .class("rr-alert", "rr-set-flush")
+                        .children(model.failure),
+                  h.button
+                    .attr("type", "submit")
+                    .class("rr-set-btn", "rr-set-btn-ink", "rr-set-btn-wide")
+                    .disabled(model.busy._tag === "Creating")
+                    .children(model.busy._tag === "Creating" ? "Creating" : "Create token"),
+                ),
+              h.div
+                .class("rr-set-list-head")
+                .children(
+                  h.h3.attr("id", "mcp-audit").children("Audit trail"),
+                  h.span(`${value.audit.length} ${value.audit.length === 1 ? "call" : "calls"}`),
+                ),
+              auditTable(h, value.audit),
+            ],
+          }),
+        );
+    },
+  })
+  .pipe(
+    Component.provide(
+      Layer.mergeAll(
+        ListMcpTokens.layer,
+        CreateMcpToken.layer,
+        RevokeMcpToken.layer,
+        CopyToken.layer,
+      ),
+    ),
+  );

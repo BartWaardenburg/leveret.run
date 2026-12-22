@@ -20,8 +20,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DatabaseSync } from "node:sqlite";
 import { makePasskeyAuthService } from "../src/auth/service.ts";
-import { type AccountsParam, type AccountsSql, AccountsStoreError } from "../src/auth/store.ts";
 import { type ApiBackend, makeApiRoutes } from "../src/http/routes.ts";
+import {
+  accountBackendParts,
+  makeAccountsSql,
+  openAccountsDb,
+  unusedAccountBackendParts,
+} from "./support/accounts.ts";
 import {
   createRoute,
   createShoe,
@@ -126,42 +131,6 @@ const makeUserStoreMemorySql = (db: DatabaseSync): UserStoreSql => {
             }
           }),
       ),
-  };
-};
-
-const makeAccountsMemorySql = (db: DatabaseSync): AccountsSql => {
-  db.exec(`
-    CREATE TABLE users (id TEXT PRIMARY KEY NOT NULL, created_at INTEGER NOT NULL) STRICT;
-    CREATE TABLE devices (id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id), label TEXT NOT NULL, kind TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
-    CREATE TABLE passkeys (id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id), public_key TEXT NOT NULL, counter INTEGER NOT NULL, transports TEXT NOT NULL, device_label TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
-    CREATE TABLE sessions (token_hash TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id), device_id TEXT NOT NULL REFERENCES devices(id), scope TEXT NOT NULL DEFAULT 'full', created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, revoked_at INTEGER) STRICT;
-    CREATE TABLE webauthn_challenges (id TEXT PRIMARY KEY NOT NULL, challenge TEXT NOT NULL, kind TEXT NOT NULL, user_id TEXT, expires_at INTEGER NOT NULL) STRICT;
-    CREATE TABLE security_events (id TEXT PRIMARY KEY NOT NULL, user_id TEXT NOT NULL REFERENCES users(id), kind TEXT NOT NULL, created_at INTEGER NOT NULL, detail TEXT NOT NULL) STRICT;
-    CREATE TABLE watch_link_codes (code TEXT PRIMARY KEY NOT NULL, poll_secret_hash TEXT NOT NULL, device_label TEXT NOT NULL, status TEXT NOT NULL, user_id TEXT REFERENCES users(id), session_token_hash TEXT, handoff_token TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL) STRICT;
-    CREATE TABLE rate_limits (bucket_key TEXT PRIMARY KEY NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL) STRICT;
-  `);
-  const runStmt = (sql: string, params: ReadonlyArray<AccountsParam> = []) =>
-    Effect.try({
-      try: () => {
-        const stmt = db.prepare(sql);
-        return stmt.columns().length > 0 ? stmt.all(...params) : (stmt.run(...params), []);
-      },
-      catch: (error) =>
-        new AccountsStoreError({
-          operation: "accounts.sqlite",
-          message: String(error),
-        }),
-    });
-  return {
-    query: (sql, params = []) =>
-      Effect.map(runStmt(sql, params), (rows) =>
-        Arr.map(rows, (r) => (typeof r === "object" && r !== null ? { ...r } : {})),
-      ),
-    execute: (sql, params = []) => Effect.asVoid(runStmt(sql, params)),
-    batch: (statements) =>
-      Effect.forEach(statements, (statement) =>
-        Effect.asVoid(runStmt(statement.sql, statement.params ?? [])),
-      ).pipe(Effect.asVoid),
   };
 };
 
@@ -272,6 +241,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
       });
 
       const backend: ApiBackend = {
+        ...unusedAccountBackendParts,
         auth: {
           secureCookie: false,
           beginRegister: () => Effect.fail(new InternalError({ message: "unused" })),
@@ -468,12 +438,9 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         Effect.sync(() => new DatabaseSync(":memory:")),
         (opened) => Effect.sync(() => opened.close()),
       );
-      const accountsDb = yield* Effect.acquireRelease(
-        Effect.sync(() => new DatabaseSync(":memory:")),
-        (opened) => Effect.sync(() => opened.close()),
-      );
+      const accountsDb = yield* openAccountsDb;
       const userSql = makeUserStoreMemorySql(userDb);
-      const accountsSql = makeAccountsMemorySql(accountsDb);
+      const accountsSql = makeAccountsSql(accountsDb);
 
       const nowMs = yield* Clock.currentTimeMillis;
       const expiresAt = nowMs + 30 * 24 * 60 * 60 * 1000;
@@ -517,6 +484,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
       });
 
       const backend: ApiBackend = {
+        ...accountBackendParts(accountsSql),
         auth,
         putRunObjectCreateOnly: () => Effect.void,
         getRunObject: () => Effect.succeed(null),

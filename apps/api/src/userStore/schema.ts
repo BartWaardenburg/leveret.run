@@ -9,6 +9,7 @@ import type {
   RunSignature64,
   RunStepResult,
   RunSurface,
+  RunWeather,
   UpdateRunRequest,
 } from "@leveret/contract/Runs";
 import type { UpdateSettingsRequest, UserSettings } from "@leveret/contract/Settings";
@@ -229,6 +230,7 @@ export interface StoredRun {
   readonly trimEndSec: number | null;
   readonly originalDurationSec: number | null;
   readonly originalSummary: OriginalRunSummary | null;
+  readonly weather: RunWeather | null;
   readonly changeSeq: number;
 }
 
@@ -315,7 +317,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 7;
+export const LATEST_SCHEMA_VERSION = 8;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -327,6 +329,7 @@ export const LATEST_SCHEMA_VERSION = 7;
  * Version 6 adds `shoes`, `routes`, `stretches`, `stretch_attempts`, `user_settings`,
  * `best_efforts`, and editable metadata/efficiency columns on `runs`.
  * Version 7 adds non-destructive trim columns on `runs`, `training_plan`, and `account_deletion`.
+ * Version 8 adds the nullable `weather_json` column to `runs` for the WeatherKit conditions at the start.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -533,5 +536,9 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         change_seq INTEGER NOT NULL
       ) STRICT`,
     ],
+  },
+  {
+    version: 8,
+    statements: [`ALTER TABLE runs ADD COLUMN weather_json TEXT`],
   },
 ];

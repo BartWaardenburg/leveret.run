@@ -1,5 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
+import type { RunWeather } from "@leveret/contract/Runs";
 import { DurableObjectStorageError } from "alchemy/Workers/Workerd/DurableObjectStorage";
 import * as Effect from "effect/Effect";
 import {
@@ -58,11 +59,13 @@ import {
   getRun,
   listRuns,
   migrateStore,
+  purgeUserStoreData,
   putPlannedRun,
   putWorkout,
   readSnapshot,
   recordRun,
   recordWatchRecording,
+  setRunWeather,
   updateRun,
 } from "./userStore/store.ts";
 
@@ -189,6 +192,15 @@ interface UserStoreShape {
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
+  readonly setRunWeather: (
+    runId: string,
+    weather: RunWeather,
+  ) => Effect.Effect<boolean, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly purgeData: () => Effect.Effect<
+    { readonly runs: number },
+    UserStoreError,
+    RuntimeContext
+  >;
 }
 
 /**
@@ -262,6 +274,8 @@ export const UserStoreLive = UserStore.make(
         getAccountDeletion: () => getAccountDeletion(sql),
         setAccountDeletion: (scheduledForMs, nowMs) =>
           setAccountDeletion(sql, scheduledForMs, nowMs),
+        setRunWeather: (runId, weather) => setRunWeather(sql, runId, weather),
+        purgeData: () => purgeUserStoreData(sql),
       };
     }),
   ),

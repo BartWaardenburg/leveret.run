@@ -42,6 +42,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /imports/fit`.
     /// - Remark: Generated from `#/paths//imports/fit/post(imports.importFit)`.
     func imports_importFit(_ input: Operations.Imports_importFit.Input) async throws -> Operations.Imports_importFit.Output
+    /// - Remark: HTTP `POST /imports/strava`.
+    /// - Remark: Generated from `#/paths//imports/strava/post(imports.importStrava)`.
+    func imports_importStrava(_ input: Operations.Imports_importStrava.Input) async throws -> Operations.Imports_importStrava.Output
     /// - Remark: HTTP `GET /runs/next`.
     /// - Remark: Generated from `#/paths//runs/next/get(runs.next)`.
     func runs_next(_ input: Operations.Runs_next.Input) async throws -> Operations.Runs_next.Output
@@ -129,6 +132,15 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /account/deletion`.
     /// - Remark: Generated from `#/paths//account/deletion/delete(account.cancelDeletion)`.
     func account_cancelDeletion(_ input: Operations.Account_cancelDeletion.Input) async throws -> Operations.Account_cancelDeletion.Output
+    /// - Remark: HTTP `GET /account/mcp-tokens`.
+    /// - Remark: Generated from `#/paths//account/mcp-tokens/get(account.listMcpTokens)`.
+    func account_listMcpTokens(_ input: Operations.Account_listMcpTokens.Input) async throws -> Operations.Account_listMcpTokens.Output
+    /// - Remark: HTTP `POST /account/mcp-tokens`.
+    /// - Remark: Generated from `#/paths//account/mcp-tokens/post(account.createMcpToken)`.
+    func account_createMcpToken(_ input: Operations.Account_createMcpToken.Input) async throws -> Operations.Account_createMcpToken.Output
+    /// - Remark: HTTP `DELETE /account/mcp-tokens/{tokenId}`.
+    /// - Remark: Generated from `#/paths//account/mcp-tokens/{tokenId}/delete(account.revokeMcpToken)`.
+    func account_revokeMcpToken(_ input: Operations.Account_revokeMcpToken.Input) async throws -> Operations.Account_revokeMcpToken.Output
 }
 
 /// Convenience overloads for operation inputs.
@@ -226,6 +238,17 @@ extension APIProtocol {
         body: Operations.Imports_importFit.Input.Body
     ) async throws -> Operations.Imports_importFit.Output {
         try await imports_importFit(Operations.Imports_importFit.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /imports/strava`.
+    /// - Remark: Generated from `#/paths//imports/strava/post(imports.importStrava)`.
+    public func imports_importStrava(
+        headers: Operations.Imports_importStrava.Input.Headers = .init(),
+        body: Operations.Imports_importStrava.Input.Body
+    ) async throws -> Operations.Imports_importStrava.Output {
+        try await imports_importStrava(Operations.Imports_importStrava.Input(
             headers: headers,
             body: body
         ))
@@ -472,6 +495,33 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//account/deletion/delete(account.cancelDeletion)`.
     public func account_cancelDeletion(headers: Operations.Account_cancelDeletion.Input.Headers = .init()) async throws -> Operations.Account_cancelDeletion.Output {
         try await account_cancelDeletion(Operations.Account_cancelDeletion.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /account/mcp-tokens`.
+    /// - Remark: Generated from `#/paths//account/mcp-tokens/get(account.listMcpTokens)`.
+    public func account_listMcpTokens(headers: Operations.Account_listMcpTokens.Input.Headers = .init()) async throws -> Operations.Account_listMcpTokens.Output {
+        try await account_listMcpTokens(Operations.Account_listMcpTokens.Input(headers: headers))
+    }
+    /// - Remark: HTTP `POST /account/mcp-tokens`.
+    /// - Remark: Generated from `#/paths//account/mcp-tokens/post(account.createMcpToken)`.
+    public func account_createMcpToken(
+        headers: Operations.Account_createMcpToken.Input.Headers = .init(),
+        body: Operations.Account_createMcpToken.Input.Body
+    ) async throws -> Operations.Account_createMcpToken.Output {
+        try await account_createMcpToken(Operations.Account_createMcpToken.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `DELETE /account/mcp-tokens/{tokenId}`.
+    /// - Remark: Generated from `#/paths//account/mcp-tokens/{tokenId}/delete(account.revokeMcpToken)`.
+    public func account_revokeMcpToken(
+        path: Operations.Account_revokeMcpToken.Input.Path,
+        headers: Operations.Account_revokeMcpToken.Input.Headers = .init()
+    ) async throws -> Operations.Account_revokeMcpToken.Output {
+        try await account_revokeMcpToken(Operations.Account_revokeMcpToken.Input(
+            path: path,
+            headers: headers
+        ))
     }
 }
 

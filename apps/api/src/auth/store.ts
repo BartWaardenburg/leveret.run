@@ -304,6 +304,11 @@ export const findPasskeyById = (
     };
   });
 
+/**
+ * The unrevoked, unexpired session with `tokenHash`, or `null`. A session of
+ * an account that the purge claimed is never active, also when the login
+ * came after the claim.
+ */
 export const findActiveSession = (
   sql: AccountsSql,
   tokenHash: string,
@@ -313,7 +318,11 @@ export const findActiveSession = (
     const rows = yield* sql.query(
       `SELECT token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at
        FROM sessions
-       WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?`,
+       WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?
+         AND NOT EXISTS (
+           SELECT 1 FROM account_deletion_queue q
+           WHERE q.user_id = sessions.user_id AND q.status = 'purging'
+         )`,
       [tokenHash, nowMs],
     );
     const first = Arr.head(rows);

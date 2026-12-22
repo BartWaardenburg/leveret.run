@@ -12,6 +12,7 @@ import {
   SessionInfoResponse,
 } from "@leveret/contract/Auth";
 import { BadRequestError, NotFoundError, Unauthorized } from "@leveret/contract/Errors";
+import { McpTokensDocument } from "@leveret/contract/Mcp";
 import { TrainingPlanDocument } from "@leveret/contract/Plan";
 import { RecordsDocument } from "@leveret/contract/Records";
 import { RouteListDocument } from "@leveret/contract/Routes";
@@ -299,6 +300,22 @@ export class ListAccountSessions extends Query.Service<ListAccountSessions>()(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return () => client.account.sessions().pipe(Effect.mapError(readError));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The MCP tokens of the user and the recent MCP calls. */
+export class ListMcpTokens extends Query.Service<ListMcpTokens>()("leveret/ListMcpTokens", {
+  args: UserArgs,
+  success: McpTokensDocument,
+  error: ReadError,
+  staleTime: "30 seconds",
+  tags: [AccountTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.account.listMcpTokens().pipe(Effect.mapError(readError));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }

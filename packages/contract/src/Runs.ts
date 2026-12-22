@@ -65,6 +65,22 @@ export const RunEffort = Schema.Int.check(
   Schema.isLessThanOrEqualTo(5),
 );
 
+/**
+ * The weather at the start of a run, from Apple WeatherKit. `humidity` is a
+ * fraction from 0 to 1. `condition` is the WeatherKit condition code, for
+ * example `Clear` or `Drizzle`.
+ */
+export const RunWeather = Schema.Struct({
+  tempC: Schema.Finite,
+  apparentTempC: NullableNumber,
+  humidity: NullableNumber,
+  windKph: NullableNumber,
+  condition: Schema.NonEmptyString,
+  fetchedAt: EpochMillis,
+}).annotate({ identifier: "RunWeather" });
+
+export type RunWeather = typeof RunWeather.Type;
+
 /** Summary metrics and 64-point signature for one canonical run. */
 export const RunSummary = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -95,6 +111,8 @@ export const RunSummary = Schema.Struct({
   surface: Schema.optionalKey(RunSurface),
   decouplingPct: Schema.optionalKey(Schema.Finite),
   efficiencyWPerBpm: Schema.optionalKey(Schema.Finite),
+  /** The weather at the start. A run without a position, or a server without WeatherKit, has none. */
+  weather: Schema.optionalKey(RunWeather),
   signature64: RunSignature64,
   bestPowers: Schema.Array(BestPowerEntry),
   changeSeq: Schema.Int,
@@ -209,6 +227,68 @@ export const ImportFitResponse = Schema.Struct({
 }).annotate({ identifier: "ImportFitResponse" });
 
 export type ImportFitResponse = typeof ImportFitResponse.Type;
+
+/** The largest number of activity files in one `POST /imports/strava` request. */
+export const MAX_STRAVA_BATCH_FILES = 10;
+
+/**
+ * One activity file of a Strava export with its row of `activities.csv`.
+ * `path` is the path in the archive, for example `activities/123.fit.gz`.
+ * The API reads `.fit`, `.fit.gz`, `.gpx`, and `.gpx.gz` files.
+ */
+export const StravaActivityUpload = Schema.Struct({
+  path: Schema.NonEmptyString,
+  dataBase64: Schema.NonEmptyString.check(Schema.isMaxLength(MAX_FIT_BASE64_LENGTH)),
+  activityId: Schema.optionalKey(Schema.String),
+  name: Schema.optionalKey(Schema.String),
+  activityType: Schema.optionalKey(Schema.String),
+}).annotate({ identifier: "StravaActivityUpload" });
+
+export type StravaActivityUpload = typeof StravaActivityUpload.Type;
+
+/** Request payload to import one batch of activities from a Strava export. */
+export const ImportStravaRequest = Schema.Struct({
+  activities: Schema.Array(StravaActivityUpload).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_STRAVA_BATCH_FILES),
+  ),
+}).annotate({ identifier: "ImportStravaRequest" });
+
+export type ImportStravaRequest = typeof ImportStravaRequest.Type;
+
+/**
+ * The result of one Strava activity: a new run, a duplicate of a stored run,
+ * an activity that is not a run, or a file that the API could not read.
+ */
+export const StravaImportStatus = Schema.Literals([
+  "imported",
+  "duplicate",
+  "skipped",
+  "failed",
+]).annotate({ identifier: "StravaImportStatus" });
+
+export type StravaImportStatus = typeof StravaImportStatus.Type;
+
+/** The result of one activity file of a Strava import. */
+export const StravaImportResult = Schema.Struct({
+  path: Schema.NonEmptyString,
+  status: StravaImportStatus,
+  runId: Schema.NullOr(Schema.NonEmptyString),
+  reason: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "StravaImportResult" });
+
+export type StravaImportResult = typeof StravaImportResult.Type;
+
+/** Result of `POST /imports/strava`. `skipped` counts duplicates and activities that are not runs. */
+export const ImportStravaResponse = Schema.Struct({
+  version: Version,
+  imported: Schema.Int,
+  skipped: Schema.Int,
+  failed: Schema.Int,
+  results: Schema.Array(StravaImportResult),
+}).annotate({ identifier: "ImportStravaResponse" });
+
+export type ImportStravaResponse = typeof ImportStravaResponse.Type;
 
 /** One day in the fitness, fatigue, and form time series. */
 export const FitnessDailyPoint = Schema.Struct({

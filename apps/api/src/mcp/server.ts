@@ -1,0 +1,445 @@
+/**
+ * The MCP endpoint of the API Worker: JSON-RPC 2.0 over Streamable HTTP at
+ * `POST /mcp`. An MCP client sends `Authorization: Bearer lvr_mcp_...`. The
+ * endpoint answers `initialize`, `ping`, `tools/list`, and `tools/call`, and
+ * gives each tool only to a token with its scope. Each tool call adds a row
+ * to the audit trail of the token.
+ */
+import type { InternalError } from "@leveret/contract/Errors";
+import type { McpScope } from "@leveret/contract/Mcp";
+import { PutTrainingPlanRequest } from "@leveret/contract/Plan";
+import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import { planInputProblem, toRunSummary } from "../http/documents.ts";
+import type {
+  StoredFitnessReport,
+  StoredPlan,
+  StoredPutPlanInput,
+  StoredRun,
+} from "../userStore/schema.ts";
+import type { McpPrincipal, McpTokenService } from "./tokens.ts";
+
+/** The MCP protocol revision that the endpoint implements. */
+export const MCP_PROTOCOL_VERSION = "2025-06-18";
+
+/** The storage that the MCP tools read and write, scoped by the user of the token. */
+interface McpBackend {
+  readonly mcpTokens: McpTokenService;
+  readonly listRuns: (userId: string) => Effect.Effect<ReadonlyArray<StoredRun>, InternalError>;
+  readonly getRun: (
+    userId: string,
+    runId: string,
+  ) => Effect.Effect<StoredRun | null, InternalError>;
+  readonly getFitnessReport: (userId: string) => Effect.Effect<StoredFitnessReport, InternalError>;
+  readonly getPlan: (userId: string) => Effect.Effect<StoredPlan | null, InternalError>;
+  readonly putPlan: (
+    userId: string,
+    input: StoredPutPlanInput,
+    nowMs: number,
+  ) => Effect.Effect<StoredPlan, InternalError>;
+}
+
+/** JSON-RPC error codes: the standard ones and the server codes of this endpoint. */
+const RpcCode = {
+  parseError: -32700,
+  invalidRequest: -32600,
+  methodNotFound: -32601,
+  invalidParams: -32602,
+  internalError: -32603,
+  unauthorized: -32001,
+  forbidden: -32003,
+} as const;
+
+const RequestId = Schema.Union([Schema.String, Schema.Finite, Schema.Null]);
+
+type RequestId = typeof RequestId.Type;
+
+const JsonRpcRequest = Schema.Struct({
+  jsonrpc: Schema.Literal("2.0"),
+  id: Schema.optional(RequestId),
+  method: Schema.String,
+  params: Schema.optional(Schema.Unknown),
+});
+
+const JsonBody = Schema.fromJsonString(Schema.Unknown);
+
+const ToolCallParams = Schema.Struct({
+  name: Schema.String,
+  arguments: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+});
+
+const ListRunsArguments = Schema.Struct({
+  limit: Schema.optional(
+    Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(100)),
+  ),
+});
+
+const GetRunArguments = Schema.Struct({ runId: Schema.NonEmptyString });
+
+const NoArguments = Schema.Struct({});
+
+/** A tool result for the client, or a tool error that the client sees with `isError`. */
+type ToolOutcome =
+  | { readonly ok: true; readonly data: unknown }
+  | { readonly ok: false; readonly message: string };
+
+interface ToolDefinition {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+  readonly scope: McpScope;
+  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly run: (
+    backend: McpBackend,
+    userId: string,
+    args: Readonly<Record<string, unknown>>,
+  ) => Effect.Effect<ToolOutcome, InternalError>;
+}
+
+const isoOf = (epochMs: number): string => DateTime.formatIso(DateTime.makeUnsafe(epochMs));
+
+const invalidArguments = (error: unknown): ToolOutcome => ({
+  ok: false,
+  message: `Invalid arguments: ${String(error)}`,
+});
+
+const decodeArguments = <S extends Schema.Decoder<unknown, never>>(
+  schema: S,
+  args: Readonly<Record<string, unknown>>,
+  use: (decoded: S["Type"]) => Effect.Effect<ToolOutcome, InternalError>,
+): Effect.Effect<ToolOutcome, InternalError> =>
+  Schema.decodeEffect(schema)(args).pipe(
+    Effect.matchEffect({
+      onFailure: (error) => Effect.succeed(invalidArguments(error)),
+      onSuccess: use,
+    }),
+  );
+
+/** A short run row for lists: no signature, power curve, or source details. */
+const runRow = (run: StoredRun): Readonly<Record<string, unknown>> => ({
+  id: run.id,
+  startedAt: isoOf(run.startedAt),
+  title: run.title,
+  family: run.family,
+  durationSec: run.durationSec,
+  distanceM: run.distanceM,
+  averagePowerW: run.averagePowerW,
+  averageHeartRateBpm: run.averageHeartRateBpm,
+  averageSpeedMps: run.averageSpeedMps,
+  elevationGainM: run.elevationGainM,
+  load: run.load,
+  weather: run.weather,
+});
+
+const TOOLS: ReadonlyArray<ToolDefinition> = [
+  {
+    name: "list_runs",
+    title: "List runs",
+    description:
+      "Lists the most recent runs, newest first, with distance, duration, power, and load.",
+    scope: "read_runs",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "Runs to return (20)." },
+      },
+      additionalProperties: false,
+    },
+    run: (backend, userId, args) =>
+      decodeArguments(ListRunsArguments, args, ({ limit }) =>
+        Effect.map(backend.listRuns(userId), (runs) => ({
+          ok: true,
+          data: { runs: Arr.map(Arr.take(runs, limit ?? 20), runRow) },
+        })),
+      ),
+  },
+  {
+    name: "get_run",
+    title: "Get run",
+    description: "Returns the summary and the workout step results of one run.",
+    scope: "read_runs",
+    inputSchema: {
+      type: "object",
+      properties: { runId: { type: "string", description: "The id of the run." } },
+      required: ["runId"],
+      additionalProperties: false,
+    },
+    run: (backend, userId, args) =>
+      decodeArguments(GetRunArguments, args, ({ runId }) =>
+        Effect.map(backend.getRun(userId, runId), (run): ToolOutcome =>
+          run === null
+            ? { ok: false, message: `Run ${runId} not found.` }
+            : {
+                ok: true,
+                data: { run: toRunSummary(run), stepResults: Arr.fromIterable(run.stepResults) },
+              },
+        ),
+      ),
+  },
+  {
+    name: "get_fitness",
+    title: "Get fitness",
+    description:
+      "Returns the latest critical power, the last 42 days of fitness, fatigue, and form, and the CP history.",
+    scope: "read_runs",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: (backend, userId, args) =>
+      decodeArguments(NoArguments, args, () =>
+        Effect.map(backend.getFitnessReport(userId), (report) => ({
+          ok: true,
+          data: {
+            latestCpWatts: report.latestCpWatts,
+            series: Arr.takeRight(Arr.fromIterable(report.series), 42),
+            cpHistory: Arr.takeRight(Arr.fromIterable(report.cpHistory), 20),
+          },
+        })),
+      ),
+  },
+  {
+    name: "get_plan",
+    title: "Get plan",
+    description: "Returns the training plan: the goal race, the block weeks, and the adaptations.",
+    scope: "read_plan",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: (backend, userId, args) =>
+      decodeArguments(NoArguments, args, () =>
+        Effect.map(backend.getPlan(userId), (plan) => ({ ok: true, data: { plan } })),
+      ),
+  },
+  {
+    name: "update_plan",
+    title: "Update plan",
+    description:
+      "Replaces the training plan. Send the full plan: goalRace (or null), blockWeeks, and adaptations.",
+    scope: "write_plan",
+    inputSchema: {
+      type: "object",
+      properties: {
+        goalRace: { type: ["object", "null"] },
+        blockWeeks: { type: "array", items: { type: "object" } },
+        adaptations: { type: "array", items: { type: "object" } },
+      },
+      required: ["goalRace", "blockWeeks", "adaptations"],
+    },
+    run: (backend, userId, args) =>
+      decodeArguments(PutTrainingPlanRequest, args, (plan) =>
+        Effect.gen(function* () {
+          const problem = planInputProblem(plan);
+          if (problem !== null) {
+            return { ok: false, message: problem };
+          }
+          const nowMs = yield* Clock.currentTimeMillis;
+          const saved = yield* backend.putPlan(userId, plan, nowMs);
+          return { ok: true, data: { plan: saved } };
+        }),
+      ),
+  },
+];
+
+const hasScope = (principal: McpPrincipal, scope: McpScope): boolean =>
+  Arr.contains(principal.scopes, scope);
+
+const reply = (
+  status: number,
+  body: Readonly<Record<string, unknown>>,
+  headers: Readonly<Record<string, string>> = {},
+): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
+  HttpServerResponse.json(body, { status, headers }).pipe(Effect.orDie);
+
+const rpcResult = (
+  id: RequestId,
+  result: unknown,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
+  reply(200, { jsonrpc: "2.0", id, result });
+
+const rpcError = (
+  status: number,
+  id: RequestId,
+  code: number,
+  message: string,
+  headers: Readonly<Record<string, string>> = {},
+): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
+  reply(status, { jsonrpc: "2.0", id, error: { code, message } }, headers);
+
+const UNAUTHORIZED_HEADERS = { "www-authenticate": 'Bearer realm="leveret-mcp"' };
+
+const bearerToken = (header: string | undefined): string | null => {
+  if (header === undefined) {
+    return null;
+  }
+  const match = /^Bearer\s+(\S+)$/iu.exec(Str.trim(header));
+  return match?.[1] ?? null;
+};
+
+const toolResult = (outcome: ToolOutcome): Effect.Effect<Readonly<Record<string, unknown>>> =>
+  outcome.ok
+    ? Schema.encodeUnknownEffect(JsonBody)(outcome.data).pipe(
+        Effect.orDie,
+        Effect.map((text) => ({
+          content: [{ type: "text", text }],
+          structuredContent: outcome.data,
+          isError: false,
+        })),
+      )
+    : Effect.succeed({ content: [{ type: "text", text: outcome.message }], isError: true });
+
+const callTool = (
+  backend: McpBackend,
+  principal: McpPrincipal,
+  id: RequestId,
+  params: unknown,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
+  Effect.gen(function* () {
+    const decoded = Schema.decodeUnknownOption(ToolCallParams)(params);
+    if (Option.isNone(decoded)) {
+      return yield* rpcError(400, id, RpcCode.invalidParams, "tools/call needs a tool name.");
+    }
+    const { name } = decoded.value;
+    const tool = Arr.findFirst(TOOLS, (candidate) => candidate.name === name);
+    if (Option.isNone(tool)) {
+      return yield* rpcError(400, id, RpcCode.invalidParams, `Unknown tool: ${name}.`);
+    }
+    if (!hasScope(principal, tool.value.scope)) {
+      yield* backend.mcpTokens.recordCall(principal, name, "denied").pipe(Effect.ignore);
+      return yield* rpcError(
+        403,
+        id,
+        RpcCode.forbidden,
+        `The token lacks the ${tool.value.scope} scope for ${name}.`,
+      );
+    }
+    const outcome = yield* tool.value
+      .run(backend, principal.userId, decoded.value.arguments ?? {})
+      .pipe(
+        Effect.catch((error) =>
+          Effect.succeed<ToolOutcome>({ ok: false, message: `The tool failed: ${error.message}` }),
+        ),
+      );
+    yield* backend.mcpTokens
+      .recordCall(principal, name, outcome.ok ? "ok" : "error")
+      .pipe(Effect.ignore);
+    return yield* rpcResult(id, yield* toolResult(outcome));
+  });
+
+const dispatch = (
+  backend: McpBackend,
+  principal: McpPrincipal,
+  id: RequestId,
+  method: string,
+  params: unknown,
+): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
+  switch (method) {
+    case "initialize":
+      return rpcResult(id, {
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "leveret", title: "Leveret", version: "0.1.0" },
+      });
+    case "ping":
+      return rpcResult(id, {});
+    case "tools/list":
+      return rpcResult(id, {
+        tools: Arr.map(
+          Arr.filter(TOOLS, (tool) => hasScope(principal, tool.scope)),
+          (tool) => ({
+            name: tool.name,
+            title: tool.title,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+          }),
+        ),
+      });
+    case "tools/call":
+      return callTool(backend, principal, id, params);
+    default:
+      return rpcError(404, id, RpcCode.methodNotFound, `Unknown method: ${method}.`);
+  }
+};
+
+/** Handles one `POST /mcp` request: authentication, JSON-RPC decoding, and the method. */
+const handleMcpRequest = (
+  backend: McpBackend,
+): Effect.Effect<
+  HttpServerResponse.HttpServerResponse,
+  never,
+  HttpServerRequest.HttpServerRequest
+> =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const token = bearerToken(request.headers["authorization"]);
+    if (token === null) {
+      return yield* rpcError(
+        401,
+        null,
+        RpcCode.unauthorized,
+        "Send an MCP token as Authorization: Bearer lvr_mcp_...",
+        UNAUTHORIZED_HEADERS,
+      );
+    }
+    const verified = yield* Effect.result(backend.mcpTokens.verify(token));
+    if (verified._tag === "Failure") {
+      return yield* rpcError(500, null, RpcCode.internalError, "The token check failed.");
+    }
+    const principal = verified.success;
+    if (principal === null) {
+      return yield* rpcError(
+        401,
+        null,
+        RpcCode.unauthorized,
+        "The MCP token is unknown or revoked.",
+        UNAUTHORIZED_HEADERS,
+      );
+    }
+    const text = yield* request.text.pipe(Effect.orElseSucceed(() => ""));
+    const body = Schema.decodeOption(JsonBody)(text);
+    if (Option.isNone(body)) {
+      return yield* rpcError(400, null, RpcCode.parseError, "The body is not JSON.");
+    }
+    if (Arr.isArray(body.value)) {
+      return yield* rpcError(
+        400,
+        null,
+        RpcCode.invalidRequest,
+        "Batch requests are not supported.",
+      );
+    }
+    const message = Schema.decodeUnknownOption(JsonRpcRequest)(body.value);
+    if (Option.isNone(message)) {
+      return yield* rpcError(
+        400,
+        null,
+        RpcCode.invalidRequest,
+        "The body is not a JSON-RPC 2.0 request.",
+      );
+    }
+    if (message.value.id === undefined) {
+      return HttpServerResponse.empty({ status: 202 });
+    }
+    return yield* dispatch(
+      backend,
+      principal,
+      message.value.id,
+      message.value.method,
+      message.value.params,
+    );
+  });
+
+/** The `/mcp` routes: JSON-RPC over `POST`, and `405` for the optional `GET` stream. */
+export const mcpRoutes = (backend: McpBackend): Layer.Layer<never, never, HttpRouter.HttpRouter> =>
+  Layer.mergeAll(
+    HttpRouter.add("POST", "/mcp", handleMcpRequest(backend)),
+    HttpRouter.add(
+      "GET",
+      "/mcp",
+      Effect.succeed(HttpServerResponse.empty({ status: 405, headers: { allow: "POST" } })),
+    ),
+  );

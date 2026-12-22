@@ -218,6 +218,9 @@ button.rr-set-session-end:hover:not(:disabled) { text-decoration: underline; tex
 .rr-set-confirm p { margin: 0; color: var(--color-ink); font-size: 12px; font-weight: 500; line-height: 16px; }
 .rr-set-scheduled { display: flex; flex-direction: column; gap: 8px; }
 .rr-set-scheduled p { margin: 0; color: var(--color-deep-heather); font-size: 13px; font-weight: 600; line-height: 16px; }
+.rr-set-secret { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--radius-md); background: color-mix(in srgb, var(--color-olive) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-olive) 40%, transparent); }
+.rr-set-secret-text { display: block; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--color-paper); color: var(--color-ink); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; user-select: all; }
+.rr-set-secret .rr-set-actions-end { display: flex; gap: 8px; }
 `;
 
 /** The shadow of an onboarding card. */

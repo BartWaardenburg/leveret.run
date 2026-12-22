@@ -1,0 +1,63 @@
+/**
+ * Mappings and checks that the HTTP API and the MCP endpoint share: the
+ * contract run summary of a stored run, and the domain check of a plan.
+ */
+import type { PutTrainingPlanRequest } from "@leveret/contract/Plan";
+import type { RunSummary } from "@leveret/contract/Runs";
+import * as Arr from "effect/Array";
+import type { StoredRun } from "../userStore/schema.ts";
+
+/** Maps a stored run to the contract `RunSummary`. Empty optional fields stay absent. */
+export const toRunSummary = (run: StoredRun): RunSummary => ({
+  id: run.id,
+  sourceId: run.sourceId,
+  filename: run.filename,
+  startedAt: run.startedAt,
+  durationSec: run.durationSec,
+  distanceM: run.distanceM,
+  averagePowerW: run.averagePowerW,
+  maxPowerW: run.maxPowerW,
+  averageHeartRateBpm: run.averageHeartRateBpm,
+  maxHeartRateBpm: run.maxHeartRateBpm,
+  averageSpeedMps: run.averageSpeedMps,
+  averageCadenceSpm: run.averageCadenceSpm,
+  elevationGainM: run.elevationGainM,
+  strydCpWatts: run.strydCpWatts,
+  load: run.load,
+  ...(run.family === null ? {} : { family: run.family }),
+  ...(run.title === null ? {} : { title: run.title }),
+  ...(run.shoeId === null ? {} : { shoeId: run.shoeId }),
+  ...(run.effort === null ? {} : { effort: run.effort }),
+  ...(run.note === null ? {} : { note: run.note }),
+  ...(run.surface === null ? {} : { surface: run.surface }),
+  ...(run.decouplingPct === null ? {} : { decouplingPct: run.decouplingPct }),
+  ...(run.efficiencyWPerBpm === null ? {} : { efficiencyWPerBpm: run.efficiencyWPerBpm }),
+  ...(run.weather === null ? {} : { weather: run.weather }),
+  signature64: {
+    paceSecPerKm: Arr.fromIterable(run.signature64.paceSecPerKm),
+    heartRateBpm: Arr.fromIterable(run.signature64.heartRateBpm),
+  },
+  bestPowers: Arr.map(run.bestPowers, (bp) => ({
+    durationSec: bp.durationSec,
+    watts: bp.watts,
+  })),
+  changeSeq: run.changeSeq,
+});
+
+/**
+ * The domain problem of a plan, or `null` when the plan is valid: a goal
+ * race with a minimum target above its maximum, or an adaptation that ends
+ * before it starts.
+ */
+export const planInputProblem = (plan: PutTrainingPlanRequest): string | null => {
+  if (plan.goalRace !== null && plan.goalRace.targetMinSec > plan.goalRace.targetMaxSec) {
+    return "Goal race targetMinSec cannot exceed targetMaxSec.";
+  }
+  const reversed = Arr.findFirst(
+    plan.adaptations,
+    (adaptation) => adaptation.startDate > adaptation.endDate,
+  );
+  return reversed._tag === "Some"
+    ? `Adaptation ${reversed.value.id} startDate cannot be after endDate.`
+    : null;
+};

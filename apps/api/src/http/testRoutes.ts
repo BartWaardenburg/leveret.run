@@ -9,7 +9,9 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import type * as Schema from "effect/Schema";
+import * as Schema from "effect/Schema";
+import type { InternalError } from "@leveret/contract/Errors";
+import type { AccountPurgeReport } from "../account/purge.ts";
 import {
   LATEST_SCHEMA_VERSION,
   MigrateInput,
@@ -128,4 +130,23 @@ export const userStoreTestRoutes = (
         return yield* jsonOk(result);
       }).pipe(Effect.catch((error) => jsonError(400, String(error)))),
     ),
+  );
+
+const PurgeInput = Schema.Struct({ nowMs: Schema.Finite });
+
+/**
+ * Runs the account purge of the hourly cron at the given moment, so a stack
+ * test can move the clock past the grace period.
+ */
+export const accountPurgeTestRoute = (
+  run: (nowMs: number) => Effect.Effect<AccountPurgeReport, InternalError>,
+): Layer.Layer<never, never, HttpRouter.HttpRouter> =>
+  HttpRouter.add(
+    "POST",
+    "/internal/test/account-purge",
+    Effect.gen(function* () {
+      const body = yield* HttpServerRequest.schemaBodyJson(PurgeInput);
+      const report = yield* run(body.nowMs);
+      return yield* jsonOk(report);
+    }).pipe(Effect.catch((error) => jsonError(500, String(error)))),
   );

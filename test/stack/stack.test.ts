@@ -55,6 +55,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { FitBaseType, FitEncoder } from "fit-file-parser";
 import Stack from "../../alchemy.run.ts";
+import { PURGE_SETTLE_MS } from "../../apps/api/src/account/purge.ts";
 import {
   MigrateResult,
   UserStoreSnapshot,
@@ -121,6 +122,15 @@ const browserSession = {
 
 const HealthResponse = Schema.Struct({ status: Schema.Literal("ok") });
 const AccountsPingResponse = Schema.Struct({ userCount: Schema.Finite });
+
+/** The report of one run of the account purge. */
+const AccountPurgeReport = Schema.Struct({
+  purged: Schema.Array(Schema.String),
+  claimed: Schema.Array(Schema.String),
+  cancelled: Schema.Array(Schema.String),
+  deferred: Schema.Array(Schema.String),
+  failed: Schema.Array(Schema.Struct({ userId: Schema.String, message: Schema.String })),
+});
 
 const sendText = (request: HttpClientRequest.HttpClientRequest) =>
   Effect.gen(function* () {
@@ -470,7 +480,7 @@ test(
     );
     expect(upgraded.status).toBe(200);
     expect(upgraded.data).toEqual({
-      schemaVersion: 7,
+      schemaVersion: 8,
       changeSeq: 2,
       workouts: [
         {
@@ -502,7 +512,7 @@ test(
       WriteResult,
     );
     expect(write3.status).toBe(200);
-    expect(write3.data).toEqual({ schemaVersion: 7, changeSeq: 3 });
+    expect(write3.data).toEqual({ schemaVersion: 8, changeSeq: 3 });
 
     const otherUser = yield* sendJson(
       HttpClientRequest.get(`${apiUrl}/internal/test/user-store/${userB}/snapshot`),
@@ -510,7 +520,7 @@ test(
     );
     expect(otherUser.status).toBe(200);
     expect(otherUser.data).toEqual({
-      schemaVersion: 7,
+      schemaVersion: 8,
       changeSeq: 0,
       workouts: [],
       plannedRuns: [],
@@ -1517,5 +1527,54 @@ test(
     );
     expect(cancelled.status).toBe(200);
     expect(cancelled.data.scheduledFor).toBeNull();
+
+    // The purge keeps the account before the scheduled time and removes it after that time
+    const rescheduled = yield* postJson(
+      `${apiUrl}/account/deletion`,
+      {},
+      AccountDeletionStatus,
+      headers,
+    );
+    const scheduledFor = rescheduled.data.scheduledFor;
+    expect(scheduledFor).not.toBeNull();
+    const dueMs =
+      scheduledFor === null ? 0 : DateTime.toEpochMillis(DateTime.makeUnsafe(scheduledFor));
+    const userId = regVerify.data.userId;
+
+    const early = yield* postJson(
+      `${apiUrl}/internal/test/account-purge`,
+      { nowMs: dueMs - 60_000 },
+      AccountPurgeReport,
+    );
+    expect(early.status).toBe(200);
+    expect(early.data.purged).not.toContain(userId);
+    const beforePurge = yield* sendText(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs`), headers),
+    );
+    expect(beforePurge.status).toBe(200);
+
+    // The first due run claims the account and revokes every session
+    const claim = yield* postJson(
+      `${apiUrl}/internal/test/account-purge`,
+      { nowMs: dueMs + 60_000 },
+      AccountPurgeReport,
+    );
+    expect(claim.status).toBe(200);
+    expect(claim.data.claimed).toContain(userId);
+    expect(claim.data.failed).toEqual([]);
+    const afterClaim = yield* sendText(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/runs`), headers),
+    );
+    expect(afterClaim.status).toBe(401);
+
+    // A run after the settle time deletes the data
+    const purge = yield* postJson(
+      `${apiUrl}/internal/test/account-purge`,
+      { nowMs: dueMs + 60_000 + PURGE_SETTLE_MS },
+      AccountPurgeReport,
+    );
+    expect(purge.status).toBe(200);
+    expect(purge.data.purged).toContain(userId);
+    expect(purge.data.failed).toEqual([]);
   }),
 );
