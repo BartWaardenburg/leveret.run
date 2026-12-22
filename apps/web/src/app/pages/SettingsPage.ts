@@ -462,6 +462,7 @@ export const SettingsPage = Html.component({
                       cpMode: value.settings.cpMode,
                       manualCpWatts: value.settings.manualCpWatts,
                       fittedCp,
+                      boundaries: value.settings.zoneBoundariesPct,
                       old: isOld(h.queries.settings) || isOld(h.queries.fitness),
                     },
                   }),

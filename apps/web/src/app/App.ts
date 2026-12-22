@@ -562,7 +562,7 @@ const onboardingBar = (
  * the current route, with the telemetry ribbon above a page of a signed-in
  * user. The entry module provides only the platform services: the Router,
  * the `HttpClient` and the Atom registry. A component that reads an Atom,
- * such as the saved power zones, fails when the registry is not ready at its
+ * such as the save state of the plan, fails when the registry is not ready at its
  * mount. A Layer that the App provides is still in build at that time on a
  * slow device, so the registry must come from above the App.
  */

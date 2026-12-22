@@ -88,8 +88,7 @@ const settingsRules = `
 .rr-set-actions-end { display: flex; flex-wrap: wrap; gap: 8px; }
 .rr-set-actions-rule { padding-top: 14px; border-top: 1px solid var(--color-hairline); }
 
-.rr-set-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 12px; border-radius: var(--radius-md); background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-line); color: var(--color-ink); font-size: 12px; font-weight: 500; line-height: 16px; }
-.rr-set-note svg { flex: none; color: var(--color-muted); }
+.rr-set-retry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 
 .rr-set-cp { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 8px; }
 .rr-set-cp-readout { display: flex; flex-direction: column; gap: 4px; }

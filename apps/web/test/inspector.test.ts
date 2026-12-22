@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { RunDetailDocument } from "@leveret/contract/Runs";
+import { DEFAULT_ZONE_BOUNDARIES_PCT } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { CP_CHANGE_MIN_W, cpChange } from "../src/app/criticalPower.ts";
@@ -13,13 +14,7 @@ import {
   stretchDraft,
   stretchFromRange,
 } from "../src/app/rangeInspector.ts";
-import {
-  boundaryPct,
-  boundaryProblems,
-  boundaryText,
-  customZones,
-  DEFAULT_BOUNDARIES,
-} from "../src/app/zoneEditor.ts";
+import { boundaryPct, boundaryProblems, boundaryText, customZones } from "../src/app/zoneEditor.ts";
 import { sampleSettings } from "./apiFake.ts";
 
 /** A run of 300 one-second samples that climbs north, 0.1 m a second. */
@@ -269,7 +264,7 @@ describe("the live units sample", () => {
 
 describe("the zones editor", () => {
   it("accepts the default boundaries", () => {
-    expect(boundaryProblems(DEFAULT_BOUNDARIES)).toStrictEqual([null, null, null, null]);
+    expect(boundaryProblems(DEFAULT_ZONE_BOUNDARIES_PCT)).toStrictEqual([null, null, null, null]);
   });
 
   it("asks for ascending boundaries with zones at least 5% CP wide", () => {
@@ -291,11 +286,11 @@ describe("the zones editor", () => {
       null,
       null,
     ]);
-    expect(boundaryProblems([3, 85, null, 250])).toStrictEqual([
-      "Zone must be at least 5% CP wide.",
+    expect(boundaryProblems([39, 85, null, 131])).toStrictEqual([
+      "At least 40% CP.",
       null,
       "Enter a number.",
-      "At most 200% CP.",
+      "At most 130% CP.",
     ]);
   });
 
