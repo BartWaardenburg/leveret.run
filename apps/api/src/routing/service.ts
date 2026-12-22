@@ -32,6 +32,7 @@ import {
   encodePolyline,
   type GeoPoint,
   haversineM,
+  isEncodedPolyline,
   pathDistanceM,
   type ProfileSample,
   resampleProfile,
@@ -154,6 +155,16 @@ const joinLegs = (legs: ReadonlyArray<LegLine>): JoinedLine => {
   }
   return { points, legs: spans };
 };
+
+/** The waypoints at their snapped positions: the first point and the last point of each leg. */
+const snappedWaypoints = (line: JoinedLine): ReadonlyArray<RouteCoordinate> =>
+  Arr.map(
+    [line.legs[0]?.startIndex ?? 0, ...Arr.map(line.legs, (leg) => leg.endIndex)],
+    (index): RouteCoordinate => {
+      const point = line.points[index] ?? { lat: 0, lon: 0 };
+      return { lat: point.lat, lon: point.lon };
+    },
+  );
 
 /** The terrain samples of joined legs that all hold Valhalla elevations, or `null`. */
 const legSamples = (
@@ -290,8 +301,16 @@ export const makeRouteService = (options: {
     );
   };
 
-  /** The answer of a snap request for routed or direct legs. */
+  const directLegs = (waypoints: ReadonlyArray<RouteCoordinate>): ReadonlyArray<LegLine> =>
+    Arr.map(legPairs(waypoints), ([from, to]) => directLeg(from, to));
+
+  /**
+   * The answer of a snap request for routed or direct legs. When `/height`
+   * fails as a service, the whole answer falls back to direct legs, as for
+   * a failed `/route` call.
+   */
   const answer = (
+    waypoints: ReadonlyArray<RouteCoordinate>,
     legs: ReadonlyArray<LegLine>,
     fallbackReason: RoutingFallbackReason | null,
     askHeights: boolean,
@@ -305,18 +324,14 @@ export const makeRouteService = (options: {
           : askHeights
             ? yield* heightsProfile(line.points)
             : measure(syntheticSamples(line.points), "synthetic");
-      const snappedWaypoints = Arr.map(
-        [line.legs[0]?.startIndex ?? 0, ...Arr.map(line.legs, (leg) => leg.endIndex)],
-        (index): RouteCoordinate => {
-          const point = line.points[index] ?? { lat: 0, lon: 0 };
-          return { lat: point.lat, lon: point.lon };
-        },
-      );
+      if (result.unavailable && Arr.some(legs, (leg) => leg.snapped)) {
+        return yield* answer(waypoints, directLegs(waypoints), "unavailable", false);
+      }
       return {
         version: ROUTING_DOCUMENT_VERSION,
         routingSource: Arr.some(legs, (leg) => leg.snapped) ? "valhalla" : "direct",
         fallbackReason: fallbackReason ?? (result.unavailable ? "unavailable" : null),
-        waypoints: snappedWaypoints,
+        waypoints: snappedWaypoints(line),
         polyline: encodePolyline(line.points),
         watchPolyline: encodePolyline(simplifyPolyline(line.points, WATCH_TOLERANCE_M)),
         legs: Arr.fromIterable(line.legs),
@@ -327,9 +342,6 @@ export const makeRouteService = (options: {
       };
     });
 
-  const directLegs = (waypoints: ReadonlyArray<RouteCoordinate>): ReadonlyArray<LegLine> =>
-    Arr.map(legPairs(waypoints), ([from, to]) => directLeg(from, to));
-
   return {
     snap: (request) =>
       Effect.gen(function* () {
@@ -338,10 +350,15 @@ export const makeRouteService = (options: {
           return yield* new BadRequestError({ message: problem });
         }
         if (valhalla === null) {
-          return yield* answer(directLegs(request.waypoints), "unconfigured", false);
+          return yield* answer(
+            request.waypoints,
+            directLegs(request.waypoints),
+            "unconfigured",
+            false,
+          );
         }
         if (!request.snapToPaths) {
-          return yield* answer(directLegs(request.waypoints), null, true);
+          return yield* answer(request.waypoints, directLegs(request.waypoints), null, true);
         }
         const routed = yield* Effect.forEach(
           legPairs(request.waypoints),
@@ -352,11 +369,16 @@ export const makeRouteService = (options: {
           Effect.catchTag("@leveret/api/ValhallaUnavailable", () => Effect.succeed(null)),
         );
         return routed === null
-          ? yield* answer(directLegs(request.waypoints), "unavailable", false)
-          : yield* answer(routed, null, true);
+          ? yield* answer(request.waypoints, directLegs(request.waypoints), "unavailable", false)
+          : yield* answer(request.waypoints, routed, null, true);
       }),
     elevation: (request) =>
       Effect.gen(function* () {
+        if (!isEncodedPolyline(request.polyline)) {
+          return yield* new BadRequestError({
+            message: "The polyline is not a whole encoded line.",
+          });
+        }
         const points = decodePolyline(request.polyline);
         if (points.length < 2 || points.length > MAX_ELEVATION_POINTS) {
           return yield* new BadRequestError({

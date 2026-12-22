@@ -613,4 +613,59 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
         expect(stored?.elevation).toStrictEqual(elevation);
       }).pipe(Effect.scoped),
   );
+
+  it.effect("stores and lists no climb for a synthetic profile", () =>
+    Effect.gen(function* () {
+      const db = yield* Effect.acquireRelease(
+        Effect.sync(() => new DatabaseSync(":memory:")),
+        (opened) => Effect.sync(() => opened.close()),
+      );
+      const sql = makeMemorySql(db);
+      const app = HttpRouter.toWebHandler(
+        makeApiRoutes(makeSqliteBackend(sql)).pipe(Layer.provide(HttpServer.layerServices)),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+      const post = (path: string, body: unknown) =>
+        Effect.gen(function* () {
+          const text = yield* toJson(body);
+          return yield* Effect.promise(() =>
+            app.handler(
+              new Request(`http://localhost${path}`, {
+                method: "POST",
+                headers: authHeaders,
+                body: text,
+              }),
+            ),
+          );
+        });
+      const line = encodePolyline([
+        { lat: 52.3731, lon: 4.8926 },
+        { lat: 52.3786, lon: 4.8926 },
+      ]);
+      const synthetic = { source: "synthetic", distanceM: [0, 30], elevationM: [11, 17] };
+      const created = yield* post("/routes", {
+        name: "Synthetic climb",
+        distanceM: 611,
+        elevationGainM: 6,
+        shape: "point_to_point",
+        polyline: line,
+        elevation: synthetic,
+      });
+      expect(created.status).toBe(200);
+      const { route } = yield* Schema.decodeUnknownEffect(RouteResponse)(
+        yield* Effect.promise(() => created.json()),
+      );
+      expect(route.elevationGainM).toBe(0);
+      expect(route.elevation).toStrictEqual(synthetic);
+
+      const list = yield* Effect.promise(() =>
+        app.handler(new Request("http://localhost/routes", { headers: authHeaders })),
+      );
+      const listed = yield* Schema.decodeUnknownEffect(RouteListDocument)(
+        yield* Effect.promise(() => list.json()),
+      );
+      expect(Arr.map(listed.routes, (saved) => saved.elevationGainM)).toStrictEqual([0]);
+    }).pipe(Effect.scoped),
+  );
 });

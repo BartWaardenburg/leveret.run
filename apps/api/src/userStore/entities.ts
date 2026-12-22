@@ -422,6 +422,10 @@ export const listRoutes = <R>(
     );
   });
 
+/** The climb that a route stores. A synthetic profile is not terrain, so it stores no climb. */
+const storedClimbM = (input: StoredCreateRouteInput): number =>
+  input.elevation?.source === "synthetic" ? 0 : input.elevationGainM;
+
 /** Creates a saved GPX route. */
 export const createRoute = <R>(
   sql: UserStoreSql<R>,
@@ -451,6 +455,7 @@ export const createRoute = <R>(
         controlPoints,
       );
       const elevation = input.elevation ?? null;
+      const elevationGainM = storedClimbM(input);
       const elevationJson =
         elevation === null
           ? null
@@ -468,7 +473,7 @@ export const createRoute = <R>(
           id,
           input.name,
           input.distanceM,
-          input.elevationGainM,
+          elevationGainM,
           input.shape,
           surfaceJson,
           waytypeJson,
@@ -485,7 +490,7 @@ export const createRoute = <R>(
         id,
         name: input.name,
         distanceM: input.distanceM,
-        elevationGainM: input.elevationGainM,
+        elevationGainM,
         shape: input.shape,
         surfaceBreakdown: Arr.fromIterable(surfaceBreakdown),
         waytypeBreakdown: Arr.fromIterable(waytypeBreakdown),

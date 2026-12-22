@@ -8,15 +8,19 @@ import {
 import { decodePolyline, encodePolyline, type GeoPoint } from "@leveret/models/Route";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { DatabaseSync } from "node:sqlite";
 import { apiRoutes, makeApiRoutes } from "../src/http/routes.ts";
+import { routingConfig } from "../src/routing/config.ts";
 import { makeRouteService } from "../src/routing/service.ts";
 import {
   makeValhallaClient,
@@ -50,13 +54,56 @@ interface FakeValhalla {
   readonly calls: Array<ValhallaPath>;
 }
 
+/** The options of the fake Valhalla. */
+interface FakeOptions {
+  readonly failLeg?: GeoPoint;
+  readonly down?: boolean;
+  readonly heightStatus?: number;
+  readonly legElevation?: boolean;
+}
+
+/** The fake `/height` answer: `heightStatus` when set, else a height every 30 m. */
+const heightReply = (options: FakeOptions, body: unknown) =>
+  Effect.gen(function* () {
+    if (options.heightStatus !== undefined) {
+      return { status: options.heightStatus, body: { error: "height failed" } };
+    }
+    const { encoded_polyline } = yield* Effect.orDie(Schema.decodeUnknownEffect(HeightBody)(body));
+    const points = decodePolyline(encoded_polyline);
+    return {
+      status: 200,
+      body: { range_height: Arr.map(points, (_, index) => [index * 30, 5 + (index % 2) * 4]) },
+    };
+  });
+
+/** The fake `/route` answer: 400 for a leg from `failLeg`, else the fake path of the leg. */
+const routeReply = (options: FakeOptions, body: unknown) =>
+  Effect.gen(function* () {
+    const { locations } = yield* Effect.orDie(Schema.decodeUnknownEffect(RouteBody)(body));
+    const [from, to] = locations;
+    const fails =
+      options.failLeg !== undefined &&
+      from.lat === options.failLeg.lat &&
+      from.lon === options.failLeg.lon;
+    if (fails) {
+      return { status: 400, body: { error_code: 171, error: "No suitable edges near location" } };
+    }
+    const leg = {
+      shape: encodePolyline(fakeShape(from, to), 6),
+      summary: { length: 1.2 },
+      ...(options.legElevation === false ? {} : { elevation: [2, 6, 10, 6] }),
+    };
+    const reply: ValhallaReply = { status: 200, body: { trip: { legs: [leg] } } };
+    return reply;
+  });
+
 /**
  * A fake Valhalla on the transport seam. `failLeg` answers 400 for a leg
  * that starts at that point. `down` fails every call as a transport error.
+ * `heightStatus` sets the status of each `/height` answer, and
+ * `legElevation: false` gives each routed leg no elevation.
  */
-const fakeValhalla = (
-  options: { readonly failLeg?: GeoPoint; readonly down?: boolean } = {},
-): FakeValhalla => {
+const fakeValhalla = (options: FakeOptions = {}): FakeValhalla => {
   const calls: Array<ValhallaPath> = [];
   const send: ValhallaSend = (path, body) =>
     Effect.gen(function* () {
@@ -67,42 +114,7 @@ const fakeValhalla = (
       if (path === "/status") {
         return { status: 200, body: {} };
       }
-      if (path === "/height") {
-        const { encoded_polyline } = yield* Effect.orDie(
-          Schema.decodeUnknownEffect(HeightBody)(body),
-        );
-        const points = decodePolyline(encoded_polyline);
-        return {
-          status: 200,
-          body: {
-            range_height: Arr.map(points, (_, index) => [index * 30, 5 + (index % 2) * 4]),
-          },
-        };
-      }
-      const { locations } = yield* Effect.orDie(Schema.decodeUnknownEffect(RouteBody)(body));
-      const [from, to] = locations;
-      if (
-        options.failLeg !== undefined &&
-        from.lat === options.failLeg.lat &&
-        from.lon === options.failLeg.lon
-      ) {
-        return { status: 400, body: { error_code: 171, error: "No suitable edges near location" } };
-      }
-      const reply: ValhallaReply = {
-        status: 200,
-        body: {
-          trip: {
-            legs: [
-              {
-                shape: encodePolyline(fakeShape(from, to), 6),
-                summary: { length: 1.2 },
-                elevation: [2, 6, 10, 6],
-              },
-            ],
-          },
-        },
-      };
-      return reply;
+      return yield* path === "/height" ? heightReply(options, body) : routeReply(options, body);
     });
   return { send, calls };
 };
@@ -162,6 +174,46 @@ describe("the routing service", () => {
       expect(Arr.every(answer.legs, (leg) => !leg.snapped)).toBe(true);
       const status = yield* service.status;
       expect(status).toStrictEqual({ version: 1, configured: true, state: "unavailable" });
+    }),
+  );
+
+  it.effect("answers direct for every leg when `/height` fails as a service", () =>
+    Effect.gen(function* () {
+      const valhalla = fakeValhalla({ legElevation: false, heightStatus: 503 });
+      const service = makeRouteService({ valhalla: makeValhallaClient(valhalla.send) });
+      const answer = yield* service.snap(request([DAM, WESTERKERK, VONDELPARK]));
+      expect(valhalla.calls).toContain("/height");
+      expect(answer.routingSource).toBe("direct");
+      expect(answer.fallbackReason).toBe("unavailable");
+      expect(answer.elevation.source).toBe("synthetic");
+      expect(Arr.map(answer.legs, (leg) => leg.snapped)).toStrictEqual([false, false]);
+      // The direct line holds a point at least every 50 m, not the 3 points of a fake leg.
+      expect(decodePolyline(answer.polyline).length).toBeGreaterThan(answer.distanceM / 50);
+    }),
+  );
+
+  it.effect("keeps the snapped legs when `/height` has no heights for the line", () =>
+    Effect.gen(function* () {
+      const valhalla = fakeValhalla({ legElevation: false, heightStatus: 400 });
+      const service = makeRouteService({ valhalla: makeValhallaClient(valhalla.send) });
+      const answer = yield* service.snap(request([DAM, WESTERKERK]));
+      expect(answer.routingSource).toBe("valhalla");
+      expect(answer.fallbackReason).toBeNull();
+      expect(answer.elevation.source).toBe("synthetic");
+      expect(Arr.map(answer.legs, (leg) => leg.snapped)).toStrictEqual([true]);
+    }),
+  );
+
+  it.effect("refuses a cut or foreign polyline in an elevation request", () =>
+    Effect.gen(function* () {
+      const service = makeRouteService({ valhalla: null });
+      const line = encodePolyline([DAM, WESTERKERK, VONDELPARK]);
+      for (const polyline of [Str.slice(0, -1)(line), `${line}!`, `${line} `]) {
+        const refused = yield* Effect.flip(service.elevation({ polyline }));
+        expect(Schema.is(BadRequestError)(refused), polyline).toBe(true);
+      }
+      const whole = yield* service.elevation({ polyline: line });
+      expect(whole.elevation.source).toBe("synthetic");
     }),
   );
 
@@ -338,6 +390,33 @@ describe("the routing endpoints", () => {
         yield* Effect.promise(() => router.json()),
       );
       expect(status.state).toBe("unconfigured");
+    }),
+  );
+});
+
+describe("the routing configuration", () => {
+  const read = (env: Readonly<Record<string, string>>) =>
+    routingConfig.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))));
+
+  it.effect("selects the direct router without a URL and trims a trailing slash", () =>
+    Effect.gen(function* () {
+      expect(yield* read({})).toStrictEqual({ valhallaUrl: null });
+      expect(yield* read({ VALHALLA_URL: "  " })).toStrictEqual({ valhallaUrl: null });
+      expect(yield* read({ VALHALLA_URL: "http://localhost:8002/" })).toStrictEqual({
+        valhallaUrl: "http://localhost:8002",
+      });
+      expect(yield* read({ VALHALLA_URL: "https://valhalla.example.org" })).toStrictEqual({
+        valhallaUrl: "https://valhalla.example.org",
+      });
+    }),
+  );
+
+  it.effect("stops on a URL that is not http: or https:", () =>
+    Effect.gen(function* () {
+      for (const url of ["localhost:8002", "ftp://valhalla.example.org", "valhalla"]) {
+        const exit = yield* Effect.exit(read({ VALHALLA_URL: url }));
+        expect(Exit.hasDies(exit), url).toBe(true);
+      }
     }),
   );
 });

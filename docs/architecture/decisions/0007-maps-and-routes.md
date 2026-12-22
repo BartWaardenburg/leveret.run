@@ -87,6 +87,9 @@ Rejected for the watch: MapKit `Map`. It needs a connection or a cache that the 
 - The API hides the engine behind `RouteService` (`apps/api/src/routing/`). The contract has `POST /routes/snap`, `POST /routes/elevation` and `GET /routes/router`.
 - The API reads `VALHALLA_URL`. When the variable is set, the API calls that Valhalla server with a timeout of 4 s per call. When it is empty, the direct router draws straight legs with a synthetic elevation profile, and `GET /routes/router` reports `available: false`.
 - When Valhalla fails on one leg, the API draws that leg straight and marks it as not snapped. The web shows the share of snapped legs.
+- When `/route` or `/height` fails as a service (an answer of 5xx, a timeout, or a transport error), the API answers with direct legs for the whole route, `fallbackReason: "unavailable"`, and a synthetic profile.
+- `POST /routes` stores a climb of 0 for a route with a synthetic profile. A synthetic profile is not terrain.
+- `VALHALLA_URL` must be an `http:` or `https:` URL. Another value stops the Worker at start.
 - `tooling/valhalla/` builds the image of the Netherlands with elevation, tests it with `smoke.sh`, and sends it to the Cloudflare registry.
 
 Spike C2-0 result: the Worker does not declare a Cloudflare Container yet. A conditional container declares itself only when `VALHALLA_IMAGE` is set. That proof needs a built graph on a scratch stage, and the graph build downloads the full extract of the Netherlands. Slice 7 did not run that build. Slice 7 ships `VALHALLA_URL` and the direct router. The container wrapper (`ValhallaRouter` and `VALHALLA_IMAGE`) is a follow-up. The contract and the web do not change when it lands.
