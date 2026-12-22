@@ -13,7 +13,7 @@ struct SignInView: View {
     @State private var isWorking = false
     @State private var noLocalPasskey = false
     @State private var notice: String?
-    @State private var server = PhoneCredentials.defaultServerURL?.absoluteString ?? ""
+    @State private var server = PhoneCredentials.device.defaultServerURL?.absoluteString ?? ""
     @State private var token = ""
     @ScaledMetric(relativeTo: .largeTitle) private var logoSize: CGFloat = 56
 
@@ -32,10 +32,10 @@ struct SignInView: View {
                         .foregroundStyle(Tokens.Colour.deepHeather)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if PhoneCredentials.defaultServerURL != nil {
+                if PhoneCredentials.device.defaultServerURL != nil {
                     passkeyActions
                 }
-                if PhoneCredentials.allowsManualSignIn {
+                if PhoneCredentials.device.allowsManualSignIn {
                     manualForm
                 }
             }

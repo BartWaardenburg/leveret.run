@@ -6,20 +6,34 @@ import Security
 ///
 /// The address is in the user defaults. The session is one Keychain item on this device only: the JSON
 /// of a `StoredSession`. An item of an older build holds the bare token and reads as a manual session.
-enum PhoneCredentials {
-    private static let service = "run.leveret.phone"
-    private static let account = "session"
+struct PhoneCredentials {
+    /// The credentials of this iPhone.
+    @MainActor static let device = PhoneCredentials()
+
     private static let serverKey = "leveret.serverURL"
 
-    /// The API address of the build, from the `LeveretAPIBaseURL` key, or `nil` when the build sets none.
+    private let defaults: UserDefaults
+    private let keychain: any SessionKeychain
+    /// The API address of the build, or `nil` when the build sets none.
     ///
     /// Without it, the sign-in screen shows no passkey button.
-    static var defaultServerURL: URL? {
+    let defaultServerURL: URL?
+
+    init(
+        defaults: UserDefaults = .standard, keychain: any SessionKeychain = DeviceKeychain(), defaultServerURL: URL? = Self.buildServerURL
+    ) {
+        self.defaults = defaults
+        self.keychain = keychain
+        self.defaultServerURL = defaultServerURL
+    }
+
+    /// The address from the `LeveretAPIBaseURL` key of the build.
+    private static var buildServerURL: URL? {
         (Bundle.main.object(forInfoDictionaryKey: "LeveretAPIBaseURL") as? String).flatMap(validURL)
     }
 
     /// `true` when the sign-in screen shows the manual form: in a debug build, or in a build without an address.
-    static var allowsManualSignIn: Bool {
+    var allowsManualSignIn: Bool {
         #if DEBUG
         return true
         #else
@@ -28,27 +42,16 @@ enum PhoneCredentials {
     }
 
     /// The API address, or `nil` when the runner set none or the text is not an `http` or `https` URL.
-    static var serverURL: URL? {
-        guard let text = UserDefaults.standard.string(forKey: serverKey) else { return nil }
-        return validURL(text)
+    var serverURL: URL? {
+        guard let text = defaults.string(forKey: Self.serverKey) else { return nil }
+        return Self.validURL(text)
     }
 
     /// The stored session, or `nil`.
-    static var session: StoredSession? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return StoredSession.decode(data)
-    }
+    var session: StoredSession? { keychain.read().flatMap(StoredSession.decode) }
 
     /// The stored session token, or `nil`.
-    static var token: String? { session?.token }
+    var token: String? { session?.token }
 
     /// Returns the URL of `text` when it is an `http` or `https` address with a host.
     static func validURL(_ text: String) -> URL? {
@@ -60,7 +63,7 @@ enum PhoneCredentials {
     /// Stores the address and a manual session with `token`. Returns `false` when the address is not valid
     /// or the Keychain refused the session.
     @discardableResult
-    static func save(server: String, token: String) -> Bool {
+    func save(server: String, token: String) -> Bool {
         guard !token.isEmpty else { return false }
         return save(server: server, session: StoredSession(token: token, method: .manual))
     }
@@ -68,47 +71,65 @@ enum PhoneCredentials {
     /// Stores the address and the session. Returns `false` when the address is not valid or the Keychain
     /// refused the session.
     @discardableResult
-    static func save(server: String, session: StoredSession) -> Bool {
-        guard let url = validURL(server), !session.token.isEmpty, clear() else { return false }
-        guard add(session) else { return false }
-        UserDefaults.standard.set(url.absoluteString, forKey: serverKey)
+    func save(server: String, session: StoredSession) -> Bool {
+        guard let url = Self.validURL(server), !session.token.isEmpty, clear() else { return false }
+        guard keychain.add(session.encoded()) else { return false }
+        defaults.set(url.absoluteString, forKey: Self.serverKey)
         return true
     }
 
     /// Replaces the stored session and keeps the address. Returns `false` when the Keychain refused it.
     @discardableResult
-    static func update(_ session: StoredSession) -> Bool {
-        guard !session.token.isEmpty, removeSession() else { return false }
-        return add(session)
+    func update(_ session: StoredSession) -> Bool {
+        guard !session.token.isEmpty, keychain.remove() else { return false }
+        return keychain.add(session.encoded())
     }
 
     /// Removes the address and the session. Returns `false` when the Keychain refused to remove a stored
     /// session, so the caller can warn that the token is still on the device.
-    static func clear() -> Bool {
-        UserDefaults.standard.removeObject(forKey: serverKey)
-        return removeSession()
+    func clear() -> Bool {
+        defaults.removeObject(forKey: Self.serverKey)
+        return keychain.remove()
+    }
+}
+
+/// The place of the session item.
+protocol SessionKeychain {
+    func read() -> Data?
+    /// Adds the item. Returns `false` when the Keychain refused it.
+    func add(_ item: Data) -> Bool
+    /// Removes the item. A missing item is not a failure.
+    func remove() -> Bool
+}
+
+/// The Keychain of this iPhone.
+struct DeviceKeychain: SessionKeychain {
+    private static let service = "run.leveret.phone"
+    private static let account = "session"
+
+    private var item: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service, kSecAttrAccount as String: Self.account]
     }
 
-    /// Adds the session item. The item stays on this device and is readable after the first unlock.
-    /// It never synchronizes to iCloud.
-    private static func add(_ session: StoredSession) -> Bool {
-        let attributes: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData as String: session.encoded(),
-        ]
+    func read() -> Data? {
+        var query = item
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
+    }
+
+    /// The item stays on this device and is readable after the first unlock. It never synchronizes to iCloud.
+    func add(_ data: Data) -> Bool {
+        var attributes = item
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        attributes[kSecValueData as String] = data
         return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
     }
 
-    private static func removeSession() -> Bool {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        let status = SecItemDelete(query as CFDictionary)
+    func remove() -> Bool {
+        let status = SecItemDelete(item as CFDictionary)
         return status == errSecSuccess || status == errSecItemNotFound
     }
 }
