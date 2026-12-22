@@ -39,6 +39,7 @@ import {
   shortDayText,
   timeText,
 } from "../format.ts";
+import { runClock } from "../days.ts";
 import { DownloadGpx, gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
 import {
   GetRun,
@@ -1017,7 +1018,7 @@ const inspectorSlot = (
               unit,
               old,
               runId: run.id,
-              startedAt: run.startedAt,
+              startedAt: runClock(run),
               durationSec: summary.durationSec,
               distanceM: summary.distanceM,
               elevationGainM: summary.elevationGainM,
@@ -1030,7 +1031,7 @@ const inspectorSlot = (
     );
 };
 
-/** The start of a run as `Tue 15 Dec 2026 at 06:42`, in UTC. */
+/** The start of a run as `Tue 15 Dec 2026 at 06:42`, from its own wall clock. */
 const startLine = (epochMs: number): string =>
   `${rowDayText(epochMs)} ${Str.slice(-4)(shortDayText(epochMs))} at ${timeText(epochMs)}`;
 
@@ -1069,7 +1070,7 @@ const review = (
                 run.family === undefined ? null : familyBadge(h, run.family),
                 h.time
                   .attr("datetime", isoText(run.startedAt) ?? undefined)
-                  .children(startLine(run.startedAt)),
+                  .children(startLine(runClock(run))),
               ),
             h.h1(runTitle(run)),
             steadyLine(h, detail, steps),
@@ -1249,7 +1250,7 @@ export const RunReviewPage = Html.component({
         return text === null
           ? $.evolve({})
           : $.run(
-              DownloadGpx.make({ filename: gpxFilename(name, detail.run.startedAt), text }).pipe(
+              DownloadGpx.make({ filename: gpxFilename(name, runClock(detail.run)), text }).pipe(
                 Command.asNoop,
               ),
             );

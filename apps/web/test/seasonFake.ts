@@ -13,7 +13,7 @@ import type {
 import type { WorkoutFamily } from "@leveret/contract/Workout";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { isoDate } from "../src/app/runStats.ts";
+import { isoDate } from "../src/app/days.ts";
 import { session } from "./apiFake.ts";
 
 /** 2026-12-16 06:42 UTC, a Wednesday: the start of the newest run. */

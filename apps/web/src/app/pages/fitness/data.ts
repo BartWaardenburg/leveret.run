@@ -10,13 +10,13 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { CP_CHANGE_MIN_W } from "../../criticalPower.ts";
+import { runDay } from "../../days.ts";
 import { finite, rowDayText } from "../../format.ts";
 import {
   BEST_DURATIONS,
   type CpProvenance,
   cpProvenance,
   criticalPowerFit,
-  isoDate,
 } from "../../runStats.ts";
 import { customZones } from "../../zoneEditor.ts";
 
@@ -189,7 +189,7 @@ export interface CpFit {
 const fitOn = (runs: ReadonlyArray<RunSummary>, iso: string): CpFit | null =>
   criticalPowerFit(
     Arr.filter(runs, (run) => {
-      const day = isoDate(run.startedAt);
+      const day = runDay(run);
       return day !== null && day <= iso;
     }),
   );
@@ -253,7 +253,7 @@ const cpEfforts = (
   previousAsOf: string | null,
 ): ReadonlyArray<CpEffort> => {
   const curves = Arr.flatMap(runs, (run) => {
-    const date = isoDate(run.startedAt);
+    const date = runDay(run);
     return date === null
       ? []
       : [
@@ -288,7 +288,7 @@ const cpEfforts = (
 export const testDays = (runs: ReadonlyArray<RunSummary>): ReadonlySet<string> =>
   new Set(
     Arr.flatMap(runs, (run) => {
-      const day = run.family === "test" ? isoDate(run.startedAt) : null;
+      const day = run.family === "test" ? runDay(run) : null;
       return day === null ? [] : [day];
     }),
   );

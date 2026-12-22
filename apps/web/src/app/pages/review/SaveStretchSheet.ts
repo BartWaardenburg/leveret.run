@@ -87,6 +87,7 @@ const SheetProps = Schema.Struct({
   unit: DistanceUnitSchema,
   old: Schema.Boolean,
   runId: Schema.String,
+  /** The start on the wall clock of the run. */
   startedAt: Schema.Finite,
   durationSec: Schema.Finite,
   distanceM: Schema.NullOr(Schema.Finite),

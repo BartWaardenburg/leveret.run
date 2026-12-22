@@ -13,7 +13,7 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { finite } from "./format.ts";
 import { typedNumber } from "./forms.ts";
-import { isoDate } from "./runStats.ts";
+import { isoDate } from "./days.ts";
 import { distanceInput, typedMetres } from "./units.ts";
 
 /** A time range of a run, in whole seconds from the start. */
@@ -175,6 +175,7 @@ const draftMetres = (draft: StretchDraft, rangeM: number | null): number | null 
 /**
  * The `POST /stretches` request of a draft, with the range as the first
  * attempt of the run, or the failing field and reason when the draft is invalid.
+ * `startedAt` is the start on the wall clock of the run.
  */
 export const stretchFromRange = (
   draft: StretchDraft,

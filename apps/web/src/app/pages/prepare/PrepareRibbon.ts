@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { newestRun, runClock } from "../../days.ts";
 import { numberText, shortDayText } from "../../format.ts";
 import {
   GetFitness,
@@ -94,14 +95,10 @@ export const builderRibbon = <M>(
 
 /** The day of the newest CP test run as `3 Dec`, or `null` without one. */
 const lastCpTest = (runs: ReadonlyArray<RunSummary>): string | null => {
-  const tests = Arr.filter(runs, (run) => run.family === "test");
-  if (tests.length === 0) {
-    return null;
-  }
-  const newest = Arr.reduce(tests, Number.NEGATIVE_INFINITY, (latest, run) =>
-    Math.max(latest, run.startedAt),
-  );
-  return Arr.join(Arr.take(Str.split(shortDayText(newest), " "), 2), " ");
+  const newest = newestRun(Arr.filter(runs, (run) => run.family === "test"));
+  return newest === null
+    ? null
+    : Arr.join(Arr.take(Str.split(shortDayText(runClock(newest)), " "), 2), " ");
 };
 
 /** The cells of the routes tab: the number of saved routes and their mapped distance. */

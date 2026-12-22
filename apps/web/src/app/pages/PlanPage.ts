@@ -22,6 +22,7 @@ import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
 import { compareTable } from "../compareTable.ts";
+import { DeviceTimeZone, wallClock } from "../days.ts";
 import { clockText, numberText, paceSecPerKm, shortDayText, wholeChange } from "../format.ts";
 import { distanceText, paceNumber, shortDistance, unitOf } from "../units.ts";
 import {
@@ -196,13 +197,12 @@ class StorePlan extends Command.Service<StorePlan>()("leveret/StorePlan", {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
 }
 
-/** Gives the start of a starter season and today's UTC date. */
+/** Gives the start of a starter season and the date of today in the time zone of the browser. */
 const StartSeason = Command.make("leveret/StartSeason", {}, () =>
-  Clock.currentTimeMillis.pipe(
-    Effect.map((now) =>
-      PlanMessage.StartedSeason({ startDate: mondayOf(now), todayDate: isoDateOf(now) }),
-    ),
-  ),
+  Effect.gen(function* () {
+    const now = wallClock(yield* Clock.currentTimeMillis, yield* DeviceTimeZone);
+    return PlanMessage.StartedSeason({ startDate: mondayOf(now), todayDate: isoDateOf(now) });
+  }),
 );
 
 /** The fitness of the latest day of a report, or `null`. */

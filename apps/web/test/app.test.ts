@@ -9,6 +9,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { bytesToBase64 } from "../src/app/base64.ts";
+import { DeviceTimeZone } from "../src/app/days.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import {
   apiRoutes,
@@ -180,8 +181,13 @@ describe("the app on the test host", () => {
     ],
   });
 
-  layer(appTest("/import", importApi.layer), { buildPerTest: true })("the import page", (it) => {
-    it.effect("reads each chosen file, posts it as base64 and links the run", () =>
+  const importTest = Layer.merge(
+    appTest("/import", importApi.layer),
+    Layer.succeed(DeviceTimeZone, "Asia/Tokyo"),
+  );
+
+  layer(importTest, { buildPerTest: true })("the import page", (it) => {
+    it.effect("reads each chosen file, posts it with the time zone and links the run", () =>
       Effect.gen(function* () {
         const bytes = new Uint8Array([14, 16, 0x6c, 0x08, 0xff, 0x00, 0x7f]);
         const first = new File([bytes], "tempo.fit");
@@ -192,8 +198,18 @@ describe("the app on the test host", () => {
         yield* play.expect(Locator.text("Imported")).toExist();
         yield* play.expect(Locator.text("Duplicate")).toExist();
         expect(yield* bodiesOf(posted(importApi))).toStrictEqual([
-          { filename: "tempo.fit", fitBase64: bytesToBase64(bytes), strydCpWatts: 285 },
-          { filename: "tempo-copy.fit", fitBase64: bytesToBase64(bytes), strydCpWatts: 285 },
+          {
+            filename: "tempo.fit",
+            fitBase64: bytesToBase64(bytes),
+            strydCpWatts: 285,
+            timeZone: "Asia/Tokyo",
+          },
+          {
+            filename: "tempo-copy.fit",
+            fitBase64: bytesToBase64(bytes),
+            strydCpWatts: 285,
+            timeZone: "Asia/Tokyo",
+          },
         ]);
         const links = play.root.all(HtmlLocator.role("link", { name: "Open run" }));
         expect(Arr.map(links, (link) => link.attrs?.["href"])).toStrictEqual([
