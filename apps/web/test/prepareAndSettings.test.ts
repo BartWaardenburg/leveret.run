@@ -478,11 +478,9 @@ describe("the run controls of a run review", () => {
           expect(yield* bodiesOf(patches)).toStrictEqual([
             {
               title: "Hill reps",
-              family: null,
               shoeId: sampleShoe.id,
               effort: 4,
               surface: "trail",
-              note: null,
             },
           ]);
         }),
@@ -514,17 +512,34 @@ describe("the run controls of a run review", () => {
 });
 
 describe("the form requests", () => {
+  /** The edit form of a run without metadata. */
+  const emptyRunForm = {
+    title: "",
+    family: "",
+    shoeId: "",
+    effort: "",
+    surface: "",
+    note: "",
+  };
+  const fullRunForm = {
+    title: "Tempo",
+    family: "steady_hard",
+    shoeId: "s1",
+    effort: "3",
+    surface: "road",
+    note: "Calm.",
+  };
+
   it("turns empty run fields into null and drops values outside the contract", () => {
-    expect(
-      runPatch({
-        title: "  ",
-        family: "sprint-ish",
-        shoeId: "",
-        effort: "9",
-        surface: "sand",
-        note: " Windy. ",
-      }),
-    ).toStrictEqual({
+    const form = {
+      title: "  ",
+      family: "sprint-ish",
+      shoeId: "",
+      effort: "9",
+      surface: "sand",
+      note: " Windy. ",
+    };
+    expect(runPatch(form, fullRunForm)).toStrictEqual({
       title: null,
       family: null,
       shoeId: null,
@@ -532,23 +547,22 @@ describe("the form requests", () => {
       surface: null,
       note: "Windy.",
     });
-    expect(
-      runPatch({
-        title: "Tempo",
-        family: "steady_hard",
-        shoeId: "s1",
-        effort: "3",
-        surface: "road",
-        note: "",
-      }),
-    ).toStrictEqual({
+    expect(runPatch(fullRunForm, emptyRunForm)).toStrictEqual({
       title: "Tempo",
       family: "steady_hard",
       shoeId: "s1",
       effort: 3,
       surface: "road",
-      note: null,
+      note: "Calm.",
     });
+  });
+
+  it("sends only the run fields that the runner changed", () => {
+    expect(runPatch({ ...fullRunForm, title: "Hills" }, fullRunForm)).toStrictEqual({
+      title: "Hills",
+    });
+    expect(runPatch({ ...fullRunForm, note: "" }, fullRunForm)).toStrictEqual({ note: null });
+    expect(runPatch({ ...emptyRunForm, title: "  " }, emptyRunForm)).toStrictEqual({});
   });
 
   it("checks a new shoe: brand and model, a starting km of 0 or more, and a positive limit", () => {

@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as Struct from "effect/Struct";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockText } from "../format.ts";
@@ -176,8 +177,8 @@ const effortOf = (text: string): number | null => {
   return Number.isInteger(value) && value >= 1 && value <= 5 ? value : null;
 };
 
-/** The patch of a filled form: every field, with an empty text as `null`. */
-export const runPatch = (form: RunForm): UpdateRunRequest => ({
+/** The values of a form as the API stores them, with an empty text as `null`. */
+const runValues = (form: RunForm) => ({
   title: textOrNull(form.title),
   family: isFamily(form.family) ? form.family : null,
   shoeId: textOrNull(form.shoeId),
@@ -185,6 +186,19 @@ export const runPatch = (form: RunForm): UpdateRunRequest => ({
   surface: isSurface(form.surface) ? form.surface : null,
   note: textOrNull(form.note),
 });
+
+/**
+ * The patch of an edit: only the fields that differ from the form as it
+ * opened. Another tab can change the other fields while the form is open.
+ */
+export const runPatch = (form: RunForm, opened: RunForm): UpdateRunRequest => {
+  const before = runValues(opened);
+  const after = runValues(form);
+  return Struct.pick(
+    after,
+    Arr.filter(RunField.literals, (field) => after[field] !== before[field]),
+  );
+};
 
 /** One labelled select of the form with an empty option first. */
 const selectField = (
@@ -428,6 +442,8 @@ export const RunControls = Html.component({
   }),
   model: Schema.Struct({
     panel: Panel,
+    /** The values of the form when it opened. */
+    opened: RunForm,
     form: RunForm,
     failure: Schema.NullOr(Schema.String),
     saved: Schema.Boolean,
@@ -440,6 +456,7 @@ export const RunControls = Html.component({
   .make({
     init: ({ props }) => ({
       panel: Panel.Closed(),
+      opened: formOf(props.run),
       form: formOf(props.run),
       failure: null,
       saved: false,
@@ -449,6 +466,7 @@ export const RunControls = Html.component({
       OpenedEditor: ($) =>
         $.evolve({
           panel: Panel.Editing(),
+          opened: formOf($.props.run),
           form: formOf($.props.run),
           failure: null,
           saved: false,
@@ -456,16 +474,17 @@ export const RunControls = Html.component({
       ClosedPanel: ($) => $.evolve({ panel: Panel.Closed(), failure: null }),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
-      SubmittedEdit: ($) =>
-        $.model.panel._tag === "Saving"
-          ? $.evolve({})
+      SubmittedEdit: ($) => {
+        if ($.model.panel._tag === "Saving") {
+          return $.evolve({});
+        }
+        const patch = runPatch($.model.form, $.model.opened);
+        return Struct.keys(patch).length === 0
+          ? $.evolve({ panel: Panel.Closed(), failure: null })
           : $.evolve({ panel: Panel.Saving(), failure: null }).run(
-              UpdateRun.make({
-                userId: $.props.userId,
-                runId: $.props.run.id,
-                patch: runPatch($.model.form),
-              }),
-            ),
+              UpdateRun.make({ userId: $.props.userId, runId: $.props.run.id, patch }),
+            );
+      },
       SavedRun: ($) => $.evolve({ panel: Panel.Closed(), saved: true }),
       AskedDelete: ($) => $.evolve({ panel: Panel.Confirming(), failure: null, saved: false }),
       ConfirmedDelete: ($) =>
