@@ -8,6 +8,7 @@ import { compileWorkoutWithSummary } from "../src/Compiler.ts";
 import { type GeneratedContext, validateGenerated } from "../src/generate/Validate.ts";
 import { plannedTotals } from "../src/Totals.ts";
 import { diceOf } from "./support/generation.ts";
+import { sumCompiledByZone, sumSourceByZone } from "./support/zones.ts";
 
 const context: GeneratedContext = {
   cpWatts: 270,
@@ -85,33 +86,38 @@ describe("the checks of a generated workout", () => {
     }),
   );
 
-  it.effect("the compile step keeps the total time for random values of each template", () =>
-    Effect.gen(function* () {
-      for (let seed = 0; seed < 300; seed += 1) {
-        const dice = diceOf(seed);
-        const template = TEMPLATES[seed % TEMPLATES.length];
-        const values = Rec.fromEntries(
-          Arr.map(
-            template?.params ?? [],
-            (param) =>
-              [
-                param.key,
-                param.min +
-                  param.step * dice.int(0, Math.round((param.max - param.min) / param.step)),
-              ] as const,
-          ),
-        );
-        const workout = yield* instantiate(template?.id ?? "", values);
-        const { seconds } = plannedTotals(workout, 270, null);
-        const compiled = yield* compileWorkoutWithSummary(workout, {
-          cpWatts: 270,
-          runId: "test",
-          scheduledAt: "2026-12-21",
-        });
-        if (seconds !== undefined) {
-          expect(compiled.totalPlannedSeconds, `${template?.id} ${seed}`).toBe(seconds);
+  it.effect(
+    "the compile step keeps the time in each zone and in total for random values of each template",
+    () =>
+      Effect.gen(function* () {
+        for (let seed = 0; seed < 300; seed += 1) {
+          const dice = diceOf(seed);
+          const template = TEMPLATES[seed % TEMPLATES.length];
+          const values = Rec.fromEntries(
+            Arr.map(
+              template?.params ?? [],
+              (param) =>
+                [
+                  param.key,
+                  param.min +
+                    param.step * dice.int(0, Math.round((param.max - param.min) / param.step)),
+                ] as const,
+            ),
+          );
+          const workout = yield* instantiate(template?.id ?? "", values);
+          const { seconds } = plannedTotals(workout, 270, null);
+          const compiled = yield* compileWorkoutWithSummary(workout, {
+            cpWatts: 270,
+            runId: "test",
+            scheduledAt: "2026-12-21",
+          });
+          expect(sumCompiledByZone(compiled.run.steps, 270), `${template?.id} ${seed}`).toEqual(
+            sumSourceByZone(workout, 270),
+          );
+          if (seconds !== undefined) {
+            expect(compiled.totalPlannedSeconds, `${template?.id} ${seed}`).toBe(seconds);
+          }
         }
-      }
-    }),
+      }),
   );
 });
