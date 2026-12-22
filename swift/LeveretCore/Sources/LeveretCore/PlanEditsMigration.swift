@@ -9,6 +9,8 @@ public enum PlanEditsMigration {
     public static let editsKey = "plan-edits"
     /// The cache key of the marker of a finished migration.
     public static let markerKey = "plan-edits-migrated"
+    /// The cache files that a new session of the same account keeps, so edits that are not on the server yet stay.
+    public static let pendingKeys: Set<String> = [editsKey, markerKey]
     /// The number of days before today that the migration keeps.
     public static let daysKept = 14
 

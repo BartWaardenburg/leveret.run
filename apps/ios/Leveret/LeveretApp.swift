@@ -31,6 +31,7 @@ struct LeveretApp: App {
             guard let model else { return }
             surfaces.modelChanged(model)
         }
+        model.accountWillChange = { surfaces.accountWillChange() }
         bridges.start(model: model)
         await model.start()
     }

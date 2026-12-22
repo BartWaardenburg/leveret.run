@@ -51,7 +51,13 @@ struct AdaptPlanSheet: View {
                 } footer: {
                     Text("The share of your normal training that stays possible on these days.")
                 }
-                if !model.canSavePlan {
+                if !model.canReachPlan {
+                    Section {
+                        Label("Offline", systemImage: "wifi.slash")
+                            .scaledFont(15)
+                            .foregroundStyle(Tokens.Colour.deepHeather)
+                    }
+                } else if !model.canSavePlan {
                     Section {
                         Label("Could not load plan. Changes disabled.", systemImage: "exclamationmark.triangle")
                             .scaledFont(15)
@@ -67,7 +73,7 @@ struct AdaptPlanSheet: View {
                     }
                 }
                 Section {
-                    if !model.canSavePlan {
+                    if model.planLoadState != .loaded {
                         Text("Load the plan to see the changed weeks.")
                             .foregroundStyle(Tokens.Colour.muted)
                     } else if before.isEmpty {
@@ -77,7 +83,7 @@ struct AdaptPlanSheet: View {
                         Text("These days are outside the training block.")
                             .foregroundStyle(Tokens.Colour.muted)
                     }
-                    if model.canSavePlan, !changes.isEmpty { WeekChangeTable(changes: changes) }
+                    if model.planLoadState == .loaded, !changes.isEmpty { WeekChangeTable(changes: changes) }
                 } header: {
                     Text("Before and after")
                 }

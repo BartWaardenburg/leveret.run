@@ -19,6 +19,7 @@ struct PlanAndSendSheet: View {
     @State private var showsPairing = false
     @State private var showsCatalogue = false
     @State private var removing: ScheduledRun?
+    @State private var sheet = UUID()
 
     /// The run as the store has it now. A conflict or a skip changes it while the sheet is open.
     private var current: ScheduledRun { model.scheduledRun(id: run.id) ?? run }
@@ -51,8 +52,9 @@ struct PlanAndSendSheet: View {
             .toolbar { toolbar }
             .sheet(isPresented: $showsPairing) { NavigationStack { WatchPairingView() } }
             .sheet(isPresented: $showsCatalogue) { WorkoutCatalogueSheet(date: current.date, replacing: current) }
-            .removeDialog($removing) { dismiss() }
+            .removeDialog($removing)
         }
+        .closesPlanSheet(sheet, of: run)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -75,7 +77,7 @@ struct PlanAndSendSheet: View {
                 Button("Save") {
                     isSaving = true
                     Task {
-                        if await model.change(current, date: shownDate, routeId: shownRouteId) { dismiss() }
+                        await model.change(current, date: shownDate, routeId: shownRouteId, closing: sheet)
                         isSaving = false
                     }
                 }
@@ -100,28 +102,40 @@ struct PlanAndSendSheet: View {
                 }
             }
             SectionTitle(title: "Route")
-            Menu {
-                Picker("Route", selection: Binding(get: { shownRouteId }, set: { routeId = .some($0) })) {
-                    Text("No route").tag(String?.none)
-                    ForEach(model.routes) { Text(title($0)).tag(Optional($0.id)) }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Text(model.routes.first { $0.id == shownRouteId }.map(title) ?? "No route")
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.up.chevron.down").scaledFont(12, weight: .semibold)
-                }
-                .scaledFont(16)
-                .frame(minHeight: PhoneLayout.touchTarget)
-                .contentShape(Rectangle())
-            }
-            .tint(Tokens.Colour.deepOlive)
-            .accessibilityLabel("Route, \(model.routes.first { $0.id == shownRouteId }.map(title) ?? "No route")")
+            // A menu does not follow the height of a label with more lines, so a hidden copy of the label sets it.
+            routeLabel.hidden().accessibilityHidden(true).frame(maxWidth: .infinity, alignment: .leading).overlay { routeMenu }
         }
         .leveretCard()
         .disabled(!model.canEdit(current))
     }
+
+    private var routeMenu: some View {
+        Menu {
+            Picker("Route", selection: Binding(get: { shownRouteId }, set: { routeId = .some($0) })) {
+                Text("No route").tag(String?.none)
+                ForEach(model.routes) { Text(title($0)).tag(Optional($0.id)) }
+            }
+        } label: {
+            routeLabel
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .tint(Tokens.Colour.deepOlive)
+        .accessibilityLabel("Route, \(routeTitle)")
+    }
+
+    private var routeLabel: some View {
+        HStack(spacing: 8) {
+            Text(routeTitle)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "chevron.up.chevron.down").scaledFont(12, weight: .semibold)
+        }
+        .scaledFont(16)
+        .frame(minHeight: PhoneLayout.touchTarget)
+    }
+
+    private var routeTitle: String { model.routes.first { $0.id == shownRouteId }.map(title) ?? "No route" }
 
     private func title(_ route: RouteRecord) -> String { "\(route.name), \(model.units.text(meters: route.distanceM))" }
 

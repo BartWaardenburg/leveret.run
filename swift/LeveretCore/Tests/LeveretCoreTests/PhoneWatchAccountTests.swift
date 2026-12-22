@@ -41,9 +41,9 @@ import Testing
     #expect(!status(owner: nil, heldAt: 5).acceptsRoutes(of: nil))
 }
 
-@Test func twoRoutesWithOneLineGiveTwoFiles() throws {
+@Test func twoRoutesWithOneLineGiveOneFile() throws {
     let route = #"{"id":"%","hash":"0123456789abcdef","name":"Loop","distanceM":10,"polyline":"??"}"#
     let routes = ["a", "b", "a"].map { route.replacingOccurrences(of: "%", with: $0) }.joined(separator: ",")
     let document = try #require(PreparedRunSetDocument(Data(#"{"version":2,"runs":[],"routes":[\#(routes)]}"#.utf8)))
-    #expect(document.routes.map(\.metadata.routeId) == ["a", "b"])
+    #expect(document.routes.map(\.metadata.routeId) == ["a"])
 }

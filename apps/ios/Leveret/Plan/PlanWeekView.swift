@@ -51,12 +51,13 @@ struct PlanWeekView: View {
         .refreshable { await model.refresh() }
         .navigationTitle("Plan")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { SyncBadge() }
+            ToolbarItem(placement: .topBarLeading) { SyncBadge() }.sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 Button { sheet = .adapt } label: {
                     Image(systemName: "calendar.badge.exclamationmark")
                 }
                 .accessibilityLabel("Adapt plan")
+                .disabled(!model.canReachPlan)
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { sheet = .pick(date: firstFreeDay, replacing: nil) } label: {
@@ -202,7 +203,9 @@ struct PlanBannerView: View {
             AdaptiveRow(spacing: 12) {
                 text("Not saved", symbol: "exclamationmark.triangle")
                 Spacer(minLength: 0)
-                GlassPill("Retry", systemImage: "arrow.clockwise", action: model.retryPlanWrites).fixedSize()
+                GlassPill("Retry", systemImage: "arrow.clockwise", action: model.retryPlanWrites)
+                    .fixedSize()
+                    .disabled(!model.canReachPlan)
                 Button("Close", systemImage: "xmark", action: model.dismissPlanBanner)
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Tokens.Colour.muted)
@@ -236,15 +239,40 @@ struct SkipButton: View {
 }
 
 extension View {
-    /// Asks before the removal of a scheduled run. `removed` runs after the server took the removal.
-    func removeDialog(_ run: Binding<ScheduledRun?>, removed: @escaping () -> Void = {}) -> some View {
-        modifier(RemoveDialog(run: run, removed: removed))
+    /// Asks before the removal of a scheduled run.
+    func removeDialog(_ run: Binding<ScheduledRun?>) -> some View {
+        modifier(RemoveDialog(run: run))
+    }
+
+    /// Closes the plan sheet `sheet` after its write is on the server, and when its run is gone.
+    func closesPlanSheet(_ sheet: UUID, of run: ScheduledRun?) -> some View {
+        modifier(PlanSheetClosing(sheet: sheet, run: run))
+    }
+}
+
+/// A retry can store the write of a sheet, and another device can remove its run. Both end the sheet.
+private struct PlanSheetClosing: ViewModifier {
+    let sheet: UUID
+    let run: ScheduledRun?
+
+    @Environment(LeveretPhoneModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: model.finishedPlanSheet) { _, finished in
+                if finished == sheet { dismiss() }
+            }
+            .onChange(of: run.map { model.scheduledRun(id: $0.id) == nil } ?? false) { _, isGone in
+                guard isGone, let run else { return }
+                model.explainLostRun(run.id)
+                dismiss()
+            }
     }
 }
 
 private struct RemoveDialog: ViewModifier {
     @Binding var run: ScheduledRun?
-    let removed: () -> Void
 
     @Environment(LeveretPhoneModel.self) private var model
 
@@ -255,7 +283,7 @@ private struct RemoveDialog: ViewModifier {
             titleVisibility: .visible, presenting: run
         ) { run in
             Button("Remove", role: .destructive) {
-                Task { if await model.removeScheduled(run) { removed() } }
+                Task { await model.removeScheduled(run) }
             }
         }
     }
@@ -291,7 +319,7 @@ private struct BlockWeekCard: View {
     }
 
     private var adaptPill: some View {
-        GlassPill("Adapt", systemImage: "calendar.badge.exclamationmark", action: onAdapt).fixedSize()
+        GlassPill("Adapt", systemImage: "calendar.badge.exclamationmark", action: onAdapt).fixedSize().disabled(!model.canReachPlan)
     }
 
     private var title: String {
@@ -532,6 +560,7 @@ struct MoveDaySheet: View {
 
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var sheet = UUID()
 
     var body: some View {
         NavigationStack {
@@ -562,6 +591,7 @@ struct MoveDaySheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+        .closesPlanSheet(sheet, of: run)
     }
 
     /// The run as the store has it now. A conflict brings a new revision while the sheet is open.
@@ -580,7 +610,7 @@ struct MoveDaySheet: View {
     private func row(_ date: String) -> some View {
         let swap = swap(on: date)
         return Button {
-            Task { if await model.move(current, to: date) { dismiss() } }
+            Task { await model.move(current, to: date, closing: sheet) }
         } label: {
             AdaptiveRow(spacing: 12) {
                 Text(DayText.short(date))

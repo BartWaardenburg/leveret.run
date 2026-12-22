@@ -96,13 +96,17 @@ The server holds the plan. The phone keeps the last answer in its cache, and it 
 
 - The Plan tab shows the cached week without a connection. The edit controls are then disabled.
 - Each write names the revision that the phone knows. When another device changed the run, the server refuses the write. The phone then reads the week again and shows `Changed on another device`.
+- `PlanWriteQueue` in `swift/LeveretCore` keeps each write that failed. Retry sends all of them again, and each write then completes its original action. A dismissal, or a newer edit of the same run, removes a failed write.
+- A write and a read can overlap. The phone keeps the highest revision of each run, and it reads the week again when the two answers do not agree.
 - `PlanEditsMigration` in `swift/LeveretCore` sends the plan edits of an earlier app version to the server one time. The edits stay on the phone when the server refuses one of them.
 
 ## Watch link
 
-`PhoneWatchLink` sends the prepared runs in the application context, which has a limit of 60 000 bytes. The context has no route points. Each route goes to the watch as a file with `transferFile`.
+`PhoneWatchLink` sends the prepared runs in the application context, which has a limit of 60 000 bytes. The context has no route points. Each route goes to the watch as a file with `transferFile`. The phone sends one file for each route line, and only for the runs in the context.
 
-The phone shows `On Watch` and `Route on Watch` only after the watch reports that revision of the run and that route file. An account switch and a sign-out clear these reports.
+`WatchPlanDocuments` in `swift/LeveretCore` keeps the read time of each document for the watch. The phone sends only the documents of the newest read.
+
+The phone shows `On Watch` and `Route on Watch` only after the watch reports that revision of the run and that route file. An account switch and a sign-out clear these reports. They also remove the shared snapshot, so the widgets show no data of the earlier account.
 
 After a sign-out, the phone sends a context with an empty `accountId`. The watch then removes the prepared runs and the routes of the account.
 

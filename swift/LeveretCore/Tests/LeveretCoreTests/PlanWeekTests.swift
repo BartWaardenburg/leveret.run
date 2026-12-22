@@ -124,6 +124,59 @@ private func scheduled(
     #expect(PlanWeek.upcoming(runs, recorded: ran, today: "2026-12-17").map(\.id) == ["later"])
 }
 
+@Test func aRecordedRunHidesOnlyTheWorkoutOfAClearPair() {
+    let today = "2026-12-17"
+    let evening = scheduled("evening", today)
+    func upcoming(_ runs: [ScheduledRun], _ recorded: [RecordedRun]) -> [String] {
+        PlanWeek.upcoming(runs, recorded: recorded, today: today).map(\.id)
+    }
+    let free = RecordedRun(id: "free", date: today, km: 5)
+    let morning = scheduled("morning", today, .done, runId: "r")
+    #expect(upcoming([morning, evening], [RecordedRun(id: "r", date: today, km: 5)]) == ["evening"])
+    // The plan of this recording is on a day that the phone does not hold.
+    #expect(upcoming([evening], [RecordedRun(id: "far", date: today, km: 5, scheduledRunId: "other")]) == ["evening"])
+    #expect(upcoming([evening], [free]).isEmpty)
+    #expect(upcoming([morning, evening], [RecordedRun(id: "r", date: today, km: 5), free]).isEmpty)
+    #expect(upcoming([evening], [free, RecordedRun(id: "free-2", date: today, km: 3)]) == ["evening"])
+    #expect(upcoming([evening, scheduled("night", today)], [free]) == ["evening", "night"])
+}
+
+@Test func aLateAnswerKeepsTheHigherRevision() {
+    func window() -> ScheduledWindow {
+        ScheduledWindow(from: "2026-12-14", to: "2026-12-27", runs: [scheduled("a", "2026-12-20", revision: 3), scheduled("b", "2026-12-21")])
+    }
+    var late = window()
+    late.merge([scheduled("a", "2026-12-18", revision: 2)])
+    #expect(late == window())
+    late.merge([scheduled("a", "2027-02-01", revision: 2)])
+    #expect(late == window())
+    late.merge([scheduled("a", "2026-12-18", revision: 4)])
+    #expect(late.runs.map(\.date) == ["2026-12-18", "2026-12-21"])
+    // A read during the deletion can show a newer run.
+    late.merge([], deletedIds: ["b"], sawRead: true)
+    #expect(late.runs.map(\.id) == ["a", "b"])
+    late.merge([], deletedIds: ["b"])
+    #expect(late.runs.map(\.id) == ["a"])
+}
+
+@Test func aDeletedRouteLeavesItsRuns() {
+    var window = ScheduledWindow(
+        from: "2026-12-14", to: "2026-12-27",
+        runs: [scheduled("a", "2026-12-18", routeId: "heath", revision: 2), scheduled("b", "2026-12-19", routeId: "canal")]
+    )
+    window.releaseRoute("heath")
+    #expect(window.runs.map(\.routeId) == [nil, "canal"] && window.runs.map(\.revision) == [3, 1])
+}
+
+@Test func aReadTellsWhichRunsAreGone() {
+    let earlier = ScheduledWindow(
+        from: "2026-12-07", to: "2026-12-27", runs: [scheduled("old", "2026-12-08"), scheduled("a", "2026-12-18"), scheduled("b", "2026-12-19")]
+    )
+    let now = ScheduledWindow(from: "2026-12-14", to: "2027-01-03", runs: [scheduled("b", "2026-12-20", revision: 2)])
+    #expect(now.runsLost(since: earlier) == ["a"])
+    #expect(now.runsLost(since: nil).isEmpty)
+}
+
 @Test func theWindowHoldsTheShownWeekAndTheCurrentWeek() throws {
     let near = try #require(ScheduledWindow.range(shown: "2026-12-17", today: "2026-12-17"))
     #expect(near == ("2026-12-07", "2026-12-27"))

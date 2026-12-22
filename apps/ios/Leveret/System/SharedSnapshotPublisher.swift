@@ -63,6 +63,21 @@ final class SharedSnapshotPublisher {
         }
     }
 
+    /// Removes the snapshot now and drops a scheduled write, so no value of the earlier account stays on the Home Screen.
+    func clear() {
+        pending?.cancel()
+        pending = nil
+        pendingSince = nil
+        guard let store else { return }
+        do {
+            try store.clear()
+        } catch {
+            needsRetry = true
+            logger.error("The widget snapshot was not removed: \(String(describing: error), privacy: .public)")
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
     /// Returns the snapshot of the values that the widgets show.
     ///
     /// The snapshot holds no token, no account identifier and no value from Apple Health.

@@ -27,8 +27,8 @@ final class PhoneWatchLink {
     private var clearTask: Task<Void, Never>?
     /// The offers of the relayed runs of this session, by run.
     private var offers: [String: RecordingRelayOffer] = [:]
-    /// The last context that went to the watch, without its time.
-    private var lastContextKey: Data?
+    /// The last context that went to the watch, after the runs that did not fit left it.
+    private var sentContext: WatchLinkContext?
     private var lastAutoPairAttempt: Date?
     /// The route files that went to the watch in this session. A new session starts with a new ledger.
     private var routeLedger = WatchRouteLedger()
@@ -75,7 +75,7 @@ final class PhoneWatchLink {
         routeLedger = WatchRouteLedger()
         if let status = model?.watchLink.status { reportRoutes(status) }
         removeRouteFiles()
-        lastContextKey = nil
+        sentContext = nil
         lastAutoPairAttempt = nil
         sendContext()
         evaluatePairing()
@@ -151,12 +151,12 @@ final class PhoneWatchLink {
     /// The context has the runs without their routes, because the routes can fill it. Each route goes as a file.
     private func accountContext(_ model: LeveretPhoneModel, userId: String) -> WatchLinkContext {
         let settings = model.settings
-        let generated = model.preparedRunsFetchedAt ?? Date()
+        let plan = model.watchPlan.outgoing
         return WatchLinkContext(
             accountId: userId,
-            generatedAtMs: Int64(generated.timeIntervalSince1970 * 1000),
-            preparedRunsJSON: model.preparedRunsDocument,
-            preparedRunSetJSON: model.preparedRunSet?.contextJSON,
+            generatedAtMs: plan?.readAtMs ?? Int64(Date().timeIntervalSince1970 * 1000),
+            preparedRunsJSON: plan?.nextRunsJSON,
+            preparedRunSetJSON: plan?.runSetJSON,
             settings: WatchAccountSettings(
                 changeSeq: settings.changeSeq, distanceUnit: settings.distanceUnit, powerDisplay: settings.powerDisplay.rawValue,
                 powerSmoothingSec: settings.powerSmoothingSec, autoPauseEasy: settings.autoPauseEasy, cpWatts: model.currentCp
@@ -168,12 +168,12 @@ final class PhoneWatchLink {
         guard let fitted = context.fitted(maxBytes: Self.contextLimit),
               let payload = WatchLinkEnvelope.encode(.context(fitted))
         else { return }
-        guard payload != lastContextKey else { return }
+        guard fitted != sentContext else { return }
         do {
             try session.updateContext(payload)
-            lastContextKey = payload
+            sentContext = fitted
         } catch {
-            lastContextKey = nil
+            sentContext = nil
         }
     }
 
@@ -185,25 +185,24 @@ final class PhoneWatchLink {
         routeLedger.report(status.routeHashes)
     }
 
-    /// Sends the route files that the watch does not have. The ledger waits before it sends a file again.
+    /// Sends the route files that the watch does not have, one file for each line of the runs in the sent context.
+    /// The ledger waits before it sends a file again.
     private func sendRoutes() {
-        guard let model, session.state.isActivated, session.state.hasCounterpart, let set = model.preparedRunSet,
-              model.watchLink.status?.acceptsRoutes(of: model.session?.userId) == true
+        guard let model, session.state.isActivated, session.state.hasCounterpart, let sentContext,
+              let files = model.watchPlan.runSet?.routeFiles(in: sentContext), model.watchLink.status?.acceptsRoutes(of: model.session?.userId) == true
         else { return }
         let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        let files = Dictionary(grouping: set.routes, by: \.metadata.hash)
-        for hash in routeLedger.hashesToSend(wanted: set.routes.map(\.metadata.hash), nowMs: nowMs) {
-            for file in files[hash] ?? [] {
-                let name = UUID().uuidString
-                let url = Self.routeFolder.appendingPathComponent("\(name).json")
-                guard let metadata = file.metadata.encoded(),
-                      (try? FileManager.default.createDirectory(at: Self.routeFolder, withIntermediateDirectories: true)) != nil,
-                      (try? file.json.write(to: url, options: .atomic)) != nil
-                else { continue }
-                routeLedger.markSent(hash, nowMs: nowMs)
-                routeTransfers[Self.routeTransferPrefix + name] = (hash, url)
-                session.transferFile(at: url, runId: Self.routeTransferPrefix + name, metadata: metadata)
-            }
+        let missing = Set(routeLedger.hashesToSend(wanted: files.map(\.metadata.hash), nowMs: nowMs))
+        for file in files where missing.contains(file.metadata.hash) {
+            let name = UUID().uuidString
+            let url = Self.routeFolder.appendingPathComponent("\(name).json")
+            guard let metadata = file.metadata.encoded(),
+                  (try? FileManager.default.createDirectory(at: Self.routeFolder, withIntermediateDirectories: true)) != nil,
+                  (try? file.json.write(to: url, options: .atomic)) != nil
+            else { continue }
+            routeLedger.markSent(file.metadata.hash, nowMs: nowMs)
+            routeTransfers[Self.routeTransferPrefix + name] = (file.metadata.hash, url)
+            session.transferFile(at: url, runId: Self.routeTransferPrefix + name, metadata: metadata)
         }
     }
 

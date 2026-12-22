@@ -22,11 +22,14 @@ public struct RecordedRun: Hashable, Sendable {
     /// The day of the run as `yyyy-MM-dd`.
     public let date: String
     public let km: Double
+    /// The scheduled run of this run. It can be on a day that the phone does not hold.
+    public let scheduledRunId: String?
 
-    public init(id: String, date: String, km: Double) {
+    public init(id: String, date: String, km: Double, scheduledRunId: String? = nil) {
         self.id = id
         self.date = date
         self.km = km
+        self.scheduledRunId = scheduledRunId
     }
 }
 
@@ -149,9 +152,28 @@ public struct ScheduledWindow: Codable, Hashable, Sendable {
     }
 
     /// Puts the answer of a write in the window. A run that moved out of the range leaves the window.
-    public mutating func merge(_ updated: [ScheduledRun], deletedIds: Set<String> = []) {
-        let replaced = deletedIds.union(updated.map(\.id))
-        runs = Self.sorted(runs.filter { !replaced.contains($0.id) } + updated.filter { (from...to).contains($0.date) })
+    ///
+    /// A run keeps its higher revision, because an answer can arrive after a read with a later change. With `sawRead`,
+    /// the window comes from a read during the write. A deleted run in it can be a newer run, so it stays.
+    public mutating func merge(_ updated: [ScheduledRun], deletedIds: Set<String> = [], sawRead: Bool = false) {
+        let held = Dictionary(runs.map { ($0.id, $0.revision) }, uniquingKeysWith: max)
+        let newer = updated.filter { $0.revision >= held[$0.id] ?? 0 }
+        let replaced = Set(newer.map(\.id)).union(sawRead ? [] : deletedIds)
+        runs = Self.sorted(runs.filter { !replaced.contains($0.id) } + newer.filter { (from...to).contains($0.date) })
+    }
+
+    /// Takes a deleted route from its runs, as the server does.
+    public mutating func releaseRoute(_ routeId: String) {
+        for index in runs.indices where runs[index].routeId == routeId {
+            runs[index].routeId = nil
+            runs[index].revision += 1
+        }
+    }
+
+    /// The runs of `earlier` on the days of this window that this window does not have.
+    public func runsLost(since earlier: ScheduledWindow?) -> Set<String> {
+        let days = from...to
+        return Set((earlier?.runs ?? []).filter { days.contains($0.date) }.map(\.id)).subtracting(runs.map(\.id))
     }
 
     private static func sorted(_ runs: [ScheduledRun]) -> [ScheduledRun] {
@@ -198,7 +220,7 @@ public enum PlanWeek {
                 PlanEntry.scheduled(run, doneKm: run.runId.flatMap { recordedById[$0]?.km })
             }
             let ofDay = recordedByDate[date] ?? []
-            let open = ofDay.filter { !linked.contains($0.id) }
+            let open = ofDay.filter { $0.scheduledRunId == nil && !linked.contains($0.id) }
             if !open.isEmpty { entries.append(.open(date: date, runs: open)) }
             if entries.isEmpty { entries = [.rest(date: date)] }
             return PlanDay(date: date, entries: entries, doneKm: ofDay.reduce(0) { $0 + $1.km }, doneLoad: loads.map { $0[date] ?? 0 })
@@ -260,10 +282,11 @@ public enum PlanWeek {
 
     /// Returns the planned runs from `today`, oldest first.
     ///
-    /// A run of today is left out when a run of today is recorded, because an imported file has no link to its plan.
+    /// An imported file has no link to its plan. So the run of today is left out when ``link(in:)`` finds a clear pair
+    /// of a recorded run and that workout. Another recorded run hides nothing.
     public static func upcoming(_ runs: [ScheduledRun], recorded: [RecordedRun], today: String) -> [ScheduledRun] {
-        let ranToday = recorded.contains { $0.date == today }
-        return runs.filter { $0.status == .planned && ($0.date > today || ($0.date == today && !ranToday)) }
+        let done = days([today], scheduled: runs, recorded: recorded, loads: nil).first.flatMap(link(in:))?.id
+        return runs.filter { $0.status == .planned && $0.date >= today && $0.id != done }
             .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 

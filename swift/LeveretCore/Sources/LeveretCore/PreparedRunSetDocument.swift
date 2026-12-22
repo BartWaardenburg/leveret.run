@@ -3,9 +3,9 @@ import Foundation
 /// The body of `GET /prepared-runs`, split for the watch.
 ///
 /// The application context has a size limit, so the runs go in the context and each route goes as its own file.
-public struct PreparedRunSetDocument: Hashable, Sendable {
+public struct PreparedRunSetDocument: Codable, Hashable, Sendable {
     /// One route file.
-    public struct RouteFile: Hashable, Sendable {
+    public struct RouteFile: Codable, Hashable, Sendable {
         public let metadata: WatchRouteFile
         /// The JSON of the `WatchRoute`.
         public let json: Data
@@ -13,7 +13,8 @@ public struct PreparedRunSetDocument: Hashable, Sendable {
 
     /// The document with an empty `routes` array.
     public let contextJSON: Data
-    /// The routes of the document, each identifier and hash one time. Two routes with the same line have one hash.
+    /// The routes of the document, each line one time. The watch looks up a route by its hash, so one file serves
+    /// each route with that line.
     public let routes: [RouteFile]
     /// The route hash of each prepared run with a route, by the identifier of the prepared run.
     public let routeHashes: [String: String]
@@ -27,10 +28,10 @@ public struct PreparedRunSetDocument: Hashable, Sendable {
         document["routes"] = [Any]()
         guard let context = try? JSONSerialization.data(withJSONObject: document, options: [.sortedKeys]) else { return nil }
         contextJSON = context
-        var seen: Set<WatchRouteFile> = []
+        var seen: Set<String> = []
         routes = inline.compactMap { route in
             guard let id = route["id"] as? String, let hash = route["hash"] as? String,
-                  seen.insert(WatchRouteFile(routeId: id, hash: hash)).inserted,
+                  seen.insert(hash).inserted,
                   let json = try? JSONSerialization.data(withJSONObject: route, options: [.sortedKeys])
             else { return nil }
             return RouteFile(metadata: WatchRouteFile(routeId: id, hash: hash), json: json)
@@ -42,5 +43,13 @@ public struct PreparedRunSetDocument: Hashable, Sendable {
             },
             uniquingKeysWith: { first, _ in first }
         )
+    }
+
+    /// Returns the route files for the runs in `context`. The context can have fewer runs than this document, because
+    /// it has a size limit, and the watch removes a route without a run.
+    public func routeFiles(in context: WatchLinkContext) -> [RouteFile] {
+        guard let sent = context.preparedRunSetJSON.flatMap(PreparedRunSetDocument.init) else { return [] }
+        let hashes = Set(sent.routeHashes.values)
+        return routes.filter { hashes.contains($0.metadata.hash) }
     }
 }

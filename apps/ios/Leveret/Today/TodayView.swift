@@ -20,6 +20,7 @@ struct TodayView: View {
                 if model.signInRequired {
                     SessionExpiredCard { showsSignIn = true }
                 }
+                PlanBannerView()
                 if let next = model.nextRun {
                     NextRunCard(run: next, onPlan: { planning = next }, onPair: { showsPairing = true })
                 } else {
@@ -50,7 +51,7 @@ struct TodayView: View {
             ToolbarItem(placement: .topBarLeading) {
                 LeveretLogo().frame(width: 28, height: 28)
             }
-            ToolbarItem(placement: .topBarTrailing) { SyncBadge() }
+            ToolbarItem(placement: .topBarTrailing) { SyncBadge() }.sharedBackgroundVisibility(.hidden)
         }
         .sheet(item: $checkInRun) { run in
             CheckInSheet(run: run)

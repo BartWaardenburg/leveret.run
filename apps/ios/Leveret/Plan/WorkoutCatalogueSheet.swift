@@ -11,6 +11,7 @@ struct WorkoutCatalogueSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var family: RecordingFamily?
+    @State private var sheet = UUID()
 
     var body: some View {
         NavigationStack {
@@ -35,6 +36,7 @@ struct WorkoutCatalogueSheet: View {
                 TemplateDetailView(template: template, action: actionTitle) { await add($0) }
             }
         }
+        .closesPlanSheet(sheet, of: replacing)
         .task { if model.workoutLibrary == nil, model.workoutLibraryFailed { await model.reloadWorkoutLibrary() } }
     }
 
@@ -109,7 +111,7 @@ struct WorkoutCatalogueSheet: View {
     private var canAdd: Bool { target.map(model.canEdit) ?? (model.canEditPlan && !model.isWriting(on: date)) }
 
     private func add(_ source: WorkoutSource) async {
-        if await model.plan(source, on: date, replacing: target) { dismiss() }
+        await model.plan(PlanPick(sheet: sheet, date: date, source: source), replacing: target)
     }
 }
 
