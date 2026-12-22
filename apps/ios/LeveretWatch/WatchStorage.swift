@@ -1,5 +1,6 @@
 import Foundation
 import LeveretAPI
+import LeveretCore
 import LeveretDevice
 import Security
 
@@ -110,6 +111,11 @@ enum WatchFiles {
         )
     }()
 
+    /// The route files of the prepared runs, or `nil` when the application folder cannot be created.
+    static func routeStore() -> WatchRouteStore? {
+        supportFolder().map { WatchRouteStore(directory: $0.appendingPathComponent("routes", isDirectory: true)) }
+    }
+
     /// The folder for the copy of a recording during a transfer to the iPhone.
     static func relayFolder() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("relay", isDirectory: true)
@@ -143,22 +149,27 @@ enum WatchFiles {
 
 /// The prepared runs of the last successful fetch, in a JSON file, so the runner can start a run offline.
 ///
-/// A side file `prepared-runs.meta.json` holds the time of the document. The watch replaces the cache with
+/// The file holds a `PreparedRunSet` without its routes: ``WatchRouteStore`` keeps them. A side file
+/// `prepared-runs.meta.json` holds the time of the document. The watch replaces the cache with
 /// a document of the iPhone only when that document is newer.
 enum PreparedRunCache {
-    private static let fileName = "prepared-runs.json"
+    private static let fileName = "prepared-run-set.json"
     private static let metaFileName = "prepared-runs.meta.json"
+    /// The cache of a build that read `GET /runs/next`. The watch reads it until the first save.
+    private static let version1FileName = "prepared-runs.json"
 
     private struct Meta: Codable {
         var generatedAtMs: Int64
     }
 
     /// Returns the cached runs, or `nil` when the watch has none.
-    static func load() -> Components.Schemas.PreparedRuns? {
-        guard let folder = WatchFiles.supportFolder(),
-              let data = try? Data(contentsOf: folder.appendingPathComponent(fileName))
-        else { return nil }
-        return try? JSONDecoder().decode(Components.Schemas.PreparedRuns.self, from: data)
+    static func load() -> Components.Schemas.PreparedRunSet? {
+        guard let folder = WatchFiles.supportFolder() else { return nil }
+        for name in [fileName, version1FileName] {
+            guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)) else { continue }
+            if let document = Components.Schemas.PreparedRunSet.decode(data, generatedAt: 0, today: WatchDay.today()) { return document }
+        }
+        return nil
     }
 
     /// The time of the cached document in milliseconds since 1970, or `nil` without a cache.
@@ -170,9 +181,13 @@ enum PreparedRunCache {
     }
 
     /// Replaces the cached runs and their time. The writes are atomic, so a crash leaves the old file.
-    static func save(_ runs: Components.Schemas.PreparedRuns, generatedAtMs: Int64) {
-        guard let folder = WatchFiles.supportFolder(), let data = try? JSONEncoder().encode(runs) else { return }
-        try? data.write(to: folder.appendingPathComponent(fileName), options: .atomic)
+    static func save(_ document: Components.Schemas.PreparedRunSet, generatedAtMs: Int64) {
+        var cached = document
+        cached.routes = []
+        guard let folder = WatchFiles.supportFolder(), let data = try? JSONEncoder().encode(cached),
+              (try? data.write(to: folder.appendingPathComponent(fileName), options: .atomic)) != nil
+        else { return }
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(version1FileName))
         if let meta = try? JSONEncoder().encode(Meta(generatedAtMs: generatedAtMs)) {
             try? meta.write(to: folder.appendingPathComponent(metaFileName), options: .atomic)
         }
@@ -181,7 +196,16 @@ enum PreparedRunCache {
     /// Removes the cached runs, for example after the watch loses its pairing.
     static func clear() {
         guard let folder = WatchFiles.supportFolder() else { return }
-        try? FileManager.default.removeItem(at: folder.appendingPathComponent(fileName))
-        try? FileManager.default.removeItem(at: folder.appendingPathComponent(metaFileName))
+        for name in [fileName, version1FileName, metaFileName] {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+}
+
+/// The calendar day of the watch.
+enum WatchDay {
+    /// The day of `date` in the time zone of the watch at this moment, as `yyyy-MM-dd`.
+    static func today(at date: Date = Date()) -> String {
+        IsoDay.string(from: date, timeZone: .autoupdatingCurrent)
     }
 }

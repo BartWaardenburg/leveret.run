@@ -72,6 +72,13 @@ The watch map has two steps:
 
 This is the method of WorkOutDoors, which sends its own vector maps from the phone to the watch (inferred from <http://www.workoutdoors.net/Maps.html>). Komoot sends a band of 3 km around the route (verified, <https://the5krunner.com/2026/01/26/komoot-apple-watch-app-review/>).
 
+The first step is in the code. `RouteFollower` in `swift/LeveretCore` finds the place on the line, and `RouteView` in `apps/ios/LeveretWatch` draws it:
+
+- The follower searches 40 segments ahead of the last place first, so the place stays on the right leg of an out-and-back or a crossing. It searches the whole line when the runner leaves the route or takes a shortcut.
+- Off the route: more than 30 m from the line for 10 samples in a row. Back on the route: less than 25 m for 3 samples in a row. A fix with an accuracy above 30 m does not count as off the route.
+- A closed route that the runner starts in the middle gets its start there.
+- The frame time and the battery use on a watch are not measured yet (spike 2).
+
 Rejected for the watch: MapKit `Map`. It needs a connection or a cache that the application does not control. Rejected: raster tiles in a band. They need 4 to 17 MB per route (inferred from measured tile counts), and they do not take our style.
 
 ### Routing: Valhalla, run by us

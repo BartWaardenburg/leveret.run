@@ -6,8 +6,10 @@ import SwiftUI
 struct ActiveRunView: View {
     let session: RunSession
     let close: () -> Void
-    /// The page of the live screens: 0 is the controls page, 1 is the live screen.
+    /// The page of the live screens: 0 is the controls page, 1 is the live screen, 2 is the route.
     @State private var page = 1
+    /// The zoom step of the route page. It stays when the runner leaves the page.
+    @State private var routeZoom = Double(RouteZoom.standard.rawValue)
     @State private var confirmDiscard = false
 
     var body: some View {
@@ -32,6 +34,26 @@ struct ActiveRunView: View {
                     }
                     .overlay(alignment: .bottom) { saveNow }
                     .tag(1)
+                    if let follower = session.follower {
+                        RouteView(
+                            line: follower.line,
+                            guidance: follower.guidance,
+                            metrics: RouteMetrics(
+                                pace: WatchFormat.pace(speed: session.speed),
+                                power: WatchFormat.whole(session.livePower),
+                                distanceM: session.distance
+                            ),
+                            crown: $routeZoom
+                        )
+                        .overlay(alignment: .bottom) {
+                            if let card = session.completedCard {
+                                CompletedStepCard(summary: card, plan: session.plan)
+                                    .padding(.horizontal, 6)
+                            }
+                        }
+                        .overlay(alignment: .bottom) { saveNow }
+                        .tag(2)
+                    }
                 }
                 .tabViewStyle(.page)
             case .paused:
@@ -103,6 +125,9 @@ private struct ReadyView: View {
                         .watchFont(.number, size: 14)
                         .foregroundStyle(Tokens.Watch.label)
                 }
+                if session.plan.route != nil {
+                    ReadyRouteRow(name: session.routeName)
+                }
                 HStack(spacing: 6) {
                     SensorPill(name: powerCheck.name, check: powerCheck.check)
                     SensorPill(name: "GPS", check: session.gpsCheck)
@@ -169,8 +194,8 @@ private struct ReadyView: View {
     }
 
     @ViewBuilder private var minutes: some View {
-        if let seconds = session.plan.plannedSeconds {
-            Text("\(Int((seconds / 60).rounded())) min")
+        if let planned = session.plan.plannedText {
+            Text(planned)
                 .watchFont(.number, size: 17)
                 .foregroundStyle(Tokens.Watch.label)
                 .lineLimit(1)
@@ -209,7 +234,25 @@ private struct ReadyView: View {
     private func raceLine(_ race: RaceGoal) -> String {
         let goal = "Goal \(WatchFormat.clock(race.goalSec))"
         guard let cap = race.powerCapW else { return goal }
-        return "\(goal), ≤\(Int(cap.rounded())) W"
+        return "\(goal), ≤\(WatchNumber.text(cap)) W"
+    }
+}
+
+/// The route of the run on the pre-run screen: its name, or that its file is not on the watch. The run starts in both cases.
+struct ReadyRouteRow: View {
+    let name: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            MicroLabel("Route", size: 11)
+            Spacer(minLength: 2)
+            Text(name ?? "Not on watch")
+                .watchFont(.text(.semibold), size: 15)
+                .foregroundStyle(name == nil ? Tokens.Watch.under : .white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -369,7 +412,7 @@ private struct LiveRunView: View {
     private var remainingText: String {
         switch session.recorder.state.remaining {
         case let .seconds(value): return WatchFormat.countdown(value)
-        case let .meters(value): return "\(Int(value.rounded())) m"
+        case let .meters(value): return "\(WatchNumber.text(value)) m"
         case .open: return WatchFormat.clock(session.elapsed - session.recorder.state.stepStartElapsedSec)
         case nil: return WatchFormat.clock(session.elapsed)
         }
@@ -403,7 +446,7 @@ private struct LiveRunView: View {
         }
         switch step.target {
         case let .power(minWatts, maxWatts):
-            let target = "\(Int(minWatts.rounded()))\u{2013}\(Int(maxWatts.rounded())) W"
+            let target = "\(WatchNumber.text(minWatts))\u{2013}\(WatchNumber.text(maxWatts)) W"
             let colour = zoneColour(zone)
             switch zone {
             case .under: return StatusLine.Status(symbol: "arrow.down", word: "Under", detail: target, colour: colour)
@@ -412,7 +455,7 @@ private struct LiveRunView: View {
             case .none: return StatusLine.Status(symbol: nil, word: nil, detail: target, colour: Tokens.Watch.label)
             }
         case let .heartRate(minBeatsPerMinute, maxBeatsPerMinute):
-            let detail = "\(Int(minBeatsPerMinute.rounded()))\u{2013}\(Int(maxBeatsPerMinute.rounded())) bpm"
+            let detail = "\(WatchNumber.text(minBeatsPerMinute))\u{2013}\(WatchNumber.text(maxBeatsPerMinute)) bpm"
             return StatusLine.Status(symbol: nil, word: nil, detail: detail, colour: Tokens.Watch.label)
         case let .pace(minSecondsPerKilometer, maxSecondsPerKilometer):
             let detail = "\(WatchFormat.pace(minSecondsPerKilometer))\u{2013}\(WatchFormat.pace(maxSecondsPerKilometer)) /km"
@@ -748,7 +791,7 @@ private struct RaceLiveView: View {
     private var powerLabel: String {
         if let gap = session.podGapSeconds { return "Pod lost \(WatchFormat.clock(gap))" }
         guard let cap = session.race?.powerCapW else { return "Power" }
-        return "Power ≤\(Int(cap.rounded()))"
+        return "Power ≤\(WatchNumber.text(cap))"
     }
 
     private var powerColour: Color {
@@ -759,7 +802,7 @@ private struct RaceLiveView: View {
     /// The last kilometer against the goal pace, such as `−2 s`.
     private var lastKmDelta: String? {
         guard let split = session.splitter.lastSplit, let race = session.race else { return nil }
-        let delta = Int((split.durationSec.rounded() - race.goalPaceSecPerKm.rounded()))
+        let delta = WatchNumber.whole(split.durationSec.rounded() - race.goalPaceSecPerKm.rounded()) ?? 0
         if delta == 0 { return "0 s" }
         return delta < 0 ? "\u{2212}\(-delta) s" : "+\(delta) s"
     }
@@ -1145,7 +1188,7 @@ private struct RunSavedView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "checkmark")
                             .watchFont(.text(.heavy), size: 10)
-                        Text("\(Int((share * 100).rounded()))% in target")
+                        Text("\(WatchNumber.text(share * 100))% in target")
                             .watchFont(.text(.bold), size: 13)
                     }
                     .foregroundStyle(Tokens.Watch.inTarget)

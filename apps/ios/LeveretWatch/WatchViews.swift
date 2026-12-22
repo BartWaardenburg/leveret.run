@@ -104,7 +104,9 @@ struct RootView: View {
 
     private func plan(for style: LeveretWorkoutStyle) -> RunPlan {
         switch style {
-        case .nextRun: return model.runs.first ?? .unstructured
+        case .nextRun:
+            let next = WatchPlanDay.next(dates: model.runs.map { $0.date ?? "" }, today: WatchDay.today())
+            return next.map { model.runs[$0] } ?? .unstructured
         case .freeRun: return .unstructured
         case .halfMarathon: return .halfMarathon
         }
@@ -344,26 +346,26 @@ struct MicroLabel: View {
 enum WatchFormat {
     /// An elapsed time, rounded down to the second, such as `4:05` or `1:24:42`.
     static func clock(_ seconds: Double) -> String {
-        format(max(Int(seconds.rounded(.down)), 0))
+        format(max(WatchNumber.whole(seconds.rounded(.down)) ?? 0, 0))
     }
 
     /// A time that counts down, rounded up to the second, so the step never shows `0:00` before it ends.
     static func countdown(_ seconds: Double) -> String {
-        format(max(Int(seconds.rounded(.up)), 0))
+        format(max(WatchNumber.whole(seconds.rounded(.up)) ?? 0, 0))
     }
 
     /// A time difference with its sign, such as `-0:18` or `+1:05`.
     static func signedClock(_ seconds: Double) -> String {
-        let rounded = Int(seconds.rounded())
+        let rounded = WatchNumber.whole(seconds) ?? 0
         return (rounded < 0 ? "\u{2212}" : "+") + format(abs(rounded))
     }
 
     /// A pace in minutes and seconds per kilometer, or `--:--` without a pace.
     static func pace(_ secondsPerKilometer: Double?) -> String {
-        guard let secondsPerKilometer, secondsPerKilometer.isFinite, secondsPerKilometer > 0, secondsPerKilometer < 3600 else {
-            return "--:--"
-        }
-        return format(Int(secondsPerKilometer.rounded()))
+        guard let secondsPerKilometer, secondsPerKilometer > 0, secondsPerKilometer < 3600,
+              let seconds = WatchNumber.whole(secondsPerKilometer)
+        else { return "--:--" }
+        return format(seconds)
     }
 
     /// The pace of a speed in meters per second, or `--:--` without a useful speed.
@@ -379,7 +381,7 @@ enum WatchFormat {
 
     /// A whole number, or `--` without a value.
     static func whole(_ value: Double?) -> String {
-        value.map { String(Int($0.rounded())) } ?? "--"
+        WatchNumber.text(value)
     }
 
     private static func format(_ total: Int) -> String {
@@ -514,8 +516,11 @@ private struct PairingCodePanel: View {
     }
 }
 
-/// The home launcher: the plan of today, the other prepared runs, a free run, the half marathon
-/// race, the settings, and a row to the upload queue while runs wait for upload.
+/// The home launcher: the prepared runs by day, a free run, the half marathon race, the settings,
+/// and a row to the upload queue while runs wait for upload.
+///
+/// The card at the top is the first run from today on. A run of an earlier day comes last. The list reads
+/// the day of the watch each minute, so it is right after midnight without a connection.
 struct HomeView: View {
     let model: WatchModel
     let settings: WatchSettingsStore
@@ -523,74 +528,8 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    if let today = model.runs.first {
-                        Button { start(today) } label: {
-                            TodayPlanCard(plan: today)
-                        }
-                        .listRowBackground(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Tokens.Watch.raised)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .strokeBorder(Tokens.Watch.inTarget.opacity(0.8), lineWidth: 1.5)
-                                )
-                        )
-                    }
-                    ForEach(model.runs.dropFirst()) { plan in
-                        Button { start(plan) } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(plan.name)
-                                    .watchFont(.text(.bold), size: 17)
-                                    .foregroundStyle(.white)
-                                    .lineLimit(2)
-                                WorkoutStrip(plan: plan, activeIndex: nil, progress: nil)
-                                    .frame(height: 6)
-                            }
-                            .frame(minHeight: Tokens.Watch.touchTarget)
-                        }
-                    }
-                    Button { start(.unstructured) } label: {
-                        LauncherRow(title: "Open run", detail: "Pace and power", trailing: nil)
-                    }
-                    Button { start(.halfMarathon) } label: {
-                        LauncherRow(
-                            title: "Half marathon",
-                            detail: nil,
-                            trailing: WatchFormat.clock(settings.race.goalSec)
-                        )
-                    }
-                    NavigationLink {
-                        SettingsView(store: settings, model: model)
-                    } label: {
-                        LauncherRow(title: "Settings", detail: nil, trailing: nil)
-                    }
-                } header: {
-                    HStack(spacing: 6) {
-                        LeveretMark().frame(width: 16, height: 16)
-                        MicroLabel("Leveret", size: 13)
-                    }
-                } footer: {
-                    if model.fetch == .offline {
-                        Text("Cannot reach Leveret")
-                            .watchFont(.text(.semibold), size: 13)
-                            .foregroundStyle(Tokens.Watch.under)
-                    }
-                }
-                if !model.uploads.isEmpty || model.otherAccountRecordings > 0 {
-                    Section {
-                        NavigationLink {
-                            UploadQueueView(model: model)
-                        } label: {
-                            LauncherRow(
-                                title: "Uploads",
-                                detail: model.uploadSummary.isSynced ? model.uploadSummary.accountText : nil,
-                                trailing: model.uploadSummary.isSynced ? nil : model.uploadSummary.settingsValue
-                            )
-                        }
-                    }
-                }
+            TimelineView(.everyMinute) { context in
+                launcher(today: WatchDay.today(at: context.date))
             }
             .tint(Tokens.Watch.inTarget)
             .refreshable {
@@ -603,15 +542,157 @@ struct HomeView: View {
             }
         }
     }
+
+    private func routeState(_ plan: RunPlan) -> PlanRouteRow.State {
+        guard let route = plan.route else { return .none }
+        return model.routes[route].map { .ready($0) } ?? .missing
+    }
+
+    private func launcher(today: String) -> some View {
+        let ordered = WatchPlanDay.order(dates: model.runs.map { $0.date ?? "" }, today: today).map { model.runs[$0] }
+        return List {
+            Section {
+                if let first = ordered.first {
+                    Button { start(first) } label: {
+                        PlanCard(plan: first, today: today, route: routeState(first))
+                    }
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Tokens.Watch.raised)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(Tokens.Watch.inTarget.opacity(0.8), lineWidth: 1.5)
+                            )
+                    )
+                }
+                ForEach(ordered.dropFirst()) { plan in
+                    Button { start(plan) } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            PlanDayLabel(plan: plan, today: today)
+                            Text(plan.name)
+                                .watchFont(.text(.bold), size: 17)
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                            WorkoutStrip(plan: plan, activeIndex: nil, progress: nil)
+                                .frame(height: 6)
+                            PlanRouteRow(state: routeState(plan))
+                        }
+                        .padding(.vertical, 6)
+                        .frame(minHeight: Tokens.Watch.touchTarget)
+                    }
+                }
+                Button { start(.unstructured) } label: {
+                    LauncherRow(title: "Open run", detail: "Pace and power", trailing: nil)
+                }
+                Button { start(.halfMarathon) } label: {
+                    LauncherRow(
+                        title: "Half marathon",
+                        detail: nil,
+                        trailing: WatchFormat.clock(settings.race.goalSec)
+                    )
+                }
+                NavigationLink {
+                    SettingsView(store: settings, model: model)
+                } label: {
+                    LauncherRow(title: "Settings", detail: nil, trailing: nil)
+                }
+            } header: {
+                HStack(spacing: 6) {
+                    LeveretMark().frame(width: 16, height: 16)
+                    MicroLabel("Leveret", size: 13)
+                }
+            } footer: {
+                if model.fetch == .offline {
+                    Text("Cannot reach Leveret")
+                        .watchFont(.text(.semibold), size: 13)
+                        .foregroundStyle(Tokens.Watch.under)
+                }
+            }
+            if !model.uploads.isEmpty || model.otherAccountRecordings > 0 {
+                Section {
+                    NavigationLink {
+                        UploadQueueView(model: model)
+                    } label: {
+                        LauncherRow(
+                            title: "Uploads",
+                            detail: model.uploadSummary.isSynced ? model.uploadSummary.accountText : nil,
+                            trailing: model.uploadSummary.isSynced ? nil : model.uploadSummary.settingsValue
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
-/// The focused card of the plan of today: a micro label, the name and the strip.
-private struct TodayPlanCard: View {
+/// The day of a prepared run against the day of the watch, such as `TODAY` or `SUN 27 DEC`. Today is sage.
+struct PlanDayLabel: View {
     let plan: RunPlan
+    let today: String
+
+    var body: some View {
+        if let date = plan.date, let label = WatchPlanDay.label(date: date, today: today) {
+            MicroLabel(label, size: 12, colour: date == today ? Tokens.Watch.inTarget : Tokens.Watch.label)
+        }
+    }
+}
+
+/// The route of a prepared run in the list: its name with the length in a right column, or that the file is missing.
+struct PlanRouteRow: View {
+    enum State: Equatable {
+        case none
+        case missing
+        case ready(WatchModel.RouteSummary)
+    }
+
+    let state: State
+
+    var body: some View {
+        switch state {
+        case .none:
+            EmptyView()
+        case .missing:
+            MicroLabel("Route missing", size: 12, colour: Tokens.Watch.under)
+        case let .ready(route):
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    name(route).fixedSize()
+                    Spacer(minLength: 6)
+                    length(route)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    name(route)
+                    length(route)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func name(_ route: WatchModel.RouteSummary) -> some View {
+        Text(route.name)
+            .watchFont(.text(.medium), size: 14)
+            .foregroundStyle(Tokens.Watch.label)
+            .lineLimit(1)
+    }
+
+    private func length(_ route: WatchModel.RouteSummary) -> some View {
+        Text("\(WatchFormat.kilometers(route.distanceM, decimals: 1)) km")
+            .watchFont(.number, size: 14)
+            .foregroundStyle(Tokens.Watch.label)
+            .fixedSize()
+    }
+}
+
+/// The focused card of the next prepared run: its day, the name, the strip, the planned total and the route.
+struct PlanCard: View {
+    let plan: RunPlan
+    let today: String
+    let route: PlanRouteRow.State
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            MicroLabel("Today", size: 12, colour: Tokens.Watch.inTarget)
+            PlanDayLabel(plan: plan, today: today)
             Text(plan.name)
                 .watchFont(.text(.bold), size: 19)
                 .foregroundStyle(.white)
@@ -619,11 +700,12 @@ private struct TodayPlanCard: View {
                 .minimumScaleFactor(0.8)
             WorkoutStrip(plan: plan, activeIndex: nil, progress: nil)
                 .frame(height: 7)
-            if let seconds = plan.plannedSeconds {
-                Text("\(Int((seconds / 60).rounded())) min")
+            if let planned = plan.plannedText {
+                Text(planned)
                     .watchFont(.number, size: 14)
                     .foregroundStyle(Tokens.Watch.label)
             }
+            PlanRouteRow(state: route)
         }
         .padding(.vertical, 6)
         .frame(minHeight: Tokens.Watch.touchTarget)
@@ -642,6 +724,8 @@ private struct LauncherRow: View {
                 Text(title)
                     .watchFont(.text(.semibold), size: 18)
                     .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
                 if let detail {
                     Text(detail)
                         .watchFont(.text(.regular), size: 13)

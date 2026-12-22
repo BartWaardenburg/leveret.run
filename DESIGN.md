@@ -112,6 +112,18 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - A step change is a full-screen signal with a haptic pattern.
 - No illustration during a run.
 
+### Route page
+
+The Paper board is A4-01, screens 1 and 3. The page is the third page of a run, and it exists only with a route file on the watch.
+
+- The ground is plain black. The route ahead is sage, and the route behind is heather `#9C6A8F`. Amber is only for a runner off the route or without GPS.
+- The top shows the state `ON ROUTE`, the distance left as the main number, and a progress bar. The bottom row shows pace, power and distance in three columns.
+- The map turns, so the direction of the run is up. The runner is a white arrow at one place on the screen. The Digital Crown sets the width of the map: 300 m, 600 m, 1.2 km, 2.4 km or the whole route.
+- Off the route, an amber block shows the distance to the route. A dotted amber line joins the runner to the nearest point. The corner of the system clock stays black, because the system draws a white clock.
+- Without GPS for 10 seconds, the state is `NO GPS` and the arrow is hollow.
+- The always-on screen shows the amber block as amber text on black.
+- The route adds one row to the list of runs and one row to the pre-run screen. A route that is not on the watch shows in amber, and the run still starts.
+
 ## Open points
 
 - The finish time prediction uses a formula that is not calibrated.

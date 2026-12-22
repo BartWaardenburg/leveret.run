@@ -73,6 +73,14 @@ final class LocationTracker {
         return location.speed
     }
 
+    /// The direction of the last fresh fix in degrees clockwise from north, or `nil` for a slow or an unsure direction.
+    func course(at now: Date) -> Double? {
+        guard let location = fix(at: now), location.speed >= 1, location.course >= 0,
+              (0...30).contains(location.courseAccuracy)
+        else { return nil }
+        return location.course
+    }
+
     private func receive(_ update: CLLocationUpdate) {
         if update.authorizationDenied || update.authorizationDeniedGlobally || update.authorizationRestricted {
             lock = .denied

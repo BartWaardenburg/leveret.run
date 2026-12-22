@@ -21,6 +21,13 @@ struct RunPlan: Identifiable, Hashable, Sendable {
     let preparedRunId: String?
     let family: RecordingFamily?
     let steps: [PreparedStep]
+    /// The calendar day of a prepared run as `yyyy-MM-dd`, or `nil` for a run without a day.
+    var date: String?
+    /// The route of a prepared run. The file of the route can be missing on the watch.
+    var route: WatchRouteFile?
+    /// The totals that the server planned, or `nil` when it sent none.
+    private var serverSeconds: Double?
+    private var serverDistanceM: Double?
 
     /// A run without steps. The recording has no step events.
     static let unstructured = RunPlan(id: "unstructured", name: "Open run", kind: .free, preparedRunId: nil, family: nil, steps: [])
@@ -36,13 +43,21 @@ struct RunPlan: Identifiable, Hashable, Sendable {
     )
 
     /// Converts a prepared run of the API into the types of LeveretCore.
-    init(_ run: Components.Schemas.PreparedRun) {
+    ///
+    /// Each step gets numbers that the recorder can use, so a bad document cannot stop a run.
+    init(_ run: Components.Schemas.PreparedRunV2) {
         id = run.id
         name = run.name
         kind = .prepared
         preparedRunId = run.id
         family = run.family.flatMap { RecordingFamily(rawValue: $0.rawValue) }
-        steps = run.steps.map(Self.step)
+        steps = run.steps.map { Self.step($0).bounded }
+        date = run.date
+        if let routeId = run.routeId, let hash = run.routeHash {
+            route = WatchRouteFile(routeId: routeId, hash: hash)
+        }
+        serverSeconds = run.plannedSeconds
+        serverDistanceM = run.plannedDistanceM
     }
 
     /// The plan of a run that stopped without a finish, from the header of its journal.
@@ -67,6 +82,7 @@ struct RunPlan: Identifiable, Hashable, Sendable {
             family: run.identity.family,
             steps: run.steps
         )
+        route = run.route
     }
 
     private init(
@@ -98,9 +114,16 @@ struct RunPlan: Identifiable, Hashable, Sendable {
         }
     }
 
-    /// The planned seconds of the full workout, or `nil` for a run without steps.
-    var plannedSeconds: Double? {
-        steps.isEmpty ? nil : stripSeconds.reduce(0, +)
+    /// The planned time or distance, such as `25 min` or `18.0 km`, or `nil` for a run without steps.
+    ///
+    /// A run without totals of the server gets the sum of ``stripSeconds``.
+    var plannedText: String? {
+        if let minutes = serverSeconds.flatMap({ WatchNumber.whole($0 / 60) }) { return "\(minutes) min" }
+        if let meters = serverDistanceM, meters.isFinite, meters > 0, meters <= PreparedStep.maximumMeters {
+            return "\(WatchFormat.kilometers(meters, decimals: 1)) km"
+        }
+        guard !steps.isEmpty else { return nil }
+        return "\(WatchNumber.text(stripSeconds.reduce(0, +) / 60)) min"
     }
 
     private static func step(_ step: Components.Schemas.PreparedStep) -> PreparedStep {

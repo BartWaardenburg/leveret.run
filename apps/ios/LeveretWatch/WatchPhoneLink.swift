@@ -7,7 +7,7 @@ import WatchKit
 ///
 /// The watch sends its status as the application context: the pairing, the cached prepared runs and the
 /// upload queue. It takes the context of the iPhone (prepared runs and account settings), a credential
-/// handoff, and the receipts of relayed recordings. A queued recording goes to the iPhone when its
+/// handoff, the route files, and the receipts of relayed recordings. A queued recording goes to the iPhone when its
 /// direct upload failed or waited 30 seconds.
 @MainActor
 final class WatchPhoneLink {
@@ -68,7 +68,8 @@ final class WatchPhoneLink {
             }
         case .message:
             break
-        case let .file(url, _):
+        case let .file(url, metadata):
+            receiveRoute(at: url, metadata: metadata)
             try? FileManager.default.removeItem(at: url)
         case let .transferProgress(runId, fraction):
             await relay.transferProgress(runId: runId, fraction: fraction)
@@ -78,13 +79,31 @@ final class WatchPhoneLink {
     }
 
     /// Applies the context of the iPhone when it is for the account of the watch token.
+    ///
+    /// When the iPhone left that account, the watch removes the prepared runs, the routes and the account settings.
     private func apply(_ context: WatchLinkContext) {
-        guard let model, let owner = model.ownerId, owner == context.accountId else { return }
-        if let json = context.preparedRunsJSON {
-            model.applyPreparedRuns(json, generatedAtMs: context.generatedAtMs)
+        guard let model else { return }
+        switch model.receivePhoneAccount(context.accountId) {
+        case .apply:
+            if let json = context.preparedRunSetJSON ?? context.preparedRunsJSON {
+                model.applyPreparedRuns(json, generatedAtMs: context.generatedAtMs)
+            }
+            settings?.applyAccount(context.settings, generatedAtMs: context.generatedAtMs)
+        case .removePlan:
+            settings?.clearAccount()
+        case .ignore:
+            return
         }
-        settings?.applyAccount(context.settings)
         sendStatus()
+    }
+
+    /// Stores a route file of the iPhone. The store refuses a file whose line does not match its hash.
+    private func receiveRoute(at url: URL, metadata: Data) {
+        guard let model, let file = WatchRouteFile.decode(metadata),
+              let data = try? Data(contentsOf: url), let route = WatchRouteDocument.decode(data),
+              route.id == file.routeId, route.hash == file.hash
+        else { return }
+        model.receiveRoute(route)
     }
 
     /// Checks and stores a credential, and answers the iPhone with the outcome.

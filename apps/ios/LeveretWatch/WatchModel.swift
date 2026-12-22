@@ -1,6 +1,7 @@
 import Foundation
 import LeveretAPI
 import LeveretCore
+import LeveretDevice
 import Observation
 
 /// The state of the watch application outside a run: the pairing, the prepared runs and the upload queue.
@@ -36,6 +37,12 @@ final class WatchModel {
         case offline
     }
 
+    /// The name and the length of a route on the watch, for the lists.
+    struct RouteSummary: Equatable {
+        let name: String
+        let distanceM: Double
+    }
+
     /// The state of one queued recording.
     enum UploadState: Equatable {
         case waiting
@@ -50,6 +57,8 @@ final class WatchModel {
 
     private(set) var pairing: Pairing
     private(set) var runs: [RunPlan] = []
+    /// The routes on the watch, by their file.
+    private(set) var routes: [WatchRouteFile: RouteSummary] = [:]
     private(set) var fetch: Fetch = .idle
     private(set) var uploads: [UploadQueueEntry] = []
     private(set) var uploadStates: [String: UploadState] = [:]
@@ -94,6 +103,13 @@ final class WatchModel {
     /// result of an older attempt is never applied.
     private var pairingAttempt = 0
     private var isUploading = false
+    @ObservationIgnored private let routeStore = WatchFiles.routeStore()
+    /// The route of the run on the screen. A new list of prepared runs does not remove its file.
+    @ObservationIgnored var routeInUse: WatchRouteFile?
+    /// The account of the iPhone. While it hides the plan, the watch keeps no prepared runs and no routes.
+    @ObservationIgnored private var phoneAccount = WatchModel.loadPhoneAccount() {
+        didSet { Self.storePhoneAccount(phoneAccount) }
+    }
 
     init() {
         serverURL = WatchFiles.apiBaseURL()
@@ -109,11 +125,12 @@ final class WatchModel {
             if let cached = PreparedRunCache.load() {
                 runs = cached.runs.map(RunPlan.init)
             }
+            reloadRoutes()
         } else {
             // A token without its account comes from an older build. The watch must pair again.
             TokenStore.delete()
-            PreparedRunCache.clear()
             pairing = .unpaired
+            removePlan()
         }
     }
 
@@ -150,17 +167,16 @@ final class WatchModel {
         }
     }
 
-    /// Fetches the prepared runs and keeps them in the cache. Without a network the cache stays.
+    /// Fetches the prepared runs with their routes and keeps them on disk. Without a network the old runs stay.
     func refreshRuns() async {
-        guard let service, let owner, pairing == .paired else { return }
+        guard let service, let owner, pairing == .paired, !phoneAccount.hidesPlan else { return }
         fetch = .loading
         do {
-            let document = try await service.nextRuns()
+            let document = try await service.preparedRuns(today: WatchDay.today())
             guard self.owner == owner else { return }
-            PreparedRunCache.save(document, generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000))
-            runs = document.runs.map(RunPlan.init)
             fetch = .idle
-            linkStateDidChange()
+            guard !phoneAccount.hidesPlan else { return }
+            store(document, generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000))
         } catch .unauthorized {
             if self.owner == owner { unpair() }
         } catch {
@@ -301,6 +317,7 @@ final class WatchModel {
         pairingTask = nil
         serverURL = url
         service = WatchService(serverURL: url, token: { TokenStore.read() })
+        phoneAccount = WatchPhoneAccount()
         if owner != handoff.userId { activate(owner: handoff.userId) }
         pairing = .paired
         linkStateDidChange()
@@ -315,9 +332,27 @@ final class WatchModel {
     func applyPreparedRuns(_ json: Data, generatedAtMs: Int64) {
         guard pairing == .paired, owner != nil else { return }
         if let cached = PreparedRunCache.generatedAtMs(), cached >= generatedAtMs { return }
-        guard let document = try? JSONDecoder().decode(Components.Schemas.PreparedRuns.self, from: json) else { return }
-        PreparedRunCache.save(document, generatedAtMs: generatedAtMs)
-        runs = document.runs.map(RunPlan.init)
+        guard let document = Components.Schemas.PreparedRunSet.decode(
+            json, generatedAt: generatedAtMs, today: WatchDay.today(), keepingRoutesOf: PreparedRunCache.load()
+        ) else { return }
+        store(document, generatedAtMs: generatedAtMs)
+    }
+
+    /// Takes the account of a context of the iPhone, and removes the plan when the iPhone left the account of the watch.
+    ///
+    /// The token and the upload queue stay, so the recordings still go to their owner.
+    func receivePhoneAccount(_ accountId: String) -> WatchPhoneAccount.Action {
+        var account = phoneAccount
+        let action = account.receive(contextAccount: accountId, owner: pairing == .paired ? owner : nil)
+        if account != phoneAccount { phoneAccount = account }
+        if action == .removePlan { removePlan() }
+        return action
+    }
+
+    /// Stores a route file of the iPhone. A route can arrive before the prepared run that names it.
+    func receiveRoute(_ route: WatchRouteDocument) {
+        guard pairing == .paired, !phoneAccount.hidesPlan, routeStore?.save(route) == true else { return }
+        reloadRoutes()
         linkStateDidChange()
     }
 
@@ -358,7 +393,9 @@ final class WatchModel {
             pendingUploads: uploads.count,
             appliedSettingsSeq: appliedSettingsSeq,
             deviceLabel: deviceLabel,
-            generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000)
+            generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
+            routeHashes: routes.keys.map(\.hash).sorted(),
+            preparedRunSetIds: runs.compactMap(\.preparedRunId)
         )
     }
 
@@ -389,6 +426,7 @@ final class WatchModel {
                     return
                 }
                 pairingTask = nil
+                phoneAccount = WatchPhoneAccount()
                 activate(owner: userId)
                 pairing = .paired
                 linkStateDidChange()
@@ -432,24 +470,73 @@ final class WatchModel {
         reloadUploads()
     }
 
-    /// Forgets the token, the account, the prepared runs and the queue. The recordings stay on disk.
+    /// Forgets the token, the account, the prepared runs, the routes and the queue. The recordings stay on disk.
     private func unpair() {
         pairingAttempt += 1
         pairingTask?.cancel()
         pairingTask = nil
         TokenStore.delete()
-        PreparedRunCache.clear()
+        phoneAccount = WatchPhoneAccount()
+        removePlan()
         owner = nil
         queue = nil
         interrupted = nil
         interruptedSaveFailed = false
-        runs = []
         uploads = []
         uploadStates = [:]
         relayedRunIds = []
         pairing = .unpaired
         fetch = .idle
         linkStateDidChange()
+    }
+
+    /// Replaces the prepared runs, stores the routes of `document`, and removes each route that no run names.
+    private func store(_ document: Components.Schemas.PreparedRunSet, generatedAtMs: Int64) {
+        for route in document.routes {
+            routeStore?.save(
+                WatchRouteDocument(
+                    id: route.id, hash: route.hash, name: route.name, distanceM: route.distanceM, polyline: route.polyline
+                )
+            )
+        }
+        PreparedRunCache.save(document, generatedAtMs: generatedAtMs)
+        runs = document.runs.map(RunPlan.init)
+        routeStore?.prune(keeping: Set(runs.compactMap(\.route) + [routeInUse, interrupted?.route].compactMap(\.self)))
+        reloadRoutes()
+        linkStateDidChange()
+    }
+
+    /// Removes the prepared runs and the routes from the screens and from the disk.
+    private func removePlan() {
+        PreparedRunCache.clear()
+        routeStore?.removeAll()
+        runs = []
+        routes = [:]
+    }
+
+    private func reloadRoutes() {
+        guard let routeStore else { return }
+        if FileManager.default.fileExists(atPath: routeStore.directory.path) {
+            _ = try? BackupExcludedFolder.markExcluded(routeStore.directory)
+        }
+        routes = Dictionary(
+            routeStore.routes().map {
+                (WatchRouteFile(routeId: $0.id, hash: $0.hash), RouteSummary(name: $0.name, distanceM: $0.distanceM))
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
+    private static let phoneAccountKey = "run.leveret.watch.phoneAccount"
+
+    private static func loadPhoneAccount() -> WatchPhoneAccount {
+        UserDefaults.standard.data(forKey: phoneAccountKey)
+            .flatMap { try? JSONDecoder().decode(WatchPhoneAccount.self, from: $0) } ?? WatchPhoneAccount()
+    }
+
+    private static func storePhoneAccount(_ account: WatchPhoneAccount) {
+        guard let data = try? JSONEncoder().encode(account) else { return }
+        UserDefaults.standard.set(data, forKey: phoneAccountKey)
     }
 
     private func reloadUploads() {
