@@ -620,6 +620,8 @@ struct RunEditSheet: View {
                 }
             }
         }
+        // A swipe must not drop the typed values of a conflict.
+        .interactiveDismissDisabled(isSaving || !conflicts.isEmpty)
     }
 
     @ViewBuilder

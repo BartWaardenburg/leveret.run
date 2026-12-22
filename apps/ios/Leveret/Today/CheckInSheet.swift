@@ -100,6 +100,8 @@ struct CheckInSheet: View {
                 edit.shoeId = model.activeShoes.first { $0.defaultFamilies.contains(where: { $0 == run.family }) }?.id
             }
         }
+        // A swipe must not drop the typed values of a conflict.
+        .interactiveDismissDisabled(isSaving || !conflicts.isEmpty)
         .presentationDetents([.large])
     }
 

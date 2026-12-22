@@ -40,6 +40,7 @@ struct GoalSheet: View {
 
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var entry: GoalEntry?
     /// The goal race when the sheet opened.
     @State private var opened: GoalRace?
@@ -60,7 +61,8 @@ struct GoalSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(step == .sending) }
             }
         }
-        .interactiveDismissDisabled(step == .sending)
+        // A swipe must not drop the typed values of a conflict.
+        .interactiveDismissDisabled(step == .sending || step == .changedElsewhere)
         .onAppear(perform: open)
     }
 
@@ -78,8 +80,11 @@ struct GoalSheet: View {
                 TextField("Race", text: entry.name, prompt: Text(value.distance == .other ? "Name" : value.distance.title))
                     .multilineTextAlignment(.trailing)
             }
-            Picker("Distance", selection: entry.distance) {
-                ForEach(GoalEntry.Distance.allCases) { Text($0.title).tag($0) }
+            // A menu cuts a long name at the largest sizes. A link breaks it over two lines.
+            if typeSize.isAccessibilitySize {
+                distances(entry).pickerStyle(.navigationLink)
+            } else {
+                distances(entry)
             }
             if value.distance == .other {
                 LabeledContent("Length \(model.units.symbol)") {
@@ -111,6 +116,12 @@ struct GoalSheet: View {
         }
     }
 
+    private func distances(_ entry: Binding<GoalEntry>) -> some View {
+        Picker("Distance", selection: entry.distance) {
+            ForEach(GoalEntry.Distance.allCases) { Text($0.title).tag($0) }
+        }
+    }
+
     private func problem(_ text: String) -> some View { ProblemLabel(text) }
 
     /// The typed goal next to the goal of the server.
@@ -131,6 +142,8 @@ struct GoalSheet: View {
 
     private var race: GoalRace? { entry?.race(changing: opened, today: model.today, unit: model.units) }
 
+    private var canSave: Bool { step != .sending && race != nil && model.canSavePlan }
+
     private var saveButton: some View {
         Button {
             guard let race else { return }
@@ -139,12 +152,12 @@ struct GoalSheet: View {
         } label: {
             Text(step == .sending ? "Saving" : "Save goal")
                 .scaledFont(17, weight: .semibold)
-                .foregroundStyle(Tokens.Colour.canvas)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(canSave ? Tokens.Colour.canvas : Tokens.Colour.muted)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(Capsule().fill(canSave ? Tokens.Colour.deepOlive : Tokens.Colour.line))
         }
-        .buttonStyle(.borderedProminent)
-        .tint(Tokens.Colour.deepOlive)
-        .disabled(step == .sending || race == nil || !model.canSavePlan)
+        .buttonStyle(.plain)
+        .disabled(!canSave)
         .padding(PhoneLayout.gutter)
         .background(.bar)
     }

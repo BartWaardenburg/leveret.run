@@ -72,7 +72,7 @@ private struct FitnessValuesView: View {
                 rows(size: 12)
                 rows(size: 11)
                 rows(size: 10)
-                rows(size: 9).minimumScaleFactor(0.7)
+                rows(size: 9, shrinks: true).minimumScaleFactor(0.7)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -80,20 +80,22 @@ private struct FitnessValuesView: View {
         .accessibilityLabel(content.accessibilityLabel)
     }
 
-    private func rows(size: CGFloat) -> some View {
+    /// The table at one text size. Without `shrinks`, each name keeps its full width, because the grid can cut a name also when the row fits.
+    private func rows(size: CGFloat, shrinks: Bool = false) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
-            row(content.wPrime, colour: Tokens.Colour.deepHeather)
-            row(content.form, colour: Tokens.Colour.ink)
-            if let goal = content.goal { row(goal, colour: Tokens.Colour.olive) }
+            row(content.wPrime, colour: Tokens.Colour.deepHeather, shrinks: shrinks)
+            row(content.form, colour: Tokens.Colour.ink, shrinks: shrinks)
+            if let goal = content.goal { row(goal, colour: Tokens.Colour.olive, shrinks: shrinks) }
         }
         .scaledFont(size)
         .lineLimit(1)
     }
 
-    private func row(_ row: WidgetContent.Row, colour: Color) -> some View {
+    private func row(_ row: WidgetContent.Row, colour: Color, shrinks: Bool) -> some View {
         GridRow {
             Text(row.label)
                 .foregroundStyle(Tokens.Colour.muted)
+                .fixedSize(horizontal: !shrinks, vertical: false)
             Text(row.value)
                 .fontWeight(.semibold)
                 .foregroundStyle(colour)
