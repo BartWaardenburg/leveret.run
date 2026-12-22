@@ -154,7 +154,7 @@ final class FakeServer: HTTPSending {
         case "GET /plan": return try json(TrainingPlanDocument(plan: nil))
         case "GET /workouts": return (Data(#"{"workouts":[]}"#.utf8), 200)
         case "GET /workouts/catalogue": return (Data(#"{"templates":[]}"#.utf8), 200)
-        case "GET /account/export": return (Data(#"{"version":1,"exportedAt":1798012800000,"secret":"\#(user)"}"#.utf8), 200)
+        case "GET /account/export": return (Data(#"{"version":1,"exportedAt":"2026-12-22T09:00:00.000Z","secret":"\#(user)"}"#.utf8), 200)
         case "GET /scheduled-runs": return try json(["runs": account.scheduled])
         case "POST /scheduled-runs/batch":
             let batch = try JSONDecoder().decode(Batch.self, from: request.body)

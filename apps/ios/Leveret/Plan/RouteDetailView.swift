@@ -178,13 +178,8 @@ struct RouteDetailView: View {
     /// Writes the GPX file of the route to the temporary folder and returns its URL.
     private func gpxFile(_ route: RouteRecord) -> URL? {
         let safeName = route.name.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: "-")
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeName.isEmpty ? "route" : safeName).gpx")
-        do {
-            try RoutePolyline.gpx(name: route.name, points: route.points).write(to: url, atomically: true, encoding: .utf8)
-            return url
-        } catch {
-            return nil
-        }
+        let gpx = RoutePolyline.gpx(name: route.name, points: route.points)
+        return try? model.exports.write(Data(gpx.utf8), name: "\(safeName.isEmpty ? "route" : safeName).gpx")
     }
 }
 

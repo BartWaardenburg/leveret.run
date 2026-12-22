@@ -191,6 +191,8 @@ final class LeveretPhoneModel {
     /// The tile plan of each route at its change sequence.
     @ObservationIgnored private var packPlans: [String: (changeSeq: Int, plan: Result<[TileCoordinate], OfflinePackPlanError>)] = [:]
 
+    /// The files that the screens export for the share sheet.
+    @ObservationIgnored let exports: ExportFiles
     /// The caches of the accounts on this iPhone.
     private let caches: AccountCaches
     /// The cache of the account of the session. The demo writes nothing to it.
@@ -217,7 +219,8 @@ final class LeveretPhoneModel {
         credentials: PhoneCredentials = .device,
         defaults: UserDefaults = .standard,
         network: MapNetwork? = nil,
-        tileRoot: URL? = nil
+        tileRoot: URL? = nil,
+        exports: ExportFiles? = nil
     ) {
         let base = cacheDirectory
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -233,6 +236,7 @@ final class LeveretPhoneModel {
         self.credentials = credentials
         self.defaults = defaults
         mapNetwork = network ?? MapNetwork()
+        self.exports = exports ?? ExportFiles()
         self.passkeys = passkeys ?? Self.systemPasskeys()
         mapNetwork.onChange = { [weak self] in self?.networkChanged() }
     }
@@ -258,6 +262,7 @@ final class LeveretPhoneModel {
 
     /// Loads the cache or the demo data, then refreshes from the server.
     func start() async {
+        exports.removeEarlier()
         if let server = credentials.serverURL, let stored = credentials.session {
             beginSession(api: PhoneAPI(baseURL: server, token: stored.token, session: transport.session), session: stored)
             removeOtherCaches()
@@ -282,7 +287,7 @@ final class LeveretPhoneModel {
             errorMessage = "Address or token not valid"
             return false
         }
-        accountWillChange()
+        leaveAccount()
         storageFailures = [:]
         clearCache(keepingEditsOf: .everyAccount)
         clearState()
@@ -294,13 +299,19 @@ final class LeveretPhoneModel {
 
     /// Forgets the address, the token and the cache, and shows the demo data.
     func disconnect() {
-        accountWillChange()
+        leaveAccount()
         storageFailures = [:]
         if !credentials.clear() {
             storageFailures["credentials"] = "The session token is still in the Keychain"
         }
         clearCache(keepingEditsOf: .noAccount)
         loadDemo()
+    }
+
+    /// Removes the values of the account that other parts of the system can read: the widgets and the exported files.
+    private func leaveAccount() {
+        accountWillChange()
+        exports.accountWillChange()
     }
 
     /// Ends the session on the server without waiting for the answer, then forgets it on this iPhone.
@@ -427,7 +438,7 @@ final class LeveretPhoneModel {
         guard credentials.save(server: server.absoluteString, session: stored) else {
             return .failed("The Keychain refused the session.")
         }
-        if session?.userId != stored.userId { accountWillChange() }
+        if session?.userId != stored.userId { leaveAccount() }
         storageFailures = [:]
         clearCache(keepingEditsOf: .account(scope: stored.ownerScope))
         clearState()
@@ -934,9 +945,9 @@ final class LeveretPhoneModel {
         } else {
             data = DemoSeed.exportArchive(now: now(), runs: runs.count)
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("leveret-export-\(today).json")
+        let url: URL
         do {
-            try data.write(to: url, options: .atomic)
+            url = try exports.write(data, name: "leveret-export-\(today).json")
         } catch {
             errorMessage = "Export not written"
             return nil

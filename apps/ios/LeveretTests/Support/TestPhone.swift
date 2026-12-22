@@ -34,6 +34,11 @@ final class MemoryKeychain: SessionKeychain {
     }
 }
 
+@MainActor
+final class FakeShareSheet {
+    var isOpen = false
+}
+
 /// One iPhone with its own folder, Keychain, defaults and network, and the store with the widget wiring of the app.
 @MainActor
 final class TestPhone {
@@ -41,6 +46,8 @@ final class TestPhone {
     let folder: URL
     let network = MapNetwork(followsPath: false)
     let snapshots: SharedSnapshotStore
+    /// The share sheet of the test.
+    let share = FakeShareSheet()
     private let keychain: MemoryKeychain
     private let defaults: UserDefaults
     private let defaultsName: String
@@ -48,6 +55,7 @@ final class TestPhone {
     private(set) var model: LeveretPhoneModel
 
     var cacheFolder: URL { folder.appendingPathComponent("cache", isDirectory: true) }
+    var temporaryFolder: URL { folder.appendingPathComponent("tmp", isDirectory: true) }
     var tileFolder: URL { folder.appendingPathComponent("tiles", isDirectory: true) }
     var storedSession: StoredSession? { keychain.read().flatMap(StoredSession.decode) }
 
@@ -61,13 +69,13 @@ final class TestPhone {
         if session != nil { defaults.set(server.baseURL.absoluteString, forKey: "leveret.serverURL") }
         snapshots = SharedSnapshotStore(directory: folder.appendingPathComponent("group", isDirectory: true))
         surfaces = PhoneSystemSurfaces(publisher: SharedSnapshotPublisher(store: snapshots))
-        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network)
+        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, share: share)
         connectSurfaces()
     }
 
     /// Ends the process of the app and starts it again. The disk, the Keychain and the defaults stay.
     func relaunch() async {
-        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network)
+        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, share: share)
         connectSurfaces()
         await model.start()
     }
@@ -99,7 +107,8 @@ final class TestPhone {
     }
 
     private static func model(
-        _ server: FakeServer, folder: URL, keychain: MemoryKeychain, defaults: UserDefaults, network: MapNetwork
+        _ server: FakeServer, folder: URL, keychain: MemoryKeychain, defaults: UserDefaults, network: MapNetwork,
+        share: FakeShareSheet
     ) -> LeveretPhoneModel {
         let passkey = PasskeyAssertion(credentialId: Data([1]), clientDataJSON: Data(), authenticatorData: Data(), signature: Data(), userId: nil)
         return LeveretPhoneModel(
@@ -110,7 +119,8 @@ final class TestPhone {
             credentials: PhoneCredentials(defaults: defaults, keychain: keychain, defaultServerURL: server.baseURL),
             defaults: defaults,
             network: network,
-            tileRoot: folder.appendingPathComponent("tiles", isDirectory: true)
+            tileRoot: folder.appendingPathComponent("tiles", isDirectory: true),
+            exports: ExportFiles(temporaryFolder: folder.appendingPathComponent("tmp"), isSharing: { share.isOpen }, checkInterval: .milliseconds(5))
         )
     }
 }
