@@ -4,20 +4,17 @@
  * documents and the same refusals.
  */
 import { InternalError } from "@leveret/contract/Errors";
-import type { PreparedStep } from "@leveret/contract/PreparedRun";
 import {
   type DeleteScheduledRunResponse,
   MAX_SCHEDULE_RANGE_DAYS,
   type PlannedForRun,
   type PutScheduledRunRequest,
-  type ScheduledRun,
   type ScheduledRunBatchResponse,
   type ScheduledRunListDocument,
   type ScheduledRunOperation,
   type ScheduledRunResponse,
   type StoredScheduledRun,
 } from "@leveret/contract/ScheduledRuns";
-import type { Workout } from "@leveret/contract/Workout";
 import {
   type CatalogueTemplate,
   type DeleteWorkoutResponse,
@@ -46,7 +43,7 @@ import {
   PlanWriteError,
   type PutWorkoutResult,
 } from "../userStore/schema.ts";
-import { compileForRunner } from "./compile.ts";
+import { stepsOf, toScheduledRun } from "./present.ts";
 
 /** The plan storage of the user store, scoped by the authenticated user. */
 export interface PlanBackend {
@@ -89,38 +86,6 @@ export interface PlanBackend {
     nowMs: number,
   ) => Effect.Effect<PlannedSource | null, InternalError>;
 }
-
-/** The steps for the runner of today. A workout that does not compile gives no steps. */
-const stepsOf = (
-  workout: Workout,
-  context: PlanContext,
-): Effect.Effect<ReadonlyArray<PreparedStep>> =>
-  compileForRunner(workout, {
-    cpWatts: context.cpWatts,
-    runId: workout.id,
-    date: context.today,
-  }).pipe(
-    Effect.map((run) => run?.steps ?? []),
-    Effect.catch((error) =>
-      Effect.as(
-        Effect.logWarning("A workout does not compile", {
-          workoutId: workout.id,
-          code: error.code,
-        }),
-        [],
-      ),
-    ),
-  );
-
-const toScheduledRun = (
-  run: StoredScheduledRun,
-  context: PlanContext,
-): Effect.Effect<ScheduledRun> =>
-  Effect.map(stepsOf(run.workout, context), (steps) => ({
-    ...run,
-    steps,
-    totals: plannedTotals(run.workout, context.cpWatts, context.speedMps),
-  }));
 
 /** The saved workouts without the deleted ones. */
 export const workoutList = (
