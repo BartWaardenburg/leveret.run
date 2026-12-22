@@ -31,11 +31,11 @@ import { type CalendarWeek, mondayOf, planCalendar, type RunDays, weekdayOf } fr
 import {
   type CourseRun,
   type CourseWeek,
+  hardRunsFrom,
   type OpenCourse,
   openCourse,
   type PastWeek,
   type PlanCourse,
-  returnLevelOf,
   stateOf,
 } from "./Course.ts";
 import {
@@ -403,15 +403,12 @@ const placeLongRun = (work: PlanWork, draft: WeekDraft): Effect.Effect<number> =
     return longRunKmOf(made);
   });
 
-/**
- * The number of hard runs to add to a week. The runs from before a break do
- * not count as a base: 6 of them can lie in the one full week before it.
- */
+/** The number of hard runs to add to a week. */
 const hardRunCount = (work: PlanWork, { readiness, week }: WeekDraft): number => {
-  const { earlier, runDays, startMonday, ...course } = work.basis.course;
-  const recentRuns = earlier === undefined ? course.recentRuns : 0;
+  const { recentRuns, runDays, startMonday } = work.basis.course;
   const weeksOfPlan = (week.start - startMonday) / DAYS_PER_WEEK;
-  if (!hasBaseForHardRuns({ ...readiness, recentRuns, weeksOfPlan })) {
+  const isWaiting = week.start < hardRunsFrom(work.basis.course);
+  if (isWaiting || !hasBaseForHardRuns({ ...readiness, recentRuns, weeksOfPlan })) {
     return 0;
   }
   const hasTwo = week.role.kind === "normal" && runDays.weekdays.length >= TWO_HARD_RUNS_FROM_DAYS;
@@ -913,12 +910,15 @@ export const buildPlan = (input: PlanInput): Effect.Effect<BuiltPlan> =>
     const basis = basisOf(input, weeks);
     const { ceiling } = basis.course;
     const { highestKm, highestLoad, lastKm, normalLoad } = basis.state;
-    const earlier = returnLevelOf(basis.course);
+    const { gap, startMonday } = basis.course;
     const state: PlanState = {
-      path: returnTo({ ceiling, earlierLoad: 0, highestLoad, normalLoad }, earlier.normalLoad),
+      path: returnTo(
+        { ceiling, earlierLoad: 0, highestLoad, normalLoad },
+        gap?.level.normalLoad ?? 0,
+      ),
       long: {
         ...startLongRuns(0, input.raceDistanceM, weeks),
-        earlierKm: Math.floor(earlier.longKm),
+        earlierKm: Math.floor(gap?.level.lastKm ?? 0),
         highestKm,
         lastKm,
       },
@@ -943,7 +943,7 @@ export const buildPlan = (input: PlanInput): Effect.Effect<BuiltPlan> =>
       state,
       firstNormalWeek: Arr.findFirst(
         all,
-        ({ role, start }) => role.kind === "normal" && start >= basis.course.startMonday,
+        ({ role, start }) => role.kind === "normal" && start >= (gap?.from ?? startMonday),
       ).pipe(Option.match({ onNone: () => thisMonday, onSome: ({ start }) => start })),
     };
     return Effect.map(

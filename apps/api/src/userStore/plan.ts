@@ -37,7 +37,15 @@ import {
 
 const NullableString = Schema.NullOr(Schema.String);
 
+const CourseStateRecord = Schema.Struct({
+  normalLoad: Schema.Finite,
+  highestLoad: Schema.Finite,
+  lastKm: Schema.Finite,
+  highestKm: Schema.Finite,
+});
+
 const CourseWeekRecord = Schema.Struct({
+  ...CourseStateRecord.fields,
   start: Schema.Finite,
   factor: Schema.Finite,
   budget: Schema.Finite,
@@ -47,10 +55,6 @@ const CourseWeekRecord = Schema.Struct({
     Schema.Struct({ slot: Schema.String, day: Schema.Finite, load: Schema.Finite }),
   ),
   kept: Schema.Finite,
-  normalLoad: Schema.Finite,
-  highestLoad: Schema.Finite,
-  lastKm: Schema.Finite,
-  highestKm: Schema.Finite,
 });
 
 /** The course of a plan (`PlanCourse` in `@leveret/workouts`). Each day is an epoch day. */
@@ -62,8 +66,13 @@ const CourseRecord = Schema.Struct({
   runDays: Schema.Struct({ weekdays: Schema.Array(Schema.Finite), longDay: Schema.Finite }),
   ceiling: Schema.Finite,
   cut: Schema.optionalKey(Schema.Struct({ share: Schema.Finite, from: Schema.Finite })),
-  earlier: Schema.optionalKey(
-    Schema.Struct({ normalLoad: Schema.Finite, longKm: Schema.Finite, seen: Schema.Finite }),
+  gap: Schema.optionalKey(
+    Schema.Struct({
+      level: CourseStateRecord,
+      since: Schema.Finite,
+      missed: Schema.Array(Schema.Finite),
+      from: Schema.Finite,
+    }),
   ),
   weeks: Schema.Array(CourseWeekRecord),
 });

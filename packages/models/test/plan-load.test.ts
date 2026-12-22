@@ -91,7 +91,7 @@ describe("the load that a week asks for", () => {
     // Without a limit on fitness the way back takes the normal rise.
     expect(askedLoad(back, early, true)).toBeCloseTo(212, 9);
     // The way back does not stop at the highest load of the distance.
-    expect(returnTo(path, 500).ceiling).toBeCloseTo(550, 9);
+    expect(returnTo(path, 500).ceiling).toBe(500);
     expect(returnTo(path, 0)).toEqual(path);
   });
 

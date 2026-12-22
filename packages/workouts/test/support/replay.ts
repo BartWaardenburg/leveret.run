@@ -32,7 +32,7 @@ interface ReplayOptions {
   /** The adaptations that the runner entered up to a day. */
   readonly adaptationsOn?: (today: number) => ReadonlyArray<Adaptation>;
   /** Changes to the input of a later day, for example another race or older runs. */
-  readonly changesOn?: (today: number) => Partial<PlanInput>;
+  readonly changesOn?: (today: number, input: PlanInput) => Partial<PlanInput>;
 }
 
 export interface Rebuild {
@@ -132,7 +132,7 @@ export const replay = (
     if (today > first.today && Arr.contains(rebuildOn, (today - mondayOf(today)) % DAYS_PER_WEEK)) {
       const input = laterInput(first, today, done, plan, missed);
       plan = Effect.runSync(
-        buildPlan({ ...input, adaptations: adaptationsOn(today), ...changesOn(today) }),
+        buildPlan({ ...input, adaptations: adaptationsOn(today), ...changesOn(today, input) }),
       );
       rebuilds.push({ today, plan });
     }

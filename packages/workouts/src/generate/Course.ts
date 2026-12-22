@@ -15,8 +15,9 @@ import {
 import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import type { RunDays } from "./Calendar.ts";
-import type { LongRunPath } from "./LongRun.ts";
+import { type LongRunPath, longRunsAfterGap } from "./LongRun.ts";
 
 /** The most weeks that tell how much of the plan the runner does. */
 const COMPARED_WEEKS = 4;
@@ -24,8 +25,14 @@ const COMPARED_WEEKS = 4;
 /** The part of the planned load from which the plan goes on without a change. */
 const AS_PLANNED_FROM_SHARE = 0.9;
 
-/** The part of the planned load below which the plan starts again from the real training. */
-const RESTART_BELOW_SHARE = 0.5;
+/** The part of the planned load below which a week counts as missed. */
+const MISSED_BELOW_SHARE = 0.5;
+
+/** The missed weeks in a row after which the plan starts again from the real training. */
+const RESTART_FROM_WEEKS = 3;
+
+/** The most weeks without a hard run after missed weeks. */
+const MAX_EASY_WEEKS = 3;
 
 /** The weeks for which the training before a break counts as the level of the runner. */
 const LEVEL_WEEKS = 26;
@@ -66,17 +73,21 @@ interface CourseCut {
   readonly from: number;
 }
 
-/** The training of a runner before a break. A plan that starts again goes back to it. */
-interface EarlierLevel {
-  readonly normalLoad: number;
-  readonly longKm: number;
-  /** The Monday of the last week at this load. */
-  readonly seen: number;
+/** Missed weeks in a row, and the way back to the level before them. */
+interface CourseGap {
+  /** The state of the plan before the missed weeks. */
+  readonly level: CourseState;
+  /** The first Monday below that level. */
+  readonly since: number;
+  /** The Monday of each missed week. */
+  readonly missed: ReadonlyArray<number>;
+  /** The Monday on which the way back started. */
+  readonly from: number;
 }
 
 /** What a plan started from, and each of its weeks since then. */
 export interface PlanCourse {
-  /** The Monday from which the plan counts its own weeks. */
+  /** The Monday from which the plan counts its own weeks. `weeks` can also hold the gap before it. */
   readonly startMonday: number;
   /** The first day with a load at that time, or the day of the generation. */
   readonly historyFrom: number;
@@ -88,8 +99,8 @@ export interface PlanCourse {
   readonly ceiling: number;
   /** The part of the first plan that is left, and the Monday that lowered it. Absent for all of it. */
   readonly cut?: CourseCut;
-  /** The training before a break, without the cut. Absent for a runner who does not come back from one. */
-  readonly earlier?: EarlierLevel;
+  /** The last missed weeks. Absent for a runner without one. */
+  readonly gap?: CourseGap;
   readonly weeks: ReadonlyArray<CourseWeek>;
 }
 
@@ -126,18 +137,28 @@ export const stateOf = (path: LoadPath, long: LongRunPath): CourseState => ({
 /** Keeps parts of a kilometre, so the full length comes back when a cut ends. */
 const scaledKm = (km: number, share: number): number => Math.round(km * share * 1e6) / 1e6;
 
-/** The part of a course. A new runner stays at the lowest load of a plan. */
+const scaledState = (
+  { highestKm, highestLoad, lastKm, normalLoad }: CourseState,
+  share: number,
+): CourseState => ({
+  // A new runner stays at the lowest load of a plan.
+  normalLoad: Math.max(Math.min(MIN_START_LOAD, normalLoad), normalLoad * share),
+  highestLoad: highestLoad * share,
+  lastKm: scaledKm(lastKm, share),
+  highestKm: scaledKm(highestKm, share),
+});
+
+const stateIn = ({ highestKm, highestLoad, lastKm, normalLoad }: CourseState): CourseState => ({
+  highestKm,
+  highestLoad,
+  lastKm,
+  normalLoad,
+});
+
 const scaledWeek = (week: CourseWeek, share: number): CourseWeek =>
   share === 1
     ? week
-    : {
-        ...week,
-        normalLoad: Math.max(Math.min(MIN_START_LOAD, week.normalLoad), week.normalLoad * share),
-        highestLoad: week.highestLoad * share,
-        lastKm: scaledKm(week.lastKm, share),
-        highestKm: scaledKm(week.highestKm, share),
-        budget: Math.floor(week.budget * share),
-      };
+    : { ...week, ...scaledState(week, share), budget: Math.floor(week.budget * share) };
 
 /** The planned load of a week with the adaptations of now. The runner can add an illness later. */
 const adaptedLoad = (
@@ -146,46 +167,61 @@ const adaptedLoad = (
 ): number =>
   factor === 0 ? planned : (planned * adaptationOfWeek(adaptations, start).factor) / factor;
 
-/** The part of the planned load that the runner did, and the weeks that show it. */
-interface DoneShare {
-  readonly share: number;
-  readonly weeks: ReadonlyArray<CourseWeek>;
+/** What a generation knows about the weeks behind it. */
+interface Behind {
+  readonly thisMonday: number;
+  /** The weeks that are over, oldest first. */
+  readonly ended: ReadonlyArray<CourseWeek>;
+  readonly plannedIn: (week: CourseWeek) => number;
+  readonly doneIn: (week: CourseWeek) => number;
+  readonly isMissed: (week: CourseWeek) => boolean;
 }
 
-/** Compares the last weeks of a plan with a load. `null` when no such week is over. */
-const doneShare = (
-  ended: ReadonlyArray<CourseWeek>,
-  past: ReadonlyArray<PastWeek>,
-  adaptations: ReadonlyArray<Adaptation>,
-): DoneShare | null => {
-  const weeks = Arr.takeRight(
-    Arr.filter(ended, (week) => adaptedLoad(week, adaptations) > 0),
+const behindOf = ({ adaptations, fresh, past }: CourseInput, { weeks }: PlanCourse): Behind => {
+  const thisMonday = fresh.course.startMonday;
+  const loads = new Map(Arr.map(past, ({ load, start }) => [start, load]));
+  const plannedIn = (week: CourseWeek): number => adaptedLoad(week, adaptations);
+  const doneIn = ({ start }: CourseWeek): number => loads.get(start) ?? 0;
+  return {
+    thisMonday,
+    ended: Arr.filter(weeks, ({ start }) => start < thisMonday),
+    plannedIn,
+    doneIn,
+    isMissed: (week) => doneIn(week) < plannedIn(week) * MISSED_BELOW_SHARE,
+  };
+};
+
+/** The last weeks with a planned load, 4 at most. */
+const lastPlanned = (
+  { plannedIn }: Behind,
+  weeks: ReadonlyArray<CourseWeek>,
+): ReadonlyArray<CourseWeek> =>
+  Arr.takeRight(
+    Arr.filter(weeks, (week) => plannedIn(week) > 0),
     COMPARED_WEEKS,
   );
-  if (weeks.length === 0) {
-    return null;
-  }
-  const starts = new Set(Arr.map(weeks, ({ start }) => start));
-  const done = Arr.reduce(
-    Arr.filter(past, ({ start }) => starts.has(start)),
-    0,
-    (sum, { load }) => sum + load,
-  );
-  const planned = Arr.reduce(weeks, 0, (sum, week) => sum + adaptedLoad(week, adaptations));
-  return { share: done / planned, weeks };
+
+const sumOver = (weeks: ReadonlyArray<CourseWeek>, loadOf: (week: CourseWeek) => number): number =>
+  Arr.reduce(weeks, 0, (sum, week) => sum + loadOf(week));
+
+/**
+ * The part of the planned load that the runner did in the last weeks. A missed
+ * week does not count here: it gives a gap. `null` without a week to compare.
+ */
+const doneShare = (behind: Behind, weeks: ReadonlyArray<CourseWeek>): number | null => {
+  const trained = Arr.filter(lastPlanned(behind, weeks), (week) => !behind.isMissed(week));
+  return trained.length === 0
+    ? null
+    : sumOver(trained, behind.doneIn) / sumOver(trained, behind.plannedIn);
 };
 
 /**
  * The cut that still has its reason. A recording can arrive late, and a runner
  * can enter an illness after it, so the weeks before the cut are compared again.
  */
-const validCut = (
-  { cut, weeks }: PlanCourse,
-  { adaptations, past }: CourseInput,
-): CourseCut | undefined => {
-  const before = Arr.filter(weeks, ({ start }) => start < (cut?.from ?? 0));
-  const share = doneShare(before, past, adaptations)?.share ?? 0;
-  return share < AS_PLANNED_FROM_SHARE ? cut : undefined;
+const validCut = (behind: Behind, cut: CourseCut | undefined): CourseCut | undefined => {
+  const before = Arr.filter(behind.ended, ({ start }) => start < (cut?.from ?? 0));
+  return (doneShare(behind, before) ?? 1) < AS_PLANNED_FROM_SHARE ? cut : undefined;
 };
 
 /**
@@ -193,17 +229,90 @@ const validCut = (
  * comparison for 4 weeks, so a new share replaces a higher one and does not
  * multiply it. After 4 weeks as planned the lower plan counts as the plan.
  */
-const nextCut = (
-  cut: CourseCut | undefined,
-  { share, weeks }: DoneShare,
-  thisMonday: number,
-): CourseCut | undefined => {
+const nextCut = (behind: Behind, cut: CourseCut | undefined): CourseCut | undefined => {
+  const share = doneShare(behind, behind.ended) ?? 1;
   if (share < AS_PLANNED_FROM_SHARE) {
-    return cut !== undefined && cut.share <= share ? cut : { share, from: thisMonday };
+    return cut !== undefined && cut.share <= share ? cut : { share, from: behind.thisMonday };
   }
+  const last = lastPlanned(behind, behind.ended);
   const isProven =
-    weeks.length === COMPARED_WEEKS && Arr.every(weeks, ({ start }) => start >= (cut?.from ?? 0));
+    last.length === COMPARED_WEEKS &&
+    Arr.every(last, (week) => week.start >= (cut?.from ?? 0) && !behind.isMissed(week));
   return isProven ? undefined : cut;
+};
+
+/** The cut of this generation, and what it leaves of the stored course. */
+const cutOf = (
+  behind: Behind,
+  before: CourseCut | undefined,
+): { readonly cut: CourseCut | undefined; readonly share: number } => {
+  const valid = validCut(behind, before);
+  const cut = nextCut(behind, valid);
+  // A cut that ends after weeks as planned leaves the lower plan. One without its reason goes back.
+  const held = valid === undefined ? 1 : valid.share;
+  return { cut, share: (cut?.share ?? held) / (before?.share ?? 1) };
+};
+
+/** The missed weeks in a row up to the last one. A week without a planned load does not end them. */
+const lastMissed = (
+  behind: Behind,
+  weeks: ReadonlyArray<CourseWeek>,
+): ReadonlyArray<CourseWeek> => {
+  const planned = Arr.filter(weeks, (week) => behind.plannedIn(week) > 0);
+  const end = Arr.findLastIndex(planned, behind.isMissed).pipe(Option.getOrElse(() => -1));
+  const upTo = Arr.take(planned, end + 1);
+  const lastTrained = Arr.findLastIndex(upTo, (week) => !behind.isMissed(week));
+  return Arr.drop(upTo, Option.getOrElse(lastTrained, () => -1) + 1);
+};
+
+/** The state before missed weeks, and the first Monday without it. */
+type Level = Pick<CourseGap, "level" | "since">;
+
+/**
+ * The level before missed weeks. It is the higher one of the state before
+ * them and the level of an earlier gap, when that is at most 26 weeks old.
+ */
+const levelBefore = (
+  { fresh }: CourseInput,
+  thisMonday: number,
+  levels: ReadonlyArray<Level>,
+): Level =>
+  Arr.last(
+    Arr.sortWith(
+      Arr.filter(levels, ({ since }) => since >= thisMonday - LEVEL_WEEKS * DAYS_PER_WEEK),
+      ({ level }: Level) => level.normalLoad,
+      Order.Number,
+    ),
+  ).pipe(Option.getOrElse(() => ({ level: fresh.state, since: thisMonday })));
+
+/** The gap of the last 4 weeks that the stored course does not know yet. */
+const newGap = (
+  input: CourseInput,
+  behind: Behind,
+  known: CourseGap | undefined,
+  share: number,
+): CourseGap | null => {
+  const { ended, isMissed, thisMonday } = behind;
+  const isNew = ({ start }: CourseWeek): boolean => start >= (known?.from ?? 0);
+  const missed = lastMissed(behind, ended);
+  if (!Arr.some(lastPlanned(behind, ended), (week) => isNew(week) && isMissed(week))) {
+    return null;
+  }
+  const levels = [
+    ...(known === undefined ? [] : [known]),
+    ...Arr.map(Arr.filter(Arr.take(missed, 1), isNew), (week) => ({
+      level: scaledState(week, share),
+      since: week.start,
+    })),
+  ];
+  const { level, since } = levelBefore(input, thisMonday, levels);
+  return { level, since, missed: Arr.map(missed, ({ start }) => start), from: thisMonday };
+};
+
+/** The known gap without the weeks that a late recording or an illness explains. */
+const checkedGap = (behind: Behind, gap: CourseGap): CourseGap => {
+  const still = new Set(Arr.map(Arr.filter(behind.ended, behind.isMissed), (week) => week.start));
+  return { ...gap, missed: Arr.filter(gap.missed, (start) => still.has(start)) };
 };
 
 /** What decides between the stored course and a new one. */
@@ -225,18 +334,37 @@ const weekAt = (weeks: ReadonlyArray<CourseWeek>, start: number): CourseWeek | n
   Option.getOrNull(Arr.findFirst(weeks, (week) => week.start === start));
 
 /**
- * The state at the start of a new course. The fitness counts as it is, also
- * for a short history. It is then too low, and the start stays careful.
+ * The state at the start of the way back, from the real training. The fitness
+ * counts as it is, also for a short history. It is then too low, and the start
+ * stays careful.
  */
-const startState = (
+const stateAfter = (
   { fitness, state }: CourseInput["fresh"],
-  earlier: EarlierLevel | undefined,
+  { level }: CourseGap,
 ): CourseState => {
-  if (earlier === undefined) {
-    return state;
+  const normalLoad = returnStartLoad(state.normalLoad, fitness, level.normalLoad);
+  return { ...state, normalLoad, highestLoad: normalLoad };
+};
+
+/**
+ * The same on the first Monday after the missed weeks, with a shorter long run.
+ * It is never above the level, also after weeks with more load than planned.
+ */
+const stateAfterGap = (fresh: CourseInput["fresh"], gap: CourseGap): CourseState => {
+  const normalLoad = Math.min(gap.level.normalLoad, stateAfter(fresh, gap).normalLoad);
+  return {
+    normalLoad,
+    highestLoad: normalLoad,
+    ...longRunsAfterGap(gap.level.lastKm, fresh.state.lastKm, gap.missed.length),
+  };
+};
+
+/** The state at the start of a new course. A new course during the way back goes on with it. */
+const startState = (fresh: CourseInput["fresh"], gap: CourseGap | undefined): CourseState => {
+  if (gap === undefined) {
+    return fresh.state;
   }
-  const normalLoad = returnStartLoad(state.normalLoad, fitness, earlier.normalLoad);
-  return { ...state, normalLoad, highestLoad: Math.max(state.highestLoad, normalLoad) };
+  return gap.from === fresh.course.startMonday ? stateAfterGap(fresh, gap) : stateAfter(fresh, gap);
 };
 
 /** Tells if a new course would start as the stored one did, so its first week can go on. */
@@ -244,156 +372,134 @@ const startsTheSame = (
   stored: PlanCourse,
   current: CourseWeek,
   fresh: CourseInput["fresh"],
-): boolean => {
-  const { highestKm, highestLoad, lastKm, normalLoad } = current;
-  return (
-    Equal.equals(
-      { ...stored, earlier: undefined, historyFrom: 0, weeks: [] },
-      { ...fresh.course, earlier: undefined, historyFrom: 0 },
-    ) &&
-    Equal.equals({ highestKm, highestLoad, lastKm, normalLoad }, startState(fresh, stored.earlier))
-  );
-};
+): boolean =>
+  Equal.equals(
+    { ...stored, gap: undefined, historyFrom: 0, weeks: [] },
+    { ...fresh.course, gap: undefined, historyFrom: 0 },
+  ) && Equal.equals(stateIn(current), startState(fresh, stored.gap));
 
-const isBreak = (done: DoneShare | null): boolean =>
-  done !== null && done.share < RESTART_BELOW_SHARE;
-
-/** The comparison to go on with, or `null` for a new course. */
-const continuation = (
+/** Tells if the stored course can go on: the same race and history, and no long gap. */
+const canGoOn = (
   { fresh, isSameRace }: CourseInput,
   stored: PlanCourse,
   current: CourseWeek,
-  done: DoneShare | null,
-): DoneShare | null => {
-  if (!isSameRace || fresh.course.historyFrom < stored.historyFrom || isBreak(done)) {
-    return null;
+  behind: Behind,
+  gap: CourseGap | null,
+): boolean => {
+  if (!isSameRace || fresh.course.historyFrom < stored.historyFrom) {
+    return false;
   }
-  return done === null && startsTheSame(stored, current, fresh) ? { share: 1, weeks: [] } : done;
+  if (gap !== null) {
+    return gap.missed.length < RESTART_FROM_WEEKS;
+  }
+  const own = Arr.filter(behind.ended, ({ start }) => start >= stored.startMonday);
+  return lastPlanned(behind, own).length > 0 || startsTheSame(stored, current, fresh);
 };
 
-/** The normal load that fits what the runner did in a week. More than planned counts as planned. */
-const trainedLoad = (
-  { factor, normalLoad, planned }: CourseWeek,
-  done: PastWeek | undefined,
-): number =>
-  planned === 0 ? 0 : normalLoad * Math.min(factor, ((done?.load ?? 0) * factor) / planned);
-
-/**
- * The levels that a course shows: its start, which comes from real training,
- * and each 4 weeks in a row. One good week is not a level.
- */
-const levelsOf = (
-  weeks: ReadonlyArray<CourseWeek>,
-  past: ReadonlyArray<PastWeek>,
-): ReadonlyArray<EarlierLevel> => {
-  const doneIn = new Map(Arr.map(past, (week) => [week.start, week]));
-  const start = Arr.map(Arr.take(weeks, 1), ({ lastKm, normalLoad, start: seen }) => ({
-    normalLoad,
-    longKm: lastKm,
-    seen,
-  }));
-  const trained = Arr.map(weeks, (week) => {
-    const done = doneIn.get(week.start);
-    return {
-      normalLoad: trainedLoad(week, done),
-      longKm: Math.min(week.longKm, Math.round(done?.longestKm ?? 0)),
-      seen: week.start,
-    };
-  });
-  const rows = Arr.map(trained.slice(COMPARED_WEEKS - 1), ({ seen }, index) => {
-    const row = trained.slice(index, index + COMPARED_WEEKS);
-    return {
-      normalLoad: Arr.reduce(row, 0, (sum, week) => sum + week.normalLoad) / COMPARED_WEEKS,
-      longKm: Math.max(...Arr.map(row, (week) => week.longKm)),
-      seen,
-    };
-  });
-  return [...start, ...rows];
-};
-
-/**
- * The level that a new course goes back to. After a break it is the highest
- * load and the longest long run of the last 26 weeks. Without a break only a
- * return that was not over stays. `undefined` when the runner is at the level.
- */
-const earlierLevel = (
-  { fresh: { course, state }, past }: CourseInput,
-  stored: PlanCourse,
+/** A course from the real training. It keeps the weeks of a gap, to check them again. */
+const newCourse = (
+  fresh: CourseInput["fresh"],
   ended: ReadonlyArray<CourseWeek>,
-  afterBreak: boolean,
-): EarlierLevel | undefined => {
-  const levels = Arr.filter(
-    [
-      ...(stored.earlier === undefined ? [] : [stored.earlier]),
-      ...(afterBreak ? levelsOf(ended, past) : []),
-    ],
-    ({ seen }) => seen >= course.startMonday - LEVEL_WEEKS * DAYS_PER_WEEK,
-  );
-  const normalLoad = Math.max(0, ...Arr.map(levels, (level) => level.normalLoad));
-  const longKm = Math.max(0, ...Arr.map(levels, (level) => level.longKm));
-  if (normalLoad <= state.normalLoad && longKm <= state.lastKm) {
-    return undefined;
-  }
-  const last = Arr.findLast(levels, (level) => level.normalLoad === normalLoad);
-  return Option.getOrUndefined(Option.map(last, ({ seen }) => ({ normalLoad, longKm, seen })));
-};
-
-const newCourse = (fresh: CourseInput["fresh"], earlier: EarlierLevel | undefined): OpenCourse => ({
-  course: { ...fresh.course, ...(earlier === undefined ? {} : { earlier }) },
-  state: startState(fresh, earlier),
+  gap: CourseGap | undefined,
+): OpenCourse => ({
+  course:
+    gap === undefined
+      ? fresh.course
+      : {
+          ...fresh.course,
+          gap,
+          weeks: Arr.filter(ended, ({ start }) => start >= (gap.missed[0] ?? gap.from)),
+        },
+  state: startState(fresh, gap),
   current: null,
   next: null,
   isContinued: false,
   isScaled: false,
 });
 
-const scaledLevel = (level: EarlierLevel, share: number): EarlierLevel => ({
-  ...level,
-  normalLoad: level.normalLoad * share,
-  longKm: scaledKm(level.longKm, share),
+/**
+ * The real training as a load of the plan. A runner who does 70 % of the plan
+ * would else start at 70 % of what they need, and go down with each gap.
+ */
+const asPlanned = (
+  { course, fitness, state }: CourseInput["fresh"],
+  cut: CourseCut | undefined,
+): CourseInput["fresh"] => {
+  const share = cut?.share ?? 1;
+  return {
+    course,
+    fitness: fitness / share,
+    state: { ...state, normalLoad: state.normalLoad / share },
+  };
+};
+
+/** A course that goes on from another state. No week of the stored plan fits it any more. */
+const turned = (course: PlanCourse, state: CourseState): OpenCourse => ({
+  course,
+  state,
+  current: null,
+  next: null,
+  isContinued: true,
+  isScaled: true,
 });
 
-/** The load and the long run that a course goes back to, with its cut. 0 for a course without a break. */
-export const returnLevelOf = ({
-  cut,
-  earlier,
-}: PlanCourse): Pick<EarlierLevel, "longKm" | "normalLoad"> =>
-  earlier === undefined
-    ? { longKm: 0, normalLoad: 0 }
-    : scaledLevel(earlier, cut === undefined ? 1 : cut.share);
+/** The higher value of each part of two states. */
+const highestOf = (one: CourseState, other: CourseState): CourseState => ({
+  normalLoad: Math.max(one.normalLoad, other.normalLoad),
+  highestLoad: Math.max(one.highestLoad, other.highestLoad),
+  lastKm: Math.max(one.lastKm, other.lastKm),
+  highestKm: Math.max(one.highestKm, other.highestKm),
+});
 
-/** The level of a course that goes on. `share` is the part that is left after a cut that ended. */
-const levelAfter = (
-  earlier: EarlierLevel | undefined,
-  share: number,
-): Pick<PlanCourse, "earlier"> =>
-  earlier === undefined ? {} : { earlier: scaledLevel(earlier, share) };
+/** The gap that is left, or `undefined` when no week of it is missed any more. */
+const openGap = (gap: CourseGap | undefined): CourseGap | undefined =>
+  gap === undefined || gap.missed.length === 0 ? undefined : gap;
 
-/** Goes on with a stored course, with the part of it that the comparison leaves. */
-const goOn = (
-  input: CourseInput,
-  stored: PlanCourse,
-  current: CourseWeek,
-  done: DoneShare,
-): OpenCourse => {
-  const thisMonday = current.start;
-  const { cut: before, earlier, ...kept } = stored;
-  const valid = validCut(stored, input);
-  const cut = nextCut(valid, done, thisMonday);
-  // A cut that ends after weeks as planned leaves the lower plan. One without its reason goes back.
-  const held = valid === undefined ? 1 : valid.share;
-  const share = (cut?.share ?? held) / (before?.share ?? 1);
+/**
+ * Goes on with the stored course, or starts a new one from the real training.
+ * A new one is necessary for another race, after 3 missed weeks in a row, or
+ * when the store got runs from before the known history.
+ */
+export const openCourse = (input: CourseInput): OpenCourse => {
+  const { fresh, stored } = input;
+  if (stored === null) {
+    return newCourse(fresh, [], undefined);
+  }
+  const behind = behindOf(input, stored);
+  const { ended, thisMonday } = behind;
+  const { cut, share } = cutOf(behind, stored.cut);
+  const known =
+    stored.gap === undefined
+      ? undefined
+      : { ...stored.gap, level: scaledState(stored.gap.level, share) };
+  const checked = known === undefined ? undefined : checkedGap(behind, known);
+  const opened = newGap(input, behind, known, share);
+  const gap = opened ?? openGap(checked);
+  const current = weekAt(stored.weeks, thisMonday);
+  if (current === null || !canGoOn(input, stored, current, behind, opened)) {
+    return newCourse(fresh, ended, gap);
+  }
+  const { cut: _cut, gap: _gap, ...kept } = stored;
+  const course = {
+    ...kept,
+    ...(cut === undefined ? {} : { cut }),
+    ...(gap === undefined ? {} : { gap }),
+    weeks: ended,
+  };
+  const now = scaledWeek(current, share);
+  const isFilled = checked?.missed.length !== known?.missed.length;
+  if (opened !== null) {
+    return turned(course, stateAfterGap(asPlanned(fresh, cut), opened));
+  }
+  if (checked !== undefined && isFilled) {
+    const back = gap === undefined ? checked.level : stateAfterGap(asPlanned(fresh, cut), gap);
+    return turned(course, highestOf(now, back));
+  }
   const next = weekAt(stored.weeks, thisMonday + DAYS_PER_WEEK);
-  const { highestKm, highestLoad, lastKm, normalLoad } = scaledWeek(current, share);
   return {
-    course: {
-      ...kept,
-      ...(cut === undefined ? {} : { cut }),
-      ...levelAfter(earlier, cut === undefined ? held : 1),
-      weeks: Arr.filter(stored.weeks, ({ start }) => start < thisMonday),
-    },
-    state: { highestKm, highestLoad, lastKm, normalLoad },
-    current: scaledWeek(current, share),
+    course,
+    state: stateIn(now),
+    current: now,
     next: next === null ? null : scaledWeek(next, share),
     isContinued: true,
     isScaled: share !== 1,
@@ -401,21 +507,12 @@ const goOn = (
 };
 
 /**
- * Goes on with the stored course, or starts a new one from the real training.
- * A new one is necessary for another race, when the runner did less than half
- * of the plan, or when the store got runs from before the known history.
+ * The Mondays from which a runner can do hard runs again. One missed week
+ * needs no wait. A longer gap needs as many weeks as it had, 3 at most.
  */
-export const openCourse = (input: CourseInput): OpenCourse => {
-  const { adaptations, fresh, past, stored } = input;
-  if (stored === null) {
-    return newCourse(fresh, undefined);
+export const hardRunsFrom = ({ gap, startMonday }: PlanCourse): number => {
+  if (gap === undefined || gap.missed.length === 1) {
+    return startMonday;
   }
-  const thisMonday = fresh.course.startMonday;
-  const ended = Arr.filter(stored.weeks, ({ start }) => start < thisMonday);
-  const compared = doneShare(ended, past, adaptations);
-  const current = weekAt(stored.weeks, thisMonday);
-  const done = current === null ? null : continuation(input, stored, current, compared);
-  return current === null || done === null
-    ? newCourse(fresh, earlierLevel(input, stored, ended, isBreak(compared)))
-    : goOn(input, stored, current, done);
+  return gap.from + Math.min(MAX_EASY_WEEKS, gap.missed.length) * DAYS_PER_WEEK;
 };

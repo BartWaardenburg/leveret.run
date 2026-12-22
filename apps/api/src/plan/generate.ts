@@ -285,12 +285,19 @@ export const firstMondayOf = (state: TrainingState): number => {
 };
 
 /** What the last generation left for the next one. */
-const courseOf = ({ plan }: TrainingState): PlanCourse | null => plan?.generation?.course ?? null;
+const courseOf = ({ plan }: Pick<TrainingState, "plan">): PlanCourse | null =>
+  plan?.generation?.course ?? null;
+
+/** The first day of the weeks that a course holds, with the missed weeks before a new start. */
+export const courseStartOf = (state: Pick<TrainingState, "plan">): number | null => {
+  const course = courseOf(state);
+  return course === null ? null : (course.weeks[0]?.start ?? course.startMonday);
+};
 
 /** What the runner did in each week of the plan and of the 4 weeks before it. */
 const pastWeeksOf = (state: TrainingState): ReadonlyArray<PastWeek> => {
   const thisMonday = mondayOf(state.today);
-  const first = Math.min(thisMonday - RECENT_DAYS, courseOf(state)?.startMonday ?? thisMonday);
+  const first = Math.min(thisMonday - RECENT_DAYS, courseStartOf(state) ?? thisMonday);
   const weeks = Arr.range(0, (thisMonday - first) / DAYS_PER_WEEK);
   const loads = new Map<number, number>();
   for (const { date, load } of state.dailyLoads) {

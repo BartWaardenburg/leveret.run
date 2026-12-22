@@ -92,10 +92,10 @@ export const startLoadPath = (
   };
 };
 
-/** A path back to the load before a break. Its ceiling is the one of a start at that load. */
+/** A path back to the load before a break. The ceiling is not below that load. */
 export const returnTo = (path: LoadPath, earlierLoad: number): LoadPath => ({
   ...path,
-  ceiling: Math.max(path.ceiling, earlierLoad * HIGH_START_GROWTH),
+  ceiling: Math.max(path.ceiling, earlierLoad),
   earlierLoad,
 });
 

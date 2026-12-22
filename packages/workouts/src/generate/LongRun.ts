@@ -12,6 +12,9 @@ import type { TemplateChoice } from "./Progress.ts";
 /** The largest rise of the long run from one full week to the next. */
 const MAX_STEP_KM = 2;
 
+/** The part of the long run that each missed week takes. Its first length back is 75 % after 3 weeks. */
+const LOSS_PER_MISSED_WEEK = 1 / 12;
+
 /** The first long run of a runner without a longer one. */
 const FIRST_LONG_KM = 8;
 
@@ -86,6 +89,17 @@ export const startLongRuns = (
     earlierKm: 0,
     fullWeeks: Arr.map(Arr.filter(weeks, isFullWeek), (week) => week.start),
   };
+};
+
+/** The long runs before the way back, so the first full one has its part of the earlier length. */
+export const longRunsAfterGap = (
+  earlierKm: number,
+  lastKm: number,
+  missedWeeks: number,
+): Pick<LongRunPath, "highestKm" | "lastKm"> => {
+  const firstKm = Math.floor(earlierKm * (1 - missedWeeks * LOSS_PER_MISSED_WEEK));
+  const before = Math.max(FIRST_LONG_KM, Math.min(firstKm, lastKm + MAX_STEP_KM)) - MAX_STEP_KM;
+  return { lastKm: before, highestKm: Math.max(FIRST_LONG_KM, before) };
 };
 
 /**
