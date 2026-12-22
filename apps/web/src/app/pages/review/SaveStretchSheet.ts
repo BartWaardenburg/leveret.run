@@ -1,16 +1,19 @@
 import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
 import { CreateStretchRequest } from "@leveret/contract/Stretches";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { formInput } from "../../forms.ts";
 import { clockText, numberText } from "../../format.ts";
+import { unsavedChanges } from "../../leaveGuard.ts";
 import { LeveretClient, StretchesTag, writeFailureText } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
 import { stretchDraft, stretchFromRange } from "../../rangeInspector.ts";
 import { AppRoute } from "../../routes.ts";
+import { NO_ANSWER } from "../../scheduled.ts";
 
 /** The text fields of the sheet, and the unit of the distance. */
 const Draft = Schema.Struct({
@@ -86,7 +89,9 @@ const SheetProps = Schema.Struct({
   userId: Schema.String,
   unit: DistanceUnitSchema,
   old: Schema.Boolean,
+  shown: Schema.Boolean,
   runId: Schema.String,
+  /** The start on the wall clock of the run. */
   startedAt: Schema.Finite,
   durationSec: Schema.Finite,
   distanceM: Schema.NullOr(Schema.Finite),
@@ -138,6 +143,11 @@ export const SaveStretchSheet = Html.component({
   props: SheetProps,
   model: Schema.Struct({ draft: Draft, state: SheetState }),
   message: SheetMessage,
+  // After Back or Forward, no command waits for the answer of a save.
+  restore: ({ draft, state }) => ({
+    draft,
+    state: state._tag === "Saving" ? SheetState.Failed({ field: null, reason: NO_ANSWER }) : state,
+  }),
   events: SheetEvents,
 })
   .make({
@@ -177,6 +187,12 @@ export const SaveStretchSheet = Html.component({
           h.div
             .class("rr-card-head")
             .children(h.h2.class("rr-card-title").children("Save as stretch")),
+          unsavedChanges(
+            h,
+            h.props.shown &&
+              model.state._tag !== "Saved" &&
+              !Equal.equals(model.draft, stretchDraft(h.props, model.draft.unit)),
+          ),
           model.state._tag === "Saved"
             ? savedView(h, model.state.name)
             : h.form

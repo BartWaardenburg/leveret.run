@@ -44,6 +44,8 @@ export interface DistanceMark {
 /** The whole map: the strokes, the start and finish, and the distance marks. */
 export interface RouteGeometry {
   readonly segments: ReadonlyArray<RouteSegment>;
+  /** The path data of the planned route, or `null` without one. */
+  readonly planned: string | null;
   readonly start: RoutePoint;
   readonly finish: RoutePoint;
   readonly marks: ReadonlyArray<DistanceMark>;
@@ -227,21 +229,50 @@ export const distanceMarks = (
   return marks;
 };
 
+/** The positions of a run, and of its planned route when it has one. */
+interface RouteTrace {
+  readonly lat: ReadonlyArray<number | null>;
+  readonly lon: ReadonlyArray<number | null>;
+  readonly planned?: ReadonlyArray<{ readonly lat: number; readonly lon: number }> | undefined;
+}
+
+/** Projects a run and its planned route with one scale, so both lie on one map. */
+const projectTrace = (
+  { lat, lon, planned = [] }: RouteTrace,
+  frame: RouteFrame,
+): {
+  readonly run: ReadonlyArray<RoutePoint | null>;
+  readonly planned: ReadonlyArray<RoutePoint>;
+} | null => {
+  const count = Math.min(lat.length, lon.length);
+  const points = projectRoute(
+    [...Arr.take(lat, count), ...Arr.map(planned, (point) => point.lat)],
+    [...Arr.take(lon, count), ...Arr.map(planned, (point) => point.lon)],
+    frame,
+  );
+  return points === null
+    ? null
+    : {
+        run: Arr.take(points, count),
+        planned: Arr.filter(
+          Arr.drop(points, count),
+          (point): point is RoutePoint => point !== null,
+        ),
+      };
+};
+
 /**
  * The path data of the samples from index `from` to index `to`, both
  * included, on the same projection as the whole route, so the part lies on
  * the trace of the map. `null` when the part has fewer than two positions.
  */
 export const routePart = (
-  columns: {
-    readonly lat: ReadonlyArray<number | null>;
-    readonly lon: ReadonlyArray<number | null>;
-  },
+  columns: RouteTrace,
   frame: RouteFrame,
   from: number,
   to: number,
 ): string | null => {
-  const points = projectRoute(columns.lat, columns.lon, frame);
+  const points = projectTrace(columns, frame)?.run ?? null;
   if (points === null) {
     return null;
   }
@@ -259,27 +290,25 @@ export const routePart = (
  * `null` for a run without a GPS trace, such as an indoor run.
  */
 export const routeGeometry = (
-  columns: {
-    readonly lat: ReadonlyArray<number | null>;
-    readonly lon: ReadonlyArray<number | null>;
-    readonly distanceM: ReadonlyArray<number | null>;
-  },
+  columns: RouteTrace & { readonly distanceM: ReadonlyArray<number | null> },
   tones: ReadonlyArray<RouteTone>,
   frame: RouteFrame,
   unit: DistanceUnit,
 ): RouteGeometry | null => {
-  const points = projectRoute(columns.lat, columns.lon, frame);
-  if (points === null) {
+  const projected = projectTrace(columns, frame);
+  if (projected === null) {
     return null;
   }
+  const points = projected.run;
   const placed = Arr.filter(points, (point): point is RoutePoint => point !== null);
   const start = placed[0];
   const finish = placed[placed.length - 1];
-  if (start === undefined || finish === undefined) {
+  if (start === undefined || finish === undefined || placed.length < MIN_ROUTE_POINTS) {
     return null;
   }
   return {
     segments: routeSegments(points, tones),
+    planned: projected.planned.length < MIN_ROUTE_POINTS ? null : strokePath(projected.planned),
     start,
     finish,
     marks: distanceMarks(points, columns.distanceM, unit),

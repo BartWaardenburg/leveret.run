@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
 import { Html, HtmlHead, HtmlSubscription } from "effect/ui/html";
+import { afterGuard, leaveDialog, LeaveGuard, UnsavedForms } from "./leaveGuard.ts";
 import {
   askSession,
   endedInRender,
@@ -60,6 +61,7 @@ import { changesSession, isNewerThanPage, onMarkerEvent, readMarker } from "./se
 import { PlanRibbon } from "./PlanRibbon.ts";
 import { SignInAgain } from "./SignInAgain.ts";
 import { TelemetryRibbon } from "./TelemetryRibbon.ts";
+import { TimeZoneSync } from "./TimeZoneSync.ts";
 import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
@@ -107,6 +109,8 @@ const currentLink = (route: AppRoute): string =>
 /** The state of the sign-out button. A failure keeps the session and offers a retry. */
 const SignOutState = UiSchema.TaggedEnum({
   Idle: {},
+  /** The page has unsaved changes, so the runner decides first. */
+  Asking: {},
   Working: {},
   Failed: {},
 });
@@ -123,7 +127,10 @@ const AppMessage = UiSchema.TaggedEnum({
   ChangedVisibility: { visible: Schema.Boolean, marker: Marker },
   ReturnedToPage: { marker: Marker },
   ClickedSignOut: {},
+  StayedSignedIn: {},
+  ConfirmedSignOut: {},
   SignedOut: { marker: Marker },
+  ClosedPages: {},
   FailedSignOut: {},
 });
 
@@ -322,6 +329,12 @@ const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
   }
 };
 
+/** The time zone of the browser goes to the settings of the user whose pages show. */
+const timeZoneSync = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) =>
+  userId !== null && isProtected(route)
+    ? TimeZoneSync(h, { key: `time-zone-${userId}`, props: { userId } })
+    : null;
+
 /** The session of the browser as the `session` query holds it. */
 type SessionResult = AsyncResult.AsyncResult<
   typeof GetSession.success.Type,
@@ -410,7 +423,8 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
   return AppRoute.match(route, {
     Home: () => RunsPage(h, { key, props: { userId, shown } }),
     Runs: () => RunsPage(h, { key, props: { userId, shown } }),
-    RunReview: ({ params }) => RunReviewPage(h, { key, props: { userId, runId: params.runId } }),
+    RunReview: ({ params }) =>
+      RunReviewPage(h, { key, props: { userId, runId: params.runId, shown } }),
     Import: () => ImportPage(h, { key, props }),
     Fitness: () => FitnessPage(h, { key, props: { userId, shown } }),
     Prepare: ({ search }) =>
@@ -420,8 +434,8 @@ const userPage = <M>(h: Html.H<M>, userId: string, route: AppRoute, shown: boole
       }),
     RouteBuilder: () =>
       PreparePage(h, { key, props: { userId, builder: true, saved: null, shown } }),
-    Plan: () => PlanPage(h, { key, props }),
-    Settings: () => SettingsPage(h, { key, props }),
+    Plan: () => PlanPage(h, { key, props: { userId, shown } }),
+    Settings: () => SettingsPage(h, { key, props: { userId, shown } }),
     Watch: () => WatchPage(h, { key, props }),
     SignIn: () => null,
     NotFound: () => null,
@@ -562,7 +576,7 @@ const onboardingBar = (
  * the current route, with the telemetry ribbon above a page of a signed-in
  * user. The entry module provides only the platform services: the Router,
  * the `HttpClient` and the Atom registry. A component that reads an Atom,
- * such as the saved power zones, fails when the registry is not ready at its
+ * such as the save state of the plan, fails when the registry is not ready at its
  * mount. A Layer that the App provides is still in build at that time on a
  * slow device, so the registry must come from above the App.
  */
@@ -578,6 +592,7 @@ export const App = Html.component({
   }),
   message: AppMessage,
   queries: { session: { query: GetSession, args: () => ({}) } },
+  reads: { forms: UnsavedForms },
 })
   .make({
     init: ($) => ({
@@ -615,11 +630,17 @@ export const App = Html.component({
           : $.evolve({ owner: afterReturn($.model.owner, marker, $.model.route) }).run(
               checkSession(),
             ),
-      ClickedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
+      ClickedSignOut: ($) =>
+        $.reads.forms > 0
+          ? $.evolve({ signOut: SignOutState.Asking() })
+          : $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
+      StayedSignedIn: ($) => $.evolve({ signOut: SignOutState.Idle() }),
+      ConfirmedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
       SignedOut: ($, { marker }) =>
         $.evolve({ signOut: SignOutState.Idle(), owner: PageOwner.Visitor({ marker }) }).run(
-          AppNavigation.SignIn.push().pipe(Command.asNoop),
+          afterGuard(() => AppMessage.ClosedPages()),
         ),
+      ClosedPages: ($) => $.evolve({}).run(AppNavigation.SignIn.push().pipe(Command.asNoop)),
       FailedSignOut: ($) => $.evolve({ signOut: SignOutState.Failed() }),
     },
     subscriptions: ({ model, queries }) => {
@@ -673,6 +694,7 @@ export const App = Html.component({
                 ),
               )
           : null,
+        timeZoneSync(h, shown, route),
         signingIn && keptPages(owner).length === 0
           ? null
           : h.div
@@ -688,6 +710,12 @@ export const App = Html.component({
                   },
                 }),
               ),
+        // The question comes after the pages, so it is above an open sheet of a page.
+        LeaveGuard(h, { key: "leave-guard" }),
+        leaveDialog(h, shown !== null && signOut._tag === "Asking", {
+          stay: AppMessage.StayedSignedIn(),
+          leave: AppMessage.ConfirmedSignOut(),
+        }),
       );
     },
   })

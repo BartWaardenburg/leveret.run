@@ -9,6 +9,7 @@ import { heartRateBar } from "@leveret/ui/geometry/effort";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -26,6 +27,7 @@ import {
   typedNumber,
 } from "../../forms.ts";
 import { clockText, numberText, signedWhole } from "../../format.ts";
+import { unsavedChanges } from "../../leaveGuard.ts";
 import {
   distanceNumber,
   distanceText,
@@ -935,7 +937,7 @@ const chosenStretch = (
  */
 export const StretchesLibrary = Html.component({
   name: "StretchesLibrary",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Struct({
     form: StretchForm,
     state: FormState,
@@ -983,6 +985,12 @@ export const StretchesLibrary = Html.component({
             ? null
             : h.p.attr("role", "status").class("rr-status").children(`Saved: ${model.saved}`),
           oldBanner(h, [h.queries.stretches, h.queries.routes, h.queries.settings]),
+          unsavedChanges(
+            h,
+            h.props.shown &&
+              model.state._tag !== "Closed" &&
+              !Equal.equals(model.form, emptyForm(model.form.unit)),
+          ),
           AsyncResult.match(keptResult(h.queries.stretches), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),

@@ -30,6 +30,11 @@ export const reviewStyle = `
 .rr-rv-steady b { font-weight: 600; color: var(--color-ink); }
 .rr-rv-steady span:nth-child(2) b { color: var(--color-deep-olive); }
 
+.rr-rv-planned { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; }
+.rr-rv-planned b { font-weight: 600; }
+.rr-rv-planned span:last-child:not(.rr-badge) { color: var(--color-muted); }
+.rr-rv-plan { padding: 14px 16px 16px; }
+.rr-rv-plan .rr-compare { max-width: 560px; }
 .rr-rv-head > .rr-run-controls { display: contents; }
 .rr-rv-actions { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; }
 .rr-rv-actions .rr-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }

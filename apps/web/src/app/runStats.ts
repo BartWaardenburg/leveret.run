@@ -18,6 +18,7 @@ import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import { dayIn, runClock, runDay } from "./days.ts";
 import { finite, runTitle, shortDayText } from "./format.ts";
 
 /** One point of the power curve of a run. */
@@ -59,18 +60,9 @@ const dayParts = (
       })
     : null;
 
-/** The day of a start as `YYYY-MM-DD` in UTC, as the fitness report and the CP history date it. */
-export const isoDate = (epochMs: number): string | null =>
-  Number.isFinite(epochMs)
-    ? Option.match(DateTime.make(epochMs), {
-        onNone: () => null,
-        onSome: DateTime.formatIsoDateUtc,
-      })
-    : null;
-
-/** The epoch day of the Monday of the week of a start, in UTC. */
-const weekStartDay = (epochMs: number): number => {
-  const day = Math.floor(epochMs / DAY_MS);
+/** The epoch day of the Monday of the week of a `YYYY-MM-DD` day. */
+const weekStartDay = (isoDay: string): number => {
+  const day = Math.floor(Date.parse(isoDay) / DAY_MS);
   const fromMonday = (((day + EPOCH_WEEKDAY_FROM_MONDAY) % 7) + 7) % 7;
   return day - fromMonday;
 };
@@ -107,9 +99,12 @@ export interface RunWeek {
   readonly runs: ReadonlyArray<RunSummary>;
 }
 
+/** The Monday of a week as an epoch day, with the runs of the week. */
+type WeekRuns = readonly [number, ReadonlyArray<RunSummary>];
+
 /**
- * The runs grouped by their week from Monday to Sunday in UTC, newest week
- * first. A week has a name such as `Week 51` and a range such as
+ * The runs grouped by the week from Monday to Sunday of their day, newest
+ * week first. A week has a name such as `Week 51` and a range such as
  * `14 to 20 Dec`. The names do not depend on today, so the server and the
  * browser print the same text.
  */
@@ -117,33 +112,32 @@ export const groupByWeek = (runs: ReadonlyArray<RunSummary>): ReadonlyArray<RunW
   const sorted = Arr.sort(runs, (a: RunSummary, b: RunSummary) =>
     a.startedAt === b.startedAt ? 0 : a.startedAt > b.startedAt ? -1 : 1,
   );
-  const weeks: Array<{ readonly monday: number; readonly runs: Array<RunSummary> }> = [];
+  const weeks = new Map<number, ReadonlyArray<RunSummary>>();
   for (const run of sorted) {
-    const monday = weekStartDay(run.startedAt);
-    const last = weeks[weeks.length - 1];
-    if (last !== undefined && last.monday === monday) {
-      last.runs.push(run);
-    } else {
-      weeks.push({ monday, runs: [run] });
-    }
+    const monday = weekStartDay(runDay(run) ?? "");
+    weeks.set(monday, [...(weeks.get(monday) ?? []), run]);
   }
-  return Arr.map(weeks, (week) => ({
-    key: String(week.monday),
-    name: `Week ${isoWeekNumber(week.monday)}`,
-    range: weekRangeText(week.monday),
-    runs: week.runs,
+  const newestFirst = Arr.sort(Arr.fromIterable(weeks), ([a]: WeekRuns, [b]: WeekRuns) =>
+    a === b ? 0 : a > b ? -1 : 1,
+  );
+  return Arr.map(newestFirst, ([monday, weekRuns]) => ({
+    key: String(monday),
+    name: `Week ${isoWeekNumber(monday)}`,
+    range: weekRangeText(monday),
+    runs: weekRuns,
   }));
 };
 
 /**
- * The name of a week relative to `now`: `This week`, `Last week`, or the
+ * The name of a week relative to `now` in the time zone of the runner: `This week`, `Last week`, or the
  * name of `groupByWeek` for an older week and before the clock is read.
  */
-export const relativeWeekName = (week: RunWeek, now: number | null): string => {
-  if (now === null) {
+export const relativeWeekName = (week: RunWeek, now: number | null, timeZone: string): string => {
+  const today = now === null ? null : dayIn(now, timeZone);
+  if (today === null) {
     return week.name;
   }
-  const weeksAgo = (weekStartDay(now) - Number(week.key)) / 7;
+  const weeksAgo = (weekStartDay(today) - Number(week.key)) / 7;
   return weeksAgo === 0 ? "This week" : weeksAgo === 1 ? "Last week" : week.name;
 };
 
@@ -165,13 +159,13 @@ const loadWeight = (run: RunSummary, byPower: boolean): number => {
   return Math.max(0, run.durationSec) * (byPower ? power * power : 1);
 };
 
-/** The runs of each UTC day. */
+/** The runs of each day. */
 const runsByDay = (
   runs: ReadonlyArray<RunSummary>,
 ): ReadonlyMap<string, ReadonlyArray<RunSummary>> => {
   const byDay = new Map<string, Array<RunSummary>>();
   for (const run of runs) {
-    const day = isoDate(run.startedAt);
+    const day = runDay(run);
     if (day !== null) {
       byDay.set(day, [...(byDay.get(day) ?? []), run]);
     }
@@ -397,7 +391,7 @@ export const matchesFilter = (
     return true;
   }
   const haystack = Str.toLowerCase(
-    `${runTitle(run)} ${run.family === undefined ? "" : FAMILY_NAMES[run.family]} ${shortDayText(run.startedAt)} ${run.filename}`,
+    `${runTitle(run)} ${run.family === undefined ? "" : FAMILY_NAMES[run.family]} ${shortDayText(runClock(run))} ${run.filename}`,
   );
   return Arr.every(words, (word) => Str.includes(word)(haystack));
 };
@@ -486,15 +480,15 @@ export const criticalPowerFit = (
   readonly standardErrorPct: number;
   readonly effortCount: number;
 } | null => {
-  const newest = Arr.reduce(runs, Number.NEGATIVE_INFINITY, (high, run) =>
-    Math.max(high, run.startedAt),
-  );
-  const asOf = isoDate(newest);
+  const asOf = Arr.reduce(runs, null, (latest: string | null, run) => {
+    const day = runDay(run);
+    return day !== null && (latest === null || day > latest) ? day : latest;
+  });
   if (asOf === null) {
     return null;
   }
   const curves = Arr.flatMap(runs, (run) => {
-    const date = isoDate(run.startedAt);
+    const date = runDay(run);
     return date === null
       ? []
       : [

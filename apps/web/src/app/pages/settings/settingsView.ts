@@ -9,9 +9,6 @@ import { ariaFlag } from "../../view.ts";
 /** A div element of a view. */
 type Div<M> = Html.Element<M, never, Html.Events, HTMLDivElement, "div">;
 
-/** An svg element of a view. */
-type Svg<M> = Html.SvgElement<M, never, SVGSVGElement, "svg">;
-
 /** The title of a settings card: 16 px Figtree in ink. */
 export const settingsTitle = <M>(
   h: Html.H<M>,
@@ -51,23 +48,3 @@ export const segmented = <M>(
           .children(option.label),
       ),
     );
-
-/** The clock glyph of a policy note. */
-export const clockGlyph = <M>(h: Html.H<M>): Svg<M> =>
-  h.svg.attrs({ viewBox: "0 0 20 20", width: "14", height: "14", "aria-hidden": "true" }).children(
-    h.circle.attrs({
-      cx: "10",
-      cy: "10",
-      r: "7.5",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "1.6",
-    }),
-    h.path.attrs({
-      d: "M10 6v4.5l3 1.8",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "1.6",
-      "stroke-linecap": "round",
-    }),
-  );

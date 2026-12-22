@@ -1,7 +1,9 @@
 import type { RunSummary } from "@leveret/contract/Runs";
-import { THRESHOLD_5X4M_WORKOUT } from "@leveret/workouts";
+import type { Workout } from "@leveret/contract/Workout";
+import { instantiate, TEMPLATES, THRESHOLD_5X4M_WORKOUT } from "@leveret/workouts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import { decodePolyline, elevationGainM, encodePolyline, routeShape } from "@leveret/models/Route";
 import { routeFromGpx } from "../src/app/gpx.ts";
 import {
@@ -15,14 +17,16 @@ import {
   seasonWeeks,
   starterWeeks,
 } from "../src/app/plan.ts";
+import { TEMPLATE_WORKOUTS } from "../src/app/pages/prepare/workoutEdit.ts";
 import {
   applyEdits,
   editsOf,
+  hasBalance,
   hasRepeat,
   lowestBalance,
-  STARTER_CATALOGUE,
   stripSteps,
   structureLine,
+  workLengthUnit,
   workoutSeconds,
   workoutVerdict,
   wPrimeTrace,
@@ -189,15 +193,17 @@ describe("the training plan", () => {
 
 describe("the workout builder", () => {
   const physiology = { cpWatts: 250, wPrimeJoules: 20_000 };
+  const templateOf = (id: string): Workout => Effect.runSync(Effect.orDie(instantiate(id, {})));
+  const easy = templateOf("easy");
 
   it("reads the edits of a catalogue workout and applies new ones", () => {
     expect(editsOf(THRESHOLD_5X4M_WORKOUT)).toStrictEqual({
       reps: 5,
-      workSeconds: 240,
+      workLength: 240,
       workPct: 100,
     });
     expect(hasRepeat(THRESHOLD_5X4M_WORKOUT)).toBe(true);
-    const edited = applyEdits(THRESHOLD_5X4M_WORKOUT, { reps: 6, workSeconds: 300, workPct: 105 });
+    const edited = applyEdits(THRESHOLD_5X4M_WORKOUT, { reps: 6, workLength: 300, workPct: 105 });
     expect(structureLine(edited)).toBe(
       "10 min warm-up, 6 x 5 min at 103-107% CP, 2 min recovery, 10 min cool-down",
     );
@@ -211,38 +217,46 @@ describe("the workout builder", () => {
     });
   });
 
-  it("leaves every starter workout and its power bands as they are without an edit", () => {
-    for (const base of STARTER_CATALOGUE) {
-      expect(applyEdits(base, editsOf(base))).toStrictEqual(base);
+  it("leaves every template and its power bands as they are without an edit", () => {
+    expect(TEMPLATE_WORKOUTS).toHaveLength(TEMPLATES.length);
+    for (const { workout } of TEMPLATE_WORKOUTS) {
+      expect(applyEdits(workout, editsOf(workout))).toStrictEqual(workout);
     }
-    const easy = STARTER_CATALOGUE[2];
-    expect(easy === undefined ? [] : stripSteps(applyEdits(easy, editsOf(easy)))).toMatchObject([
-      { detail: "65-75% CP" },
+    expect(stripSteps(applyEdits(easy, editsOf(easy)))).toMatchObject([{ detail: "68-78% CP" }]);
+  });
+
+  it("keeps the end and the target of a distance step and of a step without a target", () => {
+    const long = templateOf("long");
+    expect(workLengthUnit(long)).toStrictEqual({ label: "km", size: 1000 });
+    expect(structureLine(applyEdits(long, { ...editsOf(long), workLength: 16_000 }))).toBe(
+      "2 km warm-up, 16 km at 74-82% CP, 2 km cool-down",
+    );
+    const test = templateOf("cp-test");
+    expect(editsOf(test)).toStrictEqual({ reps: 1, workLength: 180, workPct: null });
+    expect(structureLine(applyEdits(test, { ...editsOf(test), workPct: 110 }))).toBe(
+      structureLine(test),
+    );
+    expect(Arr.map([long, test, THRESHOLD_5X4M_WORKOUT], hasBalance)).toStrictEqual([
+      false,
+      false,
+      true,
     ]);
   });
 
   it("keeps the band width of a work step when the runner moves its intensity", () => {
-    const easy = STARTER_CATALOGUE[2];
-    expect(easy?.id).toBe("easy-aerobic");
-    if (easy !== undefined) {
-      const harder = applyEdits(easy, { ...editsOf(easy), workPct: 80 });
-      expect(stripSteps(harder)).toMatchObject([{ detail: "75-85% CP" }]);
-    }
+    const harder = applyEdits(easy, { ...editsOf(easy), workPct: 80 });
+    expect(stripSteps(harder)).toMatchObject([{ detail: "75-85% CP" }]);
   });
 
   it("keeps the W' balance full on an easy run and ends the trace at the end of the workout", () => {
-    const easy = STARTER_CATALOGUE[2];
-    expect(easy?.id).toBe("easy-aerobic");
-    if (easy !== undefined) {
-      const trace = wPrimeTrace(easy, physiology);
-      expect(lowestBalance(trace)).toBe(20_000);
-      expect(trace[trace.length - 1]).toStrictEqual({ seconds: 2700, joules: 20_000 });
-      expect(workoutVerdict(easy, physiology)).toStrictEqual({ ok: true });
-    }
+    const trace = wPrimeTrace(easy, physiology);
+    expect(lowestBalance(trace)).toBe(20_000);
+    expect(trace[trace.length - 1]).toStrictEqual({ seconds: 2700, joules: 20_000 });
+    expect(workoutVerdict(easy, physiology)).toStrictEqual({ ok: true });
   });
 
   it("refuses a workout whose W' balance runs out and names the step", () => {
-    const hard = applyEdits(THRESHOLD_5X4M_WORKOUT, { reps: 5, workSeconds: 240, workPct: 140 });
+    const hard = applyEdits(THRESHOLD_5X4M_WORKOUT, { reps: 5, workLength: 240, workPct: 140 });
     expect(lowestBalance(wPrimeTrace(hard, physiology))).toBeLessThan(0);
     expect(workoutVerdict(hard, physiology)).toMatchObject({ ok: false, stepName: "Threshold" });
   });

@@ -3,6 +3,7 @@
  * the five zones in percent of CP, their check, and the zone table that
  * they give for a CP.
  */
+import { MAX_ZONE_BOUNDARY_PCT, MIN_ZONE_BOUNDARY_PCT } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 
@@ -11,15 +12,6 @@ export type BoundaryUnit = "pct" | "watts";
 
 /** The names of the five zones, from easy to above CP. */
 const ZONE_NAMES: ReadonlyArray<string> = ["Easy", "Steady", "Tempo", "Threshold", "VO2 max"];
-
-/** The default boundaries between the zones, in percent of CP: Z1/Z2 to Z4/Z5. */
-export const DEFAULT_BOUNDARIES: ReadonlyArray<number> = [75, 85, 93, 100];
-
-/** The narrowest zone, in percent of CP. */
-const MIN_ZONE_WIDTH_PCT = 5;
-
-/** The highest boundary, in percent of CP. */
-const MAX_BOUNDARY_PCT = 200;
 
 /** A boundary in percent of CP from the text that the runner typed, or `null`. */
 export const boundaryPct = (text: string, unit: BoundaryUnit, cpWatts: number): number | null => {
@@ -44,30 +36,17 @@ const boundaryLabel = (index: number): string => `Z${index + 1} to Z${index + 2}
 /** Formats a boundary percentage cleanly for a validation message. */
 const pctLabel = (value: number): string => `${Math.round(value * 10) / 10}% CP`;
 
-/** Checks a boundary against the lower boundary (or 0% CP for the first). */
+/** Checks a boundary against the lower boundary when one exists. */
 const lowerProblem = (
   value: number,
   index: number,
   boundaries: ReadonlyArray<number | null>,
 ): string | null => {
-  if (index === 0) {
-    if (value <= 0) {
-      return "Must be above 0% CP.";
-    }
-    return value < MIN_ZONE_WIDTH_PCT
-      ? `Zone must be at least ${MIN_ZONE_WIDTH_PCT}% CP wide.`
-      : null;
-  }
   const below = boundaries[index - 1];
   if (below === null || below === undefined) {
     return null;
   }
-  if (value <= below) {
-    return `Must be above ${boundaryLabel(index - 1)} (${pctLabel(below)}).`;
-  }
-  return value - below < MIN_ZONE_WIDTH_PCT
-    ? `Zone must be at least ${MIN_ZONE_WIDTH_PCT}% CP wide.`
-    : null;
+  return value <= below ? `Must be above ${boundaryLabel(index - 1)} (${pctLabel(below)}).` : null;
 };
 
 /** Checks a boundary against the upper boundary when one exists. */
@@ -80,18 +59,12 @@ const upperProblem = (
   if (above === null || above === undefined) {
     return null;
   }
-  if (value >= above) {
-    return `Must be below ${boundaryLabel(index + 1)} (${pctLabel(above)}).`;
-  }
-  return above - value < MIN_ZONE_WIDTH_PCT
-    ? `Zone must be at least ${MIN_ZONE_WIDTH_PCT}% CP wide.`
-    : null;
+  return value >= above ? `Must be below ${boundaryLabel(index + 1)} (${pctLabel(above)}).` : null;
 };
 
 /**
- * The problem of each boundary, or `null` when it is valid: a number, at
- * most 200% CP, and separated by at least `MIN_ZONE_WIDTH_PCT` from its
- * neighboring boundaries so the zones ascend without overlap.
+ * The problem of each boundary, or `null` when the API accepts it: a number
+ * in the range of the API, above the boundary before it.
  */
 export const boundaryProblems = (
   boundaries: ReadonlyArray<number | null>,
@@ -100,8 +73,11 @@ export const boundaryProblems = (
     if (value === null) {
       return "Enter a number.";
     }
-    if (value > MAX_BOUNDARY_PCT) {
-      return `At most ${MAX_BOUNDARY_PCT}% CP.`;
+    if (value < MIN_ZONE_BOUNDARY_PCT) {
+      return `At least ${MIN_ZONE_BOUNDARY_PCT}% CP.`;
+    }
+    if (value > MAX_ZONE_BOUNDARY_PCT) {
+      return `At most ${MAX_ZONE_BOUNDARY_PCT}% CP.`;
     }
     return lowerProblem(value, index, boundaries) ?? upperProblem(value, index, boundaries);
   });

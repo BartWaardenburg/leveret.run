@@ -369,7 +369,7 @@ const cpStatusText = (cpWatts: number, wPrimeKj: number | null): string =>
  */
 export const SettingsPage = Html.component({
   name: "SettingsPage",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: Schema.Struct({
     tab: SettingsTab,
     failure: Schema.NullOr(Schema.String),
@@ -412,7 +412,7 @@ export const SettingsPage = Html.component({
       const cpWatts =
         settingsValue === null ? null : (effectiveCp(settingsValue, fittedCp)?.watts ?? null);
       const wPrimeKj = fittedWPrimeKj(fittedCp, h.queries.runs);
-      const userId = h.props.userId;
+      const { userId, shown } = h.props;
       const part = (name: keyof typeof PART_TABS) =>
         h.div
           .key(name)
@@ -462,15 +462,19 @@ export const SettingsPage = Html.component({
                       cpMode: value.settings.cpMode,
                       manualCpWatts: value.settings.manualCpWatts,
                       fittedCp,
+                      boundaries: value.settings.zoneBoundariesPct,
                       old: isOld(h.queries.settings) || isOld(h.queries.fitness),
+                      shown,
                     },
                   }),
                 ),
-                part("shoes").children(ShoesCard(h, { key: `shoes-${userId}`, props: { userId } })),
+                part("shoes").children(
+                  ShoesCard(h, { key: `shoes-${userId}`, props: { userId, shown } }),
+                ),
                 part("sync").children(syncCard(h)),
                 part("account").children(
                   AccountCard(h, { key: `account-${userId}`, props: { userId } }),
-                  McpTokensCard(h, { key: `mcp-${userId}`, props: { userId } }),
+                  McpTokensCard(h, { key: `mcp-${userId}`, props: { userId, shown } }),
                 ),
               );
           },

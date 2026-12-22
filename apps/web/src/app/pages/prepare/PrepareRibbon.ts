@@ -2,6 +2,7 @@ import type { SavedRoute } from "@leveret/contract/Routes";
 import type { RunSummary } from "@leveret/contract/Runs";
 import type { PersonalStretch } from "@leveret/contract/Stretches";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import { TEMPLATES } from "@leveret/workouts";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import * as Layer from "effect/Layer";
@@ -9,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { newestRun, runClock } from "../../days.ts";
 import { numberText, shortDayText } from "../../format.ts";
 import {
   GetFitness,
@@ -20,7 +22,6 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { distanceText, unitOf } from "../../units.ts";
-import { STARTER_CATALOGUE } from "../../workoutCatalogue.ts";
 import { type RunnerPhysiology, runnerPhysiology } from "./physiology.ts";
 
 /** The tab of the prepare page that the ribbon describes. */
@@ -94,14 +95,10 @@ export const builderRibbon = <M>(
 
 /** The day of the newest CP test run as `3 Dec`, or `null` without one. */
 const lastCpTest = (runs: ReadonlyArray<RunSummary>): string | null => {
-  const tests = Arr.filter(runs, (run) => run.family === "test");
-  if (tests.length === 0) {
-    return null;
-  }
-  const newest = Arr.reduce(tests, Number.NEGATIVE_INFINITY, (latest, run) =>
-    Math.max(latest, run.startedAt),
-  );
-  return Arr.join(Arr.take(Str.split(shortDayText(newest), " "), 2), " ");
+  const newest = newestRun(Arr.filter(runs, (run) => run.family === "test"));
+  return newest === null
+    ? null
+    : Arr.join(Arr.take(Str.split(shortDayText(runClock(newest)), " "), 2), " ");
 };
 
 /** The cells of the routes tab: the number of saved routes and their mapped distance. */
@@ -127,7 +124,7 @@ const stretchCells = <M>(h: Html.H<M>, stretches: ReadonlyArray<PersonalStretch>
 const workoutCells = <M>(h: Html.H<M>, physiology: RunnerPhysiology) => {
   const test = physiology.runs === null ? null : lastCpTest(physiology.runs);
   return [
-    cell(h, "catalogue", "Catalogue", String(STARTER_CATALOGUE.length)),
+    cell(h, "catalogue", "Catalogue", String(TEMPLATES.length)),
     cell(h, "cp", "CP", physiology.cp === null ? MISSING : `${numberText(physiology.cp.watts)} W`),
     physiology.fittedWPrimeJ === null
       ? null

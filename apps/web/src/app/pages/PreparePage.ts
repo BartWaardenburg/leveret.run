@@ -91,6 +91,21 @@ const tabList = (h: Html.H<typeof PrepareMessage.Type>, current: PrepareTab) =>
       ),
     );
 
+const PrepareModel = Schema.Struct({
+  tab: PrepareTab,
+  /** The tabs that the runner opened. */
+  visited: Schema.Array(PrepareTab),
+});
+
+/** The model on a tab. */
+const onTab = (
+  { visited }: typeof PrepareModel.Type,
+  tab: PrepareTab,
+): typeof PrepareModel.Type => ({
+  tab,
+  visited: Arr.contains(visited, tab) ? visited : [...visited, tab],
+});
+
 /**
  * The prepare workspace: the saved routes with their surface breakdown
  * and a GPX import, the Personal Stretches with their attempts,
@@ -109,14 +124,14 @@ export const PreparePage = Html.component({
     saved: Schema.NullOr(Schema.String),
     shown: Schema.Boolean,
   }),
-  model: Schema.Struct({ tab: PrepareTab }),
+  model: PrepareModel,
   message: PrepareMessage,
 }).make({
-  init: () => ({ tab: "routes" as const }),
+  init: () => onTab({ tab: "routes", visited: [] }, "routes"),
   update: {
-    ChoseTab: ($, { tab }) => $.evolve({ tab }),
+    ChoseTab: ($, { tab }) => $.set(onTab($.model, tab)),
     MovedToTab: ($, { tab }) =>
-      $.evolve({ tab }).run(HtmlCommand.focus(TAB_REFS[tab], () => Component.noop)),
+      $.set(onTab($.model, tab)).run(HtmlCommand.focus(TAB_REFS[tab], () => Component.noop)),
   },
   head: () => [Head.title("Prepare")],
   view: (h, model) => {
@@ -126,19 +141,9 @@ export const PreparePage = Html.component({
         RouteBuilder(h, { key: `builder-${userId}`, props: { userId, shown } }),
       );
     }
-    const panel = (() => {
-      switch (model.tab) {
-        case "routes":
-          return RoutesLibrary(h, {
-            key: `routes-${userId}`,
-            props: { userId, saved: h.props.saved, shown },
-          });
-        case "stretches":
-          return StretchesLibrary(h, { key: `stretches-${userId}`, props: { userId } });
-        case "workouts":
-          return WorkoutBuilder(h, { key: `workouts-${userId}`, props: { userId } });
-      }
-    })();
+    /** A tab with a form stays mounted and hidden after its first visit, so a change of tab keeps its edits. */
+    const keptTab = (tab: PrepareTab) =>
+      h.div.key(tab).attr("hidden", model.tab === tab ? undefined : "");
     return h.div.children(
       PrepareRibbon(h, { key: `prepare-ribbon-${userId}`, props: { userId, tab: model.tab } }),
       h.section
@@ -155,7 +160,24 @@ export const PreparePage = Html.component({
               "aria-labelledby": `prepare-tab-${model.tab}`,
             })
             .class("rr-stack")
-            .children(panel),
+            .children(
+              model.tab === "routes"
+                ? RoutesLibrary(h, {
+                    key: `routes-${userId}`,
+                    props: { userId, saved: h.props.saved, shown },
+                  })
+                : null,
+              Arr.contains(model.visited, "stretches")
+                ? keptTab("stretches").children(
+                    StretchesLibrary(h, { key: `stretches-${userId}`, props: { userId, shown } }),
+                  )
+                : null,
+              Arr.contains(model.visited, "workouts")
+                ? keptTab("workouts").children(
+                    WorkoutBuilder(h, { key: `workouts-${userId}`, props: { userId, shown } }),
+                  )
+                : null,
+            ),
         ),
     );
   },

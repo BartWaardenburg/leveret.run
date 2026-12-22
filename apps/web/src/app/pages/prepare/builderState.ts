@@ -27,7 +27,7 @@ const BuilderWaypoint = Schema.Struct({
 type BuilderWaypoint = typeof BuilderWaypoint.Type;
 
 /** The route that the runner draws: the control waypoints and the routing options. */
-const Draft = Schema.Struct({
+export const Draft = Schema.Struct({
   waypoints: Schema.Array(BuilderWaypoint),
   outAndBack: Schema.Boolean,
   snapToPaths: Schema.Boolean,
@@ -309,6 +309,7 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   Retried: {},
   ClickedSave: {},
   Saved: { name: Schema.String },
+  Finished: { name: Schema.String },
   SaveFailed: { reason: Schema.String },
   OpenedExport: { opener: ExportOpener },
   ClosedExport: {},

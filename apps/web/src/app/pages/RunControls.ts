@@ -17,6 +17,7 @@ import * as Struct from "effect/Struct";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockText } from "../format.ts";
+import { unsavedChanges } from "../leaveGuard.ts";
 import {
   GetRun,
   LeveretClient,
@@ -441,6 +442,7 @@ export const RunControls = Html.component({
     userId: Schema.String,
     run: RunSummary,
     old: Schema.Boolean,
+    shown: Schema.Boolean,
     gpx: Schema.Boolean,
     trim: Schema.NullOr(RunTrimRange),
     canRestore: Schema.Boolean,
@@ -532,6 +534,12 @@ export const RunControls = Html.component({
           model.failure === null
             ? null
             : h.p.attr("role", "alert").class("rr-alert").children(model.failure),
+          unsavedChanges(
+            h,
+            h.props.shown &&
+              (model.panel._tag === "Editing" || model.panel._tag === "Saving") &&
+              Struct.keys(runPatch(model.form, model.opened)).length > 0,
+          ),
         );
     },
   })

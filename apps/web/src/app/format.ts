@@ -10,6 +10,7 @@ import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+import { type RunStart, runClock } from "./days.ts";
 
 /** The text of a missing value in a table cell. */
 const MISSING = "-";
@@ -192,7 +193,7 @@ const RUN_FILE_EXTENSION = /\.(?:lvrr|fit|tcx|gpx)$/iu;
 const MACHINE_STEM =
   /^(?:run_[0-9a-f]{6,}|[0-9a-f]{8,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[\d\s_.:T+-]+Z?)$/iu;
 
-/** The part of the day of a start in UTC, as the start times on the pages are. */
+/** The part of the day of an hour on the wall clock of the run. */
 const dayPart = (hour: number): string => {
   if (hour >= 5 && hour < 12) {
     return "Morning";
@@ -233,7 +234,7 @@ const personStem = (filename: string): string | null => {
  * without a family.
  */
 export const runTitle = (
-  run: Pick<RunSummary, "filename" | "family" | "startedAt" | "title">,
+  run: Pick<RunSummary, "filename" | "family" | "title"> & RunStart,
 ): string => {
   const given = run.title === undefined ? "" : Str.trim(run.title);
   if (given !== "") {
@@ -244,7 +245,7 @@ export const runTitle = (
     return chosen;
   }
   const family = run.family === undefined ? "run" : FAMILY_TITLES[run.family];
-  const parts = utcParts(run.startedAt);
+  const parts = utcParts(runClock(run));
   return parts === null ? capitalised(family) : `${dayPart(parts.hour)} ${family}`;
 };
 

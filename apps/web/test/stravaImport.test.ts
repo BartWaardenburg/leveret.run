@@ -12,9 +12,10 @@ import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { buildZip } from "../../../packages/ingest/test/stravaFixtures.ts";
 import { App } from "../src/app/App.ts";
+import { DeviceTimeZone } from "../src/app/days.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { fileZipSource, importStravaArchive, stravaBatches } from "../src/app/stravaImport.ts";
-import { apiRoutes, posted, signedInRoutes } from "./apiFake.ts";
+import { apiRoutes, bodiesOf, posted, signedInRoutes } from "./apiFake.ts";
 
 const TEXT = new TextEncoder();
 
@@ -129,6 +130,7 @@ const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
     AtomRegistry.layer,
     api,
     TestFiles.layer,
+    Layer.succeed(DeviceTimeZone, "Asia/Tokyo"),
   ).pipe(Layer.provideMerge(TestHost.layer()));
 
 const stravaApi = apiRoutes({
@@ -169,7 +171,10 @@ layer(appTest("/import", stravaApi.layer), { buildPerTest: true })("the import p
           Locator.textOf(row),
         ),
       ).toStrictEqual(["ResultActivities", "Imported1", "Skipped3", "Failed1"]);
-      expect(posted(stravaApi)).toHaveLength(1);
+      const [body] = yield* bodiesOf(posted(stravaApi));
+      expect(body).toMatchObject({
+        activities: Arr.makeBy(2, () => ({ timeZone: "Asia/Tokyo" })),
+      });
     }),
   );
 });

@@ -11,24 +11,50 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as UrlParams from "effect/http/UrlParams";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 
-/** One answer of the fake API. A `pending` answer never arrives. */
-interface Answer {
+/** One answer of the fake API. A `pending` answer never arrives, and a `delay` in milliseconds holds one back. */
+export interface Answer {
   readonly status: number;
   readonly body: unknown;
   readonly headers?: Readonly<Record<string, string>>;
   readonly pending?: true;
+  readonly delay?: number;
 }
 
 /** A request that the fake API received. */
-interface Received {
+export interface Received {
   readonly method: string;
   readonly url: string;
+  readonly query: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
 }
+
+/** An answer that follows from the request, for a fake that keeps what it received. */
+type Respond = (request: Received) => Answer;
+
+/** What the fake API answers on one path. */
+type Route = Answer | ReadonlyArray<Answer> | Respond;
+
+/** The next answer of a route. */
+const answerOf = (route: Route | undefined, request: Received, seen: number): Answer => {
+  if (typeof route === "function") {
+    return route(request);
+  }
+  const answers: ReadonlyArray<Answer> =
+    route === undefined ? [] : "status" in route ? [route] : route;
+  return (
+    answers[Math.min(seen, answers.length - 1)] ?? {
+      status: 404,
+      body: { _tag: "@leveret/contract/NotFoundError", message: "Not found." },
+    }
+  );
+};
 
 /** A fake of the API Worker and the requests it received. */
 export interface ApiFake {
@@ -54,18 +80,26 @@ const noMapTiles: Answer = {
   },
 };
 
+/** The answers of an API without saved workouts and without scheduled runs. */
+export const emptyWeek: Readonly<Record<string, Answer>> = {
+  "/workouts": { status: 200, body: { version: 1, workouts: [] } },
+  "/scheduled-runs": {
+    status: 200,
+    body: { version: 1, today: "2026-12-22", timeZone: "UTC", cpWatts: 288, runs: [] },
+  },
+};
+
 /**
  * A fake of the API Worker. It answers each request by its method and path,
- * as `PATCH /runs/x`, or else by its path, as `/runs`. It gives 404 for a
+ * as `PATCH /runs/x` or `PATCH /runs/*`, or else by its path, as `/runs`. It gives 404 for a
  * request that it does not know. A list of answers gives them in order,
- * then repeats the last one. `/map/manifest` answers `noMapTiles` unless
- * `routes` holds another answer.
+ * then repeats the last one. A function answers from the request. `/map/manifest` answers `noMapTiles`, and the
+ * week of a runner is empty, unless `routes` holds another answer.
  */
-export const apiRoutes = (
-  given: Readonly<Record<string, Answer | ReadonlyArray<Answer>>>,
-): ApiFake => {
-  const routes: Readonly<Record<string, Answer | ReadonlyArray<Answer>>> = {
+export const apiRoutes = (given: Readonly<Record<string, Route>>): ApiFake => {
+  const routes: Readonly<Record<string, Route>> = {
     "/map/manifest": noMapTiles,
+    ...emptyWeek,
     ...given,
   };
   const requests: Array<Received> = [];
@@ -75,33 +109,36 @@ export const apiRoutes = (
     HttpClient.make((request) =>
       Effect.suspend(() => {
         const url = new URL(request.url);
-        requests.push({
+        const received: Received = {
           method: request.method,
           url: request.url,
+          query: UrlParams.toString(request.urlParams),
           headers: { ...request.headers },
           body: bodyText(request),
-        });
+        };
+        requests.push(received);
         const methodKey = `${request.method} ${url.pathname}`;
-        const key = routes[methodKey] === undefined ? url.pathname : methodKey;
-        const route = routes[key];
+        const anyChild = Str.replace(/[^/]+$/u, "*")(methodKey);
+        const key = Option.getOrElse(
+          Arr.findFirst([methodKey, anyChild], (name) => routes[name] !== undefined),
+          () => url.pathname,
+        );
         const seen = counts.get(key) ?? 0;
         counts.set(key, seen + 1);
-        const answers: ReadonlyArray<Answer> =
-          route === undefined ? [] : "status" in route ? [route] : route;
-        const answer = answers[Math.min(seen, answers.length - 1)] ?? {
-          status: 404,
-          body: { _tag: "@leveret/contract/NotFoundError", message: "Not found." },
-        };
+        const answer = answerOf(routes[key], received, seen);
         return answer.pending === true
           ? Effect.never
-          : Effect.succeed(
-              HttpClientResponse.fromWeb(
-                request,
-                Response.json(answer.body, {
-                  status: answer.status,
-                  headers: answer.headers ?? {},
-                }),
+          : Effect.delay(
+              Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  Response.json(answer.body, {
+                    status: answer.status,
+                    headers: answer.headers ?? {},
+                  }),
+                ),
               ),
+              answer.delay ?? 0,
             );
       }),
     ).pipe(HttpClient.mapRequestInput(HttpClientRequest.prependUrl("http://api.test"))),
