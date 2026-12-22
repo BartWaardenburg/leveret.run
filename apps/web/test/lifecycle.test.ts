@@ -103,7 +103,9 @@ describe("the trim, restore and export of a run review", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const link = HtmlLocator.role("link", { name: "Export original" });
-        yield* play.expect(link).toHaveAttribute("href", `/api/runs/${workoutRun.id}/export`);
+        yield* play
+          .expect(link)
+          .toHaveAttribute("href", `/api/runs/${workoutRun.id}/export?page-user=user-1`);
         yield* play.expect(link).toHaveAttribute("download", "");
       }),
     );
@@ -787,7 +789,7 @@ describe("the account card of the settings", () => {
         yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
         for (const name of ["Export data", "Download"]) {
           const link = HtmlLocator.role("link", { name });
-          yield* play.expect(link).toHaveAttribute("href", "/api/account/export");
+          yield* play.expect(link).toHaveAttribute("href", "/api/account/export?page-user=user-1");
           yield* play.expect(link).toHaveAttribute("download", "leveret-export.json");
         }
       }),
@@ -807,8 +809,30 @@ describe("the account card of the settings", () => {
           "Recordings 3 of 3312 KB",
         ]);
         expect(Arr.map(links, (link) => link.attrs?.["href"])).toStrictEqual(
-          Arr.makeBy(3, (index) => `/api/account/export/files?archive=${index}`),
+          Arr.makeBy(3, (index) => `/api/account/export/files?archive=${index}&page-user=user-1`),
         );
+      }),
+    );
+  });
+
+  layer(
+    appTest(
+      "/settings",
+      apiRoutes({
+        ...prepareRoutes,
+        "/account/export/archives": {
+          status: 200,
+          body: { ...sampleArchives, oversizedRuns: [{ runId: "run-1", bytes: 5_200_000_000 }] },
+        },
+      }).layer,
+    ),
+  )("/settings with a run above the limit of an archive", (it) => {
+    it.effect("shows the count and the size of the runs that no archive holds", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+        yield* play.expect(Locator.text("Too large to download")).toExist();
+        yield* play.expect(Locator.text("1\u00A0run, 5.2 GB")).toExist();
       }),
     );
   });

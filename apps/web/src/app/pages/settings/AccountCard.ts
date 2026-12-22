@@ -9,7 +9,7 @@ import {
   AccountDeletionStatus,
   type AccountSession,
 } from "@leveret/contract/Account";
-import type { ExportArchive } from "@leveret/contract/AccountExport";
+import type { ExportArchive, OversizedRun } from "@leveret/contract/AccountExport";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -21,7 +21,7 @@ import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { fileSizeText, shortDayText } from "../../format.ts";
 import {
-  ACCOUNT_EXPORT_HREF,
+  accountExportHref,
   AccountTag,
   exportArchiveHref,
   GetAccountDeletion,
@@ -291,7 +291,7 @@ const archiveName = (archive: ExportArchive, count: number): string =>
   count === 1 ? "Recordings" : `Recordings ${archive.index + 1} of ${count}`;
 
 /** One download link for each archive of the recordings, with its size. */
-const archiveLinks = <M>(h: Html.H<M>, archives: ReadonlyArray<ExportArchive>) =>
+const archiveLinks = <M>(h: Html.H<M>, archives: ReadonlyArray<ExportArchive>, userId: string) =>
   Arr.isReadonlyArrayEmpty(archives)
     ? null
     : h.ul
@@ -302,7 +302,7 @@ const archiveLinks = <M>(h: Html.H<M>, archives: ReadonlyArray<ExportArchive>) =
               .key(String(archive.index))
               .children(
                 h.a
-                  .attrs({ href: exportArchiveHref(archive), download: "" })
+                  .attrs({ href: exportArchiveHref(archive, userId), download: "" })
                   .children(
                     glyph(h, DOWNLOAD_PATHS),
                     h.b(archiveName(archive, archives.length)),
@@ -312,11 +312,28 @@ const archiveLinks = <M>(h: Html.H<M>, archives: ReadonlyArray<ExportArchive>) =
           ),
         );
 
+/** The runs whose files no archive can hold, with the size of these files. */
+const oversizedFact = <M>(h: Html.H<M>, runs: ReadonlyArray<OversizedRun>) =>
+  Arr.isReadonlyArrayEmpty(runs)
+    ? null
+    : h.dl
+        .class("rr-set-facts")
+        .children(
+          h.div(
+            h.dt("Too large to download"),
+            h.dd(
+              `${countText(runs.length, "run", "runs")}, ${fileSizeText(Arr.reduce(runs, 0, (sum, { bytes }) => sum + bytes))}`,
+            ),
+          ),
+        );
+
 /** The privacy card: what Leveret does not share, the stored data, and the export of all data. */
 const privacyCard = <M>(
   h: Html.H<M>,
+  userId: string,
   counts: AccountDeletionCounts | null,
   archives: View.Content<M> | null,
+  oversizedRuns: ReadonlyArray<OversizedRun>,
 ) =>
   h.section
     .class("rr-set-card")
@@ -341,7 +358,7 @@ const privacyCard = <M>(
         : h.dl.class("rr-set-facts").children(h.div(h.dt("Stored"), h.dd(storedText(counts)))),
       h.a
         .attrs({
-          href: ACCOUNT_EXPORT_HREF,
+          href: accountExportHref(userId),
           download: EXPORT_FILENAME,
           "aria-label": "Export data",
         })
@@ -356,6 +373,7 @@ const privacyCard = <M>(
             ),
         ),
       archives,
+      oversizedFact(h, oversizedRuns),
     );
 
 /** The counts of the data that a deletion removes, as `12 runs, 3 routes, ...`. */
@@ -414,6 +432,7 @@ const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep, old
  */
 const deletionCard = (
   h: Html.H<AccountMessage>,
+  userId: string,
   status: AccountDeletionStatus,
   step: DeletionStep,
   old: boolean,
@@ -431,23 +450,21 @@ const deletionCard = (
             .attr("data-counts", "")
             .children(deletionCountsText(status.counts)),
         ),
-      h.ol
-        .class("rr-set-steps")
-        .children(
-          deletionStep(
-            h,
-            1,
-            "Export data",
-            "JSON file, recordings above",
-            h.a
-              .attrs({ href: ACCOUNT_EXPORT_HREF, download: EXPORT_FILENAME })
-              .class("rr-set-btn", "rr-set-btn-sm")
-              .children("Download"),
-          ),
-          status.scheduledFor === null
-            ? deletionStep(h, 2, "Schedule deletion", "14-day grace period. Cancel any time.", null)
-            : null,
+      h.ol.class("rr-set-steps").children(
+        deletionStep(
+          h,
+          1,
+          "Export data",
+          "JSON file, recordings above",
+          h.a
+            .attrs({ href: accountExportHref(userId), download: EXPORT_FILENAME })
+            .class("rr-set-btn", "rr-set-btn-sm")
+            .children("Download"),
         ),
+        status.scheduledFor === null
+          ? deletionStep(h, 2, "Schedule deletion", "14-day grace period. Cancel any time.", null)
+          : null,
+      ),
       status.scheduledFor === null
         ? step === "confirming" || step === "scheduling"
           ? deletionConfirmation(h, step, old)
@@ -555,18 +572,21 @@ export const AccountCard = Html.component({
         h.div.class("rr-set-stack").children(
           privacyCard(
             h,
+            h.props.userId,
             counts,
             AsyncResult.match(keptResult(h.queries.archives), {
               onInitial: () => loading(h),
               onFailure: (failure) => readFailure(h, AsyncResult.error(failure), "archives"),
-              onSuccess: ({ value }) => archiveLinks(h, value.archives),
+              onSuccess: ({ value }) => archiveLinks(h, value.archives, h.props.userId),
             }),
+            shownValue(h.queries.archives)?.oversizedRuns ?? [],
           ),
           oldBanner(h, [h.queries.deletion, h.queries.archives], "data-old"),
           AsyncResult.match(keptResult(h.queries.deletion), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure), "deletion"),
-            onSuccess: ({ value }) => deletionCard(h, value, model.step, isOld(h.queries.deletion)),
+            onSuccess: ({ value }) =>
+              deletionCard(h, h.props.userId, value, model.step, isOld(h.queries.deletion)),
           }),
           model.failure === null
             ? null

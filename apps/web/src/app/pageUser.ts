@@ -20,6 +20,13 @@ import * as Str from "effect/String";
  */
 export const PAGE_USER_HEADER = "x-leveret-user";
 
+/**
+ * The query parameter that names the user of the page in a download link,
+ * because the browser sends no header of the page with a link. The `/api`
+ * proxy checks it as the header, and does not forward it.
+ */
+export const PAGE_USER_PARAMETER = "page-user";
+
 /** The user of the page that runs the current effect, or `null` outside a page of a user. */
 const PageUser = Context.Reference<string | null>("@leveret/web/PageUser", {
   defaultValue: () => null,

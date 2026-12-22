@@ -40,10 +40,18 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 import { HtmlFiles } from "effect/ui/html";
-import { asUser, EndedInRender, pageClient, SessionReplies } from "./pageUser.ts";
+import { LIST_ORDER, withKeptItems } from "./keptItems.ts";
+import {
+  asUser,
+  EndedInRender,
+  PAGE_USER_PARAMETER,
+  pageClient,
+  SessionReplies,
+} from "./pageUser.ts";
 import { readMarker } from "./sessionMarker.ts";
 
 /** The typed client of `LeveretApi`. */
@@ -146,18 +154,28 @@ export const ScheduleTag = Query.Tag("leveret/schedule");
 export const AccountTag = Query.Tag("leveret/account");
 
 /**
+ * The browser path of a download. It names the user of the page, because a
+ * link sends no header: the `/api` proxy refuses the download when the
+ * session belongs to another user.
+ */
+const downloadHref = (path: string, userId: string): string =>
+  `/api${path}${Str.includes("?")(path) ? "&" : "?"}${PAGE_USER_PARAMETER}=${encodeURIComponent(userId)}`;
+
+/**
  * The browser path of the original recording of a run. The `/api` proxy
  * forwards the `content-disposition` header of the API, so a link with the
  * `download` attribute saves the file under its original name.
  */
-export const runExportHref = (runId: string): string =>
-  `/api/runs/${encodeURIComponent(runId)}/export`;
+export const runExportHref = (runId: string, userId: string): string =>
+  downloadHref(`/runs/${encodeURIComponent(runId)}/export`, userId);
 
-/** The browser path of the JSON archive of all data of the user. */
-export const ACCOUNT_EXPORT_HREF = "/api/account/export";
+/** The browser path of the JSON document with all data of the user. */
+export const accountExportHref = (userId: string): string =>
+  downloadHref("/account/export", userId);
 
 /** The browser path of an archive of the account export. */
-export const exportArchiveHref = (archive: ExportArchive): string => `/api${archive.href}`;
+export const exportArchiveHref = (archive: ExportArchive, userId: string): string =>
+  downloadHref(archive.href, userId);
 
 /**
  * The map tiles that the API serves. The manifest is public, so a page reads
@@ -267,7 +285,20 @@ export class ListRuns extends Query.Service<ListRuns>()("leveret/ListRuns", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) => client.runs.list().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) =>
+        Effect.gen(function* () {
+          const document = yield* client.runs.list();
+          const earlier = shownValue(yield* ListRuns.peek({ userId }));
+          return {
+            ...document,
+            runs: withKeptItems(
+              document.runs,
+              document.unreadableIds,
+              earlier?.runs,
+              LIST_ORDER.runs,
+            ),
+          };
+        }).pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -338,7 +369,20 @@ export class ListShoes extends Query.Service<ListShoes>()("leveret/ListShoes", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) => client.shoes.list().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) =>
+        Effect.gen(function* () {
+          const document = yield* client.shoes.list();
+          const earlier = shownValue(yield* ListShoes.peek({ userId }));
+          return {
+            ...document,
+            shoes: withKeptItems(
+              document.shoes,
+              document.unreadableIds,
+              earlier?.shoes,
+              LIST_ORDER.shoes,
+            ),
+          };
+        }).pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -354,7 +398,20 @@ export class ListRoutes extends Query.Service<ListRoutes>()("leveret/ListRoutes"
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId }) => client.routes.list().pipe(Effect.mapError(readError), asUser(userId));
+      return ({ userId }) =>
+        Effect.gen(function* () {
+          const document = yield* client.routes.list();
+          const earlier = shownValue(yield* ListRoutes.peek({ userId }));
+          return {
+            ...document,
+            routes: withKeptItems(
+              document.routes,
+              document.unreadableIds,
+              earlier?.routes,
+              LIST_ORDER.newestChange,
+            ),
+          };
+        }).pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -391,7 +448,19 @@ export class ListStretches extends Query.Service<ListStretches>()("leveret/ListS
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return ({ userId }) =>
-        client.stretches.list().pipe(Effect.mapError(readError), asUser(userId));
+        Effect.gen(function* () {
+          const document = yield* client.stretches.list();
+          const earlier = shownValue(yield* ListStretches.peek({ userId }));
+          return {
+            ...document,
+            stretches: withKeptItems(
+              document.stretches,
+              document.unreadableIds,
+              earlier?.stretches,
+              LIST_ORDER.newestChange,
+            ),
+          };
+        }).pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -440,7 +509,19 @@ export class ListWorkouts extends Query.Service<ListWorkouts>()("leveret/ListWor
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return ({ userId }) =>
-        client.workouts.list().pipe(Effect.mapError(readError), asUser(userId));
+        Effect.gen(function* () {
+          const document = yield* client.workouts.list();
+          const earlier = shownValue(yield* ListWorkouts.peek({ userId }));
+          return {
+            ...document,
+            workouts: withKeptItems(
+              document.workouts,
+              document.unreadableIds,
+              earlier?.workouts,
+              LIST_ORDER.workouts,
+            ),
+          };
+        }).pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -464,9 +545,19 @@ export class ListScheduledRuns extends Query.Service<ListScheduledRuns>()(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return ({ userId, from, to }) =>
-        client.scheduledRuns
-          .list({ query: { from, to } })
-          .pipe(Effect.mapError(readError), asUser(userId));
+        Effect.gen(function* () {
+          const document = yield* client.scheduledRuns.list({ query: { from, to } });
+          const earlier = shownValue(yield* ListScheduledRuns.peek({ userId, from, to }));
+          return {
+            ...document,
+            runs: withKeptItems(
+              document.runs,
+              document.unreadableIds,
+              earlier?.runs,
+              LIST_ORDER.scheduledRuns,
+            ),
+          };
+        }).pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }

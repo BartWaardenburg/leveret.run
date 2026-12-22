@@ -290,6 +290,7 @@ const expectFirstArchive = (
     expect(Arr.map(entries, (entry) => entry.path)).toStrictEqual([
       "README.txt",
       ...Arr.map(document.runs[0]?.files ?? [], (file) => file.name),
+      "files-1.json",
     ]);
   });
 
@@ -1536,7 +1537,7 @@ test(
 test(
   "supports Wave 3 run trim/restore/export, training plan persistence, and account lifecycle",
   Effect.gen(function* () {
-    const { apiUrl } = yield* context;
+    const { apiUrl, webUrl } = yield* context;
     const authenticator = yield* makeSoftwareAuthenticator;
     const regOpts = yield* postJson(
       `${apiUrl}/auth/passkey/register/options`,
@@ -1721,6 +1722,20 @@ test(
     expect(exportDoc.data.runs).toHaveLength(1);
 
     yield* expectFirstArchive(apiUrl, headers, exportDoc.data);
+
+    // A download link of the web page works only for the user that the page shows.
+    const cookie = { cookie: `${SESSION_COOKIE_NAME}=${regVerify.data.sessionToken}` };
+    for (const path of ["/account/export?", "/account/export/files?archive=0&"]) {
+      const download = (userId: string) =>
+        sendBytes(
+          HttpClientRequest.setHeaders(
+            HttpClientRequest.get(`${webUrl}/api${path}page-user=${userId}`),
+            cookie,
+          ),
+        );
+      expect((yield* download(regVerify.data.userId)).status, path).toBe(200);
+      expect((yield* download("another-user")).status, path).toBe(401);
+    }
 
     // Account deletion schedule (revokes watch) and cancel
     const scheduled = yield* postJson(

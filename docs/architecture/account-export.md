@@ -8,6 +8,10 @@ A runner can take all data out of Leveret. Three endpoints do this. Each one nee
 | `GET /account/export/archives` | Only the list of archives, for the settings page |
 | `GET /account/export/files?archive=<index>` | One ZIP archive with the files of a part of the runs |
 
+## Download links
+
+The settings page downloads through the `/api` proxy of the web Worker. All tabs of a browser share one session cookie, so a page can still show one account while the cookie belongs to another. Each download link therefore names the account of its page in `page-user`. The proxy compares it with the account of the session, answers 401 for another account, and does not forward the parameter.
+
 ## Archives
 
 An archive is a ZIP file with the original recording and the samples of each run, the oldest run first.
@@ -39,7 +43,7 @@ A folder has the identifier of its run when that name is safe on each disk: lowe
 
 - An archive has at most 400 runs. The [limits of Cloudflare Workers](https://developers.cloudflare.com/workers/platform/limits/) decide this number. One request can make 1,000 calls to Cloudflare services on the Free plan and 10,000 on the Paid plan. A run needs two reads.
 - An archive has at most 1 GiB. This counts all bytes of the ZIP file: the files, their names and headers, the text file and the list of files.
-- A run above 1 GiB gets its own archive. A ZIP file without the ZIP64 extension has at most 4 GiB. No archive holds a run above that, and `oversizedRuns` names it.
+- A run above 1 GiB gets its own archive. A ZIP file without the ZIP64 extension has at most 4 GiB. No archive holds a run above that, and `oversizedRuns` names it. The settings page shows the number and the size of these runs.
 
 The list of archives gives the size of each archive. The size differs only when a file is damaged or missing. The download has no `Content-Length`, because the Workers runtime sends a stream in chunks. The Worker reads the files one after the other, at the speed of the download, and never holds a full archive.
 
@@ -76,7 +80,7 @@ Some columns of an exported table stay out:
 
 Each row of an exported table is in the document or in `unreadable`, which gives its table and its identifier. A row is in `unreadable` when it does not read, or when the run or the stretch that shows it does not read. The export holds each other row. Settings that do not read appear as the default settings.
 
-The lists of runs, routes, stretches, shoes, workouts and scheduled runs do the same for a client. They leave out a row that does not read and name it in `unreadableIds`. The row is not deleted, so a client keeps what it has for that identifier.
+The lists of runs, routes, stretches, shoes, workouts and scheduled runs do the same for a client. They leave out a row that does not read and name it in `unreadableIds`. The row is not deleted, so a client keeps what it has for that identifier. The web does this. The phone does not read `unreadableIds` yet.
 
 ## Tables of the accounts database
 
