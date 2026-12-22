@@ -32,7 +32,12 @@ export interface MapOptions {
 export type MapEvent =
   | { readonly type: "ready" }
   | { readonly type: "failed"; readonly reason: string }
-  | { readonly type: "moved"; readonly metresPerPixel: number }
+  | {
+      readonly type: "moved";
+      readonly metresPerPixel: number;
+      /** The position at the centre of the camera. */
+      readonly center: { readonly lon: number; readonly lat: number };
+    }
   | { readonly type: "clicked"; readonly lon: number; readonly lat: number }
   | {
       readonly type: "waypointMoved";
@@ -48,6 +53,8 @@ export interface LeveretMap {
   readonly setStyle: (style: MapStyle) => void;
   readonly fit: () => void;
   readonly zoomBy: (delta: number) => void;
+  /** Moves the camera by pixels: `x` to the east, `y` to the south. */
+  readonly panBy: (x: number, y: number) => void;
   readonly remove: () => void;
 }
 

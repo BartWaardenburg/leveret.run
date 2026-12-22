@@ -139,13 +139,15 @@ const mapLibreOptions = (
   ...initialView(data),
 });
 
-/** Reports the ground distance of one pixel at the map centre. */
-const reportScale = (target: MapLibreMap, emit: Emit): void => {
-  const latitude = (target.getCenter().lat * Math.PI) / 180;
+/** Reports the camera: its centre, and the ground distance of one pixel there. */
+const reportCamera = (target: MapLibreMap, emit: Emit): void => {
+  const center = target.getCenter();
+  const latitude = (center.lat * Math.PI) / 180;
   emit({
     type: "moved",
     metresPerPixel:
       (EARTH_CIRCUMFERENCE_M * Math.cos(latitude)) / (TILE_SIZE * 2 ** target.getZoom()),
+    center: { lon: center.lng, lat: center.lat },
   });
 };
 
@@ -336,12 +338,12 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
       replay(target);
       ready = true;
       emit({ type: "ready" });
-      reportScale(target, emit);
+      reportCamera(target, emit);
     });
     target.on("movestart", (event) => {
       moved ||= event.originalEvent !== undefined;
     });
-    target.on("moveend", () => reportScale(target, emit));
+    target.on("moveend", () => reportCamera(target, emit));
     if (editable) {
       target.on("click", (event) =>
         emit({ type: "clicked", lon: event.lngLat.lng, lat: event.lngLat.lat }),
@@ -389,6 +391,10 @@ export const mountLeveretMap: LeveretMapModule["mountLeveretMap"] = (
     zoomBy: (delta) => {
       moved = true;
       map?.zoomTo(map.getZoom() + delta, { animate });
+    },
+    panBy: (x, y) => {
+      moved = true;
+      map?.panBy([x, y], { animate });
     },
     remove: () => {
       resizer.disconnect();

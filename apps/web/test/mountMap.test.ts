@@ -49,8 +49,13 @@ const fake = (() => {
     isStyleLoaded(): boolean {
       return this.source !== undefined && !this.source.busy;
     }
+    center = { lat: 52, lng: 5 };
+    readonly pans: Array<readonly [number, number]> = [];
     getCenter(): { readonly lat: number; readonly lng: number } {
-      return { lat: 52, lng: 5 };
+      return this.center;
+    }
+    panBy(offset: readonly [number, number]): void {
+      this.pans.push(offset);
     }
     getZoom(): number {
       return 10;
@@ -259,6 +264,24 @@ describe("the map mount", () => {
         mount(mapModule, "view");
         expect(getContext).toHaveBeenCalledTimes(1);
       }),
+  );
+
+  it.effect("reports the camera centre at load and after a keyboard pan", () =>
+    Effect.gen(function* () {
+      const mapModule = yield* loadMount;
+      const events: Array<MapEvent> = [];
+      const map = mount(mapModule, "edit", events);
+      const target = yield* lastMap;
+      target?.fire("load");
+      expect(events.at(-1)).toMatchObject({ type: "moved", center: { lon: 5, lat: 52 } });
+      map.panBy(100, 0);
+      expect(target?.pans).toStrictEqual([[100, 0]]);
+      if (target !== undefined) {
+        target.center = { lat: 52, lng: 5.002 };
+      }
+      target?.fire("moveend");
+      expect(events.at(-1)).toMatchObject({ type: "moved", center: { lon: 5.002, lat: 52 } });
+    }),
   );
 
   it.effect("reports a failure and starts no map without WebGL", () =>
