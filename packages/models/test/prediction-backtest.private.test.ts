@@ -221,7 +221,8 @@ describe("the private back-test on made files", () => {
 });
 
 describe("the private back-test", () => {
-  it.effect("prints the report of the private runs", (context) =>
+  // `it.effect` keeps the console output in the test. `it.live` prints it.
+  it.live("prints the report of the private runs", (context) =>
     Effect.gen(function* () {
       const folder = yield* Config.option(Config.String(PRIVATE_RUNS_DIR));
       if (Option.isNone(folder) || folder.value === "") {
