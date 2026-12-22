@@ -17,15 +17,16 @@ private func vector(_ name: String) throws -> Data {
 private typealias RunSet = Components.Schemas.PreparedRunSet
 
 @Test func aDocumentOfEachVersionGivesARunSet() throws {
-    let second = try #require(RunSet.decode(vector("prepared-run-set.json"), generatedAt: 5, today: "2026-12-24"))
+    let second = try #require(RunSet.decode(vector("prepared-run-set.json"), today: "2026-12-24"))
     #expect(second.today == "2026-12-23")
+    #expect(second.serverMs == second.generatedAt)
     #expect(second.runs.first?.routeId == "route_heath")
     #expect(second.routes.count == 1)
 
     let data = try vector("prepared-runs.json")
     let old = try JSONDecoder().decode(Components.Schemas.PreparedRuns.self, from: data)
-    let first = try #require(RunSet.decode(data, generatedAt: 5, today: "2026-12-24"))
-    #expect(first.generatedAt == 5)
+    let first = try #require(RunSet.decode(data, today: "2026-12-24"))
+    #expect(first.serverMs == nil)
     #expect(first.today == "2026-12-24")
     #expect(first.routes.isEmpty)
     #expect(first.runs.map(\.id) == old.runs.map(\.id))
@@ -36,18 +37,18 @@ private typealias RunSet = Components.Schemas.PreparedRunSet
 
 @Test(arguments: ["", "{}", "[]", #"{"version":3,"runs":[]}"#, #"{"version":2,"runs":[{"id":"a"}]}"#])
 func aBadDocumentGivesNoRunSet(text: String) {
-    #expect(RunSet.decode(Data(text.utf8), generatedAt: 0, today: "2026-12-24") == nil)
+    #expect(RunSet.decode(Data(text.utf8), today: "2026-12-24") == nil)
 }
 
 @Test func aVersion1DocumentKeepsTheRoutesOfTheSameRuns() throws {
-    let cached = try #require(RunSet.decode(vector("prepared-run-set.json"), generatedAt: 0, today: "2026-12-23"))
+    let cached = try #require(RunSet.decode(vector("prepared-run-set.json"), today: "2026-12-23"))
     let old = Data(#"""
     {"version":1,"runs":[
       {"version":1,"id":"sr.week-52-wed.3","name":"Reps","date":"2026-12-23","steps":[]},
       {"version":1,"id":"sr.week-52-wed.4","name":"Reps","date":"2026-12-23","steps":[]}
     ]}
     """#.utf8)
-    let merged = try #require(RunSet.decode(old, generatedAt: 0, today: "2026-12-23", keepingRoutesOf: cached))
+    let merged = try #require(RunSet.decode(old, today: "2026-12-23", keepingRoutesOf: cached))
     #expect(merged.runs.map(\.routeId) == ["route_heath", nil])
     #expect(merged.runs.map(\.routeHash) == ["d1783bdef45cfcee", nil])
 }

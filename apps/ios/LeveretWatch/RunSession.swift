@@ -169,8 +169,6 @@ final class RunSession {
     private static let routeRetrySeconds = 30.0
     /// The positions of the run while the route is not loaded yet, so a late route file starts at the right place.
     private var routeTrace: [RunPosition] = []
-    /// `true` while the haptic of an off-route alert waits for a tick without a step haptic.
-    private var routeAlertDue = false
 
     /// Creates an armed run. The pod starts to search at once.
     init(plan: RunPlan, model: WatchModel, settings: WatchRunSettings, race: RaceGoal?, haptics: any HapticPlayer = WatchHapticPlayer()) {
@@ -208,7 +206,7 @@ final class RunSession {
         haptics: any HapticPlayer = WatchHapticPlayer()
     ) throws(RunJournalError) {
         let resumed = try RunJournal.resume(run)
-        plan = RunPlan(interrupted: run)
+        plan = RunPlan(interrupted: run, hidesNames: model.hidesNames)
         self.settings = settings
         self.race = plan.kind == .race ? race : nil
         self.model = model
@@ -234,6 +232,7 @@ final class RunSession {
         powerGaps = resumed.powerGapTracker(limit: 3)
         journaledOpenGap = resumed.openPowerGapStart
         routeTrace = plan.route == nil ? [] : resumed.positions
+        model.runStarted(runId: run.identity.runId)
         listenToPod()
         loadRoute()
     }
@@ -367,6 +366,7 @@ final class RunSession {
             abortStart(error.localizedDescription)
             return
         }
+        model.runStarted(runId: recorder.identity.runId)
         if let queue {
             journal = try? RunJournal.start(
                 directory: queue.journalDirectory,
@@ -523,9 +523,10 @@ final class RunSession {
         guard phase == .running || pauseReason != nil else { return }
         clockTask?.cancel()
         clockTask = nil
-        releaseSensors()
+        // The journal goes first, so the look for interrupted runs after the run does not find it.
         journal?.discard()
         journal = nil
+        releaseSensors()
         session?.end()
         builder?.discardWorkout()
         clearSession()
@@ -536,20 +537,20 @@ final class RunSession {
     ///
     /// The follower first takes the positions of the run up to now, so it knows the right leg of the route.
     private func loadRoute() {
-        guard let file = plan.route, let store = WatchFiles.routeStore() else { return }
+        guard let file = plan.route else { return }
         model.routeInUse = file
-        tasks.append(Task { [weak self] in
+        tasks.append(Task { [weak self, model] in
             while !Task.isCancelled {
                 guard let trace = self?.routeTrace else { return }
                 let loaded = await Task.detached(priority: .utility) { () -> RouteFollower? in
-                    guard let line = store.load(id: file.routeId, hash: file.hash)?.line else { return nil }
+                    guard let line = model.route(file)?.line else { return nil }
                     var follower = RouteFollower(line: line)
-                    Self.replay(trace[...], into: &follower)
+                    follower.replay(trace)
                     return follower
                 }.value
                 if var loaded {
                     guard let self, !Task.isCancelled else { return }
-                    Self.replay(self.routeTrace.dropFirst(trace.count), into: &loaded)
+                    loaded.replay(self.routeTrace.dropFirst(trace.count))
                     loaded.resume()
                     self.routeTrace = []
                     self.follower = loaded
@@ -560,16 +561,6 @@ final class RunSession {
         })
     }
 
-    /// Gives past positions to the follower, on the moving time of the run and without an alert.
-    private nonisolated static func replay(_ positions: ArraySlice<RunPosition>, into follower: inout RouteFollower) {
-        for position in positions {
-            let fix = RouteFix(
-                time: position.elapsedSec, lat: position.point.lat, lon: position.point.lon, accuracyM: 10, courseDegrees: nil
-            )
-            _ = follower.update(fix: fix, now: position.elapsedSec)
-        }
-    }
-
     /// Moves the place on the route, after the recorder and the journal took the sample.
     ///
     /// `cuePlays` is `true` when a step haptic plays in this tick. The off-route haptic then waits for the next one.
@@ -577,7 +568,7 @@ final class RunSession {
         guard follower != nil else {
             if plan.route != nil, let location {
                 let point = GeoPoint(lat: location.coordinate.latitude, lon: location.coordinate.longitude)
-                routeTrace.append(RunPosition(elapsedSec: elapsed, point: point))
+                routeTrace.append(RunPosition(elapsedSec: elapsed, point: point, accuracyM: location.horizontalAccuracy))
             }
             return
         }
@@ -587,10 +578,9 @@ final class RunSession {
                 accuracyM: $0.horizontalAccuracy, courseDegrees: self.location.course(at: now)
             )
         }
-        if follower?.update(fix: fix, now: now.timeIntervalSince1970) == true { routeAlertDue = true }
-        guard routeAlertDue, !cuePlays else { return }
-        routeAlertDue = false
-        if follower?.guidance.status == .offRoute { haptics.play(.failure) }
+        guard follower?.update(fix: fix, now: now.timeIntervalSince1970) == true, !cuePlays else { return }
+        haptics.play(.failure)
+        follower?.alertPlayed(at: now.timeIntervalSince1970)
     }
 
     private func listenToPod() {
@@ -683,7 +673,7 @@ final class RunSession {
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = false
         pod.stop()
         location.stop()
-        model.routeInUse = nil
+        model.runEnded()
         tasks.forEach { $0.cancel() }
         tasks = []
         cardTask?.cancel()
@@ -754,6 +744,7 @@ final class RunSession {
             altitudeM: fix.flatMap { $0.verticalAccuracy >= 0 ? $0.altitude : nil },
             lat: fix?.coordinate.latitude,
             lon: fix?.coordinate.longitude,
+            horizontalAccuracyM: fix?.horizontalAccuracy,
             buttonPressed: buttonPressed
         )
         let countBefore = recorder.sampleCount

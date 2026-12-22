@@ -129,8 +129,7 @@ public struct WatchService: Sendable {
         case .unauthorized:
             throw .unauthorized
         case .undocumented(statusCode: 404, _):
-            let generatedAt = Int64(Date().timeIntervalSince1970 * 1000)
-            return .init(try await nextRuns(), generatedAt: generatedAt, today: today)
+            return .init(try await nextRuns(), today: today)
         default:
             throw .unavailable("Prepared runs not available")
         }

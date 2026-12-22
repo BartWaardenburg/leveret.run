@@ -57,8 +57,9 @@ Form power, leg spring stiffness and air power come from private characteristics
 - One state machine for the steps (see 0002). It runs on the samples of the session.
 - A step change gives one short haptic of the type `start` or `stop`, and the step name on the screen. No haptic chain, because a haptic stops the heart-rate sensor.
 - Target alerts use a hysteresis: the value must be outside the range for some seconds before an alert, and an alert repeats at most one time per fixed period. The numbers come from field tests.
-- The off-route alert is one short haptic when the runner leaves the route, at most one time per 60 seconds. When a step haptic plays in the same second, the alert waits one second.
+- The off-route alert is one short haptic when the runner leaves the route, at most one time per 60 seconds. The 60 seconds start when the watch plays the haptic. When a step haptic plays in the same second, the alert waits one second.
 - The recorder and the journal take each sample first. The place on the route comes after them, and the recorder never reads it. A missing or broken route file only removes the route page.
+- The main actor takes the samples. An actor of its own reads, checks and writes the prepared runs and the route files (`WatchPlanLibrary`), so a file from the phone cannot delay a sample.
 - Spoken cues through `AVSpeechSynthesizer` are a later option.
 - The screen draws one time per second. This fits the dimmed display.
 
@@ -67,6 +68,15 @@ Form power, leg spring stiffness and air power come from private characteristics
 - The watch appends the samples to a file every few seconds. A crash loses at most that period.
 - At a start after a crash, the application calls `recoverActiveWorkoutSession` and continues the file.
 - The first line of that file names the route of the run. A resume loads the route again and gives the stored positions to it, so the place on the route is right.
+- Each position in that file has its accuracy. A position without an accuracy, from an older build, never counts as off the route. The stored positions give no haptic.
+- A bad optional field in the first line, such as the route or the time zone, gives a run without that field. It never hides the run.
+- A change of the account on the phone never stops a run in progress. For an interrupted run, the account of the phone decides:
+
+| Account of the phone     | The interrupted run                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| The account of the watch | The watch offers it with its name and its route.                                               |
+| No account               | The watch offers it without the name of the workout and without the route.                     |
+| Another account          | The watch does not show it. It goes to the upload queue of its owner as a finished recording.  |
 
 ## Why
 

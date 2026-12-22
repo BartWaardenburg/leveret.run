@@ -4,7 +4,14 @@ import Foundation
 ///
 /// A route comes inline from the API or as a file from the phone. Both ways write the same file. The store
 /// refuses a route whose line does not match its hash or does not decode, so the route page never opens a broken line.
+/// It looks up a line by its hash: two routes with the same line can share one file, because the phone sends a hash once.
 public struct WatchRouteStore: Sendable {
+    /// The largest route file that the store reads.
+    ///
+    /// A line has at most 5 000 points of 14 bytes, and JSON can double a byte: 140 KB. The rest is for the name.
+    /// A route of the server has at most 1 500 points and is 3 to 16 KB.
+    public static let maximumFileBytes = 256 * 1024
+
     public let directory: URL
 
     public init(directory: URL) {
@@ -22,10 +29,13 @@ public struct WatchRouteStore: Sendable {
         return (try? data.write(to: url, options: .atomic)) != nil
     }
 
-    /// The route with `id` and `hash`, or `nil` when the file is missing or damaged.
+    /// The route with `id` and `hash`, else a route with the same line, or `nil` without a usable file.
     public func load(id: String, hash: String) -> WatchRouteDocument? {
-        guard let url = url(id: id, hash: hash), let route = read(url), route.id == id, route.hash == hash else { return nil }
-        return route
+        guard WatchRouteDocument.isHash(hash) else { return nil }
+        if let url = url(id: id, hash: hash), let route = read(url), route.id == id, route.hash == hash { return route }
+        return fileNames().lazy.filter { Self.hash(ofFile: $0) == hash }
+            .compactMap { read(directory.appendingPathComponent($0)) }
+            .first { $0.hash == hash }
     }
 
     /// Each usable route in the store, by file name.
@@ -33,10 +43,10 @@ public struct WatchRouteStore: Sendable {
         fileNames().compactMap { read(directory.appendingPathComponent($0)) }
     }
 
-    /// Removes each file that `files` does not name.
+    /// Removes each file with a line that `files` does not name.
     public func prune(keeping files: Set<WatchRouteFile>) {
-        let kept = Set(files.map { Self.fileName(id: $0.routeId, hash: $0.hash) })
-        for name in fileNames() where !kept.contains(name) {
+        let kept = Set(files.map(\.hash))
+        for name in fileNames() where !kept.contains(Self.hash(ofFile: name)) {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
         }
     }
@@ -51,7 +61,7 @@ public struct WatchRouteStore: Sendable {
     }
 
     private func read(_ url: URL) -> WatchRouteDocument? {
-        guard let data = try? Data(contentsOf: url), let route = WatchRouteDocument.decode(data), route.isUsable else { return nil }
+        guard let route = WatchRouteDocument.read(url), route.isUsable else { return nil }
         return route
     }
 
@@ -61,6 +71,8 @@ public struct WatchRouteStore: Sendable {
     }
 
     private static func fileName(id: String, hash: String) -> String { "\(id)-\(hash).json" }
+
+    private static func hash(ofFile name: String) -> String { String(name.dropLast(".json".count).suffix(16)) }
 }
 
 /// One route as `GET /prepared-runs` and the route file of the phone give it. The decoder ignores an unknown key.
@@ -81,9 +93,20 @@ public struct WatchRouteDocument: Codable, Hashable, Sendable {
         self.polyline = polyline
     }
 
-    /// The route in the JSON `data`, or `nil` when it does not decode.
+    /// The route in the file at `url`, or `nil` for a file that is too large or does not decode.
+    /// The size check comes before the read, so a wrong file costs nothing.
+    static func read(_ url: URL) -> WatchRouteDocument? {
+        guard let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber,
+              size.intValue <= WatchRouteStore.maximumFileBytes,
+              let data = try? Data(contentsOf: url)
+        else { return nil }
+        return decode(data)
+    }
+
+    /// The route in the JSON `data`, or `nil` when it is too large or does not decode.
     public static func decode(_ data: Data) -> WatchRouteDocument? {
-        try? JSONDecoder().decode(WatchRouteDocument.self, from: data)
+        guard data.count <= WatchRouteStore.maximumFileBytes else { return nil }
+        return try? JSONDecoder().decode(WatchRouteDocument.self, from: data)
     }
 
     /// The hash of a line.
@@ -94,9 +117,36 @@ public struct WatchRouteDocument: Codable, Hashable, Sendable {
     /// The line of the route, or `nil` when it does not decode.
     public var line: RouteLine? { RouteLine(encoded: polyline, distanceM: distanceM) }
 
-    var isUsable: Bool { hash == Self.hash(of: polyline) && line != nil }
+    var isUsable: Bool {
+        polyline.utf8.count + name.utf8.count <= WatchRouteStore.maximumFileBytes && hash == Self.hash(of: polyline) && line != nil
+    }
 
     static func isHash(_ text: String) -> Bool {
         text.count == 16 && text.allSatisfy { "0123456789abcdef".contains($0) }
     }
+}
+
+/// The names and the lengths of the routes on the watch, for the lists and the status.
+public struct WatchRouteIndex: Hashable, Sendable {
+    public struct Summary: Hashable, Sendable {
+        public let name: String
+        public let distanceM: Double
+    }
+
+    private var files: [WatchRouteFile: Summary] = [:]
+    private var lines: [String: Summary] = [:]
+
+    public init(_ routes: [WatchRouteDocument] = []) {
+        for route in routes {
+            let summary = Summary(name: route.name, distanceM: route.distanceM)
+            files[WatchRouteFile(routeId: route.id, hash: route.hash)] = summary
+            lines[route.hash] = lines[route.hash] ?? summary
+        }
+    }
+
+    /// The route of `file`, else a route with the same line, or `nil` when the watch does not have the line.
+    public subscript(file: WatchRouteFile) -> Summary? { files[file] ?? lines[file.hash] }
+
+    /// The hash of each line on the watch, in order.
+    public var hashes: [String] { lines.keys.sorted() }
 }

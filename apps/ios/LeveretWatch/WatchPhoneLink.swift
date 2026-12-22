@@ -59,9 +59,9 @@ final class WatchPhoneLink {
             sendStatus()
             offerDueRecordings()
         case let .context(data):
-            if case let .context(context) = WatchLinkEnvelope.decode(data) { apply(context) }
+            if case let .context(context) = await Self.decode(data) { await apply(context) }
         case let .queued(data):
-            switch WatchLinkEnvelope.decode(data) {
+            switch await Self.decode(data) {
             case let .credential(handoff): adopt(handoff)
             case let .relayReceipt(receipt): relay.handleReceipt(receipt)
             default: break
@@ -69,8 +69,7 @@ final class WatchPhoneLink {
         case .message:
             break
         case let .file(url, metadata):
-            receiveRoute(at: url, metadata: metadata)
-            try? FileManager.default.removeItem(at: url)
+            await model?.receiveRoute(at: url, metadata: metadata)
         case let .transferProgress(runId, fraction):
             await relay.transferProgress(runId: runId, fraction: fraction)
         case let .transferFinished(runId, error):
@@ -81,14 +80,14 @@ final class WatchPhoneLink {
     /// Applies the context of the iPhone when it is for the account of the watch token.
     ///
     /// When the iPhone left that account, the watch removes the prepared runs, the routes and the account settings.
-    private func apply(_ context: WatchLinkContext) {
+    private func apply(_ context: WatchLinkContext) async {
         guard let model else { return }
         switch model.receivePhoneAccount(context.accountId) {
         case .apply:
-            if let json = context.preparedRunSetJSON ?? context.preparedRunsJSON {
-                model.applyPreparedRuns(json, generatedAtMs: context.generatedAtMs)
-            }
             settings?.applyAccount(context.settings, generatedAtMs: context.generatedAtMs)
+            if let json = context.preparedRunSetJSON ?? context.preparedRunsJSON {
+                await model.applyPreparedRuns(json, generatedAtMs: context.generatedAtMs)
+            }
         case .removePlan:
             settings?.clearAccount()
         case .ignore:
@@ -97,13 +96,9 @@ final class WatchPhoneLink {
         sendStatus()
     }
 
-    /// Stores a route file of the iPhone. The store refuses a file whose line does not match its hash.
-    private func receiveRoute(at url: URL, metadata: Data) {
-        guard let model, let file = WatchRouteFile.decode(metadata),
-              let data = try? Data(contentsOf: url), let route = WatchRouteDocument.decode(data),
-              route.id == file.routeId, route.hash == file.hash
-        else { return }
-        model.receiveRoute(route)
+    /// Decodes a message away from the main actor, because a context can hold a week of runs.
+    @concurrent private static func decode(_ data: Data) async -> WatchLinkMessage? {
+        WatchLinkEnvelope.decode(data)
     }
 
     /// Checks and stores a credential, and answers the iPhone with the outcome.

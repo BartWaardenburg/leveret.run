@@ -64,7 +64,9 @@ struct RunPlan: Identifiable, Hashable, Sendable {
     ///
     /// A journal of an older build has no name. It takes the name of an open run. The race name matches
     /// in any case, because an older build wrote `Half Marathon`.
-    init(interrupted run: InterruptedRun) {
+    ///
+    /// With `hidesNames` the plan has no workout name and no route, because the iPhone has no account.
+    init(interrupted run: InterruptedRun, hidesNames: Bool = false) {
         let name = run.name ?? Self.unstructured.name
         let kind: Kind
         if !run.steps.isEmpty || run.identity.preparedRunId != nil {
@@ -76,13 +78,13 @@ struct RunPlan: Identifiable, Hashable, Sendable {
         }
         self.init(
             id: run.identity.runId,
-            name: name,
+            name: hidesNames ? "Run" : name,
             kind: kind,
             preparedRunId: run.identity.preparedRunId,
             family: run.identity.family,
             steps: run.steps
         )
-        route = run.route
+        route = hidesNames ? nil : run.route
     }
 
     private init(

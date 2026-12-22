@@ -410,4 +410,96 @@ private func powerSample(_ second: Int, hasPower: Bool) -> WatchRunSample {
         #expect(run.route == nil)
         #expect(run.identity.timeZone == nil)
     }
+
+    /// Changes the header of a new journal, and returns the run that the watch finds.
+    private func run(afterHeaderEdit edit: (inout [String: Any]) -> Void) throws -> (run: InterruptedRun, queue: UploadQueue) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("damaged-\(UUID().uuidString)")
+        let step = PreparedStep(name: "Warm-up", kind: .warmUp, end: .time(seconds: 4), target: .none)
+        let journal = try RunJournal.start(
+            directory: directory, identity: identity(timeZone: "Europe/Amsterdam"), steps: [step], name: "Reps",
+            route: WatchRouteFile(routeId: "route_heath", hash: "d1783bdef45cfcee")
+        )
+        try journal.append(WatchRunSample(elapsedSec: 0, distanceM: 0))
+        try journal.append(WatchRunSample(elapsedSec: 1, distanceM: 3))
+        var lines = try String(contentsOf: journal.url, encoding: .utf8).split(separator: "\n").map(String.init)
+        var header = try #require(try JSONSerialization.jsonObject(with: Data(lines[0].utf8)) as? [String: Any])
+        edit(&header)
+        lines[0] = String(decoding: try JSONSerialization.data(withJSONObject: header), as: UTF8.self)
+        try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: journal.url)
+        let run = try #require(RunJournal.interrupted(in: directory).first)
+        return (run, try UploadQueue(directory: directory.appendingPathComponent("queue")))
+    }
+
+    @Test(arguments: ["routeId", "routeHash", "name", "steps", "distanceSource"])
+    func aDamagedPlanFieldOfTheHeaderNeverHidesTheRun(key: String) throws {
+        let (run, queue) = try run { $0[key] = 12 }
+        #expect(run.sampleCount == 2)
+        if key.hasPrefix("route") { #expect(run.route == nil) }
+        #expect(RunJournal.save(run, into: queue) == .queued(runId: "run-route"))
+    }
+
+    @Test(arguments: ["preparedRunId", "family", "timeZone"])
+    func aDamagedPlanFieldOfTheIdentityNeverHidesTheRun(key: String) throws {
+        let (run, queue) = try run { header in
+            var identity = header["identity"] as? [String: Any] ?? [:]
+            identity[key] = 12
+            header["identity"] = identity
+        }
+        #expect(run.sampleCount == 2)
+        #expect(run.route != nil)
+        #expect(RunJournal.save(run, into: queue) == .queued(runId: "run-route"))
+    }
+
+    /// The server refuses a header with an empty time zone, so such a zone must not go into the recording.
+    @Test(arguments: ["", "Mars/Olympus"])
+    func anUnknownTimeZoneIsNoTimeZone(zone: String) throws {
+        let run = try run { header in
+            var identity = header["identity"] as? [String: Any] ?? [:]
+            identity["timeZone"] = zone
+            header["identity"] = identity
+        }.run
+        #expect(run.identity.timeZone == nil)
+    }
+
+    @Test func theJournalKeepsTheAccuracyAndADamagedOneKeepsTheSample() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("accuracy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let journal = try RunJournal.start(directory: directory, identity: identity(timeZone: nil), steps: [])
+        try journal.append(WatchRunSample(elapsedSec: 0, distanceM: 0, lat: 52, lon: 5, horizontalAccuracyM: 45))
+        try journal.append(WatchRunSample(elapsedSec: 1, distanceM: 3, lat: 52, lon: 5))
+        var text = try String(contentsOf: journal.url, encoding: .utf8)
+        text += #"{"buttonPressed":false,"distanceM":6,"elapsedSec":2,"horizontalAccuracyM":[],"lat":52,"lon":5}"# + "\n"
+        try Data(text.utf8).write(to: journal.url)
+        let resumed = try RunJournal.resume(try #require(RunJournal.interrupted(in: directory).first))
+        #expect(resumed.positions.map(\.accuracyM) == [45, nil, nil])
+        #expect(resumed.lastSample?.elapsedSec == 2)
+    }
+}
+
+@Suite struct InterruptedRunChoiceTests {
+    private func run(_ id: String, samples: Int) -> InterruptedRun {
+        InterruptedRun(
+            url: URL(fileURLWithPath: "/made/\(id).journal"), identity: identity(id, startedAt: 1), steps: steps, name: "Reps",
+            sampleCount: samples, elapsedSec: 60, distanceM: 200, route: WatchRouteFile(routeId: "r", hash: "d1783bdef45cfcee")
+        )
+    }
+
+    @Test(arguments: [WatchPhoneAccount.Presence.owner, .signedOut])
+    func theNewestRunWithASampleWaitsForTheRunner(phone: WatchPhoneAccount.Presence) {
+        let choice = InterruptedRunChoice([run("empty", samples: 0), run("new", samples: 9), run("old", samples: 9)], phone: phone)
+        #expect(choice.offered?.identity.runId == "new")
+        #expect(choice.saved.map(\.identity.runId) == ["empty", "old"])
+    }
+
+    @Test func withAnotherAccountOnThePhoneEachRunGoesToTheQueue() {
+        let choice = InterruptedRunChoice([run("new", samples: 9), run("old", samples: 9)], phone: .other)
+        #expect(choice.offered == nil)
+        #expect(choice.saved.map(\.identity.runId) == ["new", "old"])
+    }
+
+    @Test func aRunWithoutNamesKeepsItsNumbersAndItsFile() {
+        let hidden = run("new", samples: 9).withoutNames
+        #expect(hidden.name == nil && hidden.route == nil)
+        #expect(hidden.elapsedSec == 60 && hidden.sampleCount == 9 && hidden.url.lastPathComponent == "new.journal")
+    }
 }

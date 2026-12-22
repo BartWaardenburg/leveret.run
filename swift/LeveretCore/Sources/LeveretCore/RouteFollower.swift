@@ -163,6 +163,9 @@ public struct RouteFix: Hashable, Sendable {
     /// The time of the fix in seconds. All times of one follower use the same clock.
     public let time: Double
     public let point: GeoPoint
+    /// The accuracy of a position whose real accuracy is not known. It never counts as off the route.
+    public static let unknownAccuracyM = 50.0
+
     /// The horizontal accuracy in meters.
     public let accuracyM: Double
     /// The direction of the run in degrees clockwise from north, or `nil` without a reliable value.
@@ -220,8 +223,14 @@ public struct RouteFollower: Sendable {
     public static let onLimitM = 25.0
     /// The number of samples in a row below ``onLimitM`` that ends the off-route state.
     public static let onSamples = 3
-    /// The shortest time between two alerts, in seconds.
+    /// The shortest time from the haptic of an alert to the next alert, in seconds.
     public static let alertInterval = 60.0
+    /// The largest accuracy in meters of a fix that can end the route, or open it again after the finish.
+    public static let finishAccuracyM = 20.0
+    /// The number of samples near the finish that ends the route.
+    public static let finishSamples = 3
+    /// The number of samples in a row before the finish that opens the route again.
+    public static let reopenSamples = 5
     /// The time without a fix after which the signal is lost, in seconds.
     public static let signalTimeout = 10.0
 
@@ -249,7 +258,13 @@ public struct RouteFollower: Sendable {
     private var onCount = 0
     private var awayCount = 0
     private var opposedCount = 0
+    private var finishCount = 0
+    private var reopenCount = 0
+    /// `true` after a pause, until a fix places the runner again.
+    private var searchesFullLine = false
     private var lastAlert: Double?
+    /// `true` from the moment that the runner left the route until ``alertPlayed(at:)`` or the return.
+    private var isAlertDue = false
 
     private struct Match {
         let along: Double
@@ -264,37 +279,72 @@ public struct RouteFollower: Sendable {
         guidance = RouteGuidance(distanceLeftM: line.lengthM)
     }
 
-    /// Takes the fix of one sample, or `nil` without a fresh fix. Returns `true` when the runner left the route
-    /// and an alert is due. A repeated, older or broken fix changes nothing.
+    /// Takes the fix of one sample, or `nil` without a fresh fix. A repeated, older or broken fix changes nothing.
+    ///
+    /// Returns `true` when the runner left the route and an alert is due. It stays `true` until the caller plays
+    /// the haptic and calls ``alertPlayed(at:)``, or until the runner is back on the route.
     public mutating func update(fix: RouteFix?, now: Double) -> Bool {
+        follow(fix, now: now)
+        return isAlertDue
+    }
+
+    /// Starts the ``alertInterval`` at the moment that the haptic of an alert plays.
+    public mutating func alertPlayed(at now: Double) {
+        lastAlert = now
+        isAlertDue = false
+    }
+
+    /// Takes the positions of the run before this moment, on moving time and without an alert.
+    ///
+    /// A position without an accuracy gets ``RouteFix/unknownAccuracyM``, so an old journal never gives an
+    /// off-route state that the runner did not have.
+    public mutating func replay(_ positions: some Sequence<RunPosition>) {
+        for position in positions {
+            let fix = RouteFix(
+                time: position.elapsedSec, lat: position.point.lat, lon: position.point.lon,
+                accuracyM: position.accuracyM ?? RouteFix.unknownAccuracyM, courseDegrees: nil
+            )
+            follow(fix, now: position.elapsedSec)
+        }
+        lastAlert = nil
+        isAlertDue = false
+    }
+
+    private mutating func follow(_ fix: RouteFix?, now: Double) {
         guard let fix, fix.time.isFinite, fix.accuracyM.isFinite, fix.accuracyM >= 0, EncodedPolyline.isOnEarth(fix.point) else {
             checkSignal(now: now)
-            return false
+            return
         }
         if let lastFix, fix.time <= lastFix.time, lastFix.time - fix.time < 60 {
             checkSignal(now: now)
-            return false
+            return
         }
         signalTime = now
         guidance.hasSignal = true
         let point = line.project(fix.point)
-        guard !isJump(to: point, fix: fix) else { return false }
+        guard !isJump(to: point, fix: fix) else { return }
         jump = nil
         let moved = lastFix.map { $0.point.distance(to: point) } ?? 0
         lastFix = (fix.time, point)
         guidance.position = point
         if let course = fix.courseDegrees, course.isFinite { guidance.courseDegrees = course }
         let heading = heading(at: point, course: fix.courseDegrees)
-        guard guidance.status != .finished else { return false }
-        return place(point, moved: moved, accuracy: fix.accuracyM, heading: heading, now: now)
+        if guidance.status == .finished {
+            checkFinish(point, accuracy: fix.accuracyM, heading: heading)
+            return
+        }
+        place(point, moved: moved, accuracy: fix.accuracyM, heading: heading, now: now)
     }
 
-    /// Continues after a pause. The runner can be at another place, so each count starts again.
+    /// Continues after a pause. The runner can be at another place, so each count starts again and the next
+    /// good fix searches the full line.
     public mutating func resume() {
         offCount = 0
         onCount = 0
         awayCount = 0
         opposedCount = 0
+        reopenCount = 0
+        searchesFullLine = isPlaced
         jump = nil
         signalTime = nil
         moveStart = nil
@@ -334,17 +384,20 @@ public struct RouteFollower: Sendable {
         return course ?? moveHeading
     }
 
-    private mutating func place(_ point: RoutePoint, moved: Double, accuracy: Double, heading: Double?, now: Double) -> Bool {
+    private mutating func place(_ point: RoutePoint, moved: Double, accuracy: Double, heading: Double?, now: Double) {
         guard isPlaced else {
-            let match = search(point, heading: heading) { min($0 * 0.01, 15) }
-            if let match, match.distance <= Self.offLimitM {
-                begin(at: match)
-            } else if let nearest = search(point, heading: nil, cost: { _ in 0 }) {
-                countAway(nearest, point: point, accuracy: accuracy)
-            }
-            return false
+            findFirstPlace(point, accuracy: accuracy, heading: heading)
+            return
         }
-        if guidance.status == .offRoute { return returnToRoute(point, heading: heading) }
+        if guidance.status == .offRoute {
+            returnToRoute(point, accuracy: accuracy, heading: heading)
+            return
+        }
+        if searchesFullLine, accuracy <= Self.offLimitM, let match = placeAfterPause(point, heading: heading) {
+            clearCounts()
+            commit(match, accuracy: accuracy)
+            return
+        }
 
         let reach = min(max(50, moved * 1.5 + accuracy * 2), 500)
         let window = (guidance.alongM - 40)...(guidance.alongM + reach)
@@ -356,26 +409,75 @@ public struct RouteFollower: Sendable {
             opposedCount = near.isOpposed ? opposedCount + 1 : 0
             if opposedCount >= 10 {
                 opposedCount = 0
-                if let turned = relocation(point, heading: heading), !turned.isOpposed {
-                    commit(turned)
-                    return false
+                if let turned = relocation(point, heading: heading, limit: Self.offLimitM), !turned.isOpposed {
+                    commit(turned, accuracy: accuracy)
+                    return
                 }
             }
-            commit(near)
-            return false
+            commit(near, accuracy: accuracy)
+            return
         }
+        // The limit is the off-route limit, so each distance either gives a new place or counts as off the route.
         awayCount += 1
-        if awayCount >= 5, let other = relocation(point, heading: heading) {
-            awayCount = 0
-            offCount = 0
-            commit(other)
-            return false
+        if awayCount >= 5, let other = relocation(point, heading: heading, limit: Self.offLimitM) {
+            clearCounts()
+            commit(other, accuracy: accuracy)
+            return
         }
-        guard let nearest = search(point, heading: nil, cost: { _ in 0 }) else { return false }
+        guard let nearest = search(point, heading: nil, cost: { _ in 0 }) else { return }
         countAway(nearest, point: point, accuracy: accuracy)
-        guard guidance.status == .offRoute, lastAlert.map({ now - $0 >= Self.alertInterval }) ?? true else { return false }
-        lastAlert = now
-        return true
+        guard guidance.status == .offRoute, lastAlert.map({ now - $0 >= Self.alertInterval }) ?? true else { return }
+        isAlertDue = true
+    }
+
+    private mutating func clearCounts() {
+        offCount = 0
+        onCount = 0
+        awayCount = 0
+        opposedCount = 0
+    }
+
+    /// The start of the route. A runner who was off the route first must come back with the samples of a return.
+    private mutating func findFirstPlace(_ point: RoutePoint, accuracy: Double, heading: Double?) {
+        let match = search(point, heading: heading) { min($0 * 0.01, 15) }
+        let isBack: Bool
+        if guidance.status == .offRoute {
+            onCount = (match?.distance ?? .infinity) < Self.onLimitM ? onCount + 1 : 0
+            isBack = onCount >= Self.onSamples
+        } else {
+            isBack = (match?.distance ?? .infinity) <= Self.offLimitM
+        }
+        if isBack, let match {
+            begin(at: match, accuracy: accuracy)
+        } else if let nearest = search(point, heading: nil, cost: { _ in 0 }) {
+            countAway(nearest, point: point, accuracy: accuracy)
+        }
+    }
+
+    /// The place on the full line after a pause. A place far from the last one must be clearly nearer to the runner,
+    /// so the runner stays on the same leg of an out-and-back.
+    private func placeAfterPause(_ point: RoutePoint, heading: Double?) -> Match? {
+        let last = guidance.alongM
+        return search(point, heading: heading, limit: Self.offLimitM) { abs($0 - last) <= 100 ? 0 : 15 }
+    }
+
+    /// Opens the route again when good fixes show the runner on the way to the finish.
+    ///
+    /// A runner who goes back along the last part is against the line, so a cool-down does not open the route.
+    private mutating func checkFinish(_ point: RoutePoint, accuracy: Double, heading: Double?) {
+        let length = line.lengthM
+        let window = max(length - 500, length * 0.75)...length
+        guard accuracy <= Self.finishAccuracyM, heading != nil,
+              let match = search(point, heading: heading, window: window, limit: Self.onLimitM, cost: { _ in 0 }),
+              !match.isOpposed, length - match.along > 40
+        else {
+            reopenCount = 0
+            return
+        }
+        reopenCount += 1
+        guard reopenCount >= Self.reopenSamples else { return }
+        clearCounts()
+        commit(match, accuracy: accuracy)
     }
 
     /// Counts a sample away from the last place. A fix with a poor accuracy does not count.
@@ -395,33 +497,34 @@ public struct RouteFollower: Sendable {
         guidance.nearest = nearest.point
     }
 
-    private mutating func returnToRoute(_ point: RoutePoint, heading: Double?) -> Bool {
-        guard let nearest = search(point, heading: nil, cost: { _ in 0 }) else { return false }
+    private mutating func returnToRoute(_ point: RoutePoint, accuracy: Double, heading: Double?) {
+        guard let nearest = search(point, heading: nil, cost: { _ in 0 }) else { return }
         guidance.offRouteM = nearest.distance
         guidance.nearest = nearest.point
         appendStray(point)
         onCount = nearest.distance < Self.onLimitM ? onCount + 1 : 0
-        if onCount >= Self.onSamples, let match = relocation(point, heading: heading) {
-            commit(match)
+        if onCount >= Self.onSamples, let match = relocation(point, heading: heading, limit: Self.onLimitM) {
+            clearCounts()
+            commit(match, accuracy: accuracy)
         }
-        return false
     }
 
-    /// The best place on the full line within ``onLimitM`` of the runner, with a preference for a place near the last one.
-    private func relocation(_ point: RoutePoint, heading: Double?) -> Match? {
+    /// The best place on the full line within `limit` of the runner, with a preference for a place near the last one.
+    private func relocation(_ point: RoutePoint, heading: Double?, limit: Double) -> Match? {
         let last = guidance.alongM
-        return search(point, heading: heading, limit: Self.onLimitM) { min(abs($0 - last) * 0.005, 15) }
+        return search(point, heading: heading, limit: limit) { min(abs($0 - last) * 0.005, 15) }
     }
 
     /// Takes the first place on the route. A runner who starts a loop in the middle gets the full loop.
-    private mutating func begin(at match: Match) {
+    private mutating func begin(at match: Match, accuracy: Double) {
         isPlaced = true
-        offCount = 0
+        clearCounts()
         if line.isClosed, match.along > 50, !passesTwice(match) {
             line = line.starting(at: match.along)
-            commit(Match(along: 0, point: match.point, distance: match.distance, cost: 0, isOpposed: false))
+            let start = Match(along: 0, point: match.point, distance: match.distance, cost: 0, isOpposed: false)
+            commit(start, accuracy: accuracy)
         } else {
-            commit(match)
+            commit(match, accuracy: accuracy)
         }
     }
 
@@ -434,7 +537,10 @@ public struct RouteFollower: Sendable {
         }) != nil
     }
 
-    private mutating func commit(_ match: Match) {
+    private mutating func commit(_ match: Match, accuracy: Double) {
+        isAlertDue = false
+        searchesFullLine = false
+        reopenCount = 0
         guidance.status = .onRoute
         guidance.offRouteM = match.distance
         guidance.nearest = nil
@@ -442,11 +548,17 @@ public struct RouteFollower: Sendable {
         guidance.alongM = match.along
         guidance.distanceLeftM = max(line.lengthM - match.along, 0)
         guidance.progress = min(max(match.along / line.lengthM, 0), 1)
-        if guidance.distanceLeftM < 30, guidance.progress >= 0.9 {
-            guidance.status = .finished
-            guidance.distanceLeftM = 0
-            guidance.progress = 1
+        guard guidance.distanceLeftM < 30, guidance.progress >= 0.9 else {
+            finishCount = 0
+            return
         }
+        // One bad fix can lie near the finish. Only a good fix counts.
+        if accuracy <= Self.finishAccuracyM { finishCount += 1 }
+        guard finishCount >= Self.finishSamples else { return }
+        finishCount = 0
+        guidance.status = .finished
+        guidance.distanceLeftM = 0
+        guidance.progress = 1
     }
 
     private mutating func appendStray(_ point: RoutePoint) {

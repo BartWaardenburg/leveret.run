@@ -37,12 +37,6 @@ final class WatchModel {
         case offline
     }
 
-    /// The name and the length of a route on the watch, for the lists.
-    struct RouteSummary: Equatable {
-        let name: String
-        let distanceM: Double
-    }
-
     /// The state of one queued recording.
     enum UploadState: Equatable {
         case waiting
@@ -57,15 +51,17 @@ final class WatchModel {
 
     private(set) var pairing: Pairing
     private(set) var runs: [RunPlan] = []
-    /// The routes on the watch, by their file.
-    private(set) var routes: [WatchRouteFile: RouteSummary] = [:]
+    /// The names and the lengths of the routes on the watch.
+    private(set) var routes = WatchRouteIndex()
     private(set) var fetch: Fetch = .idle
     private(set) var uploads: [UploadQueueEntry] = []
     private(set) var uploadStates: [String: UploadState] = [:]
     /// The upload queue of the paired account, or `nil` without a pairing or an application folder.
     private(set) var queue: UploadQueue?
     /// The newest run that stopped without a finish, until the runner resumes it or saves it as is.
-    private(set) var interrupted: InterruptedRun?
+    private var interrupted: InterruptedRun?
+    /// The number of interrupted runs that the model saved without a choice of the runner.
+    private(set) var savedWithoutChoice = 0
     /// `true` when the last save as is of ``interrupted`` failed. The journal then stays on disk.
     private(set) var interruptedSaveFailed = false
     /// The start of the last upload pass, or `nil` before the first pass since the launch.
@@ -103,11 +99,21 @@ final class WatchModel {
     /// result of an older attempt is never applied.
     private var pairingAttempt = 0
     private var isUploading = false
-    @ObservationIgnored private let routeStore = WatchFiles.routeStore()
+    @ObservationIgnored private let library = WatchFiles.planLibrary()
+    /// The number of times that the plan went away. A result for an older number is late, and the model drops it.
+    @ObservationIgnored private var planEpoch = 0
+    /// The changes of the library that ``runs`` and ``routes`` show.
+    @ObservationIgnored private var shownRunsRevision = 0
+    @ObservationIgnored private var shownRoutesRevision = 0
+    @ObservationIgnored private var planAcceptedAtMs: Int64?
     /// The route of the run on the screen. A new list of prepared runs does not remove its file.
     @ObservationIgnored var routeInUse: WatchRouteFile?
+    /// The run that records at this moment, or `nil`. The model reads and saves no journal during a run.
+    @ObservationIgnored private var activeRunId: String?
+    /// `true` when the look for interrupted runs waits for the end of the active run.
+    @ObservationIgnored private var recoveryWaits = false
     /// The account of the iPhone. While it hides the plan, the watch keeps no prepared runs and no routes.
-    @ObservationIgnored private var phoneAccount = WatchModel.loadPhoneAccount() {
+    private var phoneAccount = WatchModel.loadPhoneAccount() {
         didSet { Self.storePhoneAccount(phoneAccount) }
     }
 
@@ -122,10 +128,15 @@ final class WatchModel {
         if TokenStore.read() != nil, let owner = TokenStore.readOwner() {
             pairing = .paired
             activate(owner: owner)
-            if let cached = PreparedRunCache.load() {
-                runs = cached.runs.map(RunPlan.init)
+            if phoneAccount.hidesPlan {
+                removePlan()
+            } else {
+                // No run records at the launch, so the model can read the files here.
+                let held = library.held()
+                runs = WatchPlanDocuments.runs(held)
+                routes = held.routes
+                planAcceptedAtMs = held.acceptedAtMs
             }
-            reloadRoutes()
         } else {
             // A token without its account comes from an older build. The watch must pair again.
             TokenStore.delete()
@@ -171,12 +182,14 @@ final class WatchModel {
     func refreshRuns() async {
         guard let service, let owner, pairing == .paired, !phoneAccount.hidesPlan else { return }
         fetch = .loading
+        let epoch = planEpoch
+        let request = await library.startRequest()
         do {
             let document = try await service.preparedRuns(today: WatchDay.today())
             guard self.owner == owner else { return }
             fetch = .idle
-            guard !phoneAccount.hidesPlan else { return }
-            store(document, generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000))
+            guard epoch == planEpoch else { return }
+            show(await WatchPlanDocuments.accept(answer: document, request: request, epoch: epoch, kept: keptRoutes, in: library), epoch: epoch)
         } catch .unauthorized {
             if self.owner == owner { unpair() }
         } catch {
@@ -270,6 +283,62 @@ final class WatchModel {
         interruptedSaveFailed = false
     }
 
+    /// The interrupted run that the watch shows, or `nil`.
+    ///
+    /// Without an account on the iPhone the run has no names. With another account the watch shows no run of the owner.
+    var offeredRun: InterruptedRun? {
+        switch phoneAccount.presence {
+        case .owner: return interrupted
+        case .signedOut: return interrupted?.withoutNames
+        case .other: return nil
+        }
+    }
+
+    /// The interrupted run with its full plan, for a resume. ``offeredRun`` is the same run for the screen.
+    var runToResume: InterruptedRun? { phoneAccount.presence == .other ? nil : interrupted }
+
+    /// `true` while the names of an interrupted run must not show.
+    var hidesNames: Bool { phoneAccount.hidesPlan }
+
+    /// Marks the run that records now. The model leaves its journal alone.
+    func runStarted(runId: String) {
+        activeRunId = runId
+    }
+
+    /// Ends the mark of ``runStarted(runId:)``, and does the recovery work that waited for the end of the run.
+    func runEnded() {
+        activeRunId = nil
+        routeInUse = nil
+        if recoveryWaits {
+            findInterruptedRuns()
+        } else {
+            saveForOwner()
+        }
+    }
+
+    /// Looks for runs that stopped without a finish. During a run this waits, because it reads each journal.
+    ///
+    /// The model first removes each journal whose run is already in the queue: that run finished,
+    /// and a resume would give a second recording for the same run. The newest interrupted run
+    /// waits for the choice of the runner: resume or save as is. The model saves each older
+    /// interrupted run as is, and removes each journal without a sample.
+    private func findInterruptedRuns() {
+        recoveryWaits = activeRunId != nil
+        guard let queue, !recoveryWaits else { return }
+        RunJournal.removeQueued(in: queue.journalDirectory, queue: queue)
+        let choice = InterruptedRunChoice(RunJournal.interrupted(in: queue.journalDirectory), phone: phoneAccount.presence)
+        interrupted = choice.offered
+        for run in choice.saved { RunJournal.save(run, into: queue) }
+        if phoneAccount.presence == .other, !choice.saved.isEmpty { savedWithoutChoice += 1 }
+        reloadUploads()
+    }
+
+    /// Puts the interrupted run in the upload queue of its owner when the iPhone has another account.
+    private func saveForOwner() {
+        guard phoneAccount.presence == .other, interrupted != nil, activeRunId == nil, saveInterrupted() else { return }
+        savedWithoutChoice += 1
+    }
+
     /// Clears a refused state, so the next upload tries the entry again.
     func retry(runId: String) {
         uploadStates[runId] = nil
@@ -317,7 +386,7 @@ final class WatchModel {
         pairingTask = nil
         serverURL = url
         service = WatchService(serverURL: url, token: { TokenStore.read() })
-        phoneAccount = WatchPhoneAccount()
+        phoneAccount.link(owner: handoff.userId)
         if owner != handoff.userId { activate(owner: handoff.userId) }
         pairing = .paired
         linkStateDidChange()
@@ -329,31 +398,41 @@ final class WatchModel {
     }
 
     /// Replaces the prepared runs with the document of the iPhone when it is newer than the cache.
-    func applyPreparedRuns(_ json: Data, generatedAtMs: Int64) {
-        guard pairing == .paired, owner != nil else { return }
-        if let cached = PreparedRunCache.generatedAtMs(), cached >= generatedAtMs { return }
-        guard let document = Components.Schemas.PreparedRunSet.decode(
-            json, generatedAt: generatedAtMs, today: WatchDay.today(), keepingRoutesOf: PreparedRunCache.load()
-        ) else { return }
-        store(document, generatedAtMs: generatedAtMs)
+    func applyPreparedRuns(_ json: Data, generatedAtMs: Int64) async {
+        guard pairing == .paired, owner != nil, !phoneAccount.hidesPlan else { return }
+        let epoch = planEpoch
+        show(await WatchPlanDocuments.accept(context: json, contextMs: generatedAtMs, epoch: epoch, kept: keptRoutes, in: library), epoch: epoch)
     }
 
     /// Takes the account of a context of the iPhone, and removes the plan when the iPhone left the account of the watch.
     ///
-    /// The token and the upload queue stay, so the recordings still go to their owner.
+    /// The token and the upload queue stay, so the recordings still go to their owner. A run in progress continues.
     func receivePhoneAccount(_ accountId: String) -> WatchPhoneAccount.Action {
         var account = phoneAccount
         let action = account.receive(contextAccount: accountId, owner: pairing == .paired ? owner : nil)
         if account != phoneAccount { phoneAccount = account }
-        if action == .removePlan { removePlan() }
+        if action == .removePlan {
+            removePlan()
+            saveForOwner()
+        }
         return action
     }
 
-    /// Stores a route file of the iPhone. A route can arrive before the prepared run that names it.
-    func receiveRoute(_ route: WatchRouteDocument) {
-        guard pairing == .paired, !phoneAccount.hidesPlan, routeStore?.save(route) == true else { return }
-        reloadRoutes()
+    /// Stores the route file at `url`, and removes that file. A route can arrive before the prepared run that names it.
+    func receiveRoute(at url: URL, metadata: Data) async {
+        guard pairing == .paired, !phoneAccount.hidesPlan else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        let epoch = planEpoch
+        guard let change = await library.receiveRoute(at: url, metadata: metadata, epoch: epoch) else { return }
+        show(change, epoch: epoch)
         linkStateDidChange()
+    }
+
+    /// The route with the line of `file`, read away from the main actor.
+    nonisolated func route(_ file: WatchRouteFile) -> WatchRouteDocument? {
+        library.routeStore.load(id: file.routeId, hash: file.hash)
     }
 
     /// Shows the runs that the watch offered to the iPhone.
@@ -389,12 +468,12 @@ final class WatchModel {
             ownerId: pairing == .paired ? owner : nil,
             needsCredential: pairing != .paired,
             heldRunIds: runs.compactMap(\.preparedRunId),
-            heldGeneratedAtMs: pairing == .paired ? PreparedRunCache.generatedAtMs() : nil,
+            heldGeneratedAtMs: pairing == .paired ? planAcceptedAtMs : nil,
             pendingUploads: uploads.count,
             appliedSettingsSeq: appliedSettingsSeq,
             deviceLabel: deviceLabel,
             generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000),
-            routeHashes: routes.keys.map(\.hash).sorted(),
+            routeHashes: routes.hashes,
             preparedRunSetIds: runs.compactMap(\.preparedRunId)
         )
     }
@@ -445,28 +524,14 @@ final class WatchModel {
     }
 
     /// Opens the queue of `owner` and looks for runs that stopped without a finish.
-    ///
-    /// The model first removes each journal whose run is already in the queue: that run finished,
-    /// and a resume would give a second recording for the same run. The newest interrupted run
-    /// waits for the choice of the runner: resume or save as is. The model saves each older
-    /// interrupted run as is, and removes each journal without a sample.
     private func activate(owner: String) {
         self.owner = owner
         queue = WatchFiles.uploadRoot().flatMap { try? UploadQueue.forOwner(owner, root: $0) }
         interrupted = nil
         interruptedSaveFailed = false
-        if let queue {
-            RunJournal.removeQueued(in: queue.journalDirectory, queue: queue)
-            for run in RunJournal.interrupted(in: queue.journalDirectory) {
-                if run.sampleCount > 0, interrupted == nil {
-                    interrupted = run
-                } else {
-                    RunJournal.save(run, into: queue)
-                }
-            }
-        }
         uploadStates = [:]
         relayedRunIds = []
+        findInterruptedRuns()
         reloadUploads()
     }
 
@@ -490,41 +555,36 @@ final class WatchModel {
         linkStateDidChange()
     }
 
-    /// Replaces the prepared runs, stores the routes of `document`, and removes each route that no run names.
-    private func store(_ document: Components.Schemas.PreparedRunSet, generatedAtMs: Int64) {
-        for route in document.routes {
-            routeStore?.save(
-                WatchRouteDocument(
-                    id: route.id, hash: route.hash, name: route.name, distanceM: route.distanceM, polyline: route.polyline
-                )
-            )
+    /// The route files that must stay without a prepared run: of the active run and of the interrupted run.
+    private var keptRoutes: Set<WatchRouteFile> { Set([routeInUse, interrupted?.route].compactMap(\.self)) }
+
+    /// Shows new prepared runs, unless the plan went away or a later change is on the screen.
+    private func show(_ update: WatchPlanDocuments.Update?, epoch: Int) {
+        guard let update, epoch == planEpoch else { return }
+        if update.change.revision > shownRunsRevision {
+            shownRunsRevision = update.change.revision
+            runs = update.runs
         }
-        PreparedRunCache.save(document, generatedAtMs: generatedAtMs)
-        runs = document.runs.map(RunPlan.init)
-        routeStore?.prune(keeping: Set(runs.compactMap(\.route) + [routeInUse, interrupted?.route].compactMap(\.self)))
-        reloadRoutes()
+        show(update.change, epoch: epoch)
         linkStateDidChange()
     }
 
-    /// Removes the prepared runs and the routes from the screens and from the disk.
-    private func removePlan() {
-        PreparedRunCache.clear()
-        routeStore?.removeAll()
-        runs = []
-        routes = [:]
+    private func show(_ change: WatchPlanLibrary.Change, epoch: Int) {
+        guard epoch == planEpoch, change.revision > shownRoutesRevision else { return }
+        shownRoutesRevision = change.revision
+        routes = change.routes
+        planAcceptedAtMs = change.acceptedAtMs
     }
 
-    private func reloadRoutes() {
-        guard let routeStore else { return }
-        if FileManager.default.fileExists(atPath: routeStore.directory.path) {
-            _ = try? BackupExcludedFolder.markExcluded(routeStore.directory)
-        }
-        routes = Dictionary(
-            routeStore.routes().map {
-                (WatchRouteFile(routeId: $0.id, hash: $0.hash), RouteSummary(name: $0.name, distanceM: $0.distanceM))
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
+    /// Removes the prepared runs and the routes from the screens at once, and then from the disk.
+    ///
+    /// The next launch removes them again when the application stops before the files are gone.
+    private func removePlan() {
+        planEpoch += 1
+        runs = []
+        routes = WatchRouteIndex()
+        planAcceptedAtMs = nil
+        Task { [library, planEpoch] in await library.clear(epoch: planEpoch) }
     }
 
     private static let phoneAccountKey = "run.leveret.watch.phoneAccount"

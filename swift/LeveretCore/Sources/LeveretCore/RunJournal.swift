@@ -57,16 +57,45 @@ public struct InterruptedRun: Hashable, Sendable {
         self.distanceM = distanceM
         self.route = route
     }
+
+    /// The run without the name of its workout and its route, for a phone without the account of the run.
+    public var withoutNames: InterruptedRun {
+        InterruptedRun(
+            url: url, identity: identity, steps: steps, name: nil,
+            sampleCount: sampleCount, elapsedSec: elapsedSec, distanceM: distanceM
+        )
+    }
+}
+
+/// What the watch does with the runs that stopped without a finish.
+public struct InterruptedRunChoice: Hashable, Sendable {
+    /// The run that waits for the choice of the runner, or `nil`.
+    public let offered: InterruptedRun?
+    /// The runs that go to the upload queue of their owner as they are.
+    public let saved: [InterruptedRun]
+
+    /// Chooses from `runs` with the newest start first.
+    ///
+    /// The newest run with a sample waits for the runner. With another account on the phone the watch shows no run
+    /// of the owner, so each run goes to the upload queue.
+    public init(_ runs: [InterruptedRun], phone: WatchPhoneAccount.Presence) {
+        let newest = phone == .other ? nil : runs.first { $0.sampleCount > 0 }
+        offered = newest
+        saved = runs.filter { $0 != newest }
+    }
 }
 
 /// The place of the runner at one moving second of a run.
 public struct RunPosition: Hashable, Sendable {
     public let elapsedSec: Double
     public let point: GeoPoint
+    /// The horizontal accuracy in meters, or `nil` for a position of a journal that does not hold it.
+    public let accuracyM: Double?
 
-    public init(elapsedSec: Double, point: GeoPoint) {
+    public init(elapsedSec: Double, point: GeoPoint, accuracyM: Double? = nil) {
         self.elapsedSec = elapsedSec
         self.point = point
+        self.accuracyM = accuracyM
     }
 }
 
@@ -135,6 +164,29 @@ public final class RunJournal {
         let routeId: String?
         let routeHash: String?
 
+        init(identity: WatchRunIdentity, steps: [PreparedStep], name: String?, distanceSource: DistanceSourceLock?, route: WatchRouteFile?) {
+            version = 1
+            self.identity = identity
+            self.steps = steps
+            self.name = name
+            self.distanceSource = distanceSource
+            routeId = route?.routeId
+            routeHash = route?.hash
+        }
+
+        /// Only the version and the identity are necessary to recover a run. A damaged plan, name or route gives
+        /// a run without it, because an unreadable header hides the recording.
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            version = try container.decode(Int.self, forKey: .version)
+            identity = try container.decode(WatchRunIdentity.self, forKey: .identity)
+            steps = (try? container.decode([PreparedStep].self, forKey: .steps)) ?? []
+            name = try? container.decode(String.self, forKey: .name)
+            distanceSource = try? container.decode(DistanceSourceLock.self, forKey: .distanceSource)
+            routeId = try? container.decode(String.self, forKey: .routeId)
+            routeHash = try? container.decode(String.self, forKey: .routeHash)
+        }
+
         var route: WatchRouteFile? {
             guard let routeId, let routeHash else { return nil }
             return WatchRouteFile(routeId: routeId, hash: routeHash)
@@ -191,10 +243,7 @@ public final class RunJournal {
     ) throws(RunJournalError) -> RunJournal {
         guard UploadQueue.isSafe(runId: identity.runId) else { throw .invalidRunId(identity.runId) }
         let url = directory.appendingPathComponent("\(identity.runId).\(fileExtension)", isDirectory: false)
-        let header = Header(
-            version: 1, identity: identity, steps: steps, name: name, distanceSource: distanceSource,
-            routeId: route?.routeId, routeHash: route?.hash
-        )
+        let header = Header(identity: identity, steps: steps, name: name, distanceSource: distanceSource, route: route)
         let line = try encodeLine(header)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -370,7 +419,9 @@ public final class RunJournal {
             openPowerGapStart: openPowerGapStart,
             positions: contents.samples.compactMap { sample in
                 guard let lat = sample.lat, let lon = sample.lon else { return nil }
-                return RunPosition(elapsedSec: sample.elapsedSec, point: GeoPoint(lat: lat, lon: lon))
+                return RunPosition(
+                    elapsedSec: sample.elapsedSec, point: GeoPoint(lat: lat, lon: lon), accuracyM: sample.horizontalAccuracyM
+                )
             }
         )
     }

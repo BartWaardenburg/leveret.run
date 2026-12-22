@@ -75,7 +75,10 @@ This is the method of WorkOutDoors, which sends its own vector maps from the pho
 The first step is in the code. `RouteFollower` in `swift/LeveretCore` finds the place on the line, and `RouteView` in `apps/ios/LeveretWatch` draws it:
 
 - The follower searches 40 segments ahead of the last place first, so the place stays on the right leg of an out-and-back or a crossing. It searches the whole line when the runner leaves the route or takes a shortcut.
-- Off the route: more than 30 m from the line for 10 samples in a row. Back on the route: less than 25 m for 3 samples in a row. A fix with an accuracy above 30 m does not count as off the route.
+- Off the route: more than 30 m from the line for 10 samples in a row. Back on the route: less than 25 m for 3 samples in a row, also before the first place on the route. A fix with an accuracy above 30 m does not count as off the route.
+- The follower takes a new place on the line up to 30 m from the runner, the same limit as off the route. So each distance either gives a place or counts as off the route.
+- After a pause, the follower searches the whole line, because the runner can continue at another place.
+- The finish needs 3 samples with an accuracy of 20 m or better. When 5 such samples show the runner more than 40 m before the finish and in the direction of the route, the route opens again.
 - A closed route that the runner starts in the middle gets its start there.
 - The frame time and the battery use on a watch are not measured yet (spike 2).
 

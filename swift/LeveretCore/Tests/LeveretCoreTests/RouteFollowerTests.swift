@@ -20,6 +20,8 @@ private struct Runner {
     var follower: RouteFollower
     var time = 1_000.0
     var alerts = 0
+    /// `true` while another haptic plays, so the alert waits.
+    var holdsAlerts = false
     private var last: (Double, Double)?
 
     init(_ line: RouteLine) { follower = RouteFollower(line: line) }
@@ -30,15 +32,21 @@ private struct Runner {
         time += seconds
         let point = geo(east, north)
         let fix = RouteFix(time: time, lat: point.lat, lon: point.lon, accuracyM: accuracy, courseDegrees: course)
-        if follower.update(fix: fix, now: time) { alerts += 1 }
+        if follower.update(fix: fix, now: time) { play() }
         last = (east, north)
     }
 
     mutating func noFix(seconds: Int) {
         for _ in 0..<seconds {
             time += 1
-            if follower.update(fix: nil, now: time) { alerts += 1 }
+            if follower.update(fix: nil, now: time) { play() }
         }
+    }
+
+    private mutating func play() {
+        guard !holdsAlerts else { return }
+        alerts += 1
+        follower.alertPlayed(at: time)
     }
 
     /// Runs through `corners` at 3 m/s. `noise` moves each position a fixed pattern of meters.
@@ -208,6 +216,141 @@ private func near(_ value: Double, _ expected: Double, _ tolerance: Double) -> B
         #expect(runner.alerts == 2)
     }
 
+    @Test func theMinuteBetweenTwoAlertsStartsWhenTheHapticPlays() throws {
+        var runner = Runner(try makeLine([(0, 0), (5000, 0)]))
+        runner.run([(0, 0), (300, 0)])
+        runner.holdsAlerts = true
+        for _ in 0..<20 { runner.stand(300, 50) }
+        #expect(runner.alerts == 0)
+        runner.holdsAlerts = false
+        runner.stand(300, 50)
+        #expect(runner.alerts == 1)
+        // The next alert is due 55 s after the haptic, which is 65 s after the first request.
+        for _ in 0..<45 { runner.stand(300, 5) }
+        for _ in 0..<12 { runner.stand(300, 50) }
+        #expect(runner.alerts == 1)
+        for _ in 0..<6 { runner.stand(300, 5) }
+        for _ in 0..<12 { runner.stand(300, 50) }
+        #expect(runner.alerts == 2)
+    }
+
+    @Test func anAlertThatWaitsEndsWithTheReturnToTheRoute() throws {
+        var runner = Runner(try makeLine([(0, 0), (5000, 0)]))
+        runner.run([(0, 0), (300, 0)])
+        runner.holdsAlerts = true
+        for _ in 0..<12 { runner.stand(300, 50) }
+        for _ in 0..<6 { runner.stand(300, 5) }
+        runner.holdsAlerts = false
+        runner.stand(300, 5)
+        #expect(runner.alerts == 0)
+    }
+
+    /// A run beside a wide road: 40 m from the line with fixes of 45 m, so the live run never was off the route.
+    @Test func theReplayOfAPoorFixGivesNoOffRouteState() throws {
+        let line = try makeLine([(0, 0), (5000, 0)])
+        func positions(accuracyM: Double?, side: Double) -> [RunPosition] {
+            (0..<200).map { RunPosition(elapsedSec: Double($0), point: geo(Double($0) * 3, $0 < 100 ? 0 : side), accuracyM: accuracyM) }
+        }
+        for accuracyM in [45, nil] as [Double?] {
+            var follower = RouteFollower(line: line)
+            follower.replay(positions(accuracyM: accuracyM, side: 40))
+            #expect(follower.guidance.status == .onRoute)
+        }
+        var follower = RouteFollower(line: line)
+        follower.replay(positions(accuracyM: 5, side: 40))
+        #expect(follower.guidance.status == .offRoute)
+        // The haptic played before the interruption, or the runner sees the state on the page.
+        #expect(follower.update(fix: nil, now: 5000) == false)
+        // An old journal still gives the place.
+        var old = RouteFollower(line: line)
+        old.replay(positions(accuracyM: nil, side: 8))
+        #expect(near(old.guidance.distanceLeftM, 4403, 15))
+    }
+
+    @Test func oneBadFixNearTheFinishDoesNotEndTheRoute() throws {
+        var runner = Runner(try makeLine([(0, 0), (5000, 0)]))
+        runner.run([(4000, 0), (4900, 0)])
+        runner.stand(4972, 0, accuracy: 45)
+        #expect(runner.guidance.status == .onRoute)
+        // The follower takes the way back for a GPS jump, so it needs some fixes.
+        for _ in 0..<5 { runner.stand(4909, 0) }
+        #expect(near(runner.guidance.distanceLeftM, 91, 5))
+        runner.run([(4909, 0), (4990, 0)])
+        #expect(runner.guidance.status == .finished)
+    }
+
+    @Test func goodFixesBeforeTheFinishOpenTheRouteAgain() throws {
+        var runner = Runner(try makeLine([(0, 0), (5000, 0)]))
+        runner.run([(4000, 0), (4900, 0)])
+        for _ in 0..<6 { runner.stand(4975, 0) }
+        #expect(runner.guidance.status == .finished)
+        runner.run([(4880, 0), (4920, 0)])
+        #expect(runner.guidance.status == .onRoute)
+        #expect(near(runner.guidance.distanceLeftM, 80, 5))
+    }
+
+    @Test func aCoolDownAfterTheFinishKeepsTheRouteFinished() throws {
+        var straight = Runner(try makeLine([(0, 0), (5000, 0)]))
+        straight.run([(4000, 0), (5000, 0), (5200, 0), (4700, 0)], noise: 2)
+        #expect(straight.guidance.status == .finished)
+        var outAndBack = Runner(try makeLine([(0, 0), (0, 600), (0, 0)]))
+        outAndBack.run([(0, 0), (0, 600), (0, 0), (0, 400)], noise: 2)
+        #expect(outAndBack.guidance.status == .finished)
+        let corners = [(0.0, 0.0), (800, 0), (800, 800), (0, 800), (0, 0)]
+        var loop = Runner(try makeLine(corners))
+        loop.run(corners + [(500, 0)], noise: 2)
+        #expect(loop.guidance.status == .finished)
+        #expect(straight.alerts + outAndBack.alerts + loop.alerts == 0)
+    }
+
+    @Test func theFirstGoodFixAfterAPauseFindsAPlaceFarAhead() throws {
+        var runner = Runner(try makeLine([(0, 0), (5000, 0)]))
+        runner.run([(0, 0), (100, 0)])
+        runner.time += 1200
+        runner.follower.resume()
+        runner.stand(950, 27)
+        #expect(near(runner.guidance.distanceLeftM, 4050, 5))
+        #expect(runner.guidance.status == .onRoute)
+    }
+
+    @Test func aPauseOnAnOutAndBackKeepsTheLeg() throws {
+        // The way back is 6 m beside the way out, so the noise of one fix can be nearer to the wrong leg.
+        var runner = Runner(try makeLine([(0, 0), (0, 1000), (6, 1000), (6, 0)]))
+        runner.run([(0, 0), (0, 700)])
+        runner.time += 300
+        runner.follower.resume()
+        runner.stand(6, 703)
+        #expect(near(runner.guidance.distanceLeftM, 1303, 15))
+    }
+
+    /// The runner takes a shortcut to a place `side` meters beside the line, 850 m ahead.
+    @Test(arguments: [20.0, 24.9, 25.1, 27, 29.9, 30.1, 33])
+    func eachDistanceGivesAPlaceOrAnOffRouteStateWithinTwelveSamples(side: Double) throws {
+        var runner = Runner(try makeLine([(0, 0), (5000, 0)]))
+        runner.run([(0, 0), (100, 0)])
+        for second in 0..<14 { runner.stand(950 + Double(second), side) }
+        if side <= 30 {
+            #expect(runner.guidance.status == .onRoute)
+            #expect(near(runner.guidance.distanceLeftM, 4040, 15))
+        } else {
+            #expect(runner.guidance.status == .offRoute)
+        }
+    }
+
+    @Test func theFirstReturnNeedsThreeSamplesBelowTwentyFiveMeters() throws {
+        var runner = Runner(try makeLine([(0, 0), (5000, 0)]))
+        for _ in 0..<10 { runner.stand(300, 40) }
+        #expect(runner.guidance.status == .offRoute)
+        for _ in 0..<4 { runner.stand(300, 28) }
+        #expect(runner.guidance.status == .offRoute)
+        runner.stand(300, 20)
+        runner.stand(300, 20)
+        #expect(runner.guidance.status == .offRoute)
+        runner.stand(300, 20)
+        #expect(runner.guidance.status == .onRoute)
+        #expect(near(runner.guidance.distanceLeftM, 4700, 5))
+    }
+
     @Test func aShortGpsJumpChangesNothing() throws {
         var runner = Runner(try makeLine([(0, 0), (5000, 0)]))
         runner.run([(0, 0), (900, 0)])
@@ -297,6 +440,29 @@ private func near(_ value: Double, _ expected: Double, _ tolerance: Double) -> B
         }
         #expect(runner.alerts == 0)
         #expect(near(runner.guidance.progress, 0.9, 0.02))
+    }
+
+    /// The first fix after a pause and the start in the middle of a loop search the full line on the main actor.
+    @Test func theFullSearchOnTheLongestLineIsFast() throws {
+        let corners = (0..<4999).map { index -> (Double, Double) in
+            let angle = Double(index) / 4999 * 2 * .pi
+            return (3000 * sin(angle), 3000 * cos(angle))
+        }
+        let line = try makeLine(corners + [corners[0]])
+        var micros: [Double] = []
+        let clock = ContinuousClock()
+        for sample in 0..<100 {
+            let start = corners[(sample * 37 + 500) % 4500]
+            let point = geo(start.0, start.1)
+            var follower = RouteFollower(line: line)
+            let fix = RouteFix(time: 1, lat: point.lat, lon: point.lon, accuracyM: 5, courseDegrees: 90)
+            let duration = clock.measure { _ = follower.update(fix: fix, now: 1) }
+            #expect(follower.guidance.status == .onRoute)
+            micros.append(Double(duration.components.attoseconds) / 1e12)
+        }
+        micros.sort()
+        print("route start, 5000 points: n=\(micros.count) p50=\(micros[50]) us p95=\(micros[95]) us max=\(micros[99]) us")
+        #expect(micros[50] < 100_000)
     }
 
     /// Prints the time of one step. The limit is far above the measured time, so a slow test machine passes.

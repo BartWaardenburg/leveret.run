@@ -120,10 +120,14 @@ Each step writes with a condition, so a replay is safe.
 
 - The watch asks for `GET /prepared-runs`. When the server answers 404, it asks for `GET /runs/next`.
 - The watch keeps version 2 without routes in one file, and each route in `routes/<routeId>-<hash>.json`. A route from the API and a route from the phone write the same file.
-- The watch refuses a route whose line does not match its hash. It removes a route file that no prepared run names, but not the route of the active run or of an interrupted run.
+- The newest document wins. The time of the server (`generatedAt`) decides when both documents have one. Else a context needs a later time than the held document, and an answer counts only when its request started after the last accepted document.
+- The watch refuses a route file above 256 KB before it reads the file. A line of 5 000 points, the most that the watch accepts, needs about 140 KB in the worst case. The watch also refuses a route whose line does not match its hash.
+- The watch finds a route file by its hash when no file has the identifier of the route. So two routes with the same line need one file.
+- The watch removes a route file that no prepared run names, but not the route of the active run or of an interrupted run.
 - The watch compares the date of each run with its own calendar day, so the labels are right after midnight without a connection. A run of an earlier day goes to the end of the list.
 - A context with a higher `changeSeq` replaces the account settings. A context with an equal `changeSeq` replaces them only when a value changed and the context is not older, because a new fitted critical power does not raise `changeSeq`.
-- A context for another account, or with an empty account, removes the prepared runs, the routes and the account settings from the watch. This rule needs an earlier context for the account of the watch, so a watch that paired with a code keeps its runs. The token and the upload queue stay, so each recording still goes to its owner.
+- A context for another account, or with an empty account, removes the prepared runs, the routes and the account settings from the watch. This rule needs an earlier context for the account of the watch, so a watch that paired with a code keeps its runs. The token and the upload queue stay, so each recording still goes to its owner. For an interrupted run, see [0005](0005-watch-recorder-and-sensors.md).
+- A new credential for the same account keeps this state. Only a context for the account shows the prepared runs again.
 - The recording header holds the time zone of the watch at the start of the run.
 
 ### Edits and conflicts

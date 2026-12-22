@@ -17,12 +17,12 @@ struct RootView: View {
             } else {
                 switch model.pairing {
                 case .paired:
-                    if let interrupted = model.interrupted {
+                    if let offered = model.offeredRun {
                         InterruptedRunView(
-                            run: interrupted,
+                            run: offered,
                             queuedCount: model.uploads.count,
                             saveFailed: model.interruptedSaveFailed,
-                            resume: { resume(interrupted) },
+                            resume: resumeInterrupted,
                             save: saveInterrupted
                         )
                     } else {
@@ -40,6 +40,10 @@ struct RootView: View {
             RunCommandRouter.shared.connect { handle($0) }
             phoneLink.start(model: model, settings: settings)
         }
+        .onChange(of: model.savedWithoutChoice, initial: true) { _, count in
+            guard count > 0 else { return }
+            Task { await WorkoutRecovery.finishRecoveredSession() }
+        }
     }
 
     private func makeSession(_ plan: RunPlan) -> RunSession {
@@ -50,7 +54,8 @@ struct RootView: View {
     ///
     /// When the journal does not open, the run is saved as is. No run then owns the recovered
     /// workout session, so the watch ends it.
-    private func resume(_ interrupted: InterruptedRun) {
+    private func resumeInterrupted() {
+        guard let interrupted = model.runToResume else { return }
         do {
             let session = try RunSession(
                 resuming: interrupted,
@@ -91,7 +96,7 @@ struct RootView: View {
                 }
                 return
             }
-            guard model.pairing == .paired, model.interrupted == nil else { return }
+            guard model.pairing == .paired, model.offeredRun == nil else { return }
             let session = makeSession(plan(for: style))
             run = session
             Task { await session.start() }
@@ -642,7 +647,7 @@ struct PlanRouteRow: View {
     enum State: Equatable {
         case none
         case missing
-        case ready(WatchModel.RouteSummary)
+        case ready(WatchRouteIndex.Summary)
     }
 
     let state: State
@@ -669,14 +674,14 @@ struct PlanRouteRow: View {
         }
     }
 
-    private func name(_ route: WatchModel.RouteSummary) -> some View {
+    private func name(_ route: WatchRouteIndex.Summary) -> some View {
         Text(route.name)
             .watchFont(.text(.medium), size: 14)
             .foregroundStyle(Tokens.Watch.label)
             .lineLimit(1)
     }
 
-    private func length(_ route: WatchModel.RouteSummary) -> some View {
+    private func length(_ route: WatchRouteIndex.Summary) -> some View {
         Text("\(WatchFormat.kilometers(route.distanceM, decimals: 1)) km")
             .watchFont(.number, size: 14)
             .foregroundStyle(Tokens.Watch.label)

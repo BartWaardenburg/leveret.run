@@ -3,21 +3,22 @@ import Foundation
 extension Components.Schemas.PreparedRunSet {
     /// Reads a body of `GET /prepared-runs` or of `GET /runs/next`, or returns `nil` for other data.
     ///
-    /// `generatedAt` and `today` fill the two fields that version 1 does not have.
-    public static func decode(
-        _ data: Data, generatedAt: Int64, today: String, keepingRoutesOf cached: Self? = nil
-    ) -> Self? {
+    /// `today` fills a field that version 1 does not have.
+    public static func decode(_ data: Data, today: String, keepingRoutesOf cached: Self? = nil) -> Self? {
         let decoder = JSONDecoder()
         if let document = try? decoder.decode(Self.self, from: data) { return document }
         guard let document = try? decoder.decode(Components.Schemas.PreparedRuns.self, from: data) else { return nil }
-        return Self(document, generatedAt: generatedAt, today: today).keepingRoutes(of: cached)
+        return Self(document, today: today).keepingRoutes(of: cached)
     }
 
-    /// Converts version 1. It has no routes and no planned totals.
-    public init(_ document: Components.Schemas.PreparedRuns, generatedAt: Int64, today: String) {
+    /// The time that the server made the document, or `nil` for a converted version 1.
+    public var serverMs: Int64? { generatedAt > 0 ? generatedAt : nil }
+
+    /// Converts version 1. It has no routes, no planned totals and no time of the server.
+    public init(_ document: Components.Schemas.PreparedRuns, today: String) {
         self.init(
             version: ._2,
-            generatedAt: generatedAt,
+            generatedAt: 0,
             today: today,
             runs: document.runs.map { run in
                 Components.Schemas.PreparedRunV2(

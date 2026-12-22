@@ -128,26 +128,39 @@ public struct WatchAppliedSettings: Codable, Hashable, Sendable {
     }
 }
 
-/// The account of the phone as the watch knows it from the contexts.
+/// The account of the phone as the watch knows it from the contexts and the credentials.
 ///
 /// The watch keeps its own token, so its recordings still upload to their owner after a sign-out on the phone.
 /// The prepared runs and the routes belong to the account of the phone: when that account leaves, the watch
 /// removes them and asks for no new ones until the account comes back.
 public struct WatchPhoneAccount: Codable, Hashable, Sendable {
+    /// The account on the phone against the account of the watch.
+    public enum Presence: String, Codable, Hashable, Sendable {
+        /// The account of the watch, or an account that the watch does not follow.
+        case owner
+        /// The phone has no account.
+        case signedOut
+        /// The phone has another account.
+        case other
+    }
+
     public enum Action: Hashable, Sendable {
         /// The context is for the account of the watch.
         case apply
-        /// The phone left the account of the watch. Remove the prepared runs and the routes.
+        /// The phone left the account of the watch, or went from no account to another one.
+        /// Remove the prepared runs and the routes.
         case removePlan
         case ignore
     }
 
-    /// The account of the watch, after a context for it arrived.
+    /// The account that the phone and the watch had in common last.
     private var linked: String?
-    /// `true` after the phone left the account of the watch.
-    public private(set) var hidesPlan = false
+    public private(set) var presence: Presence = .owner
 
     public init() {}
+
+    /// `true` after the phone left the account of the watch.
+    public var hidesPlan: Bool { presence != .owner }
 
     /// Takes the account of a context. An empty `contextAccount` is a phone without an account.
     ///
@@ -156,12 +169,87 @@ public struct WatchPhoneAccount: Codable, Hashable, Sendable {
         guard let owner else { return .ignore }
         if contextAccount == owner {
             linked = owner
-            hidesPlan = false
+            presence = .owner
             return .apply
         }
         guard linked == owner else { return .ignore }
-        linked = nil
-        hidesPlan = true
+        let next: Presence = contextAccount.isEmpty ? .signedOut : .other
+        guard next != presence else { return .ignore }
+        presence = next
         return .removePlan
+    }
+
+    /// Takes a credential of the phone for `owner`, so the phone had that account when it sent the credential.
+    ///
+    /// A renewal for the same account changes nothing. A credential can arrive after the context of the next
+    /// account, so only a context shows the plan again.
+    public mutating func link(owner: String) {
+        guard linked != owner else { return }
+        linked = owner
+        presence = .owner
+    }
+}
+
+/// The order of the documents with prepared runs that reach the watch: answers of the server and contexts of the phone.
+///
+/// The time of the server decides when both documents have one. Else a context must have a later time than the held
+/// document, and an answer must belong to a request that started after the last accepted document.
+public struct WatchPlanOrder: Codable, Hashable, Sendable {
+    /// The time of the held document on the watch or the phone, in milliseconds since 1970.
+    public private(set) var acceptedAtMs: Int64?
+    /// The time that the server gave the held document.
+    private var serverMs: Int64?
+    /// The number of the last request or context.
+    private var count = 0
+    private var acceptedCount = 0
+
+    private enum CodingKeys: String, CodingKey {
+        case acceptedAtMs = "generatedAtMs"
+        case serverMs = "serverGeneratedAtMs"
+    }
+
+    public init() {}
+
+    /// Starts a request. Give the result to ``acceptAnswer(request:serverMs:nowMs:)``.
+    public mutating func startRequest() -> Int {
+        count += 1
+        return count
+    }
+
+    /// Returns `true` when the answer of `request` replaces the held document.
+    /// `serverMs` is `nil` for a document of version 1.
+    public mutating func acceptAnswer(request: Int, serverMs incoming: Int64?, nowMs: Int64) -> Bool {
+        if let incoming, let serverMs {
+            guard incoming >= serverMs else { return false }
+        } else {
+            guard request > acceptedCount else { return false }
+        }
+        acceptedCount = max(acceptedCount, request)
+        serverMs = incoming
+        acceptedAtMs = nowMs
+        return true
+    }
+
+    /// Returns `true` when a context with the time `contextMs` replaces the held document.
+    ///
+    /// A document with the same time of the server is refused: the phone can remove runs from it to fit the link.
+    public mutating func acceptContext(contextMs: Int64, serverMs incoming: Int64?) -> Bool {
+        if let incoming, let serverMs {
+            guard incoming > serverMs else { return false }
+        } else if let acceptedAtMs {
+            guard contextMs > acceptedAtMs else { return false }
+        }
+        count += 1
+        acceptedCount = count
+        serverMs = incoming
+        acceptedAtMs = contextMs
+        return true
+    }
+
+    /// Forgets the held document. A request that runs now stays older than the next accepted document.
+    mutating func reset() {
+        acceptedAtMs = nil
+        serverMs = nil
+        acceptedCount = count
     }
 }

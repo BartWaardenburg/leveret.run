@@ -52,12 +52,50 @@ private let heath = WatchRouteDocument(id: "route_heath", hash: lineHash, name: 
         #expect(store.routes() == [heath])
     }
 
-    @Test func pruneKeepsTheNamedRoutesAndRemoveAllLeavesNone() {
+    /// The store must not read or hash the file. A hash of 8 MiB takes more than a second in a debug build.
+    @Test func aFileThatIsTooLargeCostsNoTime() throws {
+        let store = makeStore()
+        try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+        let huge = String(repeating: "A", count: 8 * 1024 * 1024)
+        let body = Data(#"{"id":"huge","hash":"0123456789abcdef","name":"Huge","distanceM":1,"polyline":"\#(huge)"}"#.utf8)
+        try body.write(to: store.directory.appendingPathComponent("huge-0123456789abcdef.json"))
+        let time = ContinuousClock().measure {
+            #expect(store.routes().isEmpty)
+            #expect(store.load(id: "huge", hash: "0123456789abcdef") == nil)
+            #expect(!store.save(WatchRouteDocument(id: "huge", hash: "0123456789abcdef", name: "Huge", distanceM: 1, polyline: huge)))
+        }
+        print("route file of 8 MiB: \(time)")
+        #expect(time < .milliseconds(200))
+    }
+
+    @Test func aRouteWithTheLineOfAnotherRouteUsesItsFile() {
+        let store = makeStore()
+        #expect(store.save(heath))
+        #expect(store.load(id: "route_same_line", hash: lineHash)?.polyline == line)
+        store.prune(keeping: [WatchRouteFile(routeId: "route_same_line", hash: lineHash)])
+        #expect(store.load(id: "route_same_line", hash: lineHash) != nil)
+        #expect(store.load(id: "route_same_line", hash: "0123456789abcdef") == nil)
+    }
+
+    @Test func theIndexFindsARouteByItsFileAndThenByItsLine() {
+        var renamed = heath
+        renamed.id = "route_b"
+        renamed.name = "Evening loop"
+        let index = WatchRouteIndex([heath, renamed])
+        #expect(index[WatchRouteFile(routeId: "route_b", hash: lineHash)]?.name == "Evening loop")
+        #expect(index[WatchRouteFile(routeId: "route_c", hash: lineHash)]?.name == "Heath loop")
+        #expect(index[WatchRouteFile(routeId: "route_heath", hash: "0123456789abcdef")] == nil)
+        #expect(index.hashes == [lineHash])
+    }
+
+    @Test func pruneKeepsTheNamedLinesAndRemoveAllLeavesNone() {
         let store = makeStore()
         var other = heath
         other.id = "route_other"
+        other.polyline = "_p~iF~ps|U_ulLnnqC"
+        other.hash = WatchRouteDocument.hash(of: other.polyline)
         #expect(store.save(heath) && store.save(other))
-        store.prune(keeping: [WatchRouteFile(routeId: "route_other", hash: lineHash)])
+        store.prune(keeping: [WatchRouteFile(routeId: "route_other", hash: other.hash)])
         #expect(store.routes().map(\.id) == ["route_other"])
         store.removeAll()
         #expect(store.routes().isEmpty)

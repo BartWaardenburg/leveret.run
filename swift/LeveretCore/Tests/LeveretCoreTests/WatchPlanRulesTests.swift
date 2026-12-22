@@ -114,10 +114,82 @@ import Testing
         #expect(phone.receive(contextAccount: "", owner: "a") == .removePlan)
     }
 
+    @Test func aSignOutAndThenAnotherAccountAreTwoChanges() {
+        var phone = WatchPhoneAccount()
+        #expect(phone.receive(contextAccount: "a", owner: "a") == .apply)
+        #expect(phone.receive(contextAccount: "", owner: "a") == .removePlan)
+        #expect(phone.presence == .signedOut)
+        #expect(phone.receive(contextAccount: "b", owner: "a") == .removePlan)
+        #expect(phone.presence == .other)
+    }
+
+    @Test func aRenewalOfTheCredentialKeepsTheAccountOfThePhone() {
+        var phone = WatchPhoneAccount()
+        #expect(phone.receive(contextAccount: "a", owner: "a") == .apply)
+        phone.link(owner: "a")
+        #expect(phone.receive(contextAccount: "b", owner: "a") == .removePlan)
+        // A credential for A that arrives after the context of B does not show the plan of A.
+        phone.link(owner: "a")
+        #expect(phone.hidesPlan)
+        #expect(phone.receive(contextAccount: "a", owner: "a") == .apply)
+    }
+
+    @Test func aCredentialLinksTheAccountBeforeTheFirstContext() {
+        var phone = WatchPhoneAccount()
+        phone.link(owner: "a")
+        #expect(!phone.hidesPlan)
+        #expect(phone.receive(contextAccount: "b", owner: "a") == .removePlan)
+        phone.link(owner: "b")
+        #expect(!phone.hidesPlan)
+    }
+
     @Test func aWatchThatPairedWithACodeKeepsItsPlan() {
         var phone = WatchPhoneAccount()
         #expect(phone.receive(contextAccount: "b", owner: "a") == .ignore)
         #expect(!phone.hidesPlan)
         #expect(phone.receive(contextAccount: "a", owner: nil) == .ignore)
+    }
+}
+
+@Suite struct WatchPlanOrderTests {
+    @Test func anAnswerOlderThanTheContextIsRefused() {
+        var order = WatchPlanOrder()
+        let request = order.startRequest()
+        #expect(order.acceptContext(contextMs: 500, serverMs: 200) == true)
+        #expect(order.acceptAnswer(request: request, serverMs: 100, nowMs: 900) == false)
+        #expect(order.acceptedAtMs == 500)
+        // The time of the server decides, not the start of the request.
+        #expect(order.acceptAnswer(request: request, serverMs: 300, nowMs: 901) == true)
+        #expect(order.acceptContext(contextMs: 9_999, serverMs: 250) == false)
+        #expect(order.acceptContext(contextMs: 9_999, serverMs: 300) == false)
+        #expect(order.acceptContext(contextMs: 10_000, serverMs: 301) == true)
+    }
+
+    @Test func withoutATimeOfTheServerTheStartOfTheRequestDecides() {
+        var order = WatchPlanOrder()
+        let early = order.startRequest()
+        #expect(order.acceptContext(contextMs: 500, serverMs: nil) == true)
+        #expect(order.acceptAnswer(request: early, serverMs: nil, nowMs: 900) == false)
+        #expect(order.acceptAnswer(request: early, serverMs: 100, nowMs: 900) == false)
+        let late = order.startRequest()
+        #expect(order.acceptAnswer(request: late, serverMs: nil, nowMs: 901) == true)
+        #expect(order.acceptContext(contextMs: 901, serverMs: nil) == false)
+        #expect(order.acceptContext(contextMs: 902, serverMs: nil) == true)
+    }
+
+    @Test func twoAnswersKeepTheLaterRequest() {
+        var order = WatchPlanOrder()
+        let first = order.startRequest(), second = order.startRequest()
+        #expect(order.acceptAnswer(request: second, serverMs: nil, nowMs: 10) == true)
+        #expect(order.acceptAnswer(request: first, serverMs: nil, nowMs: 11) == false)
+    }
+
+    @Test func theFileOfAnInstalledBuildReads() throws {
+        var order = try JSONDecoder().decode(WatchPlanOrder.self, from: Data(#"{"generatedAtMs":500}"#.utf8))
+        #expect(order.acceptedAtMs == 500)
+        #expect(order.acceptContext(contextMs: 500, serverMs: 900) == false)
+        #expect(order.acceptContext(contextMs: 501, serverMs: 900) == true)
+        let copy = try JSONDecoder().decode(WatchPlanOrder.self, from: JSONEncoder().encode(order))
+        #expect(copy.acceptedAtMs == 501)
     }
 }
