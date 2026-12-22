@@ -6,7 +6,7 @@ This folder holds the Xcode project with three targets:
 - `LeveretWatch`: an independent watch app, bundle identifier `run.leveret.app.watch`. The iPhone app embeds it, but the watch app can also install alone.
 - `LeveretWidgets`: the WidgetKit extension of the iPhone app, bundle identifier `run.leveret.app.widgets`. The iPhone app embeds it. It holds the Home Screen widgets and the Live Activity.
 
-The targets use the local packages in `swift/LeveretCore`, `swift/LeveretDevice` and `swift/LeveretAPI`.
+The targets use the local packages in `swift/LeveretCore`, `swift/LeveretDevice` and `swift/LeveretAPI`. The `Leveret` target also links MapLibre Native 7.1.0 from `https://github.com/maplibre/maplibre-gl-native-distribution`. The watch app and the widgets do not link MapLibre.
 
 ## Folders
 
@@ -23,7 +23,7 @@ Each source folder is a synchronized folder. Xcode compiles each Swift file in t
 
 The phone and the widget extension share the App Group `group.run.leveret.shared`. The phone writes `shared-snapshot.json` there, and the widgets read it. The phone also has the associated domain `webcredentials:leveret.run` and HealthKit.
 
-A build with `CODE_SIGNING_ALLOWED=NO` has no entitlements. The App Group container, passkeys and HealthKit are then not available, and the app uses its fallbacks.
+A build with `CODE_SIGNING_ALLOWED=NO` has no entitlements. The App Group container, passkeys and HealthKit are then not available, and the app uses its fallbacks. The Keychain also refuses the session, so the manual sign-in fails. To sign in on a simulator, build with an ad-hoc signature: `CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=`.
 
 ## Project file
 
@@ -40,6 +40,43 @@ To check that the committed project matches `project.yml`, run this command from
 ```sh
 apps/ios/scripts/generate-project.sh && git diff --exit-code apps/ios/Leveret.xcodeproj apps/ios/Config
 ```
+
+## Swift packages
+
+MapLibre Native is one binary XCFramework of about 170 MB with a pinned checksum. The first resolve downloads it from GitHub. SwiftPM then keeps it in `~/Library/Caches/org.swift.swiftpm/artifacts/`, so later resolves do not download it again.
+
+Resolve the packages as a separate step before a build. Run the command again when it fails, up to 3 times:
+
+```sh
+xcodebuild -resolvePackageDependencies -project apps/ios/Leveret.xcodeproj -scheme Leveret
+```
+
+Run one resolve at a time. Two resolves at the same time wait for the same artifact lock.
+
+`Leveret.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` pins the remote packages. Commit it with each package change.
+
+## Maps
+
+The map style is `Leveret/Resources/leveret-map-style.json`. `pnpm tokens:write` writes it from `packages/tokens/src/mapStyle.ts`. Do not edit the file by hand.
+
+`MapStyleLoader` fills the tile and glyph templates of the style, and `LeveretMapView` draws it with MapLibre. `RouteMapSurface` picks the source of a map in this order:
+
+1. An offline pack on the iPhone that covers the route.
+2. The tiles of the server, when the iPhone has a connection and `GET /map/manifest` reports `available: true`.
+3. The drawn route without map tiles.
+
+The demo has no server, so it draws the route without tiles unless a pack covers the route.
+
+An offline pack holds the tiles of a corridor along one saved route, at zoom 8 to 15. `OfflineTileStore` keeps the packs in `Application Support/OfflineTiles/`, and the device backup excludes this folder:
+
+| Path | Content |
+| --- | --- |
+| `<regionId>/manifest.json` | The `OfflinePackManifest` of a finished pack |
+| `<regionId>/<z>/<x>/<y>.mvt` | One tile. An empty file is a tile without data. |
+| `<regionId>.partial/` | The tiles of a running or a failed download |
+| `_shared/fonts/<fontstack>/<range>.pbf` | The glyph files of the labels, for all packs |
+
+A pack draws with zero network: the style, the tiles and the glyphs are local `file://` URLs. A sign-out removes the packs, because a pack holds the name and the area of a route.
 
 ## Build
 
