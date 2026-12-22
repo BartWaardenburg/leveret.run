@@ -5,13 +5,18 @@
 ///
 /// - a response never replaces a value of a later write or of a later refresh;
 /// - the totals (fitness and records) count as current only when both come from a refresh that started after the
-///   last change of the measured values of the runs.
+///   last change of the measured values of the runs;
+/// - the totals of a refresh count only when the phone took the runs of the same refresh. Without them, the totals
+///   can describe a change of another client that the runs on the phone do not show.
 ///
 /// The phone stores the numbers with the cached documents, so both rules also hold after a restart.
 public struct AccountVersions: Equatable, Sendable {
     /// A document with its own request.
     public enum Document: Hashable, Sendable {
         case runs, nextRuns, fitness, records, shoes, routes, stretches, settings, plan
+
+        /// `true` for a document that the server computes from the runs.
+        var isTotal: Bool { self == .fitness || self == .records }
     }
 
     private var counter = 0
@@ -56,9 +61,12 @@ public struct AccountVersions: Equatable, Sendable {
 
     /// Takes the response of `document` from the request `number`.
     ///
-    /// Returns `false` when a later write or a later request gave the value on the phone. The caller then drops the response.
+    /// Returns `false` when a later write or a later request gave the value on the phone. A total also gives `false`
+    /// when the runs on the phone are not from the request `number`, so take the runs first.
+    /// The caller drops a refused response.
     public mutating func accept(_ document: Document, from number: Int) -> Bool {
         guard number > version(of: document) else { return false }
+        if document.isTotal, version(of: .runs) != number { return false }
         held[document] = number
         return true
     }

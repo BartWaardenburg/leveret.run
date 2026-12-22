@@ -56,10 +56,46 @@ private func takeAll(_ versions: inout AccountVersions) {
     #expect(!versions.totalsAreCurrent)
 
     let late = versions.beginRefresh()
-    _ = take(&versions, [.fitness], from: late)
+    _ = take(&versions, [.runs, .fitness], from: late)
     #expect(!versions.totalsAreCurrent)
     _ = take(&versions, [.records], from: late)
     #expect(versions.totalsAreCurrent)
+}
+
+@Test func theTotalsOfARefreshCountOnlyWithItsRuns() {
+    var versions = AccountVersions()
+    takeAll(&versions)
+    // A trim on this phone. The totals of its refresh fail.
+    versions.recordWrite(.runs)
+    versions.recordMeasuredChange()
+    // Another client changes the run. The next refresh gives both totals, but its runs fail.
+    let withoutRuns = versions.beginRefresh()
+    let refused = take(&versions, [.fitness, .records], from: withoutRuns)
+    #expect(refused == [false, false])
+    #expect(!versions.totalsAreCurrent)
+
+    // A write during the refresh keeps its runs out, so its totals stay out too.
+    let overtaken = versions.beginRefresh()
+    versions.recordWrite(.runs)
+    let late = take(&versions, [.runs, .fitness, .records], from: overtaken)
+    #expect(late == [false, false, false])
+
+    takeAll(&versions)
+    #expect(versions.totalsAreCurrent)
+}
+
+@Test func aRunListWithoutATotalKeepsTheTotalsOnlyForTheSameRuns() {
+    var versions = AccountVersions()
+    takeAll(&versions)
+    let sameRuns = versions.beginRefresh()
+    _ = take(&versions, [.runs, .fitness], from: sameRuns)
+    #expect(versions.totalsAreCurrent)
+
+    let otherRuns = versions.beginRefresh()
+    _ = take(&versions, [.runs], from: otherRuns)
+    versions.recordMeasuredChange()
+    _ = take(&versions, [.fitness], from: otherRuns)
+    #expect(!versions.totalsAreCurrent)
 }
 
 @Test func anEditWithoutAMeasuredChangeKeepsTheTotals() {

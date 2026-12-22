@@ -218,8 +218,8 @@ final class LeveretPhoneModel {
             beginSession(api: PhoneAPI(baseURL: server, token: stored.token), session: stored)
             removeOtherCaches(keeping: stored)
             loadCache()
-            await refresh()
-            if stored.userId == nil { await identifySession() }
+            await refreshDocuments()
+            await identifySession()
         } else {
             loadDemo()
         }
@@ -229,7 +229,7 @@ final class LeveretPhoneModel {
     /// Stores the address and the token, clears the cache and loads the account.
     ///
     /// After the first refresh the phone asks `GET /auth/session` for the account, because the watch relay
-    /// accepts only recordings of that account.
+    /// accepts only recordings of that account. Without an answer, each later good refresh asks again.
     func connect(server: String, token: String) async -> Bool {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         let stored = StoredSession(token: trimmed, method: .manual)
@@ -241,7 +241,7 @@ final class LeveretPhoneModel {
         clearCache()
         clearState()
         beginSession(api: PhoneAPI(baseURL: url, token: trimmed), session: stored)
-        await refresh()
+        await refreshDocuments()
         await identifySession()
         return true
     }
@@ -384,9 +384,13 @@ final class LeveretPhoneModel {
         return .signedIn
     }
 
-    /// Asks `GET /auth/session` for the account and the device of a manual session, and stores them.
+    /// Asks `GET /auth/session` for the account and the device of a session without an account, and stores them.
+    ///
+    /// The cache, the stored session and the session in memory change their owner together or not at all. A stored
+    /// session with another owner than the cache makes the next start remove the cache. After a failure the session
+    /// stays without an account, and the next good refresh tries again.
     private func identifySession() async {
-        guard let current = session, let server = api?.baseURL else { return }
+        guard let current = session, current.userId == nil, let server = api?.baseURL else { return }
         let epoch = sessionEpoch
         let info: SessionInfo
         do {
@@ -395,27 +399,37 @@ final class LeveretPhoneModel {
             if error == .unauthorized, epoch == sessionEpoch { signInRequired = true }
             return
         }
-        guard epoch == sessionEpoch, session?.token == current.token else { return }
+        guard epoch == sessionEpoch, session == current else { return }
         let identified = current.identified(userId: info.userId, deviceId: info.deviceId, expiresAtMs: info.expiresAt)
-        if PhoneCredentials.update(identified) {
-            storageFailures["credentials"] = nil
-        } else {
+        guard moveCache(from: current, to: identified) else { return }
+        guard PhoneCredentials.update(identified) else {
             storageFailures["credentials"] = "The session is not stored on this iPhone"
+            moveCache(from: identified, to: current)
+            return
         }
-        adoptOwner(identified, after: current)
+        storageFailures["credentials"] = nil
+        moveWifiChoice(from: current, to: identified)
         session = identified
         bridges?.sessionChanged()
     }
 
-    /// Gives the cache and the Wi-Fi choice of the session `old` to the account that the server named.
-    private func adoptOwner(_ identified: StoredSession, after old: StoredSession) {
-        guard identified.ownerScope != old.ownerScope else { return }
+    /// Gives the cache of the owner `old` to the owner `new`. Returns `false` when the file system refused the move.
+    ///
+    /// After a refusal the cache stays in use in its folder, so no change is lost and the storage warning stays off.
+    @discardableResult
+    private func moveCache(from old: StoredSession, to new: StoredSession) -> Bool {
         do {
-            try caches.move(from: old.ownerScope, to: identified.ownerScope)
-            cache = caches.cache(scope: identified.ownerScope)
+            try caches.move(from: old.ownerScope, to: new.ownerScope)
         } catch {
-            storageFailures["cache"] = Self.reason(error)
+            log(.failed, Self.reason(error))
+            return false
         }
+        cache = caches.cache(scope: new.ownerScope)
+        return true
+    }
+
+    /// Gives the Wi-Fi choice of the session `old` to the account that the server named.
+    private func moveWifiChoice(from old: StoredSession, to identified: StoredSession) {
         if let wifiOnlyChoice {
             UserDefaults.standard.set(wifiOnlyChoice, forKey: Self.wifiOnlyKey(identified))
         } else {
@@ -435,11 +449,17 @@ final class LeveretPhoneModel {
         }
     }
 
+    /// Fetches every document. After a good refresh, a session without an account asks the server for its account.
+    func refresh() async {
+        await refreshDocuments()
+        if case .synced = sync { await identifySession() }
+    }
+
     /// Fetches every document. A document that fails keeps its local copy.
     ///
     /// A response never replaces a value of a later write or of a later refresh. When a write overtook the newest
     /// refresh, the phone fetches again.
-    func refresh() async {
+    private func refreshDocuments() async {
         guard let api else {
             sync = .synced(now())
             sharedStateDidChange()
@@ -485,8 +505,10 @@ final class LeveretPhoneModel {
             persist(nextRuns, "next-runs")
             persist(preparedRunsDocument, "next-runs-document")
         }
-        apply(results.account.fitness, .fitness, &intake) { fitnessReport = $0; persist($0, "fitness", version: number) }
-        apply(results.account.records, .records, &intake) { recordsReport = $0; persist($0, "records", version: number) }
+        if let totals = results.account.totals {
+            apply(totals.fitness, .fitness, &intake) { fitnessReport = $0; persist($0, "fitness", version: number) }
+            apply(totals.records, .records, &intake) { recordsReport = $0; persist($0, "records", version: number) }
+        }
         apply(results.shoes, .shoes, &intake) { shoes = $0; persist(shoes, "shoes") }
         var fetchedRoutes = false
         apply(results.routes, .routes, &intake) { routes = $0; persist(routes, "routes"); fetchedRoutes = true }
@@ -514,16 +536,22 @@ final class LeveretPhoneModel {
 
     /// The runs, and the totals from requests that started after the answer with the runs.
     private struct AccountRuns: Sendable {
+        struct Totals: Sendable {
+            let fitness: Result<FitnessReport, PhoneAPIError>
+            let records: Result<RecordsReport, PhoneAPIError>
+        }
+
         let runs: Result<[RunRecord], PhoneAPIError>
-        let fitness: Result<FitnessReport, PhoneAPIError>
-        let records: Result<RecordsReport, PhoneAPIError>
+        /// `nil` when the runs did not arrive. The phone then asks for no totals, because it cannot take them.
+        let totals: Totals?
     }
 
     private nonisolated static func runsThenTotals(_ api: PhoneAPI) async -> AccountRuns {
         let runs = await attempt { () async throws(PhoneAPIError) in try await api.runs() }
+        guard case .success = runs else { return AccountRuns(runs: runs, totals: nil) }
         async let fitness = attempt { () async throws(PhoneAPIError) in try await api.fitness() }
         async let records = attempt { () async throws(PhoneAPIError) in try await api.records() }
-        return AccountRuns(runs: runs, fitness: await fitness, records: await records)
+        return AccountRuns(runs: runs, totals: .init(fitness: await fitness, records: await records))
     }
 
     // MARK: Runs
@@ -563,6 +591,17 @@ final class LeveretPhoneModel {
         return cached
     }
 
+    /// Gives the samples `held` to the summary `updated` from an edit, in memory and in the cache.
+    ///
+    /// The samples belong to it only when the edit left the measured values equal and the list has the summary.
+    private func keepDetail(_ held: RunDetail, for updated: RunRecord) {
+        guard held.run.measured == updated.measured, run(id: updated.id) == updated else { return }
+        var detail = held
+        detail.run = updated
+        details[updated.id] = detail
+        persist(detail, Self.detailKey(updated.id))
+    }
+
     /// Sends the changes of a run. Returns `true` when the server accepted them.
     @discardableResult
     func updateRun(id: String, patch: RunPatch) async -> Bool {
@@ -580,8 +619,10 @@ final class LeveretPhoneModel {
         } else {
             updated = patch.applied(to: current)
         }
+        let held = run(id: id).flatMap(heldDetail)
         // The server sends the present values of the run, which another client can have trimmed.
         if replaceRun(updated) { Task { await refresh() } }
+        if let held { keepDetail(held, for: updated) }
         log(.edited, updated.displayTitle)
         return true
     }
@@ -1652,7 +1693,6 @@ final class LeveretPhoneModel {
         guard let index = runs.firstIndex(where: { $0.id == updated.id }), updated.changeSeq >= runs[index].changeSeq else { return false }
         var next = runs
         next[index] = updated
-        if mode == .demo { details[updated.id]?.run = updated }
         let changed = setRuns(next, isMeasuredWrite: isMeasuredWrite)
         sharedStateDidChange()
         return changed
