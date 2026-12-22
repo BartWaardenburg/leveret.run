@@ -1653,6 +1653,10 @@ extension Components {
             public var waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry]
             /// - Remark: Generated from `#/components/schemas/SavedRoute/polyline`.
             public var polyline: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/controlPoints`.
+            public var controlPoints: [Components.Schemas.RouteCoordinate]
+            /// - Remark: Generated from `#/components/schemas/SavedRoute/watchPolyline`.
+            public var watchPolyline: Swift.String
             /// - Remark: Generated from `#/components/schemas/SavedRoute/changeSeq`.
             public var changeSeq: Swift.Int
             /// Creates a new `SavedRoute`.
@@ -1666,6 +1670,8 @@ extension Components {
             ///   - surfaceBreakdown:
             ///   - waytypeBreakdown:
             ///   - polyline:
+            ///   - controlPoints:
+            ///   - watchPolyline:
             ///   - changeSeq:
             public init(
                 id: Swift.String,
@@ -1676,6 +1682,8 @@ extension Components {
                 surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry],
                 waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry],
                 polyline: Swift.String,
+                controlPoints: [Components.Schemas.RouteCoordinate],
+                watchPolyline: Swift.String,
                 changeSeq: Swift.Int
             ) {
                 self.id = id
@@ -1686,6 +1694,8 @@ extension Components {
                 self.surfaceBreakdown = surfaceBreakdown
                 self.waytypeBreakdown = waytypeBreakdown
                 self.polyline = polyline
+                self.controlPoints = controlPoints
+                self.watchPolyline = watchPolyline
                 self.changeSeq = changeSeq
             }
             public enum CodingKeys: String, CodingKey {
@@ -1697,6 +1707,8 @@ extension Components {
                 case surfaceBreakdown
                 case waytypeBreakdown
                 case polyline
+                case controlPoints
+                case watchPolyline
                 case changeSeq
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -1733,6 +1745,14 @@ extension Components {
                     Swift.String.self,
                     forKey: .polyline
                 )
+                self.controlPoints = try container.decode(
+                    [Components.Schemas.RouteCoordinate].self,
+                    forKey: .controlPoints
+                )
+                self.watchPolyline = try container.decode(
+                    Swift.String.self,
+                    forKey: .watchPolyline
+                )
                 self.changeSeq = try container.decode(
                     Swift.Int.self,
                     forKey: .changeSeq
@@ -1746,7 +1766,102 @@ extension Components {
                     "surfaceBreakdown",
                     "waytypeBreakdown",
                     "polyline",
+                    "controlPoints",
+                    "watchPolyline",
                     "changeSeq"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ElevationProfile`.
+        public struct ElevationProfile: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ElevationProfile/source`.
+            public var source: Components.Schemas.ElevationSource
+            /// - Remark: Generated from `#/components/schemas/ElevationProfile/distanceM`.
+            public var distanceM: [Swift.Double]
+            /// - Remark: Generated from `#/components/schemas/ElevationProfile/elevationM`.
+            public var elevationM: [Swift.Double]
+            /// Creates a new `ElevationProfile`.
+            ///
+            /// - Parameters:
+            ///   - source:
+            ///   - distanceM:
+            ///   - elevationM:
+            public init(
+                source: Components.Schemas.ElevationSource,
+                distanceM: [Swift.Double],
+                elevationM: [Swift.Double]
+            ) {
+                self.source = source
+                self.distanceM = distanceM
+                self.elevationM = elevationM
+            }
+            public enum CodingKeys: String, CodingKey {
+                case source
+                case distanceM
+                case elevationM
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.source = try container.decode(
+                    Components.Schemas.ElevationSource.self,
+                    forKey: .source
+                )
+                self.distanceM = try container.decode(
+                    [Swift.Double].self,
+                    forKey: .distanceM
+                )
+                self.elevationM = try container.decode(
+                    [Swift.Double].self,
+                    forKey: .elevationM
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "source",
+                    "distanceM",
+                    "elevationM"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ElevationSource`.
+        @frozen public enum ElevationSource: String, Codable, Hashable, Sendable, CaseIterable {
+            case terrain = "terrain"
+            case synthetic = "synthetic"
+            case file = "file"
+        }
+        /// - Remark: Generated from `#/components/schemas/RouteCoordinate`.
+        public struct RouteCoordinate: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RouteCoordinate/lat`.
+            public var lat: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RouteCoordinate/lon`.
+            public var lon: Swift.Double
+            /// Creates a new `RouteCoordinate`.
+            ///
+            /// - Parameters:
+            ///   - lat:
+            ///   - lon:
+            public init(
+                lat: Swift.Double,
+                lon: Swift.Double
+            ) {
+                self.lat = lat
+                self.lon = lon
+            }
+            public enum CodingKeys: String, CodingKey {
+                case lat
+                case lon
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.lat = try container.decode(
+                    Swift.Double.self,
+                    forKey: .lat
+                )
+                self.lon = try container.decode(
+                    Swift.Double.self,
+                    forKey: .lon
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "lat",
+                    "lon"
                 ])
             }
         }
@@ -2677,6 +2792,408 @@ extension Components {
                     "changeSeq"
                 ])
             }
+        }
+        /// - Remark: Generated from `#/components/schemas/RouterStatus`.
+        public struct RouterStatus: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RouterStatus/version`.
+            public var version: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RouterStatus/configured`.
+            public var configured: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/RouterStatus/state`.
+            public var state: Components.Schemas.RouterState
+            /// Creates a new `RouterStatus`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - configured:
+            ///   - state:
+            public init(
+                version: Swift.Double,
+                configured: Swift.Bool,
+                state: Components.Schemas.RouterState
+            ) {
+                self.version = version
+                self.configured = configured
+                self.state = state
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case configured
+                case state
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Swift.Double.self,
+                    forKey: .version
+                )
+                self.configured = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .configured
+                )
+                self.state = try container.decode(
+                    Components.Schemas.RouterState.self,
+                    forKey: .state
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "configured",
+                    "state"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RouterState`.
+        @frozen public enum RouterState: String, Codable, Hashable, Sendable, CaseIterable {
+            case ready = "ready"
+            case starting = "starting"
+            case unavailable = "unavailable"
+            case unconfigured = "unconfigured"
+        }
+        /// - Remark: Generated from `#/components/schemas/RouteElevationResponse`.
+        public struct RouteElevationResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RouteElevationResponse/version`.
+            public var version: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RouteElevationResponse/routingSource`.
+            public var routingSource: Components.Schemas.RoutingSource
+            /// - Remark: Generated from `#/components/schemas/RouteElevationResponse/elevationGainM`.
+            public var elevationGainM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RouteElevationResponse/elevationLossM`.
+            public var elevationLossM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RouteElevationResponse/elevation`.
+            public var elevation: Components.Schemas.ElevationProfile
+            /// Creates a new `RouteElevationResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - routingSource:
+            ///   - elevationGainM:
+            ///   - elevationLossM:
+            ///   - elevation:
+            public init(
+                version: Swift.Double,
+                routingSource: Components.Schemas.RoutingSource,
+                elevationGainM: Swift.Double,
+                elevationLossM: Swift.Double,
+                elevation: Components.Schemas.ElevationProfile
+            ) {
+                self.version = version
+                self.routingSource = routingSource
+                self.elevationGainM = elevationGainM
+                self.elevationLossM = elevationLossM
+                self.elevation = elevation
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case routingSource
+                case elevationGainM
+                case elevationLossM
+                case elevation
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Swift.Double.self,
+                    forKey: .version
+                )
+                self.routingSource = try container.decode(
+                    Components.Schemas.RoutingSource.self,
+                    forKey: .routingSource
+                )
+                self.elevationGainM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .elevationGainM
+                )
+                self.elevationLossM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .elevationLossM
+                )
+                self.elevation = try container.decode(
+                    Components.Schemas.ElevationProfile.self,
+                    forKey: .elevation
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "routingSource",
+                    "elevationGainM",
+                    "elevationLossM",
+                    "elevation"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RoutingFallbackReason`.
+        @frozen public enum RoutingFallbackReason: String, Codable, Hashable, Sendable, CaseIterable {
+            case unconfigured = "unconfigured"
+            case unavailable = "unavailable"
+        }
+        /// - Remark: Generated from `#/components/schemas/RoutingSource`.
+        @frozen public enum RoutingSource: String, Codable, Hashable, Sendable, CaseIterable {
+            case valhalla = "valhalla"
+            case direct = "direct"
+        }
+        /// - Remark: Generated from `#/components/schemas/RouteElevationRequest`.
+        public struct RouteElevationRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RouteElevationRequest/polyline`.
+            public var polyline: Swift.String
+            /// Creates a new `RouteElevationRequest`.
+            ///
+            /// - Parameters:
+            ///   - polyline:
+            public init(polyline: Swift.String) {
+                self.polyline = polyline
+            }
+            public enum CodingKeys: String, CodingKey {
+                case polyline
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.polyline = try container.decode(
+                    Swift.String.self,
+                    forKey: .polyline
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "polyline"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SnapRouteResponse`.
+        public struct SnapRouteResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SnapRouteResponse/version`.
+            public var version: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/SnapRouteResponse/routingSource`.
+            public var routingSource: Components.Schemas.RoutingSource
+            /// - Remark: Generated from `#/components/schemas/SnapRouteResponse/waypoints`.
+            public var waypoints: [Components.Schemas.RouteCoordinate]
+            /// - Remark: Generated from `#/components/schemas/SnapRouteResponse/polyline`.
+            public var polyline: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SnapRouteResponse/watchPolyline`.
+            public var watchPolyline: Swift.String
+            /// - Remark: Generated from `#/components/schemas/SnapRouteResponse/legs`.
+            public var legs: [Components.Schemas.RouteLeg]
+            /// - Remark: Generated from `#/components/schemas/SnapRouteResponse/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/SnapRouteResponse/elevationGainM`.
+            public var elevationGainM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/SnapRouteResponse/elevationLossM`.
+            public var elevationLossM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/SnapRouteResponse/elevation`.
+            public var elevation: Components.Schemas.ElevationProfile
+            /// Creates a new `SnapRouteResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - routingSource:
+            ///   - waypoints:
+            ///   - polyline:
+            ///   - watchPolyline:
+            ///   - legs:
+            ///   - distanceM:
+            ///   - elevationGainM:
+            ///   - elevationLossM:
+            ///   - elevation:
+            public init(
+                version: Swift.Double,
+                routingSource: Components.Schemas.RoutingSource,
+                waypoints: [Components.Schemas.RouteCoordinate],
+                polyline: Swift.String,
+                watchPolyline: Swift.String,
+                legs: [Components.Schemas.RouteLeg],
+                distanceM: Swift.Double,
+                elevationGainM: Swift.Double,
+                elevationLossM: Swift.Double,
+                elevation: Components.Schemas.ElevationProfile
+            ) {
+                self.version = version
+                self.routingSource = routingSource
+                self.waypoints = waypoints
+                self.polyline = polyline
+                self.watchPolyline = watchPolyline
+                self.legs = legs
+                self.distanceM = distanceM
+                self.elevationGainM = elevationGainM
+                self.elevationLossM = elevationLossM
+                self.elevation = elevation
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case routingSource
+                case waypoints
+                case polyline
+                case watchPolyline
+                case legs
+                case distanceM
+                case elevationGainM
+                case elevationLossM
+                case elevation
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Swift.Double.self,
+                    forKey: .version
+                )
+                self.routingSource = try container.decode(
+                    Components.Schemas.RoutingSource.self,
+                    forKey: .routingSource
+                )
+                self.waypoints = try container.decode(
+                    [Components.Schemas.RouteCoordinate].self,
+                    forKey: .waypoints
+                )
+                self.polyline = try container.decode(
+                    Swift.String.self,
+                    forKey: .polyline
+                )
+                self.watchPolyline = try container.decode(
+                    Swift.String.self,
+                    forKey: .watchPolyline
+                )
+                self.legs = try container.decode(
+                    [Components.Schemas.RouteLeg].self,
+                    forKey: .legs
+                )
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.elevationGainM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .elevationGainM
+                )
+                self.elevationLossM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .elevationLossM
+                )
+                self.elevation = try container.decode(
+                    Components.Schemas.ElevationProfile.self,
+                    forKey: .elevation
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "routingSource",
+                    "waypoints",
+                    "polyline",
+                    "watchPolyline",
+                    "legs",
+                    "distanceM",
+                    "elevationGainM",
+                    "elevationLossM",
+                    "elevation"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RouteLeg`.
+        public struct RouteLeg: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RouteLeg/distanceM`.
+            public var distanceM: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RouteLeg/startIndex`.
+            public var startIndex: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RouteLeg/endIndex`.
+            public var endIndex: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/RouteLeg/snapped`.
+            public var snapped: Swift.Bool
+            /// Creates a new `RouteLeg`.
+            ///
+            /// - Parameters:
+            ///   - distanceM:
+            ///   - startIndex:
+            ///   - endIndex:
+            ///   - snapped:
+            public init(
+                distanceM: Swift.Double,
+                startIndex: Swift.Int,
+                endIndex: Swift.Int,
+                snapped: Swift.Bool
+            ) {
+                self.distanceM = distanceM
+                self.startIndex = startIndex
+                self.endIndex = endIndex
+                self.snapped = snapped
+            }
+            public enum CodingKeys: String, CodingKey {
+                case distanceM
+                case startIndex
+                case endIndex
+                case snapped
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.distanceM = try container.decode(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.startIndex = try container.decode(
+                    Swift.Int.self,
+                    forKey: .startIndex
+                )
+                self.endIndex = try container.decode(
+                    Swift.Int.self,
+                    forKey: .endIndex
+                )
+                self.snapped = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .snapped
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "distanceM",
+                    "startIndex",
+                    "endIndex",
+                    "snapped"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/SnapRouteRequest`.
+        public struct SnapRouteRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/SnapRouteRequest/waypoints`.
+            public var waypoints: [Components.Schemas.RouteCoordinate]
+            /// - Remark: Generated from `#/components/schemas/SnapRouteRequest/preference`.
+            public var preference: Components.Schemas.RoutePreference
+            /// - Remark: Generated from `#/components/schemas/SnapRouteRequest/snapToPaths`.
+            public var snapToPaths: Swift.Bool
+            /// Creates a new `SnapRouteRequest`.
+            ///
+            /// - Parameters:
+            ///   - waypoints:
+            ///   - preference:
+            ///   - snapToPaths:
+            public init(
+                waypoints: [Components.Schemas.RouteCoordinate],
+                preference: Components.Schemas.RoutePreference,
+                snapToPaths: Swift.Bool
+            ) {
+                self.waypoints = waypoints
+                self.preference = preference
+                self.snapToPaths = snapToPaths
+            }
+            public enum CodingKeys: String, CodingKey {
+                case waypoints
+                case preference
+                case snapToPaths
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.waypoints = try container.decode(
+                    [Components.Schemas.RouteCoordinate].self,
+                    forKey: .waypoints
+                )
+                self.preference = try container.decode(
+                    Components.Schemas.RoutePreference.self,
+                    forKey: .preference
+                )
+                self.snapToPaths = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .snapToPaths
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "waypoints",
+                    "preference",
+                    "snapToPaths"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RoutePreference`.
+        @frozen public enum RoutePreference: String, Codable, Hashable, Sendable, CaseIterable {
+            case pedestrian = "pedestrian"
+            case trail = "trail"
         }
         /// - Remark: Generated from `#/components/schemas/RouteResponse`.
         public struct RouteResponse: Codable, Hashable, Sendable {

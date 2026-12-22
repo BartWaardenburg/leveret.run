@@ -1953,6 +1953,233 @@
         }
       }
     },
+    "/routes/snap": {
+      "post": {
+        "tags": [
+          "routes"
+        ],
+        "operationId": "routes.snap",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SnapRouteResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapRouteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapRouteRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/routes/elevation": {
+      "post": {
+        "tags": [
+          "routes"
+        ],
+        "operationId": "routes.elevation",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RouteElevationResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteElevationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RouteElevationRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/routes/router": {
+      "get": {
+        "tags": [
+          "routes"
+        ],
+        "operationId": "routes.router",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RouterStatus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouterStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/routes/{routeId}": {
       "delete": {
         "tags": [
@@ -4213,6 +4440,25 @@
           "polyline": {
             "type": "string"
           },
+          "controlPoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteCoordinate"
+            }
+          },
+          "watchPolyline": {
+            "type": "string"
+          },
+          "elevation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElevationProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "changeSeq": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -4228,7 +4474,65 @@
           "surfaceBreakdown",
           "waytypeBreakdown",
           "polyline",
+          "controlPoints",
+          "watchPolyline",
+          "elevation",
           "changeSeq"
+        ],
+        "additionalProperties": false
+      },
+      "ElevationProfile": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/ElevationSource"
+          },
+          "distanceM": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "elevationM": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "source",
+          "distanceM",
+          "elevationM"
+        ],
+        "additionalProperties": false
+      },
+      "ElevationSource": {
+        "type": "string",
+        "enum": [
+          "terrain",
+          "synthetic",
+          "file"
+        ]
+      },
+      "RouteCoordinate": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "lon": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
         ],
         "additionalProperties": false
       },
@@ -4948,6 +5252,258 @@
         ],
         "additionalProperties": false
       },
+      "RouterStatus": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "enum": [
+              1
+            ]
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RouterState"
+          }
+        },
+        "required": [
+          "version",
+          "configured",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "RouterState": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "starting",
+          "unavailable",
+          "unconfigured"
+        ]
+      },
+      "RouteElevationResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "enum": [
+              1
+            ]
+          },
+          "routingSource": {
+            "$ref": "#/components/schemas/RoutingSource"
+          },
+          "fallbackReason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutingFallbackReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "elevationGainM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "elevationLossM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "elevation": {
+            "$ref": "#/components/schemas/ElevationProfile"
+          }
+        },
+        "required": [
+          "version",
+          "routingSource",
+          "fallbackReason",
+          "elevationGainM",
+          "elevationLossM",
+          "elevation"
+        ],
+        "additionalProperties": false
+      },
+      "RoutingFallbackReason": {
+        "type": "string",
+        "enum": [
+          "unconfigured",
+          "unavailable"
+        ]
+      },
+      "RoutingSource": {
+        "type": "string",
+        "enum": [
+          "valhalla",
+          "direct"
+        ]
+      },
+      "RouteElevationRequest": {
+        "type": "object",
+        "properties": {
+          "polyline": {
+            "type": "string"
+          },
+          "elevationM": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "polyline"
+        ],
+        "additionalProperties": false
+      },
+      "SnapRouteResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "enum": [
+              1
+            ]
+          },
+          "routingSource": {
+            "$ref": "#/components/schemas/RoutingSource"
+          },
+          "fallbackReason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutingFallbackReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waypoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteCoordinate"
+            }
+          },
+          "polyline": {
+            "type": "string"
+          },
+          "watchPolyline": {
+            "type": "string"
+          },
+          "legs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteLeg"
+            }
+          },
+          "distanceM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "elevationGainM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "elevationLossM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "elevation": {
+            "$ref": "#/components/schemas/ElevationProfile"
+          }
+        },
+        "required": [
+          "version",
+          "routingSource",
+          "fallbackReason",
+          "waypoints",
+          "polyline",
+          "watchPolyline",
+          "legs",
+          "distanceM",
+          "elevationGainM",
+          "elevationLossM",
+          "elevation"
+        ],
+        "additionalProperties": false
+      },
+      "RouteLeg": {
+        "type": "object",
+        "properties": {
+          "distanceM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "startIndex": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "endIndex": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "snapped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "distanceM",
+          "startIndex",
+          "endIndex",
+          "snapped"
+        ],
+        "additionalProperties": false
+      },
+      "SnapRouteRequest": {
+        "type": "object",
+        "properties": {
+          "waypoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteCoordinate"
+            }
+          },
+          "preference": {
+            "$ref": "#/components/schemas/RoutePreference"
+          },
+          "snapToPaths": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "waypoints",
+          "preference",
+          "snapToPaths"
+        ],
+        "additionalProperties": false
+      },
+      "RoutePreference": {
+        "type": "string",
+        "enum": [
+          "pedestrian",
+          "trail"
+        ]
+      },
       "RouteResponse": {
         "type": "object",
         "properties": {
@@ -5015,6 +5571,52 @@
           },
           "polyline": {
             "type": "string"
+          },
+          "controlPoints": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RouteCoordinate"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "watchPolyline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "elevation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElevationProfile"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutePreference"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [

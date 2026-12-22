@@ -59,6 +59,36 @@ const cell = <M>(h: Html.H<M>, key: string, label: string, value: string, valueF
     .attrs({ "data-cell": key, "data-order": valueFirst ? "value" : undefined })
     .children(h.dt(label), h.dd(value));
 
+/** What the ribbon of the route builder shows. */
+interface BuilderRibbonView {
+  readonly name: string;
+  readonly waypoints: number;
+  /** The share of the distance on snapped legs in percent, or `null` without a route. */
+  readonly snappedPct: number | null;
+  readonly serviceDown: boolean;
+}
+
+/**
+ * The ribbon of the route builder, as Paper W4-02 draws it: the name of the
+ * draft, the waypoint count, the snapped share, and the route service when
+ * it does not answer.
+ */
+export const builderRibbon = <M>(
+  h: Html.H<M>,
+  view: BuilderRibbonView,
+): Html.Element<M, never, Html.Events, HTMLDivElement, "div"> =>
+  h.div
+    .class("rr-ribbon")
+    .attrs({ role: "region", "aria-label": "Route draft", tabindex: "0" })
+    .children(
+      h.dl(
+        cell(h, "draft", "Draft", view.name),
+        cell(h, "waypoints", "Waypoints", String(view.waypoints)),
+        cell(h, "snapped", "Snapped", view.snappedPct === null ? MISSING : `${view.snappedPct}%`),
+        view.serviceDown ? cell(h, "service", "Route service", "Down") : null,
+      ),
+    );
+
 /** The day of the newest CP test run as `3 Dec`, or `null` without one. */
 const lastCpTest = (runs: ReadonlyArray<RunSummary>): string | null => {
   const tests = Arr.filter(runs, (run) => run.family === "test");

@@ -12,6 +12,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type ApiBackend, apiRoutes, makeApiRoutes } from "../src/http/routes.ts";
 import { noMapTiles } from "../src/maps/backend.ts";
+import { makeRouteService } from "../src/routing/service.ts";
 import { unusedAccountBackendParts } from "./support/accounts.ts";
 
 const makeTestBackend = (
@@ -20,6 +21,7 @@ const makeTestBackend = (
 ): ApiBackend => ({
   ...unusedAccountBackendParts,
   tiles: noMapTiles,
+  routing: makeRouteService({ valhalla: null }),
   auth: {
     secureCookie: false,
     beginRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
@@ -286,6 +288,9 @@ describe("ADR 0009 endpoint authentication coverage", () => {
         "PATCH /shoes/:shoeId": '{"customName":"Daily"}',
         "POST /routes":
           '{"name":"Park Loop","distanceM":5000,"elevationGainM":20,"shape":"loop","polyline":"abc"}',
+        "POST /routes/snap":
+          '{"waypoints":[{"lat":52.37,"lon":4.89},{"lat":52.38,"lon":4.9}],"preference":"pedestrian","snapToPaths":true}',
+        "POST /routes/elevation": '{"polyline":"_p~iF~ps|U_ulLnnqC"}',
         "POST /stretches": '{"name":"Hill","distanceM":400,"elevationGainM":20,"avgGradePct":5}',
         "PATCH /settings": '{"distanceUnit":"mi"}',
         "PUT /plan": '{"goalRace":null,"blockWeeks":[],"adaptations":[]}',

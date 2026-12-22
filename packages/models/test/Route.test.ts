@@ -13,9 +13,12 @@ import {
   elevationGainM,
   elevationLossM,
   elevationSamples,
+  elevationsAlong,
   encodePolyline,
   type GeoPoint,
   haversineM,
+  nearestSegment,
+  offsetPoint,
   pathDistanceM,
   resampleProfile,
   routeShape,
@@ -222,5 +225,47 @@ describe("the route geometry", () => {
     const out = Array.from({ length: 11 }, (_, index) => ({ lat: 52 + index * 0.001, lon: 5 }));
     expect(routeShape([...out, ...[...out].reverse()], 2220)).toBe("out_and_back");
     expect(routeShape(out, 1100)).toBe("point_to_point");
+  });
+
+  it("finds the nearest segment of a line and its distance in metres", () => {
+    const line = [
+      { lat: 52, lon: 5 },
+      { lat: 52.01, lon: 5 },
+      { lat: 52.01, lon: 5.01 },
+    ];
+    const east = offsetPoint({ lat: 52.005, lon: 5 }, 30, 0);
+    const nearFirst = nearestSegment(east, line);
+    expect(nearFirst?.index).toBe(0);
+    expect(nearFirst?.distanceM).toBeCloseTo(30, 0);
+    const north = offsetPoint({ lat: 52.01, lon: 5.005 }, 0, 12);
+    expect(nearestSegment(north, line)?.index).toBe(1);
+    expect(nearestSegment(north, line)?.distanceM).toBeCloseTo(12, 0);
+    expect(nearestSegment(east, [{ lat: 52, lon: 5 }])).toBeNull();
+  });
+
+  it("offsets a point by metres east and north", () => {
+    const start = { lat: 52.36, lon: 4.88 };
+    const moved = offsetPoint(start, 100, 0);
+    expect(haversineM(start, moved)).toBeCloseTo(100, 1);
+    expect(moved.lat).toBe(start.lat);
+    const up = offsetPoint(start, 0, 25);
+    expect(haversineM(start, up)).toBeCloseTo(25, 3);
+    expect(up.lon).toBe(start.lon);
+  });
+
+  it("reads the elevation of each point of a line from its profile", () => {
+    const line = [
+      { lat: 52, lon: 5 },
+      { lat: 52.0005, lon: 5 },
+      { lat: 52.001, lon: 5 },
+    ];
+    const lengthM = pathDistanceM(line);
+    const profile = { distanceM: [0, lengthM], elevationM: [10, 20] };
+    expect(elevationsAlong(line, profile)).toStrictEqual([10, 15, 20]);
+    expect(elevationsAlong(line, { distanceM: [], elevationM: [] })).toStrictEqual([
+      null,
+      null,
+      null,
+    ]);
   });
 });

@@ -302,6 +302,48 @@ const toPlane = (points: ReadonlyArray<GeoPoint>, origin: GeoPoint): ReadonlyArr
   return plane;
 };
 
+/** The nearest segment of a line to a point: its index and the distance in metres. */
+export interface NearestSegment {
+  /** The index of the first point of the segment. */
+  readonly index: number;
+  readonly distanceM: number;
+}
+
+/**
+ * The segment of `path` that lies nearest to `point`, measured on an
+ * equirectangular projection around the point, or `null` for a path with
+ * fewer than two points.
+ */
+export const nearestSegment = (
+  point: GeoPoint,
+  path: ReadonlyArray<GeoPoint>,
+): NearestSegment | null => {
+  const plane = toPlane(path, point);
+  const origin = { x: 0, y: 0 };
+  let nearest: NearestSegment | null = null;
+  for (let index = 1; index < plane.length; index += 1) {
+    const a = plane[index - 1];
+    const b = plane[index];
+    if (a !== undefined && b !== undefined) {
+      const distanceM = segmentDistanceM(origin, a, b);
+      if (nearest === null || distanceM < nearest.distanceM) {
+        nearest = { index: index - 1, distanceM };
+      }
+    }
+  }
+  return nearest;
+};
+
+/** The point `eastM` metres east and `northM` metres north of `point`. */
+export const offsetPoint = (point: GeoPoint, eastM: number, northM: number): GeoPoint => {
+  const metresPerDegree = (EARTH_RADIUS_M * Math.PI) / 180;
+  const cosLat = Math.max(1e-9, Math.cos(radians(point.lat)));
+  return {
+    lat: point.lat + northM / metresPerDegree,
+    lon: point.lon + eastM / (metresPerDegree * cosLat),
+  };
+};
+
 /**
  * The index of the point between `first` and `last` that lies farthest
  * from the segment between them, or -1 when no point lies farther than
@@ -435,6 +477,36 @@ export const resampleProfile = (
     elevations.push(tenths(found.elevationM));
   }
   return { distanceM: distances, elevationM: elevations };
+};
+
+/**
+ * The elevation of each point of a line from a profile of the same line:
+ * the profile value at the distance of the point along the line, by linear
+ * interpolation. A profile without samples gives `null` for each point.
+ */
+export const elevationsAlong = (
+  points: ReadonlyArray<GeoPoint>,
+  profile: ElevationColumns,
+): ReadonlyArray<number | null> => {
+  const samples: Array<ProfileSample> = [];
+  for (const [index, distanceM] of profile.distanceM.entries()) {
+    const elevationM = profile.elevationM[index];
+    if (elevationM !== undefined) {
+      samples.push({ distanceM, elevationM });
+    }
+  }
+  const elevations: Array<number | null> = [];
+  let from = 0;
+  for (const distanceM of cumulativeDistancesM(points)) {
+    if (samples.length === 0) {
+      elevations.push(null);
+    } else {
+      const found = elevationAt(samples, distanceM, from);
+      from = found.index;
+      elevations.push(tenths(found.elevationM));
+    }
+  }
+  return elevations;
 };
 
 /**

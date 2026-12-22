@@ -26,7 +26,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head } from "effect/ui";
-import { Html, HtmlFiles } from "effect/ui/html";
+import { Html } from "effect/ui/html";
 import {
   clockText,
   finite,
@@ -39,7 +39,7 @@ import {
   shortDayText,
   timeText,
 } from "../format.ts";
-import { gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
+import { DownloadGpx, gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
 import {
   GetRun,
   LeveretClient,
@@ -1061,14 +1061,6 @@ export const trimRequest = (
     endSec: Math.round(range.endSec) + offset,
   };
 };
-
-/** Asks the browser to save a GPX file that the review built. */
-const DownloadGpx = Command.make(
-  "leveret/DownloadGpx",
-  { args: { filename: Schema.String, text: Schema.String } },
-  ({ filename, text }) =>
-    HtmlFiles.download(new File([text], filename, { type: "application/gpx+xml" })),
-);
 
 /** The trim fields of a review without an open trim. */
 const IDLE_TRIM = { trim: "idle", trimFailure: null } as const;

@@ -5,6 +5,7 @@
 import { GoalRace, PlanAdaptation, PlanBlockWeek } from "@leveret/contract/Plan";
 import type { BestEffortRecord } from "@leveret/contract/Records";
 import { RouteBreakdownEntry, RouteShape } from "@leveret/contract/Routes";
+import { ElevationProfile, RouteCoordinate } from "@leveret/contract/Routing";
 import {
   CpMode,
   DistanceUnit,
@@ -16,6 +17,7 @@ import type { StretchAttempt } from "@leveret/contract/Stretches";
 import { WorkoutFamily } from "@leveret/contract/Workout";
 import { rankBestEfforts } from "@leveret/models/bestEfforts";
 import { computeEfficiency } from "@leveret/models/Load";
+import { decodePolyline, encodePolyline, simplifyPolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -48,6 +50,8 @@ const NullableString = Schema.NullOr(Schema.String);
 
 const FamiliesJsonSchema = Schema.fromJsonString(Schema.Array(WorkoutFamily));
 const BreakdownJsonSchema = Schema.fromJsonString(Schema.Array(RouteBreakdownEntry));
+const ControlPointsJsonSchema = Schema.fromJsonString(Schema.Array(RouteCoordinate));
+const ElevationJsonSchema = Schema.fromJsonString(ElevationProfile);
 const GoalRaceJsonSchema = Schema.fromJsonString(GoalRace);
 const BlockWeeksJsonSchema = Schema.fromJsonString(Schema.Array(PlanBlockWeek));
 const AdaptationsJsonSchema = Schema.fromJsonString(Schema.Array(PlanAdaptation));
@@ -103,6 +107,9 @@ const RawRouteRow = Schema.Struct({
   surface_breakdown: Schema.String,
   waytype_breakdown: Schema.String,
   polyline: Schema.String,
+  control_points: Schema.String,
+  watch_polyline: Schema.String,
+  elevation_profile: NullableString,
   change_seq: Schema.Finite,
 });
 
@@ -378,6 +385,15 @@ const hydrateRoute = (row: typeof RawRouteRow.Type): Effect.Effect<StoredRoute, 
       "hydrateRoute.waytypeBreakdown",
       row.waytype_breakdown,
     );
+    const controlPoints = yield* decodeRow(
+      ControlPointsJsonSchema,
+      "hydrateRoute.controlPoints",
+      row.control_points,
+    );
+    const elevation =
+      row.elevation_profile === null
+        ? null
+        : yield* decodeRow(ElevationJsonSchema, "hydrateRoute.elevation", row.elevation_profile);
     return {
       id: row.id,
       name: row.name,
@@ -387,6 +403,9 @@ const hydrateRoute = (row: typeof RawRouteRow.Type): Effect.Effect<StoredRoute, 
       surfaceBreakdown: Arr.fromIterable(surfaceBreakdown),
       waytypeBreakdown: Arr.fromIterable(waytypeBreakdown),
       polyline: row.polyline,
+      controlPoints: Arr.fromIterable(controlPoints),
+      watchPolyline: row.watch_polyline,
+      elevation,
       changeSeq: row.change_seq,
     };
   });
@@ -425,12 +444,26 @@ export const createRoute = <R>(
         "createRoute.waytypeBreakdown",
         waytypeBreakdown,
       );
+      const controlPoints = input.controlPoints ?? [];
+      const controlPointsJson = yield* encodeJsonField(
+        ControlPointsJsonSchema,
+        "createRoute.controlPoints",
+        controlPoints,
+      );
+      const elevation = input.elevation ?? null;
+      const elevationJson =
+        elevation === null
+          ? null
+          : yield* encodeJsonField(ElevationJsonSchema, "createRoute.elevation", elevation);
+      const watchPolyline =
+        input.watchPolyline ?? encodePolyline(simplifyPolyline(decodePolyline(input.polyline)));
 
       yield* sql.exec(
         `INSERT INTO routes (
           id, name, distance_m, elevation_gain_m, shape,
-          surface_breakdown, waytype_breakdown, polyline, change_seq
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          surface_breakdown, waytype_breakdown, polyline,
+          control_points, watch_polyline, elevation_profile, preference, change_seq
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id,
           input.name,
@@ -440,6 +473,10 @@ export const createRoute = <R>(
           surfaceJson,
           waytypeJson,
           input.polyline,
+          controlPointsJson,
+          watchPolyline,
+          elevationJson,
+          input.preference ?? null,
           changeSeq,
         ],
       );
@@ -453,6 +490,9 @@ export const createRoute = <R>(
         surfaceBreakdown: Arr.fromIterable(surfaceBreakdown),
         waytypeBreakdown: Arr.fromIterable(waytypeBreakdown),
         polyline: input.polyline,
+        controlPoints: Arr.fromIterable(controlPoints),
+        watchPolyline,
+        elevation,
         changeSeq,
       };
     }),

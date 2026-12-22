@@ -62,6 +62,7 @@ import {
 } from "../src/userStore/store.ts";
 import { sha256HexString } from "../src/auth/crypto.ts";
 import { noMapTiles } from "../src/maps/backend.ts";
+import { makeRouteService } from "../src/routing/service.ts";
 
 const SqlCellSchema = Schema.Union([
   Schema.String,
@@ -244,6 +245,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
       const backend: ApiBackend = {
         ...unusedAccountBackendParts,
         tiles: noMapTiles,
+        routing: makeRouteService({ valhalla: null }),
         auth: {
           secureCookie: false,
           beginRegister: () => Effect.fail(new InternalError({ message: "unused" })),
@@ -488,6 +490,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
       const backend: ApiBackend = {
         ...accountBackendParts(accountsSql),
         tiles: noMapTiles,
+        routing: makeRouteService({ valhalla: null }),
         auth,
         putRunObjectCreateOnly: () => Effect.void,
         getRunObject: () => Effect.succeed(null),

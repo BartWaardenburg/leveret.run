@@ -115,7 +115,9 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 ## Open points
 
 - The finish time prediction uses a formula that is not calibrated.
-- The routing, the wind forecast and the transfer to the watch are mock-ups.
+- The wind forecast and the transfer to the watch are mock-ups.
+- The route builder shows no waytype or surface shares, no stretches on the route, no pace and no workout fit yet. The board W4-01 has them.
+- Without a Valhalla server, the route builder draws straight legs and a synthetic profile, and shows "Route service unavailable".
 - The map needs a tile archive in the `MapTiles` bucket (`tooling/maps/README.md`). Until an operator uploads it, every map shows the SVG map.
 - The phone colours of the built area and the road edge need a block in Paper.
 - A long steps table needs groups. A run that left its plan needs two strips: planned and done.

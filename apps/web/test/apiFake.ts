@@ -538,6 +538,9 @@ export const sampleRoute: SavedRoute = {
     { label: "Road", pct: 45 },
   ],
   polyline: "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+  controlPoints: [],
+  watchPolyline: "",
+  elevation: null,
   changeSeq: 2,
 };
 

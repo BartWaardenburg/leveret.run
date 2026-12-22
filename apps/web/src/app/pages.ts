@@ -9,6 +9,7 @@ import { App } from "./App.ts";
 import { mapCanvasStyle } from "./map/mapCss.ts";
 import { fitnessStyle } from "./pages/fitness/styles.ts";
 import { cpUpdateStyle } from "./pages/plan/cpUpdateStyle.ts";
+import { builderStyle } from "./pages/prepare/builderStyle.ts";
 import { reviewStyle } from "./pages/review/reviewStyle.ts";
 import { AppRoute } from "./routes.ts";
 import { setupStyle } from "./setupStyle.ts";
@@ -34,7 +35,7 @@ const FAVICON_SVG =
 const FAVICON_HREF = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`;
 
 /** The Reed Rhythm tokens as CSS custom properties, the base stylesheet, and the page styles. */
-const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}${reviewStyle}${setupStyle}${mapCanvasStyle}`;
+const PAGE_STYLE = `${cssText()}${reedRhythmStyle}${fitnessStyle}${cpUpdateStyle}${reviewStyle}${setupStyle}${mapCanvasStyle}${builderStyle}`;
 
 /**
  * The HTML document around a rendered page. The `state` script carries the

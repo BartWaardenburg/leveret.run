@@ -8,7 +8,10 @@ import type { CreateRouteRequest } from "@leveret/contract/Routes";
 import { elevationGainM, encodePolyline, pathDistanceM, routeShape } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { Command } from "effect/ui";
+import { HtmlFiles } from "effect/ui/html";
 import { isoText } from "./format.ts";
 
 /** One track point: the position in degrees and the elevation in metres, or `null`. */
@@ -234,13 +237,75 @@ export const gpxFromRun = (track: RunTrack): string | null => {
   );
 };
 
+/** A name in lower case letters and digits, with a hyphen between the words. */
+const slugOf = (name: string): string =>
+  Str.replace(/^-+|-+$/gu, "")(Str.replace(/[^a-z0-9]+/gu, "-")(Str.toLowerCase(name)));
+
 /** The file name of the GPX export of a run: the start day and a slug of its name. */
 export const gpxFilename = (name: string, startedAt: number): string => {
   const iso = isoText(startedAt);
   const day = iso === null ? "run" : Str.slice(0, 10)(iso);
-  const slug = Str.replace(
-    /^-+|-+$/gu,
-    "",
-  )(Str.replace(/[^a-z0-9]+/gu, "-")(Str.toLowerCase(name)));
+  const slug = slugOf(name);
   return `${day}${slug === "" ? "" : `-${slug}`}.gpx`;
 };
+
+/** The file name of the GPX export of a route: a slug of its name, or `route.gpx`. */
+export const routeGpxFilename = (name: string): string => {
+  const slug = slugOf(name);
+  return `${slug === "" ? "route" : slug}.gpx`;
+};
+
+/** The route that the GPX export of a route reads. */
+interface RouteTrack {
+  readonly name: string;
+  /** Every point of the line, with the elevation in metres or `null`. */
+  readonly points: ReadonlyArray<TrackPoint>;
+  /** The control waypoints that the runner placed. */
+  readonly controlPoints: ReadonlyArray<{ readonly lat: number; readonly lon: number }>;
+}
+
+/** The position attributes of one point, with seven decimals. */
+const positionAttributes = (point: { readonly lat: number; readonly lon: number }): string =>
+  `lat="${point.lat.toFixed(7)}" lon="${point.lon.toFixed(7)}"`;
+
+/**
+ * A route as a GPX 1.1 file: one `trk` with every point of the line and
+ * its elevation, and one `rte` with the control waypoints. The import
+ * reads the track first, so a round trip keeps the line.
+ */
+export const gpxFromRoute = (route: RouteTrack): string => {
+  const name = xmlText(route.name);
+  const trackPoints = Arr.map(route.points, (point) => {
+    const ele =
+      point.ele === null || !Number.isFinite(point.ele) ? "" : `<ele>${point.ele.toFixed(1)}</ele>`;
+    return `<trkpt ${positionAttributes(point)}>${ele}</trkpt>`;
+  });
+  const routePoints = Arr.map(
+    route.controlPoints,
+    (point, index) => `<rtept ${positionAttributes(point)}><name>${index + 1}</name></rtept>`,
+  );
+  return Arr.join(
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<gpx version="1.1" creator="Leveret" xmlns="http://www.topografix.com/GPX/1/1">',
+      `<metadata><name>${name}</name></metadata>`,
+      `<trk><name>${name}</name><type>running</type><trkseg>`,
+      ...trackPoints,
+      "</trkseg></trk>",
+      `<rte><name>${name}</name>`,
+      ...routePoints,
+      "</rte>",
+      "</gpx>",
+      "",
+    ],
+    "\n",
+  );
+};
+
+/** Asks the browser to save a GPX file. */
+export const DownloadGpx = Command.make(
+  "leveret/DownloadGpx",
+  { args: { filename: Schema.String, text: Schema.String } },
+  ({ filename, text }) =>
+    HtmlFiles.download(new File([text], filename, { type: "application/gpx+xml" })),
+);

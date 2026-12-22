@@ -317,7 +317,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 8;
+export const LATEST_SCHEMA_VERSION = 9;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -330,6 +330,8 @@ export const LATEST_SCHEMA_VERSION = 8;
  * `best_efforts`, and editable metadata/efficiency columns on `runs`.
  * Version 7 adds non-destructive trim columns on `runs`, `training_plan`, and `account_deletion`.
  * Version 8 adds the nullable `weather_json` column to `runs` for the WeatherKit conditions at the start.
+ * Version 9 adds the control points, the watch line, the elevation profile and the routing
+ * preference of a drawn route to `routes`.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -540,5 +542,14 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
     version: 8,
     statements: [`ALTER TABLE runs ADD COLUMN weather_json TEXT`],
+  },
+  {
+    version: 9,
+    statements: [
+      `ALTER TABLE routes ADD COLUMN control_points TEXT NOT NULL DEFAULT '[]'`,
+      `ALTER TABLE routes ADD COLUMN watch_polyline TEXT NOT NULL DEFAULT ''`,
+      `ALTER TABLE routes ADD COLUMN elevation_profile TEXT`,
+      `ALTER TABLE routes ADD COLUMN preference TEXT`,
+    ],
   },
 ];

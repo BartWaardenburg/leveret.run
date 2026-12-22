@@ -53,6 +53,13 @@ import { PreparedRuns } from "./PreparedRun.ts";
 import { UploadRecordingReceipt, UploadRecordingRequest } from "./Recording.ts";
 import { RecordsDocument } from "./Records.ts";
 import {
+  RouteElevationRequest,
+  RouteElevationResponse,
+  RouterStatus,
+  SnapRouteRequest,
+  SnapRouteResponse,
+} from "./Routing.ts";
+import {
   CreateRouteRequest,
   DeleteRouteResponse,
   RouteListDocument,
@@ -291,6 +298,26 @@ export class RoutesGroup extends HttpApiGroup.make("routes")
     HttpApiEndpoint.post("create", "/routes", {
       payload: CreateRouteRequest,
       success: RouteResponse,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("snap", "/routes/snap", {
+      payload: SnapRouteRequest,
+      success: SnapRouteResponse,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("elevation", "/routes/elevation", {
+      payload: RouteElevationRequest,
+      success: RouteElevationResponse,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("router", "/routes/router", {
+      success: RouterStatus,
       error: [BadRequestError, ForbiddenError, InternalError],
     }),
   )

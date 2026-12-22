@@ -36,6 +36,9 @@ import { mapTilesConfig } from "./maps/config.ts";
 import { bindMapTilesBucket } from "./MapTilesBucket.ts";
 import { mcpRoutes } from "./mcp/server.ts";
 import { makeMcpTokenService } from "./mcp/tokens.ts";
+import { routingConfig } from "./routing/config.ts";
+import { makeRouteService } from "./routing/service.ts";
+import { fetchValhallaSend, makeValhallaClient } from "./routing/valhalla.ts";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
 import { UserStoreError } from "./userStore/schema.ts";
 import { UserStore, UserStoreLive } from "./UserStore.ts";
@@ -65,6 +68,14 @@ export default class Api extends Cloudflare.Worker<Api>()(
     const weather = Option.match(weatherConfig, {
       onNone: () => noWeather,
       onSome: (config) => makeWeatherKit(config, httpClient, Clock.currentTimeMillis),
+    });
+    const { valhallaUrl } = yield* routingConfig;
+    // One service per isolate, so the leg cache serves every request of the isolate.
+    const routing = makeRouteService({
+      valhalla:
+        valhallaUrl === null
+          ? null
+          : makeValhallaClient(fetchValhallaSend(valhallaUrl, httpClient)),
     });
 
     const accountsSqlFor = (context: Context.Context<RuntimeContext>): AccountsSql => ({
@@ -217,6 +228,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
 
     const apiBackendFor = (context: Context.Context<RuntimeContext>): ApiBackend => ({
       tiles: makeTileBackend(mapTilesStoreFor(context), tilesConfig),
+      routing,
       auth: makePasskeyAuthService(accountsSqlFor(context), authConfig),
       accountsSql: accountsSqlFor(context),
       mcpTokens: makeMcpTokenService(accountsSqlFor(context)),

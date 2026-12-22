@@ -17,6 +17,7 @@ import { McpTokensDocument } from "@leveret/contract/Mcp";
 import { TrainingPlanDocument } from "@leveret/contract/Plan";
 import { RecordsDocument } from "@leveret/contract/Records";
 import { RouteListDocument } from "@leveret/contract/Routes";
+import { RouterStatus } from "@leveret/contract/Routing";
 import { FitnessReportDocument, RunDetailDocument, RunListDocument } from "@leveret/contract/Runs";
 import { SettingsDocument } from "@leveret/contract/Settings";
 import { ShoeListDocument } from "@leveret/contract/Shoes";
@@ -252,6 +253,25 @@ export class ListRoutes extends Query.Service<ListRoutes>()("leveret/ListRoutes"
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return () => client.routes.list().pipe(Effect.mapError(readError));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/**
+ * The state of the routing service: ready, starting, down, or not set up.
+ * The route builder reads it when it opens.
+ */
+export class GetRouterStatus extends Query.Service<GetRouterStatus>()("leveret/GetRouterStatus", {
+  args: UserArgs,
+  success: RouterStatus,
+  error: ReadError,
+  staleTime: "30 seconds",
+  tags: [SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.routes.router().pipe(Effect.mapError(readError));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }

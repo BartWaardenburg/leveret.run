@@ -74,6 +74,7 @@ import {
 } from "../account/purge.ts";
 import { type AccountsSql, AccountsStoreError } from "../auth/store.ts";
 import { noMapTiles } from "../maps/backend.ts";
+import { makeRouteService, type RouteService } from "../routing/service.ts";
 import type { McpTokenService } from "../mcp/tokens.ts";
 import { noWeather, type WeatherLookup } from "../weather/WeatherKit.ts";
 import { planInputProblem, toRunSummary } from "./documents.ts";
@@ -204,6 +205,8 @@ export interface ApiBackend {
   readonly weather: WeatherLookup;
   /** The map manifest, the tiles and the glyphs. */
   readonly tiles: TileBackend;
+  /** The route snapping, the elevation of a line, and the state of the router. */
+  readonly routing: RouteService;
 }
 
 const DELETION_GRACE_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
@@ -1280,6 +1283,13 @@ export const makeApiRoutes = (
           };
         }),
       )
+      .handle("snap", ({ payload }) =>
+        Effect.andThen(requireFullSession, backend.routing.snap(payload)),
+      )
+      .handle("elevation", ({ payload }) =>
+        Effect.andThen(requireFullSession, backend.routing.elevation(payload)),
+      )
+      .handle("router", () => Effect.andThen(requireFullSession, backend.routing.status))
       .handle("remove", ({ params }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
@@ -1665,6 +1675,7 @@ const unauthenticatedBackend: ApiBackend = {
   },
   weather: noWeather,
   tiles: noMapTiles,
+  routing: makeRouteService({ valhalla: null }),
 };
 
 /** Default API routes layer for unit tests exercising public endpoints and 401 checks. */
