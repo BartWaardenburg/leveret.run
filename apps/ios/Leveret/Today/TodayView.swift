@@ -8,7 +8,7 @@ struct TodayView: View {
 
     @Environment(LeveretPhoneModel.self) private var model
     @State private var checkInRun: RunRecord?
-    @State private var planning: PlannedRun?
+    @State private var planning: ScheduledRun?
     @State private var showsPairing = false
     @State private var showsImporter = false
     @State private var showsRecovery = false
@@ -89,7 +89,7 @@ struct TodayView: View {
 
 /// The next planned run with its workout strip and the watch state.
 private struct NextRunCard: View {
-    let run: PlannedRun
+    let run: ScheduledRun
     let onPlan: () -> Void
     let onPair: () -> Void
 
@@ -102,7 +102,7 @@ private struct NextRunCard: View {
                     .scaledFont(15, weight: .medium)
                     .foregroundStyle(Tokens.Colour.muted)
             }
-            Text(run.title(unit: model.units))
+            Text(run.name)
                 .displayFont(30)
                 .foregroundStyle(Tokens.Colour.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -111,16 +111,21 @@ private struct NextRunCard: View {
                     .scaledFont(14, weight: .medium)
                     .foregroundStyle(Tokens.Colour.muted)
             }
-            WorkoutStrip(steps: run.steps, height: 34)
-            Text(WorkoutStripLayout.structureLine(run.steps, unit: model.units))
-                .scaledFont(14)
-                .foregroundStyle(Tokens.Colour.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            AdaptiveRow {
-                Readout(value: RunFormat.duration(seconds: run.plannedSeconds), label: "Time")
-                Readout(value: model.units.number(km: LeveretPhoneModel.estimatedKm(run)), unit: model.units.symbol, label: "Distance")
-                Readout(value: RunFormat.whole(LeveretPhoneModel.estimatedLoad(run)), label: "Load")
+            if let route = model.routes.first(where: { $0.id == run.routeId }) {
+                AdaptiveRow(spacing: 12) {
+                    Text(route.name).foregroundStyle(Tokens.Colour.ink)
+                    Text(model.units.text(meters: route.distanceM)).foregroundStyle(Tokens.Colour.muted)
+                }
+                .scaledFont(14, weight: .medium)
             }
+            if !run.steps.isEmpty {
+                WorkoutStrip(steps: run.steps, height: 34)
+                Text(WorkoutStripLayout.structureLine(run.steps, unit: model.units))
+                    .scaledFont(14)
+                    .foregroundStyle(Tokens.Colour.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            WorkoutTotals(totals: run.totals)
             Divider().overlay(Tokens.Colour.line)
             AdaptiveRow(spacing: 12) {
                 watchState
@@ -137,17 +142,14 @@ private struct NextRunCard: View {
     }
 
     @ViewBuilder private var watchState: some View {
-        if let watch = model.watch, run.isOnServer {
-            Label("On Watch", systemImage: "checkmark")
-                .accessibilityLabel("On \(watch.deviceLabel)")
+        if let watch = model.watch {
+            let isThere = model.isOnWatch(run)
+            Label(isThere ? "On Watch" : "Not on Watch yet", systemImage: isThere ? "checkmark" : "applewatch")
+                .accessibilityLabel(isThere ? "On \(watch.deviceLabel)" : "Not on \(watch.deviceLabel) yet")
                 .scaledFont(14, weight: .medium)
-                .foregroundStyle(Tokens.Colour.olive)
-        } else if model.watch == nil {
-            GlassPill("Send to Watch", systemImage: "applewatch", prominent: true, action: onPair)
+                .foregroundStyle(isThere ? Tokens.Colour.olive : Tokens.Colour.muted)
         } else {
-            Label("On iPhone only", systemImage: "iphone")
-                .scaledFont(14, weight: .medium)
-                .foregroundStyle(Tokens.Colour.muted)
+            GlassPill("Pair Watch", systemImage: "applewatch", prominent: true, action: onPair)
         }
     }
 }

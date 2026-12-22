@@ -13,6 +13,8 @@ import UIKit
 final class PhoneWatchLink {
     /// The largest application context in bytes.
     private static let contextLimit = 60_000
+    /// The start of the transfer identifier of a route file. A recording has a run identifier without it.
+    private static let routeTransferPrefix = "route-"
     /// The time that a stored or failed relay stays on the screen.
     private static let relayHold: Duration = .seconds(10)
     /// The shortest time between two automatic pairing attempts.
@@ -28,6 +30,10 @@ final class PhoneWatchLink {
     /// The last context that went to the watch, without its time.
     private var lastContextKey: Data?
     private var lastAutoPairAttempt: Date?
+    /// The route files that went to the watch in this session. A new session starts with a new ledger.
+    private var routeLedger = WatchRouteLedger()
+    /// The hash and the file of each route transfer of this session that did not end, by transfer identifier.
+    private var routeTransfers: [String: (hash: String, url: URL)] = [:]
 
     init() {
         relay = PhoneRelayEngine(session: session)
@@ -64,6 +70,11 @@ final class PhoneWatchLink {
     func sessionChanged() {
         configureRelay()
         offers = [:]
+        routeTransfers.keys.forEach { session.cancelTransfer(runId: $0) }
+        routeTransfers = [:]
+        routeLedger = WatchRouteLedger()
+        if let status = model?.watchLink.status { reportRoutes(status) }
+        removeRouteFiles()
         lastContextKey = nil
         lastAutoPairAttempt = nil
         sendContext()
@@ -98,6 +109,8 @@ final class PhoneWatchLink {
         case let .context(data):
             if case let .status(status) = WatchLinkEnvelope.decode(data) {
                 model.setWatchStatus(status)
+                reportRoutes(status)
+                sendRoutes()
                 evaluatePairing()
             }
         case let .queued(data):
@@ -108,7 +121,9 @@ final class PhoneWatchLink {
             if case let .relayProgress(note) = WatchLinkEnvelope.decode(data) { progressNote(note) }
         case let .file(url, metadata):
             await withBackgroundTime { await self.relay.handleFile(at: url, metadata: metadata) }
-        case .transferProgress, .transferFinished:
+        case let .transferFinished(runId, error):
+            routeTransferFinished(runId, failed: error != nil)
+        case .transferProgress:
             break
         }
     }
@@ -117,22 +132,39 @@ final class PhoneWatchLink {
 
     /// Sends the prepared runs of the server and the settings of the account when they changed.
     ///
-    /// A catalogue workout of the phone has no server document, so it does not go to the watch.
+    /// After a sign-out it sends a context without an account, and the watch removes the plan and the routes.
     private func sendContext() {
-        guard let model, model.mode == .live, let userId = model.session?.userId else { return }
-        let state = session.state
-        guard state.isActivated, state.hasCounterpart else { return }
+        guard let model, session.state.isActivated, session.state.hasCounterpart else { return }
+        let account = PhoneWatchAccount(
+            userId: model.session?.userId, hasStoredServer: PhoneCredentials.serverURL != nil,
+            canReadStorage: UIApplication.shared.isProtectedDataAvailable
+        )
+        switch account {
+        case .unknown: return
+        case .signedOut: send(.signedOut)
+        case let .signedIn(userId):
+            send(accountContext(model, userId: userId))
+            sendRoutes()
+        }
+    }
+
+    /// The context has the runs without their routes, because the routes can fill it. Each route goes as a file.
+    private func accountContext(_ model: LeveretPhoneModel, userId: String) -> WatchLinkContext {
         let settings = model.settings
         let generated = model.preparedRunsFetchedAt ?? Date()
-        let context = WatchLinkContext(
+        return WatchLinkContext(
             accountId: userId,
             generatedAtMs: Int64(generated.timeIntervalSince1970 * 1000),
             preparedRunsJSON: model.preparedRunsDocument,
+            preparedRunSetJSON: model.preparedRunSet?.contextJSON,
             settings: WatchAccountSettings(
                 changeSeq: settings.changeSeq, distanceUnit: settings.distanceUnit, powerDisplay: settings.powerDisplay.rawValue,
                 powerSmoothingSec: settings.powerSmoothingSec, autoPauseEasy: settings.autoPauseEasy, cpWatts: model.currentCp
             )
         )
+    }
+
+    private func send(_ context: WatchLinkContext) {
         guard let fitted = context.fitted(maxBytes: Self.contextLimit),
               let payload = WatchLinkEnvelope.encode(.context(fitted))
         else { return }
@@ -143,6 +175,50 @@ final class PhoneWatchLink {
         } catch {
             lastContextKey = nil
         }
+    }
+
+    // MARK: Routes
+
+    /// Gives the receipt of the watch to the ledger. The receipt of a watch of another account does not count.
+    private func reportRoutes(_ status: WatchLinkStatus) {
+        guard let owner = status.ownerId, owner == model?.session?.userId else { return }
+        routeLedger.report(status.routeHashes)
+    }
+
+    /// Sends the route files that the watch does not have. The ledger waits before it sends a file again.
+    private func sendRoutes() {
+        guard let model, session.state.isActivated, session.state.hasCounterpart, let set = model.preparedRunSet,
+              model.watchLink.status?.acceptsRoutes(of: model.session?.userId) == true
+        else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let files = Dictionary(grouping: set.routes, by: \.metadata.hash)
+        for hash in routeLedger.hashesToSend(wanted: set.routes.map(\.metadata.hash), nowMs: nowMs) {
+            for file in files[hash] ?? [] {
+                let name = UUID().uuidString
+                let url = Self.routeFolder.appendingPathComponent("\(name).json")
+                guard let metadata = file.metadata.encoded(),
+                      (try? FileManager.default.createDirectory(at: Self.routeFolder, withIntermediateDirectories: true)) != nil,
+                      (try? file.json.write(to: url, options: .atomic)) != nil
+                else { continue }
+                routeLedger.markSent(hash, nowMs: nowMs)
+                routeTransfers[Self.routeTransferPrefix + name] = (hash, url)
+                session.transferFile(at: url, runId: Self.routeTransferPrefix + name, metadata: metadata)
+            }
+        }
+    }
+
+    /// Removes the sent file. A failed transfer can go again with the next context or the next status.
+    private func routeTransferFinished(_ transferId: String, failed: Bool) {
+        guard let transfer = routeTransfers.removeValue(forKey: transferId) else { return }
+        if failed { routeLedger.markSent(transfer.hash, nowMs: 0) }
+        try? FileManager.default.removeItem(at: transfer.url)
+    }
+
+    private static let routeFolder = FileManager.default.temporaryDirectory.appendingPathComponent("watch-routes", isDirectory: true)
+
+    /// Removes the route files of the earlier session from this iPhone.
+    private func removeRouteFiles() {
+        try? FileManager.default.removeItem(at: Self.routeFolder)
     }
 
     // MARK: Credential handoff
@@ -331,7 +407,7 @@ final class PhoneWatchLink {
         clearTask?.cancel()
         model.setRelay(RecordingRelayProgress(
             runId: note.runId,
-            title: model.nextRuns.first { $0.date == model.today }?.name ?? "Run",
+            title: model.schedule?.runs.first { $0.date == model.today && $0.status == .planned }?.name ?? "Run",
             deviceLabel: model.watchLink.status?.deviceLabel ?? "Apple Watch",
             distanceM: 0,
             durationSec: 0,

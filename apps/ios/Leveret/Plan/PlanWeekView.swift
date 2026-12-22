@@ -1,34 +1,48 @@
 import LeveretCore
 import SwiftUI
 
-/// The Plan tab: the 7 days of this week with their state, the weekly totals, and the routes.
+/// The Plan tab: the days of one week with their workouts, the weekly totals, and the routes.
 struct PlanWeekView: View {
+    /// The sheets of the tab. One value drives them, so two sheets never compete.
+    private enum Sheet: Identifiable {
+        case pick(date: String, replacing: ScheduledRun?)
+        case move(ScheduledRun)
+        case plan(ScheduledRun)
+        case adapt
+
+        var id: String {
+            switch self {
+            case let .pick(date, run): "pick-\(date)-\(run?.id ?? "")"
+            case let .move(run): "move-\(run.id)"
+            case let .plan(run): "plan-\(run.id)"
+            case .adapt: "adapt"
+            }
+        }
+    }
+
     @Environment(LeveretPhoneModel.self) private var model
-    @State private var catalogueDate: String?
-    @State private var moving: PlanDay?
-    @State private var planning: PlannedRun?
-    @State private var adapting = false
+    @State private var sheet: Sheet?
+    @State private var removing: ScheduledRun?
 
     var body: some View {
-        let week = model.planWeek
+        let monday = model.shownMonday
         ScrollView {
             VStack(spacing: PhoneLayout.gutter) {
-                WeekSummaryCard(summary: model.weekSummary, title: weekTitle)
-                if let week = model.blockWeek(containing: model.today) {
-                    BlockWeekCard(week: week, total: model.trainingPlan?.blockWeeks.count ?? 0, onAdapt: { adapting = true })
+                PlanBannerView()
+                WeekNavigator(monday: monday)
+                if model.hasShownWeek {
+                    WeekSummaryCard(summary: model.weekSummary(containing: monday))
                 }
-                VStack(spacing: 0) {
-                    ForEach(Array(week.enumerated()), id: \.element.id) { index, day in
-                        PlanDayRow(day: day, status: PlanWeek.status(of: day, today: model.today))
-                            .contentShape(Rectangle())
-                            .onTapGesture { open(day) }
-                            .contextMenu { actions(for: day) }
-                        if index < week.count - 1 {
-                            Divider().overlay(Tokens.Colour.line).padding(.leading, 64)
-                        }
-                    }
+                if let week = model.blockWeek(containing: monday) {
+                    BlockWeekCard(week: week, total: model.trainingPlan?.blockWeeks.count ?? 0, onAdapt: { sheet = .adapt })
                 }
-                .leveretCard(padding: 0)
+                if model.hasShownWeek {
+                    days(model.planWeek(containing: monday))
+                } else if model.scheduleState == .failed {
+                    failure
+                } else {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 160)
+                }
                 RoutesCard()
             }
             .padding(PhoneLayout.gutter)
@@ -37,66 +51,214 @@ struct PlanWeekView: View {
         .refreshable { await model.refresh() }
         .navigationTitle("Plan")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) { SyncBadge() }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { adapting = true } label: {
+                Button { sheet = .adapt } label: {
                     Image(systemName: "calendar.badge.exclamationmark")
                 }
                 .accessibilityLabel("Adapt plan")
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    catalogueDate = model.planWeek.first { $0.date >= model.today && !$0.hasWorkout }?.date ?? model.today
-                } label: {
+                Button { sheet = .pick(date: firstFreeDay, replacing: nil) } label: {
                     Image(systemName: "plus")
                 }
                 .accessibilityLabel("Add a workout")
+                .disabled(!model.canEditPlan)
             }
         }
-        .sheet(item: Binding(get: { catalogueDate.map(DateBox.init) }, set: { catalogueDate = $0?.id })) { box in
-            WorkoutCatalogueSheet(date: box.id)
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case let .pick(date, replaced): WorkoutCatalogueSheet(date: date, replacing: replaced)
+            case let .move(run): MoveDaySheet(run: run)
+            case let .plan(run): PlanAndSendSheet(run: run)
+            case .adapt: AdaptPlanSheet()
+            }
         }
-        .sheet(item: $moving) { day in
-            MoveDaySheet(day: day)
-        }
-        .sheet(item: $planning) { run in
-            PlanAndSendSheet(run: run)
-        }
-        .sheet(isPresented: $adapting) { AdaptPlanSheet() }
+        .removeDialog($removing)
         .navigationDestination(for: RouteRecord.self) { route in
             RouteDetailView(routeId: route.id)
         }
     }
 
-    @ViewBuilder
-    private func actions(for day: PlanDay) -> some View {
-        if day.hasWorkout {
-            Button("Move", systemImage: "arrow.up.arrow.down") { moving = day }
-            if day.skipped {
-                Button("Restore", systemImage: "arrow.uturn.backward") { model.setSkipped(false, date: day.date) }
-            } else {
-                Button("Skip", systemImage: "forward") { model.setSkipped(true, date: day.date) }
+    private func days(_ week: [PlanDay]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(week) { day in
+                ForEach(Array(day.entries.enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 || day.id != week.first?.id {
+                        Divider().overlay(Tokens.Colour.line).padding(.leading, index > 0 ? 64 : 0)
+                    }
+                    PlanEntryRow(
+                        date: day.date, entry: entry, showsDay: index == 0,
+                        onMove: { sheet = .move($0) },
+                        onLink: model.canEditPlan && PlanWeek.link(in: day) != nil ? { Task { await model.linkRun(in: day) } } : nil
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture { open(entry, on: day.date) }
+                    .accessibilityAddTraits(.isButton)
+                    .contextMenu { actions(for: entry, on: day.date) }
+                }
             }
         }
-        Button("Pick workout", systemImage: "square.grid.2x2") { catalogueDate = day.date }
+        .leveretCard(padding: 0)
     }
 
-    /// The name of this week, for example `Week 51 (14 to 20 Dec)`.
-    private var weekTitle: String {
-        IsoDay.epochDay(model.today).map { WeekLabel.full(weekStart: WeekLabel.weekStart(epochDay: $0)) } ?? "This week"
+    private var failure: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Plan not loaded", systemImage: "exclamationmark.triangle")
+                .scaledFont(16)
+                .foregroundStyle(Tokens.Colour.deepHeather)
+            GlassPill("Retry", systemImage: "arrow.clockwise") { Task { await model.reloadSchedule() } }
+        }
+        .leveretCard()
     }
 
-    private func open(_ day: PlanDay) {
-        if let run = model.planEntries.first(where: { $0.date == day.date }) {
-            planning = run
-        } else {
-            catalogueDate = day.date
+    @ViewBuilder
+    private func actions(for entry: PlanEntry, on date: String) -> some View {
+        if let run = entry.run {
+            Group {
+                Button("Pick workout", systemImage: "square.grid.2x2") { sheet = .pick(date: date, replacing: run) }
+                Button("Move", systemImage: "arrow.up.arrow.down") { sheet = .move(run) }
+                SkipButton(run: run)
+                Button("Remove", systemImage: "trash", role: .destructive) { removing = run }
+            }
+            .disabled(!model.canEdit(run))
+        }
+        Button("Add a workout", systemImage: "plus") { sheet = .pick(date: date, replacing: nil) }
+            .disabled(!model.canEditPlan)
+    }
+
+    /// The first day from today in the shown week without a workout, or else the first day that can take one.
+    private var firstFreeDay: String {
+        let days = model.planWeek(containing: model.shownMonday)
+        let open = days.filter { $0.date >= model.today }
+        return (open.first { $0.runs.isEmpty } ?? open.first ?? days.first)?.date ?? model.today
+    }
+
+    private func open(_ entry: PlanEntry, on date: String) {
+        if let run = entry.run {
+            sheet = .plan(run)
+        } else if model.canEditPlan {
+            sheet = .pick(date: date, replacing: nil)
         }
     }
 }
 
-/// An identifiable day for a sheet.
-private struct DateBox: Identifiable {
-    let id: String
+/// The name of the shown week between a button for the week before it and a button for the week after it.
+///
+/// A tap on the name shows the current week.
+private struct WeekNavigator: View {
+    let monday: String
+
+    @Environment(LeveretPhoneModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 4) {
+            step("chevron.left", "Previous week", by: -1)
+            Button(action: model.showCurrentWeek) {
+                Text(title)
+                    .scaledFont(16, weight: .semibold)
+                    .foregroundStyle(Tokens.Colour.ink)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: PhoneLayout.touchTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows this week")
+            step("chevron.right", "Next week", by: 1)
+        }
+        .padding(.horizontal, 4)
+        .glassEffect(.regular, in: .rect(cornerRadius: 24))
+    }
+
+    private func step(_ symbol: String, _ label: String, by weeks: Int) -> some View {
+        Button { model.showWeek(movedBy: weeks) } label: {
+            Image(systemName: symbol)
+                .scaledFont(15, weight: .semibold)
+                .frame(minWidth: PhoneLayout.touchTarget, minHeight: PhoneLayout.touchTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Tokens.Colour.ink)
+        .disabled(!model.canShowWeek(movedBy: weeks))
+        .accessibilityLabel(label)
+    }
+
+    /// For example `Week 51 (14 to 20 Dec)`.
+    private var title: String {
+        IsoDay.epochDay(monday).map { WeekLabel.full(weekStart: $0) } ?? ""
+    }
+}
+
+/// The result of a plan write that did not go as asked, at the top of a plan screen.
+struct PlanBannerView: View {
+    @Environment(LeveretPhoneModel.self) private var model
+
+    var body: some View {
+        switch model.planBanner {
+        case .conflict?:
+            text("Changed on another device", symbol: "arrow.triangle.2.circlepath")
+                .leveretCard()
+        case .notSaved?:
+            AdaptiveRow(spacing: 12) {
+                text("Not saved", symbol: "exclamationmark.triangle")
+                Spacer(minLength: 0)
+                GlassPill("Retry", systemImage: "arrow.clockwise", action: model.retryPlanWrites).fixedSize()
+                Button("Close", systemImage: "xmark", action: model.dismissPlanBanner)
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(Tokens.Colour.muted)
+                    .frame(minWidth: PhoneLayout.touchTarget, minHeight: PhoneLayout.touchTarget)
+            }
+            .leveretCard()
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func text(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .scaledFont(15, weight: .semibold)
+            .foregroundStyle(Tokens.Colour.deepHeather)
+    }
+}
+
+/// `Skip`, or `Restore` for a skipped run.
+struct SkipButton: View {
+    let run: ScheduledRun
+
+    @Environment(LeveretPhoneModel.self) private var model
+
+    var body: some View {
+        let isSkipped = run.status == .skipped
+        Button(isSkipped ? "Restore" : "Skip", systemImage: isSkipped ? "arrow.uturn.backward" : "forward") {
+            Task { await model.setSkipped(!isSkipped, run) }
+        }
+    }
+}
+
+extension View {
+    /// Asks before the removal of a scheduled run. `removed` runs after the server took the removal.
+    func removeDialog(_ run: Binding<ScheduledRun?>, removed: @escaping () -> Void = {}) -> some View {
+        modifier(RemoveDialog(run: run, removed: removed))
+    }
+}
+
+private struct RemoveDialog: ViewModifier {
+    @Binding var run: ScheduledRun?
+    let removed: () -> Void
+
+    @Environment(LeveretPhoneModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Remove \(run?.name ?? "")?",
+            isPresented: Binding(get: { run != nil }, set: { if !$0 { run = nil } }),
+            titleVisibility: .visible, presenting: run
+        ) { run in
+            Button("Remove", role: .destructive) {
+                Task { if await model.removeScheduled(run) { removed() } }
+            }
+        }
+    }
 }
 
 /// The week of the training block: the phase, the load budget and the long run, with the adapt action.
@@ -143,22 +305,24 @@ private struct BlockWeekCard: View {
 /// The done and planned kilometers and load of the week. The load bar changes colour above the budget.
 private struct WeekSummaryCard: View {
     let summary: PlanWeekSummary
-    let title: String
 
     @Environment(LeveretPhoneModel.self) private var model
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: title)
             CompareGrid {
                 CompareHeader(name: "Measure", columns: Self.columns)
-                row(model.units.columnName, done: model.units.value(km: summary.doneKm), planned: model.units.value(km: summary.plannedKm), digits: 1)
+                row(
+                    model.units.columnName, done: model.units.value(km: summary.doneKm),
+                    planned: summary.plannedKm.map(model.units.value(km:)), digits: 1
+                )
                 row("Load", done: summary.doneLoad, planned: summary.plannedLoad, digits: 0)
             }
             VStack(spacing: 6) {
                 HairlineBar(fraction: summary.kmProgress, colour: Tokens.Colour.olive)
                 HairlineBar(fraction: summary.loadProgress, colour: summary.isOverBudget ? Tokens.Colour.deepHeather : Tokens.Colour.ochre)
             }
+            .accessibilityHidden(true)
         }
         .leveretCard()
     }
@@ -166,15 +330,16 @@ private struct WeekSummaryCard: View {
     private static let columns = ["Done", "Planned", "Gap"]
 
     /// One measure of the week. The gap is the part of the plan that is left, and it is negative above the plan.
-    /// A done value of `nil` is not known yet.
-    private func row(_ name: String, done: Double?, planned: Double, digits: Int) -> CompareRow {
-        let gap = done.map { PlanAdaptationModel.shownChange(from: $0, to: planned, digits: digits) } ?? "-"
+    /// A value of `nil` is not known.
+    private func row(_ name: String, done: Double?, planned: Double?, digits: Int) -> CompareRow {
+        var gap = "-"
+        if let done, let planned { gap = PlanAdaptationModel.shownChange(from: done, to: planned, digits: digits) }
         return CompareRow(
             name: name,
             columns: Self.columns,
             values: [
                 done.map { RunFormat.fixed($0, digits: digits) } ?? "-",
-                RunFormat.fixed(planned, digits: digits),
+                planned.map { RunFormat.fixed($0, digits: digits) } ?? "-",
                 gap.hasPrefix("+") ? String(gap.dropFirst()) : gap,
             ],
             strongColumn: 0
@@ -182,57 +347,59 @@ private struct WeekSummaryCard: View {
     }
 }
 
-/// One day: weekday, status dot, workout and planned kilometers in a tabular column.
-private struct PlanDayRow: View {
-    let day: PlanDay
-    let status: PlanDayStatus
+/// One row of a day: the weekday, the status dot, the workout with its state and strip, and the distance.
+private struct PlanEntryRow: View {
+    let date: String
+    let entry: PlanEntry
+    /// `true` for the first row of the day. A second workout stands under the same day.
+    let showsDay: Bool
+    let onMove: (ScheduledRun) -> Void
+    /// Links the recorded run to the workout of the day, or `nil` when the pair is not clear.
+    let onLink: (() -> Void)?
 
     @Environment(LeveretPhoneModel.self) private var model
     @ScaledMetric(relativeTo: .body) private var dayWidth: CGFloat = 36
-    @ScaledMetric(relativeTo: .body) private var kmWidth: CGFloat = 56
+    @ScaledMetric(relativeTo: .body) private var distanceWidth: CGFloat = 72
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var status: PlanDayStatus { PlanWeek.status(of: entry, today: model.today) }
 
     var body: some View {
         Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text("\(weekday) \(dayNumber)")
-                            .scaledFont(16, weight: .semibold)
-                            .foregroundStyle(status == .today ? Tokens.Colour.deepOlive : Tokens.Colour.ink)
-                        StatusDot(status: status)
+                        if showsDay {
+                            Text("\(weekday) \(dayNumber)")
+                                .scaledFont(16, weight: .semibold)
+                                .foregroundStyle(dayColour)
+                        }
+                        progress
                     }
                     workout
-                    if distanceText != "-" {
-                        Text("\(distanceText) \(model.units.symbol)")
-                            .scaledFont(16, weight: .medium)
-                            .foregroundStyle(Tokens.Colour.ink)
+                    if let distance {
+                        Text(distance).scaledFont(16, weight: .medium).foregroundStyle(Tokens.Colour.ink)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(spacing: 0) {
-                        Text(weekday)
-                            .scaledFont(13, weight: .medium)
-                            .foregroundStyle(Tokens.Colour.muted)
-                        Text(dayNumber)
-                            .scaledFont(18, weight: .semibold)
-                            .foregroundStyle(status == .today ? Tokens.Colour.deepOlive : Tokens.Colour.ink)
+                        if showsDay {
+                            Text(weekday).scaledFont(13, weight: .medium).foregroundStyle(Tokens.Colour.muted)
+                            Text(dayNumber).scaledFont(18, weight: .semibold).foregroundStyle(dayColour)
+                        }
                     }
                     .frame(width: dayWidth)
-                    StatusDot(status: status)
+                    StatusDot(status: status).accessibilityHidden(true)
                     workout
                     Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(distanceText)
-                            .scaledFont(16, weight: .medium)
-                            .foregroundStyle(Tokens.Colour.ink)
-                        Text(day.doneKm > 0 || day.hasWorkout ? model.units.symbol : " ")
-                            .scaledFont(11)
-                            .foregroundStyle(Tokens.Colour.muted)
-                    }
-                    .frame(width: kmWidth, alignment: .trailing)
+                    progress
+                    Text(distance ?? "")
+                        .scaledFont(16, weight: .medium)
+                        .foregroundStyle(status == .missed ? Tokens.Colour.muted : Tokens.Colour.ink)
+                        .lineLimit(1)
+                        .frame(width: distanceWidth, alignment: .trailing)
                 }
             }
         }
@@ -241,38 +408,75 @@ private struct PlanDayRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var weekday: String {
-        IsoDay.epochDay(day.date).map(DayText.weekday) ?? ""
+    private var dayColour: Color { date == model.today ? Tokens.Colour.deepOlive : Tokens.Colour.ink }
+
+    private var weekday: String { IsoDay.epochDay(date).map(DayText.weekday) ?? "" }
+
+    private var dayNumber: String { "\(Int(date.suffix(2)) ?? 0)" }
+
+    /// A spinner while a write of the row waits for the server. A new workout has no row yet, so its rest day shows it.
+    @ViewBuilder private var progress: some View {
+        if entry.run.map(model.isWriting) ?? model.isWriting(on: date) {
+            ProgressView().controlSize(.small)
+        }
     }
 
-    private var dayNumber: String {
-        day.date.suffix(2).replacingOccurrences(of: "^0", with: "", options: .regularExpression)
+    private var title: String {
+        switch entry {
+        case let .scheduled(run, _): run.name
+        case .open: "Open run"
+        case .rest: "Rest"
+        }
     }
 
-    /// The workout name, its state and its strip.
     private var workout: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(day.title ?? (day.doneKm > 0 ? "Open run" : "Rest"))
-                .scaledFont(16, weight: day.hasWorkout ? .semibold : .regular)
-                .foregroundStyle(day.hasWorkout ? Tokens.Colour.ink : Tokens.Colour.muted)
-                .strikethrough(day.skipped, color: Tokens.Colour.muted)
+            Text(title)
+                .scaledFont(16, weight: status == .rest ? .regular : .semibold)
+                .foregroundStyle(status == .rest ? Tokens.Colour.muted : Tokens.Colour.ink)
+                .strikethrough(status == .skipped, color: Tokens.Colour.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            if let state = status.title, day.hasWorkout || status == .done {
-                Text(state)
-                    .scaledFont(13)
-                    .foregroundStyle(status == .missed ? Tokens.Colour.deepHeather : Tokens.Colour.muted)
-            }
-            if !day.steps.isEmpty {
-                WorkoutStrip(steps: day.steps, height: 10)
-                    .opacity(day.skipped ? 0.35 : 1)
+            stateLine
+            if let steps = entry.run?.steps, !steps.isEmpty {
+                WorkoutStrip(steps: steps, height: 10).opacity(status == .skipped ? 0.35 : 1)
             }
         }
     }
 
-    private var distanceText: String {
-        if day.doneKm > 0 { return model.units.number(km: day.doneKm) }
-        if day.hasWorkout, !day.skipped { return model.units.number(km: day.plannedKm) }
-        return "-"
+    @ViewBuilder private var stateLine: some View {
+        if let state {
+            HStack(spacing: 14) {
+                Text(state)
+                    .scaledFont(13)
+                    .foregroundStyle(status == .missed ? Tokens.Colour.deepHeather : Tokens.Colour.muted)
+                if case let .scheduled(run, _) = entry, status == .missed, !typeSize.isAccessibilitySize {
+                    Group {
+                        Button("Move") { onMove(run) }
+                        Button("Skip") { Task { await model.setSkipped(true, run) } }
+                    }
+                    .buttonStyle(.plain)
+                    .scaledFont(13, weight: .semibold)
+                    .foregroundStyle(model.canEdit(run) ? Tokens.Colour.ink : Tokens.Colour.muted)
+                    .disabled(!model.canEdit(run))
+                }
+                if case .open = entry, let onLink {
+                    Button("Link", action: onLink)
+                        .buttonStyle(.plain)
+                        .scaledFont(13, weight: .semibold)
+                        .foregroundStyle(Tokens.Colour.ink)
+                }
+            }
+        }
+    }
+
+    private var state: String? {
+        guard let title = status.title else { return nil }
+        if let run = entry.run, status == .planned || status == .today, model.isOnWatch(run) { return "\(title), on Watch" }
+        return title
+    }
+
+    private var distance: String? {
+        entry.km.map { "\(model.units.number(km: $0)) \(model.units.symbol)" }
     }
 }
 
@@ -322,81 +526,83 @@ private struct RoutesCard: View {
     }
 }
 
-/// Moves the workout of a day to another day of the week.
-private struct MoveDaySheet: View {
-    let day: PlanDay
+/// Moves a run to another day of its week. A planned run on that day takes the old day.
+struct MoveDaySheet: View {
+    let run: ScheduledRun
 
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            List(model.planWeek.filter { $0.date != day.date && $0.date >= model.today }) { target in
-                Button {
-                    model.move(from: day.date, to: target.date)
-                    dismiss()
-                } label: {
-                    AdaptiveRow(spacing: 12) {
-                        Text(DayText.short(target.date))
-                            .foregroundStyle(Tokens.Colour.ink)
-                            .frame(minWidth: 100, alignment: .leading)
-                        Text(target.title.map { "Swap with \($0)" } ?? "Free")
-                            .foregroundStyle(Tokens.Colour.muted)
-                    }
-                }
-            }
-            .navigationTitle("Move \(day.title ?? "")")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-        }
-        .presentationDetents([.medium])
-    }
-}
-
-/// The catalogue of workouts, grouped by family, to put on a day.
-struct WorkoutCatalogueSheet: View {
-    let date: String
-
-    @Environment(LeveretPhoneModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                ForEach(RecordingFamily.allCases, id: \.self) { family in
-                    let workouts = WorkoutCatalogue.all(cp: model.currentCp ?? 280).filter { $0.family == family }
-                    if !workouts.isEmpty {
-                        Section(family.title) {
-                            ForEach(workouts) { workout in
-                                Button {
-                                    model.add(workout, on: date)
-                                    dismiss()
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack {
-                                            Text(workout.title(unit: model.units))
-                                                .scaledFont(16, weight: .semibold)
-                                                .foregroundStyle(Tokens.Colour.ink)
-                                            Spacer()
-                                            Text(RunFormat.duration(seconds: workout.seconds))
-                                                .scaledFont(14)
-                                                .foregroundStyle(Tokens.Colour.muted)
-                                        }
-                                        WorkoutStrip(steps: workout.steps, height: 16)
-                                        Text(workout.structure(unit: model.units))
-                                            .scaledFont(13)
-                                            .foregroundStyle(Tokens.Colour.muted)
-                                    }
-                                    .padding(.vertical, 4)
-                                }
+            ScrollView {
+                VStack(spacing: PhoneLayout.gutter) {
+                    PlanBannerView()
+                    VStack(spacing: 0) {
+                        if targets.contains(where: { swap(on: $0) != nil }) {
+                            HStack {
+                                Spacer()
+                                ColumnLabel(text: "Load")
                             }
+                            .padding(.bottom, 4)
+                        }
+                        ForEach(targets, id: \.self) { date in
+                            if date != targets.first { Divider().overlay(Tokens.Colour.line) }
+                            row(date)
                         }
                     }
+                    .leveretCard()
+                    .disabled(!model.canEdit(current))
                 }
+                .padding(PhoneLayout.gutter)
             }
-            .navigationTitle(DayText.short(date))
+            .leveretScreen()
+            .navigationTitle("Move \(run.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .presentationDetents([.medium, .large])
+    }
+
+    /// The run as the store has it now. A conflict brings a new revision while the sheet is open.
+    private var current: ScheduledRun { model.scheduledRun(id: run.id) ?? run }
+
+    /// The days from today to the end of the shown week, or of the current week for a run of an earlier week.
+    private var targets: [String] {
+        let week = PlanWeek.dates(weekContaining: max(current.date, model.today))
+        return week.filter { $0 >= model.today && $0 != current.date }
+    }
+
+    private func swap(on date: String) -> ScheduledRun? {
+        PlanWeek.swapTarget(for: current, on: date, in: model.schedule?.runs ?? [])
+    }
+
+    private func row(_ date: String) -> some View {
+        let swap = swap(on: date)
+        return Button {
+            Task { if await model.move(current, to: date) { dismiss() } }
+        } label: {
+            AdaptiveRow(spacing: 12) {
+                Text(DayText.short(date))
+                    .scaledFont(16)
+                    .foregroundStyle(Tokens.Colour.ink)
+                    .frame(minWidth: 92, alignment: .leading)
+                Text(swap.map { "Swap with \($0.name)" } ?? "Free")
+                    .scaledFont(16)
+                    .foregroundStyle(Tokens.Colour.muted)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if model.isWriting(current) {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(swap?.totals.load.map(RunFormat.whole) ?? "")
+                        .scaledFont(16)
+                        .foregroundStyle(Tokens.Colour.ink)
+                }
+            }
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

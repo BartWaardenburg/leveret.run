@@ -13,7 +13,7 @@
 public struct AccountVersions: Equatable, Sendable {
     /// A document with its own request.
     public enum Document: Hashable, Sendable {
-        case runs, nextRuns, fitness, records, shoes, routes, stretches, settings, plan
+        case runs, nextRuns, fitness, records, shoes, routes, stretches, settings, plan, scheduledRuns, preparedRunSet, workouts
 
         /// `true` for a document that the server computes from the runs.
         var isTotal: Bool { self == .fitness || self == .records }

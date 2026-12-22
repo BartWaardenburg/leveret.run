@@ -1,74 +1,100 @@
 import Foundation
 
-/// The state of one day of the plan week.
+/// The state of one row of the plan week.
 public enum PlanDayStatus: String, Codable, Hashable, Sendable {
-    /// A run on this day is done.
+    /// The workout has a recorded run, or the row is a recorded run without a workout.
     case done
-    /// The day is today and has a workout that is not done.
+    /// The workout is on today and is not done.
     case today
-    /// The day is in the future and has a workout.
+    /// The workout is on a day in the future.
     case planned
-    /// The day is in the past and its workout is not done.
+    /// The workout is on a day in the past and is not done.
     case missed
-    /// The runner skipped the workout of this day.
+    /// The runner skipped the workout.
     case skipped
     /// The day has no workout and no run.
     case rest
 }
 
-/// One day of the plan week: the planned workout and the runs of the day.
-public struct PlanDay: Codable, Hashable, Sendable, Identifiable {
+/// A recorded run as the plan week counts it.
+public struct RecordedRun: Hashable, Sendable {
+    public let id: String
+    /// The day of the run as `yyyy-MM-dd`.
+    public let date: String
+    public let km: Double
+
+    public init(id: String, date: String, km: Double) {
+        self.id = id
+        self.date = date
+        self.km = km
+    }
+}
+
+/// One row of a day of the plan week.
+public enum PlanEntry: Hashable, Sendable, Identifiable {
+    /// A scheduled run, with the distance of its recorded run when it is done.
+    case scheduled(ScheduledRun, doneKm: Double?)
+    /// The recorded runs of a day that belong to no scheduled run.
+    case open(date: String, runs: [RecordedRun])
+    case rest(date: String)
+
+    public var id: String {
+        switch self {
+        case let .scheduled(run, _): run.id
+        case let .open(date, _): "open-\(date)"
+        case let .rest(date): "rest-\(date)"
+        }
+    }
+
+    public var run: ScheduledRun? {
+        if case let .scheduled(run, _) = self { run } else { nil }
+    }
+
+    /// The distance for the row: done, else planned. A skipped workout and an unknown distance give `nil`.
+    public var km: Double? {
+        switch self {
+        case let .scheduled(run, doneKm):
+            switch run.status {
+            case .done: doneKm
+            case .planned: run.totals.km
+            case .skipped: nil
+            }
+        case let .open(_, runs): runs.reduce(0) { $0 + $1.km }
+        case .rest: nil
+        }
+    }
+}
+
+/// One day of the plan week. A day can hold more than one scheduled run.
+public struct PlanDay: Hashable, Sendable, Identifiable {
     /// The day as `yyyy-MM-dd`.
-    public var date: String
-    /// The name of the planned workout, or `nil` for a rest day.
-    public var title: String?
-    public var family: RecordingFamily?
-    public var steps: [PreparedStep]
-    /// The identifier of the prepared run on the server, or `nil` for a workout that only the phone holds.
-    public var preparedRunId: String?
-    public var plannedKm: Double
-    public var plannedLoad: Double
-    public var doneKm: Double
-    /// The load of the runs of the day, or `nil` while the load is not known.
-    public var doneLoad: Double?
-    public var skipped: Bool
+    public let date: String
+    /// The rows of the day, at least one.
+    public let entries: [PlanEntry]
+    /// The kilometers of the recorded runs of the day.
+    public let doneKm: Double
+    /// The load of the recorded runs of the day, or `nil` while the load is not known.
+    public let doneLoad: Double?
 
     public var id: String { date }
 
-    public init(
-        date: String,
-        title: String? = nil,
-        family: RecordingFamily? = nil,
-        steps: [PreparedStep] = [],
-        preparedRunId: String? = nil,
-        plannedKm: Double = 0,
-        plannedLoad: Double = 0,
-        doneKm: Double = 0,
-        doneLoad: Double? = 0,
-        skipped: Bool = false
-    ) {
+    public init(date: String, entries: [PlanEntry], doneKm: Double = 0, doneLoad: Double? = 0) {
         self.date = date
-        self.title = title
-        self.family = family
-        self.steps = steps
-        self.preparedRunId = preparedRunId
-        self.plannedKm = plannedKm
-        self.plannedLoad = plannedLoad
+        self.entries = entries
         self.doneKm = doneKm
         self.doneLoad = doneLoad
-        self.skipped = skipped
     }
 
-    /// `true` when the day has a planned workout.
-    public var hasWorkout: Bool { title != nil }
+    public var runs: [ScheduledRun] { entries.compactMap(\.run) }
 }
 
 /// The totals of a plan week.
 public struct PlanWeekSummary: Hashable, Sendable {
-    /// The planned kilometers of the days that are not skipped.
-    public let plannedKm: Double
+    /// The planned kilometers of the runs that are not skipped, or `nil` when the server knows none of them.
+    public let plannedKm: Double?
     public let doneKm: Double
-    public let plannedLoad: Double
+    /// The planned load of the runs that are not skipped, or `nil` when the server knows none of them.
+    public let plannedLoad: Double?
     /// The load of the runs of the week, or `nil` while the load of a day is not known.
     public let doneLoad: Double?
     /// The load budget of the week.
@@ -81,9 +107,55 @@ public struct PlanWeekSummary: Hashable, Sendable {
     /// `true` when the done load is over the budget.
     public var isOverBudget: Bool { doneLoad.map { loadBudget > 0 && $0 > loadBudget } ?? false }
 
-    private static func fraction(_ part: Double, of whole: Double) -> Double {
+    private static func fraction(_ part: Double, of whole: Double?) -> Double {
+        guard let whole else { return 0 }
         guard whole > 0 else { return part > 0 ? 1 : 0 }
         return min(1, max(0, part / whole))
+    }
+}
+
+/// The scheduled runs of a range of days, as one read of the server gave them.
+public struct ScheduledWindow: Codable, Hashable, Sendable {
+    /// The number of weeks before and after the current week that the phone can show.
+    ///
+    /// The server gives 400 days in one read, and the window also holds the current week.
+    public static let weeksFromToday = 50
+
+    /// The first and the last day as `yyyy-MM-dd`.
+    public let from: String
+    public let to: String
+    public private(set) var runs: [ScheduledRun]
+
+    public init(from: String, to: String, runs: [ScheduledRun]) {
+        self.from = from
+        self.to = to
+        self.runs = Self.sorted(runs)
+    }
+
+    /// Returns the range that holds the week of `shown` and the week of `today`, with one week on each side.
+    public static func range(shown: String, today: String) -> (from: String, to: String)? {
+        let mondays = [shown, today].compactMap { PlanWeek.dates(weekContaining: $0).first }
+        guard mondays.count == 2, let first = mondays.min(), let last = mondays.max(),
+              let from = IsoDay.adding(-7, to: first), let to = IsoDay.adding(13, to: last)
+        else { return nil }
+        return (from, to)
+    }
+
+    /// `true` when the window has every day of the week that holds `day`.
+    public func covers(weekContaining day: String) -> Bool {
+        let dates = PlanWeek.dates(weekContaining: day)
+        guard let first = dates.first, let last = dates.last else { return false }
+        return from <= first && last <= to
+    }
+
+    /// Puts the answer of a write in the window. A run that moved out of the range leaves the window.
+    public mutating func merge(_ updated: [ScheduledRun], deletedIds: Set<String> = []) {
+        let replaced = deletedIds.union(updated.map(\.id))
+        runs = Self.sorted(runs.filter { !replaced.contains($0.id) } + updated.filter { (from...to).contains($0.date) })
+    }
+
+    private static func sorted(_ runs: [ScheduledRun]) -> [ScheduledRun] {
+        runs.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 }
 
@@ -103,7 +175,7 @@ public struct DayVolume: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// The rules of the plan week: dates, day status, totals and edits.
+/// The rules of the plan week: dates, rows, status, totals and moves.
 public enum PlanWeek {
     /// Returns the 7 dates from Monday to Sunday of the week that holds `day`, or an empty array for an invalid date.
     public static func dates(weekContaining day: String) -> [String] {
@@ -112,51 +184,87 @@ public enum PlanWeek {
         return (0..<7).map { IsoDay.string(epochDay: monday + $0) }
     }
 
-    /// Returns the status of `day` on the date `today`.
-    public static func status(of day: PlanDay, today: String) -> PlanDayStatus {
-        if day.doneKm > 0 { return .done }
-        if day.skipped { return .skipped }
-        guard day.hasWorkout else { return .rest }
-        if day.date == today { return .today }
-        return day.date < today ? .missed : .planned
+    /// Returns the days `dates` with their scheduled runs and their recorded runs.
+    ///
+    /// The distance of a done run comes from its recorded run, also when that run is on another day. A recorded run
+    /// without a scheduled run gets its own row. `loads` is `nil` while the load of the runs is not known.
+    public static func days(_ dates: [String], scheduled: [ScheduledRun], recorded: [RecordedRun], loads: [String: Double]?) -> [PlanDay] {
+        let recordedById = Dictionary(recorded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let linked = Set(scheduled.compactMap(\.runId))
+        let recordedByDate = Dictionary(grouping: recorded, by: \.date)
+        let scheduledByDate = Dictionary(grouping: scheduled, by: \.date)
+        return dates.map { date in
+            var entries = (scheduledByDate[date] ?? []).map { run in
+                PlanEntry.scheduled(run, doneKm: run.runId.flatMap { recordedById[$0]?.km })
+            }
+            let ofDay = recordedByDate[date] ?? []
+            let open = ofDay.filter { !linked.contains($0.id) }
+            if !open.isEmpty { entries.append(.open(date: date, runs: open)) }
+            if entries.isEmpty { entries = [.rest(date: date)] }
+            return PlanDay(date: date, entries: entries, doneKm: ofDay.reduce(0) { $0 + $1.km }, doneLoad: loads.map { $0[date] ?? 0 })
+        }
     }
 
-    /// Returns the totals of `days`. A skipped day adds no planned kilometers and no planned load.
+    /// Returns the status of `entry` on the date `today`.
+    public static func status(of entry: PlanEntry, today: String) -> PlanDayStatus {
+        switch entry {
+        case .open: return .done
+        case .rest: return .rest
+        case let .scheduled(run, _):
+            switch run.status {
+            case .done: return .done
+            case .skipped: return .skipped
+            case .planned: return run.date == today ? .today : run.date < today ? .missed : .planned
+            }
+        }
+    }
+
+    /// Returns the totals of `days`. A skipped run adds no planned kilometers and no planned load.
     public static func summary(_ days: [PlanDay], loadBudget: Double) -> PlanWeekSummary {
-        let active = days.filter { !$0.skipped }
+        let active = days.flatMap(\.runs).filter { $0.status != .skipped }
         return PlanWeekSummary(
-            plannedKm: active.reduce(0) { $0 + $1.plannedKm },
+            plannedKm: known(active.map(\.totals.km)),
             doneKm: days.reduce(0) { $0 + $1.doneKm },
-            plannedLoad: active.reduce(0) { $0 + $1.plannedLoad },
+            plannedLoad: known(active.map(\.totals.load)),
             doneLoad: total(days.map(\.doneLoad)),
             loadBudget: loadBudget
         )
     }
 
-    /// Swaps the planned workouts of the days `from` and `to`. The dates and the done runs stay on their days.
-    ///
-    /// Returns `days` without a change when a date is not in the week.
-    public static func move(_ days: [PlanDay], from: String, to: String) -> [PlanDay] {
-        guard let source = days.firstIndex(where: { $0.date == from }),
-              let target = days.firstIndex(where: { $0.date == to }),
-              source != target
-        else { return days }
-        var result = days
-        let moving = days[source]
-        let resting = days[target]
-        result[target] = withWorkout(of: moving, on: resting)
-        result[source] = withWorkout(of: resting, on: moving)
-        return result
+    /// Returns the planned run of `date` that trades places with `run`, or `nil` when `run` can move there alone.
+    public static func swapTarget(for run: ScheduledRun, on date: String, in runs: [ScheduledRun]) -> ScheduledRun? {
+        runs.first { $0.date == date && $0.id != run.id && $0.status == .planned }
     }
 
-    /// Sets or clears the skip mark of the day `date`.
-    public static func setSkipped(_ skipped: Bool, date: String, in days: [PlanDay]) -> [PlanDay] {
-        days.map { day in
-            guard day.date == date else { return day }
-            var copy = day
-            copy.skipped = skipped
-            return copy
+    /// Returns the writes that move `run` to `date`. The status and the route stay with each run.
+    ///
+    /// A planned run on `date` goes to the old day of `run`. A done run cannot move, so it gives no write.
+    public static func move(_ run: ScheduledRun, to date: String, in runs: [ScheduledRun]) -> [ScheduledRunOperation] {
+        guard date != run.date, IsoDay.epochDay(date) != nil, let moved = run.write({ $0.date = date }) else { return [] }
+        let swapped = swapTarget(for: run, on: date, in: runs)?.write { $0.date = run.date }
+        return [moved] + (swapped.map { [$0] } ?? [])
+    }
+
+    /// Returns the write that links the recorded run of `day` to its workout, or `nil` when the pair is not clear.
+    ///
+    /// The pair is clear when the day has one recorded run without a plan and one workout that is not done.
+    public static func link(in day: PlanDay) -> ScheduledRunOperation? {
+        let open = day.entries.flatMap { entry -> [RecordedRun] in if case let .open(_, runs) = entry { runs } else { [] } }
+        let planned = day.runs.filter { $0.status != .done }
+        guard open.count == 1, planned.count == 1 else { return nil }
+        return planned[0].write { write in
+            write.isSkipped = false
+            write.linkedRunId = open[0].id
         }
+    }
+
+    /// Returns the planned runs from `today`, oldest first.
+    ///
+    /// A run of today is left out when a run of today is recorded, because an imported file has no link to its plan.
+    public static func upcoming(_ runs: [ScheduledRun], recorded: [RecordedRun], today: String) -> [ScheduledRun] {
+        let ranToday = recorded.contains { $0.date == today }
+        return runs.filter { $0.status == .planned && ($0.date > today || ($0.date == today && !ranToday)) }
+            .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
 
     /// Returns the volume of the `count` days that end on `endDate`, oldest first.
@@ -182,15 +290,9 @@ public enum PlanWeek {
         loads.reduce(0) { sum, load in sum.flatMap { sum in load.map { sum + $0 } } }
     }
 
-    private static func withWorkout(of source: PlanDay, on target: PlanDay) -> PlanDay {
-        var copy = target
-        copy.title = source.title
-        copy.family = source.family
-        copy.steps = source.steps
-        copy.preparedRunId = source.preparedRunId
-        copy.plannedKm = source.plannedKm
-        copy.plannedLoad = source.plannedLoad
-        copy.skipped = source.skipped
-        return copy
+    /// Returns the sum of the values that are known, or `nil` when there are values and none is known.
+    private static func known(_ values: [Double?]) -> Double? {
+        let present = values.compactMap { $0 }
+        return present.isEmpty && !values.isEmpty ? nil : present.reduce(0, +)
     }
 }

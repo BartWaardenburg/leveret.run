@@ -42,8 +42,10 @@ public struct SharedSnapshot: Codable, Hashable, Sendable {
         /// The day as `yyyy-MM-dd`.
         public var date: String
         public var family: RecordingFamily?
-        public var plannedMeters: Double
-        public var plannedSeconds: Double
+        /// The planned distance, or `nil` when the server does not know it.
+        public var plannedMeters: Double?
+        /// The planned time, or `nil` when the server does not know it.
+        public var plannedSeconds: Double?
         public var steps: [PreparedStep]
         /// `true` only when the watch reported this run in its cache.
         public var onWatch: Bool
@@ -53,8 +55,8 @@ public struct SharedSnapshot: Codable, Hashable, Sendable {
             name: String,
             date: String,
             family: RecordingFamily?,
-            plannedMeters: Double,
-            plannedSeconds: Double,
+            plannedMeters: Double?,
+            plannedSeconds: Double?,
             steps: [PreparedStep],
             onWatch: Bool
         ) {
@@ -74,9 +76,10 @@ public struct SharedSnapshot: Codable, Hashable, Sendable {
         /// The Monday of the week as `yyyy-MM-dd`.
         public var startDate: String
         public var doneKm: Double
-        public var plannedKm: Double
+        /// The planned distance, or `nil` when the server does not know it.
+        public var plannedKm: Double?
 
-        public init(startDate: String, doneKm: Double, plannedKm: Double) {
+        public init(startDate: String, doneKm: Double, plannedKm: Double?) {
             self.startDate = startDate
             self.doneKm = doneKm
             self.plannedKm = plannedKm

@@ -1,159 +1,160 @@
 import LeveretCore
 import SwiftUI
 
-/// One planned run: the steps with their targets, the day, a route, and the state on the watch.
+/// One scheduled run: the steps with their targets, the day, the route, and the state on the watch.
 ///
-/// The watch reads the prepared runs of the server with `GET /runs/next`, and the phone also sends them
-/// over WatchConnectivity. A workout from the catalogue stays on the phone, because the API has no
-/// request to store a planned run. The day and the route of a planned run are phone edits too. The
-/// sheet says "On Watch" only after the watch reported the runs in its cache.
+/// The server holds the day and the route. The sheet says `On Watch` only after the watch reported this revision
+/// of the run, and `Route on Watch` only after it reported the route file.
 struct PlanAndSendSheet: View {
-    let run: PlannedRun
+    /// The run at the time that the sheet opened.
+    let run: ScheduledRun
 
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var date: String = ""
-    @State private var routeId: String?
-    @State private var savedRouteId: String?
-    @State private var isChecking = false
+    /// The chosen day, or `nil` for the day of the run.
+    @State private var date: String?
+    /// The chosen route, or `nil` before a choice. The inner `nil` is no route.
+    @State private var routeId: String??
+    @State private var isSaving = false
     @State private var showsPairing = false
+    @State private var showsCatalogue = false
+    @State private var removing: ScheduledRun?
+
+    /// The run as the store has it now. A conflict or a skip changes it while the sheet is open.
+    private var current: ScheduledRun { model.scheduledRun(id: run.id) ?? run }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        FamilyLine(family: run.family) {
-                            Text(run.title(unit: model.units))
+                    PlanBannerView()
+                    VStack(alignment: .leading, spacing: 12) {
+                        FamilyLine(family: current.family) {
+                            Text(current.name)
                                 .displayFont(26)
                                 .foregroundStyle(Tokens.Colour.ink)
+                                .strikethrough(current.status == .skipped, color: Tokens.Colour.muted)
                         }
-                        WorkoutStrip(steps: run.steps, height: 30)
-                        Text(WorkoutStripLayout.structureLine(run.steps, unit: model.units))
-                            .scaledFont(14)
-                            .foregroundStyle(Tokens.Colour.muted)
+                        WorkoutTotals(totals: current.totals)
+                        if !current.steps.isEmpty { WorkoutStrip(steps: current.steps, height: 30) }
                     }
                     .leveretCard()
-
-                    CompareGrid {
-                        CompareHeader(name: "Step", columns: ["Target", "Length"])
-                        ForEach(Array(run.steps.enumerated()), id: \.offset) { _, step in
-                            CompareRow(name: step.name, columns: ["Target", "Length"], values: [step.target.text(unit: model.units) ?? "-", endText(step.end)], strongColumn: 1)
-                        }
-                    }
-                    .leveretCard()
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        SectionTitle(title: "Day")
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(model.planWeek.filter { $0.date >= model.today }) { day in
-                                    Button { date = day.date } label: {
-                                        Text(DayText.relative(day.date, today: model.today)).frame(minHeight: 30)
-                                    }
-                                        .buttonStyle(.glass)
-                                        .tint(date == day.date ? Tokens.Colour.olive : Tokens.Colour.ink)
-                                }
-                            }
-                        }
-                        SectionTitle(title: "Route", trailing: "On iPhone")
-                        Picker("Route", selection: $routeId) {
-                            Text("No route").tag(String?.none)
-                            ForEach(model.routes) { route in
-                                Text("\(route.name), \(model.units.text(meters: route.distanceM))").tag(Optional(route.id))
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .tint(Tokens.Colour.deepOlive)
-                    }
-                    .leveretCard()
-
-                    watchSection
+                    if !current.steps.isEmpty { WorkoutStepsTable(steps: current.steps).leveretCard() }
+                    placeSection
+                    if current.status != .done { watchSection }
                 }
                 .padding(PhoneLayout.gutter)
             }
             .leveretScreen()
-            .navigationTitle(DayText.relative(run.date, today: model.today))
+            .navigationTitle(DayText.relative(current.date, today: model.today))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        if date != run.date { model.move(from: run.date, to: date) }
-                        if routeId != savedRouteId { model.setRoute(routeId, for: run) }
-                        dismiss()
+            .toolbar { toolbar }
+            .sheet(isPresented: $showsPairing) { NavigationStack { WatchPairingView() } }
+            .sheet(isPresented: $showsCatalogue) { WorkoutCatalogueSheet(date: current.date, replacing: current) }
+            .removeDialog($removing) { dismiss() }
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button("Pick workout", systemImage: "square.grid.2x2") { showsCatalogue = true }
+                SkipButton(run: current)
+                Button("Remove", systemImage: "trash", role: .destructive) { removing = current }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel("Workout actions")
+            .disabled(!model.canEdit(current))
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            if isSaving {
+                ProgressView()
+            } else {
+                Button("Save") {
+                    isSaving = true
+                    Task {
+                        if await model.change(current, date: shownDate, routeId: shownRouteId) { dismiss() }
+                        isSaving = false
                     }
-                    .disabled(!hasChanges)
+                }
+                .disabled(!hasChanges || !model.canEdit(current))
+            }
+        }
+    }
+
+    private var placeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(title: "Day")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(days, id: \.self) { day in
+                        Button { date = day } label: {
+                            Text(DayText.relative(day, today: model.today)).frame(minHeight: 30)
+                        }
+                        .buttonStyle(.glass)
+                        .tint(day == shownDate ? Tokens.Colour.olive : Tokens.Colour.ink)
+                        .accessibilityAddTraits(day == shownDate ? .isSelected : [])
+                    }
                 }
             }
-            .onAppear {
-                date = run.date
-                savedRouteId = model.routeId(for: run)
-                routeId = savedRouteId
+            SectionTitle(title: "Route")
+            Menu {
+                Picker("Route", selection: Binding(get: { shownRouteId }, set: { routeId = .some($0) })) {
+                    Text("No route").tag(String?.none)
+                    ForEach(model.routes) { Text(title($0)).tag(Optional($0.id)) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(model.routes.first { $0.id == shownRouteId }.map(title) ?? "No route")
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.up.chevron.down").scaledFont(12, weight: .semibold)
+                }
+                .scaledFont(16)
+                .frame(minHeight: PhoneLayout.touchTarget)
+                .contentShape(Rectangle())
             }
-            .sheet(isPresented: $showsPairing) { NavigationStack { WatchPairingView() } }
+            .tint(Tokens.Colour.deepOlive)
+            .accessibilityLabel("Route, \(model.routes.first { $0.id == shownRouteId }.map(title) ?? "No route")")
         }
+        .leveretCard()
+        .disabled(!model.canEdit(current))
+    }
+
+    private func title(_ route: RouteRecord) -> String { "\(route.name), \(model.units.text(meters: route.distanceM))" }
+
+    /// The days from today to the end of the week of the run, with the day of the run itself.
+    private var days: [String] {
+        let week = PlanWeek.dates(weekContaining: max(current.date, model.today))
+        return Set(week.filter { $0 >= model.today } + [current.date]).sorted()
     }
 
     @ViewBuilder private var watchSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "Watch")
-            if let watch = model.watch {
-                if run.isOnServer {
-                    switch watchHolds {
-                    case true?:
-                        Label("On Watch", systemImage: "applewatch")
-                            .foregroundStyle(Tokens.Colour.olive)
-                    case false?:
-                        Label("Not on Watch yet", systemImage: "applewatch")
-                            .foregroundStyle(Tokens.Colour.muted)
-                        Text("Watch loads this run on next sync.")
-                            .scaledFont(13)
-                            .foregroundStyle(Tokens.Colour.muted)
-                    case nil:
-                        Label("Available for \(watch.deviceLabel)", systemImage: "applewatch")
-                            .foregroundStyle(Tokens.Colour.olive)
-                        Text("Watch loads this run on next sync.")
-                            .scaledFont(13)
-                            .foregroundStyle(Tokens.Colour.muted)
-                    }
-                    GlassPill(isChecking ? "Checking" : "Check the server", systemImage: "arrow.triangle.2.circlepath", prominent: true) {
-                        Task {
-                            isChecking = true
-                            await model.refresh()
-                            isChecking = false
-                        }
-                    }
-                    .disabled(isChecking)
-                } else {
-                    Label("Saved on iPhone only", systemImage: "iphone").foregroundStyle(Tokens.Colour.muted)
-                    Text("Watch cannot load a catalogue workout yet.")
-                        .scaledFont(13)
-                        .foregroundStyle(Tokens.Colour.muted)
-                }
-            } else {
+            if model.watch == nil {
                 GlassPill("Pair Watch", systemImage: "applewatch", prominent: true) { showsPairing = true }
+            } else {
+                receipt(model.isOnWatch(current), yes: "On Watch", no: "Not on Watch yet")
+                if current.routeId != nil {
+                    receipt(model.isRouteOnWatch(current), yes: "Route on Watch", no: "Route not on Watch yet")
+                }
             }
         }
         .scaledFont(15, weight: .medium)
         .leveretCard()
     }
 
-    /// `true` when the watch reported this run in its cache, `false` when it did not, and `nil` before a report.
-    private var watchHolds: Bool? {
-        guard model.watchLink.status != nil else { return nil }
-        return model.watchHeldRunIds.contains(run.id)
+    private func receipt(_ isThere: Bool, yes: String, no: String) -> some View {
+        Label(isThere ? yes : no, systemImage: "applewatch")
+            .foregroundStyle(isThere ? Tokens.Colour.olive : Tokens.Colour.muted)
     }
 
-    private var hasChanges: Bool {
-        date != run.date || routeId != savedRouteId
-    }
+    private var shownDate: String { date ?? current.date }
 
-    private func endText(_ end: PreparedStepEnd) -> String {
-        switch end {
-        case let .time(seconds): RunFormat.duration(seconds: seconds)
-        case let .distance(meters): model.units.stepLength(meters: meters)
-        case .button: "Lap"
-        }
-    }
+    private var shownRouteId: String? { routeId ?? current.routeId }
+
+    private var hasChanges: Bool { shownDate != current.date || shownRouteId != current.routeId }
 }

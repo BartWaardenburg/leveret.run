@@ -25,60 +25,118 @@ import Testing
     #expect(PlanWeek.dates(weekContaining: "not a date").isEmpty)
 }
 
-@Test func theDayStatusFollowsTheDateAndTheRuns() {
+private func scheduled(
+    _ id: String, _ date: String, _ status: ScheduledRunStatus = .planned, km: Double? = nil, load: Double? = nil,
+    routeId: String? = nil, runId: String? = nil, revision: Int = 1
+) -> ScheduledRun {
+    ScheduledRun(
+        id: id, date: date, source: .template(templateId: "easy", values: [:]), workout: WorkoutTitle(name: id, family: .easy),
+        routeId: routeId, status: status, runId: runId, revision: revision,
+        totals: PlannedTotals(distanceM: km.map { $0 * 1000 }, load: load)
+    )
+}
+
+@Test func theRowStatusFollowsTheRunAndTheDate() {
     let today = "2026-12-17"
-    #expect(PlanWeek.status(of: PlanDay(date: "2026-12-15", title: "Reps", doneKm: 9.2), today: today) == .done)
-    #expect(PlanWeek.status(of: PlanDay(date: "2026-12-15", title: "Reps"), today: today) == .missed)
-    #expect(PlanWeek.status(of: PlanDay(date: today, title: "Easy"), today: today) == .today)
-    #expect(PlanWeek.status(of: PlanDay(date: "2026-12-19", title: "Long"), today: today) == .planned)
-    #expect(PlanWeek.status(of: PlanDay(date: "2026-12-19", title: "Long", skipped: true), today: today) == .skipped)
-    #expect(PlanWeek.status(of: PlanDay(date: "2026-12-18"), today: today) == .rest)
-    // A run on a rest day still counts as done.
-    #expect(PlanWeek.status(of: PlanDay(date: "2026-12-16", doneKm: 5), today: today) == .done)
+    func status(_ run: ScheduledRun) -> PlanDayStatus { PlanWeek.status(of: .scheduled(run, doneKm: nil), today: today) }
+    #expect(status(scheduled("a", "2026-12-15", .done, runId: "r")) == .done)
+    #expect(status(scheduled("a", "2026-12-15")) == .missed)
+    #expect(status(scheduled("a", today)) == .today)
+    #expect(status(scheduled("a", "2026-12-19")) == .planned)
+    #expect(status(scheduled("a", "2026-12-15", .skipped)) == .skipped)
+    #expect(PlanWeek.status(of: .rest(date: today), today: today) == .rest)
+    #expect(PlanWeek.status(of: .open(date: today, runs: []), today: today) == .done)
 }
 
-@Test func theSummaryLeavesSkippedDaysOutOfThePlan() {
-    let days = [
-        PlanDay(date: "2026-12-14", title: "Easy", plannedKm: 8, plannedLoad: 40, doneKm: 8.3, doneLoad: 42),
-        PlanDay(date: "2026-12-16", title: "Reps", plannedKm: 12, plannedLoad: 90, doneKm: 12.1, doneLoad: 95),
-        PlanDay(date: "2026-12-18", title: "Steady", plannedKm: 10, plannedLoad: 70, skipped: true),
-        PlanDay(date: "2026-12-20", title: "Long", plannedKm: 24, plannedLoad: 150),
+@Test func aDayHoldsEachScheduledRunAndTheRunsWithoutAPlan() {
+    let days = PlanWeek.days(
+        ["2026-12-14", "2026-12-15", "2026-12-16"],
+        scheduled: [
+            scheduled("am", "2026-12-14", .done, km: 8, runId: "r1"), scheduled("pm", "2026-12-14", km: 5),
+            scheduled("late", "2026-12-15", .done, km: 10, runId: "r3"),
+        ],
+        recorded: [
+            RecordedRun(id: "r1", date: "2026-12-14", km: 8.3), RecordedRun(id: "r2", date: "2026-12-14", km: 2),
+            RecordedRun(id: "r3", date: "2026-12-16", km: 9),
+        ],
+        loads: ["2026-12-14": 40]
+    )
+    #expect(days[0].entries.map(\.id) == ["am", "pm", "open-2026-12-14"])
+    #expect(days[0].entries.map(\.km) == [8.3, 5, 2])
+    #expect(days[0].doneKm == 10.3 && days[0].doneLoad == 40)
+    // The run of another day gives its distance to the plan, and counts on its own day.
+    #expect(days[1].entries.map(\.km) == [9] && days[1].doneKm == 0)
+    #expect(days[2].entries == [.rest(date: "2026-12-16")] && days[2].doneKm == 9)
+}
+
+@Test func theSummaryLeavesSkippedRunsOutOfThePlan() {
+    func summary(_ runs: [ScheduledRun], budget: Double) -> PlanWeekSummary {
+        let dates = PlanWeek.dates(weekContaining: "2026-12-14")
+        let days = PlanWeek.days(
+            dates, scheduled: runs, recorded: [RecordedRun(id: "r1", date: "2026-12-14", km: 8.4), RecordedRun(id: "r2", date: "2026-12-16", km: 12)],
+            loads: ["2026-12-14": 42, "2026-12-16": 95]
+        )
+        return PlanWeek.summary(days, loadBudget: budget)
+    }
+    let runs = [
+        scheduled("a", "2026-12-14", .done, km: 8, load: 40, runId: "r1"), scheduled("b", "2026-12-16", .done, km: 12, load: 90, runId: "r2"),
+        scheduled("c", "2026-12-18", .skipped, km: 10, load: 70), scheduled("d", "2026-12-20", km: 24, load: 150),
     ]
-    let summary = PlanWeek.summary(days, loadBudget: 300)
-    #expect(summary.plannedKm == 44)
-    #expect(abs(summary.doneKm - 20.4) < 1e-9)
-    #expect(summary.plannedLoad == 280)
-    #expect(summary.doneLoad == 137)
-    #expect(abs(summary.kmProgress - 20.4 / 44) < 1e-12)
-    #expect(abs(summary.loadProgress - 137.0 / 280) < 1e-12)
-    #expect(!summary.isOverBudget)
-    #expect(PlanWeek.summary(days, loadBudget: 100).isOverBudget)
-    #expect(PlanWeek.summary(days, loadBudget: 100).loadProgress == summary.loadProgress)
-    #expect(PlanWeek.summary([], loadBudget: 0).kmProgress == 0)
+    let week = summary(runs, budget: 300)
+    #expect(week.plannedKm == 44 && abs(week.doneKm - 20.4) < 1e-9)
+    #expect(week.plannedLoad == 280 && week.doneLoad == 137)
+    #expect(abs(week.kmProgress - 20.4 / 44) < 1e-12 && abs(week.loadProgress - 137.0 / 280) < 1e-12)
+    #expect(!week.isOverBudget && summary(runs, budget: 100).isOverBudget)
+    // A server without a critical power knows no planned load. That is not a load of zero.
+    let unknown = summary([scheduled("a", "2026-12-14"), scheduled("c", "2026-12-18", .skipped, km: 1, load: 1)], budget: 0)
+    #expect(unknown.plannedLoad == nil && unknown.plannedKm == nil && unknown.kmProgress == 0)
+    #expect(summary([], budget: 0).plannedKm == 0)
 }
 
-@Test func aMoveSwapsTheWorkoutsAndKeepsTheRuns() {
-    let days = [
-        PlanDay(date: "2026-12-17", title: "Reps", family: .reps, plannedKm: 12, plannedLoad: 90),
-        PlanDay(date: "2026-12-18", doneKm: 3),
+@Test func aMoveOfASkippedRunTakesTheSkipToTheNewDay() {
+    let skipped = scheduled("a", "2026-12-17", .skipped, routeId: "heath", revision: 3)
+    let other = scheduled("b", "2026-12-18", routeId: "canal", revision: 2)
+    let source = WorkoutSource.template(templateId: "easy", values: [:])
+    #expect(PlanWeek.swapTarget(for: skipped, on: "2026-12-18", in: [skipped, other]) == other)
+    #expect(PlanWeek.move(skipped, to: "2026-12-18", in: [skipped, other]) == [
+        .put(id: "a", ScheduledRunWrite(date: "2026-12-18", source: source, routeId: "heath", isSkipped: true, baseRevision: 3)),
+        .put(id: "b", ScheduledRunWrite(date: "2026-12-17", source: source, routeId: "canal", isSkipped: false, baseRevision: 2)),
+    ])
+}
+
+@Test func aMoveSwapsOnlyWithAPlannedRun() {
+    let run = scheduled("a", "2026-12-17")
+    for status in [ScheduledRunStatus.done, .skipped] {
+        #expect(PlanWeek.move(run, to: "2026-12-18", in: [run, scheduled("b", "2026-12-18", status)]).map(\.id) == ["a"])
+    }
+    #expect(PlanWeek.move(run, to: "2026-12-17", in: [run]).isEmpty)
+    #expect(PlanWeek.move(run, to: "bad", in: [run]).isEmpty)
+    #expect(PlanWeek.move(scheduled("a", "2026-12-17", .done), to: "2026-12-18", in: []).isEmpty)
+}
+
+@Test func theUpcomingRunsLeaveOutSkippedAndDoneRuns() {
+    let runs = [
+        scheduled("later", "2026-12-20"), scheduled("today", "2026-12-17"), scheduled("skip", "2026-12-18", .skipped),
+        scheduled("done", "2026-12-19", .done), scheduled("old", "2026-12-16"),
     ]
-    let moved = PlanWeek.move(days, from: "2026-12-17", to: "2026-12-18")
-    #expect(moved[0].date == "2026-12-17")
-    #expect(moved[0].title == nil)
-    #expect(moved[0].plannedKm == 0)
-    #expect(moved[1].date == "2026-12-18")
-    #expect(moved[1].title == "Reps")
-    #expect(moved[1].family == .reps)
-    #expect(moved[1].plannedLoad == 90)
-    #expect(moved[1].doneKm == 3)
-    #expect(PlanWeek.move(days, from: "2026-12-17", to: "2027-01-01") == days)
+    #expect(PlanWeek.upcoming(runs, recorded: [], today: "2026-12-17").map(\.id) == ["today", "later"])
+    let ran = [RecordedRun(id: "r", date: "2026-12-17", km: 5)]
+    #expect(PlanWeek.upcoming(runs, recorded: ran, today: "2026-12-17").map(\.id) == ["later"])
 }
 
-@Test func skipSetsAndClearsTheMark() {
-    let days = [PlanDay(date: "2026-12-17", title: "Reps")]
-    let skipped = PlanWeek.setSkipped(true, date: "2026-12-17", in: days)
-    #expect(skipped[0].skipped)
-    #expect(!PlanWeek.setSkipped(false, date: "2026-12-17", in: skipped)[0].skipped)
+@Test func theWindowHoldsTheShownWeekAndTheCurrentWeek() throws {
+    let near = try #require(ScheduledWindow.range(shown: "2026-12-17", today: "2026-12-17"))
+    #expect(near == ("2026-12-07", "2026-12-27"))
+    let far = try #require(ScheduledWindow.range(shown: "2027-01-13", today: "2026-12-17"))
+    #expect(far == ("2026-12-07", "2027-01-24"))
+    let edge = try #require(ScheduledWindow.range(shown: IsoDay.adding(ScheduledWindow.weeksFromToday * 7, to: "2026-12-17") ?? "", today: "2026-12-17"))
+    #expect((IsoDay.epochDay(edge.to) ?? 0) - (IsoDay.epochDay(edge.from) ?? 0) <= 400)
+    var window = ScheduledWindow(from: near.from, to: near.to, runs: [scheduled("b", "2026-12-18"), scheduled("a", "2026-12-17")])
+    #expect(window.covers(weekContaining: "2026-12-26") && !window.covers(weekContaining: "2026-12-28"))
+    window.merge([scheduled("b", "2026-12-16", revision: 2), scheduled("a", "2027-02-01", revision: 2)])
+    #expect(window.runs.map(\.id) == ["b"] && window.runs[0].revision == 2)
+    window.merge([], deletedIds: ["b"])
+    #expect(window.runs.isEmpty)
 }
 
 @Test func theDailyVolumeAddsRunsOfOneDayAndFillsEmptyDays() {
@@ -99,9 +157,25 @@ import Testing
 }
 
 @Test func anUnknownLoadIsNotZero() {
-    let days = [PlanDay(date: "2026-12-14", plannedLoad: 40, doneKm: 8, doneLoad: nil), PlanDay(date: "2026-12-15", doneLoad: 30)]
+    let days = PlanWeek.days(["2026-12-14"], scheduled: [], recorded: [RecordedRun(id: "r", date: "2026-12-14", km: 8)], loads: nil)
     let summary = PlanWeek.summary(days, loadBudget: 10)
     #expect(summary.doneLoad == nil && summary.loadProgress == 0 && !summary.isOverBudget && summary.doneKm == 8)
     let week = PlanWeek.dailyVolume([DayVolume(date: "2026-12-15", km: 5, load: 20)], endingOn: "2026-12-17", loadIsKnown: false)
     #expect(week.allSatisfy { $0.load == nil } && week.reduce(0) { $0 + $1.km } == 5)
+}
+
+@Test func aRecordedRunLinksOnlyToTheOneWorkoutOfItsDay() {
+    let date = "2026-12-17"
+    func link(_ scheduledRuns: [ScheduledRun], _ recorded: [String]) -> ScheduledRunOperation? {
+        let runs = recorded.map { RecordedRun(id: $0, date: date, km: 5) }
+        return PlanWeek.link(in: PlanWeek.days([date], scheduled: scheduledRuns, recorded: runs, loads: nil)[0])
+    }
+    let plan = scheduled("a", date, .skipped, routeId: "heath", revision: 2)
+    var expected = ScheduledRunWrite(date: date, source: plan.source, routeId: "heath", baseRevision: 2)
+    expected.linkedRunId = "r1"
+    #expect(link([plan], ["r1"]) == .put(id: "a", expected))
+    #expect(link([plan], ["r1", "r2"]) == nil)
+    #expect(link([plan, scheduled("b", date)], ["r1"]) == nil)
+    #expect(link([plan], []) == nil && link([], ["r1"]) == nil)
+    #expect(link([scheduled("a", date, .done, runId: "r1")], ["r1"]) == nil)
 }

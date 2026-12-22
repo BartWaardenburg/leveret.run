@@ -90,6 +90,22 @@ A pack holds the name and the area of a route, so the packs belong to one sessio
 
 With "Download on Wi-Fi only" on, the downloader uses a session that refuses an expensive or a constrained network. When the path turns expensive, or the runner turns the rule on during a download, the download stops, keeps its tiles, and waits for Wi-Fi.
 
+## Plan
+
+The server holds the plan. The phone keeps the last answer in its cache, and it changes a scheduled run only with `PUT /scheduled-runs`.
+
+- The Plan tab shows the cached week without a connection. The edit controls are then disabled.
+- Each write names the revision that the phone knows. When another device changed the run, the server refuses the write. The phone then reads the week again and shows `Changed on another device`.
+- `PlanEditsMigration` in `swift/LeveretCore` sends the plan edits of an earlier app version to the server one time. The edits stay on the phone when the server refuses one of them.
+
+## Watch link
+
+`PhoneWatchLink` sends the prepared runs in the application context, which has a limit of 60 000 bytes. The context has no route points. Each route goes to the watch as a file with `transferFile`.
+
+The phone shows `On Watch` and `Route on Watch` only after the watch reports that revision of the run and that route file. An account switch and a sign-out clear these reports.
+
+After a sign-out, the phone sends a context with an empty `accountId`. The watch then removes the prepared runs and the routes of the account.
+
 ## Build
 
 Run these commands from the root of the repository. They need no signing team.

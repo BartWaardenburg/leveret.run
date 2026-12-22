@@ -68,28 +68,20 @@ final class SharedSnapshotPublisher {
     /// The snapshot holds no token, no account identifier and no value from Apple Health.
     static func snapshot(from model: LeveretPhoneModel, now: Date) -> SharedSnapshot {
         let today = model.today
-        let doneToday = model.runs.contains { $0.day == today }
-        let upcoming = model.planEntries
-            .filter { entry in
-                entry.date >= today
-                    && !model.planEdits.skipped.contains(entry.date)
-                    && !(entry.date == today && doneToday)
-            }
-            .prefix(7)
-            .map { run in
-                SharedSnapshot.PlannedRun(
-                    id: run.id,
-                    name: run.title(unit: model.units),
-                    date: run.date,
-                    family: run.family,
-                    plannedMeters: LeveretPhoneModel.estimatedKm(run) * 1000,
-                    plannedSeconds: run.plannedSeconds,
-                    steps: run.steps,
-                    onWatch: model.watchHeldRunIds.contains(run.id)
-                )
-            }
+        let upcoming = model.upcomingRuns.prefix(7).map { run in
+            SharedSnapshot.PlannedRun(
+                id: run.id,
+                name: run.name,
+                date: run.date,
+                family: run.family,
+                plannedMeters: run.totals.distanceM,
+                plannedSeconds: run.totals.seconds,
+                steps: run.steps,
+                onWatch: model.isOnWatch(run)
+            )
+        }
         let lastDay = model.fitness?.series.last
-        let summary = model.weekSummary
+        let summary = model.weekSummary(containing: today)
         let week = PlanWeek.dates(weekContaining: today).first.map { monday in
             SharedSnapshot.Week(startDate: monday, doneKm: summary.doneKm, plannedKm: summary.plannedKm)
         }
@@ -103,7 +95,7 @@ final class SharedSnapshotPublisher {
                 form: lastDay?.form,
                 formDate: lastDay?.date
             ),
-            upcoming: Array(upcoming),
+            upcoming: upcoming,
             week: week
         )
     }
