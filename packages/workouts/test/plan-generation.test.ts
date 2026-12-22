@@ -4,10 +4,17 @@ import { formatEpochDayToIsoDate } from "@leveret/models/IsoDate";
 import { fitnessAfter, hasShortHistory } from "@leveret/models/PlanLoad";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Rec from "effect/Record";
+import * as Str from "effect/String";
 import { mondayOf, planCalendar, planPhases, usualRunDays } from "../src/generate/Calendar.ts";
 import { longRunCapKm } from "../src/generate/LongRun.ts";
 import { dayMarks, type KeptRun } from "../src/generate/Marks.ts";
-import { type GeneratedWeek, type PlanInput, raceRefusal } from "../src/generate/Plan.ts";
+import {
+  type GeneratedRun,
+  type GeneratedWeek,
+  type PlanInput,
+  raceRefusal,
+} from "../src/generate/Plan.ts";
 import { validateGenerated } from "../src/generate/Validate.ts";
 import {
   isHardTemplate,
@@ -147,9 +154,13 @@ describe("500 random plans", () => {
     );
     expect(short.length).toBeGreaterThan(50);
     for (const { input, seed, weeks } of short) {
-      const start = Math.max(80, input.meanWeeklyLoad ?? 0);
-      for (const [index, week] of weeks.entries()) {
-        expect(week.loadBudget, `seed ${seed}`).toBeLessThanOrEqual(start * 1.06 ** index + 1e-6);
+      let most = Math.max(80, input.meanWeeklyLoad ?? 0);
+      for (const week of weeks) {
+        expect(week.loadBudget, `seed ${seed}`).toBeLessThanOrEqual(most + 1e-6);
+        // Only a normal week raises the load of the next one.
+        if (!week.isDeload && week.phase !== "taper" && week.phase !== "race") {
+          most *= 1.06;
+        }
       }
     }
   });
@@ -173,10 +184,17 @@ describe("500 random plans", () => {
   it.effect("have only workouts that pass each check", () =>
     Effect.gen(function* () {
       for (const { input, weeks } of RANDOM_PLANS) {
-        for (const week of weeks) {
-          for (const run of week.runs) {
-            yield* validateGenerated(run.workout, { ...input.runner, maxLoad: week.loadBudget });
+        // The same values give the same workout, so the smallest budget covers each copy.
+        const budgets = new Map<string, readonly [GeneratedRun, number]>();
+        for (const { loadBudget, runs } of weeks) {
+          for (const run of runs) {
+            const key = `${run.templateId} ${Arr.join(Arr.map(Rec.values(run.values), String), " ")}`;
+            const [, other = loadBudget] = budgets.get(key) ?? [];
+            budgets.set(key, [run, Math.min(other, loadBudget)]);
           }
+        }
+        for (const [run, maxLoad] of budgets.values()) {
+          yield* validateGenerated(run.workout, { ...input.runner, maxLoad });
         }
       }
     }),
@@ -294,11 +312,6 @@ describe("the long run", () => {
     }
   });
 
-  it("goes on from the longest run when the plan is built again", () => {
-    const [first, second] = planOf(planInput(16, { today: MONDAY + 11 * 7, longestRunKm: 23 }));
-    expect([first?.longRunKm, second?.longRunKm]).toEqual([24, 24]);
-  });
-
   it("is at 60 and 40 % of the longest in the taper", () => {
     const weeks = planOf(planInput(16));
     const taper = Arr.map(
@@ -333,6 +346,28 @@ describe("a run that the runner moved to the next week", () => {
     const moved = kept({ day: MONDAY + 7, load: 60, isLong: true, slot: `${MONDAY}:long` });
     const [week] = planOf(planInput(16, { kept: [moved] }));
     expect(Arr.some(week?.runs ?? [], isLongSlot)).toBe(false);
+  });
+});
+
+describe("a run that the runner did or moved in the week before its slot", () => {
+  it.each(["long", "q1"])("keeps the place of %s in the week of its slot", (name) => {
+    const slot = `${MONDAY}:${name}`;
+    const isPurpose = ({ slot: made }: { readonly slot: string }): boolean =>
+      Str.startsWith(`${MONDAY}:${Str.slice(0, 1)(name)}`)(made);
+    const over = kept({
+      day: MONDAY - 1,
+      load: 0,
+      isLong: name === "long",
+      isHard: name === "q1",
+      isOver: true,
+      slot,
+    });
+    const countOf = (input: PlanInput): number =>
+      Arr.filter(planOf(input)[0]?.runs ?? [], isPurpose).length;
+    // Three run days give one hard run in a week.
+    const runDays = { weekdays: [1, 3, 6], longDay: 6 };
+    expect(countOf(planInput(16, { runDays }))).toBe(1);
+    expect(countOf(planInput(16, { runDays, kept: [over] }))).toBe(0);
   });
 });
 
@@ -434,6 +469,34 @@ describe("a race that is near, far or in the past", () => {
     expect(raceRefusal(MONDAY, MONDAY, MONDAY + 52 * 7)).toBe("race-too-far");
     expect(raceRefusal(MONDAY, MONDAY, MONDAY + 52 * 7 - 1)).toBeNull();
     expect(raceRefusal(MONDAY, MONDAY, MONDAY)).toBeNull();
+  });
+});
+
+describe("a week without room for a run", () => {
+  /** A runner with a jump in fitness, so the limit over 4 weeks leaves the first week no room. */
+  const jumped = planInput(16, { weekEndFitness: [20, 26, 32, 45], meanWeeklyLoad: 300 });
+
+  it("does not lower the weeks after it", () => {
+    const [first, ...later] = planOf(jumped);
+    expect(first?.loadBudget).toBeLessThan(150);
+    expect(Math.max(...Arr.map(later, (week) => week.loadBudget))).toBeGreaterThan(300);
+  });
+
+  it("does not lower the long run after it", () => {
+    const long = Arr.map(planOf(jumped), (week) => week.longRunKm);
+    expect(Math.max(...long)).toBe(24);
+  });
+
+  it("keeps both limits of fitness in each week", () => {
+    const weeks = planOf(jumped);
+    const ends = [...jumped.weekEndFitness, ...weekEndsOf(jumped, weeks)];
+    for (const [index, week] of weeks.entries()) {
+      if (week.runs.length > 0) {
+        const end = ends[index + 4] ?? 0;
+        expect(end - (ends[index + 3] ?? 0)).toBeLessThanOrEqual(5 + 1e-9);
+        expect(end - (ends[index] ?? 0)).toBeLessThanOrEqual(18 + 1e-9);
+      }
+    }
   });
 });
 

@@ -80,7 +80,7 @@ The rules have the version `rules-v1`. A change of a rule or of a number changes
 
 #### The weeks of a plan
 
-- `POST /plan/generate` needs a goal race and a critical power. It refuses with 400 and a `reason`: `no-goal`, `race-in-past`, `race-too-far` (more than 52 weeks) or `no-cp`.
+- `POST /plan/generate` needs a goal race and a critical power. It refuses with 400 and a `reason`: `no-goal`, `race-in-past`, `race-too-far` (more than 52 weeks), `no-cp` or `invalid-date`.
 - The phases are base, build, peak, taper and race. A race of 15 km or more has 2 taper weeks. A shorter race has 1.
 - A deload week has 80 percent of the load. The count goes back from the last week before the taper: 3 loading weeks, then 1 deload week. So the last 3 weeks before the taper always load, in the peak too.
 - The first 2 weeks of a plan are never a deload week. A plan can then start with 4 or 5 loading weeks. All later blocks have at most 3.
@@ -89,8 +89,23 @@ The rules have the version `rules-v1`. A change of a rule or of a number changes
 - The load of a normal week stops at a value for the race distance: 350 (5 km), 400 (10 km), 500 (half marathon) or 600 (longer). A runner who starts above it can rise by 10 percent.
 - The taper weeks have 75 and 55 percent of the highest load. The race week has 40 percent, without the race.
 - The fitness limits come after these numbers and can only lower a week. The calculation treats added load as load on the last day of the week, which is the strictest case.
+- The next week rises from the last normal load. A week that a limit lowered does not lower that load. The same holds for a week without all its run days, and for a week with runs that cannot get longer. The long run follows the same rule.
 - A plan for the same race keeps its first Monday, so a new generation does not move the phases and the deload weeks.
-- A week that already started gets the part of its load for the run days that are left.
+- A week that already started gets the part of its load for the run days that are left. When the plan goes on, such a week keeps the runs that it still has. A run that the runner missed then does not make the other days longer.
+
+#### A plan that is built again
+
+A generation stores its course: the state that each week started from, its runs and its planned load. The next generation for the same race goes on from it. A runner who does each planned run gets the same plan again, on any day.
+
+- The done load is compared with the load of the planned runs in the last weeks of the plan that are over, 4 at most. The budget is not the measure, because a week can have a budget above the load of its runs.
+- A week with an adaptation compares with the part of the load that the adaptation leaves.
+- From a share of 0.9 the plan stays as it is. More load than planned does not raise the plan.
+- Below 0.9 the normal load, the highest load and the long run get that share. The normal load does not go below 80, unless it already was.
+- The same short week stays in the comparison for 4 weeks. A lower share therefore replaces the share before it and does not multiply it. A runner who always does 70 percent gets a lower plan that holds.
+- After 4 weeks at 0.9 or more, the lower plan counts as the plan.
+- A recording can arrive late, and a runner can enter an illness after it. When the weeks before a cut then reach 0.9, the cut goes away.
+- Below 0.5 the plan starts again from the real training, as a first plan does. It also starts again when runs from before the known history arrive, or when no week with a load is over and the start values changed. The phases and the deload weeks stay.
+- The run days, the base for hard runs and the start of a short history stay as they were at the start of the course.
 
 #### The run days
 
@@ -103,7 +118,8 @@ The rules have the version `rules-v1`. A change of a rule or of a number changes
 
 - The rise to the cap is spread over all full weeks. The step is the distance to the cap divided by the full weeks that are left, this week included. It is a whole number from 0 to 2 km.
 - The last full week before the taper has the cap, when steps of 2 km can reach it. After a week that was cut, the next steps grow.
-- A new plan starts at 75 percent of the cap or lower, also for a runner who already runs longer. From its fifth week on, a plan that is built again goes on from the longest run of the last 4 weeks.
+- A new plan starts at 75 percent of the cap or lower, also for a runner who already runs longer.
+- A full long run is at most 2 km above the longest run of the last 4 weeks, or of the last normal week with a run. The higher of the two counts.
 - A deload week has 75 percent of the last full week.
 - The cap is 14 km (5 km race), 18 km (10 km), 24 km (half marathon) or 32 km (marathon and longer).
 - It is at most 3 hours and at most 50 percent of the load of the week.
@@ -119,14 +135,14 @@ The rules have the version `rules-v1`. A change of a rule or of a number changes
 - Two hard runs have at least 2 days between them. The last hard run is 4 days before the race or earlier.
 - The load of a hard run is at most 1.5 times the fitness, with 40 as the lowest limit. It is also at most 30 percent of the week.
 - The templates are tempo and steady repeats (base), threshold and steady repeats (build), VO2 and threshold repeats (peak), and threshold repeats (taper). A template that does not fit gives its place to the next one.
-- A run with 90 percent of its work time inside the target raises the next run of the template. Below 70 percent it lowers the next one. After 28 days the template starts again from its default.
+- A run with 90 percent of its work time inside the target raises the next run of the template. Below 70 percent it lowers the next one. Inside a plan that goes on, a done run without a step result counts as a run inside its target. After 28 days the template starts again from its default.
 
 #### A short history
 
 Fitness starts at 0 on the day of the first stored run. It then rises without a rise in training. With a constant daily load `L`, it rises 0.35 `L` in the 28 days up to day 42, and 0.18 `L` in the 28 days up to day 70.
 
 - A week has a short history when it starts less than 70 days after the first run with a load. A gap in an old history does not make it short.
-- The 2 limits on the rise of fitness do not apply to such a week. Its limit is the mean load of the last 2 to 4 full weeks. Each normal week after the first can add 6 percent.
+- The 2 limits on the rise of fitness do not apply to such a week. Its limit is the mean load of the last 2 to 4 full weeks. The first normal week holds it. Each normal week after that can add 6 percent.
 - With fewer than 2 full weeks, all limits apply and the plan starts low.
 - The hard runs read the fitness without its start at 0: the fitness divided by `1 - e^(-days / 42)`. The form for the workout of a day uses the same correction. Without it, a normal week looks like a form that needs recovery.
 - The correction trusts a few weeks of data. The minimum of 28 days before the first hard run limits that risk.
@@ -147,21 +163,27 @@ The numbers 70, 28 and 2 are choices of Leveret.
 - Each change that a client makes to a run of the plan sets `locked: true`: the day, the workout, the route or the status. `locked: false` in `PUT /scheduled-runs/:scheduledRunId` gives the run back to the plan.
 - A generation never changes or removes a `user` run, a locked run, a done or skipped run, a run of the past, or the run of today when the runner already ran today.
 - The rest of the week counts the load of those runs. A planned run without a known load counts as 60.
-- A run keeps its place in the plan. A long run that the runner made short, moved to the next week, skipped or did does not come back. The same holds for a hard run.
+- A run keeps its place in the plan. A long run that the runner made short, moved to another week, skipped or did does not come back. The load of a done run counts on the day of its recording. The same holds for a hard run.
 - A run of the plan that the runner deletes can come back with a new identifier at the next generation. To keep a day free, skip the run.
 
 #### Slots and identifiers
 
 - Each run of the plan has a slot: the Monday and a name, for example `2026-12-21:long`, `:q1` or `:e2`.
+- Two runs never have the same slot. A unique index in the store guards this.
 - A slot that stays keeps its identifier. A change of its day or workout raises the revision and takes the route away.
 - A slot that goes leaves a tombstone, as a delete by the runner does.
 - A new slot gets `plan.<generation>.<Monday>.<name>`. An identifier that a run had is never used again.
 
+#### Dates
+
+`PUT /plan` and the `update_plan` tool refuse a day that does not exist, for example 29 February 2027. This covers the goal race, the block weeks and the adaptations. A generation refuses a stored plan with such a day, or with an adaptation that ends before it starts, with `invalid-date`. A client can read and replace that plan.
+
 #### Dry run and apply
 
 - A request without a token is a dry run. It gives the difference and writes nothing.
-- The token is a SHA-256 hash of the rules version, the revision of the plan, the weeks, and the added, changed and removed runs.
+- The token is a SHA-256 hash of the rules version, the revision of the plan, the weeks, and the added, changed and removed runs with the totals that a screen shows.
 - An apply computes the difference again and compares it inside the write transaction. A different result gives 409. A second apply of the same token also gives 409, because the first one raised the revision.
+- A dry run without a difference shows the stored plan with its revision. An apply of it writes nothing and succeeds, and so does each repeat.
 - An apply writes one row for each run, the plan and one change number.
 - `generation.stale` is `true` when the race date, the distance or an adaptation changed, or when a full week after the generation had less than 60 or more than 130 percent of its load.
 
@@ -176,10 +198,12 @@ The numbers 70, 28 and 2 are choices of Leveret.
 | `race-week` | The race week, or fewer than 4 days to the race                                                         | 30 minutes easy                                     |
 | T2          | The day after a hard or a long run, a form below -25, or an adaptation                                  | 30 minutes recovery, 40 minutes easy                |
 | T3          | 2 hard runs in 7 days, a hard run within 2 days, a long run on the day before or after, or no base      | No hard run                                         |
-| T4          | Saturday or Sunday without a long run in this week and in the 6 days before                             | The long run of the week, or the longest run + 2 km |
+| T4          | Saturday or Sunday without a long run in this week, in the 6 days before and in the 4 days after        | The long run of the week, or the longest run + 2 km |
 | T5, T7      | Each other day                                                                                          | A hard template of the phase, after its last run    |
 | T6          | Each other day                                                                                          | An easy run up to 75 minutes                        |
 | T8, T9      | The load does not fit the week or the limit of one run, or a check of the next section fails            | A smaller workout, or none                          |
+
+The date of the goal race gives the race week and the rest days before the race. The stored weeks of a plan can be absent or from another race date, so they do not decide this.
 
 An empty list means that the day has its run, or that rest fits better.
 
@@ -200,7 +224,9 @@ The same checks run for a rule result and a language model result:
 3. The load of the workout fits the weekly limit.
 4. The compiled run has a total time and a distance that fit the route, when the run has a route.
 
-A workout that fails a check does not reach the runner.
+A generated workout that fails a check does not reach the runner.
+
+The server does not refuse a saved workout of the runner because of `W'`. The model can be wrong or old, and it is the workout of the runner. A client can show a warning.
 
 Property tests make random workouts and check: compile and export keep the total time and the time per zone.
 

@@ -12,6 +12,8 @@ export interface RecordedRun {
   readonly load: number;
   readonly isHard: boolean;
   readonly isLong: boolean;
+  /** The slot of the plan that the run filled. */
+  readonly slot?: string;
 }
 
 /** A scheduled run that the generation does not change. */
@@ -22,6 +24,13 @@ export interface KeptRun {
   readonly isHard: boolean;
   readonly isLong: boolean;
   readonly isSkipped: boolean;
+  /**
+   * The run is done, or its new day before the week of its slot is over. It
+   * keeps its place in the week of its slot and marks no day.
+   */
+  readonly isOver?: boolean;
+  /** The planned distance. */
+  readonly km?: number;
   /** The slot of a run that a generation made. */
   readonly slot?: string;
 }
@@ -70,6 +79,9 @@ const marksOfAdaptation = (
   return capacityPct > 0 ? [marks.easyOnly] : [marks.easyOnly, marks.closed];
 };
 
+/** Tells if a kept run still comes on its day. */
+export const isActive = ({ isOver = false, isSkipped }: KeptRun): boolean => !isSkipped && !isOver;
+
 /** The marks of the recorded runs, the kept runs and the adaptations. */
 export const dayMarks = (
   recorded: ReadonlyArray<RecordedRun>,
@@ -77,7 +89,7 @@ export const dayMarks = (
   adaptations: ReadonlyArray<Adaptation>,
   window: DayWindow,
 ): DayMarks => {
-  const active = [...recorded, ...Arr.filter(kept, (run) => !run.isSkipped)];
+  const active = [...recorded, ...Arr.filter(kept, isActive)];
   const daysOf = (runs: ReadonlyArray<{ readonly day: number }>): Set<number> =>
     new Set(Arr.map(runs, (run) => run.day));
   const marks: DayMarks = {

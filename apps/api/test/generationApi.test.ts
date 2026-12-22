@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { BadRequestError } from "@leveret/contract/Errors";
 import {
   GeneratePlanRequest,
   GeneratePlanResponse,
@@ -18,7 +19,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import vector from "../../../packages/contract/vectors/generation-api.json" with { type: "json" };
 import { updateSettings } from "../src/userStore/entities.ts";
-import { HALF_MARATHON, MONDAY, NOW, recordHistory, TODAY } from "./support/generation.ts";
+import { HALF_MARATHON, MONDAY, NOW, recordHistory, setPlan, TODAY } from "./support/generation.ts";
 import { openPlanApiAt } from "./support/plan.ts";
 
 const Vector = Schema.Record(
@@ -204,6 +205,55 @@ describe("the generation endpoints", () => {
       expect((yield* save(1, "B")).status).toBe(409);
       const past = yield* call("full-token", "POST", "/workouts/today", { date: "2026-12-22" });
       expect(past.status).toBe(400);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("answer a request that does not decode with the declared error", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApiAt(NOW);
+      const requests = [
+        ["POST", "/plan/generate", { applyToken: null }, "payload.applyToken"],
+        ["POST", "/plan/generate", { applyToken: "" }, "payload.applyToken"],
+        ["POST", "/workouts/today", { date: null }, "payload.date"],
+        ["PUT", "/plan", { goalRace: 3 }, "payload.goalRace"],
+        ["GET", "/scheduled-runs?from=soon&to=2027-01-01", undefined, "query.from"],
+      ] as const;
+      for (const [method, path, body, part] of requests) {
+        const reply = yield* call("full-token", method, path, body);
+        expect(reply.status, path).toBe(400);
+        const { message } = yield* Schema.decodeUnknownEffect(BadRequestError)(reply.body);
+        expect(message).toContain(part);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuse a plan with a day that does not exist", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openPlanApiAt(NOW);
+      const illness = { id: "a-1", kind: "illness", capacityPct: 0 };
+      const week = {
+        weekNumber: 1,
+        phase: "base",
+        loadBudget: 100,
+        longRunKm: 0,
+        isDeload: false,
+        isBRace: false,
+      };
+      const bad = [
+        { goalRace: { ...HALF_MARATHON, date: "2027-02-29" } },
+        { adaptations: [{ ...illness, startDate: "2027-02-29", endDate: "2027-03-07" }] },
+        { adaptations: [{ ...illness, startDate: "2027-02-01", endDate: "2027-02-30" }] },
+        { blockWeeks: [{ ...week, startDate: "2027-02-29" }] },
+      ];
+      for (const [index, changes] of bad.entries()) {
+        const reply = yield* call("full-token", "PUT", "/plan", { ...PLAN_REQUEST, ...changes });
+        expect(reply.status, `${index}`).toBe(400);
+        const { message } = yield* Schema.decodeUnknownEffect(BadRequestError)(reply.body);
+        expect(message).toContain("must be a day of the calendar");
+      }
+      yield* setPlan(sql, { ...HALF_MARATHON, date: "2027-02-29" });
+      expect((yield* call("full-token", "GET", "/plan")).status).toBe(200);
+      expect((yield* call("full-token", "PUT", "/plan", PLAN_REQUEST)).status).toBe(200);
     }).pipe(Effect.scoped),
   );
 

@@ -37,6 +37,34 @@ import {
 
 const NullableString = Schema.NullOr(Schema.String);
 
+const CourseWeekRecord = Schema.Struct({
+  start: Schema.Finite,
+  factor: Schema.Finite,
+  budget: Schema.Finite,
+  longKm: Schema.Finite,
+  planned: Schema.Finite,
+  runs: Schema.Array(
+    Schema.Struct({ slot: Schema.String, day: Schema.Finite, load: Schema.Finite }),
+  ),
+  kept: Schema.Finite,
+  normalLoad: Schema.Finite,
+  highestLoad: Schema.Finite,
+  lastKm: Schema.Finite,
+  highestKm: Schema.Finite,
+});
+
+/** The course of a plan (`PlanCourse` in `@leveret/workouts`). Each day is an epoch day. */
+const CourseRecord = Schema.Struct({
+  startMonday: Schema.Finite,
+  historyFrom: Schema.Finite,
+  firstRunDay: Schema.optionalKey(Schema.Finite),
+  recentRuns: Schema.Finite,
+  runDays: Schema.Struct({ weekdays: Schema.Array(Schema.Finite), longDay: Schema.Finite }),
+  ceiling: Schema.Finite,
+  cut: Schema.optionalKey(Schema.Struct({ share: Schema.Finite, from: Schema.Finite })),
+  weeks: Schema.Array(CourseWeekRecord),
+});
+
 /** What the last generation of a plan started from. */
 const GenerationRecord = Schema.Struct({
   generatedAt: Schema.Finite,
@@ -49,6 +77,8 @@ const GenerationRecord = Schema.Struct({
   raceDate: Schema.String,
   raceDistanceKm: Schema.Finite,
   adaptations: Schema.Array(PlanAdaptation),
+  /** What the next generation for the same race goes on from. */
+  course: Schema.optionalKey(CourseRecord),
 });
 
 type GenerationRecord = typeof GenerationRecord.Type;

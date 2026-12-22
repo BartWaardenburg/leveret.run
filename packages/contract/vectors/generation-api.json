@@ -285,7 +285,7 @@
       "version": 1,
       "rulesVersion": "rules-v1",
       "applied": false,
-      "applyToken": "4b0037a032eecae65356ec107b10fcf8424888fac0c6b8b691f4c85976acbbfe",
+      "applyToken": "b0db2cd4b74b3ef11f84d469ab14b61302cddad2362ca6b6cf9a101a53f2a733",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -450,13 +450,13 @@
   },
   "applyPlan": {
     "request": {
-      "applyToken": "4b0037a032eecae65356ec107b10fcf8424888fac0c6b8b691f4c85976acbbfe"
+      "applyToken": "b0db2cd4b74b3ef11f84d469ab14b61302cddad2362ca6b6cf9a101a53f2a733"
     },
     "response": {
       "version": 1,
       "rulesVersion": "rules-v1",
       "applied": true,
-      "applyToken": "4b0037a032eecae65356ec107b10fcf8424888fac0c6b8b691f4c85976acbbfe",
+      "applyToken": "b0db2cd4b74b3ef11f84d469ab14b61302cddad2362ca6b6cf9a101a53f2a733",
       "weeks": [
         {
           "weekStart": "2026-12-21",
@@ -777,7 +777,7 @@
       "version": 1,
       "rulesVersion": "rules-v1",
       "applied": false,
-      "applyToken": "cd61834d306b121ab35f3a05ab3e8f263e8b1d4d86aa82851ffae7827c03a435",
+      "applyToken": "750747d7d94b177aeee46fc3a595f46135b9854ba1966de0b25b43c589633211",
       "weeks": [
         {
           "weekStart": "2026-12-21",

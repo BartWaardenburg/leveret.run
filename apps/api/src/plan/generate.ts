@@ -10,10 +10,14 @@ import { computeFitnessSeries, type DailyFitnessPoint } from "@leveret/models/Fi
 import { formatEpochDayToIsoDate, parseIsoDateToEpochDay } from "@leveret/models/IsoDate";
 import { DAYS_PER_WEEK, hasShortHistory, MIN_START_LOAD } from "@leveret/models/PlanLoad";
 import {
+  distanceKmOf,
   type GeneratedRun,
   type GenerationRunner,
   type KeptRun,
   mondayOf,
+  type OpenRun,
+  type PastWeek,
+  type PlanCourse,
   type PlanInput,
   type RecordedRun,
   RUN_DAY_WEEKS,
@@ -57,7 +61,7 @@ export interface TrainingRun {
 }
 
 /** A scheduled run with the slot of the plan that it fills. */
-export interface SlottedRun {
+interface SlottedRun {
   readonly run: StoredScheduledRun;
   /** `<Monday>:<name>`, for example `2026-12-21:long`. `null` for a run of the runner. */
   readonly slot: string | null;
@@ -73,8 +77,10 @@ export interface TrainingState {
   readonly dailyLoads: ReadonlyArray<{ readonly date: string; readonly load: number }>;
   readonly runs: ReadonlyArray<TrainingRun>;
   readonly history: ReadonlyArray<TemplateRun>;
-  /** The scheduled runs from the Monday of this week on. */
+  /** The scheduled runs from the Monday of this week on, by their day or by their slot. */
   readonly scheduled: ReadonlyArray<SlottedRun>;
+  /** The slot of each stored run on any day. */
+  readonly slots: ReadonlyArray<string>;
 }
 
 const isHardFamily = (family: WorkoutFamily | null): boolean =>
@@ -102,6 +108,7 @@ const toRecorded = ({ day, durationSec, family, load, slot }: TrainingRun): Reco
     isHardRun(family, slot) ||
     (family === null && durationSec > 0 && load / (durationSec / 3600) >= HARD_LOAD_PER_HOUR),
   isLong: isLongRun(family, slot, durationSec),
+  ...(slot === null ? {} : { slot: toDaySlot(slot) }),
 });
 
 /** Tells if a scheduled run is still to come: planned for today or later, and not replaced by a run of today. */
@@ -134,28 +141,37 @@ const toDateSlot = (slot: string): string => {
 const plannedEffort = (
   { workout }: StoredScheduledRun,
   { cpWatts, speedMps }: PlanContext,
-): { readonly load: number; readonly seconds: number } => {
-  const { load = UNKNOWN_LOAD, seconds = 0 } = plannedTotals(workout, cpWatts, speedMps);
-  return { load, seconds };
+): { readonly load: number; readonly seconds: number; readonly km: number } => {
+  const totals = plannedTotals(workout, cpWatts, speedMps);
+  const { load = UNKNOWN_LOAD, seconds = 0 } = totals;
+  return { load, seconds, km: distanceKmOf(totals) };
 };
+
+/** Tells if a run is done, or if the runner moved it to a day before the week of its slot. */
+const leftItsWeek = ({ run, slot }: SlottedRun): boolean =>
+  slot !== null && (run.status === "done" || run.date < Str.slice(0, 10)(slot));
 
 /**
  * A scheduled run for the rules. A done run has its load in the recording,
- * and a run that the runner missed or skipped has none. A skipped run still
- * counts as the hard or the long run of its week.
+ * and a run that the runner missed or skipped has none. A skipped run, a done
+ * run and a run that moved to an earlier week still count as the hard or the
+ * long run of the week of their slot.
  */
-const toKept = (state: TrainingState, { run, slot }: SlottedRun): KeptRun => {
+const toKept = (state: TrainingState, entry: SlottedRun): KeptRun => {
+  const { run, slot } = entry;
   const { family } = run.workout;
-  const { load, seconds } = plannedEffort(run, state.context);
+  const { km, load, seconds } = plannedEffort(run, state.context);
   const comes = isToCome(state, run);
   const isSkipped = run.status === "skipped";
-  const counts = comes || isSkipped;
+  const counts = comes || isSkipped || leftItsWeek(entry);
   return {
     day: epochDayOf(run.date),
     load: comes ? load : 0,
     isHard: counts && isHardRun(family, slot),
     isLong: counts && isLongRun(family, slot, seconds),
     isSkipped,
+    isOver: !comes && !isSkipped,
+    km,
     ...(slot === null ? {} : { slot: toDaySlot(slot) }),
   };
 };
@@ -180,6 +196,8 @@ const fitnessCurve = (
 
 /** The history of a runner as the rules read it. */
 interface LoadHistory {
+  /** The first day with a load, or `null` without one. */
+  readonly historyFrom: number | null;
   /** The first day with a load, or `null` with fewer than 2 full weeks since then. */
   readonly firstRunDay: number | null;
   /** The mean load of the last 2 to 4 full weeks, or `null` with a shorter history. */
@@ -196,16 +214,21 @@ const MEAN_LOAD_WEEKS = { min: 2, max: 4 } as const;
  * load does not start the history, because fitness still is 0 after it.
  */
 const historyBefore = (loads: TrainingState["dailyLoads"], monday: number): LoadHistory => {
-  const firstRunDay = Option.getOrNull(
+  const historyFrom = Option.getOrNull(
     Option.map(
       Arr.findFirst(loads, ({ load }) => load > 0),
       ({ date }) => epochDayOf(date),
     ),
   );
   const fullWeeks =
-    firstRunDay === null ? 0 : (monday - mondayOf(firstRunDay + DAYS_PER_WEEK - 1)) / DAYS_PER_WEEK;
+    historyFrom === null ? 0 : (monday - mondayOf(historyFrom + DAYS_PER_WEEK - 1)) / DAYS_PER_WEEK;
   if (fullWeeks < MEAN_LOAD_WEEKS.min) {
-    return { firstRunDay: null, meanWeeklyLoad: null, runDayWeeks: RUN_DAY_WEEKS };
+    return {
+      historyFrom,
+      firstRunDay: null,
+      meanWeeklyLoad: null,
+      runDayWeeks: RUN_DAY_WEEKS,
+    };
   }
   const weeks = Math.min(MEAN_LOAD_WEEKS.max, fullWeeks);
   const recent = Arr.filter(loads, ({ date }) => {
@@ -213,22 +236,22 @@ const historyBefore = (loads: TrainingState["dailyLoads"], monday: number): Load
     return day >= monday - weeks * DAYS_PER_WEEK && day < monday;
   });
   return {
-    firstRunDay,
+    historyFrom,
+    firstRunDay: historyFrom,
     meanWeeklyLoad: Arr.reduce(recent, 0, (total, { load }) => total + load) / weeks,
     runDayWeeks: Math.min(RUN_DAY_WEEKS, fullWeeks),
   };
 };
 
-const recentRunsOf = (
-  runs: ReadonlyArray<TrainingRun>,
-  day: number,
-): { readonly recentRuns: number; readonly longestRunKm: number } => {
-  const recent = Arr.filter(runs, (run) => run.day > day - RECENT_DAYS && run.day <= day);
-  return {
-    recentRuns: recent.length,
-    longestRunKm: Math.max(0, ...Arr.map(recent, (run) => run.distanceM / 1000)),
-  };
-};
+/** The longest run of the 28 days up to a day. */
+const longestRunKmOf = (runs: ReadonlyArray<TrainingRun>, day: number): number =>
+  Math.max(
+    0,
+    ...Arr.map(
+      Arr.filter(runs, (run) => run.day > day - RECENT_DAYS && run.day <= day),
+      (run) => run.distanceM / 1000,
+    ),
+  );
 
 /** The race of a plan as the rules read it. */
 interface PlanRace {
@@ -242,17 +265,77 @@ export const raceOf = ({ plan }: TrainingState): PlanRace | null =>
     ? null
     : { day: epochDayOf(plan.goalRace.date), distanceM: plan.goalRace.distanceKm * 1000 };
 
+/** The last generation, when it was for the goal race of now. */
+const sameRaceGeneration = ({ plan }: TrainingState): PlanRecord["generation"] => {
+  const generation = plan?.generation ?? null;
+  return generation !== null &&
+    generation.raceDate === plan?.goalRace?.date &&
+    generation.raceDistanceKm === plan.goalRace.distanceKm
+    ? generation
+    : null;
+};
+
 /**
  * The Monday of week 1. A plan for the same race keeps it, so its phases and
  * its deload weeks do not move with each generation.
  */
-export const firstMondayOf = ({ plan, today }: TrainingState): number => {
-  const generation = plan?.generation ?? null;
-  const isSameRace =
-    generation !== null &&
-    generation.raceDate === plan?.goalRace?.date &&
-    generation.raceDistanceKm === plan.goalRace.distanceKm;
-  return isSameRace ? epochDayOf(generation.firstMonday) : mondayOf(today);
+export const firstMondayOf = (state: TrainingState): number => {
+  const generation = sameRaceGeneration(state);
+  return generation === null ? mondayOf(state.today) : epochDayOf(generation.firstMonday);
+};
+
+/** What the last generation for the same race left for the next one. */
+const courseOf = (state: TrainingState): PlanCourse | null =>
+  sameRaceGeneration(state)?.course ?? null;
+
+/** What the runner did in each week of the plan and of the 4 weeks before it. */
+const pastWeeksOf = (state: TrainingState): ReadonlyArray<PastWeek> => {
+  const thisMonday = mondayOf(state.today);
+  const first = Math.min(thisMonday - RECENT_DAYS, courseOf(state)?.startMonday ?? thisMonday);
+  const weeks = Arr.range(0, (thisMonday - first) / DAYS_PER_WEEK);
+  const loads = new Map<number, number>();
+  for (const { date, load } of state.dailyLoads) {
+    const monday = mondayOf(epochDayOf(date));
+    loads.set(monday, (loads.get(monday) ?? 0) + load);
+  }
+  const longest = new Map<number, number>();
+  for (const { day, distanceM } of state.runs) {
+    const monday = mondayOf(day);
+    longest.set(monday, Math.max(longest.get(monday) ?? 0, distanceM / 1000));
+  }
+  return Arr.map(weeks, (index) => {
+    const start = first + index * DAYS_PER_WEEK;
+    return { start, load: loads.get(start) ?? 0, longestKm: longest.get(start) ?? 0 };
+  });
+};
+
+/** The runs of the stored plan that the generation can change. */
+const openRunsOf = (state: TrainingState): ReadonlyArray<OpenRun> =>
+  Arr.flatMap(state.scheduled, ({ run, slot }) =>
+    slot !== null && run.source.type === "template" && isReplaceable(state, run)
+      ? [
+          {
+            slot: toDaySlot(slot),
+            day: epochDayOf(run.date),
+            templateId: run.source.templateId,
+            values: run.source.values,
+          },
+        ]
+      : [],
+  );
+
+/** The slots that a new run cannot get, also of a run on a day before this week. */
+const usedSlotsOf = (state: TrainingState): ReadonlyArray<string> => {
+  const open = new Set(
+    Arr.map(
+      Arr.filter(state.scheduled, ({ run }) => isReplaceable(state, run)),
+      ({ slot }) => slot,
+    ),
+  );
+  return Arr.map(
+    Arr.filter(state.slots, (slot) => !open.has(slot)),
+    toDaySlot,
+  );
 };
 
 /** The input of `buildPlan`. */
@@ -265,7 +348,10 @@ export const planInputOf = (
   const monday = mondayOf(today);
   const fitness = fitnessCurve(dailyLoads, monday - 1);
   const recorded = Arr.map(runs, toRecorded);
-  const { firstRunDay, meanWeeklyLoad, runDayWeeks } = historyBefore(dailyLoads, monday);
+  const { firstRunDay, historyFrom, meanWeeklyLoad, runDayWeeks } = historyBefore(
+    dailyLoads,
+    monday,
+  );
   return {
     today,
     firstMonday: firstMondayOf(state),
@@ -277,7 +363,9 @@ export const planInputOf = (
     ),
     meanWeeklyLoad,
     firstRunDay,
-    ...recentRunsOf(runs, today),
+    historyFrom,
+    past: pastWeeksOf(state),
+    recentRuns: Arr.filter(runs, ({ day }) => day >= monday - RECENT_DAYS && day < monday).length,
     runDays: usualRunDays(
       Arr.map(recorded, (run) => run.day),
       Arr.map(
@@ -294,6 +382,9 @@ export const planInputOf = (
     ),
     history,
     adaptations: plan?.adaptations ?? [],
+    usedSlots: usedSlotsOf(state),
+    open: openRunsOf(state),
+    course: courseOf(state),
   };
 };
 
@@ -331,7 +422,6 @@ export const todayInputOf = (state: TrainingState, day: number): TodayInput => {
   );
   const pastLoads = historyBefore(dailyLoads, mondayOf(today));
   const recorded = [...Arr.map(runs, toRecorded), ...expected];
-  const { longestRunKm } = recentRunsOf(runs, day);
   return {
     day,
     runner: runnerOf(state),
@@ -346,7 +436,7 @@ export const todayInputOf = (state: TrainingState, day: number): TodayInput => {
     phase: week?.phase ?? null,
     race: raceOf(state),
     planLongKm: week?.longRunKm ?? 0,
-    longestRunKm,
+    longestRunKm: longestRunKmOf(runs, day),
     recentRuns: Arr.filter(recorded, (run) => run.day > day - RECENT_DAYS && run.day <= day).length,
     recorded,
     scheduled: Arr.filter(kept, (run) => !isExpected(run)),

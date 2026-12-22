@@ -126,6 +126,35 @@ describe("a workout for today", () => {
     expect(idsOf(suggest({ ...runner, day: SATURDAY, scheduled: [sunday] }))).not.toContain("long");
   });
 
+  it("T4: keeps the distance to a long run of the next and the last week", () => {
+    const sunday = MONDAY + 6;
+    const runner = { fitness: 80, weekBudget: 600, day: sunday };
+    const planned = (after: number) =>
+      idsOf(suggest({ ...runner, scheduled: [scheduled(sunday + after, { isLong: true })] }));
+    expect(planned(1)).not.toContain("long");
+    expect(planned(4)).not.toContain("long");
+    expect(planned(5)).toContain("long");
+    const done = (before: number) =>
+      idsOf(suggest({ ...runner, recorded: [run(sunday - before, { isLong: true })] }));
+    expect(done(6)).not.toContain("long");
+    expect(done(7)).toContain("long");
+  });
+
+  it("T3: keeps the distance to a hard and a long run of the next week", () => {
+    const sunday = MONDAY + 6;
+    const withRun = (after: number, changes: Partial<KeptRun>) =>
+      idsOf(suggest({ day: sunday, scheduled: [scheduled(sunday + after, changes)] }));
+    expect(withRun(2, { isHard: true })).not.toContain("tempo");
+    expect(withRun(3, { isHard: true })).toContain("tempo");
+    expect(withRun(1, { isLong: true })).not.toContain("tempo");
+    expect(withRun(2, { isLong: true })).toContain("tempo");
+  });
+
+  it("T0: gives a workout on a day with a planned run that the runner did before", () => {
+    const over = scheduled(WEDNESDAY, { isOver: true, load: 0, isHard: true });
+    expect(idsOf(suggest({ scheduled: [over] }))).toContain("tempo");
+  });
+
   it("T5: takes the hard template of the phase that is the longest ago", () => {
     const tempo = { templateId: "tempo", values: {}, day: WEDNESDAY - 9, inTargetShare: null };
     expect(idsOf(suggest())).toEqual(["tempo", "easy"]);
@@ -169,6 +198,17 @@ describe("a workout for today", () => {
     ]);
     expect(at(2)).toEqual([]);
     expect(at(0)).toEqual([]);
+  });
+
+  it("reads the race week from the goal date, with and without weeks of a plan", () => {
+    const at = (phase: TodayInput["phase"], raceDay: number) =>
+      idsOf(suggest({ day: MONDAY, phase, race: { day: raceDay, distanceM: 10_000 } }));
+    for (const phase of [null, "base", "race"] as const) {
+      expect(at(phase, MONDAY + 6), `${phase}`).toEqual(["easy"]);
+      expect(at(phase, MONDAY + 2), `${phase}`).toEqual([]);
+      expect(at(phase, MONDAY + 7), `${phase}`).toEqual(["tempo", "easy"]);
+    }
+    expect(at("race", MONDAY - 1)).toEqual(["tempo", "easy"]);
   });
 
   it("gives nothing in a closed illness and recovery in a light one", () => {

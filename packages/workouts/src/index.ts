@@ -36,12 +36,21 @@ export { plannedTotals } from "./Totals.ts";
 export { validateWorkout, type RunnerPhysiology } from "./Validation.ts";
 export { type GenerationRunner } from "./generate/Bench.ts";
 export { mondayOf, RUN_DAY_WEEKS, type RunDays, usualRunDays } from "./generate/Calendar.ts";
+export {
+  type CourseRun,
+  type CourseWeek,
+  type PastWeek,
+  type PlanCourse,
+} from "./generate/Course.ts";
+export { distanceKmOf } from "./generate/LongRun.ts";
 export { type KeptRun, type RecordedRun } from "./generate/Marks.ts";
 export {
+  type BuiltPlan,
   buildPlan,
   type GeneratedRun,
   type GeneratedWeek,
   MAX_PLAN_WEEKS,
+  type OpenRun,
   type PlanInput,
   type RaceRefusal,
   raceRefusal,

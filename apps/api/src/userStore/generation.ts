@@ -12,7 +12,7 @@ import {
   type PlanWeekDiff,
   type TodaySuggestionDocument,
 } from "@leveret/contract/Generation";
-import type { GoalRace, PlanBlockWeek } from "@leveret/contract/Plan";
+import type { GoalRace, PlanAdaptation, PlanBlockWeek } from "@leveret/contract/Plan";
 import { WorkoutSource } from "@leveret/contract/ScheduledRuns";
 import { Workout, WorkoutFamily } from "@leveret/contract/Workout";
 import { PLAN_ITEMS_VERSION } from "@leveret/contract/Workouts";
@@ -41,7 +41,6 @@ import {
   raceOf,
   type RunDifference,
   type SlottedPlanRun,
-  type SlottedRun,
   sourceOf,
   storedPlanRun,
   todayInputOf,
@@ -50,7 +49,7 @@ import {
   type TrainingState,
 } from "../plan/generate.ts";
 import { stepsOf } from "../plan/present.ts";
-import { addDays } from "../time/localDate.ts";
+import { addDays, isCalendarDate } from "../time/localDate.ts";
 import { encodeJsonField } from "./entities.ts";
 import { type PlanRecord, presentPlan, readPlan, writePlan } from "./plan.ts";
 import { getPlanContext, listScheduledRuns } from "./scheduledRuns.ts";
@@ -95,16 +94,20 @@ const RawTemplateRunRow = Schema.Struct({
   in_target_pct: Schema.NullOr(Schema.Finite),
 });
 
-const RawSlotRow = Schema.Struct({ id: Schema.String, plan_slot: Schema.NullOr(Schema.String) });
+const RawSlotRow = Schema.Struct({
+  id: Schema.String,
+  date: Schema.String,
+  plan_slot: Schema.String,
+});
 
 const RawIdRow = Schema.Struct({ id: Schema.String });
 
 const epochDayOf = (date: string): number => parseIsoDateToEpochDay(date) ?? 0;
 
-/** Reads the runs of the weeks that give the run days. */
+/** Reads the runs that started at a moment or later. */
 const readTrainingRuns = <R>(
   sql: UserStoreSql<R>,
-  nowMs: number,
+  fromMs: number,
 ): Effect.Effect<ReadonlyArray<TrainingRun>, UserStoreError, R> =>
   Effect.gen(function* () {
     const settingsZone = yield* readTimeZone(sql);
@@ -114,7 +117,7 @@ const readTrainingRuns = <R>(
          planned.plan_slot
        FROM runs LEFT JOIN scheduled_runs AS planned ON planned.run_id = runs.id
        WHERE runs.started_at >= ? ORDER BY runs.started_at ASC, runs.id ASC`,
-      [nowMs - (HISTORY_DAYS + 1) * DAY_MS],
+      [fromMs],
     );
     return yield* Effect.forEach(rows, (raw) =>
       Effect.map(decodeRow(RawTrainingRunRow, "generation.run", raw), (row) => ({
@@ -162,25 +165,34 @@ const readTemplateRuns = <R>(
     );
   });
 
-/** Reads the scheduled runs from a day on, each with its slot. */
+/** The slots of all runs, and the runs from a Monday on by their day or by their slot. */
 const readSlottedRuns = <R>(
   sql: UserStoreSql<R>,
-  from: string,
-): Effect.Effect<ReadonlyArray<SlottedRun>, UserStoreError | UserStoreMigrationError, R> =>
+  monday: string,
+): Effect.Effect<
+  Pick<TrainingState, "scheduled" | "slots">,
+  UserStoreError | UserStoreMigrationError,
+  R
+> =>
   Effect.gen(function* () {
-    const runs = yield* listScheduledRuns(sql, { from, to: LAST_DATE });
-    const rows = yield* sql.exec("SELECT id, plan_slot FROM scheduled_runs WHERE date >= ?", [
-      from,
-    ]);
-    const slots = new Map(
-      yield* Effect.forEach(rows, (raw) =>
-        Effect.map(
-          decodeRow(RawSlotRow, "generation.slot", raw),
-          (row) => [row.id, row.plan_slot] as const,
-        ),
+    const rows = yield* Effect.forEach(
+      yield* sql.exec(
+        "SELECT id, date, plan_slot FROM scheduled_runs WHERE plan_slot IS NOT NULL ORDER BY date ASC",
       ),
+      (raw) => decodeRow(RawSlotRow, "generation.slot", raw),
     );
-    return Arr.map(runs, (run) => ({ run, slot: slots.get(run.id) ?? null }));
+    // A slot starts with its Monday, so the text order is the order of the days.
+    const [earliest] = Arr.filter(rows, ({ plan_slot: slot }) => slot >= monday);
+    const from = earliest !== undefined && earliest.date < monday ? earliest.date : monday;
+    const slots = new Map(Arr.map(rows, (row) => [row.id, row.plan_slot] as const));
+    const runs = yield* listScheduledRuns(sql, { from, to: LAST_DATE });
+    return {
+      slots: Arr.map(rows, (row) => row.plan_slot),
+      scheduled: Arr.filter(
+        Arr.map(runs, (run) => ({ run, slot: slots.get(run.id) ?? null })),
+        ({ run, slot }) => run.date >= monday || (slot !== null && slot >= monday),
+      ),
+    };
   });
 
 const readTraining = <R>(
@@ -191,6 +203,9 @@ const readTraining = <R>(
     const plan = yield* readPlan(sql);
     const context = yield* getPlanContext(sql, nowMs);
     const today = epochDayOf(context.today);
+    const courseStart = plan?.generation?.course?.startMonday ?? today;
+    const planStart = formatEpochDayToIsoDate(Math.min(today, courseStart));
+    const daysOfPlan = Math.max(0, today - courseStart);
     const loadRows = yield* sql.exec("SELECT date, load FROM fitness_daily ORDER BY date ASC");
     return {
       context,
@@ -200,9 +215,9 @@ const readTraining = <R>(
       dailyLoads: yield* Effect.forEach(loadRows, (raw) =>
         decodeRow(RawDailyRow, "generation.load", raw),
       ),
-      runs: yield* readTrainingRuns(sql, nowMs),
-      history: yield* readTemplateRuns(sql, addDays(context.today, -HISTORY_DAYS)),
-      scheduled: yield* readSlottedRuns(sql, formatEpochDayToIsoDate(mondayOf(today))),
+      runs: yield* readTrainingRuns(sql, nowMs - (Math.max(HISTORY_DAYS, daysOfPlan) + 1) * DAY_MS),
+      history: yield* readTemplateRuns(sql, addDays(planStart, -HISTORY_DAYS)),
+      ...(yield* readSlottedRuns(sql, formatEpochDayToIsoDate(mondayOf(today)))),
     };
   });
 
@@ -318,6 +333,15 @@ const idsOf = <R>(
     return Arr.map(added, ({ slot }) => freeId(used, `${prefix}${Str.replace(":", ".")(slot)}`));
   });
 
+/** Tells if a stored plan has a date from before the check of `PUT /plan`. */
+const hasInvalidDate = ({ date }: GoalRace, adaptations: ReadonlyArray<PlanAdaptation>): boolean =>
+  !isCalendarDate(date) ||
+  Arr.some(
+    adaptations,
+    ({ endDate, startDate }) =>
+      !isCalendarDate(startDate) || !isCalendarDate(endDate) || startDate > endDate,
+  );
+
 /** What a generation needs, or the refusal that names what is missing. */
 const requirePlannable = (state: TrainingState) =>
   Effect.gen(function* () {
@@ -326,6 +350,12 @@ const requirePlannable = (state: TrainingState) =>
     const goalRace = plan?.goalRace ?? null;
     if (plan === null || goalRace === null || race === null) {
       return yield* refused("no-goal", "The plan has no goal race.");
+    }
+    if (hasInvalidDate(goalRace, plan.adaptations)) {
+      return yield* refused(
+        "invalid-date",
+        "A date of the goal race or of an adaptation is not valid. Correct the plan.",
+      );
     }
     const firstMonday = firstMondayOf(state);
     const refusal = raceRefusal(today, firstMonday, race.day);
@@ -339,8 +369,12 @@ const requirePlannable = (state: TrainingState) =>
     return { stored: plan, goalRace, race, firstMonday, runner };
   });
 
-/** The difference as text. Two texts are equal only when a write gives the same plan and runs. */
+/**
+ * The difference as text, with the totals that a screen shows. Two texts are
+ * equal only when a write gives the plan and the runs of the dry run.
+ */
 const differenceText = (
+  { context }: TrainingState,
   stored: PlanRecord,
   blockWeeks: ReadonlyArray<PlanBlockWeek>,
   weeks: ReadonlyArray<PlanWeekDiff>,
@@ -352,14 +386,20 @@ const differenceText = (
     planRevision: stored.revision,
     blockWeeks,
     weeks,
-    added: Arr.map(added, ({ date, made }, index) => [addedIds[index], date, made.workout]),
+    added: Arr.map(added, ({ date, made }, index) => [
+      addedIds[index],
+      date,
+      made.workout,
+      made.totals,
+    ]),
     changed: Arr.map(changed, ({ after, before }) => [
-      before.id,
       before.revision,
+      storedPlanRun(before, context),
       after.date,
       after.made.workout,
+      after.made.totals,
     ]),
-    removed: Arr.map(removed, (run) => [run.id, run.revision]),
+    removed: Arr.map(removed, (run) => [run.revision, storedPlanRun(run, context)]),
   });
 
 /** Computes the plan of the runner for this moment. It writes nothing. */
@@ -370,7 +410,7 @@ const computeGeneration = <R>(
   Effect.gen(function* () {
     const state = yield* readTraining(sql, nowMs);
     const { firstMonday, goalRace, race, runner, stored } = yield* requirePlannable(state);
-    const built = yield* buildPlan(planInputOf(state, race, runner));
+    const { course, weeks: built } = yield* buildPlan(planInputOf(state, race, runner));
     const difference = differenceOf(
       state,
       Arr.flatMap(built, (week) => week.runs),
@@ -388,7 +428,7 @@ const computeGeneration = <R>(
       weeks,
       difference,
       addedIds,
-      text: yield* differenceText(stored, blockWeeks, weeks, addedIds, difference),
+      text: yield* differenceText(state, stored, blockWeeks, weeks, addedIds, difference),
       hasChange: isStale || runChanges > 0 || !Equal.equals(blockWeeks, stored.blockWeeks),
       plan: {
         ...stored,
@@ -404,6 +444,7 @@ const computeGeneration = <R>(
           raceDate: goalRace.date,
           raceDistanceKm: goalRace.distanceKm,
           adaptations: stored.adaptations,
+          course,
         },
       },
     };
@@ -557,7 +598,9 @@ export const generatePlan = <R>(
     const dryRun = yield* sql.transaction(computeGeneration(sql, nowMs));
     const token = yield* tokenOf(dryRun.text);
     if (applyToken === null) {
-      return yield* toResponse(sql, dryRun, dryRun.plan, token, false);
+      const { hasChange, plan, state } = dryRun;
+      const shown = hasChange || state.plan === null ? plan : state.plan;
+      return yield* toResponse(sql, dryRun, shown, token, false);
     }
     if (applyToken !== token) {
       return yield* staleToken();

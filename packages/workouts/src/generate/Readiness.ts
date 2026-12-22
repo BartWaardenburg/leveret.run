@@ -53,7 +53,7 @@ export const readinessOn = (
 export interface HardRunBase extends Pick<Readiness, "fitness" | "historyDays"> {
   /** The number of runs in the last 28 days. */
   readonly recentRuns: number;
-  /** The planned weeks between this week and the week of the run. */
+  /** The planned weeks between the start of the plan and the week of the run. */
   readonly weeksOfPlan: number;
 }
 

@@ -1950,7 +1950,7 @@ test(
     expect(new Set(Arr.map(applies, ({ status }) => status))).toEqual(new Set([200, 409]));
     const again = yield* generate({});
     expect([again.data.added, again.data.changed, again.data.removed]).toEqual([[], [], []]);
-    expect(again.data.plan.generation).toMatchObject({ revision: 2, stale: false });
+    expect(again.data.plan.generation).toMatchObject({ revision: 1, stale: false });
 
     const week = (yield* listed).data.runs;
     expect(week).not.toEqual([]);

@@ -13,8 +13,16 @@ export const MONDAY = 20808;
 
 const HARD_TEMPLATES = ["tempo", "steady-reps", "reps-threshold", "reps-vo2"];
 
+/** The changes to a default input. `longestRunKm` is the longest run of the week before. */
+interface InputChanges extends Partial<PlanInput> {
+  readonly longestRunKm?: number;
+}
+
 /** A plan of a healthy runner, with the race on the Sunday of the last week. */
-export const planInput = (weeks: number, changes: Partial<PlanInput> = {}): PlanInput => {
+export const planInput = (
+  weeks: number,
+  { longestRunKm = 14, ...changes }: InputChanges = {},
+): PlanInput => {
   const fitness = changes.weekEndFitness?.at(-1) ?? 45;
   return {
     today: MONDAY,
@@ -25,19 +33,29 @@ export const planInput = (weeks: number, changes: Partial<PlanInput> = {}): Plan
     weekEndFitness: [fitness, fitness, fitness, fitness],
     meanWeeklyLoad: fitness * 7,
     firstRunDay: MONDAY - 400,
-    longestRunKm: 14,
+    historyFrom: changes.firstRunDay ?? MONDAY - 400,
+    past: [
+      {
+        start: mondayOf(changes.today ?? MONDAY) - 7,
+        load: changes.meanWeeklyLoad ?? 0,
+        longestKm: longestRunKm,
+      },
+    ],
     recentRuns: 20,
     runDays: { weekdays: [1, 2, 3, 5, 6], longDay: 6 },
     recorded: [],
     kept: [],
     history: [],
     adaptations: [],
+    usedSlots: Arr.flatMap(changes.kept ?? [], ({ slot }) => (slot === undefined ? [] : [slot])),
+    open: [],
+    course: null,
     ...changes,
   };
 };
 
 export const planOf = (input: PlanInput): ReadonlyArray<GeneratedWeek> =>
-  Effect.runSync(buildPlan(input));
+  Effect.runSync(buildPlan(input)).weeks;
 
 /** The same sequence for the same seed: a linear congruential generator. */
 const seededRandom = (seed: number): (() => number) => {
@@ -134,13 +152,17 @@ export const randomPlanInput = (seed: number): PlanInput => {
     weekEndFitness: times(4, () => Math.max(0, fitness + dice.int(-15, 15))),
     meanWeeklyLoad: !isShort && dice.chance(0.3) ? null : dice.int(0, 1200),
     firstRunDay: isShort ? monday - dice.int(14, 90) : dice.pick([null, monday - 400]),
-    longestRunKm: dice.int(0, 45),
+    historyFrom: monday - 400,
+    past: [{ start: monday - 7, load: 0, longestKm: dice.int(0, 45) }],
     recentRuns: dice.int(0, 30),
     runDays: { weekdays, longDay: dice.pick([weekdays[0] ?? 6, weekdays.at(-1) ?? 6]) },
     recorded,
     kept: times(dice.int(0, 12), () => randomKept(dice, today, Math.max(today, raceDay))),
     history: times(dice.int(0, 6), () => randomTemplateRun(dice, today)),
     adaptations: times(dice.int(0, 2), () => randomAdaptation(dice, monday, raceDay)),
+    usedSlots: [],
+    open: [],
+    course: null,
   };
 };
 

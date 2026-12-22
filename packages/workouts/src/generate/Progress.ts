@@ -145,6 +145,31 @@ export const nextValues = (
     : values;
 };
 
+/** The values of a template inside one plan. */
+export interface TemplateSteps {
+  /** The values of the last normal week. A deload and a taper week start from them. */
+  readonly last: TemplateValues;
+  /** The values of the next normal week. */
+  readonly next: TemplateValues;
+}
+
+const stepsOfRun = ({ inTargetShare, ...run }: TemplateRun): TemplateSteps => {
+  const { templateId } = run;
+  const values = progressValues(run);
+  if (inTargetShare !== null && inTargetShare < LOWER_BELOW_SHARE) {
+    const lower = lowered({ templateId, values }) ?? values;
+    return { last: lower, next: lower };
+  }
+  // Without a result, the plan goes on as if the run went as planned.
+  return inTargetShare === null || inTargetShare >= RAISE_FROM_SHARE
+    ? { last: values, next: raised({ templateId, values }) }
+    : { last: values, next: values };
+};
+
+/** The steps after the runs of a plan that the runner did, oldest first. */
+export const stepsAfter = (runs: ReadonlyArray<TemplateRun>): Map<string, TemplateSteps> =>
+  new Map(Arr.map(runs, (run) => [run.templateId, stepsOfRun(run)]));
+
 /** Half of the repeats, 2 at least, for a taper. */
 export const halved = (values: TemplateValues): TemplateValues => ({
   ...values,

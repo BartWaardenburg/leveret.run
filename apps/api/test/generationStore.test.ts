@@ -100,6 +100,13 @@ type StoreFailure = DeletedRunIdError | PlanWriteError | UserStoreError | UserSt
 
 const at = Effect.provideService(Clock.Clock, clockAt(NOW));
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const slotsLike = (sql: UserStoreSql, start: string) =>
+  sql.exec("SELECT id, plan_slot FROM scheduled_runs WHERE plan_slot LIKE ? ORDER BY id", [
+    `${start}%`,
+  ]);
+
 const illness: PlanAdaptation = {
   id: "a-1",
   kind: "illness",
@@ -165,12 +172,17 @@ describe("an apply", () => {
     }).pipe(at),
   );
 
-  it.effect("writes nothing when the plan already fits", () =>
+  it.effect("writes nothing when the plan already fits, also for a repeat", () =>
     Effect.gen(function* () {
       const sql = yield* openTrainedStore;
-      yield* generate(sql);
+      const { plan } = yield* generate(sql);
       const before = yield* dump(sql);
-      expect((yield* generate(sql)).applied).toBe(true);
+      const preview = yield* dryRun(sql);
+      expect(preview.plan).toEqual(plan);
+      for (let time = 0; time < 2; time += 1) {
+        const applied = yield* generatePlan(sql, preview.applyToken, NOW);
+        expect([applied.applied, applied.plan]).toEqual([true, plan]);
+      }
       expect(yield* dump(sql)).toEqual(before);
     }).pipe(at),
   );
@@ -198,6 +210,24 @@ describe("an apply", () => {
         expect(yield* outcomeOf(generatePlan(sql, applyToken, NOW)), `${index}`).toBe("conflict");
         expect(yield* dump(sql)).toEqual(before);
       }
+    }).pipe(at),
+  );
+
+  it.effect("conflicts when only the shown totals change", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      const moment = Date.parse(`${MONDAY}T00:00:00.000Z`);
+      yield* updateSettings(sql, { cpMode: "manual", manualCpWatts: 270 }, null);
+      yield* setPlan(sql, { ...HALF_MARATHON, date: "2026-12-27" });
+      const first = yield* dryRun(sql, moment);
+      // One old run gives the speed that turns a time into a distance.
+      yield* recordRun(sql, easyRun(addDays(MONDAY, -80), 10));
+      const second = yield* dryRun(sql, moment);
+      expect(Arr.map(second.added, (run) => [run.date, run.source])).toEqual(
+        Arr.map(first.added, (run) => [run.date, run.source]),
+      );
+      expect(second.added[0]?.totals).not.toEqual(first.added[0]?.totals);
+      expect(yield* outcomeOf(generatePlan(sql, first.applyToken, moment))).toBe("conflict");
     }).pipe(at),
   );
 
@@ -354,6 +384,115 @@ describe("a new generation", () => {
           `${index}`,
         ).toEqual([]);
       }
+    }).pipe(at),
+  );
+
+  it.effect("gives a slot no second run after a move to the week before", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      yield* generate(sql);
+      const [long] = Arr.filter(yield* allRuns(sql), (run) => run.id === "plan.1.2026-12-28.long");
+      if (long === undefined) {
+        return expect.unreachable();
+      }
+      yield* put(sql, long.id, editOf(long, { date: "2026-12-25" }));
+      for (const day of [0, 3, 5, 12]) {
+        yield* generate(sql, NOW + day * DAY_MS);
+        expect(yield* slotsLike(sql, "2026-12-28:long"), `day ${day}`).toEqual([
+          { id: long.id, plan_slot: "2026-12-28:long" },
+        ]);
+      }
+    }).pipe(at),
+  );
+
+  it.effect("does not replace a long or a hard run that the runner did in the week before", () =>
+    Effect.gen(function* () {
+      for (const name of ["long", "q1"]) {
+        const sql = yield* openTrainedStore;
+        const { added } = yield* generate(sql);
+        // The first full week with this slot.
+        const [planned] = Arr.filter(
+          added,
+          (run) => run.date > "2026-12-28" && Str.endsWith(`.${name}`)(run.id),
+        );
+        const monday = Str.slice(7, 17)(planned?.id ?? "");
+        const sunday = addDays(monday, -1);
+        const [run] = Arr.filter(yield* allRuns(sql), (each) => each.id === planned?.id);
+        if (run === undefined) {
+          return expect.unreachable();
+        }
+        const countIn = (runs: ReadonlyArray<{ readonly plan_slot?: unknown }>) => runs.length;
+        const like = `${monday}:${name === "long" ? "long" : "q"}`;
+        const before = countIn(yield* slotsLike(sql, like));
+        yield* recordWatchRecording(
+          sql,
+          easyRun(sunday, 40, { preparedRunId: preparedRunIdOf(run.id, run.revision) }),
+        );
+        yield* generate(sql, Date.parse(`${monday}T12:00:00.000Z`));
+        expect(countIn(yield* slotsLike(sql, like)), name).toBeLessThanOrEqual(before);
+        expect(yield* slotsLike(sql, like)).toContainEqual({
+          id: run.id,
+          plan_slot: `${monday}:${name}`,
+        });
+      }
+    }).pipe(at),
+  );
+
+  it.effect("changes the days of two slots in one apply", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      yield* generate(sql);
+      const before = yield* allRuns(sql);
+      const [first, second] = openRuns(before);
+      if (!first || !second) {
+        return expect.unreachable();
+      }
+      for (const [run, date] of [
+        [first, second.date],
+        [second, first.date],
+      ] as const) {
+        yield* put(sql, run.id, editOf(run, { date, locked: false }));
+        yield* put(
+          sql,
+          run.id,
+          editOf(run, { date, locked: false, baseRevision: run.revision + 1 }),
+        );
+      }
+      expect(sizeOf(yield* generate(sql))).toEqual([0, 2, 0]);
+      expect(Arr.map(yield* allRuns(sql), (run) => [run.id, run.date])).toEqual(
+        Arr.map(before, (run) => [run.id, run.date]),
+      );
+    }).pipe(at),
+  );
+
+  it.effect("cannot give one slot to two runs in the store", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      yield* generate(sql);
+      const copy = sql.exec(
+        `INSERT INTO scheduled_runs (id, date, source_json, workout_json, status, origin, locked,
+           plan_slot, revision, created_at, updated_at, change_seq)
+         SELECT 'copy', date, source_json, workout_json, status, origin, locked,
+           plan_slot, revision, created_at, updated_at, change_seq
+         FROM scheduled_runs WHERE plan_slot IS NOT NULL LIMIT 1`,
+      );
+      expect(Exit.isFailure(yield* Effect.exit(copy))).toBe(true);
+    }).pipe(at),
+  );
+
+  it.effect("keeps the weeks after a week without room", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* updateSettings(sql, { cpMode: "manual", manualCpWatts: 270 }, null);
+      // An old run, and 3 weeks with a run on each day after a long rest.
+      for (const day of [-180, ...Arr.range(-21, -1)]) {
+        yield* recordRun(sql, easyRun(addDays(MONDAY, day), 90));
+      }
+      yield* setPlan(sql, HALF_MARATHON);
+      const { weeks } = yield* dryRun(sql, Date.parse(`${MONDAY}T08:00:00.000Z`));
+      expect(weeks[0]?.loadAfter).toBe(0);
+      expect(Arr.map(weeks.slice(6, 12), (week) => week.runsAfter)).not.toContain(0);
+      expect(Math.max(...Arr.map(weeks, (week) => week.loadAfter))).toBeGreaterThan(200);
     }).pipe(at),
   );
 
@@ -536,6 +675,25 @@ describe("a refusal", () => {
       yield* setPlan(empty, HALF_MARATHON);
       expect(yield* outcomeOf(dryRun(empty))).toBe("no-cp");
       expect(yield* allRuns(empty)).toEqual([]);
+    }).pipe(at),
+  );
+
+  it.effect("names a date of a stored plan that does not exist, and a new plan replaces it", () =>
+    Effect.gen(function* () {
+      const plans = [
+        [{ ...HALF_MARATHON, date: "2027-02-29" }, []],
+        [HALF_MARATHON, [{ ...illness, startDate: "2027-02-29", endDate: "2027-03-07" }]],
+        [HALF_MARATHON, [{ ...illness, startDate: "2027-02-01", endDate: "2027-02-30" }]],
+        [HALF_MARATHON, [{ ...illness, startDate: "2027-02-07", endDate: "2027-02-01" }]],
+      ] as const;
+      for (const [goal, adaptations] of plans) {
+        const sql = yield* openTrainedStore;
+        yield* setPlan(sql, goal, adaptations);
+        expect((yield* getPlan(sql))?.goalRace?.date).toBe(goal.date);
+        expect(yield* outcomeOf(dryRun(sql))).toBe("invalid-date");
+        yield* setPlan(sql, HALF_MARATHON);
+        expect(yield* outcomeOf(dryRun(sql))).toBe("written");
+      }
     }).pipe(at),
   );
 

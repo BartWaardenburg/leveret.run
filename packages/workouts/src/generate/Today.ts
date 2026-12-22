@@ -17,7 +17,14 @@ import { plannedTotals } from "../Totals.ts";
 import { type Bench, type GenerationRunner, makeBench } from "./Bench.ts";
 import { mondayOf, weekdayOf } from "./Calendar.ts";
 import { longRunCapKm } from "./LongRun.ts";
-import { type DayMarks, dayMarks, hasNear, type KeptRun, type RecordedRun } from "./Marks.ts";
+import {
+  type DayMarks,
+  dayMarks,
+  hasNear,
+  isActive,
+  type KeptRun,
+  type RecordedRun,
+} from "./Marks.ts";
 import {
   halved,
   hardTemplates,
@@ -40,9 +47,12 @@ const MAX_CANDIDATES = 3;
 /** The hard runs in 7 days from which a day gets no hard run. */
 const MAX_HARD_RUNS_PER_WEEK = 2;
 
-/** The fewest days from a hard run to a hard run, and from a long run to a hard or a long run. */
+/** The fewest days from a hard run to a hard run, and from a long run to a hard run. */
 const HARD_GAP_DAYS = 3;
 const NEXT_TO_LONG_DAYS = 2;
+
+/** The fewest days from one long run to the next, also in the next week. */
+const LONG_GAP_DAYS = 5;
 
 /** The days before the race without a run, and the days before it without a hard or a long run. */
 const REST_BEFORE_RACE_DAYS = 2;
@@ -158,7 +168,7 @@ const daysToRace = ({ day, race }: TodayInput): number =>
 /** T0: the day has its run, the race is near, or an adaptation closes the day. */
 const isRestDay = (input: TodayInput, marks: DayMarks): boolean => {
   const { day, recorded, scheduled } = input;
-  const active = [...recorded, ...Arr.filter(scheduled, (run) => !run.isSkipped)];
+  const active = [...recorded, ...Arr.filter(scheduled, isActive)];
   return (
     marks.closed.has(day) ||
     daysToRace(input) <= REST_BEFORE_RACE_DAYS ||
@@ -183,13 +193,17 @@ const canRunHard = (input: TodayInput, readiness: Readiness, marks: DayMarks): b
   );
 };
 
-/** T4: a weekend day without a long run in the 6 days before it and in the rest of the week. */
+/**
+ * T4: a weekend day without a long run in the 6 days before it, in the rest of
+ * the week and in the 4 days after it.
+ */
 const canRunLong = (input: TodayInput, marks: DayMarks): boolean => {
   const { day } = input;
   const lastDay = mondayOf(day) + DAYS_PER_WEEK - 1;
   return (
     weekdayOf(day) >= SATURDAY &&
     !Arr.some(Arr.range(day - DAYS_PER_WEEK + 1, lastDay), (near) => marks.long.has(near)) &&
+    !hasNear(marks.long, day, LONG_GAP_DAYS) &&
     !hasNear(marks.hard, day, NEXT_TO_LONG_DAYS) &&
     daysToRace(input) >= LAST_LONG_RUN_DAYS
   );
@@ -202,8 +216,22 @@ const longIdeas = ({ longestRunKm, planLongKm, race }: TodayInput): ReadonlyArra
   return km < MIN_LONG_KM ? [] : [{ rule: "T4", templateId: "long", values: { km } }];
 };
 
+/**
+ * The phase of the day. The goal race alone tells the race week, so a plan
+ * without weeks, or with the weeks of another race date, cannot hide or move it.
+ */
+const phaseOf = ({ day, phase, race }: TodayInput): PlanPhase | null => {
+  if (race === null) {
+    return phase;
+  }
+  if (race.day >= day && mondayOf(race.day) === mondayOf(day)) {
+    return "race";
+  }
+  return phase === "race" ? null : phase;
+};
+
 /** T5 and T7: the templates of the phase with the values that follow from the last run of each. */
-const hardIdeas = ({ day, history, phase }: TodayInput): ReadonlyArray<Idea> =>
+const hardIdeas = ({ day, history }: TodayInput, phase: PlanPhase | null): ReadonlyArray<Idea> =>
   Arr.map(hardTemplates(phase ?? "base", lastDaysOf(history)), (templateId) => {
     const values = nextValues(history, templateId, day);
     return { rule: "T5", templateId, values: phase === "taper" ? halved(values) : values };
@@ -230,7 +258,8 @@ const ideasOf = (
   readiness: Readiness,
   marks: DayMarks,
 ): ReadonlyArray<ReadonlyArray<Idea>> => {
-  if (input.phase === "race" || daysToRace(input) < LAST_HARD_RUN_DAYS) {
+  const phase = phaseOf(input);
+  if (phase === "race" || daysToRace(input) < LAST_HARD_RUN_DAYS) {
     return [[easyIdea("race-week", EASY_MINUTES.raceWeek)]];
   }
   if (isRecoveryDay(input, readiness, marks)) {
@@ -238,7 +267,7 @@ const ideasOf = (
   }
   return [
     canRunLong(input, marks) ? longIdeas(input) : [],
-    canRunHard(input, readiness, marks) ? hardIdeas(input) : [],
+    canRunHard(input, readiness, marks) ? hardIdeas(input, phase) : [],
     [easyIdea("T6", EASY_MINUTES.max)],
   ];
 };

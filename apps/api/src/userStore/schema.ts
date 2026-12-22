@@ -455,7 +455,7 @@ export const LATEST_SCHEMA_VERSION = 12;
  * old, so the first read computes it. `completeVersion11` in `store.ts` fills the values that need
  * code.
  * Version 12 adds the origin, the lock and the plan slot to `scheduled_runs`, and the revision and
- * the last generation to `training_plan`. Each run of an older store is a run of the runner.
+ * the last generation to `training_plan`. Two runs never have the same slot. Each run of an older store is a run of the runner.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -800,6 +800,8 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       `ALTER TABLE scheduled_runs ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`,
       `ALTER TABLE scheduled_runs ADD COLUMN locked INTEGER NOT NULL DEFAULT 0`,
       `ALTER TABLE scheduled_runs ADD COLUMN plan_slot TEXT`,
+      `CREATE UNIQUE INDEX scheduled_runs_plan_slot ON scheduled_runs(plan_slot)
+        WHERE plan_slot IS NOT NULL`,
       `ALTER TABLE training_plan ADD COLUMN revision INTEGER NOT NULL DEFAULT 1`,
       `ALTER TABLE training_plan ADD COLUMN generation TEXT`,
     ],
