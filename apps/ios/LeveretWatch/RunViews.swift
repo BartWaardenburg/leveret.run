@@ -30,13 +30,7 @@ struct ActiveRunView: View {
                             LiveRunView(session: session)
                         }
                     }
-                    .overlay(alignment: .bottom) {
-                        if session.battery.offersSaveNow {
-                            SaveNowPill(battery: session.battery) {
-                                Task { await session.end() }
-                            }
-                        }
-                    }
+                    .overlay(alignment: .bottom) { saveNow }
                     .tag(1)
                 }
                 .tabViewStyle(.page)
@@ -58,6 +52,14 @@ struct ActiveRunView: View {
             if phase == .running {
                 page = 1
                 confirmDiscard = false
+            }
+        }
+    }
+
+    @ViewBuilder private var saveNow: some View {
+        if session.battery.offersSaveNow {
+            SaveNowPill(battery: session.battery) {
+                Task { await session.end() }
             }
         }
     }
@@ -483,12 +485,13 @@ private struct LowerMetricRows: View {
 ///
 /// The `labelUnit` follows the label in a dimmer colour, such as `DIST KM`. A live cell grows only a little with
 /// the text size. A content cell follows the text size and lets the number shrink to fit its column.
-private struct MetricCell: View {
+struct MetricCell: View {
     let label: String
     var labelUnit: String?
     let value: String
     let unit: String?
     var size: CGFloat = 20
+    var labelSize: CGFloat = 10
     var colour: Color = .white
     var role: WatchTextRole = .content
     @Environment(\.isLuminanceReduced) private var isDimmed
@@ -496,9 +499,9 @@ private struct MetricCell: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
-                MicroLabel(label, size: 10, colour: Tokens.Watch.label.dimmed(isDimmed), role: role)
+                MicroLabel(label, size: labelSize, colour: Tokens.Watch.label.dimmed(isDimmed), role: role)
                 if let labelUnit {
-                    MicroLabel(labelUnit, size: 10, colour: Tokens.Watch.label.opacity(0.6).dimmed(isDimmed), role: role)
+                    MicroLabel(labelUnit, size: labelSize, colour: Tokens.Watch.label.opacity(0.6).dimmed(isDimmed), role: role)
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: 2) {

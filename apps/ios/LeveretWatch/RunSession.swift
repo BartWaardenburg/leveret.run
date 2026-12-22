@@ -687,7 +687,11 @@ final class RunSession {
         let smoothed = smoothing.add(second: Int(elapsed.rounded(.down)), watts: recorder.lastPowerW)
         livePower = podGapSeconds == nil ? smoothed : nil
         splitter.record(elapsedSec: elapsed, distanceM: race == nil ? distance : courseDistance, powerW: power)
-        guard let cue = RunCue.cue(for: events) else { return }
+        if let cue = RunCue.cue(for: events) { play(cue) }
+    }
+
+    /// Plays the haptic of a step change and shows the card of the step that ended.
+    private func play(_ cue: RunCue) {
         switch cue {
         case .stepStarted:
             haptics.play(.stepChange)
