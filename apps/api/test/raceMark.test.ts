@@ -195,6 +195,19 @@ describe("the race mark after the runner takes the choice back", () => {
     }),
   );
 
+  it.effect("computes the prediction again", () =>
+    Effect.gen(function* () {
+      const sql = yield* openStore;
+      yield* setZone(sql);
+      yield* choose(true)(sql);
+      expect((yield* getPrediction(sql, NOW, MADE_MODEL)).backtest.rows).toMatchObject([
+        { runId: "run-41" },
+      ]);
+      yield* updateRun(sql, "run-41", { raceMark: "automatic" });
+      expect((yield* getPrediction(sql, NOW, MADE_MODEL)).backtest.rows).toEqual([]);
+    }),
+  );
+
   it.effect("tells if the mark is a choice", () =>
     Effect.gen(function* () {
       const sql = yield* openStore;

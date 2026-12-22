@@ -812,6 +812,22 @@ describe("the race week in the difference", () => {
     }).pipe(at),
   );
 
+  it.effect("does not count a run that the runner skipped", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      const first = raceWeekOf(yield* generate(sql));
+      const { cpWatts, speedMps } = yield* getPlanContext(sql, NOW);
+      const [skipped] = Arr.filter(yield* allRuns(sql), ({ date }) => date >= first.weekStart);
+      const { id, workout } = Option.getOrThrow(Option.fromNullishOr(skipped));
+      const load = plannedTotals(workout, cpWatts, speedMps).load ?? 0;
+      expect(load).toBeGreaterThan(0);
+      yield* sql.exec("UPDATE scheduled_runs SET status = 'skipped' WHERE id = ?", [id]);
+      const week = raceWeekOf(yield* dryRun(sql));
+      expect(week.loadBefore).toBeCloseTo(first.loadAfter - load, 6);
+      expect(week.loadAfter).toBeCloseTo(first.loadAfter - load, 6);
+    }).pipe(at),
+  );
+
   it.effect("shows no load without a run", () =>
     Effect.gen(function* () {
       const sql = yield* openTrainedStore;
