@@ -86,6 +86,8 @@ export const reviewStyle = `
 .rr-rv-compare-head .rr-card-title { color: var(--color-ink); font-size: 10px; font-weight: 600; }
 .rr-rv-compare-head .rr-card-title a { color: inherit; }
 .rr-rv-compare-unit { color: var(--color-label); ${MICRO} }
+.rr-rv-compare tr[data-tone="good"] td:last-child { color: var(--color-olive); font-weight: 600; }
+.rr-rv-compare tr[data-tone="bad"] td:last-child { color: var(--color-deep-heather); font-weight: 600; }
 .rr-rv-compare-rows { width: 100%; border-collapse: collapse; }
 .rr-rv-compare-rows tr { height: 24px; }
 .rr-rv-compare-rows tbody tr { border-top: 1px solid var(--color-hairline); }
