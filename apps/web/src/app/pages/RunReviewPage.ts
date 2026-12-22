@@ -1,6 +1,11 @@
 import type { RunDetailDocument, RunStepResult, RunSummary } from "@leveret/contract/Runs";
 import { colorValue, palette, stepKindColors } from "@leveret/tokens/tokens";
-import { elevationChart, ROUTE_TONE_COLORS, routeMap } from "@leveret/ui/components/RouteMapView";
+import {
+  elevationChart,
+  PLANNED_ROUTE,
+  ROUTE_TONE_COLORS,
+  routeMap,
+} from "@leveret/ui/components/RouteMapView";
 import {
   type ChartEvents,
   chartLayout,
@@ -19,6 +24,7 @@ import {
 } from "@leveret/ui/geometry/route";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import { computeAerobicDecoupling } from "@leveret/models/Load";
+import { decodePolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -57,6 +63,7 @@ import {
 } from "../leveret.ts";
 import { asUser } from "../pageUser.ts";
 import { distanceNumber, distanceText, paceIn, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
+import { plannedCard, plannedLine } from "./review/PlannedCard.ts";
 import { MapCanvas } from "../map/MapCanvas.ts";
 import { runMapData } from "../map/mapData.ts";
 import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../rangeInspector.ts";
@@ -738,7 +745,7 @@ const ROUTE_LEGEND: ReadonlyArray<readonly [RouteTone, string]> = [
   ["run", "Work"],
 ];
 
-const routeLegend = <M>(h: Html.H<M>, tones: ReadonlyArray<RouteTone>) =>
+const routeLegend = <M>(h: Html.H<M>, tones: ReadonlyArray<RouteTone>, planned: boolean) =>
   h.div
     .class("rr-legend")
     .attrs({ role: "group", "aria-label": "Route legend" })
@@ -759,6 +766,17 @@ const routeLegend = <M>(h: Html.H<M>, tones: ReadonlyArray<RouteTone>) =>
             ]
           : [],
       ),
+      planned
+        ? h.span
+            .key("planned")
+            .children(
+              h.span
+                .class("rr-swatch-line")
+                .attrs({ "aria-hidden": "true", "data-dashed": "false" })
+                .style({ color: PLANNED_ROUTE.color }),
+              "Planned",
+            )
+        : null,
     );
 
 /** One stat of the side of the route card: the micro label, the value and its unit. */
@@ -834,6 +852,7 @@ const routeHead = <M>(
       : routeLegend(
           h,
           Arr.map(geometry.segments, (segment) => segment.tone),
+          geometry.planned !== null,
         ),
   );
 };
@@ -852,7 +871,12 @@ const routeCard = <M>(
   unit: DistanceUnit,
 ) => {
   const tones = sampleTones(detail, steps);
-  const geometry = routeGeometry(detail.columns, tones, MAP_FRAME, unit);
+  const route = detail.planned?.route;
+  const trace = {
+    ...detail.columns,
+    planned: route === undefined ? [] : decodePolyline(route.polyline),
+  };
+  const geometry = routeGeometry(trace, tones, MAP_FRAME, unit);
   const profile = elevationProfile(
     detail.columns.distanceM,
     detail.columns.altitudeM,
@@ -876,7 +900,7 @@ const routeCard = <M>(
               MapCanvas(h, {
                 key: `map-${detail.run.id}`,
                 props: {
-                  data: runMapData(detail.columns, tones, summary, unit),
+                  data: runMapData(trace, tones, summary, unit),
                   distanceUnit: unit,
                   interactive: "view",
                   label: distance,
@@ -888,9 +912,7 @@ const routeCard = <M>(
                     geometry,
                     MAP_FRAME,
                     distance,
-                    summary === null
-                      ? null
-                      : routePart(detail.columns, MAP_FRAME, summary.from, summary.to),
+                    summary === null ? null : routePart(trace, MAP_FRAME, summary.from, summary.to),
                   ),
                 },
               }),
@@ -1043,6 +1065,30 @@ interface PageState {
   readonly banner: View.Content<ReviewMessage> | null;
 }
 
+/** The head of the review: the family, the start, the title, the plan and the steady section. */
+const reviewTitle = <M>(
+  h: Html.H<M>,
+  detail: RunDetailDocument,
+  steps: ReturnType<typeof reviewSteps>,
+) => {
+  const run = detail.run;
+  return h.div
+    .class("rr-rv-head-main")
+    .children(
+      h.div
+        .class("rr-rv-meta")
+        .children(
+          run.family === undefined ? null : familyBadge(h, run.family),
+          h.time
+            .attr("datetime", isoText(run.startedAt) ?? undefined)
+            .children(startLine(runClock(run))),
+        ),
+      h.h1(runTitle(run)),
+      detail.planned === undefined ? null : plannedLine(h, detail.planned),
+      steadyLine(h, detail, steps),
+    );
+};
+
 const review = (
   h: Html.H<ReviewMessage>,
   userId: string,
@@ -1063,20 +1109,7 @@ const review = (
       .class("rr-rv-head")
       .attr("data-family", run.family ?? "none")
       .children(
-        h.div
-          .class("rr-rv-head-main")
-          .children(
-            h.div
-              .class("rr-rv-meta")
-              .children(
-                run.family === undefined ? null : familyBadge(h, run.family),
-                h.time
-                  .attr("datetime", isoText(run.startedAt) ?? undefined)
-                  .children(startLine(runClock(run))),
-              ),
-            h.h1(runTitle(run)),
-            steadyLine(h, detail, steps),
-          ),
+        reviewTitle(h, detail, steps),
         RunControls(h, {
           key: `controls-${run.id}`,
           props: {
@@ -1110,6 +1143,7 @@ const review = (
     routeCard(h, detail, steps, summary, unit),
     streamsCard(h, detail, steps, model.selection, model.touch, unit),
     inspectorSlot(h, userId, run, summary, model, unit, page),
+    detail.planned === undefined ? null : plannedCard(h, detail.planned, run, unit),
     steps.length === 0 ? null : stepsTable(h, detail, steps, unit),
   );
 };

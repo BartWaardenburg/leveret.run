@@ -6,8 +6,15 @@
  */
 import type { MapManifest } from "@leveret/contract/Maps";
 import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
-import { MAP_ATTRIBUTION, MAP_ATTRIBUTION_URL, leveretMapStyle } from "@leveret/tokens/mapStyle";
+import {
+  MAP_ATTRIBUTION,
+  MAP_ATTRIBUTION_URL,
+  MAP_ROUTE_SOURCE,
+  leveretMapStyle,
+} from "@leveret/tokens/mapStyle";
 import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
+import { PLANNED_ROUTE } from "@leveret/ui/components/RouteMapView";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
@@ -80,9 +87,33 @@ type MountArgs = typeof MountArgs.Type;
 const absolute = (template: string | null): string | null =>
   template === null || !Str.startsWith("/")(template) ? template : `${location.origin}${template}`;
 
+/** The layer of a planned route: the pale line of the SVG route card. */
+const PLANNED_LAYER: MapStyle["layers"][number] = {
+  id: "route_planned",
+  type: "line",
+  source: MAP_ROUTE_SOURCE,
+  filter: ["==", ["get", "role"], "planned"],
+  layout: { "line-cap": "round", "line-join": "round" },
+  paint: { "line-color": PLANNED_ROUTE.color, "line-width": PLANNED_ROUTE.width },
+};
+
+/** The first layer of a run on the map. The planned route goes under it. */
+const FIRST_RUN_LAYER = "route_highlight";
+
 /** The Leveret Heath style for the web, with the tiles and glyphs of the args. */
-const styleOf = (args: MountArgs): MapStyle =>
-  leveretMapStyle({ theme: "web", tiles: absolute(args.tiles), glyphs: absolute(args.glyphs) });
+const styleOf = (args: MountArgs): MapStyle => {
+  const style = leveretMapStyle({
+    theme: "web",
+    tiles: absolute(args.tiles),
+    glyphs: absolute(args.glyphs),
+  });
+  return {
+    ...style,
+    layers: Arr.flatMap(style.layers, (layer) =>
+      layer.id === FIRST_RUN_LAYER ? [PLANNED_LAYER, layer] : [layer],
+    ),
+  };
+};
 
 const sameData = Schema.toEquivalence(MapData);
 

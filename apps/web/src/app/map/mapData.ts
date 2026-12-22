@@ -27,7 +27,7 @@ const MapRouteToneSchema = Schema.Literals([
 ] as const satisfies ReadonlyArray<MapRouteTone>);
 
 const MapLine = Schema.Struct({
-  role: Schema.Literals(["line", "highlight", "selected"]),
+  role: Schema.Literals(["line", "planned", "highlight", "selected"]),
   tone: MapRouteToneSchema,
   coordinates: Schema.Array(LonLat),
 });
@@ -162,17 +162,28 @@ const endMarks = (positions: ReadonlyArray<Position | null>): ReadonlyArray<Mark
     : [{ kind: "finish", label: "", lon: last[0], lat: last[1] }, start];
 };
 
+/** At most `MAX_MAP_POINTS` positions of a line, with both ends. */
+const thinned = (positions: ReadonlyArray<Position>): ReadonlyArray<Position> => {
+  const stride = Math.max(1, Math.ceil(positions.length / MAX_MAP_POINTS));
+  return Arr.filter(
+    positions,
+    (_, index) => index % stride === 0 || index === positions.length - 1,
+  );
+};
+
 /**
  * The map of a run: the lines in the tones of the workout steps, the start,
  * the finish and a pin at each whole kilometre or mile. A selected range from sample `from` to
  * sample `to` adds `highlight` lines over the route, split at each sample
- * without a position.
+ * without a position. The planned route is a `planned` line under the run.
  */
 export const runMapData = (
   columns: {
     readonly lat: ReadonlyArray<number | null>;
     readonly lon: ReadonlyArray<number | null>;
     readonly distanceM: ReadonlyArray<number | null>;
+    /** The points of the planned route. */
+    readonly planned?: ReadonlyArray<{ readonly lat: number; readonly lon: number }> | undefined;
   },
   tones: ReadonlyArray<RouteTone>,
   selection: { readonly from: number; readonly to: number } | null,
@@ -200,11 +211,20 @@ export const runMapData = (
     lon: mark.x,
     lat: mark.y,
   }));
+  const planned = thinned(
+    Arr.map(columns.planned ?? [], (point): Position => [point.lon, point.lat]),
+  );
   return {
-    lines: [...lines, ...highlightLines(all, selection)],
+    lines: [
+      ...(planned.length < MIN_LINE_POINTS
+        ? []
+        : [{ role: "planned", tone: "route", coordinates: planned } as const]),
+      ...lines,
+      ...highlightLines(all, selection),
+    ],
     marks: [...pins, ...endMarks(all)],
     waypoints: [],
-    bounds: boundsOf(all),
+    bounds: boundsOf([...all, ...planned]),
   };
 };
 
