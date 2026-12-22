@@ -1,5 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
+import { PlanRefusedError } from "@leveret/contract/Errors";
+import type { GeneratePlanResponse, TodaySuggestionDocument } from "@leveret/contract/Generation";
 import type { RunWeather } from "@leveret/contract/Runs";
 import type { ScheduledRunOperation, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { PutWorkoutRequest, SavedWorkout } from "@leveret/contract/Workouts";
@@ -21,6 +23,7 @@ import {
   updateSettings,
   updateShoe,
 } from "./userStore/entities.ts";
+import { generatePlan, suggestForDay } from "./userStore/generation.ts";
 import { getPlan, putPlan } from "./userStore/plan.ts";
 import { getPrediction } from "./userStore/predictions.ts";
 import {
@@ -226,7 +229,27 @@ interface UserStoreShape {
   readonly putPlan: (
     input: StoredPutPlanInput,
     nowMs: number,
-  ) => Effect.Effect<StoredPlan, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  ) => Effect.Effect<
+    StoredPlan,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly generatePlan: (
+    applyToken: string | null,
+    nowMs: number,
+  ) => Effect.Effect<
+    GeneratePlanResponse,
+    PlanRefusedError | PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly suggestForDay: (
+    date: string | null,
+    nowMs: number,
+  ) => Effect.Effect<
+    TodaySuggestionDocument | null,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly getAccountDeletion: () => Effect.Effect<
     StoredAccountDeletionState,
     UserStoreError | UserStoreMigrationError,
@@ -305,6 +328,7 @@ interface UserStoreShape {
 export class UserStore extends Cloudflare.DurableObject<UserStore, UserStoreShape>()("UserStore", {
   errors: [
     DeletedRunIdError,
+    PlanRefusedError,
     PlanWriteError,
     StaleZoneFillError,
     UserStoreError,
@@ -375,6 +399,8 @@ export const UserStoreLive = UserStore.make(
         getExportSource: () => getExportSource(sql),
         getPlan: () => getPlan(sql),
         putPlan: (input, nowMs) => putPlan(sql, input, nowMs),
+        generatePlan: (applyToken, nowMs) => generatePlan(sql, applyToken, nowMs),
+        suggestForDay: (date, nowMs) => suggestForDay(sql, date, nowMs),
         getAccountDeletion: () => getAccountDeletion(sql),
         setAccountDeletion: (scheduledForMs, nowMs) =>
           setAccountDeletion(sql, scheduledForMs, nowMs),

@@ -1,0 +1,616 @@
+/**
+ * The generation of the plan and of the workout for today in the store of one
+ * runner (docs/architecture/decisions/0011-workouts-catalogue-and-generation.md).
+ *
+ * A dry run and an apply compute the same difference. The token is a hash of
+ * it, so an apply writes only what a screen showed.
+ */
+import { PlanRefusedError } from "@leveret/contract/Errors";
+import {
+  GENERATION_RULES_VERSION,
+  type GeneratePlanResponse,
+  type PlanWeekDiff,
+  type TodaySuggestionDocument,
+} from "@leveret/contract/Generation";
+import type { GoalRace, PlanBlockWeek } from "@leveret/contract/Plan";
+import { WorkoutSource } from "@leveret/contract/ScheduledRuns";
+import { Workout, WorkoutFamily } from "@leveret/contract/Workout";
+import { PLAN_ITEMS_VERSION } from "@leveret/contract/Workouts";
+import { formatEpochDayToIsoDate, parseIsoDateToEpochDay } from "@leveret/models/IsoDate";
+import { DAYS_PER_WEEK } from "@leveret/models/PlanLoad";
+import {
+  buildPlan,
+  type GeneratedWeek,
+  mondayOf,
+  raceRefusal,
+  suggestToday,
+  type TemplateRun,
+} from "@leveret/workouts";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import { sha256HexString } from "../auth/crypto.ts";
+import {
+  differenceOf,
+  firstMondayOf,
+  HISTORY_DAYS,
+  isReplaceable,
+  planInputOf,
+  raceOf,
+  type RunDifference,
+  type SlottedPlanRun,
+  type SlottedRun,
+  sourceOf,
+  storedPlanRun,
+  todayInputOf,
+  toPlanRun,
+  type TrainingRun,
+  type TrainingState,
+} from "../plan/generate.ts";
+import { stepsOf } from "../plan/present.ts";
+import { addDays } from "../time/localDate.ts";
+import { encodeJsonField } from "./entities.ts";
+import { type PlanRecord, presentPlan, readPlan, writePlan } from "./plan.ts";
+import { getPlanContext, listScheduledRuns } from "./scheduledRuns.ts";
+import {
+  PlanWriteError,
+  UserStoreError,
+  type UserStoreMigrationError,
+  type UserStoreSql,
+} from "./schema.ts";
+import {
+  decodeRow,
+  incrementChangeSeq,
+  readLatestWPrime,
+  readTimeZone,
+  runDayOf,
+} from "./store.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A day after each scheduled run. */
+const LAST_DATE = "9999-12-31";
+
+const SourceJson = Schema.fromJsonString(WorkoutSource);
+const WorkoutJson = Schema.fromJsonString(Workout);
+const JsonText = Schema.fromJsonString(Schema.Unknown);
+
+const RawDailyRow = Schema.Struct({ date: Schema.String, load: Schema.Finite });
+
+const RawTrainingRunRow = Schema.Struct({
+  started_at: Schema.Finite,
+  local_date: Schema.NullOr(Schema.String),
+  duration_sec: Schema.Finite,
+  distance_m: Schema.Finite,
+  load: Schema.Finite,
+  family: Schema.NullOr(WorkoutFamily),
+  plan_slot: Schema.NullOr(Schema.String),
+});
+
+const RawTemplateRunRow = Schema.Struct({
+  date: Schema.String,
+  source_json: SourceJson,
+  in_target_pct: Schema.NullOr(Schema.Finite),
+});
+
+const RawSlotRow = Schema.Struct({ id: Schema.String, plan_slot: Schema.NullOr(Schema.String) });
+
+const RawIdRow = Schema.Struct({ id: Schema.String });
+
+const epochDayOf = (date: string): number => parseIsoDateToEpochDay(date) ?? 0;
+
+/** Reads the runs of the weeks that give the run days. */
+const readTrainingRuns = <R>(
+  sql: UserStoreSql<R>,
+  nowMs: number,
+): Effect.Effect<ReadonlyArray<TrainingRun>, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const settingsZone = yield* readTimeZone(sql);
+    const rows = yield* sql.exec(
+      `SELECT runs.started_at, runs.local_date, runs.duration_sec, runs.distance_m, runs.load,
+         COALESCE(runs.family, json_extract(planned.workout_json, '$.family')) AS family,
+         planned.plan_slot
+       FROM runs LEFT JOIN scheduled_runs AS planned ON planned.run_id = runs.id
+       WHERE runs.started_at >= ? ORDER BY runs.started_at ASC, runs.id ASC`,
+      [nowMs - (HISTORY_DAYS + 1) * DAY_MS],
+    );
+    return yield* Effect.forEach(rows, (raw) =>
+      Effect.map(decodeRow(RawTrainingRunRow, "generation.run", raw), (row) => ({
+        day: epochDayOf(runDayOf(row, settingsZone)),
+        load: row.load,
+        durationSec: row.duration_sec,
+        distanceM: row.distance_m,
+        family: row.family,
+        slot: row.plan_slot,
+      })),
+    );
+  });
+
+/** Reads the done runs of a template with the time of their work steps inside the target. */
+const readTemplateRuns = <R>(
+  sql: UserStoreSql<R>,
+  from: string,
+): Effect.Effect<ReadonlyArray<TemplateRun>, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const rows = yield* sql.exec(
+      `SELECT planned.date, planned.source_json,
+         SUM(step.in_target_pct * step.actual_duration_sec)
+           / NULLIF(SUM(step.actual_duration_sec), 0) AS in_target_pct
+       FROM scheduled_runs AS planned
+       LEFT JOIN run_step_results AS step ON step.run_id = planned.run_id
+         AND step.kind = 'work' AND step.in_target_pct IS NOT NULL
+       WHERE planned.run_id IS NOT NULL AND planned.date >= ?
+       GROUP BY planned.id ORDER BY planned.date ASC, planned.id ASC`,
+      [from],
+    );
+    const runs = yield* Effect.forEach(rows, (raw) =>
+      decodeRow(RawTemplateRunRow, "generation.templateRun", raw),
+    );
+    return Arr.flatMap(runs, ({ date, in_target_pct: pct, source_json: source }) =>
+      source.type === "template"
+        ? [
+            {
+              templateId: source.templateId,
+              values: source.values,
+              day: epochDayOf(date),
+              inTargetShare: pct === null ? null : pct / 100,
+            },
+          ]
+        : [],
+    );
+  });
+
+/** Reads the scheduled runs from a day on, each with its slot. */
+const readSlottedRuns = <R>(
+  sql: UserStoreSql<R>,
+  from: string,
+): Effect.Effect<ReadonlyArray<SlottedRun>, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    const runs = yield* listScheduledRuns(sql, { from, to: LAST_DATE });
+    const rows = yield* sql.exec("SELECT id, plan_slot FROM scheduled_runs WHERE date >= ?", [
+      from,
+    ]);
+    const slots = new Map(
+      yield* Effect.forEach(rows, (raw) =>
+        Effect.map(
+          decodeRow(RawSlotRow, "generation.slot", raw),
+          (row) => [row.id, row.plan_slot] as const,
+        ),
+      ),
+    );
+    return Arr.map(runs, (run) => ({ run, slot: slots.get(run.id) ?? null }));
+  });
+
+const readTraining = <R>(
+  sql: UserStoreSql<R>,
+  nowMs: number,
+): Effect.Effect<TrainingState, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    const plan = yield* readPlan(sql);
+    const context = yield* getPlanContext(sql, nowMs);
+    const today = epochDayOf(context.today);
+    const loadRows = yield* sql.exec("SELECT date, load FROM fitness_daily ORDER BY date ASC");
+    return {
+      context,
+      today,
+      plan,
+      wPrimeJoules: yield* readLatestWPrime(sql),
+      dailyLoads: yield* Effect.forEach(loadRows, (raw) =>
+        decodeRow(RawDailyRow, "generation.load", raw),
+      ),
+      runs: yield* readTrainingRuns(sql, nowMs),
+      history: yield* readTemplateRuns(sql, addDays(context.today, -HISTORY_DAYS)),
+      scheduled: yield* readSlottedRuns(sql, formatEpochDayToIsoDate(mondayOf(today))),
+    };
+  });
+
+/** The new plan of a runner and its difference to the stored one. */
+interface Generation {
+  readonly state: TrainingState;
+  readonly goalRace: GoalRace;
+  readonly plan: PlanRecord;
+  readonly weeks: ReadonlyArray<PlanWeekDiff>;
+  readonly difference: RunDifference;
+  /** The identifiers of the added runs, in their order. */
+  readonly addedIds: ReadonlyArray<string>;
+  /** Tells if an apply has something to write. */
+  readonly hasChange: boolean;
+  /** The difference as text. The token is its hash. */
+  readonly text: string;
+}
+
+const round = (value: number, factor: number): number => Math.round(value * factor) / factor;
+
+const toBlockWeek = (week: GeneratedWeek): PlanBlockWeek => ({
+  weekNumber: week.weekNumber,
+  startDate: formatEpochDayToIsoDate(week.start),
+  phase: week.phase,
+  loadBudget: week.loadBudget,
+  longRunKm: week.longRunKm,
+  isDeload: week.isDeload,
+  isBRace: week.isBRace,
+});
+
+/** The block weeks of the plan that are over, then the new ones. */
+const blockWeeksOf = (
+  state: TrainingState,
+  weeks: ReadonlyArray<GeneratedWeek>,
+): ReadonlyArray<PlanBlockWeek> => {
+  const first = formatEpochDayToIsoDate(firstMondayOf(state));
+  const current = formatEpochDayToIsoDate(mondayOf(state.today));
+  const past = Arr.filter(
+    state.plan?.blockWeeks ?? [],
+    ({ startDate }) => startDate >= first && startDate < current,
+  );
+  return [...past, ...Arr.map(weeks, toBlockWeek)];
+};
+
+const toWeekDiff = (state: TrainingState, week: GeneratedWeek): PlanWeekDiff => {
+  const weekStart = formatEpochDayToIsoDate(week.start);
+  const nextWeek = addDays(weekStart, DAYS_PER_WEEK);
+  const [before] = Arr.filter(
+    state.plan?.blockWeeks ?? [],
+    ({ startDate }) => startDate === weekStart,
+  );
+  const stored = Arr.filter(
+    state.scheduled,
+    ({ run }) => run.date >= weekStart && run.date < nextWeek,
+  );
+  const kept = Arr.filter(stored, ({ run }) => !isReplaceable(state, run)).length;
+  return {
+    weekStart,
+    phase: week.phase,
+    loadBefore: before?.loadBudget ?? 0,
+    loadAfter: week.loadBudget,
+    longKmBefore: before?.longRunKm ?? 0,
+    longKmAfter: week.longRunKm,
+    runsBefore: stored.length,
+    runsAfter: kept + week.runs.length,
+    kept,
+    fitnessRise: round(week.fitnessRise, 10),
+  };
+};
+
+const refused = (reason: PlanRefusedError["reason"], message: string): PlanRefusedError =>
+  new PlanRefusedError({ reason, message });
+
+const RACE_REFUSALS = {
+  "race-in-past": "The goal race is over. Set a new goal race.",
+  "race-too-far": "The goal race is more than 52 weeks away.",
+} as const;
+
+/** Reads the identifiers with a prefix that a run has or had. */
+const readUsedIds = <R>(
+  sql: UserStoreSql<R>,
+  prefix: string,
+): Effect.Effect<ReadonlySet<string>, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const rows = yield* sql.exec(
+      `SELECT id FROM scheduled_runs WHERE substr(id, 1, ?) = ?
+       UNION SELECT id FROM deleted_scheduled_runs WHERE substr(id, 1, ?) = ?`,
+      [prefix.length, prefix, prefix.length, prefix],
+    );
+    const ids = yield* Effect.forEach(rows, (raw) => decodeRow(RawIdRow, "generation.id", raw));
+    return new Set(Arr.map(ids, ({ id }) => id));
+  });
+
+/** An identifier that no run has or had. A client can also write one with this form. */
+const freeId = (used: ReadonlySet<string>, id: string): string => {
+  let candidate = id;
+  let copy = 2;
+  while (used.has(candidate)) {
+    candidate = `${id}.${copy}`;
+    copy += 1;
+  }
+  return candidate;
+};
+
+const idsOf = <R>(
+  sql: UserStoreSql<R>,
+  revision: number,
+  added: ReadonlyArray<SlottedPlanRun>,
+): Effect.Effect<ReadonlyArray<string>, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const prefix = `plan.${revision}.`;
+    const used = yield* readUsedIds(sql, prefix);
+    return Arr.map(added, ({ slot }) => freeId(used, `${prefix}${Str.replace(":", ".")(slot)}`));
+  });
+
+/** What a generation needs, or the refusal that names what is missing. */
+const requirePlannable = (state: TrainingState) =>
+  Effect.gen(function* () {
+    const { context, plan, today, wPrimeJoules } = state;
+    const race = raceOf(state);
+    const goalRace = plan?.goalRace ?? null;
+    if (plan === null || goalRace === null || race === null) {
+      return yield* refused("no-goal", "The plan has no goal race.");
+    }
+    const firstMonday = firstMondayOf(state);
+    const refusal = raceRefusal(today, firstMonday, race.day);
+    if (refusal !== null) {
+      return yield* refused(refusal, RACE_REFUSALS[refusal]);
+    }
+    if (context.cpWatts === null) {
+      return yield* refused("no-cp", "No critical power is known. Set one or record more runs.");
+    }
+    const runner = { cpWatts: context.cpWatts, wPrimeJoules, speedMps: context.speedMps };
+    return { stored: plan, goalRace, race, firstMonday, runner };
+  });
+
+/** The difference as text. Two texts are equal only when a write gives the same plan and runs. */
+const differenceText = (
+  stored: PlanRecord,
+  blockWeeks: ReadonlyArray<PlanBlockWeek>,
+  weeks: ReadonlyArray<PlanWeekDiff>,
+  addedIds: ReadonlyArray<string>,
+  { added, changed, removed }: RunDifference,
+): Effect.Effect<string, UserStoreError> =>
+  encodeJsonField(JsonText, "generation.text", {
+    rulesVersion: GENERATION_RULES_VERSION,
+    planRevision: stored.revision,
+    blockWeeks,
+    weeks,
+    added: Arr.map(added, ({ date, made }, index) => [addedIds[index], date, made.workout]),
+    changed: Arr.map(changed, ({ after, before }) => [
+      before.id,
+      before.revision,
+      after.date,
+      after.made.workout,
+    ]),
+    removed: Arr.map(removed, (run) => [run.id, run.revision]),
+  });
+
+/** Computes the plan of the runner for this moment. It writes nothing. */
+const computeGeneration = <R>(
+  sql: UserStoreSql<R>,
+  nowMs: number,
+): Effect.Effect<Generation, PlanRefusedError | UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    const state = yield* readTraining(sql, nowMs);
+    const { firstMonday, goalRace, race, runner, stored } = yield* requirePlannable(state);
+    const built = yield* buildPlan(planInputOf(state, race, runner));
+    const difference = differenceOf(
+      state,
+      Arr.flatMap(built, (week) => week.runs),
+    );
+    const revision = (stored.generation?.revision ?? 0) + 1;
+    const blockWeeks = blockWeeksOf(state, built);
+    const weeks = Arr.map(built, (week) => toWeekDiff(state, week));
+    const addedIds = yield* idsOf(sql, revision, difference.added);
+    const isStale = (yield* presentPlan(sql, stored)).generation?.stale ?? true;
+    const runChanges =
+      difference.added.length + difference.changed.length + difference.removed.length;
+    return {
+      state,
+      goalRace,
+      weeks,
+      difference,
+      addedIds,
+      text: yield* differenceText(stored, blockWeeks, weeks, addedIds, difference),
+      hasChange: isStale || runChanges > 0 || !Equal.equals(blockWeeks, stored.blockWeeks),
+      plan: {
+        ...stored,
+        blockWeeks,
+        updatedAt: nowMs,
+        revision: stored.revision + 1,
+        generation: {
+          generatedAt: nowMs,
+          rulesVersion: GENERATION_RULES_VERSION,
+          revision,
+          day: state.context.today,
+          firstMonday: formatEpochDayToIsoDate(firstMonday),
+          raceDate: goalRace.date,
+          raceDistanceKm: goalRace.distanceKm,
+          adaptations: stored.adaptations,
+        },
+      },
+    };
+  });
+
+const insertRun = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  { date, made, slot }: SlottedPlanRun,
+  nowMs: number,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    yield* sql.exec(
+      `INSERT INTO scheduled_runs (
+        id, date, source_json, workout_json, status, origin, locked, plan_slot,
+        revision, created_at, updated_at, change_seq
+      ) VALUES (?, ?, ?, ?, 'planned', 'plan', 0, ?, 1, ?, ?, ?)`,
+      [
+        id,
+        date,
+        yield* encodeJsonField(SourceJson, "generation.source", sourceOf(made)),
+        yield* encodeJsonField(WorkoutJson, "generation.workout", made.workout),
+        slot,
+        nowMs,
+        nowMs,
+        changeSeq,
+      ],
+    );
+  });
+
+/** Gives a slot its new day and workout. A route of the old workout does not stay. */
+const changeRun = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  { date, made }: SlottedPlanRun,
+  nowMs: number,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    yield* sql.exec(
+      `UPDATE scheduled_runs
+       SET date = ?, source_json = ?, workout_id = NULL, workout_revision = NULL,
+         workout_json = ?, route_id = NULL, revision = revision + 1, updated_at = ?, change_seq = ?
+       WHERE id = ?`,
+      [
+        date,
+        yield* encodeJsonField(SourceJson, "generation.source", sourceOf(made)),
+        yield* encodeJsonField(WorkoutJson, "generation.workout", made.workout),
+        nowMs,
+        changeSeq,
+        id,
+      ],
+    );
+  });
+
+/** Deletes a run and closes its identifier, as a delete of the runner does. */
+const removeRun = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  nowMs: number,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    yield* sql.exec("DELETE FROM scheduled_runs WHERE id = ?", [id]);
+    yield* sql.exec(
+      "INSERT INTO deleted_scheduled_runs (id, deleted_at, change_seq) VALUES (?, ?, ?)",
+      [id, nowMs, changeSeq],
+    );
+  });
+
+/** Writes the difference and the plan with one change number, and gives the stored plan. */
+const writeGeneration = <R>(
+  sql: UserStoreSql<R>,
+  { addedIds, difference, plan }: Generation,
+  nowMs: number,
+): Effect.Effect<PlanRecord, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const changeSeq = yield* incrementChangeSeq(sql);
+    for (const { id } of difference.removed) {
+      yield* removeRun(sql, id, nowMs, changeSeq);
+    }
+    for (const { after, before } of difference.changed) {
+      yield* changeRun(sql, before.id, after, nowMs, changeSeq);
+    }
+    for (const [id, run] of Arr.zip(addedIds, difference.added)) {
+      yield* insertRun(sql, id, run, nowMs, changeSeq);
+    }
+    const written = { ...plan, changeSeq };
+    yield* writePlan(sql, written);
+    return written;
+  });
+
+const toResponse = <R>(
+  sql: UserStoreSql<R>,
+  generation: Generation,
+  plan: PlanRecord,
+  applyToken: string,
+  applied: boolean,
+): Effect.Effect<GeneratePlanResponse, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const { addedIds, difference, goalRace, state, weeks } = generation;
+    return {
+      version: PLAN_ITEMS_VERSION,
+      rulesVersion: GENERATION_RULES_VERSION,
+      applied,
+      applyToken,
+      weeks,
+      added: Arr.map(Arr.zip(addedIds, difference.added), ([id, run]) => toPlanRun(id, run)),
+      changed: Arr.map(difference.changed, ({ after, before }) => ({
+        before: storedPlanRun(before, state.context),
+        after: toPlanRun(before.id, after),
+      })),
+      removed: Arr.map(difference.removed, (run) => storedPlanRun(run, state.context)),
+      plan: { ...(yield* presentPlan(sql, plan)), goalRace },
+    };
+  });
+
+const tokenOf = (text: string): Effect.Effect<string, UserStoreError> =>
+  sha256HexString(text).pipe(
+    Effect.mapError(
+      (error) => new UserStoreError({ operation: "generation.token", message: error.message }),
+    ),
+  );
+
+const staleToken = (): PlanWriteError =>
+  new PlanWriteError({
+    code: "conflict",
+    message: "The plan or the training changed since the dry run. Make a new dry run.",
+  });
+
+/**
+ * Makes the plan of the runner. Without a token it writes nothing. With the
+ * token of a dry run it writes the difference of that dry run, or conflicts
+ * when the difference is no longer the same.
+ *
+ * The hash needs an asynchronous call, which must not run inside a storage
+ * transaction. The write therefore computes the difference again in its own
+ * transaction and compares it as text with the hashed one.
+ */
+export const generatePlan = <R>(
+  sql: UserStoreSql<R>,
+  applyToken: string | null,
+  nowMs: number,
+): Effect.Effect<
+  GeneratePlanResponse,
+  PlanRefusedError | PlanWriteError | UserStoreError | UserStoreMigrationError,
+  R
+> =>
+  Effect.gen(function* () {
+    const dryRun = yield* sql.transaction(computeGeneration(sql, nowMs));
+    const token = yield* tokenOf(dryRun.text);
+    if (applyToken === null) {
+      return yield* toResponse(sql, dryRun, dryRun.plan, token, false);
+    }
+    if (applyToken !== token) {
+      return yield* staleToken();
+    }
+    return yield* sql.transaction(
+      Effect.gen(function* () {
+        const generation = yield* computeGeneration(sql, nowMs);
+        if (generation.text !== dryRun.text) {
+          return yield* staleToken();
+        }
+        const { hasChange, state } = generation;
+        const plan =
+          hasChange || state.plan === null
+            ? yield* writeGeneration(sql, generation, nowMs)
+            : state.plan;
+        return yield* toResponse(sql, generation, plan, token, true);
+      }),
+    );
+  });
+
+/** The workouts that fit a day of the runner, or `null` for a day before today. */
+export const suggestForDay = <R>(
+  sql: UserStoreSql<R>,
+  date: string | null,
+  nowMs: number,
+): Effect.Effect<TodaySuggestionDocument | null, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    const state = yield* sql.transaction(readTraining(sql, nowMs));
+    const { context, dailyLoads } = state;
+    const day = date ?? context.today;
+    if (day < context.today) {
+      return null;
+    }
+    const input = todayInputOf(state, epochDayOf(day));
+    const { candidates, loadLeft } = yield* suggestToday(input);
+    return {
+      version: PLAN_ITEMS_VERSION,
+      date: day,
+      rulesVersion: GENERATION_RULES_VERSION,
+      ...(dailyLoads.length === 0 ? {} : { form: round(input.form, 10) }),
+      ...(context.cpWatts === null ? {} : { weekLoadLeft: round(loadLeft, 10) }),
+      candidates: yield* Effect.forEach(candidates, (candidate) =>
+        Effect.map(stepsOf(candidate.workout, context), (steps) => ({
+          source: {
+            type: "template" as const,
+            templateId: candidate.templateId,
+            values: candidate.values,
+          },
+          workout: candidate.workout,
+          steps,
+          totals: candidate.totals,
+          rule: candidate.rule,
+        })),
+      ),
+    };
+  });

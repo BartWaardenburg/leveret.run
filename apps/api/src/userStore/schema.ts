@@ -431,7 +431,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 11;
+export const LATEST_SCHEMA_VERSION = 12;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -454,6 +454,8 @@ export const LATEST_SCHEMA_VERSION = 11;
  * `cp_history`, and on `runs` the race choice of the runner and the load base. Each prediction starts
  * old, so the first read computes it. `completeVersion11` in `store.ts` fills the values that need
  * code.
+ * Version 12 adds the origin, the lock and the plan slot to `scheduled_runs`, and the revision and
+ * the last generation to `training_plan`. Each run of an older store is a run of the runner.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -790,6 +792,16 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         refusal TEXT
       ) STRICT`,
       `INSERT INTO prediction_state (id, stale_from) VALUES (1, '0001-01-01')`,
+    ],
+  },
+  {
+    version: 12,
+    statements: [
+      `ALTER TABLE scheduled_runs ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'`,
+      `ALTER TABLE scheduled_runs ADD COLUMN locked INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE scheduled_runs ADD COLUMN plan_slot TEXT`,
+      `ALTER TABLE training_plan ADD COLUMN revision INTEGER NOT NULL DEFAULT 1`,
+      `ALTER TABLE training_plan ADD COLUMN generation TEXT`,
     ],
   },
 ];

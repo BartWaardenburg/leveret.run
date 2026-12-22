@@ -78,11 +78,13 @@ import type { McpTokenService } from "../mcp/tokens.ts";
 import { preparedRunSet, preparedRunsV1 } from "../plan/prepared.ts";
 import {
   applyBatch,
+  generateRunnerPlan,
   type PlanBackend,
   removeScheduledRun,
   removeWorkout,
   saveWorkout,
   scheduledRunList,
+  suggestWorkouts,
   scheduleRun,
   workoutCatalogue,
   workoutList,
@@ -231,7 +233,7 @@ export interface ApiBackend {
     userId: string,
     input: StoredPutPlanInput,
     nowMs: number,
-  ) => Effect.Effect<StoredPlan, InternalError>;
+  ) => Effect.Effect<StoredPlan, PlanWriteError | InternalError>;
   readonly getAccountDeletion: (
     userId: string,
   ) => Effect.Effect<StoredAccountDeletionState, InternalError>;
@@ -363,6 +365,10 @@ const planReadFailure = (error: PlanWriteError | InternalError): BadRequestError
   error._tag === "@leveret/api/PlanWriteError"
     ? new BadRequestError({ message: error.message })
     : error;
+
+/** The HTTP error of a write of the whole plan. The store refuses one only for its revision or its token. */
+const planConflict = ({ message }: PlanWriteError): Effect.Effect<never, ConflictError> =>
+  Effect.fail(new ConflictError({ message }));
 
 /** The HTTP error of a plan write that the store refused. */
 const planWriteFailure = (
@@ -1337,6 +1343,13 @@ export const makeApiRoutes = (
           workoutCatalogue(backend.plan, session.userId),
         ),
       )
+      .handle("today", ({ payload }) =>
+        Effect.flatMap(requireFullSession, (session) =>
+          suggestWorkouts(backend.plan, session.userId, payload.date).pipe(
+            Effect.mapError(planReadFailure),
+          ),
+        ),
+      )
       .handle("put", ({ params, payload }) =>
         Effect.flatMap(requireFullSession, (session) =>
           saveWorkout(backend.plan, session.userId, params.workoutId, payload).pipe(
@@ -1629,12 +1642,21 @@ export const makeApiRoutes = (
             return yield* new BadRequestError({ message: problem });
           }
           const nowMs = yield* Clock.currentTimeMillis;
-          const plan = yield* backend.putPlan(session.userId, payload, nowMs);
+          const plan = yield* backend
+            .putPlan(session.userId, payload, nowMs)
+            .pipe(Effect.catchTag("@leveret/api/PlanWriteError", planConflict));
           return {
             version: PLAN_DOCUMENT_VERSION,
             plan,
           };
         }),
+      )
+      .handle("generate", ({ payload }) =>
+        Effect.flatMap(requireFullSession, (session) =>
+          generateRunnerPlan(backend.plan, session.userId, payload.applyToken).pipe(
+            Effect.catchTag("@leveret/api/PlanWriteError", planConflict),
+          ),
+        ),
       ),
   );
 
@@ -1829,6 +1851,8 @@ const unauthenticatedBackend: ApiBackend = {
     applyScheduledRuns: () => planNotConfigured,
     getPlanContext: () => planNotConfigured,
     getPreparedSource: () => planNotConfigured,
+    generatePlan: () => planNotConfigured,
+    suggestForDay: () => planNotConfigured,
   },
   auth: {
     secureCookie: false,

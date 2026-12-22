@@ -40,9 +40,16 @@ import {
   ForbiddenError,
   InternalError,
   NotFoundError,
+  PlanRefusedError,
   TooManyRequestsError,
   Unauthorized,
 } from "./Errors.ts";
+import {
+  GeneratePlanRequest,
+  GeneratePlanResponse,
+  TodaySuggestionDocument,
+  TodaySuggestionRequest,
+} from "./Generation.ts";
 import {
   CreateMcpTokenRequest,
   CreateMcpTokenResponse,
@@ -293,6 +300,13 @@ export class WorkoutsGroup extends HttpApiGroup.make("workouts")
     }),
   )
   .add(
+    HttpApiEndpoint.post("today", "/workouts/today", {
+      payload: TodaySuggestionRequest,
+      success: TodaySuggestionDocument,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
     HttpApiEndpoint.put("put", "/workouts/:workoutId", {
       params: { workoutId: EntityId },
       payload: PutWorkoutRequest,
@@ -488,7 +502,7 @@ export class SettingsGroup extends HttpApiGroup.make("settings")
   )
   .middleware(SessionAuth) {}
 
-/** Server-side training plan persistence endpoints. */
+/** The training plan and its generation. */
 export class PlanGroup extends HttpApiGroup.make("plan")
   .add(
     HttpApiEndpoint.get("get", "/plan", {
@@ -500,7 +514,14 @@ export class PlanGroup extends HttpApiGroup.make("plan")
     HttpApiEndpoint.put("put", "/plan", {
       payload: PutTrainingPlanRequest,
       success: TrainingPlanDocument,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("generate", "/plan/generate", {
+      payload: GeneratePlanRequest,
+      success: GeneratePlanResponse,
+      error: [PlanRefusedError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}

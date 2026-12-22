@@ -1,26 +1,62 @@
-/** The training plan of the runner: the goal race, the block weeks and the adaptations. */
-import { GoalRace, PlanAdaptation, PlanBlockWeek } from "@leveret/contract/Plan";
+/**
+ * The training plan of the runner: the goal race, the block weeks, the
+ * adaptations, and what the last generation started from.
+ */
+import {
+  GoalRace,
+  PlanAdaptation,
+  PlanBlockWeek,
+  type PlanGeneration,
+} from "@leveret/contract/Plan";
+import { DAYS_PER_WEEK } from "@leveret/models/PlanLoad";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { addDays, localDateOf } from "../time/localDate.ts";
 import { encodeJsonField } from "./entities.ts";
 import { FIRST_PREDICTION_DAY, markPredictionsStale } from "./predictionState.ts";
 import {
   LATEST_SCHEMA_VERSION,
+  PlanWriteError,
   type StoredPlan,
   type StoredPutPlanInput,
   type UserStoreError,
   type UserStoreMigrationError,
   type UserStoreSql,
 } from "./schema.ts";
-import { advanceGoalRuns, decodeRow, incrementChangeSeq, migrateStore } from "./store.ts";
+import {
+  advanceGoalRuns,
+  decodeRow,
+  incrementChangeSeq,
+  migrateStore,
+  readTimeZone,
+} from "./store.ts";
 
 const NullableString = Schema.NullOr(Schema.String);
+
+/** What the last generation of a plan started from. */
+const GenerationRecord = Schema.Struct({
+  generatedAt: Schema.Finite,
+  rulesVersion: Schema.NonEmptyString,
+  revision: Schema.Finite,
+  /** The day of the generation in the zone of the runner. */
+  day: Schema.String,
+  /** The Monday of week 1. A new generation for the same race keeps it. */
+  firstMonday: Schema.String,
+  raceDate: Schema.String,
+  raceDistanceKm: Schema.Finite,
+  adaptations: Schema.Array(PlanAdaptation),
+});
+
+type GenerationRecord = typeof GenerationRecord.Type;
 
 const GoalRaceJsonSchema = Schema.fromJsonString(GoalRace);
 const BlockWeeksJsonSchema = Schema.fromJsonString(Schema.Array(PlanBlockWeek));
 const AdaptationsJsonSchema = Schema.fromJsonString(Schema.Array(PlanAdaptation));
+const GenerationJsonSchema = Schema.fromJsonString(GenerationRecord);
 
 const RawPlanRow = Schema.Struct({
   goal_race: NullableString,
@@ -28,12 +64,29 @@ const RawPlanRow = Schema.Struct({
   adaptations: Schema.String,
   updated_at: Schema.Finite,
   change_seq: Schema.Finite,
+  revision: Schema.Finite,
+  generation: NullableString,
 });
 
-/** Reads the user's persisted training plan, or `null` when none is saved. */
-export const getPlan = <R>(
+const RawWeekLoadRow = Schema.Struct({ load: Schema.NullOr(Schema.Finite) });
+
+/** The parts of the done load over the budget of a week outside which the plan is stale. Choices. */
+const STALE_BELOW_SHARE = 0.6;
+const STALE_ABOVE_SHARE = 1.3;
+
+/** The plan as the store holds it. */
+export interface PlanRecord extends Pick<
+  StoredPlan,
+  "adaptations" | "blockWeeks" | "changeSeq" | "goalRace" | "updatedAt"
+> {
+  readonly revision: number;
+  readonly generation: GenerationRecord | null;
+}
+
+/** Reads the stored plan, or `null` when none is saved. */
+export const readPlan = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<StoredPlan | null, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<PlanRecord | null, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
     const rows = yield* sql.exec("SELECT * FROM training_plan WHERE id = 1");
@@ -41,82 +94,218 @@ export const getPlan = <R>(
     if (Option.isNone(first)) {
       return null;
     }
-    const row = yield* decodeRow(RawPlanRow, "getPlan.row", first.value);
-    const goalRace =
-      row.goal_race === null
-        ? null
-        : yield* decodeRow(GoalRaceJsonSchema, "getPlan.goalRace", row.goal_race);
-    const blockWeeks = yield* decodeRow(
-      BlockWeeksJsonSchema,
-      "getPlan.blockWeeks",
-      row.block_weeks,
-    );
-    const adaptations = yield* decodeRow(
-      AdaptationsJsonSchema,
-      "getPlan.adaptations",
-      row.adaptations,
-    );
+    const row = yield* decodeRow(RawPlanRow, "readPlan.row", first.value);
     return {
-      goalRace,
-      blockWeeks: Arr.fromIterable(blockWeeks),
-      adaptations: Arr.fromIterable(adaptations),
+      goalRace:
+        row.goal_race === null
+          ? null
+          : yield* decodeRow(GoalRaceJsonSchema, "readPlan.goalRace", row.goal_race),
+      blockWeeks: yield* decodeRow(BlockWeeksJsonSchema, "readPlan.blockWeeks", row.block_weeks),
+      adaptations: yield* decodeRow(AdaptationsJsonSchema, "readPlan.adaptations", row.adaptations),
       updatedAt: row.updated_at,
       changeSeq: row.change_seq,
+      revision: row.revision,
+      generation:
+        row.generation === null
+          ? null
+          : yield* decodeRow(GenerationJsonSchema, "readPlan.generation", row.generation),
     };
+  });
+
+/** Tells if the done load of a week is far from its budget. */
+const isWeekOff = <R>(
+  sql: UserStoreSql<R>,
+  week: PlanBlockWeek,
+): Effect.Effect<boolean, UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (week.loadBudget === 0) {
+      return false;
+    }
+    const [raw] = yield* sql.exec(
+      "SELECT SUM(load) AS load FROM fitness_daily WHERE date >= ? AND date < ?",
+      [week.startDate, addDays(week.startDate, DAYS_PER_WEEK)],
+    );
+    const share =
+      ((yield* decodeRow(RawWeekLoadRow, "plan.weekLoad", raw)).load ?? 0) / week.loadBudget;
+    return share < STALE_BELOW_SHARE || share > STALE_ABOVE_SHARE;
+  });
+
+/** Tells if the plan no longer fits what the generation started from. */
+const isStale = <R>(
+  sql: UserStoreSql<R>,
+  plan: PlanRecord,
+  generation: GenerationRecord,
+  today: string,
+): Effect.Effect<boolean, UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (
+      plan.goalRace?.date !== generation.raceDate ||
+      plan.goalRace.distanceKm !== generation.raceDistanceKm ||
+      !Equal.equals(plan.adaptations, generation.adaptations)
+    ) {
+      return true;
+    }
+    const ended = Arr.filter(plan.blockWeeks, ({ startDate }) => {
+      const nextMonday = addDays(startDate, DAYS_PER_WEEK);
+      return nextMonday > generation.day && nextMonday <= today;
+    });
+    for (const week of ended) {
+      if (yield* isWeekOff(sql, week)) {
+        return true;
+      }
+    }
+    return false;
+  });
+
+const presentGeneration = <R>(
+  sql: UserStoreSql<R>,
+  plan: PlanRecord,
+  generation: GenerationRecord,
+): Effect.Effect<PlanGeneration, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const today = localDateOf(yield* Clock.currentTimeMillis, yield* readTimeZone(sql));
+    return {
+      generatedAt: generation.generatedAt,
+      rulesVersion: generation.rulesVersion,
+      revision: generation.revision,
+      stale: yield* isStale(sql, plan, generation, today),
+    };
+  });
+
+/** The plan for a client. */
+export const presentPlan = <R>(
+  sql: UserStoreSql<R>,
+  plan: PlanRecord,
+): Effect.Effect<StoredPlan, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const { generation, ...stored } = plan;
+    return generation === null
+      ? stored
+      : { ...stored, generation: yield* presentGeneration(sql, plan, generation) };
+  });
+
+/** Reads the user's persisted training plan, or `null` when none is saved. */
+export const getPlan = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<StoredPlan | null, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    const plan = yield* readPlan(sql);
+    return plan === null ? null : yield* presentPlan(sql, plan);
   });
 
 /** Two goals with the same day and distance. The target time and the name can differ. */
 const isSameRace = (a: StoredPlan["goalRace"], b: StoredPlan["goalRace"]): boolean =>
   a?.date === b?.date && a?.distanceKm === b?.distanceKm;
 
-/** Replaces the user's persisted training plan and advances `change_seq`. */
+/** Writes the plan row. */
+export const writePlan = <R>(
+  sql: UserStoreSql<R>,
+  plan: PlanRecord,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    yield* sql.exec(
+      `INSERT INTO training_plan (
+        id, goal_race, block_weeks, adaptations, updated_at, change_seq, revision, generation
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        goal_race = excluded.goal_race,
+        block_weeks = excluded.block_weeks,
+        adaptations = excluded.adaptations,
+        updated_at = excluded.updated_at,
+        change_seq = excluded.change_seq,
+        revision = excluded.revision,
+        generation = excluded.generation`,
+      [
+        plan.goalRace === null
+          ? null
+          : yield* encodeJsonField(GoalRaceJsonSchema, "writePlan.goalRace", plan.goalRace),
+        yield* encodeJsonField(BlockWeeksJsonSchema, "writePlan.blockWeeks", plan.blockWeeks),
+        yield* encodeJsonField(AdaptationsJsonSchema, "writePlan.adaptations", plan.adaptations),
+        plan.updatedAt,
+        plan.changeSeq,
+        plan.revision,
+        plan.generation === null
+          ? null
+          : yield* encodeJsonField(GenerationJsonSchema, "writePlan.generation", plan.generation),
+      ],
+    );
+  });
+
+const isSamePlan = (input: StoredPutPlanInput, stored: PlanRecord): boolean =>
+  Equal.equals(input.goalRace, stored.goalRace) &&
+  Equal.equals(input.blockWeeks, stored.blockWeeks) &&
+  Equal.equals(input.adaptations, stored.adaptations);
+
+/** Moves the runs of the goal and the predictions when the race changed. */
+const followGoal = <R>(
+  sql: UserStoreSql<R>,
+  stored: PlanRecord | null,
+  goalRace: StoredPlan["goalRace"],
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const previousGoal = stored?.goalRace ?? null;
+    if (isSameRace(goalRace, previousGoal)) {
+      return;
+    }
+    yield* advanceGoalRuns(sql, previousGoal, goalRace, changeSeq);
+    yield* markPredictionsStale(sql, FIRST_PREDICTION_DAY);
+  });
+
+/** The record after a write. The revision rises only with the content. */
+const nextRecord = (
+  input: StoredPutPlanInput,
+  stored: PlanRecord | null,
+  nowMs: number,
+  changeSeq: number,
+): PlanRecord => {
+  const content = {
+    goalRace: input.goalRace,
+    blockWeeks: input.blockWeeks,
+    adaptations: input.adaptations,
+    updatedAt: nowMs,
+    changeSeq,
+  };
+  if (stored === null) {
+    return { ...content, revision: 1, generation: null };
+  }
+  const { generation, revision } = stored;
+  return {
+    ...content,
+    revision: isSamePlan(input, stored) ? revision : revision + 1,
+    generation,
+  };
+};
+
+/**
+ * Replaces the plan of the runner and keeps its generation. With a base
+ * revision, a repeat of a write that landed writes nothing, and a write that
+ * starts from another revision conflicts. Without one, the write replaces
+ * each stored plan.
+ */
 export const putPlan = <R>(
   sql: UserStoreSql<R>,
-  input: StoredPutPlanInput,
+  { baseRevision, ...input }: StoredPutPlanInput,
   nowMs: number,
-): Effect.Effect<StoredPlan, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredPlan, PlanWriteError | UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
-      const previousGoal = (yield* getPlan(sql))?.goalRace ?? null;
-      const changeSeq = yield* incrementChangeSeq(sql);
-      const goalRaceJson =
-        input.goalRace === null
-          ? null
-          : yield* encodeJsonField(GoalRaceJsonSchema, "putPlan.goalRace", input.goalRace);
-      const blockWeeksJson = yield* encodeJsonField(
-        BlockWeeksJsonSchema,
-        "putPlan.blockWeeks",
-        input.blockWeeks,
-      );
-      const adaptationsJson = yield* encodeJsonField(
-        AdaptationsJsonSchema,
-        "putPlan.adaptations",
-        input.adaptations,
-      );
-
-      yield* sql.exec(
-        `INSERT INTO training_plan (
-          id, goal_race, block_weeks, adaptations, updated_at, change_seq
-        ) VALUES (1, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          goal_race = excluded.goal_race,
-          block_weeks = excluded.block_weeks,
-          adaptations = excluded.adaptations,
-          updated_at = excluded.updated_at,
-          change_seq = excluded.change_seq`,
-        [goalRaceJson, blockWeeksJson, adaptationsJson, nowMs, changeSeq],
-      );
-      if (!isSameRace(input.goalRace, previousGoal)) {
-        yield* advanceGoalRuns(sql, previousGoal, input.goalRace, changeSeq);
-        yield* markPredictionsStale(sql, FIRST_PREDICTION_DAY);
+      const stored = yield* readPlan(sql);
+      if (baseRevision !== undefined) {
+        if (stored !== null && isSamePlan(input, stored)) {
+          return yield* presentPlan(sql, stored);
+        }
+        if (baseRevision !== stored?.revision) {
+          return yield* new PlanWriteError({
+            code: "conflict",
+            message: "The plan changed since this client read it. Read it again.",
+          });
+        }
       }
-
-      return {
-        goalRace: input.goalRace,
-        blockWeeks: Arr.fromIterable(input.blockWeeks),
-        adaptations: Arr.fromIterable(input.adaptations),
-        updatedAt: nowMs,
-        changeSeq,
-      };
+      const changeSeq = yield* incrementChangeSeq(sql);
+      const next = nextRecord(input, stored, nowMs, changeSeq);
+      yield* writePlan(sql, next);
+      yield* followGoal(sql, stored, input.goalRace, changeSeq);
+      return yield* presentPlan(sql, next);
     }),
   );

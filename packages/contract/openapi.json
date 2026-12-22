@@ -1631,6 +1631,85 @@
         }
       }
     },
+    "/workouts/today": {
+      "post": {
+        "tags": [
+          "workouts"
+        ],
+        "operationId": "workouts.today",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TodaySuggestionDocument",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodaySuggestionDocument"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TodaySuggestionRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/workouts/{workoutId}": {
       "put": {
         "tags": [
@@ -3477,6 +3556,16 @@
               }
             }
           },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -3493,6 +3582,95 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PutTrainingPlanRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/plan/generate": {
+      "post": {
+        "tags": [
+          "plan"
+        ],
+        "operationId": "plan.generate",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GeneratePlanResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneratePlanResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "PlanRefusedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanRefusedErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GeneratePlanRequest"
               }
             }
           },
@@ -4690,6 +4868,12 @@
             "type": "string",
             "minLength": 1
           },
+          "origin": {
+            "$ref": "#/components/schemas/ScheduledRunOrigin"
+          },
+          "locked": {
+            "type": "boolean"
+          },
           "revision": {
             "type": "integer",
             "minimum": 1,
@@ -4718,6 +4902,13 @@
           "changeSeq"
         ],
         "additionalProperties": false
+      },
+      "ScheduledRunOrigin": {
+        "type": "string",
+        "enum": [
+          "user",
+          "plan"
+        ]
       },
       "ScheduledRunStatus": {
         "type": "string",
@@ -5509,6 +5700,14 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "generation": {
+            "$ref": "#/components/schemas/PlanGeneration"
           }
         },
         "required": [
@@ -5517,6 +5716,36 @@
           "adaptations",
           "updatedAt",
           "changeSeq"
+        ],
+        "additionalProperties": false
+      },
+      "PlanGeneration": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "rulesVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "generatedAt",
+          "rulesVersion",
+          "revision",
+          "stale"
         ],
         "additionalProperties": false
       },
@@ -6215,6 +6444,276 @@
           "watch"
         ]
       },
+      "PlanRefusedErrorEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "@leveret/contract/PlanRefusedError"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no-goal",
+              "race-in-past",
+              "race-too-far",
+              "no-cp"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "_tag",
+          "reason",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "GeneratePlanResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "rulesVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "applyToken": {
+            "type": "string",
+            "minLength": 1
+          },
+          "weeks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanWeekDiff"
+            }
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanRun"
+            }
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanRunChange"
+            }
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanRun"
+            }
+          },
+          "plan": {
+            "$ref": "#/components/schemas/GeneratedPlan"
+          }
+        },
+        "required": [
+          "version",
+          "rulesVersion",
+          "applied",
+          "applyToken",
+          "weeks",
+          "added",
+          "changed",
+          "removed",
+          "plan"
+        ],
+        "additionalProperties": false
+      },
+      "GeneratedPlan": {
+        "type": "object",
+        "properties": {
+          "goalRace": {
+            "$ref": "#/components/schemas/GoalRace"
+          },
+          "blockWeeks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanBlockWeek"
+            }
+          },
+          "adaptations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanAdaptation"
+            }
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "generation": {
+            "$ref": "#/components/schemas/PlanGeneration"
+          }
+        },
+        "required": [
+          "goalRace",
+          "blockWeeks",
+          "adaptations",
+          "updatedAt",
+          "changeSeq"
+        ],
+        "additionalProperties": false
+      },
+      "PlanRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkoutSource"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "family": {
+            "$ref": "#/components/schemas/WorkoutFamily"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PlannedTotals"
+          }
+        },
+        "required": [
+          "id",
+          "date",
+          "source",
+          "name",
+          "family",
+          "totals"
+        ],
+        "additionalProperties": false
+      },
+      "PlannedTotals": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": "number"
+          },
+          "distanceM": {
+            "type": "number"
+          },
+          "load": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlanRunChange": {
+        "type": "object",
+        "properties": {
+          "before": {
+            "$ref": "#/components/schemas/PlanRun"
+          },
+          "after": {
+            "$ref": "#/components/schemas/PlanRun"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "additionalProperties": false
+      },
+      "PlanWeekDiff": {
+        "type": "object",
+        "properties": {
+          "weekStart": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/PlanPhase"
+          },
+          "loadBefore": {
+            "type": "number"
+          },
+          "loadAfter": {
+            "type": "number"
+          },
+          "longKmBefore": {
+            "type": "number"
+          },
+          "longKmAfter": {
+            "type": "number"
+          },
+          "runsBefore": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "runsAfter": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "kept": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "fitnessRise": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "weekStart",
+          "phase",
+          "loadBefore",
+          "loadAfter",
+          "longKmBefore",
+          "longKmAfter",
+          "runsBefore",
+          "runsAfter",
+          "kept",
+          "fitnessRise"
+        ],
+        "additionalProperties": false
+      },
+      "GeneratePlanRequest": {
+        "type": "object",
+        "properties": {
+          "applyToken": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "TrainingPlanDocument": {
         "type": "object",
         "properties": {
@@ -6267,6 +6766,11 @@
             "items": {
               "$ref": "#/components/schemas/PlanAdaptation"
             }
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -7807,6 +8311,12 @@
             "type": "string",
             "minLength": 1
           },
+          "origin": {
+            "$ref": "#/components/schemas/ScheduledRunOrigin"
+          },
+          "locked": {
+            "type": "boolean"
+          },
           "revision": {
             "type": "integer",
             "minimum": 1,
@@ -7845,21 +8355,6 @@
           "steps",
           "totals"
         ],
-        "additionalProperties": false
-      },
-      "PlannedTotals": {
-        "type": "object",
-        "properties": {
-          "seconds": {
-            "type": "number"
-          },
-          "distanceM": {
-            "type": "number"
-          },
-          "load": {
-            "type": "number"
-          }
-        },
         "additionalProperties": false
       },
       "PreparedStep": {
@@ -8171,6 +8666,9 @@
           "link": {
             "$ref": "#/components/schemas/RunLinkChange"
           },
+          "locked": {
+            "type": "boolean"
+          },
           "baseRevision": {
             "type": "integer",
             "minimum": 1,
@@ -8394,6 +8892,88 @@
           "workout",
           "autoName"
         ],
+        "additionalProperties": false
+      },
+      "TodaySuggestionDocument": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "rulesVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "form": {
+            "type": "number"
+          },
+          "weekLoadLeft": {
+            "type": "number"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkoutCandidate"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "date",
+          "rulesVersion",
+          "candidates"
+        ],
+        "additionalProperties": false
+      },
+      "WorkoutCandidate": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/TemplateSource"
+          },
+          "workout": {
+            "$ref": "#/components/schemas/Workout"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreparedStep"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PlannedTotals"
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "source",
+          "workout",
+          "steps",
+          "totals",
+          "rule"
+        ],
+        "additionalProperties": false
+      },
+      "TodaySuggestionRequest": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
         "additionalProperties": false
       },
       "WorkoutCatalogueDocument": {

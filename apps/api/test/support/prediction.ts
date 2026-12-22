@@ -115,7 +115,9 @@ export const setGoal = (
   sql: UserStoreSql,
   goalRace: GoalRace | null,
 ): Effect.Effect<StoredPlan, UserStoreError | UserStoreMigrationError> =>
-  putPlan(sql, { goalRace, blockWeeks: [], adaptations: [] }, NOW);
+  putPlan(sql, { goalRace, blockWeeks: [], adaptations: [] }, NOW).pipe(
+    Effect.catchTag("@leveret/api/PlanWriteError", Effect.die),
+  );
 
 /** Runs an effect with the clock at `moment`. */
 export const at =
