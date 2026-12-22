@@ -104,7 +104,8 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
     title: "Suggest workout",
     description:
       "Suggests at most 3 workouts for today or for a later date, the best one first. It writes nothing. An empty list means that the day has its run, or that rest fits better.",
-    scopes: ["read_plan"],
+    // The answer holds the form and the load that follow from the runs.
+    scopes: ["read_runs", "read_plan"],
     inputSchema: inputSchemaOf(TodaySuggestionRequest),
     run: ({ plan }, userId, args) =>
       decodeArguments(TodaySuggestionRequest, args, ({ date }) =>
@@ -116,7 +117,8 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
     title: "Generate plan",
     description:
       "Builds the weeks and the runs to the goal race from the training of the runner. Without apply it gives the difference and writes nothing. With apply: true it writes the plan. It never changes a run that the runner made, edited, skipped or did.",
-    scopes: ["write_plan"],
+    // The answer holds the stored plan, and loads that follow from the runs.
+    scopes: ["read_runs", "read_plan", "write_plan"],
     inputSchema: inputSchemaOf(GeneratePlanArguments),
     run: ({ plan }, userId, args) =>
       decodeArguments(GeneratePlanArguments, args, ({ apply }) =>

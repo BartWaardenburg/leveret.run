@@ -351,7 +351,6 @@ describe("the MCP endpoint", () => {
         ]);
         expect(yield* toolNames(planner.plaintext)).toEqual([
           "update_plan",
-          "generate_plan",
           "save_workout",
           "delete_workout",
           "schedule_run",
@@ -517,7 +516,10 @@ describe("the MCP endpoint", () => {
           { token: writer.plaintext, tool: "list_catalogue" },
           { token: writer.plaintext, tool: "list_scheduled_runs" },
           { token: writer.plaintext, tool: "suggest_workout" },
+          { token: reader.plaintext, tool: "suggest_workout" },
+          { token: runner.plaintext, tool: "suggest_workout" },
           { token: reader.plaintext, tool: "generate_plan" },
+          { token: writer.plaintext, tool: "generate_plan" },
           { token: reader.plaintext, tool: "save_workout" },
           { token: reader.plaintext, tool: "delete_workout" },
           { token: reader.plaintext, tool: "schedule_run" },
@@ -605,7 +607,7 @@ describe("the MCP endpoint", () => {
         yield* updateSettings(userSql, { cpMode: "manual", manualCpWatts: 250 });
         const { plaintext } = yield* createToken({
           label: "Planner",
-          scopes: ["read_plan", "write_plan"],
+          scopes: ["read_runs", "read_plan", "write_plan"],
         });
         const call = (name: string, args: unknown) =>
           Effect.map(rpc(plaintext, callTool(name, args)), (reply) => reply.body);
