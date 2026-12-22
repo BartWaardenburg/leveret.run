@@ -364,6 +364,13 @@ export const FitnessReportDocument = Schema.Struct({
   latestWPrimeJoules: Schema.optionalKey(Schema.Finite),
   series: Schema.Array(FitnessDailyPoint),
   cpHistory: Schema.Array(CpHistoryEntry),
+  /** The runs whose load or day the server could not read. `series` can lack their load. */
+  unreadableIds: UnreadableIds,
+  /**
+   * The runs whose critical power or power curve the server could not read.
+   * `latestCpWatts` can come from an earlier run.
+   */
+  unreadableCpIds: UnreadableIds,
   /**
    * The change number of the store at this read. Another number in another
    * answer tells that the account changed between them.

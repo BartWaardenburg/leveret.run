@@ -105,7 +105,8 @@ export const UpdateSettingsRequest = Schema.Struct({
   /**
    * The `changeSeq` of the settings that the change starts from. Another stored
    * number conflicts, unless the settings already hold the values. Absent: the
-   * write always replaces.
+   * write always replaces. A change of only the time zone keeps the number, so
+   * the number does not protect the zone: the last zone that arrives stays.
    */
   baseChangeSeq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 }).annotate({ identifier: "UpdateSettingsRequest" });

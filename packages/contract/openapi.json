@@ -7375,6 +7375,12 @@
           },
           "plan": {
             "$ref": "#/components/schemas/GeneratedPlan"
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -7891,6 +7897,12 @@
             }
           },
           "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "incompleteIds": {
             "type": "array",
             "items": {
               "type": "string"
@@ -8610,6 +8622,12 @@
               "$ref": "#/components/schemas/DistanceRecords"
             }
           },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "changeSeq": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -8641,6 +8659,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BestEffortRecord"
+            }
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },
@@ -8709,6 +8733,12 @@
           },
           "backtest": {
             "$ref": "#/components/schemas/PredictionBacktest"
+          },
+          "unreadableCpDates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -8957,6 +8987,18 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CpHistoryEntry"
+            }
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unreadableCpIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "changeSeq": {
@@ -9761,6 +9803,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/WorkoutCandidate"
+            }
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },

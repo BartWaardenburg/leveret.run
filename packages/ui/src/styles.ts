@@ -132,6 +132,7 @@ th { font-weight: 500; }
 .rr-page-title { margin: 0; font-size: 30px; line-height: 32px; letter-spacing: var(--tracking-tight); }
 .rr-page-count { color: var(--color-muted); font-size: 13px; }
 .rr-muted { color: var(--color-muted); }
+.rr-unreadable { margin: 0; color: var(--color-deep-heather); font-size: 13px; font-weight: 500; line-height: 18px; overflow-wrap: anywhere; }
 
 .rr-crumbs { display: flex; align-items: center; gap: 6px; min-height: 24px; font-size: 13px; color: var(--color-muted); }
 .rr-crumbs a { color: var(--color-muted); text-decoration: none; }

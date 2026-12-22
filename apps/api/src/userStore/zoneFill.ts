@@ -99,6 +99,7 @@ const firstChangedDay = (
 /**
  * The runs from the first changed day on, with the critical power that an
  * ingest in the zone gives them: the fit of their day with all runs up to it.
+ * A run that does not decode keeps no zone, and the list of runs names it.
  */
 const planFill = <R>(
   sql: UserStoreSql<R>,

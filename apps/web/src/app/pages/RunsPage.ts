@@ -62,7 +62,15 @@ import {
   shoeName,
 } from "../runStats.ts";
 import { distanceNumber, distanceText, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
-import { ariaFlag, familyBadge, loading, oldBanner, pageHeading, readFailure } from "../view.ts";
+import {
+  ariaFlag,
+  familyBadge,
+  loading,
+  oldBanner,
+  pageHeading,
+  readFailure,
+  unreadableNotice,
+} from "../view.ts";
 
 /** The size and the number of bars of the run signature in a row, as in the run row of the Paper design. */
 const SIGNATURE = { width: 176, height: 34, bars: 44 };
@@ -505,6 +513,16 @@ const toolbar = (h: Html.H<RunsMessage>, filter: RunFilter, choices: FilterChoic
         .children(icon(h, "import", 14), "Import"),
     );
 
+/** The runs that match the filter, or `null` before the list has loaded. */
+const matchingRuns = (
+  runs: ReadonlyArray<RunSummary> | null,
+  context: ListContext | null,
+  filter: RunFilter,
+): ReadonlyArray<RunSummary> | null =>
+  runs === null || context === null
+    ? null
+    : Arr.filter(runs, (run) => matchesFilter(run, filter, context.bests));
+
 /** `true` when any filter narrows the runs list. */
 const hasActiveFilter = (filter: RunFilter): boolean =>
   Str.trim(filter.query) !== "" ||
@@ -660,10 +678,7 @@ export const RunsPage = Html.component({
         unitOf(h.queries.settings),
         timeZoneOf(shownSettings(h.queries.settings)),
       );
-      const shown =
-        loaded === null || context === null
-          ? null
-          : Arr.filter(loaded, (run) => matchesFilter(run, model, context.bests));
+      const shown = matchingRuns(loaded, context, model);
       return h.section.class("rr-page").children(
         runsHead(
           h,
@@ -672,6 +687,7 @@ export const RunsPage = Html.component({
           model,
         ),
         oldBanner(h, [h.queries.runs, h.queries.fitness, h.queries.shoes, h.queries.settings]),
+        unreadableNotice(h, "run", document?.unreadableIds),
         AsyncResult.match(keptResult(h.queries.runs), {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),

@@ -49,7 +49,7 @@ import {
 import { keptForm } from "../../forms.ts";
 import { Writer } from "../../pageUser.ts";
 import { attemptAfter, attemptOf, isRepeat, MakeId, send, writerOf } from "../../write.ts";
-import { ariaFlag, loading, oldBanner, readFailure } from "../../view.ts";
+import { ariaFlag, loading, oldBanner, readFailure, unreadableNotice } from "../../view.ts";
 import { routeMap } from "./RoutesLibrary.ts";
 
 /** The text fields of the new stretch form, and the unit of the distance. */
@@ -1011,6 +1011,8 @@ export const StretchesLibrary = Html.component({
             ? null
             : h.p.attr("role", "status").class("rr-status").children(`Saved: ${model.saved}`),
           oldBanner(h, [h.queries.stretches, h.queries.routes, h.queries.settings]),
+          unreadableNotice(h, "stretch", shownValue(h.queries.stretches)?.unreadableIds),
+          unreadableNotice(h, "attempt", shownValue(h.queries.stretches)?.incompleteIds),
           unsavedChanges(
             h,
             h.props.shown &&

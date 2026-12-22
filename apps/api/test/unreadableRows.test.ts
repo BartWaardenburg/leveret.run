@@ -4,7 +4,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { importRequests } from "./support/activities.ts";
 import { openPlanApi, openPlanApiWith } from "./support/plan.ts";
-import { recordAll, seasonRun } from "./support/prediction.ts";
+import { recordAll, seasonRace, seasonRun } from "./support/prediction.ts";
 import { recordingUpload } from "./support/runs.ts";
 
 const FULL = "full-token";
@@ -128,6 +128,135 @@ describe("a list with a stored row that does not read", () => {
       });
     }).pipe(Effect.scoped),
   );
+});
+
+/** The answer of a path after a statement breaks a row of a store with three runs. */
+const answerAfter = Effect.fnUntraced(function* (
+  path: string,
+  statement: string,
+  setUp = "SELECT 1",
+) {
+  const { call, sql } = yield* openLists;
+  yield* Effect.orDie(sql.exec(setUp));
+  const { body: before } = yield* call(FULL, "GET", path);
+  yield* Effect.orDie(sql.exec(statement));
+  const { body, status } = yield* call(FULL, "GET", path);
+  expect(status, statement).toBe(200);
+  return { before, body };
+});
+
+describe("a value that comes from other rows when one does not read", () => {
+  for (const [statement, key] of [
+    ["UPDATE cp_history SET leveret_cp_watts = 9e999 WHERE run_id = 'run-102'", "unreadableCpIds"],
+    [
+      "UPDATE run_best_powers SET watts = 9e999 WHERE run_id = 'run-102' AND duration_sec = 300",
+      "unreadableCpIds",
+    ],
+    ["UPDATE runs SET load = 9e999 WHERE id = 'run-102'", "unreadableIds"],
+  ] as const) {
+    it.effect(`has a mark in the fitness: ${statement}`, () =>
+      Effect.gen(function* () {
+        const { before, body } = yield* answerAfter("/fitness", statement);
+        expect(before).not.toHaveProperty("unreadableIds");
+        expect(before).not.toHaveProperty("unreadableCpIds");
+        expect(body).toMatchObject({ [key]: ["run-102"] });
+      }).pipe(Effect.scoped),
+    );
+  }
+
+  it.effect("has a mark at the distance of a record", () =>
+    Effect.gen(function* () {
+      const { before, body } = yield* answerAfter(
+        "/records",
+        "UPDATE best_efforts SET elapsed_seconds = 9e999 WHERE run_id = 'run-102'",
+        "UPDATE best_efforts SET distance_m = 5000",
+      );
+      expect(before).not.toHaveProperty("unreadableIds");
+      const marksOf = (document: unknown): ReadonlyArray<unknown> =>
+        Arr.flatMap(Object(document).distances, ({ distanceM, unreadableIds }) =>
+          unreadableIds === undefined ? [] : [{ distanceM, unreadableIds }],
+        );
+      expect(marksOf(before)).toEqual([]);
+      expect(marksOf(body)).toEqual([{ distanceM: 5000, unreadableIds: ["run-102"] }]);
+      expect(body).not.toHaveProperty("unreadableIds");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("has a mark in the records for a distance that is not in the report", () =>
+    Effect.gen(function* () {
+      const { body } = yield* answerAfter(
+        "/records",
+        "UPDATE best_efforts SET elapsed_seconds = 9e999 WHERE run_id = 'run-102'",
+      );
+      expect(body).toMatchObject({ unreadableIds: ["run-102"] });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("has a mark at a stretch without one of its attempts", () =>
+    Effect.gen(function* () {
+      const { before, body } = yield* answerAfter(
+        "/stretches",
+        "UPDATE stretch_attempts SET elapsed_seconds = 0 WHERE elapsed_seconds = 90 AND stretch_id = (SELECT id FROM stretches WHERE name = 'One')",
+      );
+      expect(before).not.toHaveProperty("incompleteIds");
+      const ids = Arr.flatMap(Object(before).stretches, ({ id, name }) =>
+        name === "One" ? [id] : [],
+      );
+      expect(ids).toHaveLength(1);
+      expect(body).toMatchObject({ incompleteIds: ids });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("has a mark in the prediction for a setting of the critical power", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openLists;
+      yield* call(FULL, "PATCH", "/settings", { cpMode: "manual", manualCpWatts: 300 });
+      expect((yield* call(FULL, "GET", "/prediction")).body).not.toHaveProperty(
+        "unreadableCpDates",
+      );
+      const [row] = yield* Effect.orDie(sql.exec("SELECT max(date) AS date FROM cp_settings"));
+      yield* Effect.orDie(sql.exec("UPDATE cp_settings SET manual_cp_watts = 9e999"));
+      expect((yield* call(FULL, "GET", "/prediction")).body).toMatchObject({
+        unreadableCpDates: expect.arrayContaining([row?.["date"]]),
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("is computed again for a day of the fitness", () =>
+    Effect.gen(function* () {
+      for (const value of ["load", "fitness", "fatigue", "form"]) {
+        const { before, body } = yield* answerAfter(
+          "/fitness",
+          `UPDATE fitness_daily SET ${value} = 9e999 WHERE date = (SELECT max(date) FROM fitness_daily)`,
+        );
+        expect(Object(before).series.length).toBeGreaterThan(2);
+        expect(body).toEqual(before);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  for (const [table, column] of [
+    ["predictions", "seconds"],
+    ["race_predictions", "actual_seconds"],
+  ]) {
+    it.effect(`is computed again for a row of ${table}`, () =>
+      Effect.gen(function* () {
+        const { call, sql } = yield* openPlanApi;
+        yield* recordAll(sql, [
+          ...Arr.map(Arr.range(90, 100), (index) => seasonRun(index)),
+          seasonRace(102, 2700),
+        ]);
+        yield* call(FULL, "PATCH", "/runs/run-102", { isRace: true });
+        const { body: before } = yield* call(FULL, "GET", "/prediction");
+        expect(yield* Effect.orDie(sql.exec(`SELECT * FROM ${table}`))).not.toEqual([]);
+        yield* Effect.orDie(sql.exec(`UPDATE ${table} SET ${column} = 9e999`));
+        const { body, status } = yield* call(FULL, "GET", "/prediction");
+        expect(status).toBe(200);
+        const { computedAt: _first, ...expected } = Object(before);
+        expect(body).toMatchObject(expected);
+      }).pipe(Effect.scoped),
+    );
+  }
 });
 
 describe("the shoes", () => {

@@ -13,7 +13,11 @@ import {
   type TodaySuggestionDocument,
 } from "@leveret/contract/Generation";
 import type { GoalRace, PlanAdaptation, PlanBlockWeek } from "@leveret/contract/Plan";
-import { WorkoutSource } from "@leveret/contract/ScheduledRuns";
+import {
+  ScheduledRunStatus,
+  type StoredScheduledRun,
+  WorkoutSource,
+} from "@leveret/contract/ScheduledRuns";
 import { Workout, WorkoutFamily } from "@leveret/contract/Workout";
 import { PLAN_ITEMS_VERSION } from "@leveret/contract/Workouts";
 import { formatEpochDayToIsoDate, parseIsoDateToEpochDay } from "@leveret/models/IsoDate";
@@ -29,6 +33,8 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { sha256HexString } from "../auth/crypto.ts";
@@ -36,6 +42,7 @@ import {
   differenceOf,
   firstMondayOf,
   HISTORY_DAYS,
+  isFormKnown,
   isReplaceable,
   planInputOf,
   raceOf,
@@ -47,15 +54,19 @@ import {
   toPlanRun,
   type TrainingRun,
   type TrainingState,
+  type UnreadableRun,
+  unreadableBetween,
   weekLoads,
 } from "../plan/generate.ts";
+import { idsKey } from "../http/documents.ts";
 import { stepsOf } from "../plan/present.ts";
 import { addDays, isCalendarDate, StoredMoment } from "../time/localDate.ts";
 import { encodeJsonField } from "./entities.ts";
 import { type PlanRecord, presentPlan, readPlan, writePlan } from "./plan.ts";
-import { getPlanContext, listScheduledRuns } from "./scheduledRuns.ts";
+import { decodeScheduledRun, getPlanContext } from "./scheduledRuns.ts";
 import {
   PlanWriteError,
+  type SqlRow,
   UserStoreError,
   type UserStoreMigrationError,
   type UserStoreSql,
@@ -63,7 +74,9 @@ import {
 import {
   decodeRow,
   incrementChangeSeq,
+  readableRow,
   readableRows,
+  readFitnessDaily,
   readLatestWPrime,
   readTimeZone,
   runDayOf,
@@ -71,14 +84,9 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** A day after each scheduled run. */
-const LAST_DATE = "9999-12-31";
-
 const SourceJson = Schema.fromJsonString(WorkoutSource);
 const WorkoutJson = Schema.fromJsonString(Workout);
 const JsonText = Schema.fromJsonString(Schema.Unknown);
-
-const RawDailyRow = Schema.Struct({ date: Schema.String, load: Schema.Finite });
 
 const RawTrainingRunRow = Schema.Struct({
   started_at: StoredMoment,
@@ -106,15 +114,70 @@ const RawIdRow = Schema.Struct({ id: Schema.String });
 
 const epochDayOf = (date: string): number => parseIsoDateToEpochDay(date) ?? 0;
 
+/** The columns that name a scheduled run and its day. They hold no JSON. */
+const RawScheduledDayRow = Schema.Struct({
+  id: Schema.String,
+  date: Schema.String,
+  status: Schema.String,
+  plan_slot: Schema.NullOr(Schema.String),
+});
+
+/** The columns that name a recorded run and its day. */
+const RawRunDayRow = Schema.Struct({
+  id: Schema.String,
+  started_at: Schema.Finite,
+  local_date: Schema.NullOr(Schema.String),
+  plan_slot: Schema.NullOr(Schema.String),
+});
+
+/** The rows that decode, and what the others still say. */
+interface SplitRows<A> {
+  readonly items: ReadonlyArray<A>;
+  readonly unreadable: ReadonlyArray<UnreadableRun>;
+}
+
+const splitRows = <A, R>(
+  rows: ReadonlyArray<SqlRow>,
+  decode: (row: SqlRow) => Effect.Effect<A, UserStoreError, R>,
+  toUnreadable: (row: SqlRow) => Effect.Effect<UnreadableRun, UserStoreError>,
+): Effect.Effect<SplitRows<A>, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const results = yield* Effect.forEach(rows, (row) =>
+      Effect.gen(function* () {
+        const item = yield* readableRow(row, decode);
+        return Option.isSome(item)
+          ? Result.succeed(item.value)
+          : Result.fail(yield* toUnreadable(row));
+      }),
+    );
+    const [items, unreadable] = Arr.partition(results, (result) => result);
+    return { items, unreadable };
+  });
+
+/** What a recorded run without a readable row still says. A run without a day in the calendar has none. */
+const unreadableRecorded = (
+  raw: SqlRow,
+  settingsZone: string,
+): Effect.Effect<UnreadableRun, UserStoreError> =>
+  Effect.map(decodeRow(RawRunDayRow, "generation.runDay", raw), (row) => ({
+    id: row.id,
+    day: Schema.is(StoredMoment)(row.started_at)
+      ? parseIsoDateToEpochDay(runDayOf(row, settingsZone))
+      : parseIsoDateToEpochDay(row.local_date ?? ""),
+    status: "recorded",
+    slot: row.plan_slot,
+  }));
+
 /** Reads the runs that started at a moment or later. */
 const readTrainingRuns = <R>(
   sql: UserStoreSql<R>,
   fromMs: number,
-): Effect.Effect<ReadonlyArray<TrainingRun>, UserStoreError, R> =>
+): Effect.Effect<SplitRows<TrainingRun>, UserStoreError, R> =>
   Effect.gen(function* () {
     const settingsZone = yield* readTimeZone(sql);
     const rows = yield* sql.exec(
-      `SELECT runs.started_at, runs.local_date, runs.duration_sec, runs.distance_m, runs.load,
+      `SELECT runs.id, runs.started_at, runs.local_date, runs.duration_sec, runs.distance_m,
+         runs.load,
          COALESCE(runs.family, CASE WHEN json_valid(planned.workout_json)
            THEN json_extract(planned.workout_json, '$.family') END) AS family,
          planned.plan_slot
@@ -122,15 +185,18 @@ const readTrainingRuns = <R>(
        WHERE runs.started_at >= ? ORDER BY runs.started_at ASC, runs.id ASC`,
       [fromMs],
     );
-    return yield* readableRows(rows, (raw) =>
-      Effect.map(decodeRow(RawTrainingRunRow, "generation.run", raw), (row) => ({
-        day: epochDayOf(runDayOf(row, settingsZone)),
-        load: row.load,
-        durationSec: row.duration_sec,
-        distanceM: row.distance_m,
-        family: row.family,
-        slot: row.plan_slot,
-      })),
+    return yield* splitRows(
+      rows,
+      (raw) =>
+        Effect.map(decodeRow(RawTrainingRunRow, "generation.run", raw), (row) => ({
+          day: epochDayOf(runDayOf(row, settingsZone)),
+          load: row.load,
+          durationSec: row.duration_sec,
+          distanceM: row.distance_m,
+          family: row.family,
+          slot: row.plan_slot,
+        })),
+      (raw) => unreadableRecorded(raw, settingsZone),
     );
   });
 
@@ -168,36 +234,69 @@ const readTemplateRuns = <R>(
     );
   });
 
+/** Reads a scheduled run. A date outside the calendar gives no day, so the row counts as unreadable. */
+const decodeDatedRun = (raw: SqlRow): Effect.Effect<StoredScheduledRun, UserStoreError> =>
+  Effect.filterOrFail(
+    decodeScheduledRun(raw),
+    ({ date }) => isCalendarDate(date),
+    () => new UserStoreError({ operation: "generation.date", message: "No day of the calendar" }),
+  );
+
+const unreadableScheduled = (raw: SqlRow): Effect.Effect<UnreadableRun, UserStoreError> =>
+  Effect.map(decodeRow(RawScheduledDayRow, "generation.scheduledDay", raw), (row) => ({
+    id: row.id,
+    day: parseIsoDateToEpochDay(row.date),
+    status: Schema.is(ScheduledRunStatus)(row.status) ? row.status : "planned",
+    slot: row.plan_slot,
+  }));
+
 /** The slots of all runs, and the runs from a Monday on by their day or by their slot. */
 const readSlottedRuns = <R>(
   sql: UserStoreSql<R>,
   monday: string,
-): Effect.Effect<
-  Pick<TrainingState, "scheduled" | "slots">,
-  UserStoreError | UserStoreMigrationError,
-  R
-> =>
+): Effect.Effect<Pick<TrainingState, "scheduled" | "slots" | "unreadable">, UserStoreError, R> =>
   Effect.gen(function* () {
-    const rows = yield* Effect.forEach(
+    const slotRows = yield* Effect.forEach(
       yield* sql.exec(
         "SELECT id, date, plan_slot FROM scheduled_runs WHERE plan_slot IS NOT NULL ORDER BY date ASC",
       ),
       (raw) => decodeRow(RawSlotRow, "generation.slot", raw),
     );
+    const slots = new Map(Arr.map(slotRows, (row) => [row.id, row.plan_slot] as const));
     // A slot starts with its Monday, so the text order is the order of the days.
-    const [earliest] = Arr.filter(rows, ({ plan_slot: slot }) => slot >= monday);
-    const from = earliest !== undefined && earliest.date < monday ? earliest.date : monday;
-    const slots = new Map(Arr.map(rows, (row) => [row.id, row.plan_slot] as const));
-    const { items: runs } = yield* listScheduledRuns(sql, { from, to: LAST_DATE });
-    return {
-      slots: Arr.map(rows, (row) => row.plan_slot),
-      scheduled: Arr.filter(
-        Arr.map(runs, (run) => ({ run, slot: slots.get(run.id) ?? null })),
-        ({ run, slot }) => run.date >= monday || (slot !== null && slot >= monday),
+    // SQLite gives no date, or another one, for a text that is no day of the calendar.
+    const { items, unreadable } = yield* splitRows(
+      yield* sql.exec(
+        `SELECT * FROM scheduled_runs WHERE date >= ? OR plan_slot >= ? OR date(date) IS NOT date
+         ORDER BY date ASC, id ASC`,
+        [monday, monday],
       ),
+      decodeDatedRun,
+      unreadableScheduled,
+    );
+    return {
+      slots: Arr.map(slotRows, (row) => row.plan_slot),
+      scheduled: Arr.map(items, (run) => ({ run, slot: slots.get(run.id) ?? null })),
+      unreadable,
     };
   });
 
+/** The unreadable runs that can limit a day of a generation, and the ones without a day. */
+const nearRuns = (
+  runs: ReadonlyArray<UnreadableRun>,
+  today: number,
+): ReadonlyArray<UnreadableRun> =>
+  Arr.filter(runs, ({ day }) => day === null || day >= mondayOf(today) - DAYS_PER_WEEK);
+
+/**
+ * Reads what a generation needs to know. A row that does not read has one of
+ * these effects:
+ * - A scheduled run keeps its day, and the answer names it.
+ * - A recorded run since the Monday before this week does the same. An older one only
+ *   lowers what the rules know of the training, and the list of runs names it.
+ * - A done run of a template leaves the steps of that template at an older run.
+ * - The daily loads and the critical power have their names in `GET /fitness`.
+ */
 const readTraining = <R>(
   sql: UserStoreSql<R>,
   nowMs: number,
@@ -209,20 +308,33 @@ const readTraining = <R>(
     const courseStart = plan?.generation?.course?.startMonday ?? today;
     const planStart = formatEpochDayToIsoDate(Math.min(today, courseStart));
     const daysOfPlan = Math.max(0, today - courseStart);
-    const loadRows = yield* sql.exec("SELECT date, load FROM fitness_daily ORDER BY date ASC");
+    const recorded = yield* readTrainingRuns(
+      sql,
+      nowMs - (Math.max(HISTORY_DAYS, daysOfPlan) + 1) * DAY_MS,
+    );
+    const planned = yield* readSlottedRuns(sql, formatEpochDayToIsoDate(mondayOf(today)));
     return {
       context,
       today,
       plan,
       wPrimeJoules: yield* readLatestWPrime(sql),
-      dailyLoads: yield* readableRows(loadRows, (raw) =>
-        decodeRow(RawDailyRow, "generation.load", raw),
-      ),
-      runs: yield* readTrainingRuns(sql, nowMs - (Math.max(HISTORY_DAYS, daysOfPlan) + 1) * DAY_MS),
+      dailyLoads: yield* readFitnessDaily(sql),
+      runs: recorded.items,
       history: yield* readTemplateRuns(sql, addDays(planStart, -HISTORY_DAYS)),
-      ...(yield* readSlottedRuns(sql, formatEpochDayToIsoDate(mondayOf(today)))),
+      scheduled: planned.scheduled,
+      slots: planned.slots,
+      unreadable: [...planned.unreadable, ...nearRuns(recorded.unreadable, today)],
     };
   });
+
+/** The key that names the runs that a generation could not read. */
+const unreadableKey = ({
+  unreadable,
+}: TrainingState): { readonly unreadableIds?: ReadonlyArray<string> } =>
+  idsKey(
+    "unreadableIds",
+    Arr.map(unreadable, ({ id }) => id),
+  );
 
 /** The new plan of a runner and its difference to the stored one. */
 interface Generation {
@@ -277,6 +389,7 @@ const toWeekDiff = (state: TrainingState, week: GeneratedWeek): PlanWeekDiff => 
     ({ run }) => run.date >= weekStart && run.date < nextWeek,
   );
   const kept = Arr.filter(stored, ({ run }) => !isReplaceable(state, run));
+  const unreadable = unreadableBetween(state, week.start, week.start + DAYS_PER_WEEK - 1);
   const load = weekLoads(state, { before, week }, { stored, kept });
   return {
     weekStart,
@@ -285,9 +398,9 @@ const toWeekDiff = (state: TrainingState, week: GeneratedWeek): PlanWeekDiff => 
     loadAfter: load.after,
     longKmBefore: before?.longRunKm ?? 0,
     longKmAfter: week.longRunKm,
-    runsBefore: stored.length,
-    runsAfter: kept.length + week.runs.length,
-    kept: kept.length,
+    runsBefore: stored.length + unreadable,
+    runsAfter: kept.length + unreadable + week.runs.length,
+    kept: kept.length + unreadable,
     fitnessRise: round(week.fitnessRise, 10),
   };
 };
@@ -564,6 +677,7 @@ const toResponse = <R>(
       })),
       removed: Arr.map(difference.removed, (run) => storedPlanRun(run, state.context)),
       plan: { ...(yield* presentPlan(sql, plan)), goalRace },
+      ...unreadableKey(state),
     };
   });
 
@@ -644,8 +758,10 @@ export const suggestForDay = <R>(
       version: PLAN_ITEMS_VERSION,
       date: day,
       rulesVersion: GENERATION_RULES_VERSION,
-      ...(dailyLoads.length === 0 ? {} : { form: round(input.form, 10) }),
-      ...(context.cpWatts === null ? {} : { weekLoadLeft: round(loadLeft, 10) }),
+      ...(dailyLoads.length === 0 || !isFormKnown(input) ? {} : { form: round(input.form, 10) }),
+      ...(context.cpWatts === null || loadLeft === null
+        ? {}
+        : { weekLoadLeft: round(loadLeft, 10) }),
       candidates: yield* Effect.forEach(candidates, (candidate) =>
         Effect.map(stepsOf(candidate.workout, context), (steps) => ({
           source: {
@@ -659,5 +775,6 @@ export const suggestForDay = <R>(
           rule: candidate.rule,
         })),
       ),
+      ...unreadableKey(state),
     };
   });

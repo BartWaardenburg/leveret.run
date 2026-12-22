@@ -24,6 +24,7 @@ import {
   isActive,
   type KeptRun,
   type RecordedRun,
+  unknownLoadShare,
 } from "./Marks.ts";
 import {
   halved,
@@ -130,8 +131,8 @@ export interface TodayCandidate extends TemplateChoice {
 
 /** The suggestion for one day. */
 export interface TodaySuggestion {
-  /** The load that the week still has room for. */
-  readonly loadLeft: number;
+  /** The load that the week still has room for. `null` with a run of an unknown load in the week. */
+  readonly loadLeft: number | null;
   readonly candidates: ReadonlyArray<TodayCandidate>;
 }
 
@@ -321,11 +322,19 @@ const withoutCriticalPower = (
     ),
   ).pipe(Effect.map(Arr.flatten));
 
+/** The part of the budget of the week that runs with an unknown load can take. */
+const unknownShareOf = ({ day, scheduled }: TodayInput): number => {
+  const monday = mondayOf(day);
+  return unknownLoadShare(scheduled, monday, monday + DAYS_PER_WEEK - 1);
+};
+
 /** At most 3 workouts for a day, the best one first. An empty list is a day of rest. */
 export const suggestToday = (input: TodayInput): Effect.Effect<TodaySuggestion> =>
   Effect.gen(function* () {
     const { adaptations, day, firstRunDay, recorded, runner, scheduled, speedMps } = input;
-    const loadLeft = loadLeftOf(input);
+    const unknownShare = unknownShareOf(input);
+    const room = Math.max(0, loadLeftOf(input) - input.weekBudget * unknownShare);
+    const loadLeft = unknownShare === 0 ? room : null;
     const marks = dayMarks(recorded, scheduled, adaptations, {
       first: day - DAYS_PER_WEEK,
       last: day + DAYS_PER_WEEK,
@@ -338,7 +347,7 @@ export const suggestToday = (input: TodayInput): Effect.Effect<TodaySuggestion> 
     }
     const bench = makeBench(runner);
     const readiness = readinessOn(day, firstRunDay, input);
-    const maxLoad = Math.min(loadLeft, hardLoadLimit(readiness.fitness));
+    const maxLoad = Math.min(room, hardLoadLimit(readiness.fitness));
     const groups = yield* Effect.forEach(ideasOf(input, readiness, marks), (ideas) =>
       firstFitting(bench, ideas, maxLoad),
     );

@@ -109,7 +109,14 @@ import { toPlannedForRun } from "../plan/present.ts";
 import { toPredictionDocument } from "../prediction/document.ts";
 import { noWeather, type WeatherLookup } from "../weather/WeatherKit.ts";
 import { requestDecodingLayer } from "./requestDecoding.ts";
-import { planInputProblem, presentList, settingsInputProblem, toRunSummary } from "./documents.ts";
+import {
+  idsKey,
+  incompleteKey,
+  planInputProblem,
+  presentList,
+  settingsInputProblem,
+  toRunSummary,
+} from "./documents.ts";
 import type { TileBackend } from "./tileRoutes.ts";
 import { DeletedRunIdError } from "../userStore/schema.ts";
 import type {
@@ -130,6 +137,7 @@ import type {
   StoredCreateStretchInput,
   StoredFitnessReport,
   StoredList,
+  StoredPartList,
   StoredPlan,
   StoredPutPlanInput,
   StoredRecordsReport,
@@ -250,7 +258,7 @@ export interface ApiBackend {
   ) => Effect.Effect<DeleteEntityResult | null, InternalError>;
   readonly listStretches: (
     userId: string,
-  ) => Effect.Effect<StoredList<StoredStretch>, InternalError>;
+  ) => Effect.Effect<StoredPartList<StoredStretch>, InternalError>;
   readonly createStretch: (
     userId: string,
     id: string,
@@ -1100,14 +1108,11 @@ export const makeApiRoutes = (
           const session = yield* requireFullSession;
           const runs = yield* backend.listRuns(session.userId);
           const { items, unreadable } = presentList(runs, RunSummary, toRunSummary);
-          const incompleteIds = Arr.filter(runs.incompleteIds, (id) =>
-            Arr.some(items, (run) => run.id === id),
-          );
           return {
             version: RUN_DOCUMENT_VERSION,
             runs: items,
             ...unreadable,
-            ...(incompleteIds.length === 0 ? {} : { incompleteIds }),
+            ...incompleteKey(items, runs.incompleteIds),
           };
         }),
       )
@@ -1491,6 +1496,8 @@ export const makeApiRoutes = (
             : { latestWPrimeJoules: report.latestWPrimeJoules }),
           series: Arr.fromIterable(report.series),
           cpHistory: Arr.fromIterable(report.cpHistory),
+          ...idsKey("unreadableIds", report.unreadableIds),
+          ...idsKey("unreadableCpIds", report.unreadableCpIds),
           changeSeq: report.changeSeq,
         };
       }),
@@ -1517,6 +1524,7 @@ export const makeApiRoutes = (
           version: RUN_DOCUMENT_VERSION,
           year: report.year,
           distances: Arr.fromIterable(report.distances),
+          ...idsKey("unreadableIds", report.unreadableIds),
           changeSeq: report.changeSeq,
         };
       }),
@@ -1628,7 +1636,12 @@ export const makeApiRoutes = (
           const session = yield* requireFullSession;
           const stretches = yield* backend.listStretches(session.userId);
           const { items, unreadable } = presentList(stretches, PersonalStretch, identity);
-          return { version: RUN_DOCUMENT_VERSION, stretches: items, ...unreadable };
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            stretches: items,
+            ...unreadable,
+            ...incompleteKey(items, stretches.incompleteIds),
+          };
         }),
       )
       .handle("create", ({ payload }) =>

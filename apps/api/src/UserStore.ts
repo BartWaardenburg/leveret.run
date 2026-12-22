@@ -57,6 +57,7 @@ import {
   type StoredCreateStretchInput,
   type StoredFitnessReport,
   type StoredList,
+  type StoredPartList,
   type StoredPlan,
   type StoredPutPlanInput,
   type StoredRecordsReport,
@@ -232,7 +233,7 @@ interface UserStoreShape {
     RuntimeContext
   >;
   readonly listStretches: () => Effect.Effect<
-    StoredList<StoredStretch>,
+    StoredPartList<StoredStretch>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;

@@ -105,7 +105,10 @@ const checkedSnapshot = (
     : Effect.fail(new UserStoreError({ operation: "scheduledRuns.limits", message: problem }));
 };
 
-const decodeScheduledRun = (raw: unknown): Effect.Effect<StoredScheduledRun, UserStoreError> =>
+/** Reads a row of `scheduled_runs` and checks it against the contract. */
+export const decodeScheduledRun = (
+  raw: unknown,
+): Effect.Effect<StoredScheduledRun, UserStoreError> =>
   Effect.flatMap(decodeRow(RawScheduledRunRow, "scheduledRuns.row", raw), (row) =>
     decodeRow(Schema.toType(StoredScheduledRun), "scheduledRuns.document", {
       id: row.id,

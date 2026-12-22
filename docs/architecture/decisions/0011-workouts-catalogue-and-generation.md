@@ -192,6 +192,17 @@ The numbers 70, 28 and 2 are choices of Leveret.
 - A run keeps its place in the plan. A long run that the runner made short, moved to another week, skipped or did does not come back. The load of a done run counts on the day of its recording. The same holds for a hard run.
 - A run of the plan that the runner deletes can come back with a new identifier at the next generation. To keep a day free, skip the run.
 
+#### A run that does not read
+
+The server can fail to read a stored run, for example when its workout is not valid JSON. The generation and the workout for a day then follow these rules:
+
+- The run keeps its day, scheduled or recorded. The plan puts no second run there, and the workout for that day is empty.
+- The load of the run is unknown, and the server makes up no number. The week keeps 60 percent of its load free, which is the largest part that one run can have. The answer has no `weekLoadLeft`.
+- The run counts as a hard run and as a long run for the days around it. A run before the day also takes away `form`.
+- A run that the runner skipped takes no day and no load.
+- A run whose date does not read limits no day.
+- `unreadableIds` names each of these runs in the dry run, the apply and the workout for a day. The web shows their number.
+
 #### Slots and identifiers
 
 - Each run of the plan has a slot: the Monday and a name, for example `2026-12-21:long`, `:q1` or `:e2`.

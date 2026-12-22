@@ -344,6 +344,26 @@ describe("the settings from a change number", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("store the last time zone, also from an earlier read", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApi;
+      const { changeSeq } = yield* settingsOf(
+        (yield* call(FULL, "PATCH", "/settings", { tempUnit: "f" })).body,
+      );
+      const zoneAfter = (timeZone: string) =>
+        Effect.gen(function* () {
+          const { body, status } = yield* call(FULL, "PATCH", "/settings", {
+            timeZone,
+            baseChangeSeq: changeSeq,
+          });
+          expect(status).toBe(200);
+          return (yield* settingsOf(body)).timeZone;
+        });
+      expect(yield* zoneAfter("Europe/Amsterdam")).toBe("Europe/Amsterdam");
+      expect(yield* zoneAfter("America/New_York")).toBe("America/New_York");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("still save without a number", () =>
     Effect.gen(function* () {
       const { call } = yield* openPlanApi;

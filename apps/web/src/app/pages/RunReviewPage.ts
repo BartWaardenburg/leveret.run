@@ -1067,6 +1067,8 @@ interface PageState {
   readonly shown: boolean;
   readonly old: boolean;
   readonly banner: View.Content<ReviewMessage> | null;
+  /** The server could not read a best power or a step of the run. */
+  readonly incomplete: boolean;
 }
 
 /** The head of the review: the family, the start, the title, the plan and the steady section. */
@@ -1117,6 +1119,10 @@ const effectRow = (h: Html.H<ReviewMessage>, effect: PredictionEffect, unit: Dis
       }),
     );
 
+/** The label of a run that lacks a stored part. */
+const incompleteLabel = (h: Html.H<ReviewMessage>, { incomplete }: PageState) =>
+  incomplete ? h.p.key("incomplete").class("rr-unreadable").children("Incomplete") : null;
+
 const review = (
   h: Html.H<ReviewMessage>,
   userId: string,
@@ -1133,6 +1139,7 @@ const review = (
   const previous = earlier[0];
   return h.article.class("rr-page", "rr-review").children(
     page.banner,
+    incompleteLabel(h, page),
     h.header
       .class("rr-rv-head")
       .attr("data-family", run.family ?? "none")
@@ -1354,6 +1361,10 @@ export const RunReviewPage = Html.component({
               shown: h.props.shown,
               old: isOld(h.queries.run),
               banner: oldBanner(h, [h.queries.run, h.queries.runs, h.queries.settings]),
+              incomplete: Arr.contains(
+                shownValue(h.queries.runs)?.incompleteIds ?? [],
+                value.run.id,
+              ),
             },
           ),
       }),

@@ -6,6 +6,7 @@
  * An absent value is an absent key and never `null`, as in `Workouts.ts`.
  */
 import * as Schema from "effect/Schema";
+import { UnreadableIds } from "./Lists.ts";
 import { GoalRace } from "./Plan.ts";
 import { EpochMillis } from "./Time.ts";
 import { IsoDate } from "./Workouts.ts";
@@ -119,6 +120,11 @@ export const PredictionDocument = Schema.Struct({
   /** The last 180 days for the goal distance, or for the half marathon without a goal, oldest first. */
   history: Schema.Array(PredictionPoint),
   backtest: PredictionBacktest,
+  /**
+   * The days with a critical power setting that the server could not read. The
+   * prediction then uses the setting before that day.
+   */
+  unreadableCpDates: UnreadableIds,
 }).annotate({ identifier: "PredictionDocument" });
 
 export type PredictionDocument = typeof PredictionDocument.Type;

@@ -5781,6 +5781,8 @@ extension Components {
             public var removed: [Components.Schemas.PlanRun]
             /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/plan`.
             public var plan: Components.Schemas.GeneratedPlan
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/unreadableIds`.
+            public var unreadableIds: [Swift.String]?
             /// Creates a new `GeneratePlanResponse`.
             ///
             /// - Parameters:
@@ -5793,6 +5795,7 @@ extension Components {
             ///   - changed:
             ///   - removed:
             ///   - plan:
+            ///   - unreadableIds:
             public init(
                 version: Components.Schemas.GeneratePlanResponse.VersionPayload,
                 rulesVersion: Swift.String,
@@ -5802,7 +5805,8 @@ extension Components {
                 added: [Components.Schemas.PlanRun],
                 changed: [Components.Schemas.PlanRunChange],
                 removed: [Components.Schemas.PlanRun],
-                plan: Components.Schemas.GeneratedPlan
+                plan: Components.Schemas.GeneratedPlan,
+                unreadableIds: [Swift.String]? = nil
             ) {
                 self.version = version
                 self.rulesVersion = rulesVersion
@@ -5813,6 +5817,7 @@ extension Components {
                 self.changed = changed
                 self.removed = removed
                 self.plan = plan
+                self.unreadableIds = unreadableIds
             }
             public enum CodingKeys: String, CodingKey {
                 case version
@@ -5824,6 +5829,7 @@ extension Components {
                 case changed
                 case removed
                 case plan
+                case unreadableIds
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -5863,6 +5869,10 @@ extension Components {
                     Components.Schemas.GeneratedPlan.self,
                     forKey: .plan
                 )
+                self.unreadableIds = try container.decodeIfPresent(
+                    [Swift.String].self,
+                    forKey: .unreadableIds
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "rulesVersion",
@@ -5872,7 +5882,8 @@ extension Components {
                     "added",
                     "changed",
                     "removed",
-                    "plan"
+                    "plan",
+                    "unreadableIds"
                 ])
             }
         }
@@ -6930,25 +6941,31 @@ extension Components {
             public var stretches: [Components.Schemas.PersonalStretch]
             /// - Remark: Generated from `#/components/schemas/StretchListDocument/unreadableIds`.
             public var unreadableIds: [Swift.String]?
+            /// - Remark: Generated from `#/components/schemas/StretchListDocument/incompleteIds`.
+            public var incompleteIds: [Swift.String]?
             /// Creates a new `StretchListDocument`.
             ///
             /// - Parameters:
             ///   - version:
             ///   - stretches:
             ///   - unreadableIds:
+            ///   - incompleteIds:
             public init(
                 version: Components.Schemas.StretchListDocument.VersionPayload,
                 stretches: [Components.Schemas.PersonalStretch],
-                unreadableIds: [Swift.String]? = nil
+                unreadableIds: [Swift.String]? = nil,
+                incompleteIds: [Swift.String]? = nil
             ) {
                 self.version = version
                 self.stretches = stretches
                 self.unreadableIds = unreadableIds
+                self.incompleteIds = incompleteIds
             }
             public enum CodingKeys: String, CodingKey {
                 case version
                 case stretches
                 case unreadableIds
+                case incompleteIds
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -6964,10 +6981,15 @@ extension Components {
                     [Swift.String].self,
                     forKey: .unreadableIds
                 )
+                self.incompleteIds = try container.decodeIfPresent(
+                    [Swift.String].self,
+                    forKey: .incompleteIds
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "stretches",
-                    "unreadableIds"
+                    "unreadableIds",
+                    "incompleteIds"
                 ])
             }
         }
@@ -8304,6 +8326,8 @@ extension Components {
             public var year: Swift.Int
             /// - Remark: Generated from `#/components/schemas/RecordsDocument/distances`.
             public var distances: [Components.Schemas.DistanceRecords]
+            /// - Remark: Generated from `#/components/schemas/RecordsDocument/unreadableIds`.
+            public var unreadableIds: [Swift.String]?
             /// - Remark: Generated from `#/components/schemas/RecordsDocument/changeSeq`.
             public var changeSeq: Swift.Int?
             /// Creates a new `RecordsDocument`.
@@ -8312,22 +8336,26 @@ extension Components {
             ///   - version:
             ///   - year:
             ///   - distances:
+            ///   - unreadableIds:
             ///   - changeSeq:
             public init(
                 version: Components.Schemas.RecordsDocument.VersionPayload,
                 year: Swift.Int,
                 distances: [Components.Schemas.DistanceRecords],
+                unreadableIds: [Swift.String]? = nil,
                 changeSeq: Swift.Int? = nil
             ) {
                 self.version = version
                 self.year = year
                 self.distances = distances
+                self.unreadableIds = unreadableIds
                 self.changeSeq = changeSeq
             }
             public enum CodingKeys: String, CodingKey {
                 case version
                 case year
                 case distances
+                case unreadableIds
                 case changeSeq
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -8344,6 +8372,10 @@ extension Components {
                     [Components.Schemas.DistanceRecords].self,
                     forKey: .distances
                 )
+                self.unreadableIds = try container.decodeIfPresent(
+                    [Swift.String].self,
+                    forKey: .unreadableIds
+                )
                 self.changeSeq = try container.decodeIfPresent(
                     Swift.Int.self,
                     forKey: .changeSeq
@@ -8352,6 +8384,7 @@ extension Components {
                     "version",
                     "year",
                     "distances",
+                    "unreadableIds",
                     "changeSeq"
                 ])
             }
@@ -8364,25 +8397,31 @@ extension Components {
             public var allTime: [Components.Schemas.BestEffortRecord]
             /// - Remark: Generated from `#/components/schemas/DistanceRecords/currentYear`.
             public var currentYear: [Components.Schemas.BestEffortRecord]
+            /// - Remark: Generated from `#/components/schemas/DistanceRecords/unreadableIds`.
+            public var unreadableIds: [Swift.String]?
             /// Creates a new `DistanceRecords`.
             ///
             /// - Parameters:
             ///   - distanceM:
             ///   - allTime:
             ///   - currentYear:
+            ///   - unreadableIds:
             public init(
                 distanceM: Swift.Int,
                 allTime: [Components.Schemas.BestEffortRecord],
-                currentYear: [Components.Schemas.BestEffortRecord]
+                currentYear: [Components.Schemas.BestEffortRecord],
+                unreadableIds: [Swift.String]? = nil
             ) {
                 self.distanceM = distanceM
                 self.allTime = allTime
                 self.currentYear = currentYear
+                self.unreadableIds = unreadableIds
             }
             public enum CodingKeys: String, CodingKey {
                 case distanceM
                 case allTime
                 case currentYear
+                case unreadableIds
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -8398,10 +8437,15 @@ extension Components {
                     [Components.Schemas.BestEffortRecord].self,
                     forKey: .currentYear
                 )
+                self.unreadableIds = try container.decodeIfPresent(
+                    [Swift.String].self,
+                    forKey: .unreadableIds
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "distanceM",
                     "allTime",
-                    "currentYear"
+                    "currentYear",
+                    "unreadableIds"
                 ])
             }
         }
@@ -8440,6 +8484,8 @@ extension Components {
             public var history: [Components.Schemas.PredictionPoint]
             /// - Remark: Generated from `#/components/schemas/PredictionDocument/backtest`.
             public var backtest: Components.Schemas.PredictionBacktest
+            /// - Remark: Generated from `#/components/schemas/PredictionDocument/unreadableCpDates`.
+            public var unreadableCpDates: [Swift.String]?
             /// Creates a new `PredictionDocument`.
             ///
             /// - Parameters:
@@ -8455,6 +8501,7 @@ extension Components {
             ///   - standard:
             ///   - history:
             ///   - backtest:
+            ///   - unreadableCpDates:
             public init(
                 version: Components.Schemas.PredictionDocument.VersionPayload,
                 modelVersion: Swift.String,
@@ -8467,7 +8514,8 @@ extension Components {
                 target: Components.Schemas.PredictionTarget? = nil,
                 standard: [Components.Schemas.RacePrediction],
                 history: [Components.Schemas.PredictionPoint],
-                backtest: Components.Schemas.PredictionBacktest
+                backtest: Components.Schemas.PredictionBacktest,
+                unreadableCpDates: [Swift.String]? = nil
             ) {
                 self.version = version
                 self.modelVersion = modelVersion
@@ -8481,6 +8529,7 @@ extension Components {
                 self.standard = standard
                 self.history = history
                 self.backtest = backtest
+                self.unreadableCpDates = unreadableCpDates
             }
             public enum CodingKeys: String, CodingKey {
                 case version
@@ -8495,6 +8544,7 @@ extension Components {
                 case standard
                 case history
                 case backtest
+                case unreadableCpDates
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -8546,6 +8596,10 @@ extension Components {
                     Components.Schemas.PredictionBacktest.self,
                     forKey: .backtest
                 )
+                self.unreadableCpDates = try container.decodeIfPresent(
+                    [Swift.String].self,
+                    forKey: .unreadableCpDates
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "modelVersion",
@@ -8558,7 +8612,8 @@ extension Components {
                     "target",
                     "standard",
                     "history",
-                    "backtest"
+                    "backtest",
+                    "unreadableCpDates"
                 ])
             }
         }
@@ -9031,6 +9086,10 @@ extension Components {
             public var series: [Components.Schemas.FitnessDailyPoint]
             /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/cpHistory`.
             public var cpHistory: [Components.Schemas.CpHistoryEntry]
+            /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/unreadableIds`.
+            public var unreadableIds: [Swift.String]?
+            /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/unreadableCpIds`.
+            public var unreadableCpIds: [Swift.String]?
             /// - Remark: Generated from `#/components/schemas/FitnessReportDocument/changeSeq`.
             public var changeSeq: Swift.Int?
             /// Creates a new `FitnessReportDocument`.
@@ -9041,6 +9100,8 @@ extension Components {
             ///   - latestWPrimeJoules:
             ///   - series:
             ///   - cpHistory:
+            ///   - unreadableIds:
+            ///   - unreadableCpIds:
             ///   - changeSeq:
             public init(
                 version: Components.Schemas.FitnessReportDocument.VersionPayload,
@@ -9048,6 +9109,8 @@ extension Components {
                 latestWPrimeJoules: Swift.Double? = nil,
                 series: [Components.Schemas.FitnessDailyPoint],
                 cpHistory: [Components.Schemas.CpHistoryEntry],
+                unreadableIds: [Swift.String]? = nil,
+                unreadableCpIds: [Swift.String]? = nil,
                 changeSeq: Swift.Int? = nil
             ) {
                 self.version = version
@@ -9055,6 +9118,8 @@ extension Components {
                 self.latestWPrimeJoules = latestWPrimeJoules
                 self.series = series
                 self.cpHistory = cpHistory
+                self.unreadableIds = unreadableIds
+                self.unreadableCpIds = unreadableCpIds
                 self.changeSeq = changeSeq
             }
             public enum CodingKeys: String, CodingKey {
@@ -9063,6 +9128,8 @@ extension Components {
                 case latestWPrimeJoules
                 case series
                 case cpHistory
+                case unreadableIds
+                case unreadableCpIds
                 case changeSeq
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -9087,6 +9154,14 @@ extension Components {
                     [Components.Schemas.CpHistoryEntry].self,
                     forKey: .cpHistory
                 )
+                self.unreadableIds = try container.decodeIfPresent(
+                    [Swift.String].self,
+                    forKey: .unreadableIds
+                )
+                self.unreadableCpIds = try container.decodeIfPresent(
+                    [Swift.String].self,
+                    forKey: .unreadableCpIds
+                )
                 self.changeSeq = try container.decodeIfPresent(
                     Swift.Int.self,
                     forKey: .changeSeq
@@ -9097,6 +9172,8 @@ extension Components {
                     "latestWPrimeJoules",
                     "series",
                     "cpHistory",
+                    "unreadableIds",
+                    "unreadableCpIds",
                     "changeSeq"
                 ])
             }
@@ -10777,6 +10854,8 @@ extension Components {
             public var weekLoadLeft: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/TodaySuggestionDocument/candidates`.
             public var candidates: [Components.Schemas.WorkoutCandidate]
+            /// - Remark: Generated from `#/components/schemas/TodaySuggestionDocument/unreadableIds`.
+            public var unreadableIds: [Swift.String]?
             /// Creates a new `TodaySuggestionDocument`.
             ///
             /// - Parameters:
@@ -10786,13 +10865,15 @@ extension Components {
             ///   - form:
             ///   - weekLoadLeft:
             ///   - candidates:
+            ///   - unreadableIds:
             public init(
                 version: Components.Schemas.TodaySuggestionDocument.VersionPayload,
                 date: Swift.String,
                 rulesVersion: Swift.String,
                 form: Swift.Double? = nil,
                 weekLoadLeft: Swift.Double? = nil,
-                candidates: [Components.Schemas.WorkoutCandidate]
+                candidates: [Components.Schemas.WorkoutCandidate],
+                unreadableIds: [Swift.String]? = nil
             ) {
                 self.version = version
                 self.date = date
@@ -10800,6 +10881,7 @@ extension Components {
                 self.form = form
                 self.weekLoadLeft = weekLoadLeft
                 self.candidates = candidates
+                self.unreadableIds = unreadableIds
             }
             public enum CodingKeys: String, CodingKey {
                 case version
@@ -10808,6 +10890,7 @@ extension Components {
                 case form
                 case weekLoadLeft
                 case candidates
+                case unreadableIds
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -10835,13 +10918,18 @@ extension Components {
                     [Components.Schemas.WorkoutCandidate].self,
                     forKey: .candidates
                 )
+                self.unreadableIds = try container.decodeIfPresent(
+                    [Swift.String].self,
+                    forKey: .unreadableIds
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "version",
                     "date",
                     "rulesVersion",
                     "form",
                     "weekLoadLeft",
-                    "candidates"
+                    "candidates",
+                    "unreadableIds"
                 ])
             }
         }

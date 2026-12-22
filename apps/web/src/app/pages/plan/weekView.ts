@@ -57,6 +57,8 @@ export interface WeekContext<M> {
   readonly focusDate: string | null;
   /** `true` while a recorded run cannot get its plan. */
   readonly linkBlocked: boolean;
+  /** `true` when a planned run cannot be read. It can be on each day, so no day is a rest day. */
+  readonly hasUnreadable: boolean;
   readonly actions: WeekActions<M>;
 }
 
@@ -217,7 +219,7 @@ const dayCard = <M>(h: Html.H<M>, day: WeekDay, context: WeekContext<M>) =>
         ),
       day.entries.length === 0
         ? h.div.class("rr-cal-rest").children(
-            h.span("Rest"),
+            h.span(context.hasUnreadable ? "" : "Rest"),
             h.button
               .class("rr-button", "rr-button-quiet", "rr-button-sm")
               .attrs({

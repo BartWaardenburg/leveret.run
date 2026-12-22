@@ -187,6 +187,7 @@ The runner can take back the choice of a race with `raceMark: "automatic"`. The 
 - Another number gives 409, unless the settings already hold each value of the patch.
 - A repeat of the stored values gives 200, and the server writes nothing.
 - The browser sends the time zone by itself. A change of only the time zone keeps the `changeSeq` of the settings, so it makes no later change conflict.
+- The number therefore does not protect the time zone. A save with an earlier read can replace a newer zone: the last zone that arrives stays. The next page load of a browser sends its own zone again.
 - After a 409 the web reads the settings again. It sends the change again while no other client changed the same value.
 - Without the key, the write replaces the stored values.
 

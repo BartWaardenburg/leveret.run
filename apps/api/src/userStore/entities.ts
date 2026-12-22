@@ -24,6 +24,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
@@ -38,6 +39,7 @@ import {
   type StoredCreateShoeInput,
   type StoredCreateStretchInput,
   type StoredList,
+  type StoredPartList,
   type StoredRecordsReport,
   type StoredRoute,
   type StoredSettings,
@@ -46,6 +48,7 @@ import {
   type StoredUpdateSettingsInput,
   type StoredUpdateShoeInput,
   UserStoreError,
+  type SqlParam,
   type SqlRow,
   type StaleZoneFillError,
   type UserStoreMigrationError,
@@ -59,9 +62,10 @@ import {
   incrementChangeSeq,
   migrateStore,
   readableList,
+  readableRow,
   readMetaInteger,
-  readableRows,
   readTimeZone,
+  textOf,
 } from "./store.ts";
 import { fillRunZones, freshFillRuns, type ZoneFill } from "./zoneFill.ts";
 
@@ -214,16 +218,37 @@ export const getRecords = <R>(
       const rows = yield* sql.exec(
         "SELECT run_id, distance_m, elapsed_seconds, date, avg_power, avg_hr FROM best_efforts",
       );
-      const entries = yield* readableRows(rows, decodeBestEffort);
-
-      const ranked = rankBestEfforts(entries);
+      const [entries, unreadable] = Arr.partition(
+        yield* Effect.forEach(rows, (row) =>
+          Effect.map(
+            readableRow(row, decodeBestEffort),
+            Result.fromOption(() => ({
+              distanceM: row["distance_m"],
+              runId: textOf(row["run_id"]),
+            })),
+          ),
+        ),
+        (result) => result,
+      );
+      const { distances } = rankBestEfforts(entries);
+      const runIdsAt = (isAt: (distance: SqlParam | undefined) => boolean): ReadonlyArray<string> =>
+        Arr.dedupe(
+          Arr.flatMap(unreadable, ({ distanceM, runId }) => (isAt(distanceM) ? [runId] : [])),
+        );
       return {
         year: Number(yearKey),
-        distances: Arr.map(ranked.distances, (bucket) => ({
-          distanceM: bucket.distanceM,
-          allTime: Arr.fromIterable(bucket.allTime),
-          currentYear: Arr.fromIterable(bucket.byYear[yearKey] ?? []),
-        })),
+        distances: Arr.map(distances, ({ allTime, byYear, distanceM }) => {
+          const unreadableIds = runIdsAt((distance) => distance === distanceM);
+          return {
+            distanceM,
+            allTime: Arr.fromIterable(allTime),
+            currentYear: Arr.fromIterable(byYear[yearKey] ?? []),
+            ...(unreadableIds.length === 0 ? {} : { unreadableIds }),
+          };
+        }),
+        unreadableIds: runIdsAt(
+          (distance) => !Arr.some(distances, ({ distanceM }) => distanceM === distance),
+        ),
         changeSeq: yield* readMetaInteger(sql, "change_seq"),
       };
     }),
@@ -633,10 +658,13 @@ const storedStretchOf = (
   changeSeq: row.change_seq,
 });
 
-/** Lists all Personal Stretches with the matched attempts that read. */
+/**
+ * Lists all Personal Stretches with the matched attempts that read.
+ * `incompleteIds` names the stretches of the other attempts.
+ */
 export const listStretches = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<StoredList<StoredStretch>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredPartList<StoredStretch>, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
     const stretchRows = yield* sql.exec("SELECT * FROM stretches ORDER BY change_seq DESC");
@@ -645,17 +673,19 @@ export const listStretches = <R>(
     );
 
     const attemptsByStretch = new Map<string, Array<StretchAttempt>>();
-    for (const attempt of yield* readableRows(attemptRows, decodeStretchAttempt)) {
+    const attempts = yield* readableList(attemptRows, decodeStretchAttempt, "stretch_id");
+    for (const attempt of attempts.items) {
       const list = attemptsByStretch.get(attempt.stretchId) ?? [];
       list.push(attempt);
       attemptsByStretch.set(attempt.stretchId, list);
     }
 
-    return yield* readableList(stretchRows, (raw) =>
+    const stretches = yield* readableList(stretchRows, (raw) =>
       Effect.map(decodeRow(RawStretchRow, "listStretches.row", raw), (row) =>
         storedStretchOf(row, attemptsByStretch.get(row.id) ?? []),
       ),
     );
+    return { ...stretches, incompleteIds: Arr.dedupe(attempts.unreadableIds) };
   });
 
 /** A new stretch, and the route and the runs that it names and that do not exist. */

@@ -87,7 +87,18 @@ The lists of runs, routes, stretches, shoes, workouts and scheduled runs do the 
 
 A run stays in the list when only one of its best powers or steps does not read. The run then has no such part, and `incompleteIds` names it. An upload, a trim or a delete of a run leaves out each value that does not read, so one bad value never stops a write of another run. The web shows `Incomplete` under the name of such a run.
 
-The plan generation, the fitness history and the prediction also leave out a row that does not read. The latest critical power and its W' come from the last entry that reads.
+A value that comes from more than one row has a mark when one of the rows does not read. The web shows the number of these rows next to the value:
+
+| Answer | Key | Meaning |
+| --- | --- | --- |
+| `GET /fitness` | `unreadableIds` | The runs whose load or day does not read. |
+| `GET /fitness` | `unreadableCpIds` | The runs whose critical power or power curve does not read. The latest critical power and its W' come from the last entry that reads. |
+| `GET /records` | `unreadableIds` | The runs with a time that does not read, at each distance. The key of the document names the times at another distance. |
+| `GET /stretches` | `incompleteIds` | The stretches with an attempt that does not read. |
+| `GET /prediction` | `unreadableCpDates` | The days with a critical power setting that does not read. |
+| `POST /plan/generate`, `POST /workouts/today` | `unreadableIds` | The scheduled and recorded runs that do not read ([0011](decisions/0011-workouts-catalogue-and-generation.md)). |
+
+The server computes a day of the fitness history and a prediction again from the runs when the stored row does not read.
 
 ## Tables of the accounts database
 
