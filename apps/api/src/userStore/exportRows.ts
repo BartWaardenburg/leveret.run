@@ -1,79 +1,129 @@
 /**
- * The rows that only the account export reads. An enumeration stays a plain
- * string here: the export checks each value against the contract and names a
- * row that does not pass, so one bad row never stops the export.
+ * The rows that only the account export reads. Each row passes the contract
+ * here or leaves its list, and the list then has the identifier of the row.
  */
+import {
+  ExportedCriticalPower,
+  ExportedCriticalPowerSetting,
+  ExportedPrediction,
+} from "@leveret/contract/AccountExport";
 import type { BestEffortRecord } from "@leveret/contract/Records";
-import * as Arr from "effect/Array";
+import type { RunStepResult } from "@leveret/contract/Runs";
+import type { StretchAttempt } from "@leveret/contract/Stretches";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-import type { SqlRow, UserStoreError, UserStoreSql } from "./schema.ts";
-import { decodeRow } from "./store.ts";
+import { decodeBestEffort, decodeStretchAttempt } from "./entities.ts";
+import type { SqlRow, StoredList, UserStoreError, UserStoreSql } from "./schema.ts";
+import { decodeRow, decodeStepResult, readableList } from "./store.ts";
 
-const NullableFinite = Schema.NullOr(Schema.Finite);
-
-/** The tables with a row for each item of the export, and the expression of the identifier. */
-const ITEM_TABLES = [
-  { table: "runs", id: "id" },
-  { table: "run_step_results", id: "run_id || '/' || step_index" },
-  { table: "shoes", id: "id" },
-  { table: "routes", id: "id" },
-  { table: "stretches", id: "id" },
-  { table: "workouts", id: "id" },
-  { table: "scheduled_runs", id: "id" },
-  { table: "training_plan", id: "CAST(id AS TEXT)" },
-  { table: "user_settings", id: "CAST(id AS TEXT)" },
-] as const;
-
-/** A table whose rows the export compares with what it could read. */
-export type ItemTable = (typeof ITEM_TABLES)[number]["table"];
-
-/** The identifiers of all rows of a table, with the rows that do not read. */
-interface TableIds {
-  readonly table: ItemTable;
-  readonly ids: ReadonlyArray<string>;
+/** A row that the export shows inside the item of another table. */
+export interface ChildRow<A> {
+  readonly id: string;
+  /** The identifier of the run or the stretch that shows the row. */
+  readonly parentId: string;
+  readonly value: A;
 }
 
-const IdRow = Schema.Struct({ id: Schema.String });
-
-const EffortRow = Schema.Struct({
-  run_id: Schema.String,
-  distance_m: Schema.Finite,
-  elapsed_seconds: Schema.Finite,
-  date: Schema.String,
-  avg_power: NullableFinite,
-  avg_hr: NullableFinite,
-});
-
-const CriticalPowerRow = Schema.Struct({
+/** The columns of a run that no other document shows. */
+const RunColumns = Schema.Struct({
   id: Schema.String,
-  date: Schema.String,
-  run_id: Schema.String,
-  leveret_cp_watts: NullableFinite,
-  w_prime_joules: NullableFinite,
-  stryd_cp_watts: NullableFinite,
+  load_base: Schema.NullOr(Schema.Finite),
+  race_choice: Schema.NullOr(Schema.String),
 });
 
-const CriticalPowerSettingRow = Schema.Struct({
-  date: Schema.String,
-  cp_mode: Schema.String,
-  manual_cp_watts: NullableFinite,
+const RouteColumns = Schema.Struct({
+  id: Schema.String,
+  preference: Schema.NullOr(Schema.String),
 });
 
-/** A text value of a row, for example the race choice of a run. */
-const TextRow = Schema.Struct({ id: Schema.String, value: Schema.String });
+const WorkoutColumns = Schema.Struct({
+  id: Schema.String,
+  created_at: Schema.Finite,
+  deleted_at: Schema.NullOr(Schema.Finite),
+});
 
-type TextRow = typeof TextRow.Type;
+const ScheduledRunColumns = Schema.Struct({
+  id: Schema.String,
+  created_at: Schema.Finite,
+  plan_slot: Schema.NullOr(Schema.String),
+});
 
 /** The rows that only the export reads. */
 export interface ExportRows {
-  readonly tableIds: ReadonlyArray<TableIds>;
-  readonly bestEfforts: ReadonlyArray<BestEffortRecord>;
-  readonly criticalPower: ReadonlyArray<typeof CriticalPowerRow.Type>;
-  readonly criticalPowerSettings: ReadonlyArray<typeof CriticalPowerSettingRow.Type>;
-  readonly raceChoices: ReadonlyArray<TextRow>;
-  readonly routePreferences: ReadonlyArray<TextRow>;
+  readonly stepResults: StoredList<ChildRow<RunStepResult>>;
+  readonly bestPowers: StoredList<ChildRow<null>>;
+  readonly bestEfforts: StoredList<ChildRow<BestEffortRecord>>;
+  readonly stretchAttempts: StoredList<ChildRow<StretchAttempt>>;
+  readonly criticalPower: StoredList<ExportedCriticalPower>;
+  readonly criticalPowerSettings: StoredList<ExportedCriticalPowerSetting>;
+  readonly predictions: StoredList<ExportedPrediction>;
+  readonly runColumns: StoredList<typeof RunColumns.Type>;
+  readonly routeColumns: StoredList<typeof RouteColumns.Type>;
+  readonly workoutColumns: StoredList<typeof WorkoutColumns.Type>;
+  readonly scheduledRunColumns: StoredList<typeof ScheduledRunColumns.Type>;
 }
+
+/** The entries of an object without the ones that are `null`. */
+const presentKeys = (
+  values: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> => Rec.filter(values, Predicate.isNotNull);
+
+const decodeCriticalPower = (row: SqlRow): Effect.Effect<ExportedCriticalPower, UserStoreError> =>
+  decodeRow(
+    Schema.toType(ExportedCriticalPower),
+    "export.criticalPower",
+    presentKeys({
+      date: row["date"],
+      runId: row["run_id"],
+      leveretCpWatts: row["leveret_cp_watts"],
+      wPrimeJoules: row["w_prime_joules"],
+      strydCpWatts: row["stryd_cp_watts"],
+    }),
+  );
+
+const decodeCriticalPowerSetting = (
+  row: SqlRow,
+): Effect.Effect<ExportedCriticalPowerSetting, UserStoreError> =>
+  decodeRow(
+    Schema.toType(ExportedCriticalPowerSetting),
+    "export.criticalPowerSettings",
+    presentKeys({
+      date: row["date"],
+      cpMode: row["cp_mode"],
+      manualCpWatts: row["manual_cp_watts"],
+    }),
+  );
+
+const decodePrediction = (row: SqlRow): Effect.Effect<ExportedPrediction, UserStoreError> =>
+  decodeRow(
+    Schema.toType(ExportedPrediction),
+    "export.predictions",
+    presentKeys({
+      date: row["date"],
+      distanceM: row["distance_m"],
+      runId: row["run_id"],
+      // The store has 0 for a row without a run.
+      startedAt: row["run_id"] === null ? null : row["started_at"],
+      seconds: row["seconds"],
+      lowSeconds: row["low_seconds"],
+      highSeconds: row["high_seconds"],
+      powerWatts: row["power_watts"],
+      cpWatts: row["cp_watts"],
+      cpSource: row["cp_source"],
+      rangeSource: row["range_source"],
+      riegelSeconds: row["riegel_seconds"],
+      danielsSeconds: row["daniels_seconds"],
+      modelVersion: row["model_version"],
+    }),
+  );
+
+const RunIdRow = Schema.Struct({ id: Schema.String, run_id: Schema.String });
+
+const StretchIdRow = Schema.Struct({ id: Schema.String, stretch_id: Schema.String });
+
+const BestPowerRow = Schema.Struct({ ...RunIdRow.fields, watts: Schema.Finite });
 
 /** Reads the rows of the export. It runs inside the transaction of the export. */
 export const readExportRows = <R>(
@@ -82,38 +132,61 @@ export const readExportRows = <R>(
   const read = <A>(
     query: string,
     decode: (row: SqlRow) => Effect.Effect<A, UserStoreError>,
-  ): Effect.Effect<ReadonlyArray<A>, UserStoreError, R> =>
-    Effect.flatMap(sql.exec(query), (rows) => Effect.forEach(rows, decode));
+  ): Effect.Effect<StoredList<A>, UserStoreError, R> =>
+    Effect.flatMap(sql.exec(query), (rows) => readableList(rows, decode));
+  const ofRun =
+    <A>(decode: (row: SqlRow) => Effect.Effect<A, UserStoreError>) =>
+    (raw: SqlRow): Effect.Effect<ChildRow<A>, UserStoreError> =>
+      Effect.zipWith(
+        decodeRow(RunIdRow, "export.runId", raw),
+        decode(raw),
+        ({ id, run_id: parentId }, value) => ({ id, parentId, value }),
+      );
   return Effect.all({
-    tableIds: Effect.forEach(ITEM_TABLES, ({ id, table }) =>
-      Effect.map(
-        read(`SELECT ${id} AS id FROM ${table}`, (row) => decodeRow(IdRow, "export.ids", row)),
-        (rows): TableIds => ({ table, ids: Arr.map(rows, (row) => row.id) }),
+    stepResults: read(
+      "SELECT *, run_id || '/' || step_index AS id FROM run_step_results ORDER BY run_id, step_index",
+      ofRun(decodeStepResult),
+    ),
+    bestPowers: read(
+      "SELECT *, run_id || '/' || duration_sec AS id FROM run_best_powers",
+      ofRun((raw) => Effect.as(decodeRow(BestPowerRow, "export.bestPowers", raw), null)),
+    ),
+    bestEfforts: read(
+      "SELECT *, run_id || '/' || distance_m AS id FROM best_efforts ORDER BY run_id, distance_m",
+      ofRun(decodeBestEffort),
+    ),
+    stretchAttempts: read("SELECT * FROM stretch_attempts", (raw) =>
+      Effect.zipWith(
+        decodeRow(StretchIdRow, "export.stretchId", raw),
+        decodeStretchAttempt(raw),
+        ({ id, stretch_id: parentId }, value) => ({ id, parentId, value }),
       ),
     ),
-    bestEfforts: read("SELECT * FROM best_efforts ORDER BY run_id, distance_m", (raw) =>
-      Effect.map(decodeRow(EffortRow, "export.bestEfforts", raw), (row) => ({
-        runId: row.run_id,
-        distanceM: row.distance_m,
-        elapsedSeconds: row.elapsed_seconds,
-        date: row.date,
-        avgPower: row.avg_power,
-        avgHr: row.avg_hr,
-      })),
+    criticalPower: read(
+      "SELECT * FROM cp_history ORDER BY date, change_seq, rowid",
+      decodeCriticalPower,
     ),
-    criticalPower: read("SELECT * FROM cp_history ORDER BY date, change_seq, rowid", (row) =>
-      decodeRow(CriticalPowerRow, "export.criticalPower", row),
+    criticalPowerSettings: read(
+      "SELECT *, date AS id FROM cp_settings ORDER BY date",
+      decodeCriticalPowerSetting,
     ),
-    criticalPowerSettings: read("SELECT * FROM cp_settings ORDER BY date", (row) =>
-      decodeRow(CriticalPowerSettingRow, "export.criticalPowerSettings", row),
+    predictions: read(
+      `SELECT *, date || '/' || distance_m || COALESCE('/' || run_id, '') AS id
+       FROM predictions
+       ORDER BY distance_m ASC, date ASC, started_at ASC, run_id ASC`,
+      decodePrediction,
     ),
-    raceChoices: read(
-      "SELECT id, race_choice AS value FROM runs WHERE race_choice IS NOT NULL",
-      (row) => decodeRow(TextRow, "export.raceChoices", row),
+    runColumns: read("SELECT id, load_base, race_choice FROM runs", (row) =>
+      decodeRow(RunColumns, "export.runs", row),
     ),
-    routePreferences: read(
-      "SELECT id, preference AS value FROM routes WHERE preference IS NOT NULL",
-      (row) => decodeRow(TextRow, "export.routePreferences", row),
+    routeColumns: read("SELECT id, preference FROM routes", (row) =>
+      decodeRow(RouteColumns, "export.routes", row),
+    ),
+    workoutColumns: read("SELECT id, created_at, deleted_at FROM workouts", (row) =>
+      decodeRow(WorkoutColumns, "export.workouts", row),
+    ),
+    scheduledRunColumns: read("SELECT id, created_at, plan_slot FROM scheduled_runs", (row) =>
+      decodeRow(ScheduledRunColumns, "export.scheduledRuns", row),
     ),
   });
 };

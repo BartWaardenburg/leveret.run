@@ -4,7 +4,7 @@
  * executes in the Durable Object and in unit tests.
  */
 import { StepKind } from "@leveret/contract/PreparedRun";
-import { RunSignature64, type RunStepResult, RunSurface, RunWeather } from "@leveret/contract/Runs";
+import { RunSignature64, RunStepResult, RunSurface, RunWeather } from "@leveret/contract/Runs";
 import { isDuplicateRun } from "@leveret/ingest/Duplicate";
 import {
   type DatedPowerCurve,
@@ -18,6 +18,8 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
   type BestPowerInput,
@@ -32,9 +34,11 @@ import {
   type StoredCpHistory,
   type StoredFitnessDaily,
   type StoredFitnessReport,
+  type StoredList,
   type StoredRun,
   type StoredRunMetricsUpdate,
   type StoredRunPatch,
+  type SqlParam,
   type SqlRow,
   USER_STORE_MIGRATIONS,
   UserStoreError,
@@ -188,6 +192,17 @@ export const decodeRow = <S extends Schema.Top>(
     ),
   );
 
+/** The value of a read, or none for a read that fails. The log names the read, without stored data. */
+export const orLogged = <A, E, R>(
+  read: Effect.Effect<A, E | UserStoreError, R>,
+): Effect.Effect<Option.Option<A>, E, R> =>
+  read.pipe(
+    Effect.asSome,
+    Effect.catchIf(Schema.is(UserStoreError), ({ operation }) =>
+      Effect.as(Effect.logError("A stored value does not read", { operation }), Option.none()),
+    ),
+  );
+
 /** The value of a row, or none for a row that does not decode. */
 export const readableRow = <A, R>(
   row: SqlRow,
@@ -214,6 +229,27 @@ export const readableRows = <A, R>(
   Effect.map(
     Effect.forEach(rows, (row) => readableRow(row, decode)),
     Arr.getSomes,
+  );
+
+/** The text of a column, or an empty text for another type. */
+const textOf = (value: SqlParam | undefined): string => (Predicate.isString(value) ? value : "");
+
+/** The rows of a list that decode, and the `id` of each row that does not. */
+export const readableList = <A, R>(
+  rows: ReadonlyArray<SqlRow>,
+  decode: (row: SqlRow) => Effect.Effect<A, UserStoreError, R>,
+): Effect.Effect<StoredList<A>, never, R> =>
+  Effect.map(
+    Effect.forEach(rows, (row) =>
+      Effect.map(
+        readableRow(row, decode),
+        Result.fromOption(() => textOf(row["id"])),
+      ),
+    ),
+    (results) => {
+      const [items, unreadableIds] = Arr.partition(results, (result) => result);
+      return { items, unreadableIds };
+    },
   );
 
 export const readMetaInteger = <R>(
@@ -881,6 +917,12 @@ const toStepResult = (row: typeof RawStepResultRow.Type): RunStepResult => ({
   inTargetPct: row.in_target_pct,
 });
 
+/** Reads a step of a run and checks it against the contract. */
+export const decodeStepResult = (raw: SqlRow): Effect.Effect<RunStepResult, UserStoreError> =>
+  Effect.flatMap(decodeRow(RawStepResultRow, "stepResults.row", raw), (row) =>
+    decodeRow(Schema.toType(RunStepResult), "stepResults.document", toStepResult(row)),
+  );
+
 const hydrateRun = (
   raw: typeof RawRunRow.Type,
   goal: RaceGoal | null,
@@ -957,7 +999,7 @@ const hydrateRun = (
 /** Lists all runs for the user, newest first, with their 64-point signature and best powers. */
 export const listRuns = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<ReadonlyArray<StoredRun>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredList<StoredRun>, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
     const runRows = yield* sql.exec("SELECT * FROM runs ORDER BY started_at DESC");
@@ -969,8 +1011,10 @@ export const listRuns = <R>(
     const goal = yield* readRaceGoal(sql);
 
     const bpByRun = new Map<string, Array<BestPowerInput>>();
-    for (const raw of bpRows) {
-      const bp = yield* decodeRow(RawBestPowerRow, "listRuns.bestPowers", raw);
+    const bestPowers = yield* readableRows(bpRows, (raw) =>
+      decodeRow(RawBestPowerRow, "listRuns.bestPowers", raw),
+    );
+    for (const bp of bestPowers) {
       const list = bpByRun.get(bp.run_id) ?? [];
       list.push({ durationSec: bp.duration_sec, watts: bp.watts });
       bpByRun.set(bp.run_id, list);
@@ -978,15 +1022,15 @@ export const listRuns = <R>(
 
     const stepsByRun = new Map<string, Array<RunStepResult>>();
     const steps = yield* readableRows(stepRows, (raw) =>
-      decodeRow(RawStepResultRow, "listRuns.stepResults", raw),
+      Effect.map(decodeStepResult(raw), (step) => ({ runId: textOf(raw["run_id"]), step })),
     );
-    for (const step of steps) {
-      const list = stepsByRun.get(step.run_id) ?? [];
-      list.push(toStepResult(step));
-      stepsByRun.set(step.run_id, list);
+    for (const { runId, step } of steps) {
+      const list = stepsByRun.get(runId) ?? [];
+      list.push(step);
+      stepsByRun.set(runId, list);
     }
 
-    return yield* readableRows(runRows, (raw) =>
+    return yield* readableList(runRows, (raw) =>
       Effect.flatMap(decodeRow(RawRunRow, "listRuns.runs", raw), (decoded) =>
         hydrateRun(
           decoded,
@@ -1016,7 +1060,7 @@ export const getRun = <R>(
       "SELECT run_id, duration_sec, watts FROM run_best_powers WHERE run_id = ? ORDER BY duration_sec ASC",
       [runId],
     );
-    const bestPowers = yield* Effect.forEach(bpRows, (raw) =>
+    const bestPowers = yield* readableRows(bpRows, (raw) =>
       Effect.map(decodeRow(RawBestPowerRow, "getRun.bestPowers", raw), (bp) => ({
         durationSec: bp.duration_sec,
         watts: bp.watts,
@@ -1026,9 +1070,7 @@ export const getRun = <R>(
       "SELECT * FROM run_step_results WHERE run_id = ? ORDER BY step_index ASC",
       [runId],
     );
-    const stepResults = yield* Effect.forEach(stepRows, (raw) =>
-      Effect.map(decodeRow(RawStepResultRow, "getRun.stepResults", raw), toStepResult),
-    );
+    const stepResults = yield* readableRows(stepRows, decodeStepResult);
     return yield* hydrateRun(
       decoded,
       yield* readRaceGoal(sql),

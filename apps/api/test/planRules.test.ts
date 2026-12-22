@@ -85,7 +85,7 @@ describe("the identifier of a deleted scheduled run", () => {
       expect(yield* refusal(apply(sql, create("s", TOMORROW)))).toBe("conflict");
       expect(yield* refusal(apply(sql, create("s")))).toBe("conflict");
       expect(yield* refusal(apply(sql, create("s-2"), create("s")))).toBe("conflict");
-      expect(yield* listScheduledRuns(sql, null)).toEqual([]);
+      expect((yield* listScheduledRuns(sql, null)).items).toEqual([]);
     }).pipe(Effect.scoped),
   );
 
@@ -112,7 +112,7 @@ describe("the identifier of a deleted scheduled run", () => {
         runInput("run-1", `${TODAY}T07:00:00Z`, { preparedRunId: "sr.s.1" }),
       );
       expect((yield* getRun(sql, "run-1"))?.scheduledRunId).toBeNull();
-      expect(yield* listScheduledRuns(sql, null)).toEqual([]);
+      expect((yield* listScheduledRuns(sql, null)).items).toEqual([]);
       yield* purgeUserStoreData(sql);
       expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([
         { name: "store_meta" },
@@ -129,7 +129,7 @@ describe("a repeated delete of a saved workout", () => {
       expect(yield* deleteWorkout(sql, "w-1", 1, NOW + 1)).toEqual(first);
       yield* putWorkout(sql, "w-1", workoutRequest(repeatWorkout("w-1", 5), 2), NOW);
       expect(yield* refusal(deleteWorkout(sql, "w-1", 1, NOW))).toBe("conflict");
-      expect(yield* listWorkouts(sql, false)).toMatchObject([{ id: "w-1", revision: 3 }]);
+      expect((yield* listWorkouts(sql, false)).items).toMatchObject([{ id: "w-1", revision: 3 }]);
     }).pipe(Effect.scoped),
   );
 });
@@ -231,6 +231,12 @@ describe("the size of a workout", () => {
   );
 });
 
+/** The list holds `ids` in any order. */
+const sameIds =
+  (ids: ReadonlyArray<string>) =>
+  (value: unknown): boolean =>
+    Arr.isArray(value) && value.length === ids.length && Arr.every(ids, (id) => value.includes(id));
+
 describe("a bad stored row", () => {
   it.effect("leaves the other rows in each list and in the prepared runs", () =>
     Effect.gen(function* () {
@@ -277,11 +283,18 @@ describe("a bad stored row", () => {
       );
 
       const reads = [
-        { token: FULL, path: "/workouts", part: { workouts: [{ id: "w-1" }] } },
+        {
+          token: FULL,
+          path: "/workouts",
+          part: { unreadableIds: expect.toSatisfy(sameIds(["w-text"])) },
+        },
         {
           token: FULL,
           path: `/scheduled-runs?from=${today}&to=${today}`,
-          part: { runs: [{ id: "good" }, { id: "route" }] },
+          part: {
+            runs: [{ id: "good" }, { id: "route" }],
+            unreadableIds: expect.toSatisfy(sameIds(["date", "huge", "text"])),
+          },
         },
         { token: WATCH, path: "/runs/next", part: {} },
         { token: WATCH, path: "/prepared-runs", part: { routes: [] } },
@@ -289,9 +302,7 @@ describe("a bad stored row", () => {
       for (const { part, path, token } of reads) {
         const reply = yield* call(token, "GET", path);
         expect(reply.status, path).toBe(200);
-        if (path !== "/workouts") {
-          expect(reply.body, path).toMatchObject(part);
-        }
+        expect(reply.body, path).toMatchObject(part);
       }
       const { body } = yield* call(FULL, "GET", "/workouts");
       expect(body).toMatchObject({
@@ -350,32 +361,39 @@ describe("a scheduled run whose stored row does not decode", () => {
   ];
 
   for (const [name = "", statement = ""] of CORRUPT) {
-    it.effect(`with a corrupt ${name} takes a delete and refuses a change`, () =>
-      Effect.gen(function* () {
-        const { call, sql } = yield* openPlanApi;
-        yield* call(FULL, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 2), null));
-        yield* Effect.orDie(recordRun(sql, runInput("run-1", "2026-12-21T07:00:00Z")));
-        const link = { type: "run" as const, runId: "run-1" };
-        yield* call(FULL, "PUT", "/scheduled-runs/s", runRequest("2026-12-21", null, { link }));
-        yield* Effect.orDie(sql.exec(statement));
+    it.effect(
+      `with a corrupt ${name} takes a delete of its revision, and refuses a stale delete and a change`,
+      () =>
+        Effect.gen(function* () {
+          const { call, sql } = yield* openPlanApi;
+          yield* call(FULL, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 2), null));
+          yield* Effect.orDie(recordRun(sql, runInput("run-1", "2026-12-21T07:00:00Z")));
+          const link = { type: "run" as const, runId: "run-1" };
+          yield* call(FULL, "PUT", "/scheduled-runs/s", runRequest("2026-12-21", null, { link }));
+          yield* Effect.orDie(sql.exec(statement));
 
-        const change = yield* call(
-          FULL,
-          "PUT",
-          "/scheduled-runs/s",
-          runRequest("2026-12-22", 1, { link }),
-        );
-        expect(change.status).toBe(400);
+          const change = yield* call(
+            FULL,
+            "PUT",
+            "/scheduled-runs/s",
+            runRequest("2026-12-22", 1, { link }),
+          );
+          expect(change.status).toBe(400);
+          // The answer names the revision, because no list shows this row.
+          expect(change.body).toMatchObject({ message: expect.stringContaining("revision 1") });
 
-        // No list shows the revision of this row, so the delete works with each one.
-        const removed = yield* call(FULL, "DELETE", "/scheduled-runs/s?baseRevision=7");
-        expect(removed.status).toBe(200);
-        expect(yield* Effect.orDie(sql.exec("SELECT id FROM scheduled_runs"))).toEqual([]);
-        expect(yield* Effect.orDie(sql.exec("SELECT scheduled_run_id FROM runs"))).toEqual([
-          { scheduled_run_id: null },
-        ]);
-        expect(yield* call(FULL, "DELETE", "/scheduled-runs/s?baseRevision=7")).toEqual(removed);
-      }).pipe(Effect.scoped),
+          const stale = yield* call(FULL, "DELETE", "/scheduled-runs/s?baseRevision=7");
+          expect(stale.status).toBe(409);
+          expect(yield* Effect.orDie(sql.exec("SELECT id FROM scheduled_runs"))).toHaveLength(1);
+
+          const removed = yield* call(FULL, "DELETE", "/scheduled-runs/s?baseRevision=1");
+          expect(removed.status).toBe(200);
+          expect(yield* Effect.orDie(sql.exec("SELECT id FROM scheduled_runs"))).toEqual([]);
+          expect(yield* Effect.orDie(sql.exec("SELECT scheduled_run_id FROM runs"))).toEqual([
+            { scheduled_run_id: null },
+          ]);
+          expect(yield* call(FULL, "DELETE", "/scheduled-runs/s?baseRevision=1")).toEqual(removed);
+        }).pipe(Effect.scoped),
     );
   }
 });

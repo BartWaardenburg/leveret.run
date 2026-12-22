@@ -56,6 +56,7 @@ import {
   type StoredCreateShoeInput,
   type StoredCreateStretchInput,
   type StoredFitnessReport,
+  type StoredList,
   type StoredPlan,
   type StoredPutPlanInput,
   type StoredRecordsReport,
@@ -142,7 +143,7 @@ interface UserStoreShape {
     RuntimeContext
   >;
   readonly listRuns: () => Effect.Effect<
-    ReadonlyArray<StoredRun>,
+    StoredList<StoredRun>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -189,7 +190,7 @@ interface UserStoreShape {
     nowMs: number,
   ) => Effect.Effect<StoredRecordsReport, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly listShoes: () => Effect.Effect<
-    ReadonlyArray<StoredShoe>,
+    StoredList<StoredShoe>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -202,7 +203,7 @@ interface UserStoreShape {
     patch: StoredUpdateShoeInput,
   ) => Effect.Effect<StoredShoe | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly listRoutes: () => Effect.Effect<
-    ReadonlyArray<StoredRoute>,
+    StoredList<StoredRoute>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -218,7 +219,7 @@ interface UserStoreShape {
     RuntimeContext
   >;
   readonly listStretches: () => Effect.Effect<
-    ReadonlyArray<StoredStretch>,
+    StoredList<StoredStretch>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -300,7 +301,7 @@ interface UserStoreShape {
   readonly listWorkouts: (
     includeDeleted: boolean,
   ) => Effect.Effect<
-    ReadonlyArray<SavedWorkout>,
+    StoredList<SavedWorkout>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
@@ -325,7 +326,7 @@ interface UserStoreShape {
   readonly listScheduledRuns: (
     range: DateRange | null,
   ) => Effect.Effect<
-    ReadonlyArray<StoredScheduledRun>,
+    StoredList<StoredScheduledRun>,
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;

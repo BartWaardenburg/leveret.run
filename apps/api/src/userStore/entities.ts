@@ -2,7 +2,7 @@
  * UserStore v6 entity operations: Best Efforts records, shoe garage, saved GPX
  * routes, Personal Stretches, and per-user settings.
  */
-import type { BestEffortRecord } from "@leveret/contract/Records";
+import { BestEffortRecord } from "@leveret/contract/Records";
 import { RouteBreakdownEntry, RouteShape } from "@leveret/contract/Routes";
 import { ElevationProfile, RouteCoordinate } from "@leveret/contract/Routing";
 import {
@@ -13,7 +13,7 @@ import {
   PowerSmoothingSec,
   TempUnit,
 } from "@leveret/contract/Settings";
-import type { StretchAttempt } from "@leveret/contract/Stretches";
+import { StretchAttempt } from "@leveret/contract/Stretches";
 import { WorkoutFamily } from "@leveret/contract/Workout";
 import { rankBestEfforts } from "@leveret/models/bestEfforts";
 import { computeEfficiency } from "@leveret/models/Load";
@@ -32,6 +32,7 @@ import {
   type StoredCreateRouteInput,
   type StoredCreateShoeInput,
   type StoredCreateStretchInput,
+  type StoredList,
   type StoredRecordsReport,
   type StoredRoute,
   type StoredSettings,
@@ -40,6 +41,7 @@ import {
   type StoredUpdateSettingsInput,
   type StoredUpdateShoeInput,
   UserStoreError,
+  type SqlRow,
   type StaleZoneFillError,
   type UserStoreMigrationError,
   type UserStoreSql,
@@ -51,6 +53,7 @@ import {
   decodeRow,
   incrementChangeSeq,
   migrateStore,
+  readableList,
   readableRows,
   readTimeZone,
 } from "./store.ts";
@@ -178,7 +181,19 @@ export const encodeJsonField = <S extends Schema.Top>(
     Effect.map((encoded) => String(encoded)),
   );
 
-/** Returns ranked all-time and current-year Best Efforts per standard distance. */
+/** Reads a best effort and checks it against the contract. */
+export const decodeBestEffort = (raw: SqlRow): Effect.Effect<BestEffortRecord, UserStoreError> =>
+  Effect.flatMap(decodeRow(RawBestEffortRow, "bestEfforts.row", raw), (row) =>
+    decodeRow(Schema.toType(BestEffortRecord), "bestEfforts.document", {
+      distanceM: row.distance_m,
+      runId: row.run_id,
+      elapsedSeconds: row.elapsed_seconds,
+      date: row.date,
+      avgPower: row.avg_power,
+      avgHr: row.avg_hr,
+    }),
+  );
+
 /** The records of all time and of the current year of the runner. */
 export const getRecords = <R>(
   sql: UserStoreSql<R>,
@@ -190,16 +205,7 @@ export const getRecords = <R>(
     const rows = yield* sql.exec(
       "SELECT run_id, distance_m, elapsed_seconds, date, avg_power, avg_hr FROM best_efforts",
     );
-    const entries: ReadonlyArray<BestEffortRecord> = yield* Effect.forEach(rows, (raw) =>
-      Effect.map(decodeRow(RawBestEffortRow, "getRecords.row", raw), (row) => ({
-        distanceM: row.distance_m,
-        runId: row.run_id,
-        elapsedSeconds: row.elapsed_seconds,
-        date: row.date,
-        avgPower: row.avg_power,
-        avgHr: row.avg_hr,
-      })),
-    );
+    const entries = yield* readableRows(rows, decodeBestEffort);
 
     const ranked = rankBestEfforts(entries);
     return {
@@ -250,12 +256,12 @@ const hydrateShoe = (
 /** Lists all shoes in the user's garage with computed logged mileage. */
 export const listShoes = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<ReadonlyArray<StoredShoe>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredList<StoredShoe>, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
     const rows = yield* sql.exec("SELECT * FROM shoes ORDER BY change_seq ASC");
     const mileageById = yield* loadShoeMileageById(sql);
-    return yield* readableRows(rows, (raw) =>
+    return yield* readableList(rows, (raw) =>
       Effect.flatMap(decodeRow(RawShoeRow, "listShoes.row", raw), (row) =>
         hydrateShoe(row, mileageById.get(row.id) ?? 0),
       ),
@@ -420,11 +426,11 @@ const hydrateRoute = (row: typeof RawRouteRow.Type): Effect.Effect<StoredRoute, 
 /** Lists all saved GPX routes for the user. */
 export const listRoutes = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<ReadonlyArray<StoredRoute>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredList<StoredRoute>, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
     const rows = yield* sql.exec("SELECT * FROM routes ORDER BY change_seq DESC");
-    return yield* readableRows(rows, (raw) =>
+    return yield* readableList(rows, (raw) =>
       Effect.flatMap(decodeRow(RawRouteRow, "listRoutes.row", raw), hydrateRoute),
     );
   });
@@ -533,21 +539,25 @@ export const deleteRoute = <R>(
     }),
   );
 
-const toStretchAttempt = (row: typeof RawStretchAttemptRow.Type): StretchAttempt => ({
-  id: row.id,
-  stretchId: row.stretch_id,
-  runId: row.run_id,
-  date: row.date,
-  elapsedSeconds: row.elapsed_seconds,
-  averagePowerW: row.average_power_w,
-  averageHeartRateBpm: row.average_heart_rate_bpm,
-  efficiencyWPerBpm: row.efficiency_w_per_bpm,
-});
+/** Reads an attempt and checks it against the contract, so it never breaks the answer of its stretch. */
+export const decodeStretchAttempt = (raw: SqlRow): Effect.Effect<StretchAttempt, UserStoreError> =>
+  Effect.flatMap(decodeRow(RawStretchAttemptRow, "stretches.attempt", raw), (row) =>
+    decodeRow(Schema.toType(StretchAttempt), "stretches.attemptDocument", {
+      id: row.id,
+      stretchId: row.stretch_id,
+      runId: row.run_id,
+      date: row.date,
+      elapsedSeconds: row.elapsed_seconds,
+      averagePowerW: row.average_power_w,
+      averageHeartRateBpm: row.average_heart_rate_bpm,
+      efficiencyWPerBpm: row.efficiency_w_per_bpm,
+    }),
+  );
 
-/** Lists all Personal Stretches and their matched attempts. */
+/** Lists all Personal Stretches with the matched attempts that read. */
 export const listStretches = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<ReadonlyArray<StoredStretch>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredList<StoredStretch>, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
     const stretchRows = yield* sql.exec("SELECT * FROM stretches ORDER BY change_seq DESC");
@@ -556,14 +566,13 @@ export const listStretches = <R>(
     );
 
     const attemptsByStretch = new Map<string, Array<StretchAttempt>>();
-    for (const raw of attemptRows) {
-      const decoded = yield* decodeRow(RawStretchAttemptRow, "listStretches.attempt", raw);
-      const list = attemptsByStretch.get(decoded.stretch_id) ?? [];
-      list.push(toStretchAttempt(decoded));
-      attemptsByStretch.set(decoded.stretch_id, list);
+    for (const attempt of yield* readableRows(attemptRows, decodeStretchAttempt)) {
+      const list = attemptsByStretch.get(attempt.stretchId) ?? [];
+      list.push(attempt);
+      attemptsByStretch.set(attempt.stretchId, list);
     }
 
-    return yield* Effect.forEach(stretchRows, (raw) =>
+    return yield* readableList(stretchRows, (raw) =>
       Effect.map(decodeRow(RawStretchRow, "listStretches.row", raw), (row): StoredStretch => ({
         id: row.id,
         name: row.name,

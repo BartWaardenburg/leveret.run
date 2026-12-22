@@ -27,6 +27,7 @@ import {
   type DeleteEntityResult,
   PlanWriteError,
   type PutWorkoutResult,
+  type StoredList,
   type UserStoreError,
   type UserStoreMigrationError,
   type UserStoreSql,
@@ -35,7 +36,7 @@ import {
   decodeRow,
   incrementChangeSeq,
   migrateStore,
-  readableRows,
+  readableList,
   readTimeZone,
 } from "./store.ts";
 
@@ -83,14 +84,14 @@ export const readWorkout = <R>(
 export const listWorkouts = <R>(
   sql: UserStoreSql<R>,
   includeDeleted: boolean,
-): Effect.Effect<ReadonlyArray<SavedWorkout>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredList<SavedWorkout>, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql);
     const rows = yield* sql.exec(
       `SELECT * FROM workouts ${includeDeleted ? "" : "WHERE deleted_at IS NULL"}
        ORDER BY updated_at DESC, id ASC`,
     );
-    return yield* readableRows(rows, decodeWorkout);
+    return yield* readableList(rows, decodeWorkout);
   });
 
 const invalid = (message: string): PlanWriteError =>

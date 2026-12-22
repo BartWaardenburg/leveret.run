@@ -14,6 +14,7 @@ import { InternalError, PlanRefusedError, Unauthorized } from "@leveret/contract
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -77,9 +78,10 @@ import { deleteWorkout, listWorkouts, putWorkout } from "../../src/userStore/wor
 import { listZoneFillRuns } from "../../src/userStore/zoneFill.ts";
 import { unusedAccountBackendParts } from "./accounts.ts";
 
+/** SQLite also stores and gives an infinite number, as the Durable Object does. */
 const SqlCellSchema = Schema.Union([
   Schema.String,
-  Schema.Finite,
+  Schema.declare(Predicate.isNumber),
   Schema.Null,
   Schema.instanceOf(ArrayBuffer),
 ]);

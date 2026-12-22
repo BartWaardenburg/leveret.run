@@ -1,42 +1,34 @@
 /**
- * The JSON document of the account export. Each item must pass its contract
- * schema. An item that does not pass leaves its list and appears in
- * `unreadable`, so one bad row never stops the export.
+ * The JSON document of the account export. Each row of an exported table is
+ * in the document or in `unreadable`, so one bad row never stops the export
+ * and never goes out of sight.
  */
 import { ACCOUNT_DOCUMENT_VERSION, type AccountExportDocument } from "@leveret/contract/Account";
 import {
-  type ExportArchive,
-  ExportedCriticalPower,
-  ExportedCriticalPowerSetting,
+  ExportedPlan,
   ExportedRoute,
   ExportedRun,
   type ExportedRunFile,
+  ExportedScheduledRun,
+  ExportedWorkout,
   type UnreadableRow,
   type UntrimmedRunSummary,
 } from "@leveret/contract/AccountExport";
-import { TrainingPlan } from "@leveret/contract/Plan";
-import { PredictionPoint } from "@leveret/contract/Prediction";
-import { RunStepResult } from "@leveret/contract/Runs";
-import { StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
 import { UserSettings } from "@leveret/contract/Settings";
 import { Shoe } from "@leveret/contract/Shoes";
 import { PersonalStretch } from "@leveret/contract/Stretches";
-import { SavedWorkout } from "@leveret/contract/Workouts";
 import * as Arr from "effect/Array";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { toRunSummary } from "../http/documents.ts";
-import { toPredictionPoint } from "../prediction/document.ts";
 import { DEFAULT_USER_SETTINGS } from "../userStore/entities.ts";
-import type { ItemTable } from "../userStore/exportRows.ts";
-import type { ExportSource, OriginalRunSummary, StoredRun } from "../userStore/schema.ts";
-import type { RunFiles } from "./exportFiles.ts";
-
-/** An item with the identifier of its row. */
-interface Item {
-  readonly id: string;
-  readonly value: unknown;
-}
+import type { ChildRow, ExportRows } from "../userStore/exportRows.ts";
+import type {
+  ExportSource,
+  OriginalRunSummary,
+  StoredList,
+  StoredRun,
+} from "../userStore/schema.ts";
+import type { ArchiveList, ExportFiles } from "./exportFiles.ts";
 
 /** The items of one table that pass, and the rows of the table that do not. */
 interface Checked<A> {
@@ -44,39 +36,51 @@ interface Checked<A> {
   readonly unreadable: ReadonlyArray<UnreadableRow>;
 }
 
-/** Checks the items against `isValid`. `ids` has each row of the table, also one that did not read. */
-const check = <A>(
-  isValid: (value: unknown) => value is A,
+const unreadableOf = (table: string, ids: ReadonlyArray<string>): ReadonlyArray<UnreadableRow> =>
+  Arr.map(ids, (id) => ({ table, id }));
+
+/** Checks the items of a table after `toValue` against `isValid`. */
+const check = <Item extends { readonly id: string }, A>(
   table: string,
-  items: ReadonlyArray<Item>,
-  ids: ReadonlyArray<string>,
+  { items, unreadableIds }: StoredList<Item>,
+  isValid: (value: unknown) => value is A,
+  toValue: (item: Item) => unknown = (item) => item,
 ): Checked<A> => {
   const values: Array<A> = [];
-  const passed = new Set<string>();
-  for (const { id, value } of items) {
+  const failed: Array<string> = [];
+  for (const item of items) {
+    const value = toValue(item);
     if (isValid(value)) {
       values.push(value);
-      passed.add(id);
+    } else {
+      failed.push(item.id);
     }
   }
-  return {
-    values,
-    unreadable: Arr.map(
-      Arr.filter(ids, (id) => !passed.has(id)),
-      (id) => ({ table, id }),
-    ),
-  };
+  return { values, unreadable: unreadableOf(table, [...unreadableIds, ...failed]) };
 };
 
-const byId = <A extends { readonly id: string }>(rows: ReadonlyArray<A>): ReadonlyArray<Item> =>
-  Arr.map(rows, (value) => ({ id: value.id, value }));
+/** A table with one row as a table whose row has the identifier 1. */
+const single = <A>({ items, unreadableIds }: StoredList<A>) => ({
+  items: Arr.map(items, (value) => ({ id: "1", value })),
+  unreadableIds,
+});
+
+/** The rows of a table that another item shows and that are not in the document. */
+const childrenOutside = (
+  table: string,
+  { items, unreadableIds }: StoredList<ChildRow<unknown>>,
+  parents: ReadonlyArray<{ readonly id: string }>,
+): ReadonlyArray<UnreadableRow> => {
+  const shown = new Set(Arr.map(parents, ({ id }) => id));
+  const outside = Arr.filter(items, ({ parentId }) => !shown.has(parentId));
+  return unreadableOf(table, [...unreadableIds, ...Arr.map(outside, ({ id }) => id)]);
+};
 
 /** A key with its value, or no key for `null`. */
-const optional = <K extends string>(
+const optional = <K extends string, A>(
   key: K,
-  value: number | null,
-): { readonly [P in K]?: number } | Record<never, never> =>
-  value === null ? {} : { [key]: value };
+  value: A | null,
+): { readonly [P in K]?: A } | Record<never, never> => (value === null ? {} : { [key]: value });
 
 const untrimmed = (summary: OriginalRunSummary): UntrimmedRunSummary => ({
   durationSec: summary.durationSec,
@@ -106,161 +110,111 @@ const toContractFile = ({
   ...(format === undefined ? {} : { format }),
 });
 
-/** A run with the keys that only the export shows. */
-const exportedRun = (
-  run: StoredRun,
-  files: ReadonlyArray<ExportedRunFile>,
-  bestEfforts: ExportSource["rows"]["bestEfforts"],
-  raceChoice: string | undefined,
-): ExportedRun => {
-  const stepResults = Arr.filter(run.stepResults, Schema.is(RunStepResult));
-  return {
-    ...toRunSummary(run),
-    files: Arr.map(files, toContractFile),
-    ...(stepResults.length === 0 ? {} : { stepResults }),
-    ...(bestEfforts.length === 0 ? {} : { bestEfforts }),
-    ...(run.trimStartSec === null || run.trimEndSec === null
-      ? {}
-      : { trim: { startSec: run.trimStartSec, endSec: run.trimEndSec } }),
-    ...(run.originalSummary === null ? {} : { untrimmed: untrimmed(run.originalSummary) }),
-    ...(raceChoice === undefined ? {} : { raceChoice: raceChoice === "yes" }),
-  };
-};
+type RunColumns = ExportRows["runColumns"]["items"][number];
 
-const valuesById = (
-  rows: ReadonlyArray<{ readonly id: string; readonly value: string }>,
-): ReadonlyMap<string, string> => new Map(Arr.map(rows, ({ id, value }) => [id, value]));
+/** The keys of a run from its own row that only the export shows. */
+const ownKeys = (run: StoredRun, columns: RunColumns) => ({
+  ...(run.trimStartSec === null || run.trimEndSec === null
+    ? {}
+    : { trim: { startSec: run.trimStartSec, endSec: run.trimEndSec } }),
+  ...(run.originalSummary === null ? {} : { untrimmed: untrimmed(run.originalSummary) }),
+  ...(columns.race_choice === null ? {} : { raceChoice: columns.race_choice === "yes" }),
+  ...optional("loadBase", columns.load_base),
+});
+
+/** The values of the rows for one run, or no key without a row. */
+const childKey = <A>(
+  key: "bestEfforts" | "stepResults",
+  rows: ReadonlyArray<ChildRow<A>> | undefined,
+) => (rows === undefined ? {} : { [key]: Arr.map(rows, ({ value }) => value) });
+
+const byId = <A extends { readonly id: string }>({
+  items,
+}: StoredList<A>): ReadonlyMap<string, A> => new Map(Arr.map(items, (item) => [item.id, item]));
 
 const checkRuns = (
   { rows, runs }: ExportSource,
-  files: ReadonlyArray<RunFiles>,
-  ids: ReadonlyArray<string>,
+  { runs: runFiles }: ExportFiles,
 ): Checked<ExportedRun> => {
-  const filesOf = new Map(Arr.map(files, (run) => [run.runId, run.files]));
-  const effortsOf = Arr.groupBy(rows.bestEfforts, ({ runId }) => runId);
-  const raceChoices = valuesById(rows.raceChoices);
-  const items = Arr.map(runs, (run) => ({
-    id: run.id,
-    value: exportedRun(
-      run,
-      filesOf.get(run.id) ?? [],
-      effortsOf[run.id] ?? [],
-      raceChoices.get(run.id),
-    ),
-  }));
-  return check(Schema.is(ExportedRun), "runs", items, ids);
+  const filesOf = new Map(Arr.map(runFiles, (run) => [run.runId, run.files]));
+  const effortsOf = Arr.groupBy(rows.bestEfforts.items, ({ parentId }) => parentId);
+  const stepsOf = Arr.groupBy(rows.stepResults.items, ({ parentId }) => parentId);
+  const columnsOf = byId(rows.runColumns);
+  return check("runs", runs, Schema.is(ExportedRun), (run) => {
+    const columns = columnsOf.get(run.id);
+    return columns === undefined
+      ? null
+      : {
+          ...toRunSummary(run),
+          files: Arr.map(filesOf.get(run.id) ?? [], toContractFile),
+          ...childKey("stepResults", stepsOf[run.id]),
+          ...childKey("bestEfforts", effortsOf[run.id]),
+          ...ownKeys(run, columns),
+        };
+  });
 };
 
-const checkRoutes = (
-  { rows, routes }: ExportSource,
-  ids: ReadonlyArray<string>,
-): Checked<ExportedRoute> => {
-  const preferences = valuesById(rows.routePreferences);
-  const items = Arr.map(routes, (route) => {
-    const preference = preferences.get(route.id);
+const checkRoutes = ({ rows, routes }: ExportSource): Checked<ExportedRoute> => {
+  const columnsOf = byId(rows.routeColumns);
+  return check("routes", routes, Schema.is(ExportedRoute), (route) => ({
+    ...route,
+    ...optional("preference", columnsOf.get(route.id)?.preference ?? null),
+  }));
+};
+
+const checkWorkouts = ({ rows, workouts }: ExportSource): Checked<ExportedWorkout> => {
+  const columnsOf = byId(rows.workoutColumns);
+  return check("workouts", workouts, Schema.is(ExportedWorkout), (workout) => {
+    const columns = columnsOf.get(workout.id);
     return {
-      id: route.id,
-      value: { ...route, ...(preference === undefined ? {} : { preference }) },
+      ...workout,
+      ...optional("createdAt", columns?.created_at ?? null),
+      ...optional("deletedAt", columns?.deleted_at ?? null),
     };
   });
-  return check(Schema.is(ExportedRoute), "routes", items, ids);
 };
 
-const checkCriticalPower = ({
-  criticalPower,
-}: ExportSource["rows"]): Checked<ExportedCriticalPower> =>
-  check(
-    Schema.is(ExportedCriticalPower),
-    "cp_history",
-    Arr.map(criticalPower, (row) => ({
-      id: row.id,
-      value: {
-        date: row.date,
-        runId: row.run_id,
-        ...optional("leveretCpWatts", row.leveret_cp_watts),
-        ...optional("wPrimeJoules", row.w_prime_joules),
-        ...optional("strydCpWatts", row.stryd_cp_watts),
-      },
-    })),
-    Arr.map(criticalPower, ({ id }) => id),
-  );
-
-const checkCriticalPowerSettings = ({
-  criticalPowerSettings,
-}: ExportSource["rows"]): Checked<ExportedCriticalPowerSetting> =>
-  check(
-    Schema.is(ExportedCriticalPowerSetting),
-    "cp_settings",
-    Arr.map(criticalPowerSettings, (row) => ({
-      id: row.date,
-      value: {
-        date: row.date,
-        cpMode: row.cp_mode,
-        ...optional("manualCpWatts", row.manual_cp_watts),
-      },
-    })),
-    Arr.map(criticalPowerSettings, ({ date }) => date),
-  );
-
-/** A table with one row as a list of one item. */
-const single = (value: unknown): ReadonlyArray<Item> =>
-  value === null ? [] : [{ id: "1", value }];
+const checkScheduledRuns = ({
+  rows,
+  scheduledRuns,
+}: ExportSource): Checked<ExportedScheduledRun> => {
+  const columnsOf = byId(rows.scheduledRunColumns);
+  return check("scheduled_runs", scheduledRuns, Schema.is(ExportedScheduledRun), (run) => {
+    const columns = columnsOf.get(run.id);
+    return {
+      ...run,
+      ...optional("createdAt", columns?.created_at ?? null),
+      ...optional("planSlot", columns?.plan_slot ?? null),
+    };
+  });
+};
 
 /** Builds the export of the data in `source`, with the files and the archives of its runs. */
 export const toExportDocument = (
   source: ExportSource,
-  files: ReadonlyArray<RunFiles>,
-  archives: ReadonlyArray<ExportArchive>,
+  files: ExportFiles,
+  archives: ArchiveList,
   exportedAt: string,
 ): AccountExportDocument => {
   const { rows } = source;
-  const ids = (table: ItemTable): ReadonlyArray<string> =>
-    Arr.findFirst(rows.tableIds, (entry) => entry.table === table).pipe(
-      Option.match({ onNone: () => [], onSome: (entry) => entry.ids }),
-    );
-  const runs = checkRuns(source, files, ids("runs"));
-  const steps = check(
-    Schema.is(RunStepResult),
-    "run_step_results",
-    Arr.flatMap(runs.values, (run) =>
-      Arr.map(run.stepResults ?? [], (value) => ({ id: `${run.id}/${value.stepIndex}`, value })),
-    ),
-    ids("run_step_results"),
-  );
-  const shoes = check(Schema.is(Shoe), "shoes", byId(source.shoes), ids("shoes"));
-  const routes = checkRoutes(source, ids("routes"));
-  const stretches = check(
-    Schema.is(PersonalStretch),
-    "stretches",
-    byId(source.stretches),
-    ids("stretches"),
-  );
-  const workouts = check(
-    Schema.is(SavedWorkout),
-    "workouts",
-    byId(source.workouts),
-    ids("workouts"),
-  );
-  const scheduledRuns = check(
-    Schema.is(StoredScheduledRun),
-    "scheduled_runs",
-    byId(source.scheduledRuns),
-    ids("scheduled_runs"),
-  );
+  const runs = checkRuns(source, files);
+  const shoes = check("shoes", source.shoes, Schema.is(Shoe));
+  const routes = checkRoutes(source);
+  const stretches = check("stretches", source.stretches, Schema.is(PersonalStretch));
+  const workouts = checkWorkouts(source);
+  const scheduledRuns = checkScheduledRuns(source);
   const plan = check(
-    Schema.is(TrainingPlan),
     "training_plan",
     single(source.plan),
-    ids("training_plan"),
+    Schema.is(ExportedPlan),
+    ({ value }) => value,
   );
   const settings = check(
-    Schema.is(UserSettings),
     "user_settings",
     single(source.settings),
-    ids("user_settings"),
+    Schema.is(UserSettings),
+    ({ value }) => value,
   );
-  const criticalPower = checkCriticalPower(rows);
-  const criticalPowerSettings = checkCriticalPowerSettings(rows);
   return {
     version: ACCOUNT_DOCUMENT_VERSION,
     exportedAt,
@@ -272,28 +226,27 @@ export const toExportDocument = (
     runs: runs.values,
     workouts: workouts.values,
     scheduledRuns: scheduledRuns.values,
-    predictions: Arr.filter(
-      Arr.map(source.predictions, toPredictionPoint),
-      Schema.is(PredictionPoint),
-    ),
-    criticalPowerHistory: criticalPower.values,
-    criticalPowerSettings: criticalPowerSettings.values,
-    archives,
-    unreadable: Arr.flatMap(
-      [
-        runs,
-        steps,
-        shoes,
-        routes,
-        stretches,
-        workouts,
-        scheduledRuns,
-        plan,
-        settings,
-        criticalPower,
-        criticalPowerSettings,
-      ],
-      ({ unreadable }) => unreadable,
-    ),
+    predictions: rows.predictions.items,
+    criticalPowerHistory: rows.criticalPower.items,
+    criticalPowerSettings: rows.criticalPowerSettings.items,
+    ...archives,
+    unreadable: [
+      ...runs.unreadable,
+      ...childrenOutside("run_step_results", rows.stepResults, runs.values),
+      ...childrenOutside("run_best_powers", rows.bestPowers, runs.values),
+      ...childrenOutside("best_efforts", rows.bestEfforts, runs.values),
+      ...files.missing,
+      ...shoes.unreadable,
+      ...routes.unreadable,
+      ...stretches.unreadable,
+      ...childrenOutside("stretch_attempts", rows.stretchAttempts, stretches.values),
+      ...workouts.unreadable,
+      ...scheduledRuns.unreadable,
+      ...plan.unreadable,
+      ...settings.unreadable,
+      ...unreadableOf("cp_history", rows.criticalPower.unreadableIds),
+      ...unreadableOf("cp_settings", rows.criticalPowerSettings.unreadableIds),
+      ...unreadableOf("predictions", rows.predictions.unreadableIds),
+    ],
   };
 };

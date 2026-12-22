@@ -7,6 +7,7 @@
  * skips a property with a `null` type, so the phone would never see it.
  */
 import * as Schema from "effect/Schema";
+import { UnreadableIds } from "./Lists.ts";
 import { PreparedStep } from "./PreparedRun.ts";
 import { EpochMillis } from "./Time.ts";
 import { Workout, WorkoutFamily } from "./Workout.ts";
@@ -144,6 +145,7 @@ export type WorkoutResponse = typeof WorkoutResponse.Type;
 export const WorkoutListDocument = Schema.Struct({
   version: Version,
   workouts: Schema.Array(SavedWorkout),
+  unreadableIds: UnreadableIds,
 }).annotate({ identifier: "WorkoutListDocument" });
 
 export type WorkoutListDocument = typeof WorkoutListDocument.Type;

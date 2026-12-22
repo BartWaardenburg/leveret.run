@@ -14,8 +14,10 @@ import {
 } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { isCalendarDate, isTimeZone } from "../time/localDate.ts";
-import type { StoredRun } from "../userStore/schema.ts";
+import type { StoredList, StoredRun } from "../userStore/schema.ts";
 
 /** Maps a stored run to the contract `RunSummary`. Empty optional fields stay absent. */
 export const toRunSummary = (run: StoredRun): RunSummary => ({
@@ -57,6 +59,24 @@ export const toRunSummary = (run: StoredRun): RunSummary => ({
   })),
   changeSeq: run.changeSeq,
 });
+
+/** The items of a list that the contract accepts, and the key that names the others. */
+export const presentList = <Item extends { readonly id: string }, A>(
+  { items, unreadableIds }: StoredList<Item>,
+  schema: Schema.Codec<A, unknown>,
+  present: (item: Item) => A,
+): {
+  readonly items: ReadonlyArray<A>;
+  readonly unreadable: { readonly unreadableIds?: ReadonlyArray<string> };
+} => {
+  const isValid = Schema.is(schema);
+  const [presented, refusedIds] = Arr.partition(items, (item) => {
+    const value = present(item);
+    return isValid(value) ? Result.succeed(value) : Result.fail(item.id);
+  });
+  const ids = [...unreadableIds, ...refusedIds];
+  return { items: presented, unreadable: ids.length === 0 ? {} : { unreadableIds: ids } };
+};
 
 /** The first date of a plan that names no day of the calendar, or `null`. */
 const planDateProblem = ({

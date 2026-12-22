@@ -4,12 +4,16 @@
  * shows. An absent value is an absent key.
  */
 import * as Schema from "effect/Schema";
+import { PlanAdaptation, PlanGeneration, TrainingPlan } from "./Plan.ts";
+import { PredictionPoint, RacePrediction } from "./Prediction.ts";
 import { BestEffortRecord } from "./Records.ts";
 import { SavedRoute } from "./Routes.ts";
 import { RoutePreference } from "./Routing.ts";
 import { RunStepResult, RunSummary, RunTrimRange } from "./Runs.ts";
+import { StoredScheduledRun } from "./ScheduledRuns.ts";
 import { CpMode } from "./Settings.ts";
-import { IsoDate } from "./Workouts.ts";
+import { EpochMillis } from "./Time.ts";
+import { IsoDate, SavedWorkout } from "./Workouts.ts";
 
 const Version = Schema.Literal(1).check(Schema.isInt());
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -34,8 +38,14 @@ export type ExportedFileFormat = typeof ExportedFileFormat.Type;
 export const ExportedRunFile = Schema.Struct({
   /** `original` is the file that the runner recorded or imported. */
   kind: Schema.Literals(["original", "samples"]),
-  /** The path in the archive, for example `runs/run_1/original.fit`. */
+  /**
+   * The path in the archive, for example `runs/run_1/original.fit`. The folder
+   * is not always the run identifier: a name that is not safe on each disk is
+   * different. A file whose bytes do not match `sha256` has the ending
+   * `.damaged` in the archive.
+   */
   name: Schema.NonEmptyString,
+  /** The hash that the server stored when it got the file. */
   sha256: Schema.NonEmptyString,
   bytes: Count,
   /** Absent for a file with an unknown ending. */
@@ -48,7 +58,7 @@ export type ExportedRunFile = typeof ExportedRunFile.Type;
 export const ExportArchive = Schema.Struct({
   index: Count,
   runCount: Count,
-  /** The exact size of the archive. */
+  /** The size of the archive. It differs only when a file is damaged or gone. */
   bytes: Count,
   /** The path of the archive on the API. */
   href: Schema.NonEmptyString,
@@ -56,10 +66,21 @@ export const ExportArchive = Schema.Struct({
 
 export type ExportArchive = typeof ExportArchive.Type;
 
+/** A run whose files are too large for one ZIP archive. No archive holds them. */
+export const OversizedRun = Schema.Struct({
+  runId: Schema.NonEmptyString,
+  /** The size of its files. */
+  bytes: Count,
+}).annotate({ identifier: "OversizedRun" });
+
+export type OversizedRun = typeof OversizedRun.Type;
+
 /** Response returned by `GET /account/export/archives`. */
 export const ExportArchivesDocument = Schema.Struct({
   version: Version,
   archives: Schema.Array(ExportArchive),
+  /** Absent when the archives hold the files of each run. */
+  oversizedRuns: Schema.optionalKey(Schema.Array(OversizedRun)),
 }).annotate({ identifier: "ExportArchivesDocument" });
 
 export type ExportArchivesDocument = typeof ExportArchivesDocument.Type;
@@ -84,7 +105,7 @@ export type UntrimmedRunSummary = typeof UntrimmedRunSummary.Type;
 /** A run of the export: its summary, its files, and what the run detail shows. */
 export const ExportedRun = Schema.Struct({
   ...RunSummary.fields,
-  /** The files of the run in the archives. A file that is gone is not in the list. */
+  /** The files of the run in the archives. */
   files: Schema.optionalKey(Schema.Array(ExportedRunFile)),
   stepResults: Schema.optionalKey(Schema.Array(RunStepResult)),
   bestEfforts: Schema.optionalKey(Schema.Array(BestEffortRecord)),
@@ -92,6 +113,8 @@ export const ExportedRun = Schema.Struct({
   untrimmed: Schema.optionalKey(UntrimmedRunSummary),
   /** What the runner said about the run. Absent when only the goal race decides `isRace`. */
   raceChoice: Schema.optionalKey(Schema.Boolean),
+  /** The load of the run at a critical power of 1 W. Absent for a run without power. */
+  loadBase: Schema.optionalKey(Schema.Finite),
 }).annotate({ identifier: "ExportedRun" });
 
 export type ExportedRun = typeof ExportedRun.Type;
@@ -103,6 +126,98 @@ export const ExportedRoute = Schema.Struct({
 }).annotate({ identifier: "ExportedRoute" });
 
 export type ExportedRoute = typeof ExportedRoute.Type;
+
+/** A saved workout of the export with the times that the app does not show. */
+export const ExportedWorkout = Schema.Struct({
+  ...SavedWorkout.fields,
+  createdAt: EpochMillis,
+  /** Present for a deleted workout. */
+  deletedAt: Schema.optionalKey(EpochMillis),
+}).annotate({ identifier: "ExportedWorkout" });
+
+export type ExportedWorkout = typeof ExportedWorkout.Type;
+
+/** A scheduled run of the export. */
+export const ExportedScheduledRun = Schema.Struct({
+  ...StoredScheduledRun.fields,
+  createdAt: EpochMillis,
+  /** The place in the plan that a generation gave the run. */
+  planSlot: Schema.optionalKey(Schema.String),
+}).annotate({ identifier: "ExportedScheduledRun" });
+
+export type ExportedScheduledRun = typeof ExportedScheduledRun.Type;
+
+/** One week of a generated plan as the next generation reads it. */
+const PlanCourseWeek = Schema.Struct({
+  start: Schema.Finite,
+  factor: Schema.Finite,
+  budget: Schema.Finite,
+  longKm: Schema.Finite,
+  planned: Schema.Finite,
+  runs: Schema.Array(
+    Schema.Struct({ slot: Schema.String, day: Schema.Finite, load: Schema.Finite }).annotate({
+      identifier: "PlanCourseRun",
+    }),
+  ),
+  kept: Schema.Finite,
+  normalLoad: Schema.Finite,
+  highestLoad: Schema.Finite,
+  lastKm: Schema.Finite,
+  highestKm: Schema.Finite,
+}).annotate({ identifier: "PlanCourseWeek" });
+
+/** The course of a generated plan. Each day is a number of days since 1970-01-01. */
+export const PlanCourse = Schema.Struct({
+  startMonday: Schema.Finite,
+  historyFrom: Schema.Finite,
+  firstRunDay: Schema.optionalKey(Schema.Finite),
+  recentRuns: Schema.Finite,
+  runDays: Schema.Struct({
+    weekdays: Schema.Array(Schema.Finite),
+    longDay: Schema.Finite,
+  }).annotate({ identifier: "PlanCourseRunDays" }),
+  ceiling: Schema.Finite,
+  cut: Schema.optionalKey(
+    Schema.Struct({ share: Schema.Finite, from: Schema.Finite }).annotate({
+      identifier: "PlanCourseCut",
+    }),
+  ),
+  weeks: Schema.Array(PlanCourseWeek),
+}).annotate({ identifier: "PlanCourse" });
+
+/** The last generation of the plan with what it started from. */
+export const ExportedPlanGeneration = Schema.Struct({
+  ...PlanGeneration.fields,
+  /** The day of the generation in the zone of the runner. */
+  day: Schema.String,
+  /** The Monday of week 1. */
+  firstMonday: Schema.String,
+  raceDate: Schema.String,
+  raceDistanceKm: Schema.Finite,
+  adaptations: Schema.Array(PlanAdaptation),
+  course: Schema.optionalKey(PlanCourse),
+}).annotate({ identifier: "ExportedPlanGeneration" });
+
+/** The training plan of the export. */
+export const ExportedPlan = Schema.Struct({
+  ...TrainingPlan.fields,
+  generation: Schema.optionalKey(ExportedPlanGeneration),
+}).annotate({ identifier: "ExportedPlan" });
+
+export type ExportedPlan = typeof ExportedPlan.Type;
+
+/** A stored prediction of the export with the values that it came from. */
+export const ExportedPrediction = Schema.Struct({
+  ...PredictionPoint.fields,
+  ...RacePrediction.fields,
+  /** The start of the run. Absent for a point after a change of the critical power setting. */
+  startedAt: Schema.optionalKey(EpochMillis),
+  cpWatts: Schema.Finite.check(Schema.isGreaterThan(0)),
+  cpSource: Schema.Literals(["manual", "fitted"]),
+  modelVersion: Schema.NonEmptyString,
+}).annotate({ identifier: "ExportedPrediction" });
+
+export type ExportedPrediction = typeof ExportedPrediction.Type;
 
 /** The critical power that the store fitted after one run. */
 export const ExportedCriticalPower = Schema.Struct({
@@ -124,7 +239,11 @@ export const ExportedCriticalPowerSetting = Schema.Struct({
 
 export type ExportedCriticalPowerSetting = typeof ExportedCriticalPowerSetting.Type;
 
-/** A stored row that does not read. The export holds each other row. */
+/**
+ * A stored row that is not in the export, because it does not read or because
+ * it belongs to a row that does not read. The export holds each other row.
+ * The table `run_files` names a file that is gone.
+ */
 export const UnreadableRow = Schema.Struct({
   table: Schema.NonEmptyString,
   id: Schema.String,

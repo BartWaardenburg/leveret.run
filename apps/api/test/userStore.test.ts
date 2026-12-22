@@ -242,7 +242,7 @@ describe("user store SQLite migrations and change counter", () => {
         });
         expect(dup).toEqual({ runId: "run-1", deduplicated: true, changeSeq: 1 });
 
-        const runs = yield* listRuns(sql);
+        const runs = (yield* listRuns(sql)).items;
         expect(runs).toHaveLength(1);
         expect(runs[0]?.id).toBe("run-1");
         expect(runs[0]?.bestPowers).toHaveLength(4);
@@ -483,7 +483,7 @@ describe("user store SQLite migrations and change counter", () => {
         decouplingPct: 3.2,
       });
 
-      const shoesAfterRun = yield* listShoes(sql);
+      const shoesAfterRun = (yield* listShoes(sql)).items;
       expect(shoesAfterRun[0]?.loggedKm).toBeCloseTo(7.5, 2);
 
       const storedRun = yield* getRun(sql, "run-v6");
@@ -564,7 +564,7 @@ describe("user store SQLite migrations and change counter", () => {
         polyline: "encoded_poly",
       });
       expect(route.shape).toBe("loop");
-      expect(yield* listRoutes(sql)).toHaveLength(1);
+      expect((yield* listRoutes(sql)).items).toHaveLength(1);
 
       yield* recordRun(sql, {
         id: "run-v6",
@@ -611,11 +611,11 @@ describe("user store SQLite migrations and change counter", () => {
       });
       expect(stretch.attempts).toHaveLength(1);
       expect(stretch.attempts[0]?.efficiencyWPerBpm).toBeCloseTo(1.875, 3);
-      expect(yield* listStretches(sql)).toHaveLength(1);
+      expect((yield* listStretches(sql)).items).toHaveLength(1);
 
       const deletedRoute = yield* deleteRoute(sql, "route-1");
       expect(deletedRoute?.deletedId).toBe("route-1");
-      expect(yield* listRoutes(sql)).toHaveLength(0);
+      expect((yield* listRoutes(sql)).items).toHaveLength(0);
 
       const defaultSettings = yield* getSettings(sql);
       expect(defaultSettings).toMatchObject({ distanceUnit: "km", cpMode: "auto" });

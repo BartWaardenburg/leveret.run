@@ -10,14 +10,40 @@ A runner can take all data out of Leveret. Three endpoints do this. Each one nee
 
 ## Archives
 
-- An archive holds the original recording and the samples of each run, the oldest run first. `README.txt` in the first archive describes the two Leveret formats.
-- The list of objects in R2 decides which files exist. A file that is gone is not in the document and not in the archive.
-- When R2 fails during the download, the Worker breaks the connection and the file has no ZIP directory. The browser reports a failed download, and no reader takes the part for a complete archive.
-- The list of archives gives the exact size of each archive. The download itself has no `Content-Length`, because the Workers runtime sends a stream in chunks.
-- The Worker reads the files one after the other, at the speed of the download. It never holds a full archive.
-- An import or a delete between two downloads can move a run to another archive. Each archive names its own files.
+An archive is a ZIP file with the original recording and the samples of each run, the oldest run first.
 
-`ARCHIVE_LIMITS` in `apps/api/src/account/exportFiles.ts` sets the size of an archive. The [limits of Cloudflare Workers](https://developers.cloudflare.com/workers/platform/limits/) decide the number of runs. One request can make 1,000 calls to Cloudflare services on the Free plan and 10,000 on the Paid plan. A run needs two reads.
+- The first archive has `README.txt`, which describes the two Leveret formats.
+- The last file of each archive is `files-1.json`, `files-2.json` and so on. It names the run of each folder, and gives the size, the SHA-256 and the status of each file.
+- The user store has the size and the hash of each file. The object store lists its files only for a run from before version 13 of the user store.
+
+### Status of a file
+
+The Worker reads a whole file and compares its size and its SHA-256 with the stored values. The first byte of the file goes out after that check. So bytes under the name of a good file are always good.
+
+| Status | What the archive holds |
+|---|---|
+| `intact` | The file under its own name |
+| `damaged` | The bytes as they are, under a name that ends with `.damaged` |
+| `missing` | Nothing. The object store does not have the file. |
+
+- The JSON document does not read the files, so it does not know the status. When the size of a file is not known either, the document names the file in `unreadable` with the table `run_files`.
+- When R2 fails during the download, the Worker breaks the connection and the file has no ZIP directory. The browser reports a failed download, and no reader takes the part for a complete archive.
+
+### Folders
+
+A folder has the identifier of its run when that name is safe on each disk: lower-case letters, digits, `_` and `-`, at most 64 characters, and no reserved name of Windows. Each other identifier gives a readable part, `~` and a part of its SHA-256. Two runs never share a folder, also not on a disk that ignores case.
+
+### Limits
+
+`ARCHIVE_LIMITS` in `apps/api/src/account/exportFiles.ts` sets the size of an archive.
+
+- An archive has at most 400 runs. The [limits of Cloudflare Workers](https://developers.cloudflare.com/workers/platform/limits/) decide this number. One request can make 1,000 calls to Cloudflare services on the Free plan and 10,000 on the Paid plan. A run needs two reads.
+- An archive has at most 1 GiB. This counts all bytes of the ZIP file: the files, their names and headers, the text file and the list of files.
+- A run above 1 GiB gets its own archive. A ZIP file without the ZIP64 extension has at most 4 GiB. No archive holds a run above that, and `oversizedRuns` names it.
+
+The list of archives gives the size of each archive. The size differs only when a file is damaged or missing. The download has no `Content-Length`, because the Workers runtime sends a stream in chunks. The Worker reads the files one after the other, at the speed of the download, and never holds a full archive.
+
+An import or a delete between two downloads can move a run to another archive. Each archive names its own files.
 
 ## Tables of the user store
 
@@ -39,10 +65,21 @@ A runner can take all data out of Leveret. Three endpoints do this. Each one nee
 | `run_files` | No. It holds the place, the size and the hash of each file, which `runs` names. |
 | `account_deletion`, `store_meta` | No. They hold the state of the server. |
 
-A row that does not read is not in its list. `unreadable` names its table and its identifier, and the export holds each other row. Settings that do not read appear as the default settings.
+Some columns of an exported table stay out:
+
+| Column | Why |
+|---|---|
+| `runs.original_object_key`, `runs.sample_object_key` | The place of a file in the object store. `files` names the file in the archive. |
+| `cp_history.id`, `cp_history.change_seq` | A key and a counter of the server. The date and the run name the row. |
+| `stretch_attempts.change_seq` | A counter of the server. The stretch has its own. |
+| `user_settings.id`, `training_plan.id` | Always 1, because the table has one row. |
+
+Each row of an exported table is in the document or in `unreadable`, which gives its table and its identifier. A row is in `unreadable` when it does not read, or when the run or the stretch that shows it does not read. The export holds each other row. Settings that do not read appear as the default settings.
+
+The lists of runs, routes, stretches, shoes, workouts and scheduled runs do the same for a client. They leave out a row that does not read and name it in `unreadableIds`. The row is not deleted, so a client keeps what it has for that identifier.
 
 ## Tables of the accounts database
 
 No table of the accounts database is in the export. `users`, `passkeys`, `sessions`, `devices`, `webauthn_challenges`, `watch_link_codes` and `mcp_tokens` hold how a person signs in, and some rows are secrets. `security_events`, `mcp_audit`, `rate_limits`, `account_deletion_queue` and `account_purges` are records of the server.
 
-A test in `apps/api/test/accountExport.test.ts` fails for a new table without a decision.
+A test in `apps/api/test/accountExport.test.ts` fails for a new table or a new column without a decision.

@@ -7,19 +7,20 @@ import {
   ExportArchive,
   ExportedCriticalPower,
   ExportedCriticalPowerSetting,
+  ExportedPlan,
+  ExportedPrediction,
   ExportedRoute,
   ExportedRun,
+  ExportedScheduledRun,
+  ExportedWorkout,
+  OversizedRun,
   UnreadableRow,
 } from "./AccountExport.ts";
 import { SessionScope } from "./Auth.ts";
-import { TrainingPlan } from "./Plan.ts";
-import { PredictionPoint } from "./Prediction.ts";
-import { StoredScheduledRun } from "./ScheduledRuns.ts";
 import { UserSettings } from "./Settings.ts";
 import { Shoe } from "./Shoes.ts";
 import { PersonalStretch } from "./Stretches.ts";
 import { EpochMillis } from "./Time.ts";
-import { SavedWorkout } from "./Workouts.ts";
 
 /** Version of account lifecycle documents. */
 export const ACCOUNT_DOCUMENT_VERSION = 1;
@@ -69,22 +70,24 @@ export const AccountExportDocument = Schema.Struct({
   shoes: Schema.Array(Shoe),
   routes: Schema.Array(ExportedRoute),
   stretches: Schema.Array(PersonalStretch),
-  plan: Schema.NullOr(TrainingPlan),
+  plan: Schema.NullOr(ExportedPlan),
   runs: Schema.Array(ExportedRun),
   /** The saved workouts with the deleted ones. */
-  workouts: Schema.Array(SavedWorkout),
-  scheduledRuns: Schema.Array(StoredScheduledRun),
+  workouts: Schema.Array(ExportedWorkout),
+  scheduledRuns: Schema.Array(ExportedScheduledRun),
   /**
    * The stored predictions for each distance, oldest first. The archive of
    * an older server has none.
    */
-  predictions: Schema.optionalKey(Schema.Array(PredictionPoint)),
+  predictions: Schema.optionalKey(Schema.Array(ExportedPrediction)),
   /** The critical power after each run, oldest first. */
   criticalPowerHistory: Schema.optionalKey(Schema.Array(ExportedCriticalPower)),
   criticalPowerSettings: Schema.optionalKey(Schema.Array(ExportedCriticalPowerSetting)),
   /** The ZIP archives with the files of the runs. */
   archives: Schema.optionalKey(Schema.Array(ExportArchive)),
-  /** The stored rows that the export could not read. */
+  /** Absent when the archives hold the files of each run. */
+  oversizedRuns: Schema.optionalKey(Schema.Array(OversizedRun)),
+  /** The stored rows that are not in the export. */
   unreadable: Schema.optionalKey(Schema.Array(UnreadableRow)),
 }).annotate({ identifier: "AccountExportDocument" });
 

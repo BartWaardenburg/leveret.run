@@ -18,12 +18,16 @@ import { RECORDING_FORMAT_VERSION } from "@leveret/contract/Recording";
 import {
   RUN_DOCUMENT_VERSION,
   type RunSampleColumnsDocument,
+  RunSummary,
   type RunWeather,
   type StravaActivityUpload,
   type StravaImportResult,
 } from "@leveret/contract/Runs";
 import type { PlannedForRun } from "@leveret/contract/ScheduledRuns";
 import type { PredictionEffect } from "@leveret/contract/Prediction";
+import { SavedRoute } from "@leveret/contract/Routes";
+import { Shoe } from "@leveret/contract/Shoes";
+import { PersonalStretch } from "@leveret/contract/Stretches";
 import { DEFAULT_MCP_SCOPES, MCP_DOCUMENT_VERSION } from "@leveret/contract/Mcp";
 import {
   decodeSampleColumns,
@@ -49,6 +53,7 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import { identity } from "effect/Function";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Etag from "effect/http/Etag";
 import type * as HttpPlatform from "effect/http/HttpPlatform";
@@ -67,7 +72,12 @@ import * as Str from "effect/String";
 import { decodeBase64Bytes, randomToken, sha256HexString } from "../auth/crypto.ts";
 import type { PasskeyAuthService } from "../auth/service.ts";
 import { toExportDocument } from "../account/exportDocument.ts";
-import { listArchives, openArchive, readRunFiles, runFiles } from "../account/exportFiles.ts";
+import {
+  listArchives,
+  openArchive,
+  readRunFiles,
+  resolveRunFiles,
+} from "../account/exportFiles.ts";
 import {
   accountPurgeStarted,
   dequeueAccountDeletion,
@@ -96,7 +106,7 @@ import { toPlannedForRun } from "../plan/present.ts";
 import { toPredictionDocument } from "../prediction/document.ts";
 import { noWeather, type WeatherLookup } from "../weather/WeatherKit.ts";
 import { requestDecodingLayer } from "./requestDecoding.ts";
-import { planInputProblem, settingsInputProblem, toRunSummary } from "./documents.ts";
+import { planInputProblem, presentList, settingsInputProblem, toRunSummary } from "./documents.ts";
 import type { TileBackend } from "./tileRoutes.ts";
 import { DeletedRunIdError } from "../userStore/schema.ts";
 import type {
@@ -116,6 +126,7 @@ import type {
   StoredCreateShoeInput,
   StoredCreateStretchInput,
   StoredFitnessReport,
+  StoredList,
   StoredPlan,
   StoredPutPlanInput,
   StoredRecordsReport,
@@ -170,7 +181,7 @@ export interface ApiBackend {
     userId: string,
     input: RecordRunInput,
   ) => Effect.Effect<RecordWatchRecordingResult, InternalError>;
-  readonly listRuns: (userId: string) => Effect.Effect<ReadonlyArray<StoredRun>, InternalError>;
+  readonly listRuns: (userId: string) => Effect.Effect<StoredList<StoredRun>, InternalError>;
   readonly getRun: (
     userId: string,
     runId: string,
@@ -212,7 +223,7 @@ export interface ApiBackend {
     userId: string,
     nowMs: number,
   ) => Effect.Effect<StoredRecordsReport, InternalError>;
-  readonly listShoes: (userId: string) => Effect.Effect<ReadonlyArray<StoredShoe>, InternalError>;
+  readonly listShoes: (userId: string) => Effect.Effect<StoredList<StoredShoe>, InternalError>;
   readonly createShoe: (
     userId: string,
     id: string,
@@ -223,7 +234,7 @@ export interface ApiBackend {
     shoeId: string,
     patch: StoredUpdateShoeInput,
   ) => Effect.Effect<StoredShoe | null, InternalError>;
-  readonly listRoutes: (userId: string) => Effect.Effect<ReadonlyArray<StoredRoute>, InternalError>;
+  readonly listRoutes: (userId: string) => Effect.Effect<StoredList<StoredRoute>, InternalError>;
   readonly createRoute: (
     userId: string,
     id: string,
@@ -235,7 +246,7 @@ export interface ApiBackend {
   ) => Effect.Effect<DeleteEntityResult | null, InternalError>;
   readonly listStretches: (
     userId: string,
-  ) => Effect.Effect<ReadonlyArray<StoredStretch>, InternalError>;
+  ) => Effect.Effect<StoredList<StoredStretch>, InternalError>;
   readonly createStretch: (
     userId: string,
     id: string,
@@ -878,7 +889,7 @@ export const makeApiRoutes = (
       .handle("importStrava", ({ payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const runs = yield* backend.listRuns(session.userId);
+          const { items: runs } = yield* backend.listRuns(session.userId);
           const known: Array<KnownRun> = Arr.map(runs, (run) => ({
             id: run.id,
             sourceId: run.sourceId,
@@ -1044,10 +1055,8 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const runs = yield* backend.listRuns(session.userId);
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            runs: Arr.map(runs, toRunSummary),
-          };
+          const { items, unreadable } = presentList(runs, RunSummary, toRunSummary);
+          return { version: RUN_DOCUMENT_VERSION, runs: items, ...unreadable };
         }),
       )
       .handle("detail", ({ params }) =>
@@ -1088,7 +1097,7 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           if (payload.shoeId !== undefined && payload.shoeId !== null) {
-            const shoes = yield* backend.listShoes(session.userId);
+            const { items: shoes } = yield* backend.listShoes(session.userId);
             if (!Arr.some(shoes, (s) => s.id === payload.shoeId)) {
               return yield* new BadRequestError({
                 message: `Shoe ${payload.shoeId} does not exist.`,
@@ -1459,10 +1468,8 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const shoes = yield* backend.listShoes(session.userId);
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            shoes: Arr.fromIterable(shoes),
-          };
+          const { items, unreadable } = presentList(shoes, Shoe, identity);
+          return { version: RUN_DOCUMENT_VERSION, shoes: items, ...unreadable };
         }),
       )
       .handle("create", ({ payload }) =>
@@ -1497,10 +1504,8 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const routes = yield* backend.listRoutes(session.userId);
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            routes: Arr.fromIterable(routes),
-          };
+          const { items, unreadable } = presentList(routes, SavedRoute, identity);
+          return { version: RUN_DOCUMENT_VERSION, routes: items, ...unreadable };
         }),
       )
       .handle("create", ({ payload }) =>
@@ -1557,17 +1562,15 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const stretches = yield* backend.listStretches(session.userId);
-          return {
-            version: RUN_DOCUMENT_VERSION,
-            stretches: Arr.fromIterable(stretches),
-          };
+          const { items, unreadable } = presentList(stretches, PersonalStretch, identity);
+          return { version: RUN_DOCUMENT_VERSION, stretches: items, ...unreadable };
         }),
       )
       .handle("create", ({ payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           if (payload.routeId !== undefined && payload.routeId !== null) {
-            const routes = yield* backend.listRoutes(session.userId);
+            const { items: routes } = yield* backend.listRoutes(session.userId);
             if (!Arr.some(routes, (r) => r.id === payload.routeId)) {
               return yield* new BadRequestError({
                 message: `Route ${payload.routeId} does not exist.`,
@@ -1575,7 +1578,7 @@ export const makeApiRoutes = (
             }
           }
           if (payload.attempts !== undefined && payload.attempts.length > 0) {
-            const runs = yield* backend.listRuns(session.userId);
+            const { items: runs } = yield* backend.listRuns(session.userId);
             const runIds = new Set(Arr.map(runs, (r) => r.id));
             for (const attempt of payload.attempts) {
               if (!runIds.has(attempt.runId)) {
@@ -1691,7 +1694,7 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const source = yield* backend.getExportSource(session.userId);
-          const files = runFiles(source.objects, yield* backend.listRunObjectSizes(session.userId));
+          const files = yield* resolveRunFiles(backend, session.userId, source.objects);
           return toExportDocument(
             source,
             files,
@@ -1704,7 +1707,7 @@ export const makeApiRoutes = (
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const files = yield* readRunFiles(backend, session.userId);
-          return { version: ACCOUNT_DOCUMENT_VERSION, archives: yield* listArchives(files) };
+          return { version: ACCOUNT_DOCUMENT_VERSION, ...(yield* listArchives(files)) };
         }),
       )
       .handle("exportFiles", ({ query }) =>

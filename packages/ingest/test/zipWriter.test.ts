@@ -8,7 +8,14 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { readZipEntries, readZipEntry, ZipError, zipSourceFromBytes } from "../src/Zip.ts";
-import { makeZip, MAX_ZIP_BYTES, MAX_ZIP_ENTRIES, type ZipFile } from "../src/ZipWriter.ts";
+import {
+  makeZip,
+  MAX_ZIP_BYTES,
+  MAX_ZIP_ENTRIES,
+  ZIP_END_BYTES,
+  zipEntryBytes,
+  type ZipFile,
+} from "../src/ZipWriter.ts";
 
 const MODIFIED_AT = Date.UTC(2026, 11, 21, 7, 30, 14);
 
@@ -16,7 +23,7 @@ const fileOf = (path: string, bytes: Uint8Array): ZipFile => ({
   path,
   size: bytes.byteLength,
   modifiedAtMs: MODIFIED_AT,
-  read: Effect.succeed(bytes),
+  read: Effect.succeed({ path, bytes }),
 });
 
 const text = (value: string): Uint8Array => new TextEncoder().encode(value);
@@ -86,7 +93,7 @@ describe("makeZip", () => {
       expect(Arr.map(entries, (entry) => entry.path)).toEqual(Arr.map(FILES, (file) => file.path));
       for (const [entry, file] of Arr.zip(entries, FILES)) {
         expect(entry.uncompressedSize).toBe(file.size);
-        expect(yield* readZipEntry(source, entry)).toEqual(yield* file.read);
+        expect(yield* readZipEntry(source, entry)).toEqual((yield* file.read)?.bytes);
       }
     }),
   );
@@ -113,7 +120,7 @@ describe("makeZip", () => {
               file.path,
               file.size,
               [2026, 12, 21, 7, 30, 14],
-              yield* sha256(yield* file.read),
+              yield* sha256((yield* file.read)?.bytes ?? new Uint8Array(0)),
             ];
           }),
         ),
@@ -158,12 +165,13 @@ describe("makeZip", () => {
     Effect.gen(function* () {
       const file = fileOf("runs/a/samples.bin", text("a"));
       expect(yield* Effect.flip(makeZip([file, file]))).toBeInstanceOf(ZipError);
+      expect(yield* Effect.flip(makeZip([fileOf("", text("a"))]))).toBeInstanceOf(ZipError);
     }),
   );
 
   for (const [name, read] of [
     ["does not read", Effect.fail("R2 is down")],
-    ["has another size than announced", Effect.succeed(text("short"))],
+    ["has another size than announced", Effect.succeed({ path: "second", bytes: text("short") })],
   ] as const) {
     it.effect(`fails without a directory when a file ${name}`, () =>
       Effect.gen(function* () {
@@ -184,6 +192,42 @@ describe("makeZip", () => {
     );
   }
 
+  it.effect("leaves out a file that is gone, and writes another size under another path", () =>
+    Effect.gen(function* () {
+      const { bytes, size } = yield* collect([
+        { ...fileOf("first", text("first")), read: Effect.succeed(null) },
+        {
+          ...fileOf("second", text("second")),
+          read: Effect.succeed({ path: "second.damaged", bytes: text("half") }),
+        },
+        fileOf("third", text("third")),
+      ]);
+      expect(bytes.byteLength).not.toBe(size);
+      const source = zipSourceFromBytes(bytes);
+      const entries = yield* readZipEntries(source);
+      expect(Arr.map(entries, ({ path }) => path)).toEqual(["second.damaged", "third"]);
+      expect(yield* Effect.forEach(entries, (entry) => readZipEntry(source, entry))).toEqual([
+        text("half"),
+        text("third"),
+      ]);
+    }),
+  );
+
+  it.effect("fails when a file takes the path of another one", () =>
+    Effect.gen(function* () {
+      const file = fileOf("a", text("a"));
+      const { stream } = yield* makeZip([file, { ...file, path: "b" }]);
+      expect(yield* Effect.flip(Stream.runDrain(stream))).toBeInstanceOf(ZipError);
+    }),
+  );
+
+  it.effect("tells the bytes of a file with its header and its line in the directory", () =>
+    Effect.gen(function* () {
+      const sizes = Arr.map(FILES, ({ path, size }) => zipEntryBytes(path, size));
+      expect((yield* makeZip(FILES)).size).toBe(Arr.reduce(sizes, ZIP_END_BYTES, (a, b) => a + b));
+    }),
+  );
+
   it.effect("reads a file only after the reader took the one before it", () =>
     Effect.gen(function* () {
       const events: Array<string> = [];
@@ -191,7 +235,7 @@ describe("makeZip", () => {
         ...fileOf(path, text(path)),
         read: Effect.sync(() => {
           events.push(`read ${path}`);
-          return text(path);
+          return { path, bytes: text(path) };
         }),
       });
       const { stream } = yield* makeZip([traced("a"), traced("b"), traced("c")]);

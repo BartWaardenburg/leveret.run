@@ -36,6 +36,7 @@ import {
   type PreparedSource,
   PlanWriteError,
   type SqlRow,
+  type StoredList,
   UserStoreError,
   type UserStoreMigrationError,
   type UserStoreSql,
@@ -46,8 +47,8 @@ import {
   latestFittedCpWatts,
   migrateStore,
   readCpHistory,
+  readableList,
   readableRow,
-  readableRows,
   readTimeZone,
 } from "./store.ts";
 import { readWorkout, WorkoutJson } from "./workouts.ts";
@@ -132,16 +133,21 @@ const readScheduledRun = <R>(
     return Option.isNone(first) ? null : yield* decodeScheduledRun(first.value);
   });
 
-/** The recorded run of a scheduled run. It is not in a JSON column, so it always decodes. */
+/** The columns that a delete needs. They hold no JSON, so they decode also in a corrupt row. */
 const RawLinkRow = Schema.Struct({
   run_id: Schema.NullOr(Schema.String),
+  revision: Schema.Finite,
 });
 
 /** A row before a write. A row that does not decode takes only a delete. */
 type StoredRow =
   | { readonly state: "none" }
   | { readonly state: "readable"; readonly run: StoredScheduledRun }
-  | { readonly state: "unreadable"; readonly runId: string | undefined };
+  | {
+      readonly state: "unreadable";
+      readonly runId: string | undefined;
+      readonly revision: number;
+    };
 
 /** Reads the row of a scheduled run before a write. A failure of the query still fails. */
 const readStoredRow = <R>(
@@ -158,7 +164,7 @@ const readStoredRow = <R>(
       return { state: "readable", run: run.value };
     }
     const row = yield* decodeRow(RawLinkRow, "scheduledRuns.link", first.value);
-    return { state: "unreadable", runId: row.run_id ?? undefined };
+    return { state: "unreadable", runId: row.run_id ?? undefined, revision: row.revision };
   });
 
 /** The `change_seq` of the delete of a scheduled run, or `null` for an identifier without a delete. */
@@ -442,7 +448,10 @@ const putOne = <R>(
     }
     const row = yield* readStoredRow(sql, id);
     if (row.state === "unreadable") {
-      return yield* invalid(id, "the stored run does not read. Delete it and plan it again.");
+      return yield* invalid(
+        id,
+        `the stored run does not read. Delete its revision ${row.revision} and plan it again.`,
+      );
     }
     const stored = row.state === "readable" ? row.run : null;
     if (stored !== null && isSameContent(request, stored)) {
@@ -455,22 +464,25 @@ const putOne = <R>(
     yield* writeScheduledRun(sql, id, request, stored, nowMs);
   });
 
-const linkedRunOf = (row: StoredRow): string | undefined => {
+/** The revision and the recorded run of a stored row, or `null` without a row. */
+const deletableOf = (
+  row: StoredRow,
+): { readonly revision: number; readonly runId: string | undefined } | null => {
   switch (row.state) {
     case "none":
-      return undefined;
+      return null;
     case "readable":
-      return row.run.runId;
+      return { revision: row.run.revision, runId: row.run.runId };
     case "unreadable":
-      return row.runId;
+      return { revision: row.revision, runId: row.runId };
   }
 };
 
 /**
  * Deletes one run. The tombstone closes the identifier, also for a run that
  * the store never had, so a repeat of the delete never removes a later run.
- * No list shows the revision of a row that does not decode, so the delete of
- * such a row does not check it.
+ * A delete from another revision conflicts, also for a row that does not
+ * decode, because the client did not see the last change of that run.
  */
 const deleteOne = <R>(
   sql: UserStoreSql<R>,
@@ -482,12 +494,12 @@ const deleteOne = <R>(
     if ((yield* readDeleteSeq(sql, id)) !== null) {
       return;
     }
-    const row = yield* readStoredRow(sql, id);
-    if (row.state === "readable" && row.run.revision !== baseRevision) {
+    const stored = deletableOf(yield* readStoredRow(sql, id));
+    if (stored !== null && stored.revision !== baseRevision) {
       return yield* conflict(id);
     }
     const changeSeq = yield* incrementChangeSeq(sql);
-    yield* moveRunLink(sql, id, linkedRunOf(row), undefined, changeSeq);
+    yield* moveRunLink(sql, id, stored?.runId, undefined, changeSeq);
     yield* sql.exec("DELETE FROM scheduled_runs WHERE id = ?", [id]);
     yield* sql.exec(
       "INSERT INTO deleted_scheduled_runs (id, deleted_at, change_seq) VALUES (?, ?, ?)",
@@ -575,7 +587,7 @@ export const applyScheduledRuns = <R>(
 export const listScheduledRuns = <R>(
   sql: UserStoreSql<R>,
   range: DateRange | null,
-): Effect.Effect<ReadonlyArray<StoredScheduledRun>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<StoredList<StoredScheduledRun>, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql);
     const rows =
@@ -585,7 +597,7 @@ export const listScheduledRuns = <R>(
             "SELECT * FROM scheduled_runs WHERE date >= ? AND date <= ? ORDER BY date ASC, id ASC",
             [range.from, range.to],
           );
-    return yield* readableRows(rows, decodeScheduledRun);
+    return yield* readableList(rows, decodeScheduledRun);
   });
 
 const readSpeedMps = <R>(
@@ -662,7 +674,7 @@ export const getPreparedSource = <R>(
         from: context.today,
         to: addDays(context.today, PREPARED_DAYS_AHEAD),
       });
-      const runs = Arr.filter(listed, (run) => run.status === "planned");
+      const runs = Arr.filter(listed.items, (run) => run.status === "planned");
       const routeIds = Arr.dedupe(
         Arr.filter(
           Arr.map(runs, (run) => run.routeId),

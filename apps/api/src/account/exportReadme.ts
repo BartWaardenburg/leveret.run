@@ -11,8 +11,14 @@ const columnLine = ({ id, key, scale }: (typeof COLUMN_SPECS)[number]): string =
 /** The text names each column in the order of the sample format. */
 export const EXPORT_README: string = Arr.join(
   [
-    "runs/<run identifier>/original.*    the file from the watch or from the import",
-    "runs/<run identifier>/samples.bin   one sample per second",
+    "runs/<folder>/original.*    the file from the watch or from the import",
+    "runs/<folder>/samples.bin   one sample per second",
+    "files-1.json                the run identifier of each folder, and the files of this archive",
+    "",
+    "The status of a file in files-1.json",
+    "  intact     the bytes match the SHA-256 that Leveret stored with the run",
+    "  damaged    the bytes do not match, and the name of the file ends with .damaged",
+    "  missing    Leveret does not have the file any more, so the archive does not hold it",
     "",
     "original.lvrr: leveret-recording-1",
     "  bytes 0 to 3    the letters LVRR",

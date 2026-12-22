@@ -2,7 +2,8 @@
  * A ZIP archive writer for the account export. It stores each file without
  * compression, reads the files one after another, and holds one file in
  * memory. The size of each file is known before the first byte, so the size
- * of the archive is known too, and each header is complete.
+ * of the archive is known too. A file that turns out to be gone or damaged
+ * can leave the archive or take another path, and only then the size differs.
  *
  * The writer has no ZIP64. It refuses an archive above the limits of the
  * plain format, so the caller must split. It never writes a broken archive.
@@ -21,15 +22,25 @@ import {
   ZipError,
 } from "./Zip.ts";
 
-/** One file of an archive. `read` runs when the stream reaches the file. */
+/** What the archive gets for a file. */
+export interface ZipContent {
+  readonly path: string;
+  readonly bytes: Uint8Array;
+}
+
+/**
+ * One file of an archive. `read` runs when the stream reaches the file, and
+ * gives `null` for a file that leaves the archive. Bytes of another size than
+ * `size` need another path than `path`.
+ */
 export interface ZipFile<E = never, R = never> {
   readonly path: string;
   readonly size: number;
   readonly modifiedAtMs: number;
-  readonly read: Effect.Effect<Uint8Array, E, R>;
+  readonly read: Effect.Effect<ZipContent | null, E, R>;
 }
 
-/** An archive with its exact size in bytes. */
+/** An archive with its size in bytes when each file gives its planned path and size. */
 export interface ZipArchive<E, R> {
   readonly size: number;
   readonly stream: Stream.Stream<Uint8Array, E | ZipError, R>;
@@ -43,7 +54,9 @@ export const MAX_ZIP_BYTES = U32_SENTINEL - 1;
 
 const LOCAL_HEADER_BYTES = 30;
 const CENTRAL_HEADER_BYTES = 46;
-const END_BYTES = 22;
+
+/** The bytes of the end record. An archive without a file has only these. */
+export const ZIP_END_BYTES = 22;
 
 /** The extra field with the UTC time of the file. The DOS time has no time zone. */
 const TIMESTAMP_ID = 0x5455;
@@ -90,10 +103,12 @@ const dosDateTime = (epochMs: number): { readonly date: number; readonly time: n
   };
 };
 
-/** A file with its encoded name and its place in the archive. */
-interface PlannedFile<E, R> {
-  readonly file: ZipFile<E, R>;
+/** A file in the archive with its place and its checksum. */
+interface WrittenFile {
   readonly name: Uint8Array;
+  readonly size: number;
+  readonly crc: number;
+  readonly modifiedAtMs: number;
   readonly offset: number;
 }
 
@@ -120,21 +135,17 @@ const fieldWriter = (bytes: Uint8Array) => {
 type FieldWriter = ReturnType<typeof fieldWriter>;
 
 /** The fields that a local header and a directory entry share, from the version to the lengths. */
-const writeCommonFields = <E, R>(
-  out: FieldWriter,
-  { file, name }: PlannedFile<E, R>,
-  crc: number,
-): void => {
+const writeCommonFields = (out: FieldWriter, file: WrittenFile): void => {
   const { date, time } = dosDateTime(file.modifiedAtMs);
   out.u16(VERSION_NEEDED);
   out.u16(UTF8_FLAG);
   out.u16(METHOD_STORED);
   out.u16(time);
   out.u16(date);
-  out.u32(crc);
+  out.u32(file.crc);
   out.u32(file.size);
   out.u32(file.size);
-  out.u16(name.byteLength);
+  out.u16(file.name.byteLength);
   out.u16(TIMESTAMP_BYTES);
 };
 
@@ -147,66 +158,117 @@ const writeTimestamp = (out: FieldWriter, epochMs: number): void => {
   out.u32(seconds);
 };
 
-const localHeader = <E, R>(planned: PlannedFile<E, R>, crc: number): Uint8Array => {
-  const bytes = new Uint8Array(LOCAL_HEADER_BYTES + planned.name.byteLength + TIMESTAMP_BYTES);
+const localHeader = (file: WrittenFile): Uint8Array => {
+  const bytes = new Uint8Array(LOCAL_HEADER_BYTES + file.name.byteLength + TIMESTAMP_BYTES);
   const out = fieldWriter(bytes);
   out.u32(LOCAL_SIGNATURE);
-  writeCommonFields(out, planned, crc);
-  out.bytes(planned.name);
-  writeTimestamp(out, planned.file.modifiedAtMs);
+  writeCommonFields(out, file);
+  out.bytes(file.name);
+  writeTimestamp(out, file.modifiedAtMs);
   return bytes;
 };
 
 const directoryBytes = (name: Uint8Array): number =>
   CENTRAL_HEADER_BYTES + name.byteLength + TIMESTAMP_BYTES;
 
+const encodeName = (path: string): Uint8Array => new TextEncoder().encode(path);
+
+const isEntryName = (name: Uint8Array): boolean =>
+  name.byteLength > 0 && name.byteLength <= U16_SENTINEL;
+
+/** The bytes of a file in an archive: its header, its content and its line in the directory. */
+export const zipEntryBytes = (path: string, size: number): number => {
+  const name = encodeName(path);
+  return LOCAL_HEADER_BYTES + name.byteLength + TIMESTAMP_BYTES + size + directoryBytes(name);
+};
+
 /** The central directory and the end record. */
-const directory = <E, R>(
-  planned: ReadonlyArray<PlannedFile<E, R>>,
-  crcs: ReadonlyArray<number>,
-  start: number,
-): Uint8Array => {
-  const size = Arr.reduce(planned, 0, (sum, { name }) => sum + directoryBytes(name));
-  const bytes = new Uint8Array(size + END_BYTES);
+const directory = (files: ReadonlyArray<WrittenFile>, start: number): Uint8Array => {
+  const size = Arr.reduce(files, 0, (sum, { name }) => sum + directoryBytes(name));
+  const bytes = new Uint8Array(size + ZIP_END_BYTES);
   const out = fieldWriter(bytes);
-  Arr.forEach(planned, (entry, index) => {
+  for (const file of files) {
     out.u32(CENTRAL_SIGNATURE);
     out.u16(VERSION_MADE_BY);
-    writeCommonFields(out, entry, crcs[index] ?? 0);
+    writeCommonFields(out, file);
     // No comment, disk 0, no internal attributes.
     out.u16(0);
     out.u16(0);
     out.u16(0);
     out.u32((FILE_MODE << 16) >>> 0);
-    out.u32(entry.offset);
-    out.bytes(entry.name);
-    writeTimestamp(out, entry.file.modifiedAtMs);
-  });
+    out.u32(file.offset);
+    out.bytes(file.name);
+    writeTimestamp(out, file.modifiedAtMs);
+  }
   out.u32(EOCD_SIGNATURE);
   out.u16(0);
   out.u16(0);
-  out.u16(planned.length);
-  out.u16(planned.length);
+  out.u16(files.length);
+  out.u16(files.length);
   out.u32(size);
   out.u32(start);
   out.u16(0);
   return bytes;
 };
 
-/** Reads one file, and fails when it does not have the size that the archive announced. */
-const readPlanned = <E, R>(file: ZipFile<E, R>): Effect.Effect<Uint8Array, E | ZipError, R> =>
+/** Adds files one after another and refuses a file that would break the archive. */
+const archiveWriter = () => {
+  const paths = new Set<string>();
+  const written: Array<WrittenFile> = [];
+  let offset = 0;
+  let total = ZIP_END_BYTES;
+  return {
+    /** The chunks of one file. */
+    add: (
+      { path, bytes }: ZipContent,
+      modifiedAtMs: number,
+    ): Effect.Effect<ReadonlyArray<Uint8Array>, ZipError> => {
+      const name = encodeName(path);
+      if (paths.has(path) || !isEntryName(name)) {
+        return Effect.fail(pathError(path));
+      }
+      total += zipEntryBytes(path, bytes.byteLength);
+      if (total > MAX_ZIP_BYTES) {
+        return Effect.fail(sizeError(total));
+      }
+      const file = { name, size: bytes.byteLength, crc: crc32(bytes), modifiedAtMs, offset };
+      const header = localHeader(file);
+      paths.add(path);
+      written.push(file);
+      offset += header.byteLength + bytes.byteLength;
+      return Effect.succeed([header, bytes]);
+    },
+    end: (): Uint8Array => directory(written, offset),
+  };
+};
+
+const pathError = (path: string): ZipError =>
+  new ZipError({ message: `The path "${path}" is empty, too long or not unique.` });
+
+const sizeError = (size: number): ZipError =>
+  new ZipError({
+    message: `An archive has at most ${MAX_ZIP_BYTES} bytes, and this one has ${size}.`,
+  });
+
+/** Reads one file. Bytes under the planned path must have the planned size. */
+const readPlanned = <E, R>(
+  file: ZipFile<E, R>,
+): Effect.Effect<ZipContent | null, E | ZipError, R> =>
   Effect.filterOrFail(
     file.read,
-    (bytes) => bytes.byteLength === file.size,
-    (bytes) =>
-      new ZipError({ message: `${file.path} has ${bytes.byteLength} bytes and not ${file.size}.` }),
+    (content) =>
+      content === null || content.path !== file.path || content.bytes.byteLength === file.size,
+    (content) =>
+      new ZipError({
+        message: `${file.path} has ${content?.bytes.byteLength ?? 0} bytes and not ${file.size}.`,
+      }),
   );
 
 /**
  * Plans an archive of `files` in the given order. It fails before the first
  * byte when the files do not fit in one archive or two files have one path.
- * The stream fails when a file does not read or has another size. A failed
- * stream has no directory, so no reader takes the part for an archive.
+ * The stream fails when a read fails or gives another size. A failed stream
+ * has no directory, so no reader takes the part for an archive.
  */
 export const makeZip = <E, R>(
   files: ReadonlyArray<ZipFile<E, R>>,
@@ -217,44 +279,33 @@ export const makeZip = <E, R>(
         message: `An archive holds at most ${MAX_ZIP_ENTRIES} files, and this one has ${files.length}.`,
       });
     }
-    const encoder = new TextEncoder();
     const paths = new Set<string>();
-    const planned: Array<PlannedFile<E, R>> = [];
-    let start = 0;
-    let end = END_BYTES;
-    for (const file of files) {
-      const name = encoder.encode(file.path);
-      if (name.byteLength === 0 || name.byteLength > U16_SENTINEL || paths.has(file.path)) {
-        return yield* new ZipError({
-          message: `The path "${file.path}" is empty, too long or not unique.`,
-        });
+    let size = ZIP_END_BYTES;
+    for (const { path, size: bytes } of files) {
+      if (paths.has(path) || !isEntryName(encodeName(path))) {
+        return yield* pathError(path);
       }
-      paths.add(file.path);
-      planned.push({ file, name, offset: start });
-      start += LOCAL_HEADER_BYTES + name.byteLength + TIMESTAMP_BYTES + file.size;
-      end += directoryBytes(name);
+      paths.add(path);
+      size += zipEntryBytes(path, bytes);
     }
-    const directoryStart = start;
-    const size = start + end;
     if (size > MAX_ZIP_BYTES) {
-      return yield* new ZipError({
-        message: `An archive has at most ${MAX_ZIP_BYTES} bytes, and this one has ${size}.`,
-      });
+      return yield* sizeError(size);
     }
     const stream = Stream.suspend(() => {
-      const crcs: Array<number> = [];
-      const entries = Stream.flatMap(Stream.fromIterable(planned), (entry) =>
+      const writer = archiveWriter();
+      const entries = Stream.flatMap(Stream.fromIterable(files), (file) =>
         Stream.unwrap(
-          Effect.map(readPlanned(entry.file), (bytes) => {
-            const crc = crc32(bytes);
-            crcs.push(crc);
-            return Stream.make(localHeader(entry, crc), bytes);
+          Effect.gen(function* () {
+            const content = yield* readPlanned(file);
+            return content === null
+              ? Stream.empty
+              : Stream.fromIterable(yield* writer.add(content, file.modifiedAtMs));
           }),
         ),
       );
       return Stream.concat(
         entries,
-        Stream.suspend(() => Stream.make(directory(planned, crcs, directoryStart))),
+        Stream.suspend(() => Stream.make(writer.end())),
       );
     });
     return { size, stream };

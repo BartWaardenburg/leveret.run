@@ -519,7 +519,7 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
           "u1/runs/run-high-cp/original.fit",
         ]);
 
-        const stretchesAfter = yield* listStretches(sql);
+        const stretchesAfter = (yield* listStretches(sql)).items;
         expect(stretchesAfter[0]?.routeId).toBeNull();
         expect(stretchesAfter[0]?.attempts).toHaveLength(0);
 
@@ -542,7 +542,7 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
           `INSERT INTO routes (id, name, distance_m, elevation_gain_m, shape, polyline, change_seq)
            VALUES ('route_old', 'Old import', 5000, 12, 'loop', '', 1)`,
         );
-        const migrated = yield* listRoutes(sql);
+        const migrated = (yield* listRoutes(sql)).items;
         expect(migrated[0]).toMatchObject({
           id: "route_old",
           controlPoints: [],
@@ -608,7 +608,7 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
         expect(imported.route.controlPoints).toStrictEqual([]);
         expect(imported.route.elevation).toBeNull();
 
-        const listed = yield* listRoutes(sql);
+        const listed = (yield* listRoutes(sql)).items;
         const stored = Option.getOrUndefined(
           Arr.findFirst(listed, (route) => route.id === drawn.route.id),
         );

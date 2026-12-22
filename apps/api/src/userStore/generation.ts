@@ -185,7 +185,7 @@ const readSlottedRuns = <R>(
     const [earliest] = Arr.filter(rows, ({ plan_slot: slot }) => slot >= monday);
     const from = earliest !== undefined && earliest.date < monday ? earliest.date : monday;
     const slots = new Map(Arr.map(rows, (row) => [row.id, row.plan_slot] as const));
-    const runs = yield* listScheduledRuns(sql, { from, to: LAST_DATE });
+    const { items: runs } = yield* listScheduledRuns(sql, { from, to: LAST_DATE });
     return {
       slots: Arr.map(rows, (row) => row.plan_slot),
       scheduled: Arr.filter(

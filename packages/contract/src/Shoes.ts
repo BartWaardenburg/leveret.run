@@ -3,6 +3,7 @@
  * web app, and Swift clients.
  */
 import * as Schema from "effect/Schema";
+import { UnreadableIds } from "./Lists.ts";
 import { RUN_DOCUMENT_VERSION } from "./Runs.ts";
 import { EpochMillis } from "./Time.ts";
 import { WorkoutFamily } from "./Workout.ts";
@@ -31,6 +32,7 @@ export type Shoe = typeof Shoe.Type;
 export const ShoeListDocument = Schema.Struct({
   version: Version,
   shoes: Schema.Array(Shoe),
+  unreadableIds: UnreadableIds,
 }).annotate({ identifier: "ShoeListDocument" });
 
 export type ShoeListDocument = typeof ShoeListDocument.Type;

@@ -149,8 +149,8 @@ describe("the zone of the runs from before migration 10", () => {
       const loads = yield* zoneFillLoads(runs, () => Effect.succeed(null));
       expect(loads).toEqual([]);
       yield* updateSettings(filled, { timeZone: AMSTERDAM }, { changeSeq, loads });
-      const expected = yield* listRuns(direct);
-      const actual = yield* listRuns(filled);
+      const expected = (yield* listRuns(direct)).items;
+      const actual = (yield* listRuns(filled)).items;
       for (const [index, run] of actual.entries()) {
         expect(Math.abs(run.load - (expected[index]?.load ?? 0)), run.id).toBeLessThanOrEqual(0.2);
       }

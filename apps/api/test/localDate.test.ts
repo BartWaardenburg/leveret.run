@@ -101,7 +101,7 @@ describe("the local date of a stored run", () => {
         sql,
         runInput("unknown", "2026-12-21T23:30:00.000Z", { timeZone: "Mars/Olympus" }),
       );
-      expect(Arr.map(yield* listRuns(sql), (run) => run.localDate)).toEqual([
+      expect(Arr.map((yield* listRuns(sql)).items, (run) => run.localDate)).toEqual([
         "2026-12-22",
         "2026-12-21",
       ]);
@@ -159,10 +159,10 @@ describe("the local date of a stored run", () => {
           "2026-12-21",
         ]);
 
-        const runs = yield* listRuns(sql);
+        const runs = (yield* listRuns(sql)).items;
         yield* setTimeZone(sql, "Europe/Amsterdam");
         yield* setTimeZone(sql, "Asia/Tokyo");
-        expect(yield* listRuns(sql)).toEqual(runs);
+        expect((yield* listRuns(sql)).items).toEqual(runs);
         expect(yield* getFitnessReport(sql)).toEqual(report);
       }).pipe(Effect.scoped),
   );

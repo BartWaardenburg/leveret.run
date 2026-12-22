@@ -2,6 +2,7 @@
  * Domain schemas, errors, and versioned SQLite migrations for the per-user
  * Durable Object store (docs/architecture/decisions/0015-phone-first.md).
  */
+import type { ExportedPlan } from "@leveret/contract/AccountExport";
 import type { GoalRace, PutTrainingPlanRequest, TrainingPlan } from "@leveret/contract/Plan";
 import type {
   PredictionEffect,
@@ -417,18 +418,24 @@ export interface RunDocumentSource {
 
 /** The data of the account export, read in one transaction. */
 export interface ExportSource {
-  /** `null` when the stored settings do not read. */
-  readonly settings: StoredSettings | null;
-  readonly shoes: ReadonlyArray<StoredShoe>;
-  readonly routes: ReadonlyArray<StoredRoute>;
-  readonly stretches: ReadonlyArray<StoredStretch>;
-  readonly plan: StoredPlan | null;
-  readonly runs: ReadonlyArray<StoredRun>;
-  readonly workouts: ReadonlyArray<SavedWorkout>;
-  readonly scheduledRuns: ReadonlyArray<StoredScheduledRun>;
-  readonly predictions: ReadonlyArray<StoredPrediction>;
+  /** One item, also for a runner who never changed a setting. */
+  readonly settings: StoredList<StoredSettings>;
+  readonly shoes: StoredList<StoredShoe>;
+  readonly routes: StoredList<StoredRoute>;
+  readonly stretches: StoredList<StoredStretch>;
+  /** At most one item. */
+  readonly plan: StoredList<ExportedPlan>;
+  readonly runs: StoredList<StoredRun>;
+  readonly workouts: StoredList<SavedWorkout>;
+  readonly scheduledRuns: StoredList<StoredScheduledRun>;
   readonly rows: ExportRows;
   readonly objects: ReadonlyArray<StoredRunObjects>;
+}
+
+/** The rows of a table that read, and the identifiers of the rows that do not. */
+export interface StoredList<A> {
+  readonly items: ReadonlyArray<A>;
+  readonly unreadableIds: ReadonlyArray<string>;
 }
 
 interface UserStoreMigration {
