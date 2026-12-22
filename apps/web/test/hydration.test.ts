@@ -12,6 +12,7 @@ import { ssr } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { decodeHydrationState } from "../src/app/hydrationState.ts";
+import { EndedInRender } from "../src/app/pageUser.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import {
   apiRoutes,
@@ -103,6 +104,32 @@ describe("the hydration on a slow device", () => {
       );
       yield* Effect.sleep("100 millis");
       assert.strictEqual(container.getElementsByClassName(className).length, 1);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("a page whose session ended during the server render", () => {
+  vitestIt.live("signs in on the page after the hydration", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes(signedOutRoutes);
+      const services = platform("/plan", api.layer);
+      const rendered = yield* HtmlServer.renderToHtml(App, Router.props(AppRoute)).pipe(
+        Effect.provide(services),
+        Effect.provideService(EndedInRender, true),
+      );
+      const container = document.createElement("div");
+      container.innerHTML = rendered.html;
+      yield* Layer.build(
+        HtmlHydrate.hydrate(App, Router.props(AppRoute), container, rendered.state).pipe(
+          Layer.provide(services),
+        ),
+      );
+      yield* Effect.sleep("25 millis");
+      const [button] = container.querySelectorAll("[data-state=signed-out] button");
+      assert.strictEqual(button?.textContent, "Sign in with passkey");
+      button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      yield* Effect.sleep("25 millis");
+      expect(urlsOf(posted(api))).toStrictEqual(["http://api.test/auth/passkey/login/options"]);
     }).pipe(Effect.scoped),
   );
 });
