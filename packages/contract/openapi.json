@@ -2265,6 +2265,65 @@
         }
       }
     },
+    "/prediction": {
+      "get": {
+        "tags": [
+          "prediction"
+        ],
+        "operationId": "prediction.get",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PredictionDocument",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictionDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/records": {
       "get": {
         "tags": [
@@ -4539,6 +4598,12 @@
             "items": {
               "$ref": "#/components/schemas/StoredScheduledRun"
             }
+          },
+          "predictions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PredictionPoint"
+            }
           }
         },
         "required": [
@@ -4551,7 +4616,45 @@
           "plan",
           "runs",
           "workouts",
-          "scheduledRuns"
+          "scheduledRuns",
+          "predictions"
+        ],
+        "additionalProperties": false
+      },
+      "PredictionPoint": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "distanceM": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "lowSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "highSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "date",
+          "distanceM",
+          "seconds",
+          "lowSeconds",
+          "highSeconds"
         ],
         "additionalProperties": false
       },
@@ -5199,6 +5302,9 @@
           },
           "weather": {
             "$ref": "#/components/schemas/RunWeather"
+          },
+          "isRace": {
+            "type": "boolean"
           },
           "scheduledRunId": {
             "type": "string",
@@ -7278,6 +7384,246 @@
         ],
         "additionalProperties": false
       },
+      "PredictionDocument": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "modelVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "computedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "cpWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "cpSource": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "fitted"
+            ]
+          },
+          "refusal": {
+            "$ref": "#/components/schemas/PredictionRefusal"
+          },
+          "goalRace": {
+            "$ref": "#/components/schemas/GoalRace"
+          },
+          "goal": {
+            "$ref": "#/components/schemas/RacePrediction"
+          },
+          "target": {
+            "$ref": "#/components/schemas/PredictionTarget"
+          },
+          "standard": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RacePrediction"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PredictionPoint"
+            }
+          },
+          "backtest": {
+            "$ref": "#/components/schemas/PredictionBacktest"
+          }
+        },
+        "required": [
+          "version",
+          "modelVersion",
+          "computedAt",
+          "standard",
+          "history",
+          "backtest"
+        ],
+        "additionalProperties": false
+      },
+      "PredictionBacktest": {
+        "type": "object",
+        "properties": {
+          "raceCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "heldCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "medianAbsErrorPct": {
+            "type": "number"
+          },
+          "riegelMedianAbsErrorPct": {
+            "type": "number"
+          },
+          "danielsMedianAbsErrorPct": {
+            "type": "number"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PredictionBacktestRow"
+            }
+          }
+        },
+        "required": [
+          "raceCount",
+          "heldCount",
+          "rows"
+        ],
+        "additionalProperties": false
+      },
+      "PredictionBacktestRow": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "distanceM": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "actualSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "predictedSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "lowSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "highSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "errorPct": {
+            "type": "number"
+          },
+          "held": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "date",
+          "runId",
+          "distanceM",
+          "actualSeconds",
+          "predictedSeconds",
+          "lowSeconds",
+          "highSeconds",
+          "errorPct",
+          "held"
+        ],
+        "additionalProperties": false
+      },
+      "RacePrediction": {
+        "type": "object",
+        "properties": {
+          "distanceM": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "lowSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "highSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "powerWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "rangeSource": {
+            "type": "string",
+            "enum": [
+              "own-races",
+              "published"
+            ]
+          },
+          "riegelSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "danielsSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "distanceM",
+          "seconds",
+          "lowSeconds",
+          "highSeconds",
+          "powerWatts",
+          "rangeSource"
+        ],
+        "additionalProperties": false
+      },
+      "PredictionTarget": {
+        "type": "object",
+        "properties": {
+          "targetSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "requiredCpWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "gapWatts": {
+            "type": "number"
+          },
+          "insideRange": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "targetSeconds",
+          "requiredCpWatts",
+          "gapWatts",
+          "insideRange"
+        ],
+        "additionalProperties": false
+      },
+      "PredictionRefusal": {
+        "type": "string",
+        "enum": [
+          "no-cp",
+          "too-few-runs",
+          "not-calibrated"
+        ]
+      },
       "FitnessReportDocument": {
         "type": "object",
         "properties": {
@@ -7298,6 +7644,9 @@
                 "type": "null"
               }
             ]
+          },
+          "latestWPrimeJoules": {
+            "type": "number"
           },
           "series": {
             "type": "array",
@@ -8376,12 +8725,38 @@
           },
           "planned": {
             "$ref": "#/components/schemas/PlannedForRun"
+          },
+          "predictionEffect": {
+            "$ref": "#/components/schemas/PredictionEffect"
           }
         },
         "required": [
           "version",
           "run",
           "columns"
+        ],
+        "additionalProperties": false
+      },
+      "PredictionEffect": {
+        "type": "object",
+        "properties": {
+          "distanceM": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "beforeSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "afterSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "distanceM",
+          "beforeSeconds",
+          "afterSeconds"
         ],
         "additionalProperties": false
       },
@@ -8950,6 +9325,16 @@
               },
               {
                 "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isRace": {
+            "anyOf": [
+              {
+                "type": "boolean"
               },
               {
                 "type": "null"
@@ -9722,6 +10107,9 @@
     },
     {
       "name": "fitness"
+    },
+    {
+      "name": "prediction"
     },
     {
       "name": "records"

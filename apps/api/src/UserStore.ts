@@ -23,6 +23,7 @@ import {
   updateSettings,
   updateShoe,
 } from "./userStore/entities.ts";
+import { getPrediction } from "./userStore/predictions.ts";
 import {
   applyScheduledRuns,
   getPlanContext,
@@ -37,6 +38,7 @@ import {
   type MigrateResult,
   type PlanContext,
   PlanWriteError,
+  type PredictionSource,
   type PreparedSource,
   type PutWorkoutResult,
   type RecordRunInput,
@@ -148,6 +150,9 @@ interface UserStoreShape {
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
+  readonly getPrediction: (
+    nowMs: number,
+  ) => Effect.Effect<PredictionSource, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly getRecords: (
     nowMs: number,
   ) => Effect.Effect<StoredRecordsReport, UserStoreError | UserStoreMigrationError, RuntimeContext>;
@@ -352,6 +357,7 @@ export const UserStoreLive = UserStore.make(
         updateRun: (runId, patch) => updateRun(sql, runId, patch),
         deleteRun: (runId) => deleteRun(sql, runId),
         getFitnessReport: () => getFitnessReport(sql),
+        getPrediction: (nowMs) => getPrediction(sql, nowMs),
         getRecords: (nowMs) => getRecords(sql, nowMs),
         listShoes: () => listShoes(sql),
         createShoe: (id, input) => createShoe(sql, id, input),

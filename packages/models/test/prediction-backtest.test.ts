@@ -163,6 +163,16 @@ describe("the prediction of a race", () => {
     );
   });
 
+  it("uses no error of another race of the same day for its range", () => {
+    const earlier = Arr.map([21, 35, 49, 63, 77], (day) => race(day, 0.02));
+    const later = { ...race(91, 0.02), id: "later", startedAtMs: (FIRST_DAY + 92) * 86_400_000 };
+    const rangeOf = (runs: ReadonlyArray<HistoryRun>) =>
+      predictionHistory(historyOf({ runs: [...training, ...earlier, ...runs] }), MODEL).races.at(-1)
+        ?.prediction;
+    expect(rangeOf([later])?.rangeSource).toBe("own-races");
+    expect(rangeOf([race(91, 0.3), later])).toEqual(rangeOf([later]));
+  });
+
   it("uses the critical power of the day before the race", () => {
     const dates: Array<string> = [];
     predictionHistory(
@@ -186,6 +196,16 @@ describe("the points of a history", () => {
     expect(predictionHistory(historyOf({ runs: Arr.reverse(runs) }), MODEL)).toEqual(
       predictionHistory(historyOf({ runs }), MODEL),
     );
+  });
+
+  it("puts two runs of one day in the order of their starts", () => {
+    const morning = trainingRun(161, { id: "z-morning" });
+    const evening = trainingRun(161, { id: "a-evening", startedAtMs: morning.startedAtMs + 1 });
+    const { points } = predictionHistory(
+      historyOf({ runs: [evening, morning, ...training] }),
+      MODEL,
+    );
+    expect(Arr.map(points.slice(-2), (point) => point.run?.id)).toEqual(["z-morning", "a-evening"]);
   });
 
   it("gives the same later points from a day on as a full computation", () => {

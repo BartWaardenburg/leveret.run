@@ -21,7 +21,9 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { planInputProblem, toRunSummary } from "../http/documents.ts";
 import type { PlanBackend } from "../plan/service.ts";
+import { toPredictionDocument } from "../prediction/document.ts";
 import type {
+  PredictionSource,
   StoredFitnessReport,
   StoredPlan,
   StoredPutPlanInput,
@@ -44,6 +46,10 @@ interface McpBackend {
     runId: string,
   ) => Effect.Effect<StoredRun | null, InternalError>;
   readonly getFitnessReport: (userId: string) => Effect.Effect<StoredFitnessReport, InternalError>;
+  readonly getPrediction: (
+    userId: string,
+    nowMs: number,
+  ) => Effect.Effect<PredictionSource, InternalError>;
   readonly getPlan: (userId: string) => Effect.Effect<StoredPlan | null, InternalError>;
   readonly putPlan: (
     userId: string,
@@ -165,6 +171,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
           ok: true,
           data: {
             latestCpWatts: report.latestCpWatts,
+            latestWPrimeJoules: report.latestWPrimeJoules,
             series: Arr.takeRight(Arr.fromIterable(report.series), 42),
             cpHistory: Arr.takeRight(Arr.fromIterable(report.cpHistory), 20),
           },
@@ -180,6 +187,22 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     run: (backend, userId, args) =>
       decodeArguments(NoArguments, args, () =>
         Effect.map(backend.getPlan(userId), (plan) => ({ ok: true, data: { plan } })),
+      ),
+  },
+  {
+    name: "get_prediction",
+    title: "Get prediction",
+    description:
+      "Returns the predicted race times with their ranges, the goal race, the history, and the back-test on earlier races. A refusal gives the reason when there is no prediction.",
+    scope: "read_plan",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    run: (backend, userId, args) =>
+      decodeArguments(NoArguments, args, () =>
+        Effect.gen(function* () {
+          const nowMs = yield* Clock.currentTimeMillis;
+          const source = yield* backend.getPrediction(userId, nowMs);
+          return { ok: true, data: toPredictionDocument(source) };
+        }),
       ),
   },
   {

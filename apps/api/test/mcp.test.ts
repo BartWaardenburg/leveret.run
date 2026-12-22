@@ -338,6 +338,7 @@ describe("the MCP endpoint", () => {
           "get_run",
           "get_fitness",
           "get_plan",
+          "get_prediction",
           "list_workouts",
           "list_catalogue",
           "list_scheduled_runs",
@@ -410,6 +411,11 @@ describe("the MCP endpoint", () => {
         const plan = yield* rpc(plaintext, callTool("get_plan"));
         expect(plan.body).toMatchObject({ result: { structuredContent: { plan: null } } });
 
+        const prediction = yield* rpc(plaintext, callTool("get_prediction"));
+        expect(prediction.body).toMatchObject({
+          result: { isError: false, structuredContent: { version: 1, refusal: "no-cp" } },
+        });
+
         const listed = yield* account("GET", "/account/mcp-tokens");
         expect(listed.body).toMatchObject({
           tokens: [{ label: "Desk", lastUsedAt: expect.any(Number) }],
@@ -433,6 +439,7 @@ describe("the MCP endpoint", () => {
         ).toEqual([
           "get_fitness:ok",
           "get_plan:ok",
+          "get_prediction:ok",
           "get_run:error",
           "get_run:ok",
           "list_runs:error",

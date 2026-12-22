@@ -102,6 +102,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /fitness`.
     /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.
     func fitness_report(_ input: Operations.Fitness_report.Input) async throws -> Operations.Fitness_report.Output
+    /// - Remark: HTTP `GET /prediction`.
+    /// - Remark: Generated from `#/paths//prediction/get(prediction.get)`.
+    func prediction_get(_ input: Operations.Prediction_get.Input) async throws -> Operations.Prediction_get.Output
     /// - Remark: HTTP `GET /records`.
     /// - Remark: Generated from `#/paths//records/get(records.list)`.
     func records_list(_ input: Operations.Records_list.Input) async throws -> Operations.Records_list.Output
@@ -478,6 +481,11 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.
     public func fitness_report(headers: Operations.Fitness_report.Input.Headers = .init()) async throws -> Operations.Fitness_report.Output {
         try await fitness_report(Operations.Fitness_report.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /prediction`.
+    /// - Remark: Generated from `#/paths//prediction/get(prediction.get)`.
+    public func prediction_get(headers: Operations.Prediction_get.Input.Headers = .init()) async throws -> Operations.Prediction_get.Output {
+        try await prediction_get(Operations.Prediction_get.Input(headers: headers))
     }
     /// - Remark: HTTP `GET /records`.
     /// - Remark: Generated from `#/paths//records/get(records.list)`.

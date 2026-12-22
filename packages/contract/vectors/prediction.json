@@ -1,0 +1,291 @@
+{
+  "noCp": {
+    "version": 1,
+    "modelVersion": "prediction-v1",
+    "computedAt": 1782907200000,
+    "refusal": "no-cp",
+    "standard": [],
+    "history": [],
+    "backtest": {
+      "raceCount": 0,
+      "heldCount": 0,
+      "rows": []
+    }
+  },
+  "notCalibrated": {
+    "version": 1,
+    "modelVersion": "prediction-v1",
+    "computedAt": 1782907200000,
+    "cpWatts": 276,
+    "cpSource": "fitted",
+    "refusal": "not-calibrated",
+    "standard": [],
+    "history": [],
+    "backtest": {
+      "raceCount": 0,
+      "heldCount": 0,
+      "rows": []
+    }
+  },
+  "withoutGoal": {
+    "version": 1,
+    "modelVersion": "made-v1",
+    "computedAt": 1782907200000,
+    "cpWatts": 276,
+    "cpSource": "fitted",
+    "standard": [
+      {
+        "distanceM": 5000,
+        "seconds": 1389.2726754654861,
+        "lowSeconds": 1361.4872219561764,
+        "highSeconds": 1417.0581289747959,
+        "powerWatts": 286.488,
+        "rangeSource": "published"
+      },
+      {
+        "distanceM": 10000,
+        "seconds": 2884.1300742663493,
+        "lowSeconds": 2826.4474727810225,
+        "highSeconds": 2941.812675751676,
+        "powerWatts": 276,
+        "rangeSource": "published"
+      },
+      {
+        "distanceM": 21097.5,
+        "seconds": 6432.045662368976,
+        "lowSeconds": 6303.404749121596,
+        "highSeconds": 6560.686575616356,
+        "powerWatts": 261.0993567567567,
+        "rangeSource": "published"
+      },
+      {
+        "distanceM": 42195,
+        "seconds": 13536.636356931444,
+        "lowSeconds": 12995.170902654185,
+        "highSeconds": 14078.101811208702,
+        "powerWatts": 248.1270739336493,
+        "rangeSource": "published"
+      }
+    ],
+    "history": [
+      {
+        "date": "2026-06-07",
+        "distanceM": 21097.5,
+        "seconds": 6442.730123602148,
+        "lowSeconds": 6313.875521130105,
+        "highSeconds": 6571.58472607419,
+        "runId": "run-6"
+      },
+      {
+        "date": "2026-06-10",
+        "distanceM": 21097.5,
+        "seconds": 6421.396580146512,
+        "lowSeconds": 6292.968648543581,
+        "highSeconds": 6549.8245117494425,
+        "runId": "run-9"
+      },
+      {
+        "date": "2026-06-13",
+        "distanceM": 21097.5,
+        "seconds": 6421.396580146511,
+        "lowSeconds": 6292.9686485435805,
+        "highSeconds": 6549.824511749442,
+        "runId": "run-12"
+      },
+      {
+        "date": "2026-06-16",
+        "distanceM": 21097.5,
+        "seconds": 6432.045662368976,
+        "lowSeconds": 6303.404749121596,
+        "highSeconds": 6560.686575616356,
+        "runId": "run-15"
+      },
+      {
+        "date": "2026-06-19",
+        "distanceM": 21097.5,
+        "seconds": 6421.396580146511,
+        "lowSeconds": 6292.9686485435805,
+        "highSeconds": 6549.824511749442,
+        "runId": "run-18"
+      },
+      {
+        "date": "2026-06-22",
+        "distanceM": 21097.5,
+        "seconds": 6432.045662368976,
+        "lowSeconds": 6303.404749121596,
+        "highSeconds": 6560.686575616356,
+        "runId": "run-21"
+      }
+    ],
+    "backtest": {
+      "raceCount": 0,
+      "heldCount": 0,
+      "rows": []
+    }
+  },
+  "withGoal": {
+    "version": 1,
+    "modelVersion": "made-v1",
+    "computedAt": 1782907200000,
+    "cpWatts": 290,
+    "cpSource": "manual",
+    "goalRace": {
+      "name": "Goal",
+      "date": "2026-10-18",
+      "distanceKm": 21.0975,
+      "targetMinSec": 6300,
+      "targetMaxSec": 6700
+    },
+    "goal": {
+      "distanceM": 21097.5,
+      "seconds": 6121.533113151163,
+      "lowSeconds": 5999.102450888139,
+      "highSeconds": 6243.963775414187,
+      "powerWatts": 274.343527027027,
+      "rangeSource": "published",
+      "riegelSeconds": 6308.690425872592,
+      "danielsSeconds": 6312.373477738538
+    },
+    "target": {
+      "targetSeconds": 6500,
+      "requiredCpWatts": 273.11455427905184,
+      "gapWatts": -16.885445720948155,
+      "insideRange": false
+    },
+    "standard": [
+      {
+        "distanceM": 5000,
+        "seconds": 1322.2043394085317,
+        "lowSeconds": 1295.7602526203611,
+        "highSeconds": 1348.6484261967023,
+        "powerWatts": 301.02,
+        "rangeSource": "published",
+        "riegelSeconds": 1371.3950133127225,
+        "danielsSeconds": 1372.713476958328
+      },
+      {
+        "distanceM": 10000,
+        "seconds": 2744.8962086121114,
+        "lowSeconds": 2689.998284439869,
+        "highSeconds": 2799.7941327843537,
+        "powerWatts": 290,
+        "rangeSource": "published",
+        "riegelSeconds": 2859.264691933534,
+        "danielsSeconds": 2847.2078932168015
+      },
+      {
+        "distanceM": 21097.5,
+        "seconds": 6121.533113151163,
+        "lowSeconds": 5999.102450888139,
+        "highSeconds": 6243.963775414187,
+        "powerWatts": 274.343527027027,
+        "rangeSource": "published",
+        "riegelSeconds": 6308.690425872592,
+        "danielsSeconds": 6312.373477738538
+      },
+      {
+        "distanceM": 42195,
+        "seconds": 12883.143567286479,
+        "lowSeconds": 12367.81782459502,
+        "highSeconds": 13398.469309977938,
+        "powerWatts": 260.7132298578199,
+        "rangeSource": "published",
+        "riegelSeconds": 13153.18752943674,
+        "danielsSeconds": 13094.338891678144
+      }
+    ],
+    "history": [
+      {
+        "date": "2026-06-07",
+        "distanceM": 21097.5,
+        "seconds": 6442.730123602148,
+        "lowSeconds": 6313.875521130105,
+        "highSeconds": 6571.58472607419,
+        "runId": "run-6"
+      },
+      {
+        "date": "2026-06-10",
+        "distanceM": 21097.5,
+        "seconds": 6421.396580146512,
+        "lowSeconds": 6292.968648543581,
+        "highSeconds": 6549.8245117494425,
+        "runId": "run-9"
+      },
+      {
+        "date": "2026-06-13",
+        "distanceM": 21097.5,
+        "seconds": 6421.396580146511,
+        "lowSeconds": 6292.9686485435805,
+        "highSeconds": 6549.824511749442,
+        "runId": "run-12"
+      },
+      {
+        "date": "2026-06-16",
+        "distanceM": 21097.5,
+        "seconds": 6432.045662368976,
+        "lowSeconds": 6303.404749121596,
+        "highSeconds": 6560.686575616356,
+        "runId": "run-15"
+      },
+      {
+        "date": "2026-06-19",
+        "distanceM": 21097.5,
+        "seconds": 6421.396580146511,
+        "lowSeconds": 6292.9686485435805,
+        "highSeconds": 6549.824511749442,
+        "runId": "run-18"
+      },
+      {
+        "date": "2026-06-22",
+        "distanceM": 21097.5,
+        "seconds": 6432.045662368976,
+        "lowSeconds": 6303.404749121596,
+        "highSeconds": 6560.686575616356,
+        "runId": "run-21"
+      },
+      {
+        "date": "2026-06-23",
+        "distanceM": 21097.5,
+        "seconds": 6421.396580146511,
+        "lowSeconds": 6292.9686485435805,
+        "highSeconds": 6549.824511749442,
+        "runId": "run-22"
+      },
+      {
+        "date": "2026-06-26",
+        "distanceM": 21097.5,
+        "seconds": 6432.045662368976,
+        "lowSeconds": 6303.404749121596,
+        "highSeconds": 6560.686575616356,
+        "runId": "run-25"
+      },
+      {
+        "date": "2026-07-01",
+        "distanceM": 21097.5,
+        "seconds": 6121.533113151163,
+        "lowSeconds": 5999.102450888139,
+        "highSeconds": 6243.963775414187
+      }
+    ],
+    "backtest": {
+      "raceCount": 1,
+      "heldCount": 0,
+      "medianAbsErrorPct": 7.662999999999998,
+      "riegelMedianAbsErrorPct": 8.419483119055782,
+      "danielsMedianAbsErrorPct": 8.878596725776555,
+      "rows": [
+        {
+          "date": "2026-06-26",
+          "runId": "run-25",
+          "distanceM": 10000,
+          "actualSeconds": 3100,
+          "predictedSeconds": 2879.355024474518,
+          "lowSeconds": 2821.7679239850277,
+          "highSeconds": 2936.942124964008,
+          "errorPct": 7.662999999999998,
+          "held": false
+        }
+      ]
+    }
+  }
+}

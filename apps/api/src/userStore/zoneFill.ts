@@ -8,6 +8,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
+import { FIRST_PREDICTION_DAY, markPredictionsStale } from "./predictionState.ts";
 import {
   StaleZoneFillError,
   type UserStoreError,
@@ -16,7 +17,7 @@ import {
 } from "./schema.ts";
 import {
   decodeRow,
-  fittedCpWatts,
+  fitStoredCp,
   migrateStore,
   readMetaInteger,
   recomputeFitnessDaily,
@@ -80,6 +81,7 @@ interface FilledRun extends ZoneFillRun {
   /** The run gets the zone. Another run in the list keeps its own zone. */
   readonly takesZone: boolean;
   readonly previousCpWatts: number | null;
+  readonly wPrimeJoules: number | null;
 }
 
 const readCurvePoints = <R>(
@@ -149,12 +151,14 @@ const planFill = <R>(
       const date = row.local_date ?? localDateOf(row.started_at, timeZone);
       curves.push({ date, points: pointsByRun.get(row.id) ?? [] });
       if (date >= firstDay) {
+        const { cpWatts, wPrimeJoules } = fitStoredCp(curves, date);
         filled.push({
           runId: row.id,
           date,
           takesZone: row.local_date === null,
           previousCpWatts: row.leveret_cp_watts,
-          leveretCpWatts: fittedCpWatts(curves, date),
+          leveretCpWatts: cpWatts,
+          wPrimeJoules,
           load: row.load,
           durationSec: row.duration_sec,
           strydCpWatts: row.stryd_cp_watts,
@@ -244,6 +248,10 @@ export const fillRunZones = <R>(
       if (run.takesZone) {
         yield* writeZone(sql, run, timeZone);
       }
+      yield* sql.exec("UPDATE cp_history SET w_prime_joules = ? WHERE run_id = ?", [
+        run.wPrimeJoules,
+        run.runId,
+      ]);
       if (run.takesZone || run.previousCpWatts !== run.leveretCpWatts) {
         yield* sql.exec("UPDATE runs SET load = ?, change_seq = ? WHERE id = ?", [
           load,
@@ -257,6 +265,7 @@ export const fillRunZones = <R>(
       }
     }
     if (runs.length > 0) {
+      yield* markPredictionsStale(sql, FIRST_PREDICTION_DAY);
       yield* recomputeFitnessDaily(sql, changeSeq);
     }
   });

@@ -4,6 +4,7 @@
  * (ADR 0002, ADR 0003, ADR 0008, ADR 0010).
  */
 import * as Schema from "effect/Schema";
+import { PredictionEffect } from "./Prediction.ts";
 import { StepKind } from "./PreparedRun.ts";
 import { PlannedForRun } from "./ScheduledRuns.ts";
 import { EpochMillis } from "./Time.ts";
@@ -115,6 +116,8 @@ export const RunSummary = Schema.Struct({
   efficiencyWPerBpm: Schema.optionalKey(Schema.Finite),
   /** The weather at the start. A run without a position, or a server without WeatherKit, has none. */
   weather: Schema.optionalKey(RunWeather),
+  /** The run is a race. The back-test of the prediction uses it. */
+  isRace: Schema.optionalKey(Schema.Boolean),
   /** The scheduled run that this run completed. */
   scheduledRunId: Schema.optionalKey(EntityId),
   /** The calendar day of the start in `timeZone`. */
@@ -136,6 +139,7 @@ export const UpdateRunRequest = Schema.Struct({
   effort: Schema.optional(Schema.NullOr(RunEffort)),
   note: Schema.optional(Schema.NullOr(Schema.String)),
   surface: Schema.optional(Schema.NullOr(RunSurface)),
+  isRace: Schema.optional(Schema.Boolean),
 }).annotate({ identifier: "UpdateRunRequest" });
 
 export type UpdateRunRequest = typeof UpdateRunRequest.Type;
@@ -212,6 +216,11 @@ export const RunDetailDocument = Schema.Struct({
   canRestore: Schema.optionalKey(Schema.Boolean),
   /** The scheduled run that this run completed. Absent for a run without a plan. */
   planned: Schema.optionalKey(PlannedForRun),
+  /**
+   * The predicted time before and after this run, for the goal distance or
+   * for the half marathon. Absent without an earlier prediction.
+   */
+  predictionEffect: Schema.optionalKey(PredictionEffect),
 }).annotate({ identifier: "RunDetailDocument" });
 
 export type RunDetailDocument = typeof RunDetailDocument.Type;
@@ -329,6 +338,8 @@ export type CpHistoryEntry = typeof CpHistoryEntry.Type;
 export const FitnessReportDocument = Schema.Struct({
   version: Version,
   latestCpWatts: NullableNumber,
+  /** The W' of the fit that gives `latestCpWatts`. Absent when the store does not know it. */
+  latestWPrimeJoules: Schema.optionalKey(Schema.Finite),
   series: Schema.Array(FitnessDailyPoint),
   cpHistory: Schema.Array(CpHistoryEntry),
 }).annotate({ identifier: "FitnessReportDocument" });
