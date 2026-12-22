@@ -36,6 +36,17 @@ export const FIXTURE_TILES: ReadonlyArray<FixtureTile> = [
   { z: 1, x: 1, y: 1, tileId: 3, bytes: tileBytes("1/1/1") },
 ];
 
+/**
+ * The tiles of a second archive that replaces the first one. Each tile has
+ * new bytes at a new offset, and `1/1/0` (tile id 4) exists only here.
+ */
+export const REPLACEMENT_TILES: ReadonlyArray<FixtureTile> = [
+  { z: 0, x: 0, y: 0, tileId: 0, bytes: tileBytes("new 0/0/0") },
+  { z: 1, x: 0, y: 0, tileId: 1, bytes: tileBytes("new 1/0/0") },
+  { z: 1, x: 1, y: 1, tileId: 3, bytes: tileBytes("new 1/1/1") },
+  { z: 1, x: 1, y: 0, tileId: 4, bytes: tileBytes("new 1/1/0") },
+];
+
 const varint = (value: number): ReadonlyArray<number> => {
   const bytes: Array<number> = [];
   let rest = value;
@@ -65,10 +76,10 @@ const rootDirectory = (tiles: ReadonlyArray<FixtureTile>): Uint8Array => {
 
 const degrees = (value: number): number => Math.round(value * 10_000_000);
 
-/** The bytes of the fixture archive. */
-export const pmtilesFixture = (): Uint8Array => {
-  const directory = rootDirectory(FIXTURE_TILES);
-  const data = Arr.flatMap(FIXTURE_TILES, (tile) => Arr.fromIterable(tile.bytes));
+/** The bytes of an archive with `tiles`, sorted by tile id. */
+export const pmtilesFixture = (tiles: ReadonlyArray<FixtureTile> = FIXTURE_TILES): Uint8Array => {
+  const directory = rootDirectory(tiles);
+  const data = Arr.flatMap(tiles, (tile) => Arr.fromIterable(tile.bytes));
   const dataOffset = HEADER_BYTES + directory.length;
   const archive = new Uint8Array(dataOffset + data.length);
   const view = new DataView(archive.buffer);
@@ -84,9 +95,9 @@ export const pmtilesFixture = (): Uint8Array => {
   u64(48, 0);
   u64(56, dataOffset);
   u64(64, data.length);
-  u64(72, FIXTURE_TILES.length);
-  u64(80, FIXTURE_TILES.length);
-  u64(88, FIXTURE_TILES.length);
+  u64(72, tiles.length);
+  u64(80, tiles.length);
+  u64(88, tiles.length);
   // Clustered, no internal compression, no tile compression, vector tiles.
   view.setUint8(96, 1);
   view.setUint8(97, 1);

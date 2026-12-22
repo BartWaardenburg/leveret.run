@@ -77,13 +77,38 @@ const failed = (error: InternalError): Effect.Effect<HttpServerResponse.HttpServ
     HttpServerResponse.empty({ status: 500 }),
   );
 
+/**
+ * The tiles and glyphs are public, and a map on another origin can load them
+ * (a local web app with `MAP_TILES_URL`, see `tooling/maps/README.md`).
+ */
+const ALLOW_ANY_ORIGIN = { "access-control-allow-origin": "*" } as const;
+
 /** A quoted entity tag. */
 const quoted = (etag: string): string => `"${etag}"`;
 
-/** Tells if the request carries the entity tag in `if-none-match`. */
+/** One entity tag of an `if-none-match` list. The quotes of a tag can hold a comma. */
+const ENTITY_TAG = /(?:W\/)?"[^"]*"/gu;
+
+/** An entity tag without the weak prefix `W/`. */
+const opaqueTag = (tag: string): string => (Str.startsWith("W/")(tag) ? Str.slice(2)(tag) : tag);
+
+/**
+ * Tells if `if-none-match` matches the entity tag of stored bytes. The match
+ * is the weak comparison of RFC 9110 section 13.1.2, so `W/"x"` matches
+ * `"x"`, and `*` matches all stored bytes.
+ */
 const notModified = (request: HttpServerRequest.HttpServerRequest, etag: string): boolean => {
   const header = request.headers["if-none-match"];
-  return header !== undefined && Arr.some(Str.split(",")(header), (tag) => Str.trim(tag) === etag);
+  if (header === undefined) {
+    return false;
+  }
+  return (
+    Str.trim(header) === "*" ||
+    Arr.some(
+      Arr.fromIterable(Str.matchAll(ENTITY_TAG)(header)),
+      ([tag]) => opaqueTag(tag) === opaqueTag(etag),
+    )
+  );
 };
 
 /** The answer for stored bytes: 304 when the client holds them, else 200. */
@@ -94,7 +119,7 @@ const bytesResponse = (
   cacheControl: string,
 ): HttpServerResponse.HttpServerResponse => {
   const etag = quoted(stored.etag);
-  const headers = { etag, "cache-control": cacheControl };
+  const headers = { ...ALLOW_ANY_ORIGIN, etag, "cache-control": cacheControl };
   return notModified(request, etag)
     ? HttpServerResponse.empty({ status: 304, headers })
     : HttpServerResponse.uint8Array(stored.bytes, { status: 200, headers, contentType });
@@ -118,7 +143,7 @@ export const tileRoutes = (
         }
         const stored = yield* backend.glyphs(fontstack, range);
         return stored === null
-          ? HttpServerResponse.empty({ status: 404 })
+          ? HttpServerResponse.empty({ status: 404, headers: ALLOW_ANY_ORIGIN })
           : bytesResponse(request, stored, "application/x-protobuf", GLYPH_CACHE);
       }).pipe(Effect.catchTag("@leveret/contract/InternalError", failed)),
     ),
@@ -136,7 +161,7 @@ export const tileRoutes = (
         return stored === null
           ? HttpServerResponse.empty({
               status: 204,
-              headers: { "cache-control": EMPTY_TILE_CACHE },
+              headers: { ...ALLOW_ANY_ORIGIN, "cache-control": EMPTY_TILE_CACHE },
             })
           : bytesResponse(request, stored, "application/x-protobuf", TILE_CACHE);
       }).pipe(Effect.catchTag("@leveret/contract/InternalError", failed)),

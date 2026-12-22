@@ -44,11 +44,13 @@ Facts that limit the design:
 | Route | Answer |
 | --- | --- |
 | `GET /map/manifest` | The `MapManifest`: `available`, `labels`, `tileUrlTemplate`, the zooms, the bounds and the `tilesetId` (the R2 `etag` of the archive). `cache-control: public, max-age=300`. |
-| `GET /tiles/:z/:x/:y.mvt` | 200 with the tile and an `etag` of the archive and the tile. 304 on a matching `if-none-match`. 204 for a tile that the archive does not hold, above the highest zoom, or without an archive. 400 for a bad coordinate. |
-| `GET /tiles/fonts/:fontstack/:range.pbf` | 200 with the glyph file. 404 when the file is absent. 400 for a font stack outside `MAP_FONTS` or a bad range. |
+| `GET /tiles/:z/:x/:y.mvt` | 200 with the tile and an `etag` of the archive and the tile. 304 on a matching `if-none-match` (weak comparison, a list, or `*`). 204 for a tile that the archive does not hold, above the highest zoom, or without an archive. 400 for a bad coordinate. |
+| `GET /tiles/fonts/:fontstack/:range.pbf` | 200 with the glyph file. 304 on a matching `if-none-match`. 404 when the file is absent. 400 for a font stack outside `MAP_FONTS` or a bad range. |
 
 - A tile that does not exist answers 204, not 404. MapLibre GL JS and MapLibre Native read 204 as an empty tile (inferred from their source).
-- The tile reader keeps the header and the directories of the archive in the isolate. A new R2 `etag` drops them, so an upload of a new archive needs no deploy.
+- The tile reader keeps the header and the directories of the archive in the isolate. A new R2 `etag` drops them, so an upload of a new archive needs no deploy. A tile read that gets a new `etag` reads the archive again. A miss compares the `etag` of the object with the cached header, so a tile that only the new archive holds is not a miss.
+- The `etag` of a tile comes from the range read that got its bytes. The `tilesetId` of the manifest is the `etag` of the header that the reader used.
+- The tile and glyph answers carry `access-control-allow-origin: *`, so a web app on another origin can use this API as its `MAP_TILES_URL`.
 - With `MAP_TILES_URL`, the manifest points the clients at another tile host, and the tile route answers 204.
 - The style of the web and the phone comes from one generator, `leveretMapStyle` in `packages/tokens/src/mapStyle.ts`. `pnpm tokens:write` writes the phone file `apps/ios/Leveret/Resources/leveret-map-style.json`.
 - The web loads MapLibre only on a page with a map, and only when the manifest says `available: true`. The client bundle holds no MapLibre code (`apps/web/test/clientBundle.test.ts`). Without tiles, each map shows its SVG fallback.

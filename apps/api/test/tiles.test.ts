@@ -14,6 +14,7 @@ import {
   FIXTURE_MAX_ZOOM,
   FIXTURE_TILES,
   pmtilesFixture,
+  REPLACEMENT_TILES,
 } from "./support/pmtilesFixture.ts";
 
 interface StoredObject {
@@ -21,8 +22,22 @@ interface StoredObject {
   readonly etag: string;
 }
 
-/** An in-memory `MapTiles` bucket. `fail` makes every read fail. */
-const memoryStore = (objects: Map<string, StoredObject>, fail = false): MapTilesStore => {
+/** Runs during a range read, after the read took the object and before it answers. */
+type DuringRead = (range: {
+  readonly offset: number;
+  readonly length: number;
+}) => Effect.Effect<void>;
+
+/**
+ * An in-memory `MapTiles` bucket. `fail` makes every read fail. A range read
+ * answers the object that existed when the read started, as R2 does, also
+ * when `duringRead` replaces the object.
+ */
+const memoryStore = (
+  objects: Map<string, StoredObject>,
+  fail = false,
+  duringRead: DuringRead = () => Effect.void,
+): MapTilesStore => {
   const read = <A>(value: A): Effect.Effect<A, InternalError> =>
     fail ? Effect.fail(new InternalError({ message: "R2 is down." })) : Effect.succeed(value);
   return {
@@ -35,14 +50,15 @@ const memoryStore = (objects: Map<string, StoredObject>, fail = false): MapTiles
       if (object === undefined) {
         return read(null);
       }
-      return read(
-        range === null
-          ? object
-          : {
+      return range === null
+        ? read(object)
+        : Effect.andThen(
+            duringRead(range),
+            read({
               bytes: object.bytes.slice(range.offset, range.offset + range.length),
               etag: object.etag,
-            },
-      );
+            }),
+          );
     },
   };
 };
@@ -169,6 +185,107 @@ describe("the tile route", () => {
       const next = yield* get("/tiles/0/0/0.mvt");
       expect(next.status).toBe(200);
       expect(next.headers.get("etag")).toBe('"archive-b-0-0-0"');
+    }),
+  );
+
+  it.effect("serves a tile that only the replacement archive holds", () =>
+    Effect.gen(function* () {
+      const archiveKey = nextArchiveKey();
+      const objects = fixtureObjects(archiveKey);
+      const get = yield* serve(memoryStore(objects), { archiveKey, tilesUrl: null });
+      expect((yield* get("/tiles/1/1/0.mvt")).status).toBe(204);
+      objects.set(archiveKey, { bytes: pmtilesFixture(REPLACEMENT_TILES), etag: "archive-b" });
+      const added = yield* get("/tiles/1/1/0.mvt");
+      expect(added.status).toBe(200);
+      expect(added.headers.get("etag")).toBe('"archive-b-1-1-0"');
+      expect(yield* bytesOf(added)).toEqual(REPLACEMENT_TILES[3]?.bytes);
+      const moved = yield* get("/tiles/0/0/0.mvt");
+      expect(moved.headers.get("etag")).toBe('"archive-b-0-0-0"');
+      expect(yield* bytesOf(moved)).toEqual(REPLACEMENT_TILES[0]?.bytes);
+    }),
+  );
+
+  it.effect("tags a tile with the etag of the archive that held its bytes", () =>
+    Effect.gen(function* () {
+      const archiveKey = nextArchiveKey();
+      const objects = fixtureObjects(archiveKey);
+      const replaced = { bytes: pmtilesFixture(REPLACEMENT_TILES), etag: "archive-b" };
+      // A second request reads the manifest of the replacement archive while
+      // the first request reads the tile bytes of the old archive.
+      const replaceDuringTileRead: DuringRead = (range) =>
+        range.offset === 0 || objects.get(archiveKey) === replaced
+          ? Effect.void
+          : Effect.sync(() => objects.set(archiveKey, replaced)).pipe(
+              Effect.andThen(
+                makeTileBackend(memoryStore(objects), { archiveKey, tilesUrl: null }).manifest,
+              ),
+              Effect.orDie,
+              Effect.asVoid,
+            );
+      const get = yield* serve(memoryStore(objects, false, replaceDuringTileRead), {
+        archiveKey,
+        tilesUrl: null,
+      });
+      const old = yield* get("/tiles/0/0/0.mvt");
+      expect(old.status).toBe(200);
+      expect(yield* bytesOf(old)).toEqual(FIXTURE_TILES[0]?.bytes);
+      expect(old.headers.get("etag")).toBe('"archive-a-0-0-0"');
+      const next = yield* get("/tiles/0/0/0.mvt");
+      expect(yield* bytesOf(next)).toEqual(REPLACEMENT_TILES[0]?.bytes);
+      expect(next.headers.get("etag")).toBe('"archive-b-0-0-0"');
+    }),
+  );
+
+  it.effect("answers 304 for a weak tag, a tag in a list, and a star", () =>
+    Effect.gen(function* () {
+      const archiveKey = nextArchiveKey();
+      const get = yield* serve(memoryStore(fixtureObjects(archiveKey)), {
+        archiveKey,
+        tilesUrl: null,
+      });
+      for (const header of [
+        'W/"archive-a-1-1-1"',
+        '"other, tag", W/"archive-a-1-1-1"',
+        '"other",W/"archive-a-1-1-1" , "third"',
+        "*",
+      ]) {
+        const response = yield* get("/tiles/1/1/1.mvt", { "if-none-match": header });
+        expect({ header, status: response.status }).toEqual({ header, status: 304 });
+      }
+      for (const header of ['"archive-a-1-1"', 'W/"archive-a-1-1-1-x"', '"archive-a-1-1-1, x"']) {
+        const response = yield* get("/tiles/1/1/1.mvt", { "if-none-match": header });
+        expect({ header, status: response.status }).toEqual({ header, status: 200 });
+      }
+      const glyph = yield* get("/tiles/fonts/Noto%20Sans%20Regular/0-255.pbf", {
+        "if-none-match": "*",
+      });
+      expect(glyph.status).toBe(304);
+    }),
+  );
+
+  it.effect("allows any origin to read tiles and glyphs", () =>
+    Effect.gen(function* () {
+      const archiveKey = nextArchiveKey();
+      const get = yield* serve(memoryStore(fixtureObjects(archiveKey)), {
+        archiveKey,
+        tilesUrl: null,
+      });
+      const origin = { origin: "http://localhost:5173" };
+      for (const path of [
+        "/tiles/0/0/0.mvt",
+        "/tiles/1/1/0.mvt",
+        "/tiles/fonts/Noto%20Sans%20Regular/0-255.pbf",
+        "/tiles/fonts/Noto%20Sans%20Italic/0-255.pbf",
+      ]) {
+        const response = yield* get(path, origin);
+        expect({ path, allow: response.headers.get("access-control-allow-origin") }).toEqual({
+          path,
+          allow: "*",
+        });
+      }
+      const held = yield* get("/tiles/0/0/0.mvt", { ...origin, "if-none-match": "*" });
+      expect(held.status).toBe(304);
+      expect(held.headers.get("access-control-allow-origin")).toBe("*");
     }),
   );
 

@@ -29,11 +29,16 @@ interface ArchiveBytes {
   readonly etag: string;
 }
 
-/** Reads `length` bytes at `offset` of the archive object, or `null` when the object is absent. */
-type ReadRange = (
-  offset: number,
-  length: number,
-) => Effect.Effect<ArchiveBytes | null, TileArchiveError>;
+/** The read access to the archive object that the reader needs. */
+interface ArchiveStore {
+  /** Reads `length` bytes at `offset` of the archive object, or `null` when the object is absent. */
+  readonly readRange: (
+    offset: number,
+    length: number,
+  ) => Effect.Effect<ArchiveBytes | null, TileArchiveError>;
+  /** The etag of the archive object now, or `null` when the object is absent. */
+  readonly readEtag: Effect.Effect<string | null, TileArchiveError>;
+}
 
 /** The zooms and the area of the archive, and the etag of the object. */
 interface ArchiveSummary {
@@ -71,9 +76,14 @@ interface TileArchive {
 /**
  * The header and the directories of the archive, kept across the requests
  * of one isolate. A Worker cannot share a pending promise between two
- * requests, so the cache keeps resolved values only. A new archive object
- * has a new etag: a range read with the old etag fails with `EtagMismatch`,
- * and `pmtiles` then drops the cached parts and reads again.
+ * requests, so the cache keeps resolved values only. `pmtiles` keys each
+ * directory by the etag of the header. A new archive object has a new etag:
+ *
+ * - a range read with the old etag fails with `EtagMismatch`, and `pmtiles`
+ *   then drops the cached header and reads again;
+ * - a tile that the cached directory does not hold makes the reader compare
+ *   the etag of the object with the etag of the cached header. A tile that
+ *   only the new archive holds is then not a miss.
  */
 const directoryCache = new ResolvedValueCache();
 
@@ -84,43 +94,70 @@ const archiveError = (cause: unknown): TileArchiveAbsent | TileArchiveError =>
     ? cause
     : new TileArchiveError({ message: String(cause) });
 
-/**
- * The archive under `key`. `readRange` carries the context of one request,
- * so make one archive per request.
- */
-export const makeTileArchive = (readRange: ReadRange, key: string): TileArchive => {
-  const source: Source = {
-    getKey: () => key,
-    getBytes: (offset, length, _signal, etag) =>
-      Effect.runPromise(
-        readRange(offset, length).pipe(
-          Effect.filterOrFail(
-            (range): range is ArchiveBytes => range !== null,
-            () => new TileArchiveAbsent({ key }),
-          ),
-        ),
-      ).then((range) =>
-        etag !== undefined && etag !== range.etag
-          ? Promise.reject(new EtagMismatch())
-          : { data: new Uint8Array(range.bytes).buffer, etag: range.etag },
-      ),
-  };
-  const archive = new PMTiles(source, directoryCache);
+/** One read of the archive, and the etag of the last range that the read got. */
+interface ArchiveRead {
+  readonly archive: PMTiles;
+  readonly source: Source;
+  readonly lastEtag: () => string | null;
+}
 
-  const header = Effect.tryPromise({ try: () => archive.getHeader(), catch: archiveError });
+/**
+ * The archive under `key`. `store` carries the context of one request, so
+ * make one archive per request.
+ */
+export const makeTileArchive = (store: ArchiveStore, key: string): TileArchive => {
+  /**
+   * A reader with its own source. Each range that the source gives has the
+   * etag of the object that held the bytes, so the etag of a tile is the
+   * etag of the archive that served the tile, and never the etag of a header
+   * that another request cached later.
+   */
+  const open = (): ArchiveRead => {
+    let lastEtag: string | null = null;
+    const source: Source = {
+      getKey: () => key,
+      getBytes: (offset, length, _signal, etag) =>
+        Effect.runPromise(
+          store.readRange(offset, length).pipe(
+            Effect.filterOrFail(
+              (range): range is ArchiveBytes => range !== null,
+              () => new TileArchiveAbsent({ key }),
+            ),
+          ),
+        ).then((range) => {
+          if (etag !== undefined && etag !== range.etag) {
+            return Promise.reject(new EtagMismatch());
+          }
+          lastEtag = range.etag;
+          return { data: new Uint8Array(range.bytes).buffer, etag: range.etag };
+        }),
+    };
+    return { archive: new PMTiles(source, directoryCache), source, lastEtag: () => lastEtag };
+  };
+
+  const header = Effect.tryPromise({ try: () => open().archive.getHeader(), catch: archiveError });
+
+  /**
+   * Drops the cached header and directories when `current`, the etag of the
+   * archive object, differs from the etag of the cached header. Tells if it
+   * dropped them.
+   */
+  const revalidate = (
+    current: string,
+  ): Effect.Effect<boolean, TileArchiveAbsent | TileArchiveError> =>
+    Effect.flatMap(header, (cached) =>
+      cached.etag === current
+        ? Effect.succeed(false)
+        : Effect.tryPromise({
+            try: () => directoryCache.invalidate(open().source),
+            catch: archiveError,
+          }).pipe(Effect.as(true)),
+    );
 
   const summary = (
     expectedEtag: string | null,
   ): Effect.Effect<ArchiveSummary | null, TileArchiveError> =>
-    header.pipe(
-      Effect.filterOrElse(
-        (cached) => expectedEtag === null || cached.etag === expectedEtag,
-        () =>
-          Effect.tryPromise({
-            try: () => directoryCache.invalidate(source),
-            catch: archiveError,
-          }).pipe(Effect.andThen(header)),
-      ),
+    (expectedEtag === null ? header : Effect.andThen(revalidate(expectedEtag), header)).pipe(
       Effect.map((current): ArchiveSummary => ({
         minZoom: current.minZoom,
         maxZoom: current.maxZoom,
@@ -135,19 +172,50 @@ export const makeTileArchive = (readRange: ReadRange, key: string): TileArchive 
       Effect.catchTag("@leveret/api/TileArchiveAbsent", () => Effect.succeed(null)),
     );
 
+  /** One tile with the etag of the range that held its bytes, or `null` for a miss. */
+  const readTile = (
+    z: number,
+    x: number,
+    y: number,
+  ): Effect.Effect<ArchiveBytes | null, TileArchiveAbsent | TileArchiveError> =>
+    Effect.suspend(() => {
+      const read = open();
+      return Effect.tryPromise({
+        try: () => read.archive.getZxy(z, x, y),
+        catch: archiveError,
+      }).pipe(
+        Effect.flatMap((response) => {
+          const etag = read.lastEtag();
+          if (response === undefined) {
+            return Effect.succeed(null);
+          }
+          return etag === null
+            ? Effect.fail(new TileArchiveError({ message: "The tile read returned no etag." }))
+            : Effect.succeed({ bytes: new Uint8Array(response.data), etag });
+        }),
+      );
+    });
+
+  /**
+   * A miss can come from the cached directory of an older archive. The tile
+   * is a miss only when the cached header has the etag of the object now.
+   */
   const tile = (
     z: number,
     x: number,
     y: number,
   ): Effect.Effect<ArchiveBytes | null, TileArchiveError> =>
-    Effect.tryPromise({ try: () => archive.getZxy(z, x, y), catch: archiveError }).pipe(
-      Effect.flatMap((response) =>
-        response === undefined
-          ? Effect.succeed(null)
-          : Effect.map(header, (current) => ({
-              bytes: new Uint8Array(response.data),
-              etag: current.etag ?? "",
-            })),
+    readTile(z, x, y).pipe(
+      Effect.filterOrElse(
+        (found): found is ArchiveBytes => found !== null,
+        () =>
+          Effect.flatMap(store.readEtag, (current) =>
+            current === null
+              ? Effect.succeed(null)
+              : Effect.flatMap(revalidate(current), (changed) =>
+                  changed ? readTile(z, x, y) : Effect.succeed(null),
+                ),
+          ),
       ),
       Effect.catchTag("@leveret/api/TileArchiveAbsent", () => Effect.succeed(null)),
     );

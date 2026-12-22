@@ -215,6 +215,48 @@ describe("the map data of a run", () => {
     expect(data.lines[1]?.coordinates.at(-1)).toStrictEqual([5, 52 + (count - 1) * 0.00001]);
   });
 
+  it("splits a highlight at a sample without a position", () => {
+    const lat = nulls([52, 52.001, 0, 52.003, 52.004], [2]);
+    const lon = nulls([5, 5, 0, 5.001, 5.002], [2]);
+    const data = runMapData(
+      { lat, lon, distanceM: [0, 100, null, 300, 400] },
+      ["run", "run", "run", "run", "run"],
+      { from: 4, to: 0 },
+    );
+    const highlights = Arr.filter(data.lines, (line) => line.role === "highlight");
+    expect(Arr.map(highlights, (line) => line.coordinates)).toStrictEqual([
+      [
+        [5, 52],
+        [5, 52.001],
+      ],
+      [
+        [5.001, 52.003],
+        [5.002, 52.004],
+      ],
+    ]);
+    expect(Arr.filter(data.lines, (line) => line.role === "line")).toHaveLength(2);
+  });
+
+  it("keeps the ends of each highlight row of a long range", () => {
+    const count = 3 * MAX_MAP_POINTS;
+    const gap = count / 2;
+    const data = runMapData(
+      {
+        lat: Arr.makeBy(count, (index) => (index === gap ? null : 52 + index * 0.00001)),
+        lon: Arr.makeBy(count, (index) => (index === gap ? null : 5)),
+        distanceM: Arr.makeBy(count, (index) => index),
+      },
+      Arr.makeBy(count, () => "run"),
+      { from: 0, to: count - 1 },
+    );
+    const highlights = Arr.filter(data.lines, (line) => line.role === "highlight");
+    expect(highlights).toHaveLength(2);
+    expect(highlights[0]?.coordinates.at(-1)).toStrictEqual([5, 52 + (gap - 1) * 0.00001]);
+    expect(highlights[1]?.coordinates[0]).toStrictEqual([5, 52 + (gap + 1) * 0.00001]);
+    const points = Arr.reduce(highlights, 0, (total, line) => total + line.coordinates.length);
+    expect(points).toBeLessThanOrEqual(MAX_MAP_POINTS + 4);
+  });
+
   it("draws a saved route as one route line with a start and no finish for a loop", () => {
     const data = routeMapData([
       { lat: 52, lon: 5 },

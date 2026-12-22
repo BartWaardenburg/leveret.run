@@ -164,7 +164,8 @@ const endMarks = (positions: ReadonlyArray<Position | null>): ReadonlyArray<Mark
 /**
  * The map of a run: the lines in the tones of the workout steps, the start,
  * the finish and the kilometre pins. A selected range from sample `from` to
- * sample `to` adds one `highlight` line over the route.
+ * sample `to` adds `highlight` lines over the route, split at each sample
+ * without a position.
  */
 export const runMapData = (
   columns: {
@@ -198,15 +199,20 @@ export const runMapData = (
     lat: mark.y,
   }));
   return {
-    lines: [...lines, ...highlightLine(all, selection)],
+    lines: [...lines, ...highlightLines(all, selection)],
     marks: [...kilometres, ...endMarks(all)],
     waypoints: [],
     bounds: boundsOf(all),
   };
 };
 
-/** The `highlight` line of a selected range, or none with fewer than two positions. */
-const highlightLine = (
+/**
+ * The `highlight` lines of a selected range: one line per row of positions
+ * without a gap, so a highlight never bridges a sample without a fix, as the
+ * route lines do. A long range keeps every n-th position and the ends of
+ * each line. A row with fewer than two positions draws no line.
+ */
+const highlightLines = (
   positions: ReadonlyArray<Position | null>,
   selection: { readonly from: number; readonly to: number } | null,
 ): ReadonlyArray<Line> => {
@@ -215,18 +221,30 @@ const highlightLine = (
   }
   const low = Math.max(0, Math.min(selection.from, selection.to));
   const high = Math.max(selection.from, selection.to);
-  const part = Arr.filter(
-    positions.slice(low, high + 1),
-    (position): position is Position => position !== null,
-  );
-  const stride = Math.max(1, Math.ceil(part.length / MAX_MAP_POINTS));
-  const coordinates = Arr.filter(
-    part,
-    (_, index) => index % stride === 0 || index === part.length - 1,
-  );
-  return coordinates.length < MIN_LINE_POINTS
-    ? []
-    : [{ role: "highlight", tone: "route", coordinates }];
+  const part = positions.slice(low, high + 1);
+  const count = Arr.filter(part, (position) => position !== null).length;
+  const stride = Math.max(1, Math.ceil(count / MAX_MAP_POINTS));
+  const lines: Array<Line> = [];
+  let current: Array<Position> = [];
+  const close = (): void => {
+    if (current.length >= MIN_LINE_POINTS) {
+      lines.push({ role: "highlight", tone: "route", coordinates: current });
+    }
+    current = [];
+  };
+  for (const [index, position] of part.entries()) {
+    if (position === null) {
+      close();
+    } else if (
+      index % stride === 0 ||
+      (part[index - 1] ?? null) === null ||
+      (part[index + 1] ?? null) === null
+    ) {
+      current.push(position);
+    }
+  }
+  close();
+  return lines;
 };
 
 /** The map of a saved route: one line in the route tone, the start and the finish. */

@@ -52,11 +52,17 @@ const internal = (error: { readonly message: string }): InternalError =>
  * the clients to that host, and this API serves no tile.
  */
 export const makeTileBackend = (store: MapTilesStore, config: MapTilesConfig): TileBackend => {
+  const archiveError = (error: InternalError): TileArchiveError =>
+    new TileArchiveError({ message: error.message });
   const archive = makeTileArchive(
-    (offset, length) =>
-      store
-        .get(config.archiveKey, { offset, length })
-        .pipe(Effect.mapError((error) => new TileArchiveError({ message: error.message }))),
+    {
+      readRange: (offset, length) =>
+        Effect.mapError(store.get(config.archiveKey, { offset, length }), archiveError),
+      readEtag: Effect.suspend(() => store.head(config.archiveKey)).pipe(
+        Effect.map((object) => (object === null ? null : object.etag)),
+        Effect.mapError(archiveError),
+      ),
+    },
     config.archiveKey,
   );
 
@@ -90,7 +96,7 @@ export const makeTileBackend = (store: MapTilesStore, config: MapTilesConfig): T
           minZoom: summary.minZoom,
           maxZoom: summary.maxZoom,
           bounds: summary.bounds,
-          tilesetId: object.etag,
+          tilesetId: summary.etag,
         };
   });
 
