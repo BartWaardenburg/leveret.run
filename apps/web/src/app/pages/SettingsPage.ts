@@ -27,6 +27,7 @@ import { AppRoute } from "../routes.ts";
 import { criticalPowerFit } from "../runStats.ts";
 import { ariaFlag, loading, readFailure } from "../view.ts";
 import { AccountCard } from "./settings/AccountCard.ts";
+import { McpTokensCard } from "./settings/McpTokensCard.ts";
 import { segmented, settingsTitle } from "./settings/settingsView.ts";
 import { ShoesCard } from "./settings/ShoesCard.ts";
 import { ZonesEditor } from "./settings/ZonesEditor.ts";
@@ -462,6 +463,7 @@ export const SettingsPage = Html.component({
                 part("sync").children(syncCard(h)),
                 part("account").children(
                   AccountCard(h, { key: `account-${userId}`, props: { userId } }),
+                  McpTokensCard(h, { key: `mcp-${userId}`, props: { userId } }),
                 ),
               );
           },

@@ -11,11 +11,13 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type ApiBackend, apiRoutes, makeApiRoutes } from "../src/http/routes.ts";
+import { unusedAccountBackendParts } from "./support/accounts.ts";
 
 const makeTestBackend = (
   verifySessionToken: ApiBackend["auth"]["verifySessionToken"],
   latestCpWatts: number | null = null,
 ): ApiBackend => ({
+  ...unusedAccountBackendParts,
   auth: {
     secureCookie: false,
     beginRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
@@ -232,6 +234,10 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       expect(checkedProtected).toContain("GET /runs");
       expect(checkedProtected).toContain("GET /runs/:runId");
       expect(checkedProtected).toContain("POST /imports/fit");
+      expect(checkedProtected).toContain("POST /imports/strava");
+      expect(checkedProtected).toContain("GET /account/mcp-tokens");
+      expect(checkedProtected).toContain("POST /account/mcp-tokens");
+      expect(checkedProtected).toContain("DELETE /account/mcp-tokens/:tokenId");
       expect(checkedProtected).toContain("GET /fitness");
       expect(checkedProtected).toContain("GET /auth/session");
       expect(checkedProtected).toContain("POST /auth/logout");
@@ -269,6 +275,8 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       const sampleBodies: Readonly<Record<string, string>> = {
         "POST /auth/watch/claim": '{"code":"ABCDEF"}',
         "POST /imports/fit": '{"filename":"run.fit","fitBase64":"AA=="}',
+        "POST /imports/strava": '{"activities":[{"path":"activities/1.fit","dataBase64":"AA=="}]}',
+        "POST /account/mcp-tokens": '{"label":"Desk"}',
         "PATCH /runs/:runId": '{"title":"Tempo"}',
         "POST /runs/:runId/trim": '{"startSec":10,"endSec":60}',
         "POST /shoes": '{"brand":"Nike","model":"Pegasus"}',

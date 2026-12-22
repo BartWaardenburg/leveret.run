@@ -1,0 +1,460 @@
+import { McpScope } from "@leveret/contract/Mcp";
+import { describe, expect, it } from "@effect/vitest";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Str from "effect/String";
+import { DatabaseSync } from "node:sqlite";
+import { makeApiRoutes } from "../src/http/routes.ts";
+import { MCP_PROTOCOL_VERSION, mcpRoutes } from "../src/mcp/server.ts";
+import { recordRun } from "../src/userStore/store.ts";
+import { accountBackendParts, makeAccountsSql, openAccountsDb } from "./support/accounts.ts";
+import { makeMemorySql, makeSqliteBackend } from "./support/userStore.ts";
+
+const RUN_START_MS = Date.UTC(2026, 11, 1, 8);
+
+interface Reply {
+  readonly status: number;
+  readonly headers: Headers;
+  readonly body: unknown;
+}
+
+const CreatedToken = Schema.Struct({
+  plaintext: Schema.String,
+  token: Schema.Struct({ id: Schema.String, prefix: Schema.String }),
+});
+
+const ToolNames = Schema.Struct({
+  result: Schema.Struct({ tools: Schema.Array(Schema.Struct({ name: Schema.String })) }),
+});
+
+const Json = Schema.fromJsonString(Schema.Unknown);
+const toJson = (value: unknown): Effect.Effect<string> =>
+  Effect.orDie(Schema.encodeUnknownEffect(Json)(value));
+const fromJson = Schema.decodeEffect(Json);
+
+const setup = Effect.gen(function* () {
+  const userDb = yield* Effect.acquireRelease(
+    Effect.sync(() => new DatabaseSync(":memory:")),
+    (opened) => Effect.sync(() => opened.close()),
+  );
+  const userSql = makeMemorySql(userDb);
+  const accountsSql = makeAccountsSql(yield* openAccountsDb);
+  yield* accountsSql.execute("INSERT INTO users (id, created_at) VALUES ('user-1', 1)");
+  yield* recordRun(userSql, {
+    id: "run-1",
+    sourceId: "fit:mcp:1",
+    filename: "tempo.fit",
+    startedAt: RUN_START_MS,
+    durationSec: 1800,
+    distanceM: 6000,
+    averagePowerW: 270,
+    maxPowerW: 320,
+    averageHeartRateBpm: 152,
+    maxHeartRateBpm: 168,
+    averageSpeedMps: 3.33,
+    averageCadenceSpm: 178,
+    elevationGainM: 12,
+    strydCpWatts: null,
+    signature64: {
+      paceSecPerKm: Array.from({ length: 64 }, () => 300),
+      heartRateBpm: Array.from({ length: 64 }, () => 152),
+    },
+    bestPowers: [{ durationSec: 300, watts: 290 }],
+    bestEfforts: [],
+    powerW: Array.from({ length: 1800 }, () => 270),
+    sampleObjectKey: "user-1/runs/run-1/s.bin",
+    sampleSha256: "s",
+    originalObjectKey: "user-1/runs/run-1/o.fit",
+    originalSha256: "o",
+  });
+  const backend = makeSqliteBackend(userSql, undefined, accountBackendParts(accountsSql));
+  const app = HttpRouter.toWebHandler(
+    Layer.mergeAll(makeApiRoutes(backend), mcpRoutes(backend)).pipe(
+      Layer.provide(HttpServer.layerServices),
+    ),
+    { disableLogger: true },
+  );
+  yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
+
+  const send = (
+    method: string,
+    path: string,
+    headers: Readonly<Record<string, string>>,
+    body?: string,
+  ): Effect.Effect<Reply> =>
+    Effect.gen(function* () {
+      const response = yield* Effect.promise(() =>
+        app.handler(
+          new Request(`http://localhost${path}`, {
+            method,
+            headers,
+            ...(body === undefined ? {} : { body }),
+          }),
+        ),
+      );
+      const text = yield* Effect.promise(() => response.text());
+      const parsed = text === "" ? null : yield* Effect.orDie(fromJson(text));
+      return { status: response.status, headers: response.headers, body: parsed };
+    });
+
+  const account = (method: string, path: string, body?: unknown): Effect.Effect<Reply> =>
+    Effect.flatMap(body === undefined ? Effect.undefined : toJson(body), (text) =>
+      send(
+        method,
+        path,
+        { authorization: "Bearer full-token", "content-type": "application/json" },
+        text,
+      ),
+    );
+
+  const rpc = (token: string, body: unknown): Effect.Effect<Reply> =>
+    Effect.flatMap(typeof body === "string" ? Effect.succeed(body) : toJson(body), (text) =>
+      send(
+        "POST",
+        "/mcp",
+        {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        text,
+      ),
+    );
+
+  const createToken = (body: unknown) =>
+    Effect.gen(function* () {
+      const reply = yield* account("POST", "/account/mcp-tokens", body);
+      expect(reply.status).toBe(200);
+      return yield* Schema.decodeUnknownEffect(CreatedToken)(reply.body);
+    });
+
+  return { accountsSql, send, account, rpc, createToken };
+});
+
+const callTool = (name: string, args: unknown = {}, id: number = 1) => ({
+  jsonrpc: "2.0",
+  id,
+  method: "tools/call",
+  params: { name, arguments: args },
+});
+
+const PLAN = { goalRace: null, blockWeeks: [], adaptations: [] };
+
+const scoped = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>): Effect.Effect<A, E> =>
+  Effect.scoped(effect);
+
+describe("MCP token lifecycle", () => {
+  it.effect("returns the plaintext once and stores only the hash and a masked prefix", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { accountsSql, account, createToken } = yield* setup;
+        expect((yield* account("GET", "/account/mcp-tokens")).body).toEqual({
+          version: 1,
+          tokens: [],
+          audit: [],
+        });
+
+        const created = yield* createToken({ label: "  Desk  " });
+        expect(created.plaintext).toMatch(/^lvr_mcp_[0-9a-f]{32}$/u);
+        expect(created.token.prefix).toBe(Str.slice(0, 12)(created.plaintext));
+
+        const rows = yield* accountsSql.query("SELECT * FROM mcp_tokens");
+        expect(rows).toHaveLength(1);
+        expect(yield* toJson(rows)).not.toContain(created.plaintext);
+        expect(rows[0]?.["token_hash"]).toMatch(/^[0-9a-f]{64}$/u);
+
+        const listed = yield* account("GET", "/account/mcp-tokens");
+        expect(listed.body).toMatchObject({
+          tokens: [
+            {
+              id: created.token.id,
+              label: "Desk",
+              scopes: ["read_runs", "read_plan"],
+              lastUsedAt: null,
+              revokedAt: null,
+            },
+          ],
+        });
+        expect(yield* toJson(listed.body)).not.toContain(created.plaintext);
+      }),
+    ),
+  );
+
+  it.effect("revokes a token so the MCP endpoint refuses it", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { account, rpc, createToken } = yield* setup;
+        const created = yield* createToken({ label: "Desk" });
+        expect(
+          (yield* rpc(created.plaintext, { jsonrpc: "2.0", id: 1, method: "ping" })).status,
+        ).toBe(200);
+
+        const revoked = yield* account("DELETE", `/account/mcp-tokens/${created.token.id}`);
+        expect(revoked.status).toBe(200);
+        expect(revoked.body).toMatchObject({ token: { id: created.token.id } });
+
+        const refused = yield* rpc(created.plaintext, { jsonrpc: "2.0", id: 2, method: "ping" });
+        expect(refused.status).toBe(401);
+        expect(refused.body).toMatchObject({ error: { code: -32001 } });
+        expect((yield* account("DELETE", "/account/mcp-tokens/mcp_unknown")).status).toBe(404);
+      }),
+    ),
+  );
+
+  it.effect("revokes every token when the account deletion is scheduled", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { accountsSql, account, rpc, createToken } = yield* setup;
+        const created = yield* createToken({ label: "Desk" });
+
+        expect((yield* account("POST", "/account/deletion")).status).toBe(200);
+
+        expect(
+          (yield* rpc(created.plaintext, { jsonrpc: "2.0", id: 1, method: "ping" })).status,
+        ).toBe(401);
+        expect(yield* accountsSql.query("SELECT user_id FROM account_deletion_queue")).toEqual([
+          { user_id: "user-1" },
+        ]);
+        expect((yield* account("POST", "/account/mcp-tokens", { label: "New" })).status).toBe(400);
+
+        expect((yield* account("DELETE", "/account/deletion")).status).toBe(200);
+        expect(yield* accountsSql.query("SELECT user_id FROM account_deletion_queue")).toEqual([]);
+      }),
+    ),
+  );
+});
+
+describe("the MCP endpoint", () => {
+  it.effect("refuses requests without a valid bearer token", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { send, rpc } = yield* setup;
+        const missing = yield* send("POST", "/mcp", { "content-type": "application/json" }, "{}");
+        expect(missing.status).toBe(401);
+        expect(missing.headers.get("www-authenticate")).toContain("Bearer");
+        expect(missing.body).toMatchObject({ jsonrpc: "2.0", id: null, error: { code: -32001 } });
+
+        const session = yield* rpc("full-token", { jsonrpc: "2.0", id: 1, method: "ping" });
+        expect(session.status).toBe(401);
+        const unknown = yield* rpc(`lvr_mcp_${Str.repeat(32)("0")}`, {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "ping",
+        });
+        expect(unknown.status).toBe(401);
+
+        const get = yield* send("GET", "/mcp", {});
+        expect(get.status).toBe(405);
+        expect(get.headers.get("allow")).toBe("POST");
+      }),
+    ),
+  );
+
+  it.effect("speaks JSON-RPC 2.0: initialize, notifications, and errors", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { rpc, createToken } = yield* setup;
+        const { plaintext } = yield* createToken({ label: "Desk" });
+
+        const init = yield* rpc(plaintext, {
+          jsonrpc: "2.0",
+          id: "init",
+          method: "initialize",
+          params: {
+            protocolVersion: MCP_PROTOCOL_VERSION,
+            capabilities: {},
+            clientInfo: { name: "test", version: "1" },
+          },
+        });
+        expect(init.status).toBe(200);
+        expect(init.body).toMatchObject({
+          jsonrpc: "2.0",
+          id: "init",
+          result: { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: { tools: {} } },
+        });
+
+        const note = yield* rpc(plaintext, { jsonrpc: "2.0", method: "notifications/initialized" });
+        expect(note.status).toBe(202);
+        expect(note.body).toBeNull();
+
+        const notJson = yield* rpc(plaintext, "{not json");
+        expect(notJson.status).toBe(400);
+        expect(notJson.body).toMatchObject({ error: { code: -32700 } });
+
+        const batch = yield* rpc(plaintext, [{ jsonrpc: "2.0", id: 1, method: "ping" }]);
+        expect(batch.status).toBe(400);
+        expect(batch.body).toMatchObject({ error: { code: -32600 } });
+
+        const wrongVersion = yield* rpc(plaintext, { jsonrpc: "1.0", id: 1, method: "ping" });
+        expect(wrongVersion.body).toMatchObject({ error: { code: -32600 } });
+
+        const unknown = yield* rpc(plaintext, { jsonrpc: "2.0", id: 7, method: "resources/list" });
+        expect(unknown.status).toBe(404);
+        expect(unknown.body).toMatchObject({ id: 7, error: { code: -32601 } });
+
+        const noTool = yield* rpc(plaintext, callTool("delete_everything"));
+        expect(noTool.body).toMatchObject({ error: { code: -32602 } });
+      }),
+    ),
+  );
+
+  it.effect("lists only the tools that the token scopes allow", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { rpc, createToken } = yield* setup;
+        const reader = yield* createToken({ label: "Reader" });
+        const planner = yield* createToken({ label: "Planner", scopes: ["write_plan"] });
+
+        const toolNames = (token: string) =>
+          Effect.flatMap(rpc(token, { jsonrpc: "2.0", id: 1, method: "tools/list" }), (reply) =>
+            Effect.map(Schema.decodeUnknownEffect(ToolNames)(reply.body), (decoded) =>
+              Arr.map(decoded.result.tools, (tool) => tool.name),
+            ),
+          );
+
+        expect(yield* toolNames(reader.plaintext)).toEqual([
+          "list_runs",
+          "get_run",
+          "get_fitness",
+          "get_plan",
+        ]);
+        expect(yield* toolNames(planner.plaintext)).toEqual(["update_plan"]);
+      }),
+    ),
+  );
+
+  it.effect("gives each scope of the contract at least one tool and refuses other scopes", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { rpc, account, createToken } = yield* setup;
+        for (const scope of McpScope.literals) {
+          const created = yield* createToken({ label: `Only ${scope}`, scopes: [scope] });
+          const reply = yield* rpc(created.plaintext, {
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/list",
+          });
+          const tools = (yield* Schema.decodeUnknownEffect(ToolNames)(reply.body)).result.tools;
+          expect([scope, tools.length > 0]).toEqual([scope, true]);
+        }
+        const watch = yield* account("POST", "/account/mcp-tokens", {
+          label: "Watch",
+          scopes: ["write_watch"],
+        });
+        expect(watch.status).toBe(400);
+      }),
+    ),
+  );
+
+  it.effect("runs the read tools and records each call in the audit trail", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { account, rpc, createToken } = yield* setup;
+        const { plaintext } = yield* createToken({ label: "Desk" });
+
+        const runs = yield* rpc(plaintext, callTool("list_runs", { limit: 5 }));
+        expect(runs.status).toBe(200);
+        expect(runs.body).toMatchObject({
+          result: {
+            isError: false,
+            structuredContent: { runs: [{ id: "run-1", distanceM: 6000, weather: null }] },
+          },
+        });
+
+        const run = yield* rpc(plaintext, callTool("get_run", { runId: "run-1" }));
+        expect(run.body).toMatchObject({
+          result: { isError: false, structuredContent: { run: { id: "run-1" }, stepResults: [] } },
+        });
+
+        const missing = yield* rpc(plaintext, callTool("get_run", { runId: "run-x" }));
+        expect(missing.body).toMatchObject({
+          result: { isError: true, content: [{ type: "text", text: "Run run-x not found." }] },
+        });
+
+        const badArgs = yield* rpc(plaintext, callTool("list_runs", { limit: 0 }));
+        expect(badArgs.body).toMatchObject({ result: { isError: true } });
+
+        const fitness = yield* rpc(plaintext, callTool("get_fitness"));
+        expect(fitness.body).toMatchObject({ result: { isError: false } });
+
+        const plan = yield* rpc(plaintext, callTool("get_plan"));
+        expect(plan.body).toMatchObject({ result: { structuredContent: { plan: null } } });
+
+        const listed = yield* account("GET", "/account/mcp-tokens");
+        expect(listed.body).toMatchObject({
+          tokens: [{ label: "Desk", lastUsedAt: expect.any(Number) }],
+        });
+        const { audit } = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({
+            audit: Schema.Array(
+              Schema.Struct({
+                tool: Schema.String,
+                outcome: Schema.String,
+                tokenLabel: Schema.String,
+              }),
+            ),
+          }),
+        )(listed.body);
+        expect(
+          Arr.sort(
+            Arr.map(audit, (entry) => `${entry.tool}:${entry.outcome}`),
+            Str.Order,
+          ),
+        ).toEqual([
+          "get_fitness:ok",
+          "get_plan:ok",
+          "get_run:error",
+          "get_run:ok",
+          "list_runs:error",
+          "list_runs:ok",
+        ]);
+        expect(Arr.every(audit, (entry) => entry.tokenLabel === "Desk")).toBe(true);
+      }),
+    ),
+  );
+
+  it.effect("refuses update_plan without write_plan and saves the plan with it", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { account, rpc, createToken } = yield* setup;
+        const reader = yield* createToken({ label: "Reader" });
+        const planner = yield* createToken({
+          label: "Planner",
+          scopes: ["read_plan", "write_plan"],
+        });
+
+        const denied = yield* rpc(reader.plaintext, callTool("update_plan", PLAN, 3));
+        expect(denied.status).toBe(403);
+        expect(denied.body).toMatchObject({ id: 3, error: { code: -32003 } });
+
+        const saved = yield* rpc(planner.plaintext, callTool("update_plan", PLAN));
+        expect(saved.status).toBe(200);
+        expect(saved.body).toMatchObject({
+          result: { isError: false, structuredContent: { plan: { blockWeeks: [] } } },
+        });
+
+        const readBack = yield* rpc(planner.plaintext, callTool("get_plan"));
+        expect(readBack.body).toMatchObject({
+          result: { structuredContent: { plan: { goalRace: null, adaptations: [] } } },
+        });
+
+        const audit = yield* account("GET", "/account/mcp-tokens");
+        expect(audit.body).toMatchObject({
+          audit: expect.arrayContaining([
+            expect.objectContaining({
+              tool: "update_plan",
+              outcome: "denied",
+              tokenLabel: "Reader",
+            }),
+            expect.objectContaining({ tool: "update_plan", outcome: "ok", tokenLabel: "Planner" }),
+          ]),
+        });
+      }),
+    ),
+  );
+});

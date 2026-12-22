@@ -36,6 +36,7 @@ const clientBundle = Command.Build("WebClient", {
       "vite.config.ts",
       "package.json",
       "../../packages/contract/src/**",
+      "../../packages/ingest/src/**",
       "../../packages/models/src/**",
       "../../packages/tokens/src/**",
       "../../packages/ui/src/**",

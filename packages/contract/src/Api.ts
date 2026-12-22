@@ -41,6 +41,12 @@ import {
   TooManyRequestsError,
   Unauthorized,
 } from "./Errors.ts";
+import {
+  CreateMcpTokenRequest,
+  CreateMcpTokenResponse,
+  McpTokensDocument,
+  RevokeMcpTokenResponse,
+} from "./Mcp.ts";
 import { PutTrainingPlanRequest, TrainingPlanDocument } from "./Plan.ts";
 import { PreparedRuns } from "./PreparedRun.ts";
 import { UploadRecordingReceipt, UploadRecordingRequest } from "./Recording.ts";
@@ -56,6 +62,8 @@ import {
   FitnessReportDocument,
   ImportFitRequest,
   ImportFitResponse,
+  ImportStravaRequest,
+  ImportStravaResponse,
   RunDetailDocument,
   RunListDocument,
   TrimRunRequest,
@@ -137,12 +145,19 @@ export class AuthGroup extends HttpApiGroup.make("auth")
     }),
   ) {}
 
-/** FIT file import endpoints. */
+/** FIT file and Strava export import endpoints. */
 export class ImportsGroup extends HttpApiGroup.make("imports")
   .add(
     HttpApiEndpoint.post("importFit", "/imports/fit", {
       payload: ImportFitRequest,
       success: ImportFitResponse,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("importStrava", "/imports/strava", {
+      payload: ImportStravaRequest,
+      success: ImportStravaResponse,
       error: [BadRequestError, ForbiddenError, InternalError],
     }),
   )
@@ -338,7 +353,10 @@ export class PlanGroup extends HttpApiGroup.make("plan")
   )
   .middleware(SessionAuth) {}
 
-/** Account lifecycle endpoints: active sessions, data export, and scheduled deletion. */
+/**
+ * Account lifecycle endpoints: active sessions, data export, scheduled
+ * deletion, and MCP access tokens.
+ */
 export class AccountGroup extends HttpApiGroup.make("account")
   .add(
     HttpApiEndpoint.get("sessions", "/account/sessions", {
@@ -368,13 +386,33 @@ export class AccountGroup extends HttpApiGroup.make("account")
   .add(
     HttpApiEndpoint.post("scheduleDeletion", "/account/deletion", {
       success: AccountDeletionStatus,
-      error: [ForbiddenError, InternalError],
+      error: [ConflictError, ForbiddenError, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.delete("cancelDeletion", "/account/deletion", {
       success: AccountDeletionStatus,
+      error: [ConflictError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("listMcpTokens", "/account/mcp-tokens", {
+      success: McpTokensDocument,
       error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("createMcpToken", "/account/mcp-tokens", {
+      payload: CreateMcpTokenRequest,
+      success: CreateMcpTokenResponse,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("revokeMcpToken", "/account/mcp-tokens/:tokenId", {
+      params: { tokenId: Schema.NonEmptyString },
+      success: RevokeMcpTokenResponse,
+      error: [ForbiddenError, NotFoundError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}

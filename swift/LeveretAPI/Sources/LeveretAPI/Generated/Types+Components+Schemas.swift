@@ -94,6 +94,48 @@ extension Components {
                 ])
             }
         }
+        /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded`.
+        public struct NotFoundErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractNotFoundError = "@leveret/contract/NotFoundError"
+            }
+            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.NotFoundErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `NotFoundErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.NotFoundErrorEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.NotFoundErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/ForbiddenErrorEncoded`.
         public struct ForbiddenErrorEncoded: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/ForbiddenErrorEncoded/_tag`.
@@ -124,6 +166,441 @@ extension Components {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
                 self._tag = try container.decode(
                     Components.Schemas.ForbiddenErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RevokeMcpTokenResponse`.
+        public struct RevokeMcpTokenResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RevokeMcpTokenResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/RevokeMcpTokenResponse/version`.
+            public var version: Components.Schemas.RevokeMcpTokenResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/RevokeMcpTokenResponse/token`.
+            public var token: Components.Schemas.McpToken
+            /// Creates a new `RevokeMcpTokenResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - token:
+            public init(
+                version: Components.Schemas.RevokeMcpTokenResponse.VersionPayload,
+                token: Components.Schemas.McpToken
+            ) {
+                self.version = version
+                self.token = token
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case token
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.RevokeMcpTokenResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.token = try container.decode(
+                    Components.Schemas.McpToken.self,
+                    forKey: .token
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "token"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/McpToken`.
+        public struct McpToken: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/McpToken/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/McpToken/label`.
+            public var label: Swift.String
+            /// - Remark: Generated from `#/components/schemas/McpToken/prefix`.
+            public var prefix: Swift.String
+            /// - Remark: Generated from `#/components/schemas/McpToken/scopes`.
+            public var scopes: [Components.Schemas.McpScope]
+            /// - Remark: Generated from `#/components/schemas/McpToken/createdAt`.
+            public var createdAt: Swift.Int64
+            /// Creates a new `McpToken`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - label:
+            ///   - prefix:
+            ///   - scopes:
+            ///   - createdAt:
+            public init(
+                id: Swift.String,
+                label: Swift.String,
+                prefix: Swift.String,
+                scopes: [Components.Schemas.McpScope],
+                createdAt: Swift.Int64
+            ) {
+                self.id = id
+                self.label = label
+                self.prefix = prefix
+                self.scopes = scopes
+                self.createdAt = createdAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case label
+                case prefix
+                case scopes
+                case createdAt
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
+                )
+                self.label = try container.decode(
+                    Swift.String.self,
+                    forKey: .label
+                )
+                self.prefix = try container.decode(
+                    Swift.String.self,
+                    forKey: .prefix
+                )
+                self.scopes = try container.decode(
+                    [Components.Schemas.McpScope].self,
+                    forKey: .scopes
+                )
+                self.createdAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .createdAt
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
+                    "label",
+                    "prefix",
+                    "scopes",
+                    "createdAt"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/McpScope`.
+        @frozen public enum McpScope: String, Codable, Hashable, Sendable, CaseIterable {
+            case readRuns = "read_runs"
+            case readPlan = "read_plan"
+            case writePlan = "write_plan"
+        }
+        /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded`.
+        public struct BadRequestErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractBadRequestError = "@leveret/contract/BadRequestError"
+            }
+            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `BadRequestErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.BadRequestErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "message"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/CreateMcpTokenResponse`.
+        public struct CreateMcpTokenResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/CreateMcpTokenResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/CreateMcpTokenResponse/version`.
+            public var version: Components.Schemas.CreateMcpTokenResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/CreateMcpTokenResponse/token`.
+            public var token: Components.Schemas.McpToken
+            /// - Remark: Generated from `#/components/schemas/CreateMcpTokenResponse/plaintext`.
+            public var plaintext: Swift.String
+            /// Creates a new `CreateMcpTokenResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - token:
+            ///   - plaintext:
+            public init(
+                version: Components.Schemas.CreateMcpTokenResponse.VersionPayload,
+                token: Components.Schemas.McpToken,
+                plaintext: Swift.String
+            ) {
+                self.version = version
+                self.token = token
+                self.plaintext = plaintext
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case token
+                case plaintext
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.CreateMcpTokenResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.token = try container.decode(
+                    Components.Schemas.McpToken.self,
+                    forKey: .token
+                )
+                self.plaintext = try container.decode(
+                    Swift.String.self,
+                    forKey: .plaintext
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "token",
+                    "plaintext"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/CreateMcpTokenRequest`.
+        public struct CreateMcpTokenRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/CreateMcpTokenRequest/label`.
+            public var label: Swift.String
+            /// - Remark: Generated from `#/components/schemas/CreateMcpTokenRequest/scopes`.
+            public var scopes: [Components.Schemas.McpScope]?
+            /// Creates a new `CreateMcpTokenRequest`.
+            ///
+            /// - Parameters:
+            ///   - label:
+            ///   - scopes:
+            public init(
+                label: Swift.String,
+                scopes: [Components.Schemas.McpScope]? = nil
+            ) {
+                self.label = label
+                self.scopes = scopes
+            }
+            public enum CodingKeys: String, CodingKey {
+                case label
+                case scopes
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.label = try container.decode(
+                    Swift.String.self,
+                    forKey: .label
+                )
+                self.scopes = try container.decodeIfPresent(
+                    [Components.Schemas.McpScope].self,
+                    forKey: .scopes
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "label",
+                    "scopes"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/McpTokensDocument`.
+        public struct McpTokensDocument: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/McpTokensDocument/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/McpTokensDocument/version`.
+            public var version: Components.Schemas.McpTokensDocument.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/McpTokensDocument/tokens`.
+            public var tokens: [Components.Schemas.McpToken]
+            /// - Remark: Generated from `#/components/schemas/McpTokensDocument/audit`.
+            public var audit: [Components.Schemas.McpAuditEntry]
+            /// Creates a new `McpTokensDocument`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - tokens:
+            ///   - audit:
+            public init(
+                version: Components.Schemas.McpTokensDocument.VersionPayload,
+                tokens: [Components.Schemas.McpToken],
+                audit: [Components.Schemas.McpAuditEntry]
+            ) {
+                self.version = version
+                self.tokens = tokens
+                self.audit = audit
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case tokens
+                case audit
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.McpTokensDocument.VersionPayload.self,
+                    forKey: .version
+                )
+                self.tokens = try container.decode(
+                    [Components.Schemas.McpToken].self,
+                    forKey: .tokens
+                )
+                self.audit = try container.decode(
+                    [Components.Schemas.McpAuditEntry].self,
+                    forKey: .audit
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "tokens",
+                    "audit"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/McpAuditEntry`.
+        public struct McpAuditEntry: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/McpAuditEntry/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/McpAuditEntry/tokenId`.
+            public var tokenId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/McpAuditEntry/tokenLabel`.
+            public var tokenLabel: Swift.String
+            /// - Remark: Generated from `#/components/schemas/McpAuditEntry/tool`.
+            public var tool: Swift.String
+            /// - Remark: Generated from `#/components/schemas/McpAuditEntry/outcome`.
+            public var outcome: Components.Schemas.McpAuditOutcome
+            /// - Remark: Generated from `#/components/schemas/McpAuditEntry/createdAt`.
+            public var createdAt: Swift.Int64
+            /// Creates a new `McpAuditEntry`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - tokenId:
+            ///   - tokenLabel:
+            ///   - tool:
+            ///   - outcome:
+            ///   - createdAt:
+            public init(
+                id: Swift.String,
+                tokenId: Swift.String,
+                tokenLabel: Swift.String,
+                tool: Swift.String,
+                outcome: Components.Schemas.McpAuditOutcome,
+                createdAt: Swift.Int64
+            ) {
+                self.id = id
+                self.tokenId = tokenId
+                self.tokenLabel = tokenLabel
+                self.tool = tool
+                self.outcome = outcome
+                self.createdAt = createdAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case tokenId
+                case tokenLabel
+                case tool
+                case outcome
+                case createdAt
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
+                )
+                self.tokenId = try container.decode(
+                    Swift.String.self,
+                    forKey: .tokenId
+                )
+                self.tokenLabel = try container.decode(
+                    Swift.String.self,
+                    forKey: .tokenLabel
+                )
+                self.tool = try container.decode(
+                    Swift.String.self,
+                    forKey: .tool
+                )
+                self.outcome = try container.decode(
+                    Components.Schemas.McpAuditOutcome.self,
+                    forKey: .outcome
+                )
+                self.createdAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .createdAt
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
+                    "tokenId",
+                    "tokenLabel",
+                    "tool",
+                    "outcome",
+                    "createdAt"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/McpAuditOutcome`.
+        @frozen public enum McpAuditOutcome: String, Codable, Hashable, Sendable, CaseIterable {
+            case ok = "ok"
+            case denied = "denied"
+            case error = "error"
+        }
+        /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded`.
+        public struct ConflictErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractConflictError = "@leveret/contract/ConflictError"
+            }
+            /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.ConflictErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `ConflictErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.ConflictErrorEncoded._TagPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.ConflictErrorEncoded._TagPayload.self,
                     forKey: ._tag
                 )
                 self.message = try container.decode(
@@ -380,6 +857,8 @@ extension Components {
             public var decouplingPct: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/RunSummary/efficiencyWPerBpm`.
             public var efficiencyWPerBpm: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/RunSummary/weather`.
+            public var weather: Components.Schemas.RunWeather?
             /// - Remark: Generated from `#/components/schemas/RunSummary/signature64`.
             public var signature64: Components.Schemas.RunSignature64
             /// - Remark: Generated from `#/components/schemas/RunSummary/bestPowers`.
@@ -404,6 +883,7 @@ extension Components {
             ///   - surface:
             ///   - decouplingPct:
             ///   - efficiencyWPerBpm:
+            ///   - weather:
             ///   - signature64:
             ///   - bestPowers:
             ///   - changeSeq:
@@ -423,6 +903,7 @@ extension Components {
                 surface: Components.Schemas.RunSurface? = nil,
                 decouplingPct: Swift.Double? = nil,
                 efficiencyWPerBpm: Swift.Double? = nil,
+                weather: Components.Schemas.RunWeather? = nil,
                 signature64: Components.Schemas.RunSignature64,
                 bestPowers: [Components.Schemas.BestPowerEntry],
                 changeSeq: Swift.Int
@@ -442,6 +923,7 @@ extension Components {
                 self.surface = surface
                 self.decouplingPct = decouplingPct
                 self.efficiencyWPerBpm = efficiencyWPerBpm
+                self.weather = weather
                 self.signature64 = signature64
                 self.bestPowers = bestPowers
                 self.changeSeq = changeSeq
@@ -462,6 +944,7 @@ extension Components {
                 case surface
                 case decouplingPct
                 case efficiencyWPerBpm
+                case weather
                 case signature64
                 case bestPowers
                 case changeSeq
@@ -528,6 +1011,10 @@ extension Components {
                     Swift.Double.self,
                     forKey: .efficiencyWPerBpm
                 )
+                self.weather = try container.decodeIfPresent(
+                    Components.Schemas.RunWeather.self,
+                    forKey: .weather
+                )
                 self.signature64 = try container.decode(
                     Components.Schemas.RunSignature64.self,
                     forKey: .signature64
@@ -556,6 +1043,7 @@ extension Components {
                     "surface",
                     "decouplingPct",
                     "efficiencyWPerBpm",
+                    "weather",
                     "signature64",
                     "bestPowers",
                     "changeSeq"
@@ -606,6 +1094,55 @@ extension Components {
             public init() {}
             public init(from decoder: any Swift.Decoder) throws {
                 try decoder.ensureNoAdditionalProperties(knownKeys: [])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RunWeather`.
+        public struct RunWeather: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RunWeather/tempC`.
+            public var tempC: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/RunWeather/condition`.
+            public var condition: Swift.String
+            /// - Remark: Generated from `#/components/schemas/RunWeather/fetchedAt`.
+            public var fetchedAt: Swift.Int64
+            /// Creates a new `RunWeather`.
+            ///
+            /// - Parameters:
+            ///   - tempC:
+            ///   - condition:
+            ///   - fetchedAt:
+            public init(
+                tempC: Swift.Double,
+                condition: Swift.String,
+                fetchedAt: Swift.Int64
+            ) {
+                self.tempC = tempC
+                self.condition = condition
+                self.fetchedAt = fetchedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case tempC
+                case condition
+                case fetchedAt
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.tempC = try container.decode(
+                    Swift.Double.self,
+                    forKey: .tempC
+                )
+                self.condition = try container.decode(
+                    Swift.String.self,
+                    forKey: .condition
+                )
+                self.fetchedAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .fetchedAt
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "tempC",
+                    "condition",
+                    "fetchedAt"
+                ])
             }
         }
         /// - Remark: Generated from `#/components/schemas/RunSurface`.
@@ -1464,90 +2001,6 @@ extension Components {
         @frozen public enum DistanceUnit: String, Codable, Hashable, Sendable, CaseIterable {
             case km = "km"
             case mi = "mi"
-        }
-        /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded`.
-        public struct NotFoundErrorEncoded: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/_tag`.
-            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                case _commat_leveretContractNotFoundError = "@leveret/contract/NotFoundError"
-            }
-            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/_tag`.
-            public var _tag: Components.Schemas.NotFoundErrorEncoded._TagPayload
-            /// - Remark: Generated from `#/components/schemas/NotFoundErrorEncoded/message`.
-            public var message: Swift.String
-            /// Creates a new `NotFoundErrorEncoded`.
-            ///
-            /// - Parameters:
-            ///   - _tag:
-            ///   - message:
-            public init(
-                _tag: Components.Schemas.NotFoundErrorEncoded._TagPayload,
-                message: Swift.String
-            ) {
-                self._tag = _tag
-                self.message = message
-            }
-            public enum CodingKeys: String, CodingKey {
-                case _tag
-                case message
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self._tag = try container.decode(
-                    Components.Schemas.NotFoundErrorEncoded._TagPayload.self,
-                    forKey: ._tag
-                )
-                self.message = try container.decode(
-                    Swift.String.self,
-                    forKey: .message
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "_tag",
-                    "message"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded`.
-        public struct BadRequestErrorEncoded: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
-            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                case _commat_leveretContractBadRequestError = "@leveret/contract/BadRequestError"
-            }
-            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/_tag`.
-            public var _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload
-            /// - Remark: Generated from `#/components/schemas/BadRequestErrorEncoded/message`.
-            public var message: Swift.String
-            /// Creates a new `BadRequestErrorEncoded`.
-            ///
-            /// - Parameters:
-            ///   - _tag:
-            ///   - message:
-            public init(
-                _tag: Components.Schemas.BadRequestErrorEncoded._TagPayload,
-                message: Swift.String
-            ) {
-                self._tag = _tag
-                self.message = message
-            }
-            public enum CodingKeys: String, CodingKey {
-                case _tag
-                case message
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self._tag = try container.decode(
-                    Components.Schemas.BadRequestErrorEncoded._TagPayload.self,
-                    forKey: ._tag
-                )
-                self.message = try container.decode(
-                    Swift.String.self,
-                    forKey: .message
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "_tag",
-                    "message"
-                ])
-            }
         }
         /// - Remark: Generated from `#/components/schemas/RevokeSessionResponse`.
         public struct RevokeSessionResponse: Codable, Hashable, Sendable {
@@ -3102,48 +3555,6 @@ extension Components {
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded`.
-        public struct ConflictErrorEncoded: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded/_tag`.
-            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
-                case _commat_leveretContractConflictError = "@leveret/contract/ConflictError"
-            }
-            /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded/_tag`.
-            public var _tag: Components.Schemas.ConflictErrorEncoded._TagPayload
-            /// - Remark: Generated from `#/components/schemas/ConflictErrorEncoded/message`.
-            public var message: Swift.String
-            /// Creates a new `ConflictErrorEncoded`.
-            ///
-            /// - Parameters:
-            ///   - _tag:
-            ///   - message:
-            public init(
-                _tag: Components.Schemas.ConflictErrorEncoded._TagPayload,
-                message: Swift.String
-            ) {
-                self._tag = _tag
-                self.message = message
-            }
-            public enum CodingKeys: String, CodingKey {
-                case _tag
-                case message
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self._tag = try container.decode(
-                    Components.Schemas.ConflictErrorEncoded._TagPayload.self,
-                    forKey: ._tag
-                )
-                self.message = try container.decode(
-                    Swift.String.self,
-                    forKey: .message
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "_tag",
-                    "message"
-                ])
-            }
-        }
         /// - Remark: Generated from `#/components/schemas/UploadRecordingReceipt`.
         public struct UploadRecordingReceipt: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/UploadRecordingReceipt/version`.
@@ -3832,6 +4243,222 @@ extension Components {
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "type",
                     "seconds"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/ImportStravaResponse`.
+        public struct ImportStravaResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ImportStravaResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/ImportStravaResponse/version`.
+            public var version: Components.Schemas.ImportStravaResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/ImportStravaResponse/imported`.
+            public var imported: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ImportStravaResponse/skipped`.
+            public var skipped: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ImportStravaResponse/failed`.
+            public var failed: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/ImportStravaResponse/results`.
+            public var results: [Components.Schemas.StravaImportResult]
+            /// Creates a new `ImportStravaResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - imported:
+            ///   - skipped:
+            ///   - failed:
+            ///   - results:
+            public init(
+                version: Components.Schemas.ImportStravaResponse.VersionPayload,
+                imported: Swift.Int,
+                skipped: Swift.Int,
+                failed: Swift.Int,
+                results: [Components.Schemas.StravaImportResult]
+            ) {
+                self.version = version
+                self.imported = imported
+                self.skipped = skipped
+                self.failed = failed
+                self.results = results
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case imported
+                case skipped
+                case failed
+                case results
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.ImportStravaResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.imported = try container.decode(
+                    Swift.Int.self,
+                    forKey: .imported
+                )
+                self.skipped = try container.decode(
+                    Swift.Int.self,
+                    forKey: .skipped
+                )
+                self.failed = try container.decode(
+                    Swift.Int.self,
+                    forKey: .failed
+                )
+                self.results = try container.decode(
+                    [Components.Schemas.StravaImportResult].self,
+                    forKey: .results
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "imported",
+                    "skipped",
+                    "failed",
+                    "results"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/StravaImportResult`.
+        public struct StravaImportResult: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/StravaImportResult/path`.
+            public var path: Swift.String
+            /// - Remark: Generated from `#/components/schemas/StravaImportResult/status`.
+            public var status: Components.Schemas.StravaImportStatus
+            /// Creates a new `StravaImportResult`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - status:
+            public init(
+                path: Swift.String,
+                status: Components.Schemas.StravaImportStatus
+            ) {
+                self.path = path
+                self.status = status
+            }
+            public enum CodingKeys: String, CodingKey {
+                case path
+                case status
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.path = try container.decode(
+                    Swift.String.self,
+                    forKey: .path
+                )
+                self.status = try container.decode(
+                    Components.Schemas.StravaImportStatus.self,
+                    forKey: .status
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "path",
+                    "status"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/StravaImportStatus`.
+        @frozen public enum StravaImportStatus: String, Codable, Hashable, Sendable, CaseIterable {
+            case imported = "imported"
+            case duplicate = "duplicate"
+            case skipped = "skipped"
+            case failed = "failed"
+        }
+        /// - Remark: Generated from `#/components/schemas/ImportStravaRequest`.
+        public struct ImportStravaRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/ImportStravaRequest/activities`.
+            public var activities: [Components.Schemas.StravaActivityUpload]
+            /// Creates a new `ImportStravaRequest`.
+            ///
+            /// - Parameters:
+            ///   - activities:
+            public init(activities: [Components.Schemas.StravaActivityUpload]) {
+                self.activities = activities
+            }
+            public enum CodingKeys: String, CodingKey {
+                case activities
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.activities = try container.decode(
+                    [Components.Schemas.StravaActivityUpload].self,
+                    forKey: .activities
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "activities"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/StravaActivityUpload`.
+        public struct StravaActivityUpload: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/StravaActivityUpload/path`.
+            public var path: Swift.String
+            /// - Remark: Generated from `#/components/schemas/StravaActivityUpload/dataBase64`.
+            public var dataBase64: Swift.String
+            /// - Remark: Generated from `#/components/schemas/StravaActivityUpload/activityId`.
+            public var activityId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/StravaActivityUpload/name`.
+            public var name: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/StravaActivityUpload/activityType`.
+            public var activityType: Swift.String?
+            /// Creates a new `StravaActivityUpload`.
+            ///
+            /// - Parameters:
+            ///   - path:
+            ///   - dataBase64:
+            ///   - activityId:
+            ///   - name:
+            ///   - activityType:
+            public init(
+                path: Swift.String,
+                dataBase64: Swift.String,
+                activityId: Swift.String? = nil,
+                name: Swift.String? = nil,
+                activityType: Swift.String? = nil
+            ) {
+                self.path = path
+                self.dataBase64 = dataBase64
+                self.activityId = activityId
+                self.name = name
+                self.activityType = activityType
+            }
+            public enum CodingKeys: String, CodingKey {
+                case path
+                case dataBase64
+                case activityId
+                case name
+                case activityType
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.path = try container.decode(
+                    Swift.String.self,
+                    forKey: .path
+                )
+                self.dataBase64 = try container.decode(
+                    Swift.String.self,
+                    forKey: .dataBase64
+                )
+                self.activityId = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .activityId
+                )
+                self.name = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .name
+                )
+                self.activityType = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .activityType
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "path",
+                    "dataBase64",
+                    "activityId",
+                    "name",
+                    "activityType"
                 ])
             }
         }

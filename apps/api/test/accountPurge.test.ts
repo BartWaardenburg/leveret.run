@@ -1,0 +1,442 @@
+import { ConflictError, InternalError } from "@leveret/contract/Errors";
+import { describe, expect, it } from "@effect/vitest";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
+import * as Str from "effect/String";
+import {
+  type AccountPurgeBackend,
+  dequeueAccountDeletion,
+  enqueueAccountDeletion,
+  PURGE_SETTLE_MS,
+  runAccountPurge,
+} from "../src/account/purge.ts";
+import { type AccountsSql, type AccountsStoreError, findActiveSession } from "../src/auth/store.ts";
+import { makeMcpTokenService } from "../src/mcp/tokens.ts";
+import { makeAccountsSql, openAccountsDb } from "./support/accounts.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const REQUESTED_MS = Date.UTC(2026, 11, 1);
+const DUE_MS = REQUESTED_MS + 30 * DAY_MS;
+const SETTLED_MS = DUE_MS + PURGE_SETTLE_MS;
+const FAR_FUTURE_MS = Date.UTC(2030, 0, 1);
+
+/** Fake R2 and user stores that record what the purge removes. */
+interface PurgeWorld {
+  readonly backend: AccountPurgeBackend;
+  readonly objects: Set<string>;
+  readonly deletion: Map<string, number | null>;
+  readonly purgedStores: Array<string>;
+  failStorePurges: number;
+  /** Runs once after each `getAccountDeletion`, as a request that lands before the claim. */
+  afterDeletionRead: (userId: string) => Effect.Effect<void, AccountsStoreError | InternalError>;
+  /** Runs after each R2 list, as an upload that lands after the enumeration. */
+  afterList: (prefix: string) => void;
+}
+
+const makeWorld = (sql: AccountsSql): PurgeWorld => {
+  const objects = new Set<string>();
+  const deletion = new Map<string, number | null>();
+  const purgedStores: Array<string> = [];
+  const world: PurgeWorld = {
+    objects,
+    deletion,
+    purgedStores,
+    failStorePurges: 0,
+    afterDeletionRead: () => Effect.void,
+    afterList: () => undefined,
+    backend: {
+      sql,
+      getAccountDeletion: (userId) =>
+        Effect.gen(function* () {
+          const state = {
+            scheduledForMs: deletion.get(userId) ?? null,
+            counts: { runs: 0, routes: 0, stretches: 0, shoes: 0 },
+          };
+          yield* world
+            .afterDeletionRead(userId)
+            .pipe(Effect.mapError((error) => new InternalError({ message: String(error) })));
+          return state;
+        }),
+      purgeUserStore: (userId) =>
+        Effect.suspend(() => {
+          if (world.failStorePurges > 0) {
+            world.failStorePurges -= 1;
+            return Effect.fail(new InternalError({ message: "The user store is unavailable." }));
+          }
+          purgedStores.push(userId);
+          return Effect.succeed({ runs: 2 });
+        }),
+      listObjectKeys: (prefix) =>
+        Effect.sync(() => {
+          const keys = Arr.filter(Arr.fromIterable(objects), Str.startsWith(prefix));
+          world.afterList(prefix);
+          return keys;
+        }),
+      deleteObjects: (keys) =>
+        Effect.sync(() => {
+          for (const key of keys) {
+            objects.delete(key);
+          }
+        }),
+    },
+  };
+  return world;
+};
+
+const seedUser = (
+  sql: AccountsSql,
+  userId: string,
+): Effect.Effect<void, AccountsStoreError | InternalError> =>
+  Effect.gen(function* () {
+    yield* sql.batch([
+      { sql: "INSERT INTO users (id, created_at) VALUES (?, ?)", params: [userId, 1] },
+      {
+        sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, 'Phone', 'web', 1)",
+        params: [`${userId}-device`, userId],
+      },
+      {
+        sql: "INSERT INTO passkeys (id, user_id, public_key, counter, transports, device_label, created_at) VALUES (?, ?, 'pk', 0, '[]', 'Phone', 1)",
+        params: [`${userId}-passkey`, userId],
+      },
+      {
+        sql: "INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at) VALUES (?, ?, ?, 1, ?)",
+        params: [`${userId}-session`, userId, `${userId}-device`, FAR_FUTURE_MS],
+      },
+      {
+        sql: "INSERT INTO rate_limits (bucket_key, window_start, count) VALUES (?, 1, 1)",
+        params: [`watch-claim:user:${userId}`],
+      },
+    ]);
+    const tokens = makeMcpTokenService(sql);
+    const created = yield* tokens.create(userId, "Desk", ["read_runs"]);
+    yield* tokens.recordCall(
+      { tokenId: created.token.id, userId, scopes: ["read_runs"] },
+      "list_runs",
+      "ok",
+    );
+  });
+
+const ACCOUNT_TABLES = [
+  ["users", "id"],
+  ["devices", "user_id"],
+  ["passkeys", "user_id"],
+  ["sessions", "user_id"],
+  ["security_events", "user_id"],
+  ["mcp_tokens", "user_id"],
+  ["mcp_audit", "user_id"],
+] as const;
+
+/** The number of rows per accounts table that belong to `userId`. */
+const rowCounts = (
+  sql: AccountsSql,
+  userId: string,
+): Effect.Effect<Readonly<Record<string, unknown>>, AccountsStoreError> =>
+  Effect.gen(function* () {
+    const counts: Record<string, unknown> = {};
+    for (const [table, column] of ACCOUNT_TABLES) {
+      const [row] = yield* sql.query(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`, [
+        userId,
+      ]);
+      counts[table] = row?.["n"];
+    }
+    const [limits] = yield* sql.query(
+      "SELECT COUNT(*) AS n FROM rate_limits WHERE bucket_key = ?",
+      [`watch-claim:user:${userId}`],
+    );
+    counts["rate_limits"] = limits?.["n"];
+    return counts;
+  });
+
+const EMPTY_COUNTS = {
+  users: 0,
+  devices: 0,
+  passkeys: 0,
+  sessions: 0,
+  security_events: 0,
+  mcp_tokens: 0,
+  mcp_audit: 0,
+  rate_limits: 0,
+};
+
+const EMPTY_REPORT = { purged: [], claimed: [], cancelled: [], deferred: [], failed: [] };
+
+const setup = Effect.gen(function* () {
+  const sql = makeAccountsSql(yield* openAccountsDb);
+  const world = makeWorld(sql);
+  for (const userId of ["user-1", "user-2"]) {
+    yield* seedUser(sql, userId);
+    world.objects.add(`${userId}/runs/run_a/original.fit`);
+    world.objects.add(`${userId}/runs/run_a/samples.bin`);
+    world.objects.add(`${userId}/runs/run_b/samples.bin`);
+  }
+  world.deletion.set("user-1", DUE_MS);
+  yield* enqueueAccountDeletion(sql, "user-1", DUE_MS, REQUESTED_MS);
+  return { sql, world };
+});
+
+const queue = (sql: AccountsSql) =>
+  sql.query("SELECT user_id, scheduled_for, status FROM account_deletion_queue");
+
+const userObjects = (world: PurgeWorld, userId: string): ReadonlyArray<string> =>
+  Arr.filter(Arr.fromIterable(world.objects), Str.startsWith(`${userId}/`));
+
+describe("the scheduled account purge", () => {
+  it.effect("purges nothing before the grace period ends", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+
+      const report = yield* runAccountPurge(world.backend, DUE_MS - 1);
+
+      expect(report).toEqual(EMPTY_REPORT);
+      expect(world.objects.size).toBe(6);
+      expect(world.purgedStores).toEqual([]);
+      expect((yield* rowCounts(sql, "user-1"))["users"]).toBe(1);
+      expect(yield* queue(sql)).toEqual([
+        { user_id: "user-1", scheduled_for: DUE_MS, status: "scheduled" },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("claims and locks a due account, then deletes its data after the settle time", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      const before = yield* rowCounts(sql, "user-2");
+
+      const claimRun = yield* runAccountPurge(world.backend, DUE_MS);
+      expect(claimRun).toEqual({ ...EMPTY_REPORT, claimed: ["user-1"] });
+      expect(world.objects.size).toBe(6);
+      expect(world.purgedStores).toEqual([]);
+      expect(yield* queue(sql)).toEqual([
+        { user_id: "user-1", scheduled_for: DUE_MS, status: "purging" },
+      ]);
+      expect(
+        yield* sql.query("SELECT revoked_at FROM mcp_tokens WHERE user_id = 'user-1'"),
+      ).toEqual([{ revoked_at: DUE_MS }]);
+
+      const early = yield* runAccountPurge(world.backend, SETTLED_MS - 1);
+      expect(early).toEqual({ ...EMPTY_REPORT, deferred: ["user-1"] });
+      expect(world.objects.size).toBe(6);
+
+      const report = yield* runAccountPurge(world.backend, SETTLED_MS);
+
+      expect(report).toEqual({ ...EMPTY_REPORT, purged: ["user-1"] });
+      expect(Arr.sort(Arr.fromIterable(world.objects), Str.Order)).toEqual([
+        "user-2/runs/run_a/original.fit",
+        "user-2/runs/run_a/samples.bin",
+        "user-2/runs/run_b/samples.bin",
+      ]);
+      expect(world.purgedStores).toEqual(["user-1"]);
+      expect(yield* rowCounts(sql, "user-1")).toEqual(EMPTY_COUNTS);
+      expect(yield* rowCounts(sql, "user-2")).toEqual(before);
+      expect(yield* sql.query("SELECT * FROM account_purges")).toEqual([
+        { user_id: "user-1", scheduled_for: DUE_MS, completed_at: SETTLED_MS, objects_deleted: 3 },
+      ]);
+      expect(yield* queue(sql)).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses every session of a claimed account, also a login after the claim", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      const nowMs = DUE_MS + 1;
+      expect(yield* findActiveSession(sql, "user-1-session", nowMs)).not.toBeNull();
+
+      yield* runAccountPurge(world.backend, DUE_MS);
+      yield* sql.execute(
+        "INSERT INTO sessions (token_hash, user_id, device_id, created_at, expires_at) VALUES ('user-1-late', 'user-1', 'user-1-device', ?, ?)",
+        [nowMs, FAR_FUTURE_MS],
+      );
+
+      expect(yield* findActiveSession(sql, "user-1-session", nowMs)).toBeNull();
+      expect(yield* findActiveSession(sql, "user-1-late", nowMs)).toBeNull();
+      expect(yield* findActiveSession(sql, "user-2-session", nowMs)).not.toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("does nothing on a repeat run after a completed purge", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      yield* runAccountPurge(world.backend, DUE_MS);
+      yield* runAccountPurge(world.backend, SETTLED_MS);
+
+      const repeat = yield* runAccountPurge(world.backend, SETTLED_MS + DAY_MS);
+
+      expect(repeat).toEqual(EMPTY_REPORT);
+      expect(world.purgedStores).toEqual(["user-1"]);
+      expect(yield* sql.query("SELECT user_id, completed_at FROM account_purges")).toEqual([
+        { user_id: "user-1", completed_at: SETTLED_MS },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("removes a cancelled deletion from the queue and keeps the account", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      world.deletion.set("user-1", null);
+
+      const report = yield* runAccountPurge(world.backend, DUE_MS);
+
+      expect(report).toEqual({ ...EMPTY_REPORT, cancelled: ["user-1"] });
+      expect(world.objects.size).toBe(6);
+      expect((yield* rowCounts(sql, "user-1"))["users"]).toBe(1);
+      expect(yield* queue(sql)).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("defers an account whose deletion moved to a later time", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      world.deletion.set("user-1", DUE_MS + 5 * DAY_MS);
+
+      const report = yield* runAccountPurge(world.backend, DUE_MS);
+
+      expect(report).toEqual({ ...EMPTY_REPORT, deferred: ["user-1"] });
+      expect(yield* queue(sql)).toEqual([
+        { user_id: "user-1", scheduled_for: DUE_MS + 5 * DAY_MS, status: "scheduled" },
+      ]);
+      expect(world.purgedStores).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the account when a cancel lands between the state read and the claim", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      world.afterDeletionRead = (userId) =>
+        Effect.gen(function* () {
+          world.deletion.set(userId, null);
+          yield* dequeueAccountDeletion(sql, userId);
+        }).pipe(Effect.mapError((error) => new InternalError({ message: error.message })));
+
+      const report = yield* runAccountPurge(world.backend, DUE_MS);
+      world.afterDeletionRead = () => Effect.void;
+      const later = yield* runAccountPurge(world.backend, SETTLED_MS);
+
+      expect(report).toEqual({ ...EMPTY_REPORT, deferred: ["user-1"] });
+      expect(later).toEqual(EMPTY_REPORT);
+      expect(world.objects.size).toBe(6);
+      expect(world.purgedStores).toEqual([]);
+      expect((yield* rowCounts(sql, "user-1"))["users"]).toBe(1);
+      expect(yield* findActiveSession(sql, "user-1-session", SETTLED_MS)).not.toBeNull();
+      expect(yield* queue(sql)).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "keeps the account when a new schedule lands between the state read and the claim",
+    () =>
+      Effect.gen(function* () {
+        const { sql, world } = yield* setup;
+        const movedMs = DUE_MS + 14 * DAY_MS;
+        world.afterDeletionRead = (userId) =>
+          Effect.gen(function* () {
+            world.deletion.set(userId, movedMs);
+            yield* enqueueAccountDeletion(sql, userId, movedMs, DUE_MS);
+          }).pipe(Effect.mapError((error) => new InternalError({ message: error.message })));
+
+        const report = yield* runAccountPurge(world.backend, DUE_MS);
+
+        expect(report).toEqual({ ...EMPTY_REPORT, deferred: ["user-1"] });
+        expect(yield* queue(sql)).toEqual([
+          { user_id: "user-1", scheduled_for: movedMs, status: "scheduled" },
+        ]);
+        expect(world.objects.size).toBe(6);
+        expect(yield* findActiveSession(sql, "user-1-session", DUE_MS)).not.toBeNull();
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("deletes an object that an upload adds after the first R2 list", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      yield* runAccountPurge(world.backend, DUE_MS);
+      let uploads = 0;
+      world.afterList = (prefix) => {
+        if (prefix === "user-1/" && uploads === 0) {
+          uploads += 1;
+          world.objects.add("user-1/runs/run_late/samples.bin");
+        }
+      };
+
+      const report = yield* runAccountPurge(world.backend, SETTLED_MS);
+
+      expect(report).toEqual({ ...EMPTY_REPORT, purged: ["user-1"] });
+      expect(userObjects(world, "user-1")).toEqual([]);
+      expect(yield* sql.query("SELECT objects_deleted FROM account_purges")).toEqual([
+        { objects_deleted: 4 },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("fails and keeps the claim when R2 keeps listing new objects", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      yield* runAccountPurge(world.backend, DUE_MS);
+      let uploads = 0;
+      world.afterList = (prefix) => {
+        if (prefix === "user-1/") {
+          uploads += 1;
+          world.objects.add(`user-1/runs/run_${uploads}/samples.bin`);
+        }
+      };
+
+      const report = yield* runAccountPurge(world.backend, SETTLED_MS);
+
+      expect(report.purged).toEqual([]);
+      expect(report.failed).toEqual([
+        {
+          userId: "user-1",
+          message: "R2 still lists objects under user-1/ after 10 delete rounds.",
+        },
+      ]);
+      expect(yield* queue(sql)).toEqual([
+        { user_id: "user-1", scheduled_for: DUE_MS, status: "purging" },
+      ]);
+      expect(yield* sql.query("SELECT user_id FROM account_purges")).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses a cancel or a new schedule once the purge started", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      yield* runAccountPurge(world.backend, DUE_MS);
+      const started = new ConflictError({
+        message: "The account purge already started. The deletion can no longer change.",
+      });
+
+      expect(yield* Effect.result(dequeueAccountDeletion(sql, "user-1"))).toEqual(
+        Result.fail(started),
+      );
+      expect(
+        yield* Effect.result(
+          enqueueAccountDeletion(sql, "user-1", DUE_MS + 9 * DAY_MS, DUE_MS + 1),
+        ),
+      ).toEqual(Result.fail(started));
+      expect(yield* queue(sql)).toEqual([
+        { user_id: "user-1", scheduled_for: DUE_MS, status: "purging" },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("completes a failed purge on the next run", () =>
+    Effect.gen(function* () {
+      const { sql, world } = yield* setup;
+      yield* runAccountPurge(world.backend, DUE_MS);
+      world.failStorePurges = 1;
+
+      const first = yield* runAccountPurge(world.backend, SETTLED_MS);
+      expect(first.purged).toEqual([]);
+      expect(first.failed).toEqual([
+        { userId: "user-1", message: "The user store is unavailable." },
+      ]);
+      expect((yield* rowCounts(sql, "user-1"))["users"]).toBe(1);
+      expect(userObjects(world, "user-1")).toEqual([]);
+
+      const second = yield* runAccountPurge(world.backend, SETTLED_MS + 1);
+      expect(second.purged).toEqual(["user-1"]);
+      expect(yield* rowCounts(sql, "user-1")).toEqual(EMPTY_COUNTS);
+      expect(yield* sql.query("SELECT objects_deleted FROM account_purges")).toEqual([
+        { objects_deleted: 0 },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+});

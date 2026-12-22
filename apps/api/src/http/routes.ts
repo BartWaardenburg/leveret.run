@@ -2,7 +2,7 @@
  * The routes of the API Worker: the `LeveretApi` of `@leveret/contract` with
  * its handlers and `SessionAuth` middleware.
  */
-import { ACCOUNT_DOCUMENT_VERSION } from "@leveret/contract/Account";
+import { ACCOUNT_DOCUMENT_VERSION, type AccountDeletionStatus } from "@leveret/contract/Account";
 import { LeveretApi } from "@leveret/contract/Api";
 import { CurrentSession, SessionAuth, SessionCookieSecurity } from "@leveret/contract/Auth";
 import {
@@ -19,10 +19,21 @@ import { RECORDING_FORMAT_VERSION } from "@leveret/contract/Recording";
 import {
   RUN_DOCUMENT_VERSION,
   type RunSampleColumnsDocument,
-  type RunSummary,
+  type RunWeather,
+  type StravaActivityUpload,
+  type StravaImportResult,
 } from "@leveret/contract/Runs";
-import { decodeSampleColumns, encodeSampleColumns, sha256Hex } from "@leveret/ingest/ColumnCodec";
-import { parseFitBuffer } from "@leveret/ingest/FitParser";
+import { DEFAULT_MCP_SCOPES, MCP_DOCUMENT_VERSION } from "@leveret/contract/Mcp";
+import {
+  decodeSampleColumns,
+  encodeSampleColumns,
+  type RunSampleColumns,
+  sha256Hex,
+} from "@leveret/ingest/ColumnCodec";
+import { isDuplicateRun } from "@leveret/ingest/Duplicate";
+import { parseFitBuffer, type ParsedRun } from "@leveret/ingest/FitParser";
+import { parseStravaActivityFile, StravaNotRunError } from "@leveret/ingest/StravaActivity";
+import { isStravaRunType } from "@leveret/ingest/StravaArchive";
 import { decodeRecording, summarizeWatchRecording } from "@leveret/ingest/RecordingCodec";
 import { extractRunBestEfforts } from "@leveret/models/bestEfforts";
 import { computeSteadyEfficiency } from "@leveret/models/efficiency";
@@ -47,11 +58,23 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { decodeBase64Bytes, randomToken, sha256HexString } from "../auth/crypto.ts";
 import type { PasskeyAuthService } from "../auth/service.ts";
+import {
+  accountPurgeStarted,
+  dequeueAccountDeletion,
+  enqueueAccountDeletion,
+  restoreAccountDeletion,
+} from "../account/purge.ts";
+import { type AccountsSql, AccountsStoreError } from "../auth/store.ts";
+import type { McpTokenService } from "../mcp/tokens.ts";
+import { noWeather, type WeatherLookup } from "../weather/WeatherKit.ts";
+import { planInputProblem, toRunSummary } from "./documents.ts";
 import type {
   DeleteEntityResult,
   OriginalRunSummary,
@@ -167,11 +190,36 @@ export interface ApiBackend {
     scheduledForMs: number | null,
     nowMs: number,
   ) => Effect.Effect<StoredAccountDeletionState, InternalError>;
+  readonly setRunWeather: (
+    userId: string,
+    runId: string,
+    weather: RunWeather,
+  ) => Effect.Effect<boolean, InternalError>;
+  /** The accounts database: the purge queue of scheduled deletions. */
+  readonly accountsSql: AccountsSql;
+  readonly mcpTokens: McpTokenService;
+  readonly weather: WeatherLookup;
 }
 
 const DELETION_GRACE_PERIOD_MS = 14 * 24 * 60 * 60 * 1000;
 
 const toIsoDateTime = (epochMs: number): string => DateTime.formatIso(DateTime.makeUnsafe(epochMs));
+
+/** The `AccountDeletionStatus` document of a deletion state and a session count. */
+const deletionStatus = (
+  state: StoredAccountDeletionState,
+  sessions: number,
+): AccountDeletionStatus => ({
+  version: ACCOUNT_DOCUMENT_VERSION,
+  scheduledFor: state.scheduledForMs === null ? null : toIsoDateTime(state.scheduledForMs),
+  counts: {
+    runs: state.counts.runs,
+    routes: state.counts.routes,
+    stretches: state.counts.stretches,
+    shoes: state.counts.shoes,
+    sessions,
+  },
+});
 
 const toContractColumns = (columns: RunTrimSampleColumns): RunSampleColumnsDocument => ({
   elapsedSec: Arr.fromIterable(columns.elapsedSec),
@@ -201,6 +249,12 @@ const exportContentTypeForKey = (objectKey: string, filename: string): string =>
   if (Str.endsWith(".json")(lower)) {
     return "application/json";
   }
+  if (Str.endsWith(".gpx")(lower)) {
+    return "application/gpx+xml";
+  }
+  if (Str.endsWith(".gz")(lower)) {
+    return "application/gzip";
+  }
   return "application/octet-stream";
 };
 
@@ -222,41 +276,6 @@ const requireFullSession = Effect.filterOrFail(
       message: "Watch-scoped credentials cannot access this endpoint.",
     }),
 );
-
-const toRunSummary = (run: StoredRun): RunSummary => ({
-  id: run.id,
-  sourceId: run.sourceId,
-  filename: run.filename,
-  startedAt: run.startedAt,
-  durationSec: run.durationSec,
-  distanceM: run.distanceM,
-  averagePowerW: run.averagePowerW,
-  maxPowerW: run.maxPowerW,
-  averageHeartRateBpm: run.averageHeartRateBpm,
-  maxHeartRateBpm: run.maxHeartRateBpm,
-  averageSpeedMps: run.averageSpeedMps,
-  averageCadenceSpm: run.averageCadenceSpm,
-  elevationGainM: run.elevationGainM,
-  strydCpWatts: run.strydCpWatts,
-  load: run.load,
-  ...(run.family === null ? {} : { family: run.family }),
-  ...(run.title === null ? {} : { title: run.title }),
-  ...(run.shoeId === null ? {} : { shoeId: run.shoeId }),
-  ...(run.effort === null ? {} : { effort: run.effort }),
-  ...(run.note === null ? {} : { note: run.note }),
-  ...(run.surface === null ? {} : { surface: run.surface }),
-  ...(run.decouplingPct === null ? {} : { decouplingPct: run.decouplingPct }),
-  ...(run.efficiencyWPerBpm === null ? {} : { efficiencyWPerBpm: run.efficiencyWPerBpm }),
-  signature64: {
-    paceSecPerKm: Arr.fromIterable(run.signature64.paceSecPerKm),
-    heartRateBpm: Arr.fromIterable(run.signature64.heartRateBpm),
-  },
-  bestPowers: Arr.map(run.bestPowers, (bp) => ({
-    durationSec: bp.durationSec,
-    watts: bp.watts,
-  })),
-  changeSeq: run.changeSeq,
-});
 
 const makeSessionAuthLayer = (auth: PasskeyAuthService): Layer.Layer<SessionAuth> =>
   Layer.succeed(SessionAuth, {
@@ -342,6 +361,264 @@ const buildWatchRecordInput = (
     originalSha256,
   };
 };
+
+/** The time that a WeatherKit lookup may take before the ingest goes on without weather. */
+const WEATHER_TIMEOUT = "4 seconds";
+
+/** The first sample with a position, or `null` for a run without GPS. */
+const firstPosition = (
+  columns: RunSampleColumns,
+): { readonly lat: number; readonly lon: number; readonly elapsedSec: number } | null => {
+  for (let index = 0; index < columns.lat.length; index += 1) {
+    const lat = columns.lat[index];
+    const lon = columns.lon[index];
+    if (lat !== null && lat !== undefined && lon !== null && lon !== undefined) {
+      return { lat, lon, elapsedSec: columns.elapsedSec[index] ?? 0 };
+    }
+  }
+  return null;
+};
+
+/**
+ * Adds the WeatherKit conditions at the start to a new run. A missing
+ * position, no WeatherKit values, a timeout, or a WeatherKit failure leaves
+ * the run without weather and never fails the ingest.
+ */
+const enrichRunWeather = (
+  backend: ApiBackend,
+  userId: string,
+  runId: string,
+  columns: RunSampleColumns,
+  startedAtMs: number,
+): Effect.Effect<void> => {
+  const position = firstPosition(columns);
+  if (position === null) {
+    return Effect.void;
+  }
+  return backend.weather
+    .lookup({
+      lat: position.lat,
+      lon: position.lon,
+      atMs: startedAtMs + position.elapsedSec * 1000,
+    })
+    .pipe(
+      Effect.flatMap((weather) =>
+        weather === null
+          ? Effect.void
+          : Effect.asVoid(backend.setRunWeather(userId, runId, weather)),
+      ),
+      Effect.timeout(WEATHER_TIMEOUT),
+      Effect.catchCause((cause) => Effect.logWarning("Run weather enrichment failed", cause)),
+    );
+};
+
+/** The original file of an imported run: its bytes and its file ending, for example `fit.gz`. */
+interface ImportedOriginal {
+  readonly bytes: Uint8Array;
+  readonly extension: string;
+}
+
+/**
+ * Stores a parsed run: the original file and the column samples in R2, and
+ * the summary in the user store, which applies the ADR 0008 duplicate rule.
+ * A new run gets its weather.
+ */
+const ingestParsedRun = (
+  backend: ApiBackend,
+  userId: string,
+  parsed: ParsedRun,
+  original: ImportedOriginal,
+  options: {
+    readonly filename: string;
+    readonly title?: string;
+    readonly strydCpWatts: number | null;
+  },
+): Effect.Effect<RecordRunResult, InternalError> =>
+  Effect.gen(function* () {
+    const originalSha256 = yield* sha256Hex(original.bytes).pipe(
+      Effect.mapError((error) => new InternalError({ message: error.message })),
+    );
+    const encoded = yield* encodeSampleColumns(parsed.columns).pipe(
+      Effect.mapError((error) => new InternalError({ message: error.message })),
+    );
+    const sourceHash = yield* sha256HexString(parsed.sourceId).pipe(
+      Effect.mapError((error) => new InternalError({ message: error.message })),
+    );
+    const runId = `run_${Str.slice(0, 16)(sourceHash)}`;
+    const originalObjectKey = `${userId}/runs/${runId}/${originalSha256}.${original.extension}`;
+    const sampleObjectKey = `${userId}/runs/${runId}/${encoded.sha256}.bin`;
+
+    yield* backend.putRunObjectCreateOnly(
+      originalObjectKey,
+      original.bytes,
+      "application/octet-stream",
+    );
+    yield* backend.putRunObjectCreateOnly(
+      sampleObjectKey,
+      encoded.bytes,
+      "application/octet-stream",
+    );
+
+    const runDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(parsed.startedAtMs));
+    const bestEfforts = extractRunBestEfforts({
+      runId,
+      date: runDate,
+      elapsedSec: parsed.columns.elapsedSec,
+      distanceM: parsed.columns.distanceM,
+      powerW: parsed.columns.powerW,
+      heartRateBpm: parsed.columns.heartRateBpm,
+    });
+    const steady = computeSteadyEfficiency(parsed.columns.powerW, parsed.columns.heartRateBpm);
+
+    const stored = yield* backend.recordRun(userId, {
+      id: runId,
+      sourceId: parsed.sourceId,
+      filename: options.filename,
+      startedAt: parsed.startedAtMs,
+      durationSec: parsed.durationSec,
+      distanceM: parsed.distanceM,
+      averagePowerW: parsed.averagePowerW,
+      maxPowerW: parsed.maxPowerW,
+      averageHeartRateBpm: parsed.averageHeartRateBpm,
+      maxHeartRateBpm: parsed.maxHeartRateBpm,
+      averageSpeedMps: parsed.averageSpeedMps,
+      averageCadenceSpm: parsed.averageCadenceSpm,
+      elevationGainM: parsed.elevationGainM,
+      strydCpWatts: options.strydCpWatts,
+      signature64: parsed.signature64,
+      bestPowers: parsed.bestPowers,
+      bestEfforts,
+      decouplingPct: steady?.decouplingPct ?? null,
+      efficiencyWPerBpm: steady?.efficiencyWPerBpm ?? null,
+      ...(options.title === undefined ? {} : { title: options.title }),
+      powerW: parsed.columns.powerW,
+      sampleObjectKey,
+      sampleSha256: encoded.sha256,
+      originalObjectKey,
+      originalSha256,
+    });
+    if (!stored.deduplicated) {
+      yield* enrichRunWeather(backend, userId, stored.runId, parsed.columns, parsed.startedAtMs);
+    }
+    return stored;
+  });
+
+/** The last segment of a path. */
+const baseName = (path: string): string => {
+  const segments = Str.split("/")(path);
+  return segments[segments.length - 1] ?? path;
+};
+
+/** The file ending of an archive path after its base name, for example `fit.gz`. */
+const fileExtension = (path: string): string => {
+  const name = Str.toLowerCase(baseName(path));
+  return Option.match(Str.indexOf(".")(name), {
+    onNone: () => "bin",
+    onSome: (dot) => Str.slice(dot + 1)(name),
+  });
+};
+
+/** A run that the import compares new activities with: stored runs and runs of this batch. */
+interface KnownRun {
+  readonly id: string;
+  readonly sourceId: string;
+  readonly startedAtMs: number;
+  readonly durationSec: number;
+}
+
+const stravaResult = (
+  activity: StravaActivityUpload,
+  status: StravaImportResult["status"],
+  runId: string | null,
+  reason: string | null,
+): StravaImportResult => ({ path: activity.path, status, runId, reason });
+
+/** Why the API does not import an activity file: it is not a run, or it does not read. */
+interface StravaReadProblem {
+  readonly status: "skipped" | "failed";
+  readonly reason: string;
+}
+
+/** The bytes and the parsed run of an activity file, or the reason that the API does not import it. */
+const readStravaActivity = (
+  activity: StravaActivityUpload,
+): Effect.Effect<{ readonly bytes: Uint8Array; readonly parsed: ParsedRun }, StravaReadProblem> =>
+  decodeBase64Bytes(activity.dataBase64).pipe(
+    Effect.mapError((): StravaReadProblem => ({
+      status: "failed",
+      reason: "The file data is not base64.",
+    })),
+    Effect.flatMap((bytes) =>
+      parseStravaActivityFile(activity.path, bytes, activity.activityId ?? null).pipe(
+        Effect.map((parsed) => ({ bytes, parsed })),
+        Effect.mapError((error): StravaReadProblem => ({
+          status: Schema.is(StravaNotRunError)(error) ? "skipped" : "failed",
+          reason: error.message,
+        })),
+      ),
+    ),
+  );
+
+/**
+ * Imports one activity of a Strava export. An activity that is not a run is
+ * skipped: the CSV row or the GPX `<type>` tells the sport. A run that
+ * matches a known run under the ADR 0008 rule is a duplicate and writes
+ * nothing. A storage failure fails only this activity, so the results of
+ * the other activities stay correct. `known` grows with each imported run.
+ */
+const importStravaActivity = (
+  backend: ApiBackend,
+  userId: string,
+  activity: StravaActivityUpload,
+  known: Array<KnownRun>,
+): Effect.Effect<StravaImportResult> =>
+  Effect.gen(function* () {
+    if (activity.activityType !== undefined && !isStravaRunType(activity.activityType)) {
+      return stravaResult(activity, "skipped", null, `${activity.activityType} is not a run.`);
+    }
+    const read = yield* Effect.result(readStravaActivity(activity));
+    if (read._tag === "Failure") {
+      return stravaResult(activity, read.failure.status, null, read.failure.reason);
+    }
+    const { bytes, parsed } = read.success;
+    const window = {
+      sourceId: parsed.sourceId,
+      startedAtMs: parsed.startedAtMs,
+      durationSec: parsed.durationSec,
+    };
+    const duplicate = Arr.findFirst(known, (candidate) => isDuplicateRun(candidate, window));
+    if (duplicate._tag === "Some") {
+      return stravaResult(activity, "duplicate", duplicate.value.id, null);
+    }
+    const title = Str.trim(activity.name ?? "");
+    const stored = yield* Effect.result(
+      ingestParsedRun(
+        backend,
+        userId,
+        parsed,
+        { bytes, extension: fileExtension(activity.path) },
+        {
+          filename: baseName(activity.path),
+          strydCpWatts: null,
+          ...(title === "" ? {} : { title }),
+        },
+      ),
+    );
+    if (stored._tag === "Failure") {
+      yield* Effect.logWarning("Strava activity import failed", {
+        path: activity.path,
+        message: stored.failure.message,
+      });
+      return stravaResult(activity, "failed", null, "The API could not store this run.");
+    }
+    known.push({ id: stored.success.runId, ...window });
+    return stravaResult(
+      activity,
+      stored.success.deduplicated ? "duplicate" : "imported",
+      stored.success.runId,
+      null,
+    );
+  });
 
 const healthHandlers = HttpApiBuilder.group(LeveretApi, "health", (group) =>
   group.handle("health", () => Effect.succeed({ status: "ok" as const })),
@@ -449,90 +726,61 @@ export const makeApiRoutes = (
   );
 
   const importsHandlers = HttpApiBuilder.group(LeveretApi, "imports", (group) =>
-    group.handle("importFit", ({ payload }) =>
-      Effect.gen(function* () {
-        const session = yield* requireFullSession;
-        const fitBytes = yield* decodeBase64Bytes(payload.fitBase64).pipe(
-          Effect.mapError(
-            (error) => new BadRequestError({ message: `Invalid fitBase64: ${error.message}` }),
-          ),
-        );
-        const parsed = yield* parseFitBuffer(fitBytes).pipe(
-          Effect.mapError(
-            (error) => new BadRequestError({ message: `Invalid FIT file: ${error.message}` }),
-          ),
-        );
+    group
+      .handle("importStrava", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const runs = yield* backend.listRuns(session.userId);
+          const known: Array<KnownRun> = Arr.map(runs, (run) => ({
+            id: run.id,
+            sourceId: run.sourceId,
+            startedAtMs: run.startedAt,
+            durationSec: run.durationSec,
+          }));
+          const results = yield* Effect.forEach(payload.activities, (activity) =>
+            importStravaActivity(backend, session.userId, activity, known),
+          );
+          const count = (statuses: ReadonlyArray<StravaImportResult["status"]>): number =>
+            Arr.filter(results, (item) => Arr.contains(statuses, item.status)).length;
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            imported: count(["imported"]),
+            skipped: count(["duplicate", "skipped"]),
+            failed: count(["failed"]),
+            results,
+          };
+        }),
+      )
+      .handle("importFit", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const fitBytes = yield* decodeBase64Bytes(payload.fitBase64).pipe(
+            Effect.mapError(
+              (error) => new BadRequestError({ message: `Invalid fitBase64: ${error.message}` }),
+            ),
+          );
+          const parsed = yield* parseFitBuffer(fitBytes).pipe(
+            Effect.mapError(
+              (error) => new BadRequestError({ message: `Invalid FIT file: ${error.message}` }),
+            ),
+          );
 
-        const originalSha256 = yield* sha256Hex(fitBytes).pipe(
-          Effect.mapError((error) => new InternalError({ message: error.message })),
-        );
-        const encoded = yield* encodeSampleColumns(parsed.columns).pipe(
-          Effect.mapError((error) => new InternalError({ message: error.message })),
-        );
-        const sourceHash = yield* sha256HexString(parsed.sourceId).pipe(
-          Effect.mapError((error) => new InternalError({ message: error.message })),
-        );
-        const runId = `run_${Str.slice(0, 16)(sourceHash)}`;
-        const originalObjectKey = `${session.userId}/runs/${runId}/${originalSha256}.fit`;
-        const sampleObjectKey = `${session.userId}/runs/${runId}/${encoded.sha256}.bin`;
+          const stored = yield* ingestParsedRun(
+            backend,
+            session.userId,
+            parsed,
+            { bytes: fitBytes, extension: "fit" },
+            { filename: payload.filename, strydCpWatts: payload.strydCpWatts ?? null },
+          );
 
-        yield* backend.putRunObjectCreateOnly(
-          originalObjectKey,
-          fitBytes,
-          "application/octet-stream",
-        );
-        yield* backend.putRunObjectCreateOnly(
-          sampleObjectKey,
-          encoded.bytes,
-          "application/octet-stream",
-        );
-
-        const runDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(parsed.startedAtMs));
-        const bestEfforts = extractRunBestEfforts({
-          runId,
-          date: runDate,
-          elapsedSec: parsed.columns.elapsedSec,
-          distanceM: parsed.columns.distanceM,
-          powerW: parsed.columns.powerW,
-          heartRateBpm: parsed.columns.heartRateBpm,
-        });
-        const steady = computeSteadyEfficiency(parsed.columns.powerW, parsed.columns.heartRateBpm);
-
-        const stored = yield* backend.recordRun(session.userId, {
-          id: runId,
-          sourceId: parsed.sourceId,
-          filename: payload.filename,
-          startedAt: parsed.startedAtMs,
-          durationSec: parsed.durationSec,
-          distanceM: parsed.distanceM,
-          averagePowerW: parsed.averagePowerW,
-          maxPowerW: parsed.maxPowerW,
-          averageHeartRateBpm: parsed.averageHeartRateBpm,
-          maxHeartRateBpm: parsed.maxHeartRateBpm,
-          averageSpeedMps: parsed.averageSpeedMps,
-          averageCadenceSpm: parsed.averageCadenceSpm,
-          elevationGainM: parsed.elevationGainM,
-          strydCpWatts: payload.strydCpWatts ?? null,
-          signature64: parsed.signature64,
-          bestPowers: parsed.bestPowers,
-          bestEfforts,
-          decouplingPct: steady?.decouplingPct ?? null,
-          efficiencyWPerBpm: steady?.efficiencyWPerBpm ?? null,
-          powerW: parsed.columns.powerW,
-          sampleObjectKey,
-          sampleSha256: encoded.sha256,
-          originalObjectKey,
-          originalSha256,
-        });
-
-        return {
-          version: RUN_DOCUMENT_VERSION,
-          runId: stored.runId,
-          deduplicated: stored.deduplicated,
-          changeSeq: stored.changeSeq,
-        };
-      }),
-    ),
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            runId: stored.runId,
+            deduplicated: stored.deduplicated,
+            changeSeq: stored.changeSeq,
+          };
+        }),
+      ),
   );
 
   const runsHandlers = HttpApiBuilder.group(LeveretApi, "runs", (group) =>
@@ -634,6 +882,15 @@ export const makeApiRoutes = (
             return yield* new ConflictError({
               message: `Run ${params.runId} already exists with a different recording hash.`,
             });
+          }
+          if (recorded.status === "created") {
+            yield* enrichRunWeather(
+              backend,
+              session.userId,
+              recorded.runId,
+              summarized.columns,
+              summarized.startedAtMs,
+            );
           }
 
           return {
@@ -1114,20 +1371,9 @@ export const makeApiRoutes = (
       .handle("put", ({ payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          if (
-            payload.goalRace !== null &&
-            payload.goalRace.targetMinSec > payload.goalRace.targetMaxSec
-          ) {
-            return yield* new BadRequestError({
-              message: "Goal race targetMinSec cannot exceed targetMaxSec.",
-            });
-          }
-          for (const adaptation of payload.adaptations) {
-            if (adaptation.startDate > adaptation.endDate) {
-              return yield* new BadRequestError({
-                message: `Adaptation ${adaptation.id} startDate cannot be after endDate.`,
-              });
-            }
+          const problem = planInputProblem(payload);
+          if (problem !== null) {
+            return yield* new BadRequestError({ message: problem });
           }
           const nowMs = yield* Clock.currentTimeMillis;
           const plan = yield* backend.putPlan(session.userId, payload, nowMs);
@@ -1192,22 +1438,20 @@ export const makeApiRoutes = (
       .handle("getDeletion", () =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
+          const nowMs = yield* Clock.currentTimeMillis;
           const [state, sessions] = yield* Effect.all([
             backend.getAccountDeletion(session.userId),
             backend.auth.listSessions(session.userId, session.tokenHash),
           ]);
-          return {
-            version: ACCOUNT_DOCUMENT_VERSION,
-            scheduledFor:
-              state.scheduledForMs === null ? null : toIsoDateTime(state.scheduledForMs),
-            counts: {
-              runs: state.counts.runs,
-              routes: state.counts.routes,
-              stretches: state.counts.stretches,
-              shoes: state.counts.shoes,
-              sessions: sessions.length,
-            },
-          };
+          if (state.scheduledForMs !== null) {
+            yield* restoreAccountDeletion(
+              backend.accountsSql,
+              session.userId,
+              state.scheduledForMs,
+              nowMs,
+            );
+          }
+          return deletionStatus(state, sessions.length);
         }),
       )
       .handle("scheduleDeletion", () =>
@@ -1215,45 +1459,76 @@ export const makeApiRoutes = (
           const session = yield* requireFullSession;
           const nowMs = yield* Clock.currentTimeMillis;
           const scheduledForMs = nowMs + DELETION_GRACE_PERIOD_MS;
+          yield* enqueueAccountDeletion(backend.accountsSql, session.userId, scheduledForMs, nowMs);
           const state = yield* backend.setAccountDeletion(session.userId, scheduledForMs, nowMs);
           yield* backend.auth.revokeNonCurrentSessionsForDeletion(
             session.userId,
             session.tokenHash,
           );
+          yield* backend.mcpTokens.revokeAll(session.userId);
           const sessions = yield* backend.auth.listSessions(session.userId, session.tokenHash);
-          return {
-            version: ACCOUNT_DOCUMENT_VERSION,
-            scheduledFor:
-              state.scheduledForMs === null ? null : toIsoDateTime(state.scheduledForMs),
-            counts: {
-              runs: state.counts.runs,
-              routes: state.counts.routes,
-              stretches: state.counts.stretches,
-              shoes: state.counts.shoes,
-              sessions: sessions.length,
-            },
-          };
+          return deletionStatus(state, sessions.length);
         }),
       )
       .handle("cancelDeletion", () =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
           const nowMs = yield* Clock.currentTimeMillis;
-          const [state, sessions] = yield* Effect.all([
-            backend.setAccountDeletion(session.userId, null, nowMs),
-            backend.auth.listSessions(session.userId, session.tokenHash),
-          ]);
+          if (yield* accountPurgeStarted(backend.accountsSql, session.userId)) {
+            return yield* new ConflictError({
+              message: "The account purge already started. The deletion can no longer change.",
+            });
+          }
+          const state = yield* backend.setAccountDeletion(session.userId, null, nowMs);
+          yield* dequeueAccountDeletion(backend.accountsSql, session.userId);
+          const sessions = yield* backend.auth.listSessions(session.userId, session.tokenHash);
+          return deletionStatus(state, sessions.length);
+        }),
+      )
+      .handle("listMcpTokens", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const { tokens, audit } = yield* backend.mcpTokens.list(session.userId);
           return {
-            version: ACCOUNT_DOCUMENT_VERSION,
-            scheduledFor: null,
-            counts: {
-              runs: state.counts.runs,
-              routes: state.counts.routes,
-              stretches: state.counts.stretches,
-              shoes: state.counts.shoes,
-              sessions: sessions.length,
-            },
+            version: MCP_DOCUMENT_VERSION,
+            tokens: Arr.fromIterable(tokens),
+            audit: Arr.fromIterable(audit),
           };
+        }),
+      )
+      .handle("createMcpToken", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const deletion = yield* backend.getAccountDeletion(session.userId);
+          if (deletion.scheduledForMs !== null) {
+            return yield* new BadRequestError({
+              message: "An account with a scheduled deletion cannot create MCP tokens.",
+            });
+          }
+          const label = Str.trim(payload.label);
+          if (label === "") {
+            return yield* new BadRequestError({ message: "The token label cannot be empty." });
+          }
+          const created = yield* backend.mcpTokens.create(
+            session.userId,
+            label,
+            payload.scopes ?? DEFAULT_MCP_SCOPES,
+          );
+          return {
+            version: MCP_DOCUMENT_VERSION,
+            token: created.token,
+            plaintext: created.plaintext,
+          };
+        }),
+      )
+      .handle("revokeMcpToken", ({ params }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const token = yield* backend.mcpTokens.revoke(session.userId, params.tokenId);
+          if (token === null) {
+            return yield* new NotFoundError({ message: `MCP token ${params.tokenId} not found.` });
+          }
+          return { version: MCP_DOCUMENT_VERSION, token };
         }),
       ),
   );
@@ -1347,6 +1622,25 @@ const unauthenticatedBackend: ApiBackend = {
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   setAccountDeletion: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  setRunWeather: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  accountsSql: {
+    query: () =>
+      Effect.fail(new AccountsStoreError({ operation: "query", message: "Not configured." })),
+    execute: () =>
+      Effect.fail(new AccountsStoreError({ operation: "execute", message: "Not configured." })),
+    batch: () =>
+      Effect.fail(new AccountsStoreError({ operation: "batch", message: "Not configured." })),
+  },
+  mcpTokens: {
+    list: () => Effect.fail(new InternalError({ message: "MCP tokens not configured." })),
+    create: () => Effect.fail(new InternalError({ message: "MCP tokens not configured." })),
+    revoke: () => Effect.fail(new InternalError({ message: "MCP tokens not configured." })),
+    revokeAll: () => Effect.fail(new InternalError({ message: "MCP tokens not configured." })),
+    verify: () => Effect.succeed(null),
+    recordCall: () => Effect.void,
+  },
+  weather: noWeather,
 };
 
 /** Default API routes layer for unit tests exercising public endpoints and 401 checks. */
