@@ -1,7 +1,9 @@
 /**
- * Workout compilation, validation, starter catalogue, and shared step state machine.
+ * Workout catalogue, names, totals, compilation, validation, and shared step state machine.
  */
-export { findStarterWorkout, STARTER_WORKOUTS, THRESHOLD_5X4M_WORKOUT } from "./Catalogue.ts";
+export { instantiate, TEMPLATES } from "./catalogue/index.ts";
+export type { WorkoutTemplate } from "./catalogue/template.ts";
+export { THRESHOLD_5X4M_WORKOUT } from "./Catalogue.ts";
 export {
   compileWorkout,
   compileWorkoutWithSummary,
@@ -10,11 +12,14 @@ export {
   type CompileWorkoutOptions,
 } from "./Compiler.ts";
 export {
+  TemplateError,
+  TemplateErrorCode,
   WorkoutCompileError,
   WorkoutCompileErrorCode,
   WorkoutValidationError,
   WorkoutValidationErrorCode,
 } from "./Errors.ts";
+export { structureName } from "./Name.ts";
 export {
   advanceStepMachine,
   createStepMachineState,
@@ -25,4 +30,6 @@ export {
   type StepTransitionResult,
   type TargetZoneStatus,
 } from "./StepMachine.ts";
+export { countSteps, flattenSteps } from "./Steps.ts";
+export { plannedTotals } from "./Totals.ts";
 export { validateWorkout, type RunnerPhysiology } from "./Validation.ts";

@@ -54,3 +54,22 @@ export class WorkoutCompileError extends Schema.TaggedError<WorkoutCompileError>
     message: Schema.String,
   },
 ) {}
+
+/** Machine-readable reason why a catalogue template refused its values. */
+export const TemplateErrorCode = Schema.Literals([
+  "unknown-template",
+  "unknown-param",
+  "out-of-range",
+  "off-step",
+]);
+
+export type TemplateErrorCode = typeof TemplateErrorCode.Type;
+
+/** Raised when a template does not exist or refuses a parameter value. */
+export class TemplateError extends Schema.TaggedError<TemplateError>()(
+  "@leveret/workouts/TemplateError",
+  {
+    code: TemplateErrorCode,
+    message: Schema.String,
+  },
+) {}

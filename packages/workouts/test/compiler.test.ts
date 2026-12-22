@@ -10,7 +10,7 @@ import {
 } from "@leveret/contract/Workout";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { findStarterWorkout, THRESHOLD_5X4M_WORKOUT } from "../src/Catalogue.ts";
+import { THRESHOLD_5X4M_WORKOUT } from "../src/Catalogue.ts";
 import {
   compileWorkout,
   compileWorkoutWithSummary,
@@ -200,11 +200,8 @@ const sumCompiledByZone = (
 };
 
 describe("workout compiler", () => {
-  it.effect("compiles the 5 x 4 min threshold starter workout into a valid PreparedRun", () =>
+  it.effect("compiles the 5 x 4 min threshold workout into a valid PreparedRun", () =>
     Effect.gen(function* () {
-      expect(findStarterWorkout("threshold-5x4m")).toEqual(THRESHOLD_5X4M_WORKOUT);
-      expect(findStarterWorkout("missing")).toBeUndefined();
-
       const summary = yield* compileWorkoutWithSummary(THRESHOLD_5X4M_WORKOUT, {
         cpWatts: 305,
         runId: "run-2026-12-16-threshold",
