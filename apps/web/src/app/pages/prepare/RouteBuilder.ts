@@ -161,13 +161,22 @@ class SaveDrawnRoute extends Command.Service<SaveDrawnRoute>()("leveret/SaveDraw
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
+/** The shortest route that saves, in metres. Waypoints on one point give a shorter one. */
+const MIN_ROUTE_M = 10;
+
+/** Tells if a route is too short to run, such as the line between waypoints on one point. */
+const hasNoDistance = (route: SnapRouteResponse): boolean => route.distanceM < MIN_ROUTE_M;
+
 /**
  * The answer for the current draft, or `null`. Each change of the draft
  * starts a new request, so only a `Ready` request holds the line that the
- * draft gives. The line of an earlier draft never saves or exports.
+ * draft gives. The line of an earlier draft and a line without distance
+ * never save or export.
  */
 const readyRoute = (model: BuilderModel): SnapRouteResponse | null =>
-  model.request._tag === "Ready" ? model.request.route : null;
+  model.request._tag === "Ready" && !hasNoDistance(model.request.route)
+    ? model.request.route
+    : null;
 
 /** The snap request of a draft. */
 const snapRequest = (draft: Draft): SnapRouteRequest => ({
@@ -367,6 +376,9 @@ const mapMessage = (event: MapEvent): BuilderMessage => {
   }
 };
 
+/** The label of a draft whose route has no distance. */
+const NO_DISTANCE = "Route has no distance";
+
 /** The text of the status region: the state of the route update. */
 const statusText = (model: BuilderModel, unit: DistanceUnit): string => {
   switch (model.request._tag) {
@@ -376,6 +388,9 @@ const statusText = (model: BuilderModel, unit: DistanceUnit): string => {
       return model.request.reason;
     case "Ready": {
       const route = model.request.route;
+      if (hasNoDistance(route)) {
+        return NO_DISTANCE;
+      }
       const distance = `Route ${distanceText(route.distanceM, unit)}`;
       return hasTerrain(route)
         ? `${distance}, +${numberText(route.elevationGainM)} m climb`
@@ -630,6 +645,8 @@ const inspectorView = (model: BuilderModel, unit: DistanceUnit): InspectorView =
     selectedId: model.builder.selectedId,
     nudging: model.nudging,
     canSave: readyRoute(model) !== null,
+    blocked:
+      model.request._tag === "Ready" && hasNoDistance(model.request.route) ? NO_DISTANCE : null,
     saving: model.saving,
     failure: model.failure,
   };

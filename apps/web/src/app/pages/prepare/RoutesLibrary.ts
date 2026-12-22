@@ -567,7 +567,7 @@ const cardFoot = (
         )
     : h.div.class("rr-prep-card-foot").children(
         (exportOpener === route.id ? h.button.ref(EXPORT_ROUTE_BUTTON) : h.button)
-          .attrs({ type: "button", "aria-label": `Export ${route.name} as GPX` })
+          .attrs({ type: "button", "aria-label": `Export GPX, ${route.name}` })
           .class("rr-button", "rr-button-quiet")
           .on("click", RoutesMessage.AskedExport({ routeId: route.id }))
           .children(icon(h, "download", 14), "Export GPX"),

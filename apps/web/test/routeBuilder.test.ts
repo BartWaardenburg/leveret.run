@@ -211,6 +211,50 @@ describe("the route builder", () => {
   });
 });
 
+describe("the route builder with waypoints on one point", () => {
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "GET /routes/router": ready,
+    "POST /routes/snap": {
+      status: 200,
+      body: {
+        ...snapped,
+        legs: [{ distanceM: 0, startIndex: 0, endIndex: 1, snapped: true }],
+        polyline: encodePolyline([LINE[0] ?? { lat: 0, lon: 0 }, LINE[0] ?? { lat: 0, lon: 0 }]),
+        distanceM: 0,
+        elevationGainM: 0,
+        elevationLossM: 0,
+        elevation: { source: "terrain", distanceM: [0, 0], elevationM: [2, 2] },
+      } satisfies SnapRouteResponse,
+    },
+    "POST /routes": { status: 200, body: { version: 1, route: sampleRoute } },
+  });
+
+  layer(appTest("/prepare/routes/new", api.layer), { buildPerTest: true })("no distance", (it) => {
+    it.effect("blocks the save and the export, and names the reason", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.keydown(MAP, "Enter");
+        yield* play.keydown(MAP, "Enter");
+        yield* passWait;
+        const save = HtmlLocator.role("button", { name: "Save route" });
+        yield* play.expect(save).toHaveAttribute("disabled", "");
+        yield* play
+          .expect(HtmlLocator.role("button", { name: "Export GPX" }))
+          .toHaveAttribute("disabled", "");
+        const inspector = HtmlLocator.role("complementary", { name: "Route" });
+        yield* play
+          .expect(Locator.inside(inspector, Locator.text("Route has no distance")))
+          .toExist();
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Route has no distance");
+        expect(
+          Arr.filter(sent(api, "POST"), (request) => Str.endsWith("/routes")(request.url)),
+        ).toStrictEqual([]);
+      }),
+    );
+  });
+});
+
 describe("the route builder without a route service", () => {
   const api = apiRoutes({
     ...prepareRoutes,
@@ -252,7 +296,7 @@ describe("the route library entry", () => {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         const link = HtmlLocator.role("link", { name: "New route" });
         yield* play.expect(link).toHaveAttribute("href", "/prepare/routes/new");
-        const opener = HtmlLocator.role("button", { name: "Export River loop as GPX" });
+        const opener = HtmlLocator.role("button", { name: "Export GPX, River loop" });
         yield* play.click(opener);
         const dialog = HtmlLocator.role("dialog", { name: "Export GPX" });
         yield* play.expect(Locator.inside(dialog, Locator.text("river-loop.gpx"))).toExist();
