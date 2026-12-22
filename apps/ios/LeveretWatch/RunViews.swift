@@ -279,15 +279,18 @@ private struct LiveRunView: View {
             WorkoutStrip(plan: session.plan, activeIndex: session.recorder.state.activeStepIndex, progress: stepProgress)
                 .frame(height: 7)
                 .opacity(session.plan.steps.isEmpty ? 0 : 1)
+            // The time left keeps its full width. The power shrinks into the rest of the row, so no digit drops.
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(WatchFormat.whole(session.livePower))
                     .watchFont(.hero, size: 62)
                     .foregroundStyle(zone == .none ? Color.white.dimmed(isDimmed) : zoneColour(zone).dimmed(isDimmed))
                     .contentTransition(.identity)
+                    .minimumScaleFactor(0.4)
                     .layoutPriority(1)
                 Text("W")
                     .watchFont(.micro, size: 16, role: .live)
                     .foregroundStyle(Tokens.Watch.label.dimmed(isDimmed))
+                    .fixedSize()
                 Spacer(minLength: 2)
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(remainingText)
@@ -296,9 +299,10 @@ private struct LiveRunView: View {
                         .contentTransition(.identity)
                     MicroLabel(remainingLabel, size: 10, colour: Tokens.Watch.label.dimmed(isDimmed), role: .live)
                 }
+                .fixedSize()
+                .layoutPriority(2)
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.6)
             .accessibilityElement(children: .combine)
             .accessibilityValue(zoneLabel)
             HStack(spacing: 6) {
@@ -663,16 +667,11 @@ private struct RaceLiveView: View {
                 CourseBar(race: race, progress: projection?.progress ?? 0)
                     .frame(height: 10)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                MicroLabel("ETA", size: 10, colour: Tokens.Watch.label.dimmed(isDimmed), role: .live)
-                    .fixedSize()
-                Text(WatchFormat.clock(projection?.etaSec ?? 0))
-                    .watchFont(.hero, size: 42)
-                    .foregroundStyle(deltaColour.dimmed(isDimmed))
-                    .contentTransition(.identity)
-                    .minimumScaleFactor(0.5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 0) {
+            // The gap to the goal sits on the label row, so the finish time has the full width of the screen.
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    MicroLabel("ETA", size: 10, colour: Tokens.Watch.label.dimmed(isDimmed), role: .live)
+                    Spacer(minLength: 4)
                     Text(WatchFormat.signedClock(projection?.deltaSec ?? 0))
                         .watchFont(.number, size: 18, role: .live)
                         .foregroundStyle(deltaColour.dimmed(isDimmed))
@@ -683,11 +682,13 @@ private struct RaceLiveView: View {
                         role: .live
                     )
                 }
-                .fixedSize()
-                .layoutPriority(1)
+                Text(WatchFormat.clock(projection?.etaSec ?? 0))
+                    .watchFont(.hero, size: 42)
+                    .foregroundStyle(deltaColour.dimmed(isDimmed))
+                    .contentTransition(.identity)
+                    .minimumScaleFactor(0.5)
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.6)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Projected finish")
             HStack(spacing: 6) {
@@ -956,17 +957,15 @@ private struct PausedView: View {
                     WorkoutStrip(plan: session.plan, activeIndex: session.recorder.state.activeStepIndex, progress: nil)
                         .frame(height: 6)
                 }
-                HStack(alignment: .firstTextBaseline) {
-                    Text(WatchFormat.clock(session.elapsed))
-                        .watchFont(.hero, size: 40)
-                        .foregroundStyle(.white)
-                        .layoutPriority(1)
-                    Spacer(minLength: 2)
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(WatchFormat.kilometers(session.distance))
-                            .watchFont(.number, size: 24, role: .live)
-                            .foregroundStyle(.white)
-                        MicroLabel("Km", size: 10, role: .live)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        time
+                        Spacer(minLength: 2)
+                        VStack(alignment: .trailing, spacing: 0) { distance }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        time
+                        VStack(alignment: .leading, spacing: 0) { distance }
                     }
                 }
                 .lineLimit(1)
@@ -993,6 +992,19 @@ private struct PausedView: View {
             }
             .padding(.horizontal, 4)
         }
+    }
+
+    private var time: some View {
+        Text(WatchFormat.clock(session.elapsed))
+            .watchFont(.hero, size: 40)
+            .foregroundStyle(.white)
+    }
+
+    @ViewBuilder private var distance: some View {
+        Text(WatchFormat.kilometers(session.distance))
+            .watchFont(.number, size: 24, role: .live)
+            .foregroundStyle(.white)
+        MicroLabel("Km", size: 10, role: .live)
     }
 
     @ViewBuilder private var averages: some View {

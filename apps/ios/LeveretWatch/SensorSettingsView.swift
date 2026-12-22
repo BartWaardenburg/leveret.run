@@ -59,17 +59,13 @@ private struct PodPairingView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(scanner.state.title)
-                        .foregroundStyle(statusColour)
-                    if let battery = scanner.state.batteryText {
-                        Text(battery)
-                            .foregroundStyle(Tokens.Watch.label)
-                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) { statusTexts }
+                    VStack(alignment: .leading, spacing: 2) { statusTexts }
                 }
                 .watchFont(.text(.bold), size: 22)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.6)
                 .accessibilityElement(children: .combine)
                 if let problem = scanner.problem {
                     Text(problem)
@@ -82,6 +78,16 @@ private struct PodPairingView: View {
         }
         .navigationTitle("Pod")
         .onDisappear { scanner.stop() }
+    }
+
+    /// The state and the battery side by side. They stack when the row does not fit the width.
+    @ViewBuilder private var statusTexts: some View {
+        Text(scanner.state.title)
+            .foregroundStyle(statusColour)
+        if let battery = scanner.state.batteryText {
+            Text(battery)
+                .foregroundStyle(Tokens.Watch.label)
+        }
     }
 
     @ViewBuilder private var content: some View {

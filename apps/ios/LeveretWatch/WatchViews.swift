@@ -257,9 +257,10 @@ struct HoldToConfirmButton: View {
     let accessibilityHint: String
     let action: () -> Void
     @State private var progress = 0.0
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 10) {
+        layout {
             ZStack {
                 Circle().stroke(Color.white.opacity(0.3), lineWidth: 3)
                 Circle().trim(from: 0, to: progress)
@@ -267,17 +268,19 @@ struct HoldToConfirmButton: View {
                     .rotationEffect(.degrees(-90))
             }
             .frame(width: 24, height: 24)
+            // The title wraps to as many lines as the text size needs, so no word of the action drops.
             Text(title)
                 .watchFont(.text(.bold), size: 16)
                 .foregroundStyle(.white)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: Tokens.Watch.primaryTarget)
-        .background(Capsule().fill(fill))
-        .contentShape(Capsule())
+        .background(shape.fill(fill))
+        .contentShape(shape)
         .onLongPressGesture(minimumDuration: Self.holdSeconds) {
             action()
         } onPressingChanged: { pressing in
@@ -292,6 +295,19 @@ struct HoldToConfirmButton: View {
         .accessibilityHint(accessibilityHint)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { action() }
+    }
+
+    /// The ring sits before the title. At an accessibility text size the ring sits above it, so a long word of the
+    /// title keeps the full width of the button.
+    private var layout: AnyLayout {
+        textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 10))
+    }
+
+    /// A capsule at one line. A taller button keeps the same corner radius, so a wrapped title stays inside the fill.
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Tokens.Watch.primaryTarget / 2, style: .circular)
     }
 }
 
