@@ -24,12 +24,13 @@ import {
   sent,
   urlsOf,
 } from "./apiFake.ts";
-import { chart, chartKey, dragSlots, mouse } from "./chartInput.ts";
+import { chart, chartHost, chartKey, dragSlots, mouse } from "./chartInput.ts";
 import { seasonRoutes, seasonRuns } from "./seasonFake.ts";
 
 /** What the entry module provides, and a fake of the browser downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api, TestFiles.layer).pipe(
+    Layer.provideMerge(chartHost),
     Layer.provideMerge(TestHost.layer()),
   );
 
@@ -45,9 +46,7 @@ describe("the range inspector of a run review", () => {
         expect(play.root.all(Locator.attr("data-highlight"))).toHaveLength(0);
 
         // 300 samples give 160 slots: slot 10 reads second 19 and slot 50 second 94.
-        yield* play.fire(Locator.attr("data-slot", "10"), "pointerdown", mouse);
-        yield* play.fire(Locator.attr("data-slot", "50"), "pointerenter", mouse);
-        yield* play.fire(Locator.attr("data-slot", "50"), "pointerup", mouse);
+        yield* dragSlots(play, 10, 50);
 
         yield* play.expect(strip).toHaveAttribute("data-range", "19-94");
         const cell = (name: string) =>

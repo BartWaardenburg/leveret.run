@@ -13,6 +13,7 @@ import { MetricStatView, MISSING_VALUE } from "../src/components/MetricStatView.
 import { RunSignatureView } from "../src/components/RunSignatureView.ts";
 import {
   ChartEvents,
+  type ChartRange,
   chartLayout,
   slotAfterKey,
   slotRange,
@@ -294,83 +295,121 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
     }),
   );
 
-  it.effect("TimeSeriesChartView emits the range of a mouse drag and shades the selection", () =>
-    Effect.gen(function* () {
-      const lanes = [{ kind: "power" as const, values: Arr.makeBy(11, (second) => 200 + second) }];
-      const play = yield* HtmlPlay.make(TimeSeriesChartView, { title: "Drag", lanes });
-      const mouse = { button: 0, x: 0, y: 0, pointerId: 1, pointerType: "mouse" };
-      yield* play.fire(Locator.attr("data-slot", "8"), "pointerdown", mouse);
-      expect(play.root.emitted).toStrictEqual([]);
-      yield* play.fire(Locator.attr("data-slot", "3"), "pointerenter", mouse);
-      yield* play.fire(Locator.attr("data-slot", "3"), "pointerup", mouse);
-      expect(play.root.emitted).toStrictEqual([
-        ChartEvents.SelectedRange({ startSeconds: 3, endSeconds: 8 }),
-        ChartEvents.SelectedRange({ startSeconds: 3, endSeconds: 8 }),
-      ]);
-      // A drag ends at the press release: a later hover selects nothing.
-      yield* play.fire(Locator.attr("data-slot", "6"), "pointerenter", mouse);
-      expect(play.root.emitted).toHaveLength(2);
-      expect(play.root.all(Locator.attr("data-selection"))).toHaveLength(0);
+  /** The rectangle of the chart on the screen: half its own size, 20 px from the left edge. */
+  const halfSize = (plotWidth: number) =>
+    TestHtmlHost.layer({
+      measure: () => ({
+        x: 20,
+        y: 0,
+        left: 20,
+        top: 0,
+        width: (plotWidth + chartLayout.left + chartLayout.right) / 2,
+        height: 100,
+        right: 20 + (plotWidth + chartLayout.left + chartLayout.right) / 2,
+        bottom: 100,
+      }),
+    });
 
-      play.root.setProps({
+  /** A chart of `seconds` at 1 Hz with a plot of 1200 px, and the x of a second on the screen. */
+  const dragChart = (seconds: number, selection: ChartRange | null = null) =>
+    Effect.gen(function* () {
+      const props = {
         title: "Drag",
-        lanes,
-        selection: { startSeconds: 3, endSeconds: 8 },
+        lanes: [{ kind: "power" as const, values: Arr.makeBy(seconds + 1, () => 200) }],
+        width: 1200 + chartLayout.left + chartLayout.right,
+      };
+      const play = yield* HtmlPlay.make(TimeSeriesChartView, { ...props, selection });
+      const xOf = (second: number) => 20 + chartLayout.left / 2 + (second / seconds) * 600;
+      const at = (second: number, pointerType = "mouse") => ({
+        button: 0,
+        x: xOf(second),
+        y: 0,
+        pointerId: 1,
+        pointerType,
       });
-      yield* TestHost.settle;
-      const shade = play.root.get(Locator.attr("data-selection"));
-      expect(attr(shade, "data-selection")).toBe("3-8");
-      expect(Locator.all(shade, Locator.tag("line"))).toHaveLength(2);
-    }),
+      return { play, props, at };
+    });
+
+  for (const pointerType of ["mouse", "pen", "touch"]) {
+    it.effect(`TimeSeriesChartView selects the exact seconds of a ${pointerType} drag`, () =>
+      Effect.gen(function* () {
+        const { play, props, at } = yield* dragChart(3600);
+        // The pressed slot captures the pointer, so it gets every event of the drag.
+        const pressed = Locator.attr("data-slot", "13");
+        yield* play.fire(pressed, "pointerdown", at(300, pointerType));
+        expect(play.root.emitted).toStrictEqual([]);
+        yield* play.fire(pressed, "pointermove", at(1800, pointerType));
+        yield* play.fire(HtmlLocator.role("img"), "pointerleave", at(1800, pointerType));
+        yield* play.fire(pressed, "pointerup", at(3300, pointerType));
+        expect(play.root.emitted).toStrictEqual([
+          ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 1800 }),
+          ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 3300 }),
+        ]);
+        // The label reads the end of the range.
+        yield* play.expect(Locator.attr("data-readout")).toHaveText("55:00, 200 W");
+        play.root.setProps({ ...props, selection: { startSeconds: 300, endSeconds: 3300 } });
+        yield* TestHost.settle;
+        yield* play.expect(Locator.attr("data-selection", "300-3300")).toExist();
+      }).pipe(Effect.provide(halfSize(1200))),
+    );
+  }
+
+  it.effect("TimeSeriesChartView reads the ends of the run beside the plot", () =>
+    Effect.gen(function* () {
+      const { play, at } = yield* dragChart(3600);
+      const pressed = Locator.attr("data-slot", "80");
+      yield* play.fire(pressed, "pointerdown", at(1800));
+      yield* play.fire(pressed, "pointermove", { ...at(0), x: 5000 });
+      yield* play.fire(pressed, "pointerup", { ...at(0), x: -50 });
+      expect(play.root.emitted).toStrictEqual([
+        ChartEvents.SelectedRange({ startSeconds: 1800, endSeconds: 3600 }),
+        ChartEvents.SelectedRange({ startSeconds: 0, endSeconds: 1800 }),
+      ]);
+      // The release ends the drag, and a press with another button starts none.
+      yield* play.fire(Locator.attr("data-slot", "9"), "pointerenter", at(200));
+      yield* play.fire(pressed, "pointerdown", { ...at(1800), button: 2 });
+      yield* play.expectIgnored();
+      expect(play.root.emitted).toHaveLength(2);
+    }).pipe(Effect.provide(halfSize(1200))),
   );
 
-  it.effect("TimeSeriesChartView keeps a drag whose pointer leaves the chart", () =>
-    Effect.gen(function* () {
-      // 11 samples on a chart of 1100 px plot width: a slot of 100 px, and half of that on the screen.
-      const lanes = [{ kind: "power" as const, values: Arr.makeBy(11, (second) => 200 + second) }];
-      const play = yield* HtmlPlay.make(TimeSeriesChartView, {
-        title: "Leave",
-        lanes,
-        width: 1100 + chartLayout.left + chartLayout.right,
-      });
-      const at = (x: number) => ({ button: 0, x, y: 0, pointerId: 1, pointerType: "mouse" });
-      const slotX = (slot: number) => 20 + chartLayout.left / 2 + slot * 50 + 25;
-      const pressed = Locator.attr("data-slot", "2");
-      const chart = HtmlLocator.role("img");
-      yield* play.fire(pressed, "pointerdown", at(slotX(2)));
-      yield* play.fire(pressed, "pointermove", at(slotX(4)));
-      yield* play.fire(chart, "pointerleave", at(slotX(4)));
-      yield* play.fire(pressed, "pointermove", at(slotX(7)));
-      // Beside the plot, the drag reads the last slot.
-      yield* play.fire(pressed, "pointermove", at(5000));
-      yield* play.fire(pressed, "pointerup", at(slotX(6)));
-      expect(play.root.emitted).toStrictEqual(
-        Arr.map([4, 7, 10, 6], (endSeconds) =>
-          ChartEvents.SelectedRange({ startSeconds: 2, endSeconds }),
-        ),
-      );
-      // The release ends the drag, and a press with another button starts none.
-      yield* play.fire(Locator.attr("data-slot", "9"), "pointerenter", at(slotX(9)));
-      yield* play.fire(pressed, "pointerdown", { ...at(slotX(2)), button: 2 });
-      yield* play.expectIgnored();
-      expect(play.root.emitted).toHaveLength(4);
-    }).pipe(
-      Effect.provide(
-        TestHtmlHost.layer({
-          measure: () => ({
-            x: 20,
-            y: 0,
-            left: 20,
-            top: 0,
-            width: 584,
-            height: 100,
-            right: 604,
-            bottom: 100,
-          }),
-        }),
-      ),
-    ),
-  );
+  for (const before of [null, { startSeconds: 600, endSeconds: 900 }]) {
+    const kept = before === null ? "no selection" : "the selection from before";
+    const undone = before === null ? ChartEvents.ClearedRange() : ChartEvents.SelectedRange(before);
+
+    it.effect(`TimeSeriesChartView gives ${kept} back after a cancelled drag`, () =>
+      Effect.gen(function* () {
+        const { play, at } = yield* dragChart(3600, before);
+        const pressed = Locator.attr("data-slot", "13");
+        yield* play.fire(pressed, "pointerdown", at(300, "touch"));
+        yield* play.fire(pressed, "pointermove", at(1800, "touch"));
+        yield* play.fire(pressed, "pointercancel", at(1800, "touch"));
+        expect(play.root.emitted).toStrictEqual([
+          ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 1800 }),
+          undone,
+        ]);
+        yield* play.expect(Locator.attr("data-readout")).toHaveText("");
+      }).pipe(Effect.provide(halfSize(1200))),
+    );
+
+    it.effect(`TimeSeriesChartView gives ${kept} back when a drag ends at its start`, () =>
+      Effect.gen(function* () {
+        const { play, at } = yield* dragChart(3600, before);
+        const pressed = Locator.attr("data-slot", "13");
+        yield* play.fire(pressed, "pointerdown", at(300));
+        yield* play.fire(pressed, "pointermove", at(1800));
+        yield* play.fire(pressed, "pointerup", { ...at(300), x: at(300).x + 2 });
+        expect(play.root.emitted).toStrictEqual([
+          ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 1800 }),
+          undone,
+        ]);
+        // A click without a drag keeps the selection as it is.
+        yield* play.fire(pressed, "pointerdown", at(300));
+        yield* play.fire(pressed, "pointerup", at(300));
+        expect(play.root.emitted).toHaveLength(2);
+      }).pipe(Effect.provide(halfSize(1200))),
+    );
+  }
 
   it.effect("TimeSeriesChartView selects both ends of a range with the keyboard", () =>
     Effect.gen(function* () {

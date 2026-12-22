@@ -29,7 +29,7 @@ import {
   withoutAdaptation,
 } from "../src/app/plan.ts";
 import { AppRoute } from "../src/app/routes.ts";
-import { dragSlots } from "./chartInput.ts";
+import { chartHost, dragSlots, pointerAt } from "./chartInput.ts";
 import {
   apiRoutes,
   bodiesOf,
@@ -47,6 +47,7 @@ import {
 /** What the entry module provides: the Router at `url`, the API client and a fake of the downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api, TestFiles.layer).pipe(
+    Layer.provideMerge(chartHost),
     Layer.provideMerge(TestHost.layer()),
   );
 
@@ -169,6 +170,72 @@ describe("the trim, restore and export of a run review", () => {
           .toHaveAttribute("data-range", "102-106");
         yield* play.expect(trim).toHaveAttribute("disabled", "");
         expect(sent(cancelApi, "POST")).toHaveLength(0);
+      }),
+    );
+  });
+
+  /** The workout run with one hour of samples at 1 Hz. */
+  const hourDetail: RunDetailDocument = {
+    ...workoutDetail,
+    columns: {
+      elapsedSec: Arr.makeBy(3601, (index) => index),
+      powerW: Arr.makeBy(3601, () => 220),
+      heartRateBpm: Arr.makeBy(3601, () => 140),
+      speedMps: Arr.makeBy(3601, () => 3.4),
+      cadenceSpm: Arr.makeBy(3601, () => 178),
+      altitudeM: Arr.makeBy(3601, () => null),
+      distanceM: Arr.makeBy(3601, (index) => index * 3.4),
+      lat: Arr.makeBy(3601, () => null),
+      lon: Arr.makeBy(3601, () => null),
+    },
+  };
+  const exactApi = apiRoutes({
+    ...prepareRoutes,
+    ...workoutRoutes,
+    [`GET ${detailPath}`]: { status: 200, body: hourDetail },
+    [`POST ${detailPath}/trim`]: trimmedOk,
+  });
+  const pressed = Locator.attr("data-slot", "13");
+  const strip = HtmlLocator.role("region", { name: "Selected range" });
+  const trim = HtmlLocator.role("button", { name: "Trim to selection" });
+
+  layer(appTest(detailPath, exactApi.layer), { buildPerTest: true })("/runs/:runId", (it) => {
+    it.effect("trims to the seconds under the finger, as the label and the inspector show", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.fire(pressed, "pointerdown", pointerAt(300 / 3600, "touch"));
+        yield* play.fire(pressed, "pointermove", pointerAt(3300 / 3600, "touch"));
+        yield* play.fire(pressed, "pointerup", pointerAt(3300 / 3600, "touch"));
+        yield* play.expect(strip).toHaveAttribute("data-range", "300-3300");
+        yield* play.expect(Locator.inside(strip, Locator.text("5:00 to 55:00"))).toExist();
+        yield* play.expect(Locator.attr("data-selection", "300-3300")).toExist();
+        expect(Locator.textOf(play.root.get(Locator.attr("data-readout")))).toContain("55:00");
+        yield* play.click(trim);
+        yield* play.click(HtmlLocator.role("button", { name: "Apply trim" }));
+        yield* play.expect(strip).toBeAbsent();
+        expect(yield* bodiesOf(sent(exactApi, "POST"))).toStrictEqual([
+          { startSec: 300, endSec: 3300 },
+        ]);
+      }),
+    );
+
+    it.effect("keeps the range from before a cancelled drag, and gives none without one", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.fire(pressed, "pointerdown", pointerAt(300 / 3600));
+        yield* play.fire(pressed, "pointermove", pointerAt(3300 / 3600));
+        yield* play.expect(strip).toExist();
+        yield* play.fire(pressed, "pointercancel", pointerAt(3300 / 3600));
+        yield* play.expect(strip).toBeAbsent();
+        yield* play.expect(trim).toBeAbsent();
+
+        yield* dragSlots(play, 53, 106);
+        yield* play.expect(strip).toHaveAttribute("data-range", "1200-2400");
+        yield* play.fire(pressed, "pointerdown", pointerAt(300 / 3600));
+        yield* play.fire(pressed, "pointermove", pointerAt(3300 / 3600));
+        yield* play.expect(strip).toHaveAttribute("data-range", "300-3300");
+        yield* play.fire(pressed, "pointerup", pointerAt(300 / 3600));
+        yield* play.expect(strip).toHaveAttribute("data-range", "1200-2400");
       }),
     );
   });

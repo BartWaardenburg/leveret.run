@@ -16,7 +16,7 @@ import { MapData, MAX_MAP_POINTS, routeMapData, runMapData } from "../src/app/ma
 import { AppRoute } from "../src/app/routes.ts";
 import { handleWebRequest } from "../src/app/webRoutes.ts";
 import { apiRoutes, gpsRoutes, gpsRun, prepareRoutes } from "./apiFake.ts";
-import { dragSlots } from "./chartInput.ts";
+import { chartHost, dragSlots } from "./chartInput.ts";
 
 /** The session cookie of the browser in these tests. */
 const COOKIE = "leveret_session=token-1";
@@ -39,6 +39,7 @@ const tilesAnswer = {
 /** What the entry module provides, and a fake of the browser downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api, TestFiles.layer).pipe(
+    Layer.provideMerge(chartHost),
     Layer.provideMerge(TestHost.layer()),
   );
 

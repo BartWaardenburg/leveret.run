@@ -88,33 +88,54 @@ const TimeSeriesChartProps = Schema.Struct({
   distanceUnit: Schema.optional(Schema.Literals(["km", "mi"])),
 });
 
-/** The place of the time slots on the screen, in pixels of the viewport. */
-const SlotScale = Schema.Struct({ left: Schema.Finite, slotWidth: Schema.Finite });
+/** The place of the plot on the screen, in pixels of the viewport. */
+const PlotPlace = Schema.Struct({ left: Schema.Finite, width: Schema.Finite });
 
 /**
- * A range drag of a mouse or a pen: the slot of the press, and the place of
- * the slots on the screen. `scale` is `null` until the chart has its size.
+ * A range drag: the slot of the press, the x of the press and of the last
+ * move in the viewport, and the place of the plot, or `null` until the chart
+ * is measured. `before` is the selection at the press. `selecting` tells if
+ * the parent holds a range of this drag, and `released` if the pointer went
+ * up before the measure.
  */
-const Drag = Schema.Struct({ anchor: Schema.Int, scale: Schema.NullOr(SlotScale) });
+const Drag = Schema.Struct({
+  anchor: Schema.Int,
+  from: Schema.Finite,
+  to: Schema.Finite,
+  place: Schema.NullOr(PlotPlace),
+  before: Schema.NullOr(ChartRange),
+  selecting: Schema.Boolean,
+  released: Schema.Boolean,
+});
+
+type Drag = typeof Drag.Type;
+
+/** What the crosshair reads: a time slot under the pointer or the keys, or the exact second of a drag. */
+const Hover = UiSchema.TaggedEnum({
+  Slot: { slot: Schema.Int },
+  Second: { second: Schema.Finite },
+});
 
 /**
- * The pointer state: the time slot under the pointer, or `null` while the
- * pointer is outside the plot, and the range drag, or `null` without a drag.
+ * The pointer state: what the crosshair reads, or `null` while the pointer
+ * is outside the plot, and the range drag, or `null` without a drag.
  * `keyAnchor` is the fixed end of a keyboard range. The server render has no
  * pointer, so it draws no crosshair.
  */
 const ChartModel = Schema.Struct({
-  hover: Schema.NullOr(Schema.Int),
+  hover: Schema.NullOr(Hover),
   drag: Schema.NullOr(Drag),
   keyAnchor: Schema.NullOr(Schema.Int),
 });
 
+type ChartModel = typeof ChartModel.Type;
+
 const ChartMessage = UiSchema.TaggedEnum({
   Hovered: { slot: Schema.Int },
-  Pressed: { slot: Schema.Int, touch: Schema.Boolean },
+  Pressed: { slot: Schema.Int, x: Schema.Finite },
   Measured: { left: Schema.Finite, width: Schema.Finite },
   Dragged: { x: Schema.Finite },
-  Released: { slot: Schema.Int, x: Schema.Finite },
+  Released: { x: Schema.Finite },
   Cancelled: {},
   Left: { touch: Schema.Boolean },
   PressedKey: { key: Schema.String, shift: Schema.Boolean, slots: Schema.Int },
@@ -452,10 +473,9 @@ const hoveredSample = (
 };
 
 /**
- * The time range between two slots of a drag, in seconds from the start:
- * from the sample of the earlier slot to the sample of the later slot, in
- * either drag direction. `null` when the slots read one sample, as a tap
- * or a click does.
+ * The time range between two slots of a keyboard range, in seconds from the
+ * start: from the sample of the earlier slot to the sample of the later
+ * slot, in either direction. `null` when the slots read one sample.
  */
 export const slotRange = (
   from: number,
@@ -858,33 +878,108 @@ const selectionShade = <M>(h: Html.H<M>, frame: ChartFrame, range: ChartRange) =
 /** The drawing of the chart, which a press measures. */
 const CHART_REF = Html.ref("TimeSeriesChart", "svg");
 
-/** The place of the slots of a chart whose drawing starts at `left` and is `width` pixels wide. */
-const slotScale = (
+/** The place of the plot of a chart whose drawing starts at `left` and is `width` pixels wide. */
+const plotPlace = (
   frame: ChartFrame,
   left: number,
   width: number,
-): typeof SlotScale.Type | null => {
+): typeof PlotPlace.Type | null => {
   const scale = frame.width > 0 ? width / frame.width : 0;
-  return scale > 0 && frame.slotWidth > 0
-    ? { left: left + chartLayout.left * scale, slotWidth: frame.slotWidth * scale }
+  return scale > 0 && frame.plotWidth > 0 && frame.duration > 0
+    ? { left: left + chartLayout.left * scale, width: frame.plotWidth * scale }
     : null;
 };
 
-/** The slot at `x` in the viewport. A point beside the plot gives the first or the last slot. */
-const slotAtX = (scale: typeof SlotScale.Type, x: number, slots: number): number =>
-  clamp(Math.floor((x - scale.left) / scale.slotWidth), 0, Math.max(0, slots - 1));
+/** The whole second at `x` in the viewport. A point beside the plot gives the first or the last one. */
+const secondAtX = (place: typeof PlotPlace.Type, x: number, duration: number): number =>
+  clamp(Math.round(((x - place.left) / place.width) * duration), 0, duration);
+
+/** The movement of a pointer that a press allows before it is a drag, in pixels. */
+const DRAG_SLOP = 4;
+
+/** The range of a drag, or `null` while the pointer is at its start or the chart has no measure. */
+const dragRange = (drag: Drag, duration: number): ChartRange | null => {
+  if (drag.place === null || Math.abs(drag.to - drag.from) < DRAG_SLOP) {
+    return null;
+  }
+  const from = secondAtX(drag.place, drag.from, duration);
+  const to = secondAtX(drag.place, drag.to, duration);
+  return from === to ? null : { startSeconds: Math.min(from, to), endSeconds: Math.max(from, to) };
+};
+
+/** The event that gives the parent the selection from before a drag, or `null` when it still has it. */
+const undoDrag = (drag: Drag | null): ChartEvents | null =>
+  drag === null || !drag.selecting
+    ? null
+    : drag.before === null
+      ? ChartEvents.ClearedRange()
+      : ChartEvents.SelectedRange(drag.before);
+
+/** The model after a step of a drag, and what the parent hears of it. */
+const followDrag = (
+  model: ChartModel,
+  drag: Drag,
+  duration: number,
+): { readonly model: ChartModel; readonly event: ChartEvents | null } => {
+  const range = dragRange(drag, duration);
+  const hover =
+    range === null || drag.place === null
+      ? Hover.Slot({ slot: drag.anchor })
+      : Hover.Second({ second: secondAtX(drag.place, drag.to, duration) });
+  return {
+    model: {
+      ...model,
+      hover,
+      drag: drag.released && drag.place !== null ? null : { ...drag, selecting: range !== null },
+    },
+    event: range === null ? undoDrag(drag) : ChartEvents.SelectedRange(range),
+  };
+};
+
+/** The sample that the crosshair reads. */
+const crosshairSample = (
+  frame: ChartFrame,
+  hover: typeof Hover.Type | null,
+): ReturnType<typeof hoveredSample> => {
+  if (hover === null || frame.samples === 0) {
+    return null;
+  }
+  if (hover._tag === "Slot") {
+    return hoveredSample(
+      hover.slot,
+      frame.slots,
+      frame.duration,
+      frame.sampleSeconds,
+      frame.samples,
+    );
+  }
+  const index = clamp(Math.round(hover.second / frame.sampleSeconds), 0, frame.samples - 1);
+  return { index, seconds: hover.second };
+};
+
+/** The slot of the crosshair, from which the keys move on. */
+const crosshairSlot = (frame: ChartFrame, hover: typeof Hover.Type | null): number | null =>
+  hover === null
+    ? null
+    : hover._tag === "Slot"
+      ? hover.slot
+      : Math.round((hover.second / frame.duration) * Math.max(0, frame.slots - 1));
+
+/** What the parent hears of a keyboard range: the range, or a clear when an earlier one shrinks to nothing. */
+const keyRangeEvent = (anchor: number | null, range: ChartRange | null): ChartEvents | null => {
+  if (range !== null) {
+    return ChartEvents.SelectedRange(range);
+  }
+  return anchor === null ? null : ChartEvents.ClearedRange();
+};
 
 /**
  * The transparent hit area of each time slot. A pointer over one, or a tap
- * on it, hovers it. A mouse or pen press with the main button starts a range
+ * on it, hovers it. A press with the main button or a finger starts a range
  * drag. The pressed slot captures the pointer, so it gets each move and the
  * release of the drag, also when the pointer is outside the chart.
  */
-const hitSlots = (
-  h: Html.H<typeof ChartMessage.Type>,
-  frame: ChartFrame,
-  drag: typeof Drag.Type | null,
-) =>
+const hitSlots = (h: Html.H<typeof ChartMessage.Type>, frame: ChartFrame, drag: Drag | null) =>
   frame.slots === 0
     ? null
     : h.g
@@ -905,13 +1000,10 @@ const hitSlots = (
               .on("pointerenter", ChartMessage.Hovered({ slot }))
               .on(
                 "pointerdown",
-                ({ button, pointerType }) =>
-                  button === 0
-                    ? ChartMessage.Pressed({ slot, touch: pointerType === "touch" })
-                    : undefined,
+                ({ button, x }) => (button === 0 ? ChartMessage.Pressed({ slot, x }) : undefined),
                 { capturePointer: true },
               )
-              .on("pointerup", ({ x }) => ChartMessage.Released({ slot, x }))
+              .on("pointerup", ({ x }) => ChartMessage.Released({ x }))
               .on("pointercancel", ChartMessage.Cancelled());
             return slot === drag?.anchor
               ? hit.on("pointermove", ({ x }) => ChartMessage.Dragged({ x }))
@@ -986,16 +1078,20 @@ const chartFoot = <M>(
  * A pointer over the plot shows a crosshair with a dot on each line, and the
  * readout below the chart names the step, the elapsed time and each value.
  * The plot is split into time slots, each a transparent hit area, so the
- * hover needs no measure of the element in the page. A drag measures it once. A tap on a touch screen
- * reads one slot and keeps it after the finger lifts. On the focused chart
+ * hover needs no measure of the element in the page. A drag measures it once.
+ * A tap on a touch screen reads one slot and keeps it after the finger lifts. On the focused chart
  * the arrow keys, Home and End move the crosshair, and the readout is a live
  * region. The server render draws neither the crosshair nor a readout. The
  * legend, when the chart has one, sits below the chart.
  *
- * A mouse or pen drag over the plot selects a time range and emits it to
- * the parent, which shades it through the `selection` prop. The drag goes on
- * while the pointer is outside the chart, and ends at the release. A pointer
- * beside the plot reads the first or the last slot. Escape on the
+ * A drag over the plot selects a time range and emits it to the parent,
+ * which shades it through the `selection` prop. The ends are the whole
+ * seconds under the pointer, and the crosshair reads the same second. The
+ * drag goes on while the pointer is outside the chart, and ends at the
+ * release. A pointer beside the plot reads the first or the last second. A
+ * cancelled drag, and a drag that ends at its start, give the selection from
+ * before the drag back. A horizontal drag of a finger selects, and a vertical
+ * one scrolls the page. Escape on the
  * focused chart clears the hover and asks the parent to clear the range.
  * Shift with the arrow keys, Home or End selects a range from the keyboard:
  * the crosshair slot before the first Shift move is one end, and the
@@ -1011,62 +1107,68 @@ export const TimeSeriesChartView = Html.component({
 }).make({
   init: () => ({ hover: null, drag: null, keyAnchor: null }),
   update: {
-    Hovered: ($, { slot }) => {
-      const range =
-        $.model.drag === null ? null : slotRange($.model.drag.anchor, slot, chartFrame($.props));
-      const next = $.set({ ...$.model, hover: slot });
-      return range === null ? next : next.emit(ChartEvents.SelectedRange(range));
+    Hovered: ($, { slot }) =>
+      $.set($.model.drag === null ? { ...$.model, hover: Hover.Slot({ slot }) } : $.model),
+    Pressed: ($, { slot, x }) => {
+      const lost = $.model.drag;
+      const drag: Drag = {
+        anchor: slot,
+        from: x,
+        to: x,
+        place: null,
+        before: lost !== null && lost.selecting ? lost.before : ($.props.selection ?? null),
+        selecting: false,
+        released: false,
+      };
+      const undo = undoDrag(lost);
+      const next = $.set({ hover: Hover.Slot({ slot }), drag, keyAnchor: null }).run(
+        HtmlCommand.measure(CHART_REF, (rect) =>
+          Option.match(rect, {
+            onNone: () => ChartMessage.Measured({ left: 0, width: 0 }),
+            onSome: ({ left, width }) => ChartMessage.Measured({ left, width }),
+          }),
+        ),
+      );
+      return undo === null ? next : next.emit(undo);
     },
-    Pressed: ($, { slot, touch }) => {
-      const drag = touch ? null : { anchor: slot, scale: null };
-      const next = $.set({ hover: slot, drag, keyAnchor: null });
-      return drag === null
-        ? next
-        : next.run(
-            HtmlCommand.measure(CHART_REF, (rect) =>
-              Option.match(rect, {
-                onNone: () => ChartMessage.Measured({ left: 0, width: 0 }),
-                onSome: ({ left, width }) => ChartMessage.Measured({ left, width }),
-              }),
-            ),
-          );
+    Measured: ($, { left, width }) => {
+      const drag = $.model.drag;
+      if (drag === null) {
+        return $.set($.model);
+      }
+      const frame = chartFrame($.props);
+      const place = plotPlace(frame, left, width);
+      if (place === null) {
+        return $.set({ ...$.model, drag: null });
+      }
+      const next = followDrag($.model, { ...drag, place }, frame.duration);
+      return next.event === null ? $.set(next.model) : $.set(next.model).emit(next.event);
     },
-    Measured: ($, { left, width }) =>
-      $.set(
-        $.model.drag === null
-          ? $.model
-          : {
-              ...$.model,
-              drag: { ...$.model.drag, scale: slotScale(chartFrame($.props), left, width) },
-            },
-      ),
     Dragged: ($, { x }) => {
       const drag = $.model.drag;
-      if (drag === null || drag.scale === null) {
+      if (drag === null || drag.released || x === drag.to) {
         return $.set($.model);
       }
-      const frame = chartFrame($.props);
-      const slot = slotAtX(drag.scale, x, frame.slots);
-      if (slot === $.model.hover) {
-        return $.set($.model);
-      }
-      const range = slotRange(drag.anchor, slot, frame);
-      const next = $.set({ ...$.model, hover: slot });
-      return range === null ? next : next.emit(ChartEvents.SelectedRange(range));
+      const next = followDrag($.model, { ...drag, to: x }, chartFrame($.props).duration);
+      return next.event === null ? $.set(next.model) : $.set(next.model).emit(next.event);
     },
-    Released: ($, { slot, x }) => {
+    Released: ($, { x }) => {
       const drag = $.model.drag;
-      const frame = chartFrame($.props);
-      // The pressed slot has the pointer capture, so only `x` tells where the drag ends.
-      const end =
-        drag === null || drag.scale === null || slot !== drag.anchor
-          ? slot
-          : slotAtX(drag.scale, x, frame.slots);
-      const range = drag === null ? null : slotRange(drag.anchor, end, frame);
-      const next = $.set({ ...$.model, hover: end, drag: null });
-      return range === null ? next : next.emit(ChartEvents.SelectedRange(range));
+      if (drag === null) {
+        return $.set($.model);
+      }
+      const next = followDrag(
+        $.model,
+        { ...drag, to: x, released: true },
+        chartFrame($.props).duration,
+      );
+      return next.event === null ? $.set(next.model) : $.set(next.model).emit(next.event);
     },
-    Cancelled: ($) => $.set({ ...$.model, drag: null }),
+    Cancelled: ($) => {
+      const undo = undoDrag($.model.drag);
+      const next = $.set({ ...$.model, hover: null, drag: null });
+      return undo === null ? next : next.emit(undo);
+    },
     Left: ($, { touch }) =>
       $.set(
         $.model.drag === null
@@ -1074,33 +1176,26 @@ export const TimeSeriesChartView = Html.component({
           : $.model,
       ),
     PressedKey: ($, { key, shift, slots }) => {
-      const hover = slotAfterKey($.model.hover, key, slots);
-      if (key === "Escape" || !shift || hover === null) {
+      const frame = chartFrame($.props);
+      const current = crosshairSlot(frame, $.model.hover);
+      const slot = slotAfterKey(current, key, slots);
+      const hover = slot === null ? null : Hover.Slot({ slot });
+      if (key === "Escape" || !shift || slot === null) {
         const next = $.set({ hover, drag: null, keyAnchor: null });
         return key === "Escape" ? next.emit(ChartEvents.ClearedRange()) : next;
       }
       // Shift holds the slot before the first move as one end of the range.
-      const keyAnchor = $.model.keyAnchor ?? $.model.hover ?? hover;
-      const range = slotRange(keyAnchor, hover, chartFrame($.props));
+      const keyAnchor = $.model.keyAnchor ?? current ?? slot;
+      const event = keyRangeEvent($.model.keyAnchor, slotRange(keyAnchor, slot, frame));
       const next = $.set({ hover, drag: null, keyAnchor });
-      return range !== null
-        ? next.emit(ChartEvents.SelectedRange(range))
-        : $.model.keyAnchor === null
-          ? next
-          : next.emit(ChartEvents.ClearedRange());
+      return event === null ? next : next.emit(event);
     },
   },
   view: (h, model) => {
     const frame = chartFrame(h.props);
     const targets = h.props.targets ?? [];
     const selection = h.props.selection ?? null;
-    const hover = hoveredSample(
-      model.hover,
-      frame.slots,
-      frame.duration,
-      frame.sampleSeconds,
-      frame.samples,
-    );
+    const hover = crosshairSample(frame, model.hover);
     return h.figure
       .class("rr-chart")
       .style({ margin: "0", fontFamily: fontStack("sans"), color: colorValue("ink") })
