@@ -74,7 +74,7 @@ public struct GoalEntry: Hashable, Sendable {
         guard let meters = meters(unit: unit) else { return nil }
         let parts = time.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false)
         let needsHours = meters >= Self.hoursFromMeters
-        guard parts.count == 3 || (parts.count == 2 && !needsHours), parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(("0"..."9").contains) }) else { return nil }
+        guard parts.count == 3 || (parts.count == 2 && !needsHours), parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { ("0"..."9").contains($0) } }) else { return nil }
         let numbers = parts.compactMap { Int($0) }
         let hours = numbers.count == 3 ? numbers[0] : 0
         guard numbers.count == parts.count, let minutes = numbers.dropLast().last, let rest = numbers.last,
