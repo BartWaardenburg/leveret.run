@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { GetSession } from "../leveret.ts";
+import { GetSession, sessionUserId } from "../leveret.ts";
 import { RunPasskeyCeremony } from "../passkeyCeremony.ts";
 import { AppRoute } from "../routes.ts";
 import { apiAlert, loading } from "../view.ts";
@@ -69,7 +69,8 @@ export const SignInPage = Html.component({
     head: () => [Head.title("Sign in")],
     view: (h, model) => {
       const working = model._tag === "Working";
-      const signedIn = AsyncResult.isSuccess(h.queries.session) && h.queries.session.value !== null;
+      const signedIn =
+        AsyncResult.isSuccess(h.queries.session) && sessionUserId(h.queries.session.value) !== null;
       return h.section.class("rr-page", "rr-onb").children(
         h.div.class("rr-onb-head").children(h.h1.children("Three short steps, then you run.")),
         h.div.class("rr-onb-steps").children(

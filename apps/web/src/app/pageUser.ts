@@ -44,6 +44,15 @@ export class SessionEnd extends Context.Service<SessionEnd, PubSub.PubSub<void>>
   static readonly layer = Layer.effect(SessionEnd, PubSub.sliding<void>(1));
 }
 
+/**
+ * Tells if the session ended during the server render of a page. The API
+ * accepted the session at the start of the render, and answered 401 to a
+ * later read. `false` in the browser.
+ */
+export const EndedInRender = Context.Reference<boolean>("@leveret/web/EndedInRender", {
+  defaultValue: () => false,
+});
+
 /** The paths that open, read or close a session. They work without a session. */
 const SESSION_PATHS: ReadonlyArray<string> = ["/auth/passkey/", "/auth/session", "/auth/logout"];
 
@@ -65,17 +74,21 @@ const withPageUser = (
       })
     : Effect.succeed(request);
 
+/** Runs `announce` for each answer that says that the session of the browser ended. */
+export const onSessionEnd =
+  (announce: Effect.Effect<unknown>) =>
+  (client: HttpClient.HttpClient): HttpClient.HttpClient =>
+    HttpClient.transform(client, (answer, request) =>
+      Effect.tap(answer, (response) =>
+        response.status === 401 && needsSession(request) ? announce : Effect.void,
+      ),
+    );
+
 /** The `HttpClient` of the pages: it names the user of a request and announces a 401. */
 export const pageClient =
   (ended: PubSub.PubSub<void>) =>
   (client: HttpClient.HttpClient): HttpClient.HttpClient =>
     client.pipe(
       HttpClient.mapRequestInputEffect(withPageUser),
-      HttpClient.transform((answer, request) =>
-        Effect.tap(answer, (response) =>
-          response.status === 401 && needsSession(request)
-            ? PubSub.publish(ended, undefined)
-            : Effect.void,
-        ),
-      ),
+      onSessionEnd(PubSub.publish(ended, undefined)),
     );

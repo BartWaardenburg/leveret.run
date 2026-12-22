@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
 import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, TestGlobalEvents } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { AppRoute } from "../src/app/routes.ts";
@@ -41,12 +41,13 @@ interface Write {
  * as a second tab does. `passkey` is the account of the next sign-in.
  */
 interface Browser {
+  online: boolean;
   account: string | null;
   passkey: string;
   writes: ReadonlyArray<Write>;
 }
 
-const browser: Browser = { account: "user-1", passkey: "user-1", writes: [] };
+const browser: Browser = { online: true, account: "user-1", passkey: "user-1", writes: [] };
 
 const notFound = {
   status: 404,
@@ -67,6 +68,9 @@ const protectedAnswer = (user: string, method: string, path: string, body: strin
 };
 
 const answerOf = (method: string, path: string, body: string) => {
+  if (!browser.online) {
+    return { status: 503, body: {} };
+  }
   if (path === "/auth/passkey/login/options") {
     const options = { challenge: "AAEC", rpId: "localhost" };
     return { status: 200, body: { challengeId: "c1", options } };
@@ -112,6 +116,7 @@ const appTest = (url: string) =>
     Router.memory({ routes: AppRoute, url }),
     AtomRegistry.layer,
     Layer.succeed(HttpClient.HttpClient, tab),
+    TestGlobalEvents.layer,
   ).pipe(Layer.provideMerge(TestHost.layer()));
 
 class FakeAssertion {
@@ -144,7 +149,7 @@ const editGoal = Effect.gen(function* () {
 
 describe("a session that ends while a page is open", () => {
   beforeEach(() => {
-    Object.assign(browser, { account: "user-1", passkey: "user-1", writes: [] });
+    Object.assign(browser, { online: true, account: "user-1", passkey: "user-1", writes: [] });
     vi.stubGlobal("PublicKeyCredential", FakeCredential);
     vi.stubGlobal("AuthenticatorAssertionResponse", FakeAssertion);
     vi.stubGlobal("navigator", {
@@ -204,6 +209,70 @@ describe("a session that ends while a page is open", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
         expect(HtmlLocator.value(play.root.get(goal))).toBe("4:00:00");
         expect(browser.writes).toStrictEqual([]);
+      }),
+    );
+  });
+
+  /** Ways in which the runner comes back to the tab. */
+  const RETURNS: ReadonlyArray<
+    readonly [
+      string,
+      Effect.Effect<unknown, never, TestHost.TestHost | TestGlobalEvents.TestGlobalEvents>,
+    ]
+  > = [
+    ["becomes visible", TestHost.setVisible(true)],
+    ["gets the focus", TestGlobalEvents.fire("window", "focus")],
+  ];
+
+  layer(appTest("/plan"), { buildPerTest: true })("/plan in a background tab", (it) => {
+    for (const [name, comeBack] of RETURNS) {
+      it.effect(`drops the draft of the user before when the page ${name}`, () =>
+        Effect.gen(function* () {
+          const play = yield* editGoal;
+          yield* TestHost.setVisible(false);
+          browser.account = "user-2";
+          yield* TestHost.settle;
+          yield* play.expect(goal).toExist();
+
+          yield* comeBack;
+          yield* play.expect(goal).toBeAbsent();
+          yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
+          expect(HtmlLocator.value(play.root.get(goal))).toBe("4:00:00");
+          expect(browser.writes).toStrictEqual([]);
+        }),
+      );
+    }
+
+    it.effect("hides the page of a user who signed out in another tab", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        yield* TestHost.setVisible(false);
+        browser.account = null;
+        yield* TestHost.setVisible(true);
+        yield* play.expect(signIn).toExist();
+        yield* play.expect(signOut).toBeAbsent();
+      }),
+    );
+
+    it.effect("keeps the page when the check of the session gets no answer", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        yield* TestHost.setVisible(false);
+        browser.online = false;
+        yield* TestHost.setVisible(true);
+        yield* TestHost.settle;
+        yield* play.expect(signOut).toExist();
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
+      }),
+    );
+
+    it.effect("keeps the draft when the same user comes back", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        yield* TestHost.setVisible(false);
+        yield* TestHost.setVisible(true);
+        yield* TestHost.settle;
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
       }),
     );
   });

@@ -187,6 +187,40 @@ describe("the server render", () => {
     }),
   );
 
+  const SESSION_READS: ReadonlyArray<readonly [string, string]> = [
+    ["/runs", "/runs"],
+    ["/plan", "/plan"],
+    ["/settings", "/settings"],
+    [`/runs/${sampleRun.id}`, `/runs/${sampleRun.id}`],
+  ];
+
+  it.effect.each(SESSION_READS)(
+    "offers the sign-in in the page when the session ends during the render of %s",
+    ([path, read]) =>
+      Effect.gen(function* () {
+        const api = apiRoutes({ ...prepareRoutes, [read]: unauthorized });
+        const page = yield* send(path, api.layer, { headers: { cookie: COOKIE } });
+        expect(page.status).toBe(200);
+        expect(page.body).toContain("Sign in with passkey");
+        expect(page.body).toContain('data-state="signed-out"');
+        expect(page.body).not.toContain('href="/signin"');
+        expect(page.body).not.toContain("Sign out");
+      }),
+  );
+
+  it.effect("sends a write that answers 401 to the API one time", () =>
+    Effect.gen(function* () {
+      const api = apiRoutes({ ...prepareRoutes, "PUT /plan": unauthorized });
+      const answer = yield* send("/api/plan", api.layer, {
+        method: "PUT",
+        headers: { cookie: COOKIE, "content-type": "application/json" },
+        body: "{}",
+      });
+      expect(answer.status).toBe(401);
+      expect(Arr.filter(api.requests, ({ method }) => method === "PUT")).toHaveLength(1);
+    }),
+  );
+
   it.effect("renders the chart lanes of a run review", () =>
     Effect.gen(function* () {
       const page = yield* send(`/runs/${sampleRun.id}`, signedIn().layer, {

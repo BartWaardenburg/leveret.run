@@ -35,7 +35,7 @@ import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 import { HtmlFiles } from "effect/ui/html";
-import { asUser, pageClient, SessionEnd } from "./pageUser.ts";
+import { asUser, EndedInRender, pageClient, SessionEnd } from "./pageUser.ts";
 
 /** The typed client of `LeveretApi`. */
 export class LeveretClient extends Context.Service<
@@ -136,9 +136,19 @@ export class GetMapManifest extends Query.Service<GetMapManifest>()("leveret/Get
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** The session of the browser, or `null` when the user is signed out. */
+/** The answer of a session check whose session ended during the server render. */
+const ENDED = "ended";
+
+/** The answer of a session check: the session, `null` without one, or `ENDED`. */
+const SessionAnswer = Schema.NullOr(Schema.Union([SessionInfoResponse, Schema.Literal(ENDED)]));
+
+/** The user of a session check, or `null` when it found no active session. */
+export const sessionUserId = (answer: typeof SessionAnswer.Type): string | null =>
+  answer === null || answer === ENDED ? null : answer.userId;
+
+/** The session of the browser. */
 export class GetSession extends Query.Service<GetSession>()("leveret/GetSession", {
-  success: Schema.NullOr(SessionInfoResponse),
+  success: SessionAnswer,
   error: ApiUnavailable,
   staleTime: "1 minute",
   tags: [SessionTag],
@@ -146,16 +156,19 @@ export class GetSession extends Query.Service<GetSession>()("leveret/GetSession"
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
+      const read = client.auth
+        .session()
+        .pipe(
+          Effect.catch((error) =>
+            Schema.is(Unauthorized)(error)
+              ? Effect.succeed(null)
+              : Effect.fail(new ApiUnavailable()),
+          ),
+        );
       return () =>
-        client.auth
-          .session()
-          .pipe(
-            Effect.catch((error) =>
-              Schema.is(Unauthorized)(error)
-                ? Effect.succeed(null)
-                : Effect.fail(new ApiUnavailable()),
-            ),
-          );
+        Effect.gen(function* () {
+          return (yield* EndedInRender) ? ENDED : yield* read;
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }

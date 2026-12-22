@@ -4,12 +4,13 @@ import { icon, type RailIconName } from "@leveret/ui/components/icons";
 import { leveretMark } from "@leveret/ui/components/LeveretMark";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
-import { Html, HtmlHead } from "effect/ui/html";
-import { GetSession, LeveretClient, RunsTag, SessionTag } from "./leveret.ts";
+import { Html, HtmlHead, HtmlSubscription } from "effect/ui/html";
+import { GetSession, LeveretClient, RunsTag, sessionUserId, SessionTag } from "./leveret.ts";
 import { FitnessPage } from "./pages/FitnessPage.ts";
 import { ImportPage } from "./pages/ImportPage.ts";
 import { PlanPage } from "./pages/PlanPage.ts";
@@ -81,6 +82,8 @@ const AppMessage = UiSchema.TaggedEnum({
   OpenedSession: { userId: Schema.String },
   EndedSession: {},
   CheckedSession: {},
+  ChangedVisibility: { visible: Schema.Boolean },
+  FocusedWindow: {},
   ClickedSignOut: {},
   SignedOut: {},
   FailedSignOut: {},
@@ -112,7 +115,11 @@ class SignOut extends Command.Service<SignOut>()("leveret/SignOut", {
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** Reads the session again after an API answer that the session ended. */
+/**
+ * Reads the session again: after an API answer that the session ended, and
+ * when the runner comes back to a page of a user. Another tab can change the
+ * session in the meantime.
+ */
 class CheckSession extends Command.Service<CheckSession>()("leveret/CheckSession", {
   success: AppMessage,
   invalidates: () => [GetSession],
@@ -131,6 +138,12 @@ const endedSessions = Subscription.make(
     ),
   ),
 );
+
+/** The moments at which the runner comes back to the page: it becomes visible, or it gets the focus. */
+const returnsToPage = [
+  HtmlSubscription.onVisibility((visible) => AppMessage.ChangedVisibility({ visible })),
+  HtmlSubscription.onWindow("focus", AppMessage.FocusedWindow()),
+];
 
 /** The title of a page that shows the data of one user, or `null` for a public page. */
 const protectedTitle = (route: AppRoute): string | null =>
@@ -192,20 +205,34 @@ type SessionResult = AsyncResult.AsyncResult<
   typeof GetSession.error.Type
 >;
 
-/** The user of the active session, or `null` while there is none. */
+/**
+ * The user of the active session, or `null` while there is none. A check
+ * that gets no answer keeps the user of the last answer, so a page stays
+ * open while the device is offline.
+ */
 const activeUserId = (session: SessionResult): string | null =>
-  AsyncResult.isSuccess(session) && session.value !== null ? session.value.userId : null;
+  Option.match(AsyncResult.value(session), {
+    onNone: () => null,
+    onSome: sessionUserId,
+  });
+
+/**
+ * Tells if a session ended while its page was open: after the page opened in
+ * this tab, or during the server render. The runner then signs in on the page.
+ */
+const sessionEnded = (session: SessionResult, lastUserId: string | null): boolean =>
+  lastUserId !== null || Option.contains(AsyncResult.value(session), "ended");
 
 /** The notice of a protected page without an active session, or `null` with one. */
-const sessionNotice = <M>(h: Html.H<M>, session: SessionResult, kept: boolean) =>
+const sessionNotice = <M>(h: Html.H<M>, session: SessionResult, ended: boolean) =>
   AsyncResult.match(session, {
     onInitial: () => null,
     onFailure: () => apiAlert(h),
     onSuccess: ({ value }) => {
-      if (value !== null) {
+      if (sessionUserId(value) !== null) {
         return null;
       }
-      return kept ? SignInAgain(h, { key: "sign-in-again" }) : signInPrompt(h);
+      return ended ? SignInAgain(h, { key: "sign-in-again" }) : signInPrompt(h);
     },
   });
 
@@ -234,7 +261,7 @@ const signedInPage = <M, R>(
           .key("notice")
           .class("rr-page")
           .children(
-            sessionNotice(h, session, lastUserId !== null),
+            sessionNotice(h, session, sessionEnded(session, lastUserId)),
             pageHeading(h, title),
             AsyncResult.isInitial(session) ? loading(h) : null,
           )
@@ -312,17 +339,29 @@ export const App = Html.component({
     signOut: SignOutState,
     /** The user of the last session, or `null` before a session and after a sign-out. */
     lastUserId: Schema.NullOr(Schema.String),
+    /** Tells if the page is on the screen. A browser tab in the background hides it. */
+    visible: Schema.Boolean,
   }),
   message: AppMessage,
   queries: { session: { query: GetSession, args: () => ({}) } },
 })
   .make({
-    init: ($) => ({ route: $.props.route, signOut: SignOutState.Idle(), lastUserId: null }),
+    init: ($) => ({
+      route: $.props.route,
+      signOut: SignOutState.Idle(),
+      lastUserId: null,
+      visible: true,
+    }),
     update: {
       ChangedRoute: ($, { route }) => $.evolve({ route }),
       OpenedSession: ($, { userId }) => $.evolve({ lastUserId: userId }),
       EndedSession: ($) => $.evolve({}).run(CheckSession.make()),
       CheckedSession: ($) => $.evolve({}),
+      ChangedVisibility: ($, { visible }) => {
+        const next = $.evolve({ visible });
+        return visible && !$.model.visible ? next.run(CheckSession.make()) : next;
+      },
+      FocusedWindow: ($) => $.evolve({}).run(CheckSession.make()),
       ClickedSignOut: ($) => $.evolve({ signOut: SignOutState.Working() }).run(SignOut.make()),
       SignedOut: ($) =>
         $.evolve({ signOut: SignOutState.Idle(), lastUserId: null }).run(
@@ -335,6 +374,7 @@ export const App = Html.component({
       return [
         Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
         endedSessions,
+        ...(model.lastUserId === null ? [] : returnsToPage),
         ...(userId === null
           ? []
           : [
@@ -373,7 +413,7 @@ export const App = Html.component({
           actions:
             activeUserId(session) !== null
               ? signOutAction(h, signOut, "rr-rail-action")
-              : lastUserId !== null
+              : sessionEnded(session, lastUserId)
                 ? null
                 : h.a
                     .attrs({
