@@ -10,6 +10,8 @@ enum PhoneAPIError: Error, Equatable, Sendable {
     case notFound
     /// The server refused the request as invalid. A retry does not help.
     case rejected(String)
+    /// The server has another version of the item than the request started from, or it deleted the item.
+    case conflict
     /// The server allows no more requests for now.
     case rateLimited
     /// The server or the network failed. A retry can help.
@@ -21,6 +23,7 @@ enum PhoneAPIError: Error, Equatable, Sendable {
         case .unauthorized: "Session expired"
         case .notFound: "Not found"
         case let .rejected(text): text
+        case .conflict: "Changed on another device"
         case .rateLimited: "Too many requests"
         case let .unavailable(text): text
         }
@@ -33,10 +36,16 @@ struct ImportReceipt: Codable, Hashable, Sendable {
     var deduplicated: Bool
 }
 
+/// The scheduled runs that a write changed, from `ScheduledRunBatchResponse`.
+struct ScheduledRunChange: Decodable, Sendable {
+    var runs: [ScheduledRun]
+    var deletedIds: [String]
+}
+
 /// The requests of the phone application.
 ///
 /// The generated client of `LeveretAPI` sends the requests whose documents it decodes in full:
-/// prepared runs, routes, run and route removal, and the watch claim. The other requests use
+/// prepared runs, run and route removal, and the watch claim. The other requests use
 /// the Codable copies in `PhoneModels.swift` and `LeveretCore`, because the generated types leave out the
 /// nullable fields and refuse the documents of the server. For example, the generated records type
 /// refuses a best effort with `avgHr` and a `null` `avgPower`.
@@ -66,38 +75,28 @@ struct PhoneAPI: Sendable {
 
     // MARK: Generated client
 
-    /// The prepared runs of `GET /runs/next`, and the document as the generated type encodes it.
+    /// `GET /runs/next`: the document as the generated type encodes it, for a watch build that does not read
+    /// `GET /prepared-runs`.
     ///
     /// The watch decodes the same generated type, so the phone can pass the document to the watch.
-    struct NextRuns: Sendable {
-        var runs: [PlannedRun]
-        var document: Data?
-    }
-
-    /// `GET /runs/next`.
-    func nextRuns() async throws(PhoneAPIError) -> NextRuns {
+    func nextRuns() async throws(PhoneAPIError) -> Data? {
         let output: Operations.Runs_next.Output
         do { output = try await client.runs_next(.init()) } catch { throw Self.classify(error) }
         switch output {
         case let .ok(response):
             guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
-            return NextRuns(runs: body.runs.map(PlannedRun.init(prepared:)), document: try? JSONEncoder().encode(body))
+            return try? JSONEncoder().encode(body)
         case .unauthorized: throw .unauthorized
         default: throw .unavailable("Prepared runs not available")
         }
     }
 
     /// `GET /routes`.
+    ///
+    /// The generated `SavedRoute` leaves out the nullable `elevation` and refuses the document of the server.
     func routes() async throws(PhoneAPIError) -> [RouteRecord] {
-        let output: Operations.Routes_list.Output
-        do { output = try await client.routes_list(.init()) } catch { throw Self.classify(error) }
-        switch output {
-        case let .ok(response):
-            guard case let .json(body) = response.body else { throw .unavailable("Unexpected body") }
-            return body.routes.map(RouteRecord.init(saved:))
-        case .unauthorized: throw .unauthorized
-        default: throw .unavailable("Routes not available")
-        }
+        let body: RoutesBody = try await request("GET", "/routes")
+        return body.routes
     }
 
     /// `DELETE /routes/:id`.
@@ -151,6 +150,43 @@ struct PhoneAPI: Sendable {
         case .tooManyRequests: throw .rateLimited
         default: throw .unavailable("Pairing failed")
         }
+    }
+
+    // MARK: Scheduled runs
+
+    /// `GET /scheduled-runs` for the days `from` to `to`.
+    func scheduledRuns(from: String, to: String) async throws(PhoneAPIError) -> ScheduledWindow {
+        let body: ScheduledRunsBody = try await request("GET", "/scheduled-runs?from=\(try Self.segment(from))&to=\(try Self.segment(to))")
+        return ScheduledWindow(from: from, to: to, runs: body.runs)
+    }
+
+    /// Sends the writes: one with `PUT` or `DELETE`, more with one batch that the server takes in full or not at all.
+    func write(_ operations: [ScheduledRunOperation]) async throws(PhoneAPIError) -> ScheduledRunChange {
+        guard operations.count == 1, let operation = operations.first else {
+            return try await request("POST", "/scheduled-runs/batch", body: BatchBody(operations: operations))
+        }
+        switch operation {
+        case let .put(id, write):
+            let body: ScheduledRunBody = try await request("PUT", "/scheduled-runs/\(try Self.segment(id))", body: write)
+            return ScheduledRunChange(runs: [body.run], deletedIds: [])
+        case let .delete(id, baseRevision):
+            let body: DeletedBody = try await request("DELETE", "/scheduled-runs/\(try Self.segment(id))?baseRevision=\(baseRevision)")
+            return ScheduledRunChange(runs: [], deletedIds: [body.deletedScheduledRunId])
+        }
+    }
+
+    /// `GET /workouts/catalogue` and `GET /workouts`.
+    func workoutLibrary() async throws(PhoneAPIError) -> WorkoutLibrary {
+        let catalogue: CatalogueBody = try await request("GET", "/workouts/catalogue")
+        let saved: SavedWorkoutsBody = try await request("GET", "/workouts")
+        return WorkoutLibrary(saved: saved.workouts, templates: catalogue.templates)
+    }
+
+    /// `GET /prepared-runs` as the server sends it. The watch decodes the runs and the routes itself.
+    func preparedRunSet() async throws(PhoneAPIError) -> Data {
+        let data = try await send("GET", "/prepared-runs", body: Optional<NoBody>.none)
+        guard PreparedRunSetDocument(data) != nil else { throw .unavailable("Unexpected response") }
+        return data
     }
 
     // MARK: JSON requests
@@ -224,9 +260,17 @@ struct PhoneAPI: Sendable {
         return body.settings
     }
 
+    /// `PATCH /settings` with only the time zone.
+    func updateTimeZone(_ identifier: String) async throws(PhoneAPIError) -> SettingsRecord {
+        let body: SettingsBody = try await request("PATCH", "/settings", body: TimeZonePatch(timeZone: identifier))
+        return body.settings
+    }
+
     /// `POST /imports/fit`.
     func importFit(filename: String, data: Data) async throws(PhoneAPIError) -> ImportReceipt {
-        try await request("POST", "/imports/fit", body: FitUpload(filename: filename, fitBase64: data.base64EncodedString()))
+        try await request("POST", "/imports/fit", body: FitUpload(
+            filename: filename, fitBase64: data.base64EncodedString(), timeZone: TimeZone.current.identifier
+        ))
     }
 
     /// `POST /runs/:id/trim` with an inclusive range on the original timeline. Returns the trimmed run.
@@ -298,12 +342,20 @@ struct PhoneAPI: Sendable {
 
     /// The body of `POST /shoes`. Synthesized encoding leaves out a `nil` limit.
     private struct NewShoe: Encodable { var brand: String; var model: String; var limitKm: Double? }
-    private struct FitUpload: Encodable { var filename: String; var fitBase64: String }
+    private struct FitUpload: Encodable { var filename: String; var fitBase64: String; var timeZone: String }
+    private struct TimeZonePatch: Encodable { var timeZone: String }
+    private struct ScheduledRunsBody: Decodable { var runs: [ScheduledRun] }
+    private struct ScheduledRunBody: Decodable { var run: ScheduledRun }
+    private struct DeletedBody: Decodable { var deletedScheduledRunId: String }
+    private struct BatchBody: Encodable { var operations: [ScheduledRunOperation] }
+    private struct CatalogueBody: Decodable { var templates: [WorkoutTemplate] }
+    private struct SavedWorkoutsBody: Decodable { var workouts: [SavedWorkout] }
     private struct RunsBody: Decodable { var runs: [RunRecord] }
     private struct RunBody: Decodable { var run: RunRecord }
     private struct ShoesBody: Decodable { var shoes: [ShoeRecord] }
     private struct ShoeBody: Decodable { var shoe: ShoeRecord }
     private struct RouteBody: Decodable { var route: RouteRecord }
+    private struct RoutesBody: Decodable { var routes: [RouteRecord] }
     private struct StretchesBody: Decodable { var stretches: [StretchRecord] }
     private struct SettingsBody: Decodable { var settings: SettingsRecord }
     private struct ErrorBody: Decodable { var message: String? }
@@ -350,15 +402,18 @@ struct PhoneAPI: Sendable {
             throw .rejected((try? JSONDecoder().decode(ErrorBody.self, from: data))?.message ?? "Request refused")
         case 401, 403: throw .unauthorized
         case 404: throw .notFound
+        case 409: throw .conflict
         case 429: throw .rateLimited
         default: throw .unavailable("Server error \(http.statusCode)")
         }
     }
 
     /// Returns `id` as one path segment, or throws for an identifier that could change the path.
+    ///
+    /// The marks are those of `EntityId` in the contract. An identifier starts with a letter or a digit, so `..` is refused.
     private static func segment(_ id: String) throws(PhoneAPIError) -> String {
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
-        guard !id.isEmpty, id.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { throw .rejected("Invalid identifier") }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.~=,"))
+        guard let first = id.unicodeScalars.first, CharacterSet.alphanumerics.contains(first), id.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { throw .rejected("Invalid identifier") }
         return id
     }
 

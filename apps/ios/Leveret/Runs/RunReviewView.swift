@@ -55,7 +55,7 @@ struct RunReviewView: View {
         let unit = model.units
         return ScrollView {
             VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
-                header(run, trim: detail?.trim)
+                header(run, trim: detail?.trim, planned: detail?.planned)
                 AdaptiveRow {
                     Readout(value: RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2), unit: unit.symbol, label: "Distance")
                     Spacer(minLength: 0)
@@ -75,11 +75,13 @@ struct RunReviewView: View {
                 }
                 .leveretCard()
 
+                if let planned = detail?.planned { PlannedAndDone(planned: planned.totals, run: run) }
                 if let detail {
                     let route = detail.columns.route
                     if route.count > 1 {
                         RouteMapSurface(
                             points: route,
+                            planned: detail.planned?.route.map { RoutePolyline.decode($0.polyline) } ?? [],
                             tones: stepTones(detail, steps: steps, count: route.count),
                             colours: stepColours(detail, steps: steps, count: route.count)
                         )
@@ -147,7 +149,7 @@ struct RunReviewView: View {
         }
     }
 
-    private func header(_ run: RunRecord, trim: RunTrimRange?) -> some View {
+    private func header(_ run: RunRecord, trim: RunTrimRange?, planned: PlannedForRun?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -163,6 +165,7 @@ struct RunReviewView: View {
                 .displayFont(30)
                 .foregroundStyle(Tokens.Colour.ink)
                 .fixedSize(horizontal: false, vertical: true)
+            if let planned { PlannedLine(planned: planned) }
             RunSignatureView(signature: run.signature64).frame(height: 36)
             if let trim {
                 Label("Trimmed to \(RunFormat.duration(seconds: Double(trim.startSec))) to \(RunFormat.duration(seconds: Double(trim.endSec)))", systemImage: "timeline.selection")
@@ -254,6 +257,65 @@ struct RunReviewView: View {
             let step = steps.last { elapsed >= $0.startedAtSec } ?? first
             return step.kind == .recovery ? Tokens.Colour.ochre : step.kind.colour
         }
+    }
+}
+
+/// The plan of a run: the family, the workout and the route.
+private struct PlannedLine: View {
+    let planned: PlannedForRun
+
+    var body: some View {
+        AdaptiveRow(spacing: 12) {
+            FamilyPill(family: planned.workout.family)
+            Text(planned.workout.name).foregroundStyle(Tokens.Colour.ink)
+            if let route = planned.route { Text(route.name).foregroundStyle(Tokens.Colour.muted) }
+        }
+        .scaledFont(14, weight: .medium)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(["Planned", planned.workout.name, planned.route?.name].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+/// The distance, the time and the load of the plan and of the run. A value that is not known is an empty cell.
+private struct PlannedAndDone: View {
+    let planned: PlannedTotals
+    let run: RunRecord
+
+    @Environment(LeveretPhoneModel.self) private var model
+
+    private static let columns = ["Planned", "Done", "Change"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(title: "Planned and done")
+            CompareGrid {
+                CompareHeader(name: "Measure", columns: Self.columns)
+                number("Distance, \(model.units.symbol)", planned.km.map(model.units.value(km:)), model.units.value(km: run.distanceM / 1000), digits: 1)
+                time
+                number("Load", planned.load, run.load, digits: 0)
+            }
+        }
+        .leveretCard()
+    }
+
+    private func number(_ name: String, _ planned: Double?, _ done: Double?, digits: Int) -> CompareRow {
+        var change = ""
+        if let planned, let done { change = PlanAdaptationModel.shownChange(from: planned, to: done, digits: digits) }
+        let texts = [planned, done].map { $0.map { RunFormat.fixed($0, digits: digits) } ?? "" }
+        return CompareRow(name: name, columns: Self.columns, values: texts + [change], strongColumn: 1)
+    }
+
+    private var time: CompareRow {
+        let done = Double(run.durationSec)
+        let change = planned.seconds.map { planned -> String in
+            let difference = done - planned.rounded()
+            let sign = difference < 0 ? "\u{2212}" : difference > 0 ? "+" : ""
+            return sign + RunFormat.duration(seconds: abs(difference))
+        }
+        return CompareRow(
+            name: "Time", columns: Self.columns,
+            values: [planned.seconds.map(RunFormat.duration(seconds:)) ?? "", RunFormat.duration(seconds: done), change ?? ""], strongColumn: 1
+        )
     }
 }
 

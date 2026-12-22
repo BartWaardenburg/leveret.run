@@ -9,8 +9,9 @@ enum DemoSeed {
     struct Seed {
         var runs: [RunRecord]
         var runPlans: [String: [PreparedStep]]
-        var nextRuns: [PlannedRun]
-        var plannedHistory: [PlannedRun]
+        /// The scheduled runs of this week and of the next 7 days.
+        var scheduled: [ScheduledRun]
+        var library: WorkoutLibrary
         var fitness: FitnessReport
         /// The effort of each run at each standard distance.
         var efforts: [Int: [EffortRecord]]
@@ -47,7 +48,7 @@ enum DemoSeed {
             let run = makeRun(day: day, date: date, workout: workout, profile: profile, cp: cp, isLatest: day == todayDay - 1)
             runs.append(run)
             plans[run.id] = workout.steps
-            loads[day] = profile.reduce(0) { $0 + pow($1 / cp, 2) } / 3600 * 100
+            loads[day] = load(of: profile, cp: cp)
             if workout.family == .test {
                 cpHistory.append(CpHistoryPoint(date: date, leveretCpWatts: cp.rounded(), strydCpWatts: (cp + 4).rounded(), runId: run.id))
             }
@@ -58,22 +59,32 @@ enum DemoSeed {
         }
 
         let currentCp = cpOn(day: todayDay, first: firstDay, last: todayDay)
-        let nextRuns = (0..<7).compactMap { offset -> PlannedRun? in
-            let day = todayDay + offset
-            guard let workout = workout(on: day, first: firstDay, cp: currentCp) else { return nil }
-            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true, lengthM: workout.lengthM)
-        }
         let monday = todayDay - IsoDay.mondayIndex(epochDay: todayDay)
-        let history = (monday..<todayDay).compactMap { day -> PlannedRun? in
-            guard let workout = workout(on: day, first: firstDay, cp: cpOn(day: day, first: firstDay, last: todayDay)) else { return nil }
-            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true, lengthM: workout.lengthM)
+        let runIds = Set(runs.map(\.id))
+        let scheduled = (monday..<max(todayDay, monday + 7) + 7).compactMap { day -> ScheduledRun? in
+            let cp = day < todayDay ? cpOn(day: day, first: firstDay, last: todayDay) : currentCp
+            guard let workout = workout(on: day, first: firstDay, cp: cp) else { return nil }
+            let date = IsoDay.string(epochDay: day)
+            let runId = "demo-run-\(date)"
+            let isDone = runIds.contains(runId)
+            return ScheduledRun(
+                id: "demo-plan-\(day)", date: date, source: workout.source, workout: workout.title, routeId: routes.first?.id,
+                status: isDone ? .done : .planned, runId: isDone ? runId : nil, steps: workout.steps,
+                totals: totals(of: workout.steps, cp: cp)
+            )
         }
+        let library = WorkoutLibrary(templates: DemoWorkouts.all(cp: currentCp).map { workout in
+            WorkoutTemplate(
+                id: workout.id, name: workout.name, family: workout.family, params: [], defaultWorkout: workout.title,
+                defaultTotals: totals(of: workout.steps, cp: currentCp), defaultSteps: workout.steps
+            )
+        })
 
         return Seed(
             runs: runs.sorted { $0.startedAt > $1.startedAt },
             runPlans: plans,
-            nextRuns: nextRuns,
-            plannedHistory: history,
+            scheduled: scheduled,
+            library: library,
             fitness: FitnessReport(latestCpWatts: currentCp.rounded(), series: fitnessSeries(loads: loads, from: firstDay, to: todayDay), cpHistory: cpHistory),
             efforts: efforts,
             records: records(efforts, year: Int(today.prefix(4)) ?? 2026),
@@ -270,14 +281,19 @@ enum DemoSeed {
             distanceM: distance,
             lat: positions.map { Optional($0.lat) },
             lon: positions.map { Optional($0.lon) }
+        ), planned: steps.isEmpty ? nil : PlannedForRun(
+            scheduledRunId: "demo-plan-\(IsoDay.epochDay(run.day) ?? 0)", date: run.day,
+            workout: workout(for: steps, cp: cp) ?? WorkoutTitle(name: run.family?.title ?? "Run", family: run.family ?? .easy),
+            totals: totals(of: steps, cp: cp),
+            route: route.map { PlannedForRun.Route(id: $0.id, name: $0.name, distanceM: $0.distanceM, polyline: $0.polyline) }
         ))
     }
 
     // MARK: Pattern
 
-    private static func workout(on day: Int, first: Int, cp: Double) -> CatalogueWorkout? {
+    private static func workout(on day: Int, first: Int, cp: Double) -> DemoWorkout? {
         let week = (day - first) / 7
-        let catalogue = Dictionary(uniqueKeysWithValues: WorkoutCatalogue.all(cp: cp).map { ($0.id, $0) })
+        let catalogue = Dictionary(uniqueKeysWithValues: DemoWorkouts.all(cp: cp).map { ($0.id, $0) })
         switch IsoDay.mondayIndex(epochDay: day) {
         case 1: return catalogue[week % 4 == 3 ? "test-3-12" : (week % 2 == 0 ? "reps-5x3" : "reps-6x800")]
         case 2: return catalogue["easy-45"]
@@ -288,9 +304,28 @@ enum DemoSeed {
         }
     }
 
+    /// The name of the demo workout with these steps.
+    private static func workout(for steps: [PreparedStep], cp: Double) -> WorkoutTitle? {
+        DemoWorkouts.all(cp: cp).first { $0.steps.map(\.end) == steps.map(\.end) }?.title
+    }
+
     private static func cpOn(day: Int, first: Int, last: Int) -> Double {
         let progress = Double(day - first) / Double(max(1, last - first))
         return 268 + 18 * progress
+    }
+
+    /// The load of a run with the power `profile` at one value for each second.
+    private static func load(of profile: [Double], cp: Double) -> Double {
+        profile.reduce(0) { $0 + pow($1 / cp, 2) } / 3600 * 100
+    }
+
+    /// The planned totals of a demo workout, with each target held at its middle.
+    private static func totals(of steps: [PreparedStep], cp: Double) -> PlannedTotals {
+        let profile = powerProfile(steps, cp: cp)
+        return PlannedTotals(
+            seconds: Double(profile.count), distanceM: profile.reduce(0) { $0 + $1 * metersPerSecondPerWatt }.rounded(),
+            load: load(of: profile, cp: cp).rounded()
+        )
     }
 
     /// The power of each second of a workout, from the middle of each target.
@@ -322,7 +357,7 @@ enum DemoSeed {
         min(186, 85 + 80 * watts / cp)
     }
 
-    private static func makeRun(day: Int, date: String, workout: CatalogueWorkout, profile: [Double], cp: Double, isLatest: Bool) -> RunRecord {
+    private static func makeRun(day: Int, date: String, workout: DemoWorkout, profile: [Double], cp: Double, isLatest: Bool) -> RunRecord {
         let evening = IsoDay.mondayIndex(epochDay: day) == 3
         let startedAt = Int64(day * 86400 + (evening ? 18 * 3600 + 1800 : 7 * 3600 + 900)) * 1000
         let distance = profile.reduce(0) { $0 + $1 * metersPerSecondPerWatt }
@@ -369,6 +404,9 @@ enum DemoSeed {
             surface: workout.family == .long ? .mixed : .road,
             decouplingPct: workout.family == .long ? 3.1 + 1.5 * noise(day, 9) : nil,
             efficiencyWPerBpm: averagePower / heartRateFor(watts: averagePower, cp: cp),
+            load: load(of: profile, cp: cp).rounded(),
+            localDate: date,
+            timeZone: "UTC",
             signature64: RunSignature(paceSecPerKm: signature.map(\.0), heartRateBpm: signature.map(\.1)),
             bestPowers: bestPowers,
             changeSeq: day

@@ -13,26 +13,73 @@ public struct GeoPoint: Codable, Hashable, Sendable {
 
 /// The text form of a route line and the route edits of the phone.
 ///
-/// A route line is `lat,lon` pairs joined with `;`, for example `52.35,4.90;52.36,4.91`.
+/// The server stores a line in the encoded polyline format with 5 decimals. The phone also reads the older form with
+/// `lat,lon` pairs joined with `;`, for example `52.35,4.90;52.36,4.91`.
 public enum RoutePolyline {
-    /// Returns the points of `text`, or an empty array when a pair is not two finite numbers in range.
+    /// Returns the points of `text`, or an empty array when the text is not a whole line on the earth.
     public static func decode(_ text: String) -> [GeoPoint] {
+        // The encoded format has no comma.
+        let points = text.contains(",") ? decodePairs(text) : decodeValues(text)
+        guard let points, points.allSatisfy({ (-90...90).contains($0.lat) && (-180...180).contains($0.lon) }) else { return [] }
+        return points
+    }
+
+    /// Returns the encoded polyline of `points` with 5 decimals.
+    public static func encode(_ points: [GeoPoint]) -> String {
+        var bytes: [UInt8] = []
+        var last = (lat: 0, lon: 0)
+        for point in points {
+            let next = (lat: Int((point.lat * 1e5).rounded()), lon: Int((point.lon * 1e5).rounded()))
+            append(next.lat - last.lat, to: &bytes)
+            append(next.lon - last.lon, to: &bytes)
+            last = next
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    private static func decodePairs(_ text: String) -> [GeoPoint]? {
         var points: [GeoPoint] = []
         for pair in text.split(separator: ";") {
             let parts = pair.split(separator: ",")
             guard parts.count == 2,
                   let lat = Double(parts[0].trimmingCharacters(in: .whitespaces)),
-                  let lon = Double(parts[1].trimmingCharacters(in: .whitespaces)),
-                  (-90...90).contains(lat), (-180...180).contains(lon)
-            else { return [] }
+                  let lon = Double(parts[1].trimmingCharacters(in: .whitespaces))
+            else { return nil }
             points.append(GeoPoint(lat: lat, lon: lon))
         }
         return points
     }
 
-    /// Returns the text form of `points` with 6 decimals.
-    public static func encode(_ points: [GeoPoint]) -> String {
-        points.map { "\(RunFormat.fixed($0.lat, digits: 6)),\(RunFormat.fixed($0.lon, digits: 6))" }.joined(separator: ";")
+    private static func decodeValues(_ text: String) -> [GeoPoint]? {
+        var values: [Int] = []
+        var value = 0
+        var shift = 0
+        for byte in text.utf8 {
+            // A coordinate needs at most 6 groups of 5 bits.
+            guard (63...126).contains(byte), shift < 30 else { return nil }
+            let group = Int(byte) - 63
+            value |= (group & 0x1F) << shift
+            shift += 5
+            guard group < 0x20 else { continue }
+            values.append(value & 1 == 1 ? ~(value >> 1) : value >> 1)
+            value = 0
+            shift = 0
+        }
+        guard shift == 0, values.count.isMultiple(of: 2) else { return nil }
+        var last = (lat: 0, lon: 0)
+        return stride(from: 0, to: values.count, by: 2).map { index in
+            last = (last.lat + values[index], last.lon + values[index + 1])
+            return GeoPoint(lat: Double(last.lat) / 1e5, lon: Double(last.lon) / 1e5)
+        }
+    }
+
+    private static func append(_ value: Int, to bytes: inout [UInt8]) {
+        var rest = value < 0 ? ~(value << 1) : value << 1
+        while rest >= 0x20 {
+            bytes.append(UInt8(0x20 | (rest & 0x1F)) + 63)
+            rest >>= 5
+        }
+        bytes.append(UInt8(rest) + 63)
     }
 
     /// Returns the route in the other direction.
@@ -161,7 +208,7 @@ public enum WorkoutStripLayout {
                 var count = 1
                 var cursor = index + 1
                 while cursor + 1 < steps.count,
-                      steps[cursor].kind == .recovery, steps[cursor + 1].kind == .work,
+                      steps[cursor].kind == .recovery, steps[cursor].end == steps[index + 1].end, steps[cursor + 1].kind == .work,
                       steps[cursor + 1].end == step.end {
                     count += 1
                     cursor += 2
@@ -169,7 +216,9 @@ public enum WorkoutStripLayout {
                 if count > 1 {
                     parts.append("\(count) x \(endText(step.end, unit))")
                     parts.append("\(endText(steps[index + 1].end, unit)) \(kindText(.recovery))")
-                    index = cursor
+                    // The server also gives the last rep a recovery. It belongs to the group.
+                    let endsWithRecovery = cursor < steps.count && steps[cursor].kind == .recovery && steps[cursor].end == steps[index + 1].end
+                    index = endsWithRecovery ? cursor + 1 : cursor
                     continue
                 }
                 parts.append(endText(step.end, unit))
