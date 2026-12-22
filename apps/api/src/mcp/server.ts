@@ -27,6 +27,7 @@ import type {
   StoredRun,
 } from "../userStore/schema.ts";
 import type { McpPrincipal, McpTokenService } from "./tokens.ts";
+import { decodeArguments, NoArguments, type ToolDefinition, type ToolOutcome } from "./tool.ts";
 
 /** The MCP protocol revision that the endpoint implements. */
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -85,44 +86,7 @@ const ListRunsArguments = Schema.Struct({
 
 const GetRunArguments = Schema.Struct({ runId: Schema.NonEmptyString });
 
-const NoArguments = Schema.Struct({});
-
-/** A tool result for the client, or a tool error that the client sees with `isError`. */
-type ToolOutcome =
-  | { readonly ok: true; readonly data: unknown }
-  | { readonly ok: false; readonly message: string };
-
-interface ToolDefinition {
-  readonly name: string;
-  readonly title: string;
-  readonly description: string;
-  readonly scope: McpScope;
-  readonly inputSchema: Readonly<Record<string, unknown>>;
-  readonly run: (
-    backend: McpBackend,
-    userId: string,
-    args: Readonly<Record<string, unknown>>,
-  ) => Effect.Effect<ToolOutcome, InternalError>;
-}
-
 const isoOf = (epochMs: number): string => DateTime.formatIso(DateTime.makeUnsafe(epochMs));
-
-const invalidArguments = (error: unknown): ToolOutcome => ({
-  ok: false,
-  message: `Invalid arguments: ${String(error)}`,
-});
-
-const decodeArguments = <S extends Schema.Decoder<unknown, never>>(
-  schema: S,
-  args: Readonly<Record<string, unknown>>,
-  use: (decoded: S["Type"]) => Effect.Effect<ToolOutcome, InternalError>,
-): Effect.Effect<ToolOutcome, InternalError> =>
-  Schema.decodeEffect(schema)(args).pipe(
-    Effect.matchEffect({
-      onFailure: (error) => Effect.succeed(invalidArguments(error)),
-      onSuccess: use,
-    }),
-  );
 
 /** A short run row for lists: no signature, power curve, or source details. */
 const runRow = (run: StoredRun): Readonly<Record<string, unknown>> => ({
@@ -140,7 +104,7 @@ const runRow = (run: StoredRun): Readonly<Record<string, unknown>> => ({
   weather: run.weather,
 });
 
-const TOOLS: ReadonlyArray<ToolDefinition> = [
+const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
   {
     name: "list_runs",
     title: "List runs",
