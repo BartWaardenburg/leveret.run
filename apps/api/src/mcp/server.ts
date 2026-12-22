@@ -171,7 +171,9 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
           ok: true,
           data: {
             latestCpWatts: report.latestCpWatts,
-            latestWPrimeJoules: report.latestWPrimeJoules,
+            ...(report.latestWPrimeJoules === null
+              ? {}
+              : { latestWPrimeJoules: report.latestWPrimeJoules }),
             series: Arr.takeRight(Arr.fromIterable(report.series), 42),
             cpHistory: Arr.takeRight(Arr.fromIterable(report.cpHistory), 20),
           },

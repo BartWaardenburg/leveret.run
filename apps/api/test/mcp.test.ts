@@ -407,6 +407,11 @@ describe("the MCP endpoint", () => {
 
         const fitness = yield* rpc(plaintext, callTool("get_fitness"));
         expect(fitness.body).toMatchObject({ result: { isError: false } });
+        const { result: fitnessResult } = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ result: Schema.Struct({ structuredContent: Schema.Unknown }) }),
+        )(fitness.body);
+        expect(fitnessResult.structuredContent).toHaveProperty("latestCpWatts", null);
+        expect(fitnessResult.structuredContent).not.toHaveProperty("latestWPrimeJoules");
 
         const plan = yield* rpc(plaintext, callTool("get_plan"));
         expect(plan.body).toMatchObject({ result: { structuredContent: { plan: null } } });
