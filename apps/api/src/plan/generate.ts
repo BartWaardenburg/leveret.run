@@ -14,6 +14,7 @@ import {
   type GeneratedRun,
   type GenerationRunner,
   type KeptRun,
+  LEVEL_WEEKS,
   mondayOf,
   type OpenRun,
   type PastWeek,
@@ -284,20 +285,17 @@ export const firstMondayOf = (state: TrainingState): number => {
   return generation === null ? mondayOf(state.today) : epochDayOf(generation.firstMonday);
 };
 
-/** What the last generation left for the next one. */
-const courseOf = ({ plan }: Pick<TrainingState, "plan">): PlanCourse | null =>
-  plan?.generation?.course ?? null;
+/** What the last generation for the same race left for the next one. */
+const courseOf = (state: TrainingState): PlanCourse | null =>
+  sameRaceGeneration(state)?.course ?? null;
 
-/** The first day of the weeks that a course holds, with the missed weeks before a new start. */
-export const courseStartOf = (state: Pick<TrainingState, "plan">): number | null => {
-  const course = courseOf(state);
-  return course === null ? null : (course.weeks[0]?.start ?? course.startMonday);
-};
-
-/** What the runner did in each week of the plan and of the 4 weeks before it. */
+/** What the runner did in each week of the last 26 weeks and since the start of the plan. */
 const pastWeeksOf = (state: TrainingState): ReadonlyArray<PastWeek> => {
   const thisMonday = mondayOf(state.today);
-  const first = Math.min(thisMonday - RECENT_DAYS, courseStartOf(state) ?? thisMonday);
+  const first = Math.min(
+    thisMonday - LEVEL_WEEKS * DAYS_PER_WEEK,
+    courseOf(state)?.startMonday ?? thisMonday,
+  );
   const weeks = Arr.range(0, (thisMonday - first) / DAYS_PER_WEEK);
   const loads = new Map<number, number>();
   for (const { date, load } of state.dailyLoads) {
@@ -372,6 +370,7 @@ export const planInputOf = (
     historyFrom,
     past: pastWeeksOf(state),
     recentRuns: Arr.filter(runs, ({ day }) => day >= monday - RECENT_DAYS && day < monday).length,
+    trainedDays: Arr.map(runs, ({ day }) => day),
     runDays: usualRunDays(
       Arr.map(recorded, (run) => run.day),
       Arr.map(
@@ -391,7 +390,6 @@ export const planInputOf = (
     usedSlots: usedSlotsOf(state),
     open: openRunsOf(state),
     course: courseOf(state),
-    isSameRace: sameRaceGeneration(state) !== null,
   };
 };
 
@@ -445,6 +443,10 @@ export const todayInputOf = (state: TrainingState, day: number): TodayInput => {
     planLongKm: week?.longRunKm ?? 0,
     longestRunKm: longestRunKmOf(runs, day),
     recentRuns: Arr.filter(recorded, (run) => run.day > day - RECENT_DAYS && run.day <= day).length,
+    trainedDays: Arr.map(
+      Arr.filter(recorded, (run) => run.day < day),
+      (run) => run.day,
+    ),
     recorded,
     scheduled: Arr.filter(kept, (run) => !isExpected(run)),
     history,

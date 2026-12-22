@@ -39,6 +39,8 @@ export { mondayOf, RUN_DAY_WEEKS, type RunDays, usualRunDays } from "./generate/
 export {
   type CourseRun,
   type CourseWeek,
+  type FullCourseWeek,
+  LEVEL_WEEKS,
   type PastWeek,
   type PlanCourse,
 } from "./generate/Course.ts";

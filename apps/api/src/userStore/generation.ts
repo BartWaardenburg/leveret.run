@@ -34,7 +34,6 @@ import * as Str from "effect/String";
 import { sha256HexString } from "../auth/crypto.ts";
 import {
   differenceOf,
-  courseStartOf,
   firstMondayOf,
   HISTORY_DAYS,
   isReplaceable,
@@ -204,7 +203,7 @@ const readTraining = <R>(
     const plan = yield* readPlan(sql);
     const context = yield* getPlanContext(sql, nowMs);
     const today = epochDayOf(context.today);
-    const courseStart = courseStartOf({ plan }) ?? today;
+    const courseStart = plan?.generation?.course?.startMonday ?? today;
     const planStart = formatEpochDayToIsoDate(Math.min(today, courseStart));
     const daysOfPlan = Math.max(0, today - courseStart);
     const loadRows = yield* sql.exec("SELECT date, load FROM fitness_daily ORDER BY date ASC");

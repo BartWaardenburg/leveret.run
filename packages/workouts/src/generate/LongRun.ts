@@ -12,8 +12,11 @@ import type { TemplateChoice } from "./Progress.ts";
 /** The largest rise of the long run from one full week to the next. */
 const MAX_STEP_KM = 2;
 
-/** The part of the long run that each missed week takes. Its first length back is 75 % after 3 weeks. */
-const LOSS_PER_MISSED_WEEK = 1 / 12;
+/** The part of the carried length that a week without a run takes. */
+const WEEKLY_LOSS = 0.15;
+
+/** The part of the carried length that keeps it. A deload and a taper week need less, as they ask for less. */
+const KEEPS_FROM_SHARE = 0.7;
 
 /** The first long run of a runner without a longer one. */
 const FIRST_LONG_KM = 8;
@@ -52,8 +55,6 @@ export interface LongRunPath {
   readonly lastKm: number;
   readonly highestKm: number;
   readonly capKm: number;
-  /** The long run before a break. Below it, each full week takes the largest step. 0 without a break. */
-  readonly earlierKm: number;
   /** The Mondays of the weeks with a full long run. */
   readonly fullWeeks: ReadonlyArray<number>;
 }
@@ -86,62 +87,77 @@ export const startLongRuns = (
     lastKm: Math.min(longest, Math.floor(capKm * HOLD_SHARE)),
     highestKm: Math.max(FIRST_LONG_KM, longest),
     capKm,
-    earlierKm: 0,
     fullWeeks: Arr.map(Arr.filter(weeks, isFullWeek), (week) => week.start),
   };
 };
 
-/** The long runs before the way back, so the first full one has its part of the earlier length. */
-export const longRunsAfterGap = (
-  earlierKm: number,
-  lastKm: number,
-  missedWeeks: number,
-): Pick<LongRunPath, "highestKm" | "lastKm"> => {
-  const firstKm = Math.floor(earlierKm * (1 - missedWeeks * LOSS_PER_MISSED_WEEK));
-  const before = Math.max(FIRST_LONG_KM, Math.min(firstKm, lastKm + MAX_STEP_KM)) - MAX_STEP_KM;
-  return { lastKm: before, highestKm: Math.max(FIRST_LONG_KM, before) };
-};
-
 /**
  * The length of a full week. The way to the cap is spread over the full weeks
- * that are left, so the step grows after a week that was cut. The way back to
- * the length before a break takes the largest step.
+ * that are left, so the step grows after a week that was cut.
  */
-const fullKm = (
-  { capKm, earlierKm, fullWeeks, lastKm }: LongRunPath,
-  weekStart: number,
-): number => {
+const fullKm = ({ capKm, fullWeeks, lastKm }: LongRunPath, weekStart: number): number => {
   const weeksLeft = Math.max(1, Arr.filter(fullWeeks, (start) => start >= weekStart).length);
   const step = Math.min(MAX_STEP_KM, Math.max(0, Math.round((capKm - lastKm) / weeksLeft)));
-  return Math.max(lastKm + step, Math.min(capKm, earlierKm, lastKm + MAX_STEP_KM));
+  return lastKm + step;
 };
 
-/**
- * The planned length for a week, in whole kilometres. `recentKm` is the
- * longest run of the last 4 weeks or of the last normal week. A full long run
- * is never more than one step above it.
- */
-export const longRunTargetKm = (path: LongRunPath, week: LongRunWeek, recentKm: number): number => {
-  const mostKm = Math.max(FIRST_LONG_KM, recentKm + MAX_STEP_KM);
+/** The length of the full plan for a week, in whole kilometres and without an adaptation. */
+export const fullLongRunKm = (path: LongRunPath, week: CalendarWeek): number => {
   switch (week.role.kind) {
     case "normal":
-      return Math.floor(
-        Math.max(FIRST_LONG_KM, Math.min(mostKm, fullKm(path, week.start))) * week.factor,
-      );
+      return Math.max(FIRST_LONG_KM, fullKm(path, week.start));
     case "deload":
-      return Math.floor(Math.min(mostKm, path.lastKm) * DELOAD_SHARE * week.factor);
+      return Math.floor(path.lastKm * DELOAD_SHARE);
     case "taper":
-      return Math.floor(path.highestKm * TAPER_SHARES[week.role.index] * week.factor);
+      return Math.floor(path.highestKm * TAPER_SHARES[week.role.index]);
     case "race":
       return 0;
   }
 };
 
+/** The part of a full long run that a week gets. */
+const roleShare = ({ role }: CalendarWeek): number => {
+  switch (role.kind) {
+    case "normal":
+      return 1;
+    case "deload":
+      return DELOAD_SHARE;
+    case "taper":
+      return TAPER_SHARES[role.index];
+    case "race":
+      return 0;
+  }
+};
+
+/**
+ * The planned length for a week, in whole kilometres. A full long run is never
+ * more than one step above the length that the runs of the runner carry.
+ */
+export const longRunTargetKm = (planKm: number, week: LongRunWeek, carriedKm: number): number => {
+  const mostKm = Math.max(FIRST_LONG_KM, carriedKm + MAX_STEP_KM) * roleShare(week);
+  return Math.floor(Math.min(planKm, mostKm) * week.factor);
+};
+
+/**
+ * The length that the runs of the runner carry after a week. It falls smoothly
+ * without a run that is long enough to keep it. `lastShare` is the part that
+ * the week before it did: the first week of an adaptation then takes nothing.
+ */
+export const carriedKmAfter = (
+  carriedKm: number,
+  km: number,
+  week: LongRunWeek,
+  lastShare: number,
+): number => {
+  const enoughKm = carriedKm * roleShare(week) * KEEPS_FROM_SHARE;
+  const kept = enoughKm === 0 ? 1 : Math.min(1, km / enoughKm);
+  const loss = WEEKLY_LOSS * (1 - kept) * (week.factor < 1 ? 1 - lastShare : 1);
+  return Math.max(km, carriedKm * (1 - loss));
+};
+
 /** The length for a day that is `daysToRace` days before the race. */
-export const limitNearRace = (path: LongRunPath, km: number, daysToRace: number): number =>
-  daysToRace < FULL_LENGTH_UNTIL_DAYS
-    ? Math.min(km, Math.floor(path.highestKm * TAPER_SHARES[0]))
-    : km;
+export const limitNearRace = (highestKm: number, km: number, daysToRace: number): number =>
+  daysToRace < FULL_LENGTH_UNTIL_DAYS ? Math.min(km, Math.floor(highestKm * TAPER_SHARES[0])) : km;
 
 /** A long run on time: the `easy` template for at most 2 hours. */
 const timedChoice = (km: number, speedMps: number): TemplateChoice => {

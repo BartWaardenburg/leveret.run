@@ -6,6 +6,8 @@
 
 import { FATIGUE_DAYS, FITNESS_DAYS } from "@leveret/models/Fitness";
 import { DAYS_PER_WEEK, hasShortHistory, settledAverage } from "@leveret/models/PlanLoad";
+import * as Arr from "effect/Array";
+import * as Order from "effect/Order";
 import { mondayOf } from "./Calendar.ts";
 
 /** The fitness below which a runner gets easy and long runs only. */
@@ -71,3 +73,29 @@ export const hasBaseForHardRuns = ({
 /** The largest load of one hard run at a fitness. */
 export const hardLoadLimit = (fitness: number): number =>
   Math.max(MIN_HARD_LOAD_LIMIT, fitness * HARD_LOAD_PER_FITNESS);
+
+/** The days with at most one run from which a runner had a break. */
+const BREAK_DAYS = 2 * DAYS_PER_WEEK;
+
+/** The most weeks without a hard run after a break. */
+const MAX_EASY_WEEKS = 3;
+
+/**
+ * Tells if a day is past the easy weeks after each break. A break is 14 days
+ * or more with at most one run, whatever its cause. It gives as many easy weeks
+ * as it had, 3 at most, from the run that ends it. A second break adds its own
+ * easy weeks and never ends the ones of the first.
+ */
+export const isPastBreaks = (runDays: ReadonlyArray<number>, day: number): boolean => {
+  const days = Arr.sort(
+    Arr.dedupe([...Arr.filter(runDays, (each) => each < day), day]),
+    Order.Number,
+  );
+  return Arr.every(days, (end, index) =>
+    Arr.every([1, 2], (back) => {
+      const idle = end - (days[index - back] ?? end) - 1;
+      const easyWeeks = Math.min(MAX_EASY_WEEKS, Math.floor(idle / DAYS_PER_WEEK));
+      return idle < BREAK_DAYS || day >= end + easyWeeks * DAYS_PER_WEEK;
+    }),
+  );
+};

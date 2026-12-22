@@ -74,7 +74,7 @@ The server refuses a workout outside these limits with 400. The read of a stored
 
 The limit of the weekly rise comes from the fitness model: a rise of fitness above 5 to 7 points per week for 4 weeks is too much (verified, Coggan). Leveret takes the low end: at most 5 points in one week, and at most 18 points in 4 weeks. The 18 is a choice.
 
-The rules have the version `rules-v1`. A change of a rule or of a number changes the version. The code is in `packages/workouts/src/generate/` and `packages/models/src/PlanLoad.ts`. It reads no clock and no random source: the day is an argument.
+The rules have the version `rules-v2`. A change of a rule or of a number changes the version. A stored plan of another version is `stale`, and its course does not count. The code is in `packages/workouts/src/generate/` and `packages/models/src/PlanLoad.ts`. It reads no clock and no random source: the day is an argument.
 
 **Each number in the sections below is a choice of Leveret, without a source, unless the text names one.** Load and fitness have the scale of `packages/models`: one hour at critical power has a load of 100.
 
@@ -84,51 +84,43 @@ The rules have the version `rules-v1`. A change of a rule or of a number changes
 - The phases are base, build, peak, taper and race. A race of 15 km or more has 2 taper weeks. A shorter race has 1.
 - A deload week has 80 percent of the load. The count goes back from the last week before the taper: 3 loading weeks, then 1 deload week. So the last 3 weeks before the taper always load, in the peak too.
 - The first 2 weeks of a plan are never a deload week. A plan can then start with 4 or 5 loading weeks. All later blocks have at most 3.
-- A week can rise by 6 percent, and only in the last 24 weeks before the race. An earlier week holds its load. A rise over 40 weeks gives a load that nobody asked for. A runner on the way back after missed weeks is the exception (see below).
+- A week can rise by 6 percent, and only in the last 24 weeks before the race. An earlier week holds its load. A rise over 40 weeks gives a load that nobody asked for. A runner below the full plan is the exception (see below).
 - The first week starts from the mean load of the last 4 full weeks, or of the 2 or 3 full weeks that exist. With fewer it starts from 7 times the fitness. It is at least 80.
 - The load of a normal week stops at a value for the race distance: 350 (5 km), 400 (10 km), 500 (half marathon) or 600 (longer). A runner who starts above it can rise by 10 percent.
 - The taper weeks have 75 and 55 percent of the highest load. The race week has 40 percent, without the race.
 - The fitness limits come after these numbers and can only lower a week. The calculation treats added load as load on the last day of the week, which is the strictest case.
-- The next week rises from the last normal load. A week that a limit lowered does not lower that load. The same holds for a week without all its run days, and for a week with runs that cannot get longer. The long run follows the same rule.
 - A plan for the same race keeps its first Monday, so a new generation does not move the phases and the deload weeks.
-- A week that already started gets the part of its load for the run days that are left. When the plan goes on, such a week keeps the runs that it still has. A run that the runner missed then does not make the other days longer.
+- A week that already started gets the part of its load for the run days that are left. When the week still asks for the same load, it keeps the runs that it still has. A run that the runner missed then does not make the other days longer.
 
 #### A plan that is built again
 
-A generation stores its course: the state that each week started from, its runs and its planned load. The next generation for the same race goes on from it. A runner who does each planned run gets the same plan again, on any day.
+A generation stores facts, not corrections. Each later generation for the same race computes the rest again from the real training. A late recording, an illness that the runner enters later and the number of generations therefore cannot leave a wrong plan behind.
 
-- The done load is compared with the load of the planned runs in the last weeks of the plan that are over, 4 at most. The budget is not the measure, because a week can have a budget above the load of its runs.
-- A week with an adaptation compares with the part of the load that the adaptation leaves.
-- From a share of 0.9 the plan stays as it is. More load than planned does not raise the plan.
-- Below 0.9 the normal load, the highest load and the long run get that share. The normal load does not go below 80, unless it already was.
-- The same short week stays in the comparison for 4 weeks. A lower share therefore replaces the share before it and does not multiply it. A runner who always does 70 percent gets a lower plan that holds.
-- After 4 weeks at 0.9 or more, the lower plan counts as the plan.
-- A recording can arrive late, and a runner can enter an illness after it. When the weeks before a cut then reach 0.9, the cut goes away.
-- A week with less than half of its planned load, after its adaptations, is a missed week. It does not count in this comparison. It has its own rules (see below).
-- The plan starts again from the real training after 3 missed weeks in a row, when runs from before the known history arrive, or when no week with a load is over and the start values changed. The phases and the deload weeks stay.
-- The run days, the base for hard runs and the start of a short history stay as they were at the start of the course.
+The course of a plan holds:
 
-#### The way back after missed weeks
+- its start: the Monday, the weekly load, the fitness, the longest run, the run days and the base for hard runs;
+- the full plan: the load, the load of the runs and the long run of each week, for a runner who does all of it and has no adaptation;
+- the last week and the weeks to come, as the last generation planned them.
 
-After missed weeks the course stores a `gap`: the state of the plan before them (the level), the missed weeks and the Monday of the way back. The plan goes back to the level. One missed week and a break of months follow the same rules.
+The code builds the full plan one time, in the first week. In that week it starts again when the start values change. A new course is also necessary for another race and when runs from before the known history arrive.
 
-- A missed week gives a gap. A runner who does 70 percent of each week has no missed week, so that runner keeps the lower plan of the comparison above.
-- With both, the other weeks decide about the level. When the runner did 0.9 or more of them together, the plan goes back to the full level. Below 0.9 the level gets that share. One missed week with the others at 70 percent goes back to 70 percent.
-- With a `cut`, the start after 1 or 2 missed weeks is the real training divided by the share of the cut. A runner who does 70 percent of the plan would else get a lower plan after each missed week, and go down for months.
-- The `cut` and the `gap` stay two values. The `cut` is the part of the plan that the runner does. The `gap` is the way back in time. Each can be there without the other, and no combination is wrong.
-- The first normal week has 80 percent of the load that holds the fitness (7 times the fitness), or the mean load of the last 4 weeks when that is higher. It is never above the level. The mean alone gives 80 a week after 3 weeks off for a runner with 315 a week. The fitness is then 27, and 190 a week holds it. This rule gives 151.
-- After 1 missed week the mean is the higher value. After 12 weeks both are below the lowest start load of a plan, which then counts.
-- Below the level, each normal week after the first rises by 10 percent, at any time before the race. The body had this load before, so the rise is larger than the 6 percent of new load. At the level the normal rules apply again: the plan holds until the last 24 weeks. The deload weeks, the adaptations and both limits on the rise of fitness stay and come last.
-- The highest load of the plan is never below the level.
-- With a short history the start uses the fitness as it is, without the correction for its start at 0. That value is too low, so the start is never above the training of the runner. A week with a short history has no limit on the rise of fitness. It therefore rises by 6 percent on the way back, not by 10.
-- The first full long run loses 1/12 of the earlier length for each missed week: 92 percent after 1 week, 75 percent after 3 and 50 percent after 6. It is not planned below 8 km. Then each full week adds 2 km up to the earlier length. The other limits of the long run stay.
-- After 1 missed week the hard runs go on. A longer gap gives as many weeks without a hard run as it had, 3 at most. The normal base for hard runs also stays necessary. After 3 weeks off, a runner with 6 run days still has 6 runs in the last 28 days, all from the week before the gap. That count alone gave a tempo run in the first week back.
-- A missed deload week counts as any other missed week.
-- A gap that goes on keeps its level. A second gap on the way back takes the higher one of the earlier level and the state before it. An earlier level counts for 26 weeks after the runner lost it.
-- When a late recording or an illness explains all missed weeks, the plan is back at its level at once. When it explains a part of them, the plan takes the start for the weeks that are left, when that is higher.
-- A new start because older runs arrived gives no gap, and it keeps one that is there.
-- Another goal race starts a new course. It keeps the gap of a runner on the way back, and it finds missed weeks at the end of the old course. A runner who trained as planned gets no gap, so a new race does not go back to the peak of the last one.
-- More missed weeks never ask for more load or an earlier return. The runs of a week do not always fill its load. A week with only easy runs can therefore be some points above the same week with a hard run.
+In the full plan, a week rises from the last normal load. A week that a limit lowered does not lower that load. The same holds for a week with runs that cannot get longer. The long run follows the same rule.
+
+#### What the training supports
+
+Each week asks for the part of the full plan that the real training supports, times the part that the adaptations leave.
+
+- After each week the code compares the real load with the runs of the full plan. The square root of this part is the supported part. A runner who does 70 percent of each plan then gets about 70 percent of the full plan, also when the full plan rises. From 97 percent a week counts as done.
+- One week takes at most 20 percent. After 1, 2 and 3 weeks without a run, 80, 64 and 51 percent are left.
+- A normal week asks for at most 10 percent more than the normal week before it, or for the rise of the full plan when that is more. With a short history it is 6 percent, because no limit of fitness checks the rise.
+- The comparison is with the full plan, never with the lowered one. More training in a past week therefore never gives less load, and less training never gives more. This holds for the load that a week asks for. The limits on the rise of fitness come after it.
+- An adapted week compares with the load that the adaptation leaves, with 50 percent as the lowest. The first week of an adaptation takes nothing from a runner who trained in the week before. From the second week without training the rule is the same for an illness and for missed weeks.
+- A plan that starts inside a week does not judge that week.
+- The second taper week and the race week never ask for more than the taper week before them. When an adaptation lowered that week, its load without the adaptation counts.
+
+The full plan of a new course starts from the best mean load of 4 weeks in the last 26 weeks, when that is above the mean load of now. The first week starts from the mean load of now, or from 80 percent of the load that holds the fitness (7 times the fitness) when that is higher. The fitness limits of the full plan start from the fitness of now.
+
+`apps/api/test/support/planProperties.ts` checks these rules for random runners. The suite runs a few fixed seeds. For a longer run, call `problemsOf(seed)` for more seeds.
 
 #### The run days
 
@@ -142,7 +134,7 @@ After missed weeks the course stores a `gap`: the state of the plan before them 
 - The rise to the cap is spread over all full weeks. The step is the distance to the cap divided by the full weeks that are left, this week included. It is a whole number from 0 to 2 km.
 - The last full week before the taper has the cap, when steps of 2 km can reach it. After a week that was cut, the next steps grow.
 - A new plan starts at 75 percent of the cap or lower, also for a runner who already runs longer.
-- A full long run is at most 2 km above the longest run of the last 4 weeks, or of the last normal week with a run. The higher of the two counts.
+- A full long run is at most 2 km above the length that the runs of the runner carry. A longer run raises this length. A week whose longest run is below 70 percent of it takes up to 15 percent. A deload and a taper week need less, in proportion.
 - A deload week has 75 percent of the last full week.
 - The cap is 14 km (5 km race), 18 km (10 km), 24 km (half marathon) or 32 km (marathon and longer).
 - It is at most 3 hours and at most 50 percent of the load of the week.
@@ -157,6 +149,8 @@ After missed weeks the course stores a `gap`: the state of the plan before them 
 - A normal week has 1 hard run, or 2 from 5 run days. A deload or a taper week has at most 1.
 - Two hard runs have at least 2 days between them. The last hard run is 4 days before the race or earlier.
 - The load of a hard run is at most 1.5 times the fitness, with 40 as the lowest limit. It is also at most 30 percent of the week.
+- The budget of a week can drop to the load of its runs. The 50 percent of the long run and the 30 percent of a hard run count from that final budget.
+- A break is 14 days or more with at most one run, whatever its cause. After it, a runner gets as many weeks without a hard run as the break had, 3 at most. They count from the run that ends the break. A second break adds its own weeks. The plan and the workout for a day use the same rule.
 - The templates are tempo and steady repeats (base), threshold and steady repeats (build), VO2 and threshold repeats (peak), and threshold repeats (taper). A template that does not fit gives its place to the next one.
 - A run with 90 percent of its work time inside the target raises the next run of the template. Below 70 percent it lowers the next one. Inside a plan that goes on, a done run without a step result counts as a run inside its target. After 28 days the template starts again from its default.
 
@@ -208,7 +202,7 @@ The numbers 70, 28 and 2 are choices of Leveret.
 - An apply computes the difference again and compares it inside the write transaction. A different result gives 409. A second apply of the same token also gives 409, because the first one raised the revision.
 - A dry run without a difference shows the stored plan with its revision. An apply of it writes nothing and succeeds, and so does each repeat.
 - An apply writes one row for each run, the plan and one change number.
-- `generation.stale` is `true` when the race date, the distance or an adaptation changed, or when a full week after the generation had less than 60 or more than 130 percent of its load.
+- `generation.stale` is `true` when the race date, the distance, an adaptation or the rules version changed, or when a full week after the generation had less than 60 or more than 130 percent of its load.
 
 #### The workout for a day
 
@@ -220,7 +214,7 @@ The numbers 70, 28 and 2 are choices of Leveret.
 | T1          | No critical power                                                                                       | The easy and the recovery template                  |
 | `race-week` | The race week, or fewer than 4 days to the race                                                         | 30 minutes easy                                     |
 | T2          | The day after a hard or a long run, a form below -25, or an adaptation                                  | 30 minutes recovery, 40 minutes easy                |
-| T3          | 2 hard runs in 7 days, a hard run within 2 days, a long run on the day before or after, or no base      | No hard run                                         |
+| T3          | 2 hard runs in 7 days, a hard run within 2 days, a long run on the day before or after, a break, or no base    | No hard run                                         |
 | T4          | Saturday or Sunday without a long run in this week, in the 6 days before and in the 4 days after        | The long run of the week, or the longest run + 2 km |
 | T5, T7      | Each other day                                                                                          | A hard template of the phase, after its last run    |
 | T6          | Each other day                                                                                          | An easy run up to 75 minutes                        |

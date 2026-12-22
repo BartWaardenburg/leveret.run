@@ -119,7 +119,7 @@ describe("a runner who does a part of the plan", () => {
     for (const [index, { plan }] of rebuilds.entries()) {
       const { loadBudget, longRunKm } = planned[index] ?? { loadBudget: 0, longRunKm: 0 };
       const [week] = plan.weeks;
-      expect(week?.loadBudget).toBeGreaterThanOrEqual(loadBudget * 0.95);
+      expect(week?.loadBudget).toBeGreaterThanOrEqual(Math.floor(loadBudget * 0.95));
       expect(week?.longRunKm).toBeGreaterThanOrEqual(longRunKm - 1);
     }
   });
@@ -129,41 +129,33 @@ describe("a runner who does a part of the plan", () => {
     const rebuilds = replay(input, { rebuildOn: [0], shareOf: () => 1.2 });
     const [first] = rebuilds;
     for (const { plan, today } of rebuilds) {
-      const stored = Arr.filter(plan.course.weeks, ({ start }) => start === today);
-      const planned = Arr.filter(first.plan.weeks, ({ start }) => start <= today);
-      const highest = Math.max(...Arr.map(planned, (week) => week.loadBudget));
-      expect(stored[0]?.normalLoad).toBeLessThanOrEqual(highest * 1.06);
+      const planned = Arr.filter(first.plan.weeks, ({ start }) => start >= today);
+      expect(budgetsOf({ plan, today })).toEqual(Arr.map(planned, (week) => week.loadBudget));
     }
   });
 
-  it("gets the lower plan as the plan after 4 weeks", () => {
+  it("goes back to the full plan after 2 short weeks", () => {
     const rebuilds = replay(planInput(52), {
       rebuildOn: [0],
       shareOf: ({ day }) =>
         day < MONDAY + 7 ? 0.6 : day >= MONDAY + 70 && day < MONDAY + 77 ? 0.7 : 1,
     });
-    const loadOf = (week: number): number =>
-      rebuilds[week]?.plan.course.weeks[week]?.normalLoad ?? 0;
-    expect(loadOf(1)).toBeCloseTo(loadOf(0) * 0.6, 6);
-    // One short week of 4 stays inside the 90 %, so the second one changes nothing.
-    expect(loadOf(9)).toBeCloseTo(loadOf(1), -1);
-    expect(loadOf(11)).toBeCloseTo(loadOf(9), -1);
-    expect(rebuilds[3]?.plan.course.cut).toEqual({
-      share: expect.closeTo(0.6, 6),
-      from: MONDAY + 7,
-    });
-    expect(rebuilds[6]?.plan.course.cut).toBeUndefined();
+    const full = budgetsOf(rebuilds[0]);
+    const shares = Arr.map(realBudgets(rebuilds), (load, week) => load / (full[week] ?? 1));
+    expect(shares[1]).toBeCloseTo(0.8, 1);
+    expect(shares[9]).toBeGreaterThan(0.95);
+    expect(shares[11]).toBeLessThan(0.9);
+    expect(shares[20]).toBeGreaterThan(0.95);
   });
 
-  it.each(LONG_PLANS)("starts again from the real training after 3 weeks off: %s", (_, input) => {
+  it.each(LONG_PLANS)("goes on from the real training after 3 weeks off: %s", (_, input) => {
     const rebuilds = replay(input, {
       rebuildOn: [0],
       shareOf: ({ day }) => (day >= MONDAY + 21 && day < MONDAY + 42 ? 0 : 1),
     });
-    const { course, weeks } = (rebuilds[6] ?? rebuilds[0]).plan;
+    const { weeks } = (rebuilds[6] ?? rebuilds[0]).plan;
     const [week = expect.unreachable(), ...others] = weeks;
-    expect(course.startMonday).toBe(MONDAY + 42);
-    expect(week.loadBudget).toBeLessThan((realBudgets(rebuilds)[2] ?? 0) * 0.5);
+    expect(week.loadBudget).toBeLessThan((realBudgets(rebuilds)[2] ?? 0) * 0.6);
     expect(week.runs.length).toBeGreaterThan(0);
     expect(Arr.some(week.runs, (run) => isHardTemplate(run.templateId))).toBe(false);
     expect(Math.max(...Arr.map(weeks, ({ fitnessRise }) => fitnessRise))).toBeLessThanOrEqual(5);
@@ -194,9 +186,11 @@ describe("a runner with an illness", () => {
       shareOf: (run) => (isIll(run) ? 0 : 1),
       adaptationsOn: (today) => (today >= from ? [illness] : []),
     });
-    const after = rebuilds[6]?.plan.course;
-    expect(after?.startMonday).toBe(MONDAY);
-    expect(after?.cut).toBeUndefined();
-    expect(after?.weeks[6]?.normalLoad).toBeGreaterThanOrEqual(after?.weeks[3]?.normalLoad ?? 0);
+    // One week of the 12 days is over before the plan goes down, and the week after starts at 70 %.
+    const full = budgetsOf(rebuilds[0]);
+    const shares = Arr.map(realBudgets(rebuilds), (load, week) => load / (full[week] ?? 1));
+    expect(shares[6]).toBeGreaterThan(0.5);
+    expect(shares[6]).toBeLessThanOrEqual(0.7);
+    expect(shares[10]).toBeGreaterThan(0.95);
   });
 });

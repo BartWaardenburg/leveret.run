@@ -99,6 +99,7 @@ const laterInput = (
       }),
     ],
     recentRuns: between(monday - 28, monday).length + (monday - start < 28 ? first.recentRuns : 0),
+    trainedDays: [...first.trainedDays, ...Arr.map(done, (run) => run.day)],
     recorded: between(monday - DAYS_PER_WEEK, today),
     kept: Arr.map(between(monday, today), ({ day, isHard, isLong, slot }) => ({
       day,

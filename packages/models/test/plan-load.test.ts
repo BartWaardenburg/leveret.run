@@ -8,10 +8,12 @@ import {
   askedLoad,
   fitnessAfter,
   hasShortHistory,
-  returnStartLoad,
-  returnTo,
   settledAverage,
+  startLoad,
   startLoadPath,
+  startSupport,
+  supportAfter,
+  supportedLoad,
 } from "../src/PlanLoad.ts";
 
 const NO_RUNS = [0, 0, 0, 0, 0, 0, 0];
@@ -71,34 +73,11 @@ describe("a short history", () => {
 });
 
 describe("the load that a week asks for", () => {
-  const path = startLoadPath(200, 30, 10_000);
+  const path = startLoadPath(200, 10_000);
 
   it("rises by 6 % in a normal week, and holds above 24 weeks before the race", () => {
     expect(askedLoad(path, { kind: "normal", weeksToRace: 24 })).toBeCloseTo(212, 9);
     expect(askedLoad(path, { kind: "normal", weeksToRace: 25 })).toBe(200);
-  });
-
-  it("rises back to the load before a break at any time, and then holds", () => {
-    const early = { kind: "normal", weeksToRace: 40 } as const;
-    const back = returnTo(path, 250);
-    expect(askedLoad(back, early)).toBeCloseTo(220, 9);
-    expect(askedLoad({ ...back, normalLoad: 240 }, early)).toBe(250);
-    expect(askedLoad({ ...back, normalLoad: 260 }, early)).toBe(260);
-    // In the last 24 weeks the higher of the two rises counts.
-    const late = { kind: "normal", weeksToRace: 24 } as const;
-    expect(askedLoad(back, late)).toBeCloseTo(220, 9);
-    expect(askedLoad({ ...back, normalLoad: 250 }, late)).toBeCloseTo(265, 9);
-    // Without a limit on fitness the way back takes the normal rise.
-    expect(askedLoad(back, early, true)).toBeCloseTo(212, 9);
-    // The way back does not stop at the highest load of the distance.
-    expect(returnTo(path, 500).ceiling).toBe(500);
-    expect(returnTo(path, 0)).toEqual(path);
-  });
-
-  it("starts the way back at 80 % of the load that holds the fitness", () => {
-    expect(returnStartLoad(80, 27, 315)).toBeCloseTo(0.8 * 7 * 27, 9);
-    expect(returnStartLoad(80, 10, 315)).toBe(80);
-    expect(returnStartLoad(80, 60, 315)).toBe(315);
   });
 
   it("falls to the shares of the deload, taper and race weeks", () => {
@@ -110,16 +89,73 @@ describe("the load that a week asks for", () => {
   });
 
   it("starts at the load that keeps the fitness without a full history", () => {
-    expect(startLoadPath(null, 30, 10_000).normalLoad).toBe(210);
-    expect(startLoadPath(null, 0, 10_000).normalLoad).toBe(80);
-    expect(startLoadPath(0, 30, 10_000).normalLoad).toBe(80);
+    expect(startLoad(null, 30)).toBe(210);
+    expect(startLoad(null, 0)).toBe(80);
+    expect(startLoad(0, 30)).toBe(80);
   });
 
   it("stops at the ceiling of the race distance, or 10 % above a higher start", () => {
     const normal = { kind: "normal", weeksToRace: 10 } as const;
     expect(askedLoad({ ...path, normalLoad: 390 }, normal)).toBe(400);
-    expect(startLoadPath(500, 70, 10_000).ceiling).toBeCloseTo(550, 9);
-    expect(startLoadPath(100, 14, 100_000).ceiling).toBe(600);
+    expect(startLoadPath(500, 10_000).ceiling).toBeCloseTo(550, 9);
+    expect(startLoadPath(100, 100_000).ceiling).toBe(600);
+  });
+});
+
+describe("the load that the training supports", () => {
+  const WEEK = { load: 300, planned: 280 };
+  const NORMAL = { isNormal: true, isFirst: false, isShortHistory: false };
+  const start = startSupport(300, 300 / 7, 300);
+  const after = (done: number, factor = 1, support = start) =>
+    supportAfter(support, WEEK, { isNormal: true, factor, supported: 300, done });
+
+  it("is the full plan for a runner who does the planned runs", () => {
+    expect(after(280)).toEqual({ share: 1, asked: 300, full: 300, lastShare: 1 });
+    expect(supportedLoad(after(280), { load: 340, planned: 340 }, NORMAL)).toBe(340);
+  });
+
+  it("falls by 20 % for a week without a run, and never by more", () => {
+    expect(after(0).share).toBeCloseTo(0.8, 9);
+    expect(after(10).share).toBeCloseTo(0.8, 9);
+    expect(after(0, 1, after(0)).share).toBeCloseTo(0.64, 9);
+  });
+
+  it("holds at 70 % for a runner who does 70 % of 70 %", () => {
+    expect(after(280 * 0.7 * 0.7).share).toBeCloseTo(0.8, 9);
+    expect(after(280 * 0.7 * 0.7, 1, { ...start, share: 0.7 }).share).toBeCloseTo(
+      0.7 / Math.sqrt(0.97),
+      9,
+    );
+  });
+
+  it("takes nothing for the first week of an illness, and 20 % for the next one", () => {
+    const first = after(0, 0);
+    expect(first.share).toBe(1);
+    expect(after(0, 0, first).share).toBeCloseTo(0.8, 9);
+    // Half of the load during an adaptation of 50 % is all of it, but 10 % of 10 % is not.
+    expect(after(140, 0.5).lastShare).toBe(1);
+    expect(after(28, 0.1).lastShare).toBeLessThan(0.5);
+  });
+
+  it("rises by 10 % in a normal week, by 6 % with a short history, and not in a deload week", () => {
+    const low = { share: 1, asked: 200, full: 300, lastShare: 1 };
+    expect(supportedLoad(low, WEEK, NORMAL)).toBeCloseTo(220, 9);
+    expect(supportedLoad(low, WEEK, { ...NORMAL, isShortHistory: true })).toBeCloseTo(212, 9);
+    expect(supportedLoad(low, WEEK, { ...NORMAL, isFirst: true })).toBeCloseTo(212, 9);
+    const deload = { load: 240, planned: 230 };
+    expect(supportedLoad(low, deload, { ...NORMAL, isNormal: false })).toBeCloseTo(160, 9);
+  });
+
+  it("starts after a break at 80 % of the load that holds the fitness", () => {
+    expect(startSupport(80, 27, 315).asked).toBeCloseTo(0.8 * 7 * 27, 9);
+    expect(startSupport(80, 10, 315).asked).toBe(80);
+    expect(startSupport(80, 60, 315).asked).toBe(315);
+  });
+
+  it("does not go below the lowest load of a plan", () => {
+    const none = { share: 0.1, asked: 20, full: 300, lastShare: 0 };
+    expect(supportedLoad(none, WEEK, NORMAL)).toBe(80);
+    expect(supportedLoad(none, { load: 60, planned: 60 }, NORMAL)).toBe(60);
   });
 });
 

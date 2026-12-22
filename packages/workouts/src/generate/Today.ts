@@ -33,7 +33,13 @@ import {
   type TemplateChoice,
   type TemplateRun,
 } from "./Progress.ts";
-import { hardLoadLimit, hasBaseForHardRuns, type Readiness, readinessOn } from "./Readiness.ts";
+import {
+  hardLoadLimit,
+  hasBaseForHardRuns,
+  isPastBreaks,
+  type Readiness,
+  readinessOn,
+} from "./Readiness.ts";
 
 /** The rule of ADR 0011 that made a candidate. */
 export type TodayRule = "T1" | "T2" | "T4" | "T5" | "T6" | "race-week";
@@ -104,6 +110,8 @@ export interface TodayInput {
   readonly longestRunKm: number;
   /** The number of runs in the last 28 days. */
   readonly recentRuns: number;
+  /** Each day with a run of the last weeks, up to the day before `day`. */
+  readonly trainedDays: ReadonlyArray<number>;
   /** The recorded runs of this week and of the 2 weeks before it. */
   readonly recorded: ReadonlyArray<RecordedRun>;
   /** The scheduled runs from the start of this week to 2 days after `day` or later. */
@@ -182,10 +190,11 @@ const isRecoveryDay = ({ day }: TodayInput, { form }: Readiness, marks: DayMarks
 
 /** T3, and the base that a hard run needs. A planned hard or long run also keeps its distance. */
 const canRunHard = (input: TodayInput, readiness: Readiness, marks: DayMarks): boolean => {
-  const { day, recentRuns, recorded } = input;
+  const { day, recentRuns, recorded, trainedDays } = input;
   const lastWeek = runsBetween(recorded, day - DAYS_PER_WEEK, day - 1);
   return (
     hasBaseForHardRuns({ ...readiness, recentRuns, weeksOfPlan: 0 }) &&
+    isPastBreaks(trainedDays, day) &&
     Arr.filter(lastWeek, (run) => run.isHard).length < MAX_HARD_RUNS_PER_WEEK &&
     !hasNear(marks.hard, day, HARD_GAP_DAYS) &&
     !hasNear(marks.long, day, NEXT_TO_LONG_DAYS) &&

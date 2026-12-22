@@ -2,6 +2,7 @@
  * The training plan of the runner: the goal race, the block weeks, the
  * adaptations, and what the last generation started from.
  */
+import { GENERATION_RULES_VERSION } from "@leveret/contract/Generation";
 import {
   GoalRace,
   PlanAdaptation,
@@ -37,20 +38,14 @@ import {
 
 const NullableString = Schema.NullOr(Schema.String);
 
-const CourseStateRecord = Schema.Struct({
-  normalLoad: Schema.Finite,
-  highestLoad: Schema.Finite,
-  lastKm: Schema.Finite,
-  highestKm: Schema.Finite,
-});
-
 const CourseWeekRecord = Schema.Struct({
-  ...CourseStateRecord.fields,
   start: Schema.Finite,
   factor: Schema.Finite,
+  asked: Schema.Finite,
   budget: Schema.Finite,
   longKm: Schema.Finite,
   planned: Schema.Finite,
+  longestKm: Schema.Finite,
   runs: Schema.Array(
     Schema.Struct({ slot: Schema.String, day: Schema.Finite, load: Schema.Finite }),
   ),
@@ -60,18 +55,21 @@ const CourseWeekRecord = Schema.Struct({
 /** The course of a plan (`PlanCourse` in `@leveret/workouts`). Each day is an epoch day. */
 const CourseRecord = Schema.Struct({
   startMonday: Schema.Finite,
+  startDay: Schema.Finite,
   historyFrom: Schema.Finite,
   firstRunDay: Schema.optionalKey(Schema.Finite),
   recentRuns: Schema.Finite,
   runDays: Schema.Struct({ weekdays: Schema.Array(Schema.Finite), longDay: Schema.Finite }),
-  ceiling: Schema.Finite,
-  cut: Schema.optionalKey(Schema.Struct({ share: Schema.Finite, from: Schema.Finite })),
-  gap: Schema.optionalKey(
+  startLoad: Schema.Finite,
+  fitness: Schema.Finite,
+  level: Schema.Finite,
+  longestKm: Schema.Finite,
+  full: Schema.Array(
     Schema.Struct({
-      level: CourseStateRecord,
-      since: Schema.Finite,
-      missed: Schema.Array(Schema.Finite),
-      from: Schema.Finite,
+      start: Schema.Finite,
+      load: Schema.Finite,
+      planned: Schema.Finite,
+      longKm: Schema.Finite,
     }),
   ),
   weeks: Schema.Array(CourseWeekRecord),
@@ -89,7 +87,7 @@ const GenerationRecord = Schema.Struct({
   raceDate: Schema.String,
   raceDistanceKm: Schema.Finite,
   adaptations: Schema.Array(PlanAdaptation),
-  /** What the next generation for the same race goes on from. Another race reads only its level. */
+  /** What the next generation for the same race goes on from. */
   course: Schema.optionalKey(CourseRecord),
 });
 
@@ -99,6 +97,14 @@ const GoalRaceJsonSchema = Schema.fromJsonString(GoalRace);
 const BlockWeeksJsonSchema = Schema.fromJsonString(Schema.Array(PlanBlockWeek));
 const AdaptationsJsonSchema = Schema.fromJsonString(Schema.Array(PlanAdaptation));
 const GenerationJsonSchema = Schema.fromJsonString(GenerationRecord);
+
+/** A generation of another version of the rules. Its course has another shape and does not count. */
+const OtherGenerationJsonSchema = Schema.fromJsonString(
+  GenerationRecord.mapFields(({ course: _course, ...fields }) => fields),
+);
+const RulesVersionJsonSchema = Schema.fromJsonString(
+  Schema.Struct({ rulesVersion: Schema.NonEmptyString }),
+);
 
 const RawPlanRow = Schema.Struct({
   goal_race: NullableString,
@@ -125,6 +131,14 @@ export interface PlanRecord extends Pick<
   readonly generation: GenerationRecord | null;
 }
 
+const decodeGeneration = (json: string): Effect.Effect<GenerationRecord, UserStoreError> =>
+  Effect.gen(function* () {
+    const { rulesVersion } = yield* decodeRow(RulesVersionJsonSchema, "readPlan.rules", json);
+    return rulesVersion === GENERATION_RULES_VERSION
+      ? yield* decodeRow(GenerationJsonSchema, "readPlan.generation", json)
+      : yield* decodeRow(OtherGenerationJsonSchema, "readPlan.generation", json);
+  });
+
 /** Reads the stored plan, or `null` when none is saved. */
 export const readPlan = <R>(
   sql: UserStoreSql<R>,
@@ -147,10 +161,7 @@ export const readPlan = <R>(
       updatedAt: row.updated_at,
       changeSeq: row.change_seq,
       revision: row.revision,
-      generation:
-        row.generation === null
-          ? null
-          : yield* decodeRow(GenerationJsonSchema, "readPlan.generation", row.generation),
+      generation: row.generation === null ? null : yield* decodeGeneration(row.generation),
     };
   });
 
@@ -181,6 +192,7 @@ const isStale = <R>(
 ): Effect.Effect<boolean, UserStoreError, R> =>
   Effect.gen(function* () {
     if (
+      generation.rulesVersion !== GENERATION_RULES_VERSION ||
       plan.goalRace?.date !== generation.raceDate ||
       plan.goalRace.distanceKm !== generation.raceDistanceKm ||
       !Equal.equals(plan.adaptations, generation.adaptations)

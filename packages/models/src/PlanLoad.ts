@@ -29,13 +29,7 @@ export const MIN_START_LOAD = 80;
 /** The load of a normal week over the normal week before it. A choice. */
 const NORMAL_WEEK_GROWTH = 1.06;
 
-/** The same on the way back to the load before a break. A choice. */
-const RETURN_WEEK_GROWTH = 1.1;
-
-/** The part of the load that holds the fitness, at the start of the way back. A choice. */
-const RETURN_START_SHARE = 0.8;
-
-/** The weeks before the race in which the load rises. Earlier weeks hold their load, or rise back to the load before a break. A choice. */
+/** The weeks before the race in which the load rises. Earlier weeks hold their load. A choice. */
 export const BUILD_UP_WEEKS = 24;
 
 /** The part of the normal load in a deload week. A choice. */
@@ -70,17 +64,14 @@ export interface LoadPath {
   /** The load of the highest week. */
   readonly highestLoad: number;
   readonly ceiling: number;
-  /** The normal load before a break. Below it, a normal week rises at any time. 0 without a break. */
-  readonly earlierLoad: number;
 }
 
-/** The start of a load path: the mean weekly load, or the load that keeps the fitness. */
-export const startLoadPath = (
-  meanWeeklyLoad: number | null,
-  fitness: number,
-  raceDistanceM: number,
-): LoadPath => {
-  const start = Math.max(MIN_START_LOAD, meanWeeklyLoad ?? fitness * DAYS_PER_WEEK);
+/** The load that the last weeks carry: their mean, or the load that keeps the fitness. */
+export const startLoad = (meanWeeklyLoad: number | null, fitness: number): number =>
+  Math.max(MIN_START_LOAD, meanWeeklyLoad ?? fitness * DAYS_PER_WEEK);
+
+/** The start of a load path at a weekly load. */
+export const startLoadPath = (start: number, raceDistanceM: number): LoadPath => {
   const [peak = 0] = collect(PEAK_LOADS, (entry) =>
     raceDistanceM <= entry.upToM ? entry.load : undefined,
   );
@@ -88,45 +79,16 @@ export const startLoadPath = (
     normalLoad: start,
     highestLoad: start,
     ceiling: Math.max(peak, start * HIGH_START_GROWTH),
-    earlierLoad: 0,
   };
 };
 
-/** A path back to the load before a break. The ceiling is not below that load. */
-export const returnTo = (path: LoadPath, earlierLoad: number): LoadPath => ({
-  ...path,
-  ceiling: Math.max(path.ceiling, earlierLoad),
-  earlierLoad,
-});
-
-/**
- * The load of the first normal week after a break. The mean load of the last
- * weeks counts the empty weeks, so the fitness that is left can give a higher
- * start. The start is never above the load before the break.
- */
-export const returnStartLoad = (startLoad: number, fitness: number, earlierLoad: number): number =>
-  Math.max(startLoad, Math.min(earlierLoad, RETURN_START_SHARE * fitness * DAYS_PER_WEEK));
-
-/** The load of the next normal week. */
-const normalWeekLoad = (
-  { ceiling, earlierLoad, normalLoad }: LoadPath,
-  weeksToRace: number,
-  isShortHistory: boolean,
-): number => {
-  const growth = weeksToRace > BUILD_UP_WEEKS ? 1 : NORMAL_WEEK_GROWTH;
-  const backGrowth = isShortHistory ? NORMAL_WEEK_GROWTH : RETURN_WEEK_GROWTH;
-  const back = Math.min(earlierLoad, normalLoad * backGrowth);
-  return Math.min(ceiling, Math.max(normalLoad * growth, back));
-};
-
-/**
- * The load that a week asks for before its limit. A week with a short history
- * has no limit on the rise of fitness, so its way back is slower.
- */
-export const askedLoad = (path: LoadPath, role: WeekRole, isShortHistory = false): number => {
+/** The load that a week asks for before its limit. */
+export const askedLoad = (path: LoadPath, role: WeekRole): number => {
   switch (role.kind) {
-    case "normal":
-      return normalWeekLoad(path, role.weeksToRace, isShortHistory);
+    case "normal": {
+      const growth = role.weeksToRace > BUILD_UP_WEEKS ? 1 : NORMAL_WEEK_GROWTH;
+      return Math.min(path.ceiling, path.normalLoad * growth);
+    }
     case "deload":
       return path.normalLoad * DELOAD_SHARE;
     case "taper":
@@ -134,6 +96,113 @@ export const askedLoad = (path: LoadPath, role: WeekRole, isShortHistory = false
     case "race":
       return path.highestLoad * RACE_WEEK_SHARE;
   }
+};
+
+/** The rise of a normal week for a runner below the full plan. A choice. */
+const RETURN_GROWTH = 1.1;
+
+/** The part of the load that holds the fitness, from which a runner can go on after a break. A choice. */
+const RETURN_FITNESS_SHARE = 0.8;
+
+/** The largest part of the plan that one week with too little training takes. A choice. */
+const LARGEST_WEEKLY_LOSS = 0.2;
+
+/** The part of the planned load that counts as all of it. A choice. */
+const FULL_FROM_SHARE = 0.97;
+
+/** The smallest part of a planned week that an adaptation can ask for and still count as training. A choice. */
+const SMALLEST_ADAPTED_SHARE = 0.5;
+
+/** One week of the full plan: the plan as if the runner followed it from its first day. */
+export interface FullWeek {
+  /** The load that the week asks for. */
+  readonly load: number;
+  /** The load of its runs, which cannot always fill the week. */
+  readonly planned: number;
+}
+
+/** What the real training carries. Each part is higher, or the same, after more training. */
+export interface Support {
+  /** The part of the full plan, from 0 to 1. */
+  readonly share: number;
+  /** The load of the last normal week, and what the full plan asked for in it. */
+  readonly asked: number;
+  readonly full: number;
+  /** The part of the last week that the runner did, from 0 to 1. */
+  readonly lastShare: number;
+}
+
+/**
+ * The support at the start of a plan. `level` is the load that the full plan
+ * starts from. A runner who trains less now starts at the load of the last
+ * weeks, or at 80 % of the load that holds the fitness when that is higher.
+ */
+export const startSupport = (start: number, fitness: number, level: number): Support => ({
+  share: 1,
+  asked: Math.max(start, Math.min(level, RETURN_FITNESS_SHARE * fitness * DAYS_PER_WEEK)),
+  full: level,
+  lastShare: 1,
+});
+
+/** What decides how fast a week can go back to the full plan. */
+export interface SupportedWeek {
+  readonly isNormal: boolean;
+  /** The first normal week of a plan rises as a week of a new plan does. */
+  readonly isFirst: boolean;
+  /** A short history has no limit on the rise of fitness, so its rise is lower. */
+  readonly isShortHistory: boolean;
+}
+
+/**
+ * The load of a week before its adaptations: the part of the full plan that
+ * the training supports. It rises as the full plan does, or by 10 % in a
+ * normal week when that is more.
+ */
+export const supportedLoad = (
+  { asked, full, share }: Support,
+  { load }: FullWeek,
+  { isFirst, isNormal, isShortHistory }: SupportedWeek,
+): number => {
+  const growth = isFirst || isShortHistory ? NORMAL_WEEK_GROWTH : RETURN_GROWTH;
+  const highest = asked * Math.max(load / full, isNormal ? growth : 0);
+  return Math.max(Math.min(load, MIN_START_LOAD), Math.min(load * share, highest));
+};
+
+/**
+ * The part of a planned week that the runner did, as the part of the full plan
+ * that it supports. The square root makes the plan hold for a runner who always
+ * does the same part of it: 70 % of 70 % supports 70 %.
+ */
+const supportedShare = (planned: number, done: number): number =>
+  planned <= 0 ? 1 : Math.min(1, Math.sqrt(done / (planned * FULL_FROM_SHARE)));
+
+/**
+ * The support after a week. It compares the real load with the full plan and
+ * never with the lowered one, so more training never gives less. The first
+ * week of an illness or a vacation takes nothing from a runner who trained.
+ */
+export const supportAfter = (
+  support: Support,
+  { load, planned }: FullWeek,
+  week: {
+    readonly isNormal: boolean;
+    readonly factor: number;
+    readonly supported: number;
+    readonly done: number;
+  },
+): Support => {
+  const lastShare = supportedShare(
+    planned * Math.max(SMALLEST_ADAPTED_SHARE, week.factor),
+    week.done,
+  );
+  const loss = LARGEST_WEEKLY_LOSS * (week.factor < 1 ? 1 - support.lastShare : 1);
+  return {
+    share: Math.max(lastShare, support.share * (1 - loss)),
+    ...(week.isNormal && load > 0
+      ? { asked: week.supported, full: load }
+      : { asked: support.asked, full: support.full }),
+    lastShare,
+  };
 };
 
 /** The fitness after one more day for each load. */

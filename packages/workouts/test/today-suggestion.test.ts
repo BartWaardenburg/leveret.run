@@ -24,6 +24,7 @@ const today = (changes: Partial<TodayInput> = {}): TodayInput => ({
   planLongKm: 0,
   longestRunKm: 14,
   recentRuns: 16,
+  trainedDays: Arr.makeBy(28, (back) => WEDNESDAY - 2 * back - 1),
   recorded: [],
   scheduled: [],
   history: [],

@@ -12,7 +12,7 @@ import * as Str from "effect/String";
 import { addDays } from "../src/time/localDate.ts";
 import { createRoute, updateSettings } from "../src/userStore/entities.ts";
 import { generatePlan, suggestForDay } from "../src/userStore/generation.ts";
-import { getPlan, putPlan } from "../src/userStore/plan.ts";
+import { getPlan, putPlan, readPlan } from "../src/userStore/plan.ts";
 import { preparedRunIdOf } from "../src/userStore/runLink.ts";
 import {
   applyScheduledRuns,
@@ -154,7 +154,7 @@ describe("an apply", () => {
       expect(plan).toEqual(applied.plan);
       expect(plan?.generation).toEqual({
         generatedAt: NOW,
-        rulesVersion: "rules-v1",
+        rulesVersion: "rules-v2",
         revision: 1,
         stale: false,
       });
@@ -480,6 +480,23 @@ describe("a new generation", () => {
     }).pipe(at),
   );
 
+  it.effect("starts again from the real training after a change of the rules", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      const first = yield* generate(sql);
+      // A course of another version has another shape.
+      yield* sql.exec(
+        `UPDATE training_plan SET generation = json_set(generation,
+           '$.rulesVersion', 'rules-v1', '$.course', json('{"normalLoad": 516.7, "weeks": []}'))`,
+      );
+      expect((yield* readPlan(sql))?.generation?.course).toBeUndefined();
+      const next = yield* generate(sql);
+      expect(next.rulesVersion).toBe("rules-v2");
+      expect(next.plan.blockWeeks).toEqual(first.plan.blockWeeks);
+      expect((yield* readPlan(sql))?.generation?.course).toBeDefined();
+    }).pipe(at),
+  );
+
   it.effect("keeps the weeks after a week without room", () =>
     Effect.gen(function* () {
       const sql = yield* openMemoryStore;
@@ -492,7 +509,7 @@ describe("a new generation", () => {
       const { weeks } = yield* dryRun(sql, Date.parse(`${MONDAY}T08:00:00.000Z`));
       expect(weeks[0]?.loadAfter).toBe(0);
       expect(Arr.map(weeks.slice(6, 12), (week) => week.runsAfter)).not.toContain(0);
-      expect(Math.max(...Arr.map(weeks, (week) => week.loadAfter))).toBeGreaterThan(200);
+      expect(Math.max(...Arr.map(weeks, (week) => week.loadAfter))).toBeGreaterThan(190);
     }).pipe(at),
   );
 

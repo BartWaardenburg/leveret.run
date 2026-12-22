@@ -18,12 +18,19 @@ interface InputChanges extends Partial<PlanInput> {
   readonly longestRunKm?: number;
 }
 
+/** The days of 8 weeks with a run on each weekday of the runner. */
+const trainedBefore = (monday: number, weekdays: ReadonlyArray<number>): ReadonlyArray<number> =>
+  Arr.flatMap(Arr.range(1, 8), (back) =>
+    Arr.map(weekdays, (weekday) => monday - 7 * back + weekday),
+  );
+
 /** A plan of a healthy runner, with the race on the Sunday of the last week. */
 export const planInput = (
   weeks: number,
   { longestRunKm = 14, ...changes }: InputChanges = {},
 ): PlanInput => {
   const fitness = changes.weekEndFitness?.at(-1) ?? 45;
+  const { runDays = { weekdays: [1, 2, 3, 5, 6], longDay: 6 }, today = MONDAY } = changes;
   return {
     today: MONDAY,
     firstMonday: MONDAY,
@@ -42,7 +49,8 @@ export const planInput = (
       },
     ],
     recentRuns: 20,
-    runDays: { weekdays: [1, 2, 3, 5, 6], longDay: 6 },
+    trainedDays: trainedBefore(mondayOf(today), runDays.weekdays),
+    runDays,
     recorded: [],
     kept: [],
     history: [],
@@ -50,7 +58,6 @@ export const planInput = (
     usedSlots: Arr.flatMap(changes.kept ?? [], ({ slot }) => (slot === undefined ? [] : [slot])),
     open: [],
     course: null,
-    isSameRace: true,
     ...changes,
   };
 };
@@ -156,6 +163,7 @@ export const randomPlanInput = (seed: number): PlanInput => {
     historyFrom: monday - 400,
     past: [{ start: monday - 7, load: 0, longestKm: dice.int(0, 45) }],
     recentRuns: dice.int(0, 30),
+    trainedDays: trainedBefore(monday, weekdays),
     runDays: { weekdays, longDay: dice.pick([weekdays[0] ?? 6, weekdays.at(-1) ?? 6]) },
     recorded,
     kept: times(dice.int(0, 12), () => randomKept(dice, today, Math.max(today, raceDay))),
@@ -164,7 +172,6 @@ export const randomPlanInput = (seed: number): PlanInput => {
     usedSlots: [],
     open: [],
     course: null,
-    isSameRace: true,
   };
 };
 

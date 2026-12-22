@@ -18,7 +18,7 @@ import {
   fitnessAfter,
   hasShortHistory,
   type LoadPath,
-  returnTo,
+  startLoad,
   startLoadPath,
 } from "@leveret/models/PlanLoad";
 import * as Arr from "effect/Array";
@@ -29,22 +29,23 @@ import * as Str from "effect/String";
 import { type Bench, type GenerationRunner, type MadeWorkout, makeBench } from "./Bench.ts";
 import { type CalendarWeek, mondayOf, planCalendar, type RunDays, weekdayOf } from "./Calendar.ts";
 import {
+  bestLoad,
+  type CourseBasis,
   type CourseRun,
+  courseToContinue,
   type CourseWeek,
-  hardRunsFrom,
-  type OpenCourse,
-  openCourse,
+  type Follower,
+  followCourse,
   type PastWeek,
   type PlanCourse,
-  stateOf,
 } from "./Course.ts";
 import {
   distanceKmOf,
+  fullLongRunKm,
   limitNearRace,
+  longRunCapKm,
   longRunChoices,
   longRunKmOf,
-  type LongRunPath,
-  longRunTargetKm,
   nextLongRuns,
   startLongRuns,
 } from "./LongRun.ts";
@@ -59,6 +60,7 @@ import {
 import {
   halved,
   hardTemplates,
+  isRemembered,
   lastDaysOf,
   lowered,
   nextValues,
@@ -69,7 +71,13 @@ import {
   type TemplateValues,
   stepsAfter,
 } from "./Progress.ts";
-import { hardLoadLimit, hasBaseForHardRuns, type Readiness, readinessOn } from "./Readiness.ts";
+import {
+  hardLoadLimit,
+  hasBaseForHardRuns,
+  isPastBreaks,
+  type Readiness,
+  readinessOn,
+} from "./Readiness.ts";
 
 /** The most weeks of a plan, from its first Monday to the week of the race. */
 export const MAX_PLAN_WEEKS = 52;
@@ -130,10 +138,12 @@ export interface PlanInput {
   readonly firstRunDay: number | null;
   /** The first day with a load, also with a shorter history. `null` without a run. */
   readonly historyFrom: number | null;
-  /** The weeks of the last 4 weeks and of the plan, and the week of today so far. */
+  /** The last 26 weeks, the weeks of the plan, and the week of today so far. */
   readonly past: ReadonlyArray<PastWeek>;
   /** The number of runs in the 28 days before this week. */
   readonly recentRuns: number;
+  /** Each day with a run in the last weeks and since the start of the plan. */
+  readonly trainedDays: ReadonlyArray<number>;
   readonly runDays: RunDays;
   readonly recorded: ReadonlyArray<RecordedRun>;
   readonly kept: ReadonlyArray<KeptRun>;
@@ -143,10 +153,8 @@ export interface PlanInput {
   readonly usedSlots: ReadonlyArray<string>;
   /** The runs of the stored plan that are still to come and that the generation can change. */
   readonly open: ReadonlyArray<OpenRun>;
-  /** What the last generation left. */
+  /** What the last generation for the same race left. */
   readonly course: PlanCourse | null;
-  /** Tells if that generation was for the race of now. */
-  readonly isSameRace: boolean;
 }
 
 /** One generated run. */
@@ -197,20 +205,40 @@ interface WeekPlan extends CalendarWeek, WeekAdaptation {
   readonly number: number;
 }
 
+/** What a week asks for. */
+interface Aim {
+  readonly load: number;
+  /** The length of the long run. */
+  readonly km: number;
+}
+
+/** A week after its runs are chosen. */
+interface WeekResult {
+  readonly budget: number;
+  /** The load of all runs. */
+  readonly load: number;
+  readonly longRunKm: number;
+  readonly longestKm: number;
+}
+
+/** Where the load and the long runs of the weeks come from. */
+interface Aims {
+  readonly aimOf: (week: WeekPlan) => Aim;
+  /** The length of a long run in the last 14 days before the race. */
+  readonly nearRaceKm: (km: number, daysToRace: number) => number;
+  readonly advance: (draft: WeekDraft, result: WeekResult) => void;
+}
+
 /** What one week hands to the next. */
 interface PlanState {
-  path: LoadPath;
-  long: LongRunPath;
   /** The fitness at the end of each week, from 4 weeks before this week on. */
   readonly weekEnds: Array<number>;
   readonly steps: Map<string, TemplateSteps>;
   readonly lastDays: Map<string, number>;
   readonly marks: DayMarks;
   readonly usedSlots: Set<string>;
-  /** The longest run of each week, by its Monday. */
-  readonly longestKm: Map<number, number>;
-  /** The longest run of the last normal week with a run. */
-  lastNormalKm: number;
+  /** The days with a run, done or planned. */
+  readonly runDays: Set<number>;
   /** The weeks for the next generation. */
   readonly courseWeeks: Array<CourseWeek>;
 }
@@ -222,7 +250,10 @@ interface WeekDraft {
   readonly fitness: number;
   readonly readiness: Readiness;
   readonly fixed: ReadonlyArray<number>;
+  readonly aim: Aim;
   readonly budget: number;
+  /** The load that the shares of the long and the hard runs count from. */
+  shareBase: number;
   /** Tells if the week has each run day and all the load that it asks for. */
   readonly isWhole: boolean;
   /** The load that the week has left. */
@@ -238,9 +269,10 @@ interface PlanWork {
   readonly input: PlanInput;
   readonly state: PlanState;
   readonly bench: Bench;
-  readonly basis: OpenCourse;
-  /** The Monday of the first normal week since the start of the course. */
-  readonly firstNormalWeek: number;
+  readonly basis: CourseBasis;
+  readonly aims: Aims;
+  /** The last week and this week of the stored plan. */
+  readonly stored: ReadonlyArray<CourseWeek>;
 }
 
 const inWeek = (week: WeekPlan, day: number): boolean =>
@@ -268,7 +300,7 @@ const dailyLoads = (
 /** The days of a week that can get a run. */
 const openDays = ({ basis, input, state }: PlanWork, week: WeekPlan): ReadonlyArray<number> =>
   Arr.filter(
-    Arr.map(basis.course.runDays.weekdays, (weekday) => week.start + weekday),
+    Arr.map(basis.runDays.weekdays, (weekday) => week.start + weekday),
     (day) =>
       day >= input.today &&
       day < input.raceDay - REST_BEFORE_RACE_DAYS &&
@@ -300,6 +332,7 @@ const place = (
   const slot = freeSlot(state.usedSlots, draft.week.start, kind);
   state.usedSlots.add(slot);
   draft.runs = [...draft.runs, { ...made, slot, day }];
+  state.runDays.add(day);
   draft.room -= made.load;
   draft.days = Arr.filter(draft.days, (open) => open !== day);
 };
@@ -327,13 +360,6 @@ const presentRuns = (
   return [...recorded, ...kept];
 };
 
-/** The longest run of the 4 weeks before a week, or of the last normal week. */
-const recentKm = ({ state }: PlanWork, week: WeekPlan): number =>
-  Math.max(
-    state.lastNormalKm,
-    ...Arr.map([1, 2, 3, 4], (back) => state.longestKm.get(week.start - back * DAYS_PER_WEEK) ?? 0),
-  );
-
 /** Tells if a day keeps each distance that a long run needs. */
 const canHoldLong = ({ easyOnly, hard, long }: DayMarks, day: number): boolean =>
   !easyOnly.has(day) &&
@@ -360,7 +386,7 @@ const longRunDay = (work: PlanWork, { days, week }: WeekDraft): number | null =>
     days,
     (day) => day <= input.raceDay - LAST_LONG_RUN_DAYS && canHoldLong(state.marks, day),
   );
-  const usual = Arr.findFirst(fitting, (day) => weekdayOf(day) === basis.course.runDays.longDay);
+  const usual = Arr.findFirst(fitting, (day) => weekdayOf(day) === basis.runDays.longDay);
   return Option.getOrElse(usual, () => fitting.at(-1) ?? null);
 };
 
@@ -383,17 +409,17 @@ const firstFit = (
 /** Plans the long run and gives its length, or the length that the week asks for without one. */
 const placeLongRun = (work: PlanWork, draft: WeekDraft): Effect.Effect<number> =>
   Effect.gen(function* () {
-    const { bench, input, state } = work;
-    const target = longRunTargetKm(state.long, draft.week, recentKm(work, draft.week));
+    const { aims, bench, input, state } = work;
+    const target = draft.aim.km;
     const day = longRunDay(work, draft);
     if (target === 0 || day === null) {
       return target;
     }
-    const km = limitNearRace(state.long, target, input.raceDay - day);
+    const km = aims.nearRaceKm(target, input.raceDay - day);
     const made = yield* firstFit(
       bench,
       longRunChoices(km, input.runner.speedMps),
-      Math.min(draft.room, draft.budget * LONG_RUN_LOAD_SHARE),
+      Math.min(draft.room, draft.shareBase * LONG_RUN_LOAD_SHARE),
     );
     if (made === null) {
       return 0;
@@ -405,10 +431,9 @@ const placeLongRun = (work: PlanWork, draft: WeekDraft): Effect.Effect<number> =
 
 /** The number of hard runs to add to a week. */
 const hardRunCount = (work: PlanWork, { readiness, week }: WeekDraft): number => {
-  const { recentRuns, runDays, startMonday } = work.basis.course;
+  const { recentRuns, runDays, startMonday } = work.basis;
   const weeksOfPlan = (week.start - startMonday) / DAYS_PER_WEEK;
-  const isWaiting = week.start < hardRunsFrom(work.basis.course);
-  if (isWaiting || !hasBaseForHardRuns({ ...readiness, recentRuns, weeksOfPlan })) {
+  if (!hasBaseForHardRuns({ ...readiness, recentRuns, weeksOfPlan })) {
     return 0;
   }
   const hasTwo = week.role.kind === "normal" && runDays.weekdays.length >= TWO_HARD_RUNS_FROM_DAYS;
@@ -420,14 +445,20 @@ const hardRunDay = ({ input, state }: PlanWork, { days }: WeekDraft): number | n
   Option.getOrNull(
     Arr.findFirst(
       days,
-      (day) => day <= input.raceDay - LAST_HARD_RUN_DAYS && canHoldHard(state.marks, day),
+      (day) =>
+        day <= input.raceDay - LAST_HARD_RUN_DAYS &&
+        canHoldHard(state.marks, day) &&
+        isPastBreaks([...state.runDays, ...days], day),
     ),
   );
 
 /** The values of the last hard run of a template and of the next one. */
 const stepsOf = ({ input, state }: PlanWork, templateId: string, day: number): TemplateSteps => {
   const values = nextValues(input.history, templateId, day);
-  return state.steps.get(templateId) ?? { last: values, next: values };
+  const steps = isRemembered(state.lastDays.get(templateId) ?? day, day)
+    ? state.steps.get(templateId)
+    : undefined;
+  return steps ?? { last: values, next: values };
 };
 
 /** The values that a template starts from in this week, before the load limits. */
@@ -468,7 +499,7 @@ const placeHardRuns = (work: PlanWork, draft: WeekDraft): Effect.Effect<void> =>
         Math.min(
           draft.room,
           hardLoadLimit(draft.readiness.fitness),
-          draft.budget * HARD_RUN_LOAD_SHARE,
+          draft.shareBase * HARD_RUN_LOAD_SHARE,
         ),
       );
       if (made !== null) {
@@ -527,19 +558,6 @@ const placeEasyRuns = (work: PlanWork, draft: WeekDraft): Effect.Effect<boolean>
     return false;
   });
 
-/**
- * The load that a week asks for before its limit. A short history holds the
- * mean load up to its first normal week, because no limit of fitness checks a rise.
- */
-const askedOf = ({ basis, firstNormalWeek, state }: PlanWork, week: WeekPlan): number => {
-  const { firstRunDay = null } = basis.course;
-  const isShort = hasShortHistory(firstRunDay, week.start);
-  const asked = askedLoad(state.path, week.role, isShort);
-  const isReturn = state.path.normalLoad < state.path.earlierLoad;
-  const isHeld = week.start <= firstNormalWeek && (isReturn || isShort);
-  return Math.floor((isHeld ? Math.min(asked, state.path.normalLoad) : asked) * week.factor);
-};
-
 /** The load that the limits of fitness let the plan add to a week. A short history has no such limit. */
 const addableOf = (
   { basis, state }: PlanWork,
@@ -547,15 +565,40 @@ const addableOf = (
   fitness: number,
   fixed: ReadonlyArray<number>,
 ): number =>
-  hasShortHistory(basis.course.firstRunDay ?? null, week.start)
+  hasShortHistory(basis.firstRunDay ?? null, week.start)
     ? Number.POSITIVE_INFINITY
     : addableLoad({ weekStart: fitness, fourWeeksBefore: state.weekEnds.at(-4) ?? fitness }, fixed);
 
-/** The week in the stored course, or `null` when an adaptation changed since then. */
-const storedWeek = ({ basis: { current } }: PlanWork, week: WeekPlan): CourseWeek | null =>
-  current !== null && current.start === week.start && current.factor === week.factor
-    ? current
-    : null;
+/** The week in the stored plan, or `null` when it now asks for another load. */
+const storedWeek = ({ stored }: PlanWork, week: WeekPlan, { load }: Aim): CourseWeek | null =>
+  Option.getOrNull(
+    Arr.findFirst(
+      stored,
+      ({ asked, factor, start }) =>
+        start === week.start && factor === week.factor && asked === load,
+    ),
+  );
+
+/**
+ * The aim of a week. The second taper week and the race week never ask for
+ * more than the taper week before them, also when a late recording raises them.
+ */
+const aimOf = ({ aims, state, stored }: PlanWork, week: WeekPlan): Aim => {
+  const aim = aims.aimOf(week);
+  const isAfterTaper =
+    week.role.kind === "race" || (week.role.kind === "taper" && week.role.index === 1);
+  const before = Arr.findFirst(
+    [...state.courseWeeks, ...stored],
+    ({ factor, start }) => isAfterTaper && factor > 0 && start === week.start - DAYS_PER_WEEK,
+  );
+  return Option.match(before, {
+    onNone: () => aim,
+    onSome: ({ budget, factor }) => ({
+      ...aim,
+      load: Math.min(aim.load, Math.floor((budget / factor) * week.factor)),
+    }),
+  });
+};
 
 /** Tells if a week has a day or a run behind it. */
 const isStarted = ({ input }: PlanWork, week: WeekPlan): boolean =>
@@ -564,13 +607,14 @@ const isStarted = ({ input }: PlanWork, week: WeekPlan): boolean =>
 /** The load that a week asks for and the load that the generation can add to it. */
 const draftOf = (work: PlanWork, week: WeekPlan): WeekDraft => {
   const { basis, input, state } = work;
-  const { firstRunDay = null, runDays } = basis.course;
-  const stored = storedWeek(work, week);
+  const { firstRunDay = null, runDays } = basis;
+  const aim = aimOf(work, week);
+  const stored = storedWeek(work, week, aim);
   const fixed = dailyLoads(week, [...input.recorded, ...input.kept]);
   const fixedSum = sum(fixed);
   const fitness = state.weekEnds.at(-1) ?? 0;
   const addable = addableOf(work, week, fitness, fixed);
-  const asked = askedOf(work, week);
+  const asked = aim.load;
   const possible = Math.min(asked, Math.floor(fixedSum + addable));
   const budget =
     isStarted(work, week) && stored !== null ? Math.min(possible, stored.budget) : possible;
@@ -583,7 +627,9 @@ const draftOf = (work: PlanWork, week: WeekPlan): WeekDraft => {
     fitness,
     readiness: readinessOn(week.start, firstRunDay, { fitness, form: 0 }),
     fixed,
+    aim,
     budget,
+    shareBase: budget,
     isWhole: possible === asked && days.length === runDays.weekdays.length,
     loadLeft,
     room: Math.min(loadLeft, asked * share),
@@ -593,7 +639,7 @@ const draftOf = (work: PlanWork, week: WeekPlan): WeekDraft => {
 };
 
 /**
- * The load path after a week. A light week leaves the normal load as it is. A
+ * The load path of the full plan after a week. A light week leaves the normal load as it is. A
  * week that a limit lowered, without all its run days, or with runs that
  * cannot get longer does not lower it.
  */
@@ -602,7 +648,7 @@ const nextPath = (
   { budget: asked, isWhole, week }: WeekDraft,
   budget: number,
 ): LoadPath =>
-  week.role.kind === "normal" && week.factor === 1
+  week.role.kind === "normal"
     ? {
         ...path,
         normalLoad: isWhole && budget === asked ? budget : Math.max(path.normalLoad, budget),
@@ -668,6 +714,7 @@ const adopt = (
   { day, slot, templateId, values }: GeneratedRun,
 ): void => {
   state.usedSlots.add(slot);
+  state.runDays.add(day);
   if (isLongSlot(slot)) {
     state.marks.long.add(day);
   }
@@ -691,7 +738,7 @@ const keepStartedWeek = (
   stored: CourseWeek,
 ): Effect.Effect<boolean> =>
   Effect.gen(function* () {
-    const runs = work.basis.isScaled ? null : yield* storedRuns(work, draft.week, stored);
+    const runs = yield* storedRuns(work, draft.week, stored);
     if (runs === null || sum(Arr.map(runs, (run) => run.load)) > draft.loadLeft + LOAD_TOLERANCE) {
       return false;
     }
@@ -703,8 +750,8 @@ const keepStartedWeek = (
   });
 
 /** The stored week, when the week has a day or a run behind it. */
-const startedWeek = (work: PlanWork, week: WeekPlan): CourseWeek | null =>
-  isStarted(work, week) ? storedWeek(work, week) : null;
+const startedWeek = (work: PlanWork, { aim, week }: WeekDraft): CourseWeek | null =>
+  isStarted(work, week) ? storedWeek(work, week, aim) : null;
 
 /** Chooses the runs of a week. Gives `true` when its easy runs cannot get longer. */
 const placeRuns = (
@@ -712,7 +759,7 @@ const placeRuns = (
   draft: WeekDraft,
 ): Effect.Effect<{ readonly isFull: boolean; readonly longRunKm: number }> =>
   Effect.gen(function* () {
-    const stored = startedWeek(work, draft.week);
+    const stored = startedWeek(work, draft);
     if (stored !== null && (yield* keepStartedWeek(work, draft, stored))) {
       return { isFull: false, longRunKm: stored.longKm };
     }
@@ -722,160 +769,183 @@ const placeRuns = (
     return { isFull, longRunKm };
   });
 
-/** Hands the longest run of a week to the weeks after it. */
-const noteLongest = ({ input, state }: PlanWork, { runs, week }: WeekDraft): void => {
-  const longest = Math.max(
-    state.longestKm.get(week.start) ?? 0,
+/** The longest run of a week, done, kept or generated. */
+const longestOf = ({ input }: PlanWork, { runs, week }: WeekDraft): number =>
+  Math.max(
+    longestIn(input.past, week.start),
     ...Arr.map(runs, (run) => Math.round(distanceKmOf(run.totals))),
     ...Arr.map(
       Arr.filter(input.kept, (run) => isActive(run) && inWeek(week, run.day)),
       (run) => Math.round(run.km ?? 0),
     ),
   );
-  state.longestKm.set(week.start, longest);
-  if (week.role.kind === "normal" && longest > 0) {
-    state.lastNormalKm = longest;
-  }
-};
 
-/** Moves both paths to the next week. A started week of a plan that goes on leaves them as planned. */
-const movePaths = (
-  { basis: { next }, state }: PlanWork,
-  draft: WeekDraft,
-  stored: CourseWeek | null,
-  { budget, longRunKm }: { readonly budget: number; readonly longRunKm: number },
-): void => {
-  if (stored !== null && next !== null) {
-    const { highestKm, highestLoad, lastKm, normalLoad } = next;
-    state.path = { ...state.path, highestLoad, normalLoad };
-    state.long = { ...state.long, highestKm, lastKm };
-    return;
-  }
-  state.path = nextPath(state.path, draft, budget);
-  state.long = nextLongRuns(state.long, draft.week, longRunKm);
-};
+/**
+ * Tells if a long or a hard run has a larger part of a week than it can have.
+ * The budget can drop to what the runs of the week give.
+ */
+const hasTooLargeRun = ({ runs }: WeekDraft, budget: number): boolean =>
+  Arr.some(runs, ({ load, slot }) => {
+    const share = isLongSlot(slot)
+      ? LONG_RUN_LOAD_SHARE
+      : isHardSlot(slot)
+        ? HARD_RUN_LOAD_SHARE
+        : 1;
+    return load > budget * share + LOAD_TOLERANCE;
+  });
+
+/** Copies what the choice of runs changes, so a choice can start again. */
+const copyOf = ({ marks, ...state }: PlanState): PlanState => ({
+  ...state,
+  steps: new Map(state.steps),
+  lastDays: new Map(state.lastDays),
+  usedSlots: new Set(state.usedSlots),
+  runDays: new Set(state.runDays),
+  marks: { ...marks, hard: new Set(marks.hard), long: new Set(marks.long) },
+});
+
+/** The chosen runs of a week and its final budget. */
+interface FilledWeek {
+  readonly draft: WeekDraft;
+  readonly state: PlanState;
+  readonly budget: number;
+  readonly longRunKm: number;
+}
+
+/**
+ * Fills a week. The runs of an untouched week can be at their longest below its
+ * budget. The budget then drops to their load, and a long or a hard run that is
+ * now too large for the week gets smaller.
+ */
+const fillWeek = (work: PlanWork, open: WeekDraft): Effect.Effect<FilledWeek> =>
+  Effect.gen(function* () {
+    const { input } = work;
+    const isUntouched = open.week.start >= input.today && sum(open.fixed) === 0;
+    let shareBase = open.budget;
+    while (true) {
+      const draft = { ...open, shareBase };
+      const state = copyOf(work.state);
+      const { isFull, longRunKm } = yield* placeRuns({ ...work, state }, draft);
+      const load = Math.ceil(sum(Arr.map(draft.runs, (run) => run.load)));
+      const budget = isFull && isUntouched ? Math.min(open.budget, load) : open.budget;
+      if (budget >= shareBase || !hasTooLargeRun(draft, budget)) {
+        return { draft, state, budget, longRunKm };
+      }
+      shareBase = budget;
+    }
+  });
 
 /** What a week holds for the next generation. A started week keeps what it had at its start. */
 const contentOf = (
-  { input }: PlanWork,
-  { runs, week }: WeekDraft,
+  work: PlanWork,
+  draft: WeekDraft,
   load: number,
   stored: CourseWeek | null,
-): Pick<CourseWeek, "kept" | "planned" | "runs"> =>
+): Pick<CourseWeek, "kept" | "longestKm" | "planned" | "runs"> =>
   stored === null
     ? {
         planned: load,
-        runs: Arr.map(runs, (run) => ({ slot: run.slot, day: run.day, load: run.load })),
-        kept: Arr.filter(input.usedSlots, (slot) => isSlotOf(week, slot)).length,
+        longestKm: longestOf(work, draft),
+        runs: Arr.map(draft.runs, ({ day, load: each, slot }) => ({ slot, day, load: each })),
+        kept: Arr.filter(work.input.usedSlots, (slot) => isSlotOf(draft.week, slot)).length,
       }
-    : { planned: stored.planned, runs: stored.runs, kept: stored.kept };
+    : {
+        planned: stored.planned,
+        longestKm: stored.longestKm,
+        runs: stored.runs,
+        kept: stored.kept,
+      };
 
-const buildWeek = (work: PlanWork, week: WeekPlan): Effect.Effect<GeneratedWeek> =>
+/** The runs of one week, and what the next week starts from. */
+const buildWeek = (
+  before: PlanWork,
+  week: WeekPlan,
+): Effect.Effect<{ readonly built: GeneratedWeek; readonly state: PlanState }> =>
   Effect.gen(function* () {
-    const { input, state } = work;
-    const before = stateOf(state.path, state.long);
-    const draft = draftOf(work, week);
-    const { isFull, longRunKm } = yield* placeRuns(work, draft);
+    const { input } = before;
+    const { budget, draft, longRunKm, state } = yield* fillWeek(before, draftOf(before, week));
+    const work = { ...before, state };
     const loads = dailyLoads(week, [...input.recorded, ...input.kept, ...draft.runs]);
-    // The runs of an untouched week are at their longest, so the plan asks for no more load.
-    const isUntouched = week.start >= input.today && sum(draft.fixed) === 0;
-    const budget =
-      isFull && isUntouched ? Math.min(draft.budget, Math.ceil(sum(loads))) : draft.budget;
     const weekEnd = fitnessAfter(draft.fitness, loads);
-    const stored = startedWeek(work, week);
+    const stored = startedWeek(work, draft);
+    const content = contentOf(work, draft, sum(loads), stored);
+    // A week counts as planned until it is over.
+    work.aims.advance(draft, {
+      budget,
+      load: Math.max(sum(loads), content.planned),
+      longRunKm,
+      longestKm: Math.max(longestOf(work, draft), content.longestKm),
+    });
     state.weekEnds.push(weekEnd);
-    movePaths(work, draft, stored, { budget, longRunKm });
-    noteLongest(work, draft);
     state.courseWeeks.push({
-      ...before,
       start: week.start,
       factor: week.factor,
+      asked: draft.aim.load,
       budget,
       longKm: longRunKm,
-      ...contentOf(work, draft, sum(loads), stored),
+      ...content,
     });
     return {
-      weekNumber: week.number,
-      start: week.start,
-      phase: week.phase,
-      isDeload: week.role.kind === "deload",
-      isBRace: week.isBRace,
-      loadBudget: budget,
-      longRunKm,
-      fitnessRise: weekEnd - draft.fitness,
-      runs: draft.runs,
+      state,
+      built: {
+        weekNumber: week.number,
+        start: week.start,
+        phase: week.phase,
+        isDeload: week.role.kind === "deload",
+        isBRace: week.isBRace,
+        loadBudget: budget,
+        longRunKm,
+        fitnessRise: weekEnd - draft.fitness,
+        runs: draft.runs,
+      },
     };
   });
 
 /** Each week of the plan, from its first Monday, with its adaptations. */
-const weeksOf = (input: PlanInput): ReadonlyArray<WeekPlan> =>
+const weeksOf = (
+  input: PlanInput,
+  adaptations: ReadonlyArray<Adaptation>,
+): ReadonlyArray<WeekPlan> =>
   Arr.map(planCalendar(input.firstMonday, input.raceDay, input.raceDistanceM), (week, index) => ({
     ...week,
-    ...adaptationOfWeek(input.adaptations, week.start),
+    ...adaptationOfWeek(adaptations, week.start),
     number: index + 1,
   }));
 
-/** The longest run of the 4 weeks before a Monday. */
-const longestBefore = (past: ReadonlyArray<PastWeek>, monday: number): number =>
-  Math.max(
-    0,
-    ...Arr.map(
-      Arr.filter(past, ({ start }) => start < monday && start >= monday - 4 * DAYS_PER_WEEK),
-      (week) => week.longestKm,
+/** The longest run of a past week. */
+const longestIn = (past: ReadonlyArray<PastWeek>, monday: number): number =>
+  Math.round(
+    Arr.findFirst(past, ({ start }) => start === monday).pipe(
+      Option.match({ onNone: () => 0, onSome: (week) => week.longestKm }),
     ),
   );
 
-/** The stored course, or a new one from the real training. */
-const basisOf = (input: PlanInput, weeks: ReadonlyArray<WeekPlan>): OpenCourse => {
+/** What a plan that starts this week starts from. */
+const basisOf = (input: PlanInput): CourseBasis => {
   const startMonday = mondayOf(input.today);
   const fitness = input.weekEndFitness.at(-1) ?? 0;
-  const path = startLoadPath(input.meanWeeklyLoad, fitness, input.raceDistanceM);
-  const long = startLongRuns(longestBefore(input.past, startMonday), input.raceDistanceM, weeks);
-  return openCourse({
-    stored: input.course,
-    isSameRace: input.isSameRace,
-    past: input.past,
-    adaptations: input.adaptations,
-    fresh: {
-      course: {
-        startMonday,
-        historyFrom: input.historyFrom ?? input.today,
-        ...(input.firstRunDay === null ? {} : { firstRunDay: input.firstRunDay }),
-        recentRuns: input.recentRuns,
-        runDays: input.runDays,
-        ceiling: path.ceiling,
-        weeks: [],
-      },
-      state: stateOf(path, long),
-      fitness,
-    },
-  });
-};
-
-/** The longest run of the last normal week of the plan with a run, before this week. */
-const lastNormalKmOf = (
-  { past }: PlanInput,
-  { course }: OpenCourse,
-  before: ReadonlyArray<WeekPlan>,
-): number => {
-  const longest = new Map(Arr.map(past, ({ longestKm, start }) => [start, Math.round(longestKm)]));
-  const done = Arr.filter(
-    Arr.map(
-      Arr.filter(
-        before,
-        ({ role, start }) => role.kind === "normal" && start >= course.startMonday,
-      ),
-      ({ start }) => longest.get(start) ?? 0,
+  const load = startLoad(input.meanWeeklyLoad, fitness);
+  const historyFrom = input.historyFrom ?? input.today;
+  return {
+    startMonday,
+    startDay: input.today,
+    historyFrom,
+    ...(input.firstRunDay === null ? {} : { firstRunDay: input.firstRunDay }),
+    recentRuns: input.recentRuns,
+    runDays: input.runDays,
+    startLoad: load,
+    fitness,
+    level: Math.max(load, bestLoad(input.past, startMonday, historyFrom)),
+    longestKm: Math.max(
+      ...Arr.map([1, 2, 3, 4], (back) => longestIn(input.past, startMonday - back * DAYS_PER_WEEK)),
     ),
-    (km) => km > 0,
-  );
-  return done.at(-1) ?? 0;
+  };
 };
 
 /** The next values of each template that a normal week of this plan already had. */
 const startSteps = (
   { history }: PlanInput,
-  { course: { startMonday }, isContinued }: OpenCourse,
+  { startMonday }: CourseBasis,
   weeks: ReadonlyArray<WeekPlan>,
 ): Map<string, TemplateSteps> => {
   const normal = new Set(
@@ -884,17 +954,121 @@ const startSteps = (
       ({ start }) => start,
     ),
   );
-  return isContinued
-    ? stepsAfter(Arr.filter(history, ({ day }) => day >= startMonday && normal.has(mondayOf(day))))
-    : new Map();
+  return stepsAfter(
+    Arr.filter(history, ({ day }) => day >= startMonday && normal.has(mondayOf(day))),
+  );
 };
 
-/** The history that a template without a step in this plan starts from. */
-const historyBefore = (
-  { history }: PlanInput,
-  { course, isContinued }: OpenCourse,
-): ReadonlyArray<TemplateRun> =>
-  isContinued ? Arr.filter(history, ({ day }) => day < course.startMonday) : history;
+/** The state before the first week that a generation builds. */
+const startState = (
+  input: PlanInput,
+  adaptations: ReadonlyArray<Adaptation>,
+  steps: Map<string, TemplateSteps>,
+): PlanState => ({
+  weekEnds: [...input.weekEndFitness],
+  steps,
+  lastDays: new Map(lastDaysOf(input.history)),
+  marks: dayMarks(input.recorded, input.kept, adaptations, {
+    first: input.today - DAYS_PER_WEEK,
+    last: input.raceDay + DAYS_PER_WEEK,
+  }),
+  usedSlots: new Set(input.usedSlots),
+  runDays: new Set([
+    ...input.trainedDays,
+    ...Arr.map(Arr.filter(input.kept, isActive), (run) => run.day),
+  ]),
+  courseWeeks: [],
+});
+
+/** Builds weeks in their order, and gives them with the state after the last one. */
+const buildWeeks = (
+  work: PlanWork,
+  weeks: ReadonlyArray<WeekPlan>,
+): Effect.Effect<{ readonly weeks: ReadonlyArray<GeneratedWeek>; readonly state: PlanState }> =>
+  Effect.gen(function* () {
+    let state = work.state;
+    const built: Array<GeneratedWeek> = [];
+    for (const week of weeks) {
+      const result = yield* buildWeek({ ...work, state }, week);
+      state = result.state;
+      built.push(result.built);
+    }
+    return { weeks: built, state };
+  });
+
+/** The aims of the full plan: they rise from the start of the plan, whatever the runner does. */
+const fullAims = (input: PlanInput, basis: CourseBasis, weeks: ReadonlyArray<WeekPlan>): Aims => {
+  const { firstRunDay = null } = basis;
+  const firstNormal = Arr.findFirst(weeks, ({ role }) => role.kind === "normal");
+  const heldUntil = Option.match(firstNormal, { onNone: () => 0, onSome: ({ start }) => start });
+  let path: LoadPath = startLoadPath(basis.level, input.raceDistanceM);
+  let long = startLongRuns(basis.longestKm, input.raceDistanceM, weeks);
+  return {
+    // A short history holds its load up to the first normal week, because no limit checks a rise.
+    aimOf: (week) => {
+      const asked = askedLoad(path, week.role);
+      const isHeld = week.start <= heldUntil && hasShortHistory(firstRunDay, week.start);
+      return {
+        load: Math.floor(isHeld ? Math.min(asked, path.normalLoad) : asked),
+        km: fullLongRunKm(long, week),
+      };
+    },
+    nearRaceKm: (km, daysToRace) => limitNearRace(long.highestKm, km, daysToRace),
+    advance: (draft, { budget, longRunKm }) => {
+      path = nextPath(path, draft, budget);
+      long = nextLongRuns(long, draft.week, longRunKm);
+    },
+  };
+};
+
+/** The full plan of a course that starts this week. It reads nothing that the runner did since Monday. */
+const newCourse = (now: PlanInput, basis: CourseBasis, bench: Bench): Effect.Effect<PlanCourse> =>
+  Effect.gen(function* () {
+    const { startMonday } = basis;
+    const input = {
+      ...now,
+      today: startMonday,
+      recorded: [],
+      kept: [],
+      usedSlots: [],
+      trainedDays: Arr.filter(now.trainedDays, (day) => day < startMonday),
+      history: Arr.filter(now.history, ({ day }) => day < startMonday),
+    };
+    const weeks = Arr.filter(weeksOf(input, []), ({ start }) => start >= startMonday);
+    const aims = fullAims(input, basis, weeks);
+    const longKm = new Map<number, number>();
+    const work: PlanWork = {
+      input,
+      bench,
+      basis,
+      stored: [],
+      state: startState(input, [], new Map()),
+      aims: {
+        ...aims,
+        aimOf: (week) => {
+          const aim = aims.aimOf(week);
+          longKm.set(week.start, aim.km);
+          return aim;
+        },
+      },
+    };
+    const { state } = yield* buildWeeks(work, weeks);
+    const full = Arr.map(state.courseWeeks, ({ budget, planned, start }) => ({
+      start,
+      load: budget,
+      planned,
+      longKm: longKm.get(start) ?? 0,
+    }));
+    return { ...basis, full, weeks: [] };
+  });
+
+/** The aims of the runner: the part of the full plan that the real training supports. */
+const supportedAims = (follower: Follower, capKm: number): Aims => ({
+  aimOf: follower.aimOf,
+  nearRaceKm: (km, daysToRace) =>
+    limitNearRace(Math.min(capKm, follower.carriedKm()), km, daysToRace),
+  advance: ({ week }, { load, longestKm }) => follower.advance(week, { load, longestKm }),
+});
 
 /**
  * The weeks of the plan from the week of today to the week of the race, and
@@ -902,55 +1076,46 @@ const historyBefore = (
  * can have a plan.
  */
 export const buildPlan = (input: PlanInput): Effect.Effect<BuiltPlan> =>
-  Effect.suspend(() => {
-    const all = weeksOf(input);
+  Effect.gen(function* () {
+    const bench = makeBench(input.runner);
     const thisMonday = mondayOf(input.today);
-    const weeks = Arr.filter(all, ({ start }) => start >= thisMonday);
-    const before = Arr.filter(all, ({ start }) => start < thisMonday);
-    const basis = basisOf(input, weeks);
-    const { ceiling } = basis.course;
-    const { highestKm, highestLoad, lastKm, normalLoad } = basis.state;
-    const { gap, startMonday } = basis.course;
-    const state: PlanState = {
-      path: returnTo(
-        { ceiling, earlierLoad: 0, highestLoad, normalLoad },
-        gap?.level.normalLoad ?? 0,
-      ),
-      long: {
-        ...startLongRuns(0, input.raceDistanceM, weeks),
-        earlierKm: Math.floor(gap?.level.lastKm ?? 0),
-        highestKm,
-        lastKm,
-      },
-      weekEnds: [...input.weekEndFitness],
-      steps: startSteps(input, basis, before.concat(weeks.slice(0, 1))),
-      lastDays: new Map(lastDaysOf(input.history)),
-      marks: dayMarks(input.recorded, input.kept, input.adaptations, {
-        first: input.today - DAYS_PER_WEEK,
-        last: input.raceDay + DAYS_PER_WEEK,
-      }),
-      usedSlots: new Set(input.usedSlots),
-      longestKm: new Map(
-        Arr.map(input.past, ({ longestKm, start }) => [start, Math.round(longestKm)]),
-      ),
-      lastNormalKm: lastNormalKmOf(input, basis, before),
-      courseWeeks: [],
-    };
+    const fresh = basisOf(input);
+    const continued = courseToContinue(input.course, fresh);
+    const course = continued ?? (yield* newCourse(input, fresh, bench));
+    const all = weeksOf(input, input.adaptations);
+    const follower = followCourse(course, all);
+    const ended = Arr.filter(all, ({ start }) => start >= course.startMonday && start < thisMonday);
+    const loads = new Map(Arr.map(input.past, ({ load, start }) => [start, load]));
+    for (const week of ended) {
+      follower.advance(week, {
+        load: loads.get(week.start) ?? 0,
+        longestKm: longestIn(input.past, week.start),
+      });
+    }
+    const history =
+      continued === null
+        ? input.history
+        : Arr.filter(input.history, ({ day }) => day < course.startMonday);
+    const steps =
+      continued === null
+        ? new Map()
+        : startSteps(
+            input,
+            course,
+            Arr.filter(all, ({ start }) => start <= thisMonday),
+          );
     const work: PlanWork = {
-      input: { ...input, history: historyBefore(input, basis) },
-      bench: makeBench(input.runner),
-      basis,
-      state,
-      firstNormalWeek: Arr.findFirst(
-        all,
-        ({ role, start }) => role.kind === "normal" && start >= (gap?.from ?? startMonday),
-      ).pipe(Option.match({ onNone: () => thisMonday, onSome: ({ start }) => start })),
+      input: { ...input, history },
+      bench,
+      basis: course,
+      stored: input.course?.weeks ?? [],
+      state: startState(input, input.adaptations, steps),
+      aims: supportedAims(follower, longRunCapKm(input.raceDistanceM)),
     };
-    return Effect.map(
-      Effect.forEach(weeks, (week) => buildWeek(work, week)),
-      (built) => ({
-        weeks: built,
-        course: { ...basis.course, weeks: [...basis.course.weeks, ...state.courseWeeks] },
-      }),
+    const { state, weeks } = yield* buildWeeks(
+      work,
+      Arr.filter(all, ({ start }) => start >= thisMonday),
     );
+    const last = Arr.filter(work.stored, ({ start }) => start === thisMonday - DAYS_PER_WEEK);
+    return { weeks, course: { ...course, weeks: [...last, ...state.courseWeeks] } };
   });
