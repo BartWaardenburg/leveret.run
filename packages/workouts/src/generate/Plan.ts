@@ -16,6 +16,7 @@ import {
   askedLoad,
   DAYS_PER_WEEK,
   fitnessAfter,
+  hasShortHistory,
   type LoadPath,
   startLoadPath,
 } from "@leveret/models/PlanLoad";
@@ -46,7 +47,7 @@ import {
   type TemplateRun,
   type TemplateValues,
 } from "./Progress.ts";
-import { hardLoadLimit, hasBaseForHardRuns } from "./Readiness.ts";
+import { hardLoadLimit, hasBaseForHardRuns, type Readiness, readinessOn } from "./Readiness.ts";
 
 /** The most weeks of a plan, from its first Monday to the week of the race. */
 export const MAX_PLAN_WEEKS = 52;
@@ -89,8 +90,10 @@ export interface PlanInput {
   readonly runner: GenerationRunner;
   /** The fitness at the end of each of the 4 weeks before this week, oldest first. */
   readonly weekEndFitness: ReadonlyArray<number>;
-  /** The mean load of the last 4 full weeks, or `null` with a shorter history. */
+  /** The mean load of the last 2 to 4 full weeks, or `null` with a shorter history. */
   readonly meanWeeklyLoad: number | null;
+  /** The first day with a load, or `null` with fewer than 2 full weeks since then. */
+  readonly firstRunDay: number | null;
   /** The longest run of the last 4 weeks. */
   readonly longestRunKm: number;
   /** The number of runs in the last 28 days. */
@@ -163,6 +166,7 @@ interface WeekDraft {
   readonly week: WeekPlan;
   /** The fitness at the start of the week. */
   readonly fitness: number;
+  readonly readiness: Readiness;
   readonly fixed: ReadonlyArray<number>;
   readonly budget: number;
   room: number;
@@ -317,9 +321,9 @@ const placeLongRun = (work: PlanWork, draft: WeekDraft): Effect.Effect<number> =
   });
 
 /** The number of hard runs to add to a week. */
-const hardRunCount = (work: PlanWork, { fitness, week }: WeekDraft): number => {
+const hardRunCount = (work: PlanWork, { readiness, week }: WeekDraft): number => {
   const { recentRuns, runDays } = work.input;
-  if (!hasBaseForHardRuns({ fitness, recentRuns, weeksOfPlan: week.index })) {
+  if (!hasBaseForHardRuns({ ...readiness, recentRuns, weeksOfPlan: week.index })) {
     return 0;
   }
   const hasTwo = week.role.kind === "normal" && runDays.weekdays.length >= TWO_HARD_RUNS_FROM_DAYS;
@@ -375,7 +379,11 @@ const placeHardRuns = (work: PlanWork, draft: WeekDraft): Effect.Effect<void> =>
       }
       const made = yield* bench.fit(
         { templateId, values: valuesOfWeek(work, week, templateId, day) },
-        Math.min(draft.room, hardLoadLimit(draft.fitness), draft.budget * HARD_RUN_LOAD_SHARE),
+        Math.min(
+          draft.room,
+          hardLoadLimit(draft.readiness.fitness),
+          draft.budget * HARD_RUN_LOAD_SHARE,
+        ),
       );
       if (made !== null) {
         state.marks.hard.add(day);
@@ -430,17 +438,38 @@ const placeEasyRuns = (work: PlanWork, draft: WeekDraft): Effect.Effect<boolean>
     return false;
   });
 
+/**
+ * The load that a week asks for before its limit. The first week of a short
+ * history holds the mean load, because no limit of fitness checks a rise.
+ */
+const askedOf = ({ input, state }: PlanWork, week: WeekPlan): number => {
+  const asked = askedLoad(state.path, week.role);
+  const isHeld = week.index === 0 && hasShortHistory(input.firstRunDay, week.start);
+  return Math.floor((isHeld ? Math.min(asked, state.path.normalLoad) : asked) * week.factor);
+};
+
+/** The load that the limits of fitness let the plan add to a week. A short history has no such limit. */
+const addableOf = (
+  { input, state }: PlanWork,
+  week: WeekPlan,
+  fitness: number,
+  fixed: ReadonlyArray<number>,
+): number =>
+  hasShortHistory(input.firstRunDay, week.start)
+    ? Number.POSITIVE_INFINITY
+    : addableLoad(
+        { weekStart: fitness, fourWeeksBefore: state.weekEnds[week.index] ?? fitness },
+        fixed,
+      );
+
 /** The load that a week asks for and the load that the generation can add to it. */
 const draftOf = (work: PlanWork, week: WeekPlan): WeekDraft => {
   const { input, state } = work;
   const fixed = dailyLoads(week, [...input.recorded, ...input.kept]);
   const fixedSum = sum(fixed);
   const fitness = state.weekEnds.at(-1) ?? 0;
-  const addable = addableLoad(
-    { weekStart: fitness, fourWeeksBefore: state.weekEnds[week.index] ?? fitness },
-    fixed,
-  );
-  const asked = Math.floor(askedLoad(state.path, week.role) * week.factor);
+  const addable = addableOf(work, week, fitness, fixed);
+  const asked = askedOf(work, week);
   const budget = Math.min(asked, Math.floor(fixedSum + addable));
   const days = openDays(work, week);
   // A week that already started gets the load of the run days that it still has.
@@ -449,6 +478,7 @@ const draftOf = (work: PlanWork, week: WeekPlan): WeekDraft => {
   return {
     week,
     fitness,
+    readiness: readinessOn(week.start, input.firstRunDay, { fitness, form: 0 }),
     fixed,
     budget,
     room: Math.max(0, Math.min(budget - fixedSum, addable, asked * share)),

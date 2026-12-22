@@ -24,6 +24,7 @@ export const planInput = (weeks: number, changes: Partial<PlanInput> = {}): Plan
     runner: { cpWatts: 270, wPrimeJoules: 18_000, speedMps: 3 },
     weekEndFitness: [fitness, fitness, fitness, fitness],
     meanWeeklyLoad: fitness * 7,
+    firstRunDay: MONDAY - 400,
     longestRunKm: 14,
     recentRuns: 20,
     runDays: { weekdays: [1, 2, 3, 5, 6], longDay: 6 },
@@ -110,6 +111,7 @@ export const randomPlanInput = (seed: number): PlanInput => {
     Arr.take(Arr.dedupe(times(60, () => dice.int(0, 6))), daysPerWeek),
     Order.Number,
   );
+  const isShort = dice.chance(0.3);
   const recorded: ReadonlyArray<RecordedRun> =
     today === monday
       ? []
@@ -130,7 +132,8 @@ export const randomPlanInput = (seed: number): PlanInput => {
       speedMps: dice.chance(0.2) ? null : dice.int(16, 50) / 10,
     },
     weekEndFitness: times(4, () => Math.max(0, fitness + dice.int(-15, 15))),
-    meanWeeklyLoad: dice.chance(0.3) ? null : dice.int(0, 1200),
+    meanWeeklyLoad: !isShort && dice.chance(0.3) ? null : dice.int(0, 1200),
+    firstRunDay: isShort ? monday - dice.int(14, 90) : dice.pick([null, monday - 400]),
     longestRunKm: dice.int(0, 45),
     recentRuns: dice.int(0, 30),
     runDays: { weekdays, longDay: dice.pick([weekdays[0] ?? 6, weekdays.at(-1) ?? 6]) },

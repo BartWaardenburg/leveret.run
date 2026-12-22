@@ -16,6 +16,13 @@ export const MAX_WEEKLY_RISE = 5;
 /** The largest rise of fitness over the last 4 weeks, in points. */
 export const MAX_FOUR_WEEK_RISE = 18;
 
+/**
+ * The days after the first stored run in which fitness still rises from its
+ * start at 0. With a constant daily load `L`, fitness rises 0.35 L in the 28
+ * days before day 42, and 0.18 L in the 28 days before day 70. A choice.
+ */
+export const SHORT_HISTORY_DAYS = 70;
+
 /** The weekly load of a runner without a base: about 3 easy runs of 30 minutes. A choice. */
 export const MIN_START_LOAD = 80;
 
@@ -100,6 +107,17 @@ export const fitnessAfter = (fitness: number, dailyLoads: ReadonlyArray<number>)
   }
   return value;
 };
+
+/** Tells if a rise of fitness in the week of `monday` can come from its start at 0. */
+export const hasShortHistory = (firstRunDay: number | null, monday: number): boolean =>
+  firstRunDay !== null && monday - firstRunDay < SHORT_HISTORY_DAYS;
+
+/**
+ * An average of `days` days without its start at 0. For a constant load it is
+ * the value that the average reaches after a long time.
+ */
+export const settledAverage = (average: number, days: number, averageDays: number): number =>
+  days <= 0 ? average : average / (1 - decayFactor(averageDays) ** days);
 
 /** The fitness around the week that gets a limit. */
 export interface FitnessStart {

@@ -9,8 +9,8 @@ import type { MadeWorkout } from "./Bench.ts";
 import type { CalendarWeek } from "./Calendar.ts";
 import type { TemplateChoice } from "./Progress.ts";
 
-/** The rise of the long run from one normal week to the next. */
-const STEP_KM = 2;
+/** The largest rise of the long run from one full week to the next. */
+const MAX_STEP_KM = 2;
 
 /** The first long run of a runner without a longer one. */
 const FIRST_LONG_KM = 8;
@@ -23,8 +23,11 @@ const CAPS: ReadonlyArray<{ readonly upToM: number; readonly km: number }> = [
   { upToM: Number.POSITIVE_INFINITY, km: 32 },
 ];
 
-/** The part of the cap that a runner can hold in the weeks before the long run has to rise. */
+/** The part of the cap at which a runner who already runs longer starts a plan. */
 const HOLD_SHARE = 0.75;
+
+/** The weeks of a plan after which the runs of the last 4 weeks belong to the plan. */
+const RUNNING_PLAN_WEEKS = 4;
 
 const DELOAD_SHARE = 0.75;
 const TAPER_SHARES = [0.6, 0.4] as const;
@@ -48,7 +51,6 @@ const UNKNOWN_SPEED_MPS = 2.5;
 export interface LongRunPath {
   readonly lastKm: number;
   readonly highestKm: number;
-  readonly holdKm: number;
   readonly capKm: number;
   /** The Mondays of the weeks with a full long run. */
   readonly fullWeeks: ReadonlyArray<number>;
@@ -60,31 +62,42 @@ export const longRunCapKm = (raceDistanceM: number): number =>
     Option.match({ onNone: () => FIRST_LONG_KM, onSome: (cap) => cap.km }),
   );
 
-/** The path of a plan from the longest run of the last 4 weeks. */
+/** A week of the plan as the long run reads it. */
+type LongRunWeek = CalendarWeek & { readonly number: number; readonly factor: number };
+
+/** Tells if a week gets a full long run, which the next week starts from. */
+const isFullWeek = (week: Pick<LongRunWeek, "factor" | "role">): boolean =>
+  week.role.kind === "normal" && week.factor === 1;
+
+/**
+ * The path of a plan from the longest run of the last 4 weeks. A new plan
+ * starts at 75 % of the cap or lower. A plan that already runs goes on from
+ * its own longest run.
+ */
 export const startLongRuns = (
   longestKm: number,
   raceDistanceM: number,
-  weeks: ReadonlyArray<CalendarWeek>,
+  weeks: ReadonlyArray<LongRunWeek>,
 ): LongRunPath => {
   const capKm = longRunCapKm(raceDistanceM);
-  const lastKm = Math.min(capKm, Math.max(FIRST_LONG_KM - STEP_KM, Math.floor(longestKm)));
+  const longest = Math.min(capKm, Math.max(FIRST_LONG_KM - MAX_STEP_KM, Math.floor(longestKm)));
+  const isRunning = (weeks[0]?.number ?? 1) > RUNNING_PLAN_WEEKS;
   return {
-    lastKm,
-    highestKm: Math.max(FIRST_LONG_KM, lastKm),
-    holdKm: Math.max(FIRST_LONG_KM, Math.min(lastKm, Math.floor(capKm * HOLD_SHARE))),
+    lastKm: isRunning ? longest : Math.min(longest, Math.floor(capKm * HOLD_SHARE)),
+    highestKm: Math.max(FIRST_LONG_KM, longest),
     capKm,
-    fullWeeks: Arr.map(
-      Arr.filter(weeks, (week) => week.role.kind === "normal"),
-      (week) => week.start,
-    ),
+    fullWeeks: Arr.map(Arr.filter(weeks, isFullWeek), (week) => week.start),
   };
 };
 
-/** The length of a full week: up by one step, and at the cap only in the last full weeks. */
-const fullKm = (path: LongRunPath, weekStart: number): number => {
-  const weeksAfter = Arr.filter(path.fullWeeks, (start) => start > weekStart).length;
-  const needed = path.capKm - weeksAfter * STEP_KM;
-  return Math.min(path.capKm, path.lastKm + STEP_KM, Math.max(path.holdKm, needed));
+/**
+ * The length of a full week. The way to the cap is spread over the full weeks
+ * that are left, so the step grows after a week that was cut.
+ */
+const fullKm = ({ capKm, fullWeeks, lastKm }: LongRunPath, weekStart: number): number => {
+  const weeksLeft = Math.max(1, Arr.filter(fullWeeks, (start) => start >= weekStart).length);
+  const step = Math.min(MAX_STEP_KM, Math.max(0, Math.round((capKm - lastKm) / weeksLeft)));
+  return Math.max(FIRST_LONG_KM, lastKm + step);
 };
 
 /** The planned length for a week, in whole kilometres. */
@@ -146,6 +159,6 @@ export const nextLongRuns = (
   week: CalendarWeek & { readonly factor: number },
   km: number,
 ): LongRunPath =>
-  week.role.kind === "normal" && week.factor === 1 && km > 0
+  isFullWeek(week) && km > 0
     ? { ...path, lastKm: km, highestKm: Math.max(path.highestKm, km) }
     : path;

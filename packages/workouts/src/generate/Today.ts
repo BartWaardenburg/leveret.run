@@ -9,7 +9,7 @@ import type { PlanPhase } from "@leveret/contract/Plan";
 import type { Workout } from "@leveret/contract/Workout";
 import type { PlannedTotals } from "@leveret/contract/Workouts";
 import type { Adaptation } from "@leveret/models/PlanAdaptation";
-import { addableLoad, DAYS_PER_WEEK } from "@leveret/models/PlanLoad";
+import { addableLoad, DAYS_PER_WEEK, hasShortHistory } from "@leveret/models/PlanLoad";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { instantiate } from "../catalogue/index.ts";
@@ -26,7 +26,7 @@ import {
   type TemplateChoice,
   type TemplateRun,
 } from "./Progress.ts";
-import { hardLoadLimit, hasBaseForHardRuns } from "./Readiness.ts";
+import { hardLoadLimit, hasBaseForHardRuns, type Readiness, readinessOn } from "./Readiness.ts";
 
 /** The rule of ADR 0011 that made a candidate. */
 export type TodayRule = "T1" | "T2" | "T4" | "T5" | "T6" | "race-week";
@@ -79,6 +79,8 @@ export interface TodayInput {
   /** The fitness and the form at the end of the day before. */
   readonly fitness: number;
   readonly form: number;
+  /** The first day with a load, or `null` with fewer than 2 full weeks since then. */
+  readonly firstRunDay: number | null;
   /** The fitness at the start of this week, and 28 days before its end. */
   readonly weekStartFitness: number;
   readonly fourWeeksBeforeFitness: number;
@@ -125,7 +127,10 @@ const runsBetween = <Run extends { readonly day: number }>(
   last: number,
 ): ReadonlyArray<Run> => Arr.filter(runs, (run) => run.day >= first && run.day <= last);
 
-/** The load that the week can still get: below its budget and below the limits of fitness. */
+/**
+ * The load that the week can still get: below its budget and below the limits
+ * of fitness. A short history has only the budget.
+ */
 const loadLeftOf = (input: TodayInput): number => {
   const monday = mondayOf(input.day);
   const runs = [...input.recorded, ...input.scheduled];
@@ -137,6 +142,9 @@ const loadLeftOf = (input: TodayInput): number => {
     ),
   );
   const done = Arr.reduce(fixed, 0, (total, load) => total + load);
+  if (hasShortHistory(input.firstRunDay, monday)) {
+    return Math.max(0, input.weekBudget - done);
+  }
   const addable = addableLoad(
     { weekStart: input.weekStartFitness, fourWeeksBefore: input.fourWeeksBeforeFitness },
     fixed,
@@ -159,15 +167,15 @@ const isRestDay = (input: TodayInput, marks: DayMarks): boolean => {
 };
 
 /** T2: the day after a hard or a long run, a low form, or a day of an adaptation. */
-const isRecoveryDay = ({ day, form }: TodayInput, marks: DayMarks): boolean =>
+const isRecoveryDay = ({ day }: TodayInput, { form }: Readiness, marks: DayMarks): boolean =>
   form < LOW_FORM || marks.hard.has(day - 1) || marks.long.has(day - 1) || marks.easyOnly.has(day);
 
 /** T3, and the base that a hard run needs. A planned hard or long run also keeps its distance. */
-const canRunHard = (input: TodayInput, marks: DayMarks): boolean => {
-  const { day, fitness, recentRuns, recorded } = input;
+const canRunHard = (input: TodayInput, readiness: Readiness, marks: DayMarks): boolean => {
+  const { day, recentRuns, recorded } = input;
   const lastWeek = runsBetween(recorded, day - DAYS_PER_WEEK, day - 1);
   return (
-    hasBaseForHardRuns({ fitness, recentRuns, weeksOfPlan: 0 }) &&
+    hasBaseForHardRuns({ ...readiness, recentRuns, weeksOfPlan: 0 }) &&
     Arr.filter(lastWeek, (run) => run.isHard).length < MAX_HARD_RUNS_PER_WEEK &&
     !hasNear(marks.hard, day, HARD_GAP_DAYS) &&
     !hasNear(marks.long, day, NEXT_TO_LONG_DAYS) &&
@@ -217,16 +225,20 @@ const recoveryIdea = (rule: TodayRule): Idea => ({
  * The candidates in the order of the rules, before their load is known. Each
  * group gives one candidate: the first idea that fits.
  */
-const ideasOf = (input: TodayInput, marks: DayMarks): ReadonlyArray<ReadonlyArray<Idea>> => {
+const ideasOf = (
+  input: TodayInput,
+  readiness: Readiness,
+  marks: DayMarks,
+): ReadonlyArray<ReadonlyArray<Idea>> => {
   if (input.phase === "race" || daysToRace(input) < LAST_HARD_RUN_DAYS) {
     return [[easyIdea("race-week", EASY_MINUTES.raceWeek)]];
   }
-  if (isRecoveryDay(input, marks)) {
+  if (isRecoveryDay(input, readiness, marks)) {
     return [[recoveryIdea("T2")], [easyIdea("T2", EASY_MINUTES.afterHard)]];
   }
   return [
     canRunLong(input, marks) ? longIdeas(input) : [],
-    canRunHard(input, marks) ? hardIdeas(input) : [],
+    canRunHard(input, readiness, marks) ? hardIdeas(input) : [],
     [easyIdea("T6", EASY_MINUTES.max)],
   ];
 };
@@ -273,7 +285,7 @@ const withoutCriticalPower = (
 /** At most 3 workouts for a day, the best one first. An empty list is a day of rest. */
 export const suggestToday = (input: TodayInput): Effect.Effect<TodaySuggestion> =>
   Effect.gen(function* () {
-    const { adaptations, day, fitness, recorded, runner, scheduled, speedMps } = input;
+    const { adaptations, day, firstRunDay, recorded, runner, scheduled, speedMps } = input;
     const loadLeft = loadLeftOf(input);
     const marks = dayMarks(recorded, scheduled, adaptations, {
       first: day - DAYS_PER_WEEK,
@@ -286,8 +298,9 @@ export const suggestToday = (input: TodayInput): Effect.Effect<TodaySuggestion> 
       return { loadLeft, candidates: yield* withoutCriticalPower(speedMps) };
     }
     const bench = makeBench(runner);
-    const maxLoad = Math.min(loadLeft, hardLoadLimit(fitness));
-    const groups = yield* Effect.forEach(ideasOf(input, marks), (ideas) =>
+    const readiness = readinessOn(day, firstRunDay, input);
+    const maxLoad = Math.min(loadLeft, hardLoadLimit(readiness.fitness));
+    const groups = yield* Effect.forEach(ideasOf(input, readiness, marks), (ideas) =>
       firstFitting(bench, ideas, maxLoad),
     );
     return { loadLeft, candidates: Arr.take(Arr.flatten(groups), MAX_CANDIDATES) };

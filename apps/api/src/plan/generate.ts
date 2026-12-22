@@ -8,7 +8,7 @@ import type { StoredScheduledRun, WorkoutSource } from "@leveret/contract/Schedu
 import type { WorkoutFamily } from "@leveret/contract/Workout";
 import { computeFitnessSeries, type DailyFitnessPoint } from "@leveret/models/Fitness";
 import { formatEpochDayToIsoDate, parseIsoDateToEpochDay } from "@leveret/models/IsoDate";
-import { DAYS_PER_WEEK, MIN_START_LOAD } from "@leveret/models/PlanLoad";
+import { DAYS_PER_WEEK, hasShortHistory, MIN_START_LOAD } from "@leveret/models/PlanLoad";
 import {
   type GeneratedRun,
   type GenerationRunner,
@@ -178,17 +178,45 @@ const fitnessCurve = (
   return (day) => series[day - first] ?? { fitness: 0, form: 0 };
 };
 
-/** The mean load of the 4 weeks before `monday`, or `null` when the history starts later. */
-const meanWeeklyLoad = (loads: TrainingState["dailyLoads"], monday: number): number | null => {
-  const [first] = loads;
-  if (first === undefined || epochDayOf(first.date) > monday - RECENT_DAYS) {
-    return null;
+/** The history of a runner as the rules read it. */
+interface LoadHistory {
+  /** The first day with a load, or `null` with fewer than 2 full weeks since then. */
+  readonly firstRunDay: number | null;
+  /** The mean load of the last 2 to 4 full weeks, or `null` with a shorter history. */
+  readonly meanWeeklyLoad: number | null;
+  /** The weeks that give the number of run days. */
+  readonly runDayWeeks: number;
+}
+
+/** The most and the fewest full weeks that give the mean load. */
+const MEAN_LOAD_WEEKS = { min: 2, max: 4 } as const;
+
+/**
+ * Reads the full weeks between the first load and `monday`. A run without a
+ * load does not start the history, because fitness still is 0 after it.
+ */
+const historyBefore = (loads: TrainingState["dailyLoads"], monday: number): LoadHistory => {
+  const firstRunDay = Option.getOrNull(
+    Option.map(
+      Arr.findFirst(loads, ({ load }) => load > 0),
+      ({ date }) => epochDayOf(date),
+    ),
+  );
+  const fullWeeks =
+    firstRunDay === null ? 0 : (monday - mondayOf(firstRunDay + DAYS_PER_WEEK - 1)) / DAYS_PER_WEEK;
+  if (fullWeeks < MEAN_LOAD_WEEKS.min) {
+    return { firstRunDay: null, meanWeeklyLoad: null, runDayWeeks: RUN_DAY_WEEKS };
   }
+  const weeks = Math.min(MEAN_LOAD_WEEKS.max, fullWeeks);
   const recent = Arr.filter(loads, ({ date }) => {
     const day = epochDayOf(date);
-    return day >= monday - RECENT_DAYS && day < monday;
+    return day >= monday - weeks * DAYS_PER_WEEK && day < monday;
   });
-  return Arr.reduce(recent, 0, (total, { load }) => total + load) / (RECENT_DAYS / DAYS_PER_WEEK);
+  return {
+    firstRunDay,
+    meanWeeklyLoad: Arr.reduce(recent, 0, (total, { load }) => total + load) / weeks,
+    runDayWeeks: Math.min(RUN_DAY_WEEKS, fullWeeks),
+  };
 };
 
 const recentRunsOf = (
@@ -237,6 +265,7 @@ export const planInputOf = (
   const monday = mondayOf(today);
   const fitness = fitnessCurve(dailyLoads, monday - 1);
   const recorded = Arr.map(runs, toRecorded);
+  const { firstRunDay, meanWeeklyLoad, runDayWeeks } = historyBefore(dailyLoads, monday);
   return {
     today,
     firstMonday: firstMondayOf(state),
@@ -246,7 +275,8 @@ export const planInputOf = (
     weekEndFitness: Arr.map([4, 3, 2, 1], (back) =>
       Math.max(0, fitness(monday - 1 - (back - 1) * DAYS_PER_WEEK).fitness),
     ),
-    meanWeeklyLoad: meanWeeklyLoad(dailyLoads, monday),
+    meanWeeklyLoad,
+    firstRunDay,
     ...recentRunsOf(runs, today),
     runDays: usualRunDays(
       Arr.map(recorded, (run) => run.day),
@@ -255,6 +285,7 @@ export const planInputOf = (
         (run) => run.day,
       ),
       monday,
+      runDayWeeks,
     ),
     recorded: Arr.filter(recorded, (run) => run.day >= monday - DAYS_PER_WEEK),
     kept: Arr.map(
@@ -264,6 +295,19 @@ export const planInputOf = (
     history,
     adaptations: plan?.adaptations ?? [],
   };
+};
+
+/** The load of a week without a plan: what keeps the fitness, or the mean load of a short history. */
+const budgetWithoutPlan = (
+  { firstRunDay, meanWeeklyLoad }: LoadHistory,
+  monday: number,
+  fitness: number,
+): number => {
+  const holding = fitness * DAYS_PER_WEEK;
+  return Math.max(
+    MIN_START_LOAD,
+    hasShortHistory(firstRunDay, monday) ? (meanWeeklyLoad ?? holding) : holding,
+  );
 };
 
 /** The input of `suggestToday`. A planned run between today and `day` counts as done. */
@@ -285,6 +329,7 @@ export const todayInputOf = (state: TrainingState, day: number): TodayInput => {
   const week = Option.getOrNull(
     Arr.findFirst(plan?.blockWeeks ?? [], ({ startDate }) => epochDayOf(startDate) === monday),
   );
+  const pastLoads = historyBefore(dailyLoads, mondayOf(today));
   const recorded = [...Arr.map(runs, toRecorded), ...expected];
   const { longestRunKm } = recentRunsOf(runs, day);
   return {
@@ -296,7 +341,8 @@ export const todayInputOf = (state: TrainingState, day: number): TodayInput => {
     weekStartFitness: curve(monday - 1).fitness,
     // The limit over 4 weeks looks back from the last day of the week.
     fourWeeksBeforeFitness: curve(monday + DAYS_PER_WEEK - 1 - RECENT_DAYS).fitness,
-    weekBudget: week?.loadBudget ?? Math.max(MIN_START_LOAD, fitness * DAYS_PER_WEEK),
+    firstRunDay: pastLoads.firstRunDay,
+    weekBudget: week?.loadBudget ?? budgetWithoutPlan(pastLoads, monday, fitness),
     phase: week?.phase ?? null,
     race: raceOf(state),
     planLongKm: week?.longRunKm ?? 0,

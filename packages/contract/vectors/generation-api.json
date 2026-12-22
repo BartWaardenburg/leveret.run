@@ -86,20 +86,20 @@
       "date": "2026-12-23",
       "rulesVersion": "rules-v1",
       "form": -2.9,
-      "weekLoadLeft": 160.7,
+      "weekLoadLeft": 212.3,
       "candidates": [
         {
           "source": {
             "type": "template",
             "templateId": "tempo",
             "values": {
-              "minutes": 10
+              "minutes": 15
             }
           },
           "workout": {
             "version": 1,
-            "id": "tempo~minutes=10",
-            "name": "10 min tempo",
+            "id": "tempo~minutes=15",
+            "name": "15 min tempo",
             "family": "steady_hard",
             "elements": [
               {
@@ -122,7 +122,7 @@
                 "name": "Tempo",
                 "end": {
                   "type": "seconds",
-                  "seconds": 600
+                  "seconds": 900
                 },
                 "target": {
                   "type": "percentCp",
@@ -165,7 +165,7 @@
               "kind": "work",
               "end": {
                 "type": "time",
-                "seconds": 600
+                "seconds": 900
               },
               "target": {
                 "type": "power",
@@ -188,9 +188,9 @@
             }
           ],
           "totals": {
-            "seconds": 2100,
-            "distanceM": 6300,
-            "load": 35.7
+            "seconds": 2400,
+            "distanceM": 7200,
+            "load": 42.5
           },
           "rule": "T5"
         },

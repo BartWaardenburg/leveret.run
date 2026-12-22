@@ -15,6 +15,7 @@ const today = (changes: Partial<TodayInput> = {}): TodayInput => ({
   speedMps: 3,
   fitness: 50,
   form: 0,
+  firstRunDay: MONDAY - 400,
   weekStartFitness: 50,
   fourWeeksBeforeFitness: 50,
   weekBudget: 350,
@@ -94,6 +95,22 @@ describe("a workout for today", () => {
   it("gives no hard run without a base", () => {
     expect(idsOf(suggest({ recentRuns: 5 }))).toEqual(["easy"]);
     expect(idsOf(suggest({ fitness: 19 }))).toEqual(["easy"]);
+  });
+
+  it("reads a short history without its start at 0", () => {
+    const short = {
+      firstRunDay: WEDNESDAY - 30,
+      fitness: 22,
+      form: -26,
+      weekStartFitness: 20,
+      fourWeeksBeforeFitness: 0,
+      weekBudget: 300,
+    };
+    expect(suggest(short).loadLeft).toBe(300);
+    expect(idsOf(suggest(short))).toEqual(["tempo", "easy"]);
+    expect(idsOf(suggest({ ...short, firstRunDay: WEDNESDAY - 27 }))).toEqual(["easy"]);
+    expect(suggest({ ...short, firstRunDay: null }).loadLeft).toBeLessThan(300);
+    expect(idsOf(suggest({ ...short, firstRunDay: null }))[0]).toBe("recovery");
   });
 
   it("T4: puts the long run first on a weekend day", () => {

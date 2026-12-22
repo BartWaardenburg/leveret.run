@@ -14,8 +14,11 @@ const LONG_TAPER_FROM_M = 15_000;
 /** The build phase as a share of the weeks before the peak. */
 const BUILD_SHARE = 0.45;
 
-/** Each fourth week of base and build is a deload week. */
+/** Three loading weeks and one deload week, counted back from the last week before the taper. */
 const DELOAD_EVERY = 4;
+
+/** The first weeks of a plan, which are never a deload week. */
+const WEEKS_BEFORE_DELOAD = 2;
 
 const SUNDAY = 6;
 
@@ -66,6 +69,10 @@ export const planPhases = (weeks: number, raceDistanceM: number): ReadonlyArray<
   ];
 };
 
+/** Tells if a week before the taper is a deload week. `loadingEnd` is the index of the first taper week. */
+const isDeloadWeek = (index: number, loadingEnd: number): boolean =>
+  index >= WEEKS_BEFORE_DELOAD && (loadingEnd - index) % DELOAD_EVERY === 0;
+
 const roleOf = (phases: ReadonlyArray<PlanPhase>, phase: PlanPhase, index: number): WeekRole => {
   switch (phase) {
     case "race":
@@ -75,7 +82,7 @@ const roleOf = (phases: ReadonlyArray<PlanPhase>, phase: PlanPhase, index: numbe
     case "base":
     case "build":
     case "peak":
-      return phase !== "peak" && (index + 1) % DELOAD_EVERY === 0
+      return isDeloadWeek(index, phases.indexOf("taper"))
         ? { kind: "deload" }
         : { kind: "normal", weeksToRace: phases.length - index };
   }
@@ -125,18 +132,20 @@ const frequentWeekdays = (days: ReadonlyArray<number>): ReadonlyArray<number> =>
 /**
  * The run days of a runner from the days with a run and the days with a long
  * run of the 8 weeks before `thisMonday`: the usual number of days per week,
- * and the weekdays with the most runs.
+ * and the weekdays with the most runs. A shorter history has `weeks` full
+ * weeks, and only those give the number of days.
  */
 export const usualRunDays = (
   runDays: ReadonlyArray<number>,
   longRunDays: ReadonlyArray<number>,
   thisMonday: number,
+  weeks: number = RUN_DAY_WEEKS,
 ): RunDays => {
   const inWindow = (day: number): boolean =>
     day < thisMonday && day >= thisMonday - RUN_DAY_WEEKS * DAYS_PER_WEEK;
   const days = Arr.filter(Arr.dedupe(runDays), inWindow);
   const longDays = Arr.filter(Arr.dedupe(longRunDays), inWindow);
-  const perWeek = Arr.makeBy(RUN_DAY_WEEKS, (index) =>
+  const perWeek = Arr.makeBy(weeks, (index) =>
     countOf(days, (day) => mondayOf(day) === thisMonday - (index + 1) * DAYS_PER_WEEK),
   );
   const count = Math.min(MAX_RUN_DAYS, Math.max(MIN_RUN_DAYS, Math.round(median(perWeek))));

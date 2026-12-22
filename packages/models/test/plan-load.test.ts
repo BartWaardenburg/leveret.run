@@ -3,7 +3,14 @@ import * as Arr from "effect/Array";
 import { computeFitnessSeries } from "../src/Fitness.ts";
 import { formatEpochDayToIsoDate, parseIsoDateToEpochDay } from "../src/IsoDate.ts";
 import { type Adaptation, adaptationOfWeek } from "../src/PlanAdaptation.ts";
-import { addableLoad, askedLoad, fitnessAfter, startLoadPath } from "../src/PlanLoad.ts";
+import {
+  addableLoad,
+  askedLoad,
+  fitnessAfter,
+  hasShortHistory,
+  settledAverage,
+  startLoadPath,
+} from "../src/PlanLoad.ts";
 
 const NO_RUNS = [0, 0, 0, 0, 0, 0, 0];
 
@@ -34,6 +41,30 @@ describe("the load limit of a plan week", () => {
   it("allows nothing when the runs of the runner are already above the limit", () => {
     const loads = [300, 300, 0, 0, 0, 0, 0];
     expect(addableLoad({ weekStart: 40, fourWeeksBefore: 40 }, loads)).toBe(0);
+  });
+});
+
+describe("a short history", () => {
+  const fitnessOn = (day: number): number =>
+    fitnessAfter(
+      0,
+      Arr.makeBy(day, () => 1),
+    );
+
+  it("raises fitness by 0.35 of the daily load up to day 42, and by 0.18 up to day 70", () => {
+    expect(fitnessOn(42) - fitnessOn(14)).toBeCloseTo(0.349, 3);
+    expect(fitnessOn(70) - fitnessOn(42)).toBeCloseTo(0.179, 3);
+  });
+
+  it("ends 70 days after the first run", () => {
+    expect(hasShortHistory(931, 1000)).toBe(true);
+    expect(hasShortHistory(930, 1000)).toBe(false);
+    expect(hasShortHistory(null, 1000)).toBe(false);
+  });
+
+  it("gives a constant load as the settled average", () => {
+    expect(settledAverage(fitnessOn(21) * 40, 21, 42)).toBeCloseTo(40, 9);
+    expect(settledAverage(12, 0, 42)).toBe(12);
   });
 });
 

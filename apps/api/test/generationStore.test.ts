@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { addDays } from "../src/time/localDate.ts";
 import { createRoute, updateSettings } from "../src/userStore/entities.ts";
-import { generatePlan } from "../src/userStore/generation.ts";
+import { generatePlan, suggestForDay } from "../src/userStore/generation.ts";
 import { getPlan, putPlan } from "../src/userStore/plan.ts";
 import { preparedRunIdOf } from "../src/userStore/runLink.ts";
 import {
@@ -547,6 +547,67 @@ describe("a refusal", () => {
       const { added } = yield* generate(sql);
       expect(added.length).toBeGreaterThan(20);
       expect(Arr.every(added, (run) => run.family === "easy")).toBe(true);
+    }).pipe(at),
+  );
+});
+
+describe("the history before a plan", () => {
+  /** Easy runs on Tuesday, Thursday, Saturday and Sunday, with a load of about 300 a week. */
+  const recordWeeks = (sql: UserStoreSql, weeksBack: ReadonlyArray<number>) =>
+    Effect.forEach(
+      Arr.flatMap(weeksBack, (back) =>
+        Arr.map([1, 3, 5, 6], (weekday) => addDays(MONDAY, weekday - 7 * back)),
+      ),
+      (date) => recordRun(sql, easyRun(date, 92)),
+    );
+  const storeWith = Effect.fnUntraced(function* (weeksBack: ReadonlyArray<number>) {
+    const sql = yield* openMemoryStore;
+    yield* updateSettings(sql, { cpMode: "manual", manualCpWatts: 270 }, null);
+    yield* recordWeeks(sql, weeksBack);
+    yield* setPlan(sql, HALF_MARATHON);
+    return sql;
+  });
+  /** The budget and the number of run days of the first full week. */
+  const nextWeekOf = Effect.fnUntraced(function* (sql: UserStoreSql) {
+    const { added, plan } = yield* generate(sql);
+    const nextWeek = Arr.filter(
+      added,
+      ({ date }) => date >= addDays(MONDAY, 7) && date < addDays(MONDAY, 14),
+    );
+    return { budget: plan.blockWeeks[1]?.loadBudget ?? 0, runs: nextWeek.length };
+  });
+
+  it.effect("starts at the mean load of 3 weeks, with the usual run days", () =>
+    Effect.gen(function* () {
+      const { budget, runs } = yield* nextWeekOf(yield* storeWith([1, 2, 3]));
+      expect(budget).toBeGreaterThan(270);
+      expect(budget).toBeLessThanOrEqual(320);
+      expect(runs).toBe(4);
+    }).pipe(at),
+  );
+
+  it.effect("starts low with 10 days of data", () =>
+    Effect.gen(function* () {
+      const sql = yield* storeWith([1]);
+      yield* recordRun(sql, easyRun(addDays(MONDAY, -10), 92));
+      const { budget } = yield* nextWeekOf(sql);
+      expect(budget).toBeLessThan(120);
+    }).pipe(at),
+  );
+
+  it.effect("is not short after a gap of months", () =>
+    Effect.gen(function* () {
+      const { budget } = yield* nextWeekOf(yield* storeWith([1, 2, 3, 30, 31]));
+      expect(budget).toBeLessThan(270);
+    }).pipe(at),
+  );
+
+  it.effect("gives a suggestion without a plan the mean load as its budget", () =>
+    Effect.gen(function* () {
+      const loadLeftOf = (sql: UserStoreSql) =>
+        Effect.map(suggestForDay(sql, null, NOW), (answer) => answer?.weekLoadLeft);
+      expect(yield* loadLeftOf(yield* storeWith([1, 2, 3]))).toBeGreaterThan(290);
+      expect(yield* loadLeftOf(yield* storeWith([1]))).toBeLessThan(120);
     }).pipe(at),
   );
 });
