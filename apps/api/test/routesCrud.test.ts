@@ -298,15 +298,19 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
         );
         expect(deletedRun.deletedRunId).toBe("run-http-1");
 
-        const missingDeleteRes = yield* Effect.promise(() =>
-          app.handler(
-            new Request("http://localhost/runs/run-http-1", {
-              method: "DELETE",
-              headers: authHeaders,
-            }),
-          ),
-        );
-        expect(missingDeleteRes.status).toBe(404);
+        const deleteAgain = (runId: string) =>
+          Effect.promise(() =>
+            app.handler(
+              new Request(`http://localhost/runs/${runId}`, {
+                method: "DELETE",
+                headers: authHeaders,
+              }),
+            ),
+          );
+        const repeatedDeleteRes = yield* deleteAgain("run-http-1");
+        expect(repeatedDeleteRes.status).toBe(200);
+        expect(yield* Effect.promise(() => repeatedDeleteRes.json())).toEqual(deletedRun);
+        expect((yield* deleteAgain("run-unknown")).status).toBe(404);
       }).pipe(Effect.scoped),
   );
 

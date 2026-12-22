@@ -2,10 +2,10 @@ import type { UploadRecordingRequest } from "@leveret/contract/Recording";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import type { ApiBackend } from "../src/http/routes.ts";
-import type { UserStoreSql } from "../src/userStore/schema.ts";
+import { DeletedRunIdError, type UserStoreSql } from "../src/userStore/schema.ts";
 import {
   deleteRun,
-  getRun,
+  getImportRunId,
   purgeUserStoreData,
   readSnapshot,
   recordRun,
@@ -159,23 +159,21 @@ describe("a recording of a deleted run", () => {
   );
 });
 
-describe("an import of a deleted run", () => {
-  it.effect("creates the run again without a plan link, and a second delete works", () =>
+describe("the store after a delete of a run", () => {
+  it.effect("refuses the identifier for an import and gives the next free one", () =>
     Effect.gen(function* () {
-      const { call, put, sql } = yield* openPlannedApi();
+      const sql = yield* openMemoryStore;
       const input = runInput("run-1", "2026-12-21T07:00:00Z");
-      const imported = Effect.orDie(recordRun(sql, input));
-      yield* imported;
-      yield* put(
-        "/scheduled-runs/s",
-        runRequest("2026-12-21", 1, { link: { type: "run", runId: "run-1" } }),
+      yield* recordRun(sql, input);
+      expect(yield* getImportRunId(sql, "run-1")).toBe("run-1");
+      const deleted = yield* deleteRun(sql, "run-1");
+      expect(yield* getImportRunId(sql, "run-1")).toBe("run-1_2");
+      const before = yield* readSnapshot(sql);
+      expect(yield* Effect.flip(recordRun(sql, input))).toEqual(
+        new DeletedRunIdError({ runId: "run-1" }),
       );
-      expect((yield* call(FULL, "DELETE", RUN)).status).toBe(200);
-      expect(yield* imported).toMatchObject({ runId: "run-1", deduplicated: false });
-      expect((yield* Effect.orDie(getRun(sql, "run-1")))?.scheduledRunId).toBeNull();
-      expect((yield* storedRows(sql)).linked).toEqual([]);
-      expect((yield* call(FULL, "DELETE", RUN)).status).toBe(200);
-      expect((yield* storedRows(sql)).runs).toEqual([]);
+      expect(yield* deleteRun(sql, "run-1")).toEqual(deleted);
+      expect(yield* readSnapshot(sql)).toEqual(before);
     }).pipe(Effect.scoped),
   );
 

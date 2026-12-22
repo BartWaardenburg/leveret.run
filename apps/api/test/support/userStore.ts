@@ -42,6 +42,7 @@ import {
   listScheduledRuns,
 } from "../../src/userStore/scheduledRuns.ts";
 import {
+  DeletedRunIdError,
   PlanWriteError,
   type SqlParam,
   type SqlRow,
@@ -54,6 +55,7 @@ import {
 import {
   deleteRun,
   getFitnessReport,
+  getImportRunId,
   getRecordingHash,
   getRun,
   listRuns,
@@ -208,6 +210,9 @@ const toPlanFailure = (error: unknown): PlanWriteError | InternalError =>
 const toSettingsFailure = (error: unknown): StaleZoneFillError | InternalError =>
   Schema.is(StaleZoneFillError)(error) ? error : new InternalError({ message: String(error) });
 
+const toRecordFailure = (error: unknown): DeletedRunIdError | InternalError =>
+  Schema.is(DeletedRunIdError)(error) ? error : new InternalError({ message: String(error) });
+
 /** Sets the time zone and fills the runs without one. Their loads are scaled, not computed. */
 export const setTimeZone = (
   sql: UserStoreSql,
@@ -297,7 +302,9 @@ export const makeSqliteBackend = (
         objects.delete(key);
         deletedKeys?.push(key);
       }),
-    recordRun: (userId, input) => mapStoreError(recordRun(storeOf(userId), input)),
+    getImportRunId: (userId, baseId) => mapStoreError(getImportRunId(storeOf(userId), baseId)),
+    recordRun: (userId, input) =>
+      recordRun(storeOf(userId), input).pipe(Effect.mapError(toRecordFailure)),
     recordWatchRecording: (userId, input) =>
       mapStoreError(recordWatchRecording(storeOf(userId), input)),
     listRuns: (userId) => mapStoreError(listRuns(storeOf(userId))),

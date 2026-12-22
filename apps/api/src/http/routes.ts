@@ -90,7 +90,9 @@ import { toPlannedForRun } from "../plan/present.ts";
 import { noWeather, type WeatherLookup } from "../weather/WeatherKit.ts";
 import { planInputProblem, settingsInputProblem, toRunSummary } from "./documents.ts";
 import type { TileBackend } from "./tileRoutes.ts";
+import { DeletedRunIdError } from "../userStore/schema.ts";
 import type {
+  DeletedRun,
   DeleteEntityResult,
   ExportSource,
   OriginalRunSummary,
@@ -132,10 +134,12 @@ export interface ApiBackend {
   ) => Effect.Effect<void, InternalError>;
   readonly getRunObject: (key: string) => Effect.Effect<Uint8Array | null, InternalError>;
   readonly deleteRunObject: (key: string) => Effect.Effect<void, InternalError>;
+  /** The identifier for an import. It is never one of a deleted run. */
+  readonly getImportRunId: (userId: string, baseId: string) => Effect.Effect<string, InternalError>;
   readonly recordRun: (
     userId: string,
     input: RecordRunInput,
-  ) => Effect.Effect<RecordRunResult, InternalError>;
+  ) => Effect.Effect<RecordRunResult, DeletedRunIdError | InternalError>;
   readonly recordWatchRecording: (
     userId: string,
     input: RecordRunInput,
@@ -164,7 +168,7 @@ export interface ApiBackend {
   readonly deleteRun: (
     userId: string,
     runId: string,
-  ) => Effect.Effect<DeleteEntityResult | null, InternalError>;
+  ) => Effect.Effect<DeletedRun | null, InternalError>;
   readonly getFitnessReport: (userId: string) => Effect.Effect<StoredFitnessReport, InternalError>;
   readonly getRecords: (
     userId: string,
@@ -491,6 +495,9 @@ const enrichRunWeather = (
     );
 };
 
+/** The number of times that an import asks for another identifier after a delete of its run. */
+const DELETED_RUN_ID_RETRIES = 2;
+
 /** The original file of an imported run: its bytes and its file ending, for example `fit.gz`. */
 interface ImportedOriginal {
   readonly bytes: Uint8Array;
@@ -500,7 +507,8 @@ interface ImportedOriginal {
 /**
  * Stores a parsed run: the original file and the column samples in R2, and
  * the summary in the user store, which applies the ADR 0008 duplicate rule.
- * A new run gets its weather.
+ * A new run gets its weather. A delete can close the identifier before the
+ * store write: the import then removes its objects and takes the next one.
  */
 const ingestParsedRun = (
   backend: ApiBackend,
@@ -524,34 +532,9 @@ const ingestParsedRun = (
     const sourceHash = yield* sha256HexString(parsed.sourceId).pipe(
       Effect.mapError((error) => new InternalError({ message: error.message })),
     );
-    const runId = `run_${Str.slice(0, 16)(sourceHash)}`;
-    const originalObjectKey = `${userId}/runs/${runId}/${originalSha256}.${original.extension}`;
-    const sampleObjectKey = `${userId}/runs/${runId}/${encoded.sha256}.bin`;
-
-    yield* backend.putRunObjectCreateOnly(
-      originalObjectKey,
-      original.bytes,
-      "application/octet-stream",
-    );
-    yield* backend.putRunObjectCreateOnly(
-      sampleObjectKey,
-      encoded.bytes,
-      "application/octet-stream",
-    );
-
-    const runDate = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(parsed.startedAtMs));
-    const bestEfforts = extractRunBestEfforts({
-      runId,
-      date: runDate,
-      elapsedSec: parsed.columns.elapsedSec,
-      distanceM: parsed.columns.distanceM,
-      powerW: parsed.columns.powerW,
-      heartRateBpm: parsed.columns.heartRateBpm,
-    });
     const steady = computeSteadyEfficiency(parsed.columns.powerW, parsed.columns.heartRateBpm);
 
-    const stored = yield* backend.recordRun(userId, {
-      id: runId,
+    const summary = {
       sourceId: parsed.sourceId,
       filename: options.filename,
       startedAt: parsed.startedAtMs,
@@ -567,17 +550,63 @@ const ingestParsedRun = (
       strydCpWatts: options.strydCpWatts,
       signature64: parsed.signature64,
       bestPowers: parsed.bestPowers,
-      bestEfforts,
       decouplingPct: steady?.decouplingPct ?? null,
       efficiencyWPerBpm: steady?.efficiencyWPerBpm ?? null,
       ...(options.title === undefined ? {} : { title: options.title }),
       powerW: parsed.columns.powerW,
-      sampleObjectKey,
       sampleSha256: encoded.sha256,
-      originalObjectKey,
       originalSha256,
       timeZone: options.timeZone,
+    };
+
+    const attempt = Effect.gen(function* () {
+      const runId = yield* backend.getImportRunId(userId, `run_${Str.slice(0, 16)(sourceHash)}`);
+      const originalObjectKey = `${userId}/runs/${runId}/${originalSha256}.${original.extension}`;
+      const sampleObjectKey = `${userId}/runs/${runId}/${encoded.sha256}.bin`;
+      yield* backend.putRunObjectCreateOnly(
+        originalObjectKey,
+        original.bytes,
+        "application/octet-stream",
+      );
+      yield* backend.putRunObjectCreateOnly(
+        sampleObjectKey,
+        encoded.bytes,
+        "application/octet-stream",
+      );
+      const bestEfforts = extractRunBestEfforts({
+        runId,
+        date: DateTime.formatIsoDateUtc(DateTime.makeUnsafe(parsed.startedAtMs)),
+        elapsedSec: parsed.columns.elapsedSec,
+        distanceM: parsed.columns.distanceM,
+        powerW: parsed.columns.powerW,
+        heartRateBpm: parsed.columns.heartRateBpm,
+      });
+      return yield* backend
+        .recordRun(userId, {
+          ...summary,
+          id: runId,
+          bestEfforts,
+          sampleObjectKey,
+          originalObjectKey,
+        })
+        .pipe(
+          Effect.tapError((error) =>
+            Schema.is(DeletedRunIdError)(error)
+              ? Effect.forEach([originalObjectKey, sampleObjectKey], backend.deleteRunObject, {
+                  discard: true,
+                })
+              : Effect.void,
+          ),
+        );
     });
+    const stored = yield* attempt.pipe(
+      Effect.retry({ times: DELETED_RUN_ID_RETRIES, while: Schema.is(DeletedRunIdError) }),
+      Effect.mapError((error) =>
+        Schema.is(DeletedRunIdError)(error)
+          ? new InternalError({ message: "The run changed during this request. Try again." })
+          : error,
+      ),
+    );
     if (!stored.deduplicated) {
       yield* enrichRunWeather(backend, userId, stored.runId, parsed.columns, parsed.startedAtMs);
     }
@@ -1057,18 +1086,11 @@ export const makeApiRoutes = (
       .handle("remove", ({ params }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const existing = yield* backend.getRun(session.userId, params.runId);
-          if (existing === null) {
-            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
-          }
           const deleted = yield* backend.deleteRun(session.userId, params.runId);
           if (deleted === null) {
             return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
           }
-          yield* backend.deleteRunObject(existing.sampleObjectKey);
-          if (existing.originalObjectKey !== existing.sampleObjectKey) {
-            yield* backend.deleteRunObject(existing.originalObjectKey);
-          }
+          yield* Effect.forEach(deleted.objectKeys, backend.deleteRunObject, { discard: true });
           return {
             version: RUN_DOCUMENT_VERSION,
             deletedRunId: deleted.deletedId,
@@ -1803,6 +1825,8 @@ const unauthenticatedBackend: ApiBackend = {
     Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
   deleteRunObject: () =>
     Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
+  getImportRunId: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   recordRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   recordWatchRecording: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),

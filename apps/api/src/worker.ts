@@ -41,7 +41,12 @@ import { routingConfig } from "./routing/config.ts";
 import { makeRouteService } from "./routing/service.ts";
 import { fetchValhallaSend, makeValhallaClient } from "./routing/valhalla.ts";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
-import { PlanWriteError, StaleZoneFillError, UserStoreError } from "./userStore/schema.ts";
+import {
+  DeletedRunIdError,
+  PlanWriteError,
+  StaleZoneFillError,
+  UserStoreError,
+} from "./userStore/schema.ts";
 import { UserStore, UserStoreLive } from "./UserStore.ts";
 import { makeWeatherKit, noWeather, weatherKitConfig } from "./weather/WeatherKit.ts";
 
@@ -319,12 +324,24 @@ export default class Api extends Cloudflare.Worker<Api>()(
           Effect.mapError((error) => new InternalError({ message: String(error) })),
           Effect.provideContext(context),
         ),
+      getImportRunId: (userId, baseId) =>
+        userStores
+          .getByName(userId)
+          .getImportRunId(baseId)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       recordRun: (userId, input) =>
         userStores
           .getByName(userId)
           .recordRun(input)
           .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.mapError((error) =>
+              Schema.is(DeletedRunIdError)(error)
+                ? error
+                : new InternalError({ message: String(error) }),
+            ),
             Effect.provideContext(context),
           ),
       recordWatchRecording: (userId, input) =>

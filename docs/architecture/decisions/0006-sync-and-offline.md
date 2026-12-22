@@ -57,10 +57,14 @@ The same run identifier with another hash gets a refusal (409). The watch keeps 
 
 A deleted run stays deleted, also when the watch or the phone sends its recording again:
 
-- A delete of a run leaves a tombstone with the run identifier, the hash of the original and the `changeSeq` of the delete.
+- A delete of a run leaves a tombstone with the run identifier, the hash of the original, the keys of its objects and the `changeSeq` of the delete.
+- No later run gets the identifier of a deleted run. So a late step or a repeat of the old delete cannot reach a newer run.
+- A repeated delete gives 200 and the `changeSeq` of the first delete. It writes nothing in the store, and it removes the objects again. An unknown identifier gives 404.
 - The same recording gets the normal receipt with `deduplicated: true`, and the server stores nothing. So the watch and the phone remove their file.
 - A recording with the identifier of a deleted run and another hash gets 409.
-- A file import (FIT, Strava) has no recording identifier. It can create the run again, and it never sets a plan link.
+- A file import (FIT, Strava) has no recording identifier, so it can import the run again. It never sets a plan link.
+- The identifier of an import is `run_<hash of the source>`. After a delete it is the first of `run_<hash>_2`, `run_<hash>_3` and so on without a tombstone.
+- The Worker asks the store for this identifier before it writes the objects. When a delete closes the identifier before the store write, the store refuses the run. The Worker then removes its objects and asks again, 3 attempts at most.
 - The purge of the account removes the tombstones.
 
 The ingest workflow has these steps:

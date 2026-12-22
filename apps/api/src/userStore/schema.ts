@@ -262,6 +262,11 @@ export interface DeleteEntityResult {
   readonly changeSeq: number;
 }
 
+/** A deleted run, and the R2 objects that no run uses after the delete. */
+export interface DeletedRun extends DeleteEntityResult {
+  readonly objectKeys: ReadonlyArray<string>;
+}
+
 export interface StoredRecordsReport {
   readonly year: number;
   readonly distances: ReadonlyArray<DistanceRecords>;
@@ -310,6 +315,12 @@ export interface DateRange {
   readonly from: string;
   readonly to: string;
 }
+
+/** The runner deleted the run with this identifier, so no other run can take it. */
+export class DeletedRunIdError extends Schema.TaggedError<DeletedRunIdError>()(
+  "@leveret/api/DeletedRunIdError",
+  { runId: Schema.String },
+) {}
 
 /** The store changed after the caller read the runs of a zone fill, so the fill wrote nothing. */
 export class StaleZoneFillError extends Schema.TaggedError<StaleZoneFillError>()(
@@ -397,8 +408,9 @@ export const LATEST_SCHEMA_VERSION = 10;
  * Version 9 adds the control points, the watch line, the elevation profile and the routing
  * preference of a drawn route to `routes`.
  * Version 10 replaces `workouts` and `planned_runs` with the saved workouts and `scheduled_runs`,
- * adds the tombstones of deleted scheduled runs and of deleted runs, and adds the plan link, the time zone and the local date to `runs`, and the time zone and the
- * power zone boundaries to `user_settings`.
+ * adds the tombstones of deleted scheduled runs and of deleted runs, adds the plan link, the time
+ * zone and the local date to `runs`, and adds the time zone and the power zone boundaries to
+ * `user_settings`.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -660,6 +672,8 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       `CREATE TABLE deleted_runs (
         id TEXT PRIMARY KEY NOT NULL,
         original_sha256 TEXT NOT NULL,
+        original_object_key TEXT NOT NULL,
+        sample_object_key TEXT NOT NULL,
         deleted_at INTEGER NOT NULL,
         change_seq INTEGER NOT NULL
       ) STRICT`,

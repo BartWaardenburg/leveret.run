@@ -16,7 +16,8 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   type BestPowerInput,
-  type DeleteEntityResult,
+  type DeletedRun,
+  DeletedRunIdError,
   LATEST_SCHEMA_VERSION,
   type MigrateResult,
   type RecordRunInput,
@@ -120,6 +121,12 @@ const RawKnownRecordingRow = Schema.Struct({
   original_sha256: Schema.String,
   change_seq: Schema.Finite,
   deleted: Schema.Finite,
+});
+
+const RawDeletedRunRow = Schema.Struct({
+  original_object_key: Schema.String,
+  sample_object_key: Schema.String,
+  change_seq: Schema.Finite,
 });
 
 const RawFitnessDailyRow = Schema.Struct({
@@ -638,19 +645,70 @@ const insertRunAndUpdateFitness = <R>(
     return changeSeq;
   });
 
+/** The tombstone of a deleted run, or `null` when no run with this identifier was deleted. */
+const findDeletedRun = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+): Effect.Effect<DeletedRun | null, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const first = Arr.head(
+      yield* sql.exec(
+        "SELECT original_object_key, sample_object_key, change_seq FROM deleted_runs WHERE id = ?",
+        [runId],
+      ),
+    );
+    if (Option.isNone(first)) {
+      return null;
+    }
+    const row = yield* decodeRow(RawDeletedRunRow, "findDeletedRun", first.value);
+    return {
+      deletedId: runId,
+      changeSeq: row.change_seq,
+      objectKeys: Arr.dedupe([row.sample_object_key, row.original_object_key]),
+    };
+  });
+
+/**
+ * The identifier for an import: `baseId`, or after a delete the first of
+ * `<baseId>_2`, `<baseId>_3` and so on without a tombstone. The same store
+ * gives the same identifier, so a repeated import meets its own objects.
+ */
+export const getImportRunId = <R>(
+  sql: UserStoreSql<R>,
+  baseId: string,
+): Effect.Effect<string, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      let runId = baseId;
+      for (let next = 2; (yield* findDeletedRun(sql, runId)) !== null; next += 1) {
+        runId = `${baseId}_${next}`;
+      }
+      return runId;
+    }),
+  );
+
 /**
  * Records a parsed run inside the user store, applying the ADR 0008 duplicate
  * matching rule (identical `source_id`, or within 60 seconds with overlap).
  * When a duplicate already exists, returns its id and `deduplicated: true`
- * without mutating state.
+ * without mutating state. The identifier of a deleted run is refused before the
+ * duplicate rule, so the caller always removes the objects under it.
  */
 export const recordRun = <R>(
   sql: UserStoreSql<R>,
   input: RecordRunInput,
-): Effect.Effect<RecordRunResult, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<
+  RecordRunResult,
+  DeletedRunIdError | UserStoreError | UserStoreMigrationError,
+  R
+> =>
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+      if ((yield* findDeletedRun(sql, input.id)) !== null) {
+        return yield* new DeletedRunIdError({ runId: input.id });
+      }
       const existingRows = yield* sql.exec(
         "SELECT id, source_id, started_at, duration_sec, change_seq FROM runs",
       );
@@ -694,7 +752,7 @@ interface KnownRecording {
   readonly deleted: boolean;
 }
 
-/** A stored run wins from its tombstone: an import can create a deleted run again. */
+/** Finds an identifier in the runs or in the tombstones. It is never in both. */
 const findRecording = <R>(
   sql: UserStoreSql<R>,
   runId: string,
@@ -704,8 +762,7 @@ const findRecording = <R>(
       yield* sql.exec(
         `SELECT original_sha256, change_seq, 0 AS deleted FROM runs WHERE id = ?
          UNION ALL
-         SELECT original_sha256, change_seq, 1 AS deleted FROM deleted_runs WHERE id = ?
-         ORDER BY deleted ASC LIMIT 1`,
+         SELECT original_sha256, change_seq, 1 AS deleted FROM deleted_runs WHERE id = ?`,
         [runId, runId],
       ),
     );
@@ -1047,12 +1104,13 @@ const recomputeCpAndLoadFromDate = <R>(
 /**
  * Deletes a run and its derived rows, plans its scheduled run again,
  * recomputes CP, load, and `fitness_daily`, and advances `change_seq`. The
- * tombstone keeps the hash of the original for a late repeat of the upload.
+ * tombstone keeps the hash of the original for a late repeat of the upload. A
+ * repeated delete writes nothing and gives the result of the first one.
  */
 export const deleteRun = <R>(
   sql: UserStoreSql<R>,
   runId: string,
-): Effect.Effect<DeleteEntityResult | null, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<DeletedRun | null, UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
@@ -1061,7 +1119,7 @@ export const deleteRun = <R>(
         [runId],
       );
       if (existingRows.length === 0) {
-        return null;
+        return yield* findDeletedRun(sql, runId);
       }
       const deletedRow = yield* decodeRow(RunDateRow, "deleteRun.existing", existingRows[0]);
       const deletedDate = runDayOf(deletedRow, yield* readTimeZone(sql));
@@ -1073,14 +1131,17 @@ export const deleteRun = <R>(
       yield* sql.exec("DELETE FROM run_step_results WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM cp_history WHERE run_id = ?", [runId]);
       yield* sql.exec(
-        `INSERT OR REPLACE INTO deleted_runs (id, original_sha256, deleted_at, change_seq)
-         SELECT id, original_sha256, ?, ? FROM runs WHERE id = ?`,
+        `INSERT INTO deleted_runs (
+           id, original_sha256, original_object_key, sample_object_key, deleted_at, change_seq
+         )
+         SELECT id, original_sha256, original_object_key, sample_object_key, ?, ?
+         FROM runs WHERE id = ?`,
         [yield* Clock.currentTimeMillis, changeSeq, runId],
       );
       yield* sql.exec("DELETE FROM runs WHERE id = ?", [runId]);
       yield* recomputeCpAndLoadFromDate(sql, deletedDate, changeSeq);
       yield* recomputeFitnessDaily(sql, changeSeq);
-      return { deletedId: runId, changeSeq };
+      return yield* findDeletedRun(sql, runId);
     }),
   );
 

@@ -43,6 +43,8 @@ import {
   type RecordRunResult,
   type RecordWatchRecordingResult,
   type RunDocumentSource,
+  DeletedRunIdError,
+  type DeletedRun,
   type SqlParam,
   StaleZoneFillError,
   type StoredAccountDeletionState,
@@ -70,6 +72,7 @@ import {
 import {
   deleteRun,
   getFitnessReport,
+  getImportRunId,
   getRecordingHash,
   getRun,
   listRuns,
@@ -92,9 +95,16 @@ interface UserStoreShape {
   readonly snapshot: (
     targetVersion?: number,
   ) => Effect.Effect<UserStoreSnapshot, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly getImportRunId: (
+    baseId: string,
+  ) => Effect.Effect<string, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly recordRun: (
     input: RecordRunInput,
-  ) => Effect.Effect<RecordRunResult, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  ) => Effect.Effect<
+    RecordRunResult,
+    DeletedRunIdError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly recordWatchRecording: (
     input: RecordRunInput,
   ) => Effect.Effect<
@@ -132,11 +142,7 @@ interface UserStoreShape {
   ) => Effect.Effect<StoredRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly deleteRun: (
     runId: string,
-  ) => Effect.Effect<
-    DeleteEntityResult | null,
-    UserStoreError | UserStoreMigrationError,
-    RuntimeContext
-  >;
+  ) => Effect.Effect<DeletedRun | null, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly getFitnessReport: () => Effect.Effect<
     StoredFitnessReport,
     UserStoreError | UserStoreMigrationError,
@@ -293,7 +299,13 @@ interface UserStoreShape {
  * and schema migrations upgrade each store on its next access.
  */
 export class UserStore extends Cloudflare.DurableObject<UserStore, UserStoreShape>()("UserStore", {
-  errors: [PlanWriteError, StaleZoneFillError, UserStoreError, UserStoreMigrationError],
+  errors: [
+    DeletedRunIdError,
+    PlanWriteError,
+    StaleZoneFillError,
+    UserStoreError,
+    UserStoreMigrationError,
+  ],
 }) {}
 
 type DurableStorage = Effect.Success<typeof Cloudflare.DurableObjectState>["storage"];
@@ -332,6 +344,7 @@ export const UserStoreLive = UserStore.make(
       return {
         migrate: (targetVersion) => migrateStore(sql, targetVersion),
         snapshot: (targetVersion) => readSnapshot(sql, targetVersion),
+        getImportRunId: (baseId) => getImportRunId(sql, baseId),
         recordRun: (input) => recordRun(sql, input),
         recordWatchRecording: (input) => recordWatchRecording(sql, input),
         listRuns: () => listRuns(sql),
