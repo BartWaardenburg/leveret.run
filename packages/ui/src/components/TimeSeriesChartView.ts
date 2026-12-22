@@ -117,7 +117,6 @@ type Dragging = Extract<Drag, { readonly _tag: "Dragging" }>;
 const PointerStep = Schema.Struct({
   phase: Schema.Literals(["press", "move", "release", "cancel"]),
   pointerId: Schema.Int,
-  touch: Schema.Boolean,
   slot: Schema.Int,
   x: Schema.Finite,
 });
@@ -148,6 +147,7 @@ const ChartMessage = UiSchema.TaggedEnum({
   Hovered: { slot: Schema.Int, x: Schema.Finite },
   Pointed: { step: PointerStep },
   Placed: { step: PointerStep, place: Schema.NullOr(PlotPlace) },
+  PressedBeside: { pointerId: Schema.Int },
   Left: { touch: Schema.Boolean },
   PressedKey: { key: Schema.String, shift: Schema.Boolean, slots: Schema.Int },
 });
@@ -1049,10 +1049,14 @@ const moveDrag = (
     : releaseDrag(model, drag, place, step.x, duration);
 };
 
+/** Tells if the drag belongs to another pointer. */
+const isOtherDrag = (drag: Drag, pointerId: number): drag is Dragging =>
+  drag._tag === "Dragging" && drag.pointerId !== pointerId;
+
 /**
  * The model after a pointer step with the plot at `place`. During a drag the
- * chart ignores the steps of another pointer, but a second finger cancels
- * the drag, because two fingers zoom the page.
+ * press of another pointer cancels the drag, because two fingers zoom the
+ * page. The chart ignores the other steps of that pointer.
  */
 const pointerStep = (
   model: ChartModel,
@@ -1062,8 +1066,8 @@ const pointerStep = (
   selection: ChartRange | null,
 ): DragResult => {
   const drag = model.drag;
-  if (drag._tag === "Dragging" && drag.pointerId !== step.pointerId) {
-    return step.phase === "press" && step.touch ? cancelDrag(drag) : { model, events: [] };
+  if (isOtherDrag(drag, step.pointerId)) {
+    return step.phase === "press" ? cancelDrag(drag) : { model, events: [] };
   }
   if (step.phase === "press") {
     return pressPlot(model, step, place, duration, selection);
@@ -1122,8 +1126,28 @@ const keyRangeEvent = (anchor: number | null, range: ChartRange | null): ChartEv
 const pointed = (
   phase: PointerStep["phase"],
   slot: number,
-  { pointerId, pointerType, x }: Html.PointerPayload,
-) => ChartMessage.Pointed({ step: { phase, pointerId, touch: pointerType === "touch", slot, x } });
+  { pointerId, x }: Html.PointerPayload,
+) => ChartMessage.Pointed({ step: { phase, pointerId, slot, x } });
+
+/**
+ * The transparent area under the time slots. It takes each press beside the
+ * plot, for example on the time axis, so a second pointer there also cancels
+ * the drag.
+ */
+const besideArea = (h: Html.H<typeof ChartMessage.Type>, frame: ChartFrame) =>
+  frame.slots === 0
+    ? null
+    : h.rect
+        .attrs({
+          "aria-hidden": "true",
+          x: "0",
+          y: "0",
+          width: String(frame.width),
+          height: String(frame.height),
+          fill: "transparent",
+          "data-beside": "",
+        })
+        .on("pointerdown", ({ pointerId }) => ChartMessage.PressedBeside({ pointerId }));
 
 /**
  * The transparent hit area of each time slot. A pointer over one, or a tap
@@ -1152,7 +1176,10 @@ const hitSlots = (h: Html.H<typeof ChartMessage.Type>, frame: ChartFrame, drag: 
               .on("pointerenter", ({ x }) => ChartMessage.Hovered({ slot, x }))
               .on(
                 "pointerdown",
-                (pointer) => (pointer.button === 0 ? pointed("press", slot, pointer) : undefined),
+                (pointer) =>
+                  pointer.button === 0 || isOtherDrag(drag, pointer.pointerId)
+                    ? pointed("press", slot, pointer)
+                    : undefined,
                 { capturePointer: true },
               )
               .on("pointerup", (pointer) => pointed("release", slot, pointer))
@@ -1243,8 +1270,8 @@ const chartFoot = <M>(
  * drag goes on while the pointer is outside the chart, and ends at the
  * release. A pointer beside the plot reads the first or the last second. A
  * cancelled drag, and a drag that ends at its start, give the selection from
- * before the drag back. A second finger cancels the drag, and the chart
- * ignores each other pointer during a drag. A horizontal drag of a finger
+ * before the drag back. The press of a second pointer anywhere on the
+ * drawing cancels the drag. A horizontal drag of a finger
  * selects, and a vertical one scrolls the page. A parent that scrolls the
  * chart sideways gives the horizontal drag to the browser with `touch-action`
  * on `.rr-chart-select`. Escape on the
@@ -1284,6 +1311,13 @@ export const TimeSeriesChartView = Html.component({
         chartFrame($.props).duration,
         $.props.selection ?? null,
       );
+      return $.set(next.model).emit(...next.events);
+    },
+    PressedBeside: ($, { pointerId }) => {
+      if (!isOtherDrag($.model.drag, pointerId)) {
+        return $.set($.model);
+      }
+      const next = cancelDrag($.model.drag);
       return $.set(next.model).emit(...next.events);
     },
     Left: ($, { touch }) =>
@@ -1392,6 +1426,7 @@ export const TimeSeriesChartView = Html.component({
             h.g
               .attr("data-layer", "hover")
               .children(hover === null ? null : crosshair(h, frame, hover)),
+            besideArea(h, frame),
             hitSlots(h, frame, model.drag),
           ),
         ...chartFoot(h, frame, hover, h.props),
