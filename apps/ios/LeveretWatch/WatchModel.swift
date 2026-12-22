@@ -44,6 +44,8 @@ final class WatchModel {
         case refused(String)
         /// The network or the server failed. A retry can help.
         case failed
+        /// The recording moves through the iPhone. The entry stays until a receipt for the same bytes.
+        case viaPhone
     }
 
     private(set) var pairing: Pairing
@@ -61,6 +63,9 @@ final class WatchModel {
     private(set) var lastUploadAttempt: Date?
     /// The number of recordings in the queues of other accounts on this watch.
     private(set) var otherAccountRecordings = 0
+    /// Runs after each change of the pairing, the prepared run cache or the upload queue, so the
+    /// iPhone gets a new status.
+    @ObservationIgnored var linkStateDidChange: @MainActor () -> Void = {}
 
     /// The queue of the paired account as the upload screen shows it, from the files on disk.
     var uploadSummary: UploadQueueSummary {
@@ -78,10 +83,12 @@ final class WatchModel {
     /// `true` when the paired account owns this watch: the screens can show its pairing state.
     var isPaired: Bool { pairing == .paired }
 
-    private let serverURL: URL?
-    private let service: WatchService?
+    @ObservationIgnored private var serverURL: URL?
+    @ObservationIgnored private var service: WatchService?
     /// The account of the stored token, or `nil` without a pairing.
     private var owner: String?
+    /// The runs that the watch offered to the iPhone and for which no receipt came yet.
+    private var relayedRunIds: Set<String> = []
     private var pairingTask: Task<Void, Never>?
     /// The number of the active pairing attempt. A cancel or a new attempt increments it, so the
     /// result of an older attempt is never applied.
@@ -150,9 +157,10 @@ final class WatchModel {
         do {
             let document = try await service.nextRuns()
             guard self.owner == owner else { return }
-            PreparedRunCache.save(document)
+            PreparedRunCache.save(document, generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000))
             runs = document.runs.map(RunPlan.init)
             fetch = .idle
+            linkStateDidChange()
         } catch .unauthorized {
             if self.owner == owner { unpair() }
         } catch {
@@ -196,7 +204,7 @@ final class WatchModel {
                 if self.owner == owner { unpair() }
                 return
             } catch {
-                if self.owner == owner { uploadStates[entry.runId] = .failed }
+                if self.owner == owner { uploadStates[entry.runId] = relayedRunIds.contains(entry.runId) ? .viaPhone : .failed }
                 break
             }
             guard self.owner == owner else { return }
@@ -204,6 +212,7 @@ final class WatchModel {
             case let .stored(runId, sha256, _):
                 if (try? queue.acknowledge(entry, receiptRunId: runId, receiptSha256: sha256)) == true {
                     uploadStates[entry.runId] = nil
+                    relayedRunIds.remove(entry.runId)
                 } else {
                     uploadStates[entry.runId] = .refused("Receipt does not match")
                 }
@@ -252,8 +261,105 @@ final class WatchModel {
 
     /// Clears every refused and failed state, and starts an upload pass of the full queue.
     func retryAll() async {
-        uploadStates = uploadStates.filter { $0.value == .uploading }
+        uploadStates = uploadStates.filter { $0.value == .uploading || $0.value == .viaPhone }
         await uploadPending()
+    }
+
+    // MARK: iPhone link
+
+    /// The account of the stored token, or `nil` without a pairing.
+    var ownerId: String? { owner }
+
+    /// The state of the direct upload of each queued run, for the relay policy.
+    var directUploadStates: [String: DirectUploadState] {
+        uploadStates.compactMapValues { state in
+            switch state {
+            case .failed: .retryableFailure
+            case .refused: .refused
+            case .waiting, .uploading, .viaPhone: nil
+            }
+        }
+    }
+
+    /// The names of the prepared runs, by prepared run identifier, for the title of a relayed recording.
+    var preparedRunTitles: [String: String] {
+        Dictionary(runs.compactMap { run in run.preparedRunId.map { ($0, run.name) } }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Stores a credential that the iPhone handed over, after the checks of `WatchPairingPlan`.
+    ///
+    /// A success cancels a running code poll, opens the queue of the account and starts a fetch and an upload.
+    func adopt(_ handoff: WatchCredentialHandoff) -> WatchCredentialResult.Outcome {
+        let build = WatchFiles.buildAPIBaseURL()?.absoluteString
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        if let outcome = WatchPairingPlan.check(handoff, buildServer: build, ownerId: owner, nowMs: nowMs) { return outcome }
+        guard let url = URL(string: handoff.apiBaseURL) else { return .serverMismatch }
+        guard TokenStore.save(token: handoff.sessionToken, owner: handoff.userId) else { return .keychainFailed }
+        if build == nil { WatchFiles.storeHandoffServer(handoff.apiBaseURL) }
+        pairingAttempt += 1
+        pairingTask?.cancel()
+        pairingTask = nil
+        serverURL = url
+        service = WatchService(serverURL: url, token: { TokenStore.read() })
+        if owner != handoff.userId { activate(owner: handoff.userId) }
+        pairing = .paired
+        linkStateDidChange()
+        Task {
+            await refreshRuns()
+            await uploadPending()
+        }
+        return .accepted
+    }
+
+    /// Replaces the prepared runs with the document of the iPhone when it is newer than the cache.
+    func applyPreparedRuns(_ json: Data, generatedAtMs: Int64) {
+        guard pairing == .paired, owner != nil else { return }
+        if let cached = PreparedRunCache.generatedAtMs(), cached >= generatedAtMs { return }
+        guard let document = try? JSONDecoder().decode(Components.Schemas.PreparedRuns.self, from: json) else { return }
+        PreparedRunCache.save(document, generatedAtMs: generatedAtMs)
+        runs = document.runs.map(RunPlan.init)
+        linkStateDidChange()
+    }
+
+    /// Shows the runs that the watch offered to the iPhone.
+    func markRelayed(_ runIds: [String]) {
+        for runId in runIds {
+            relayedRunIds.insert(runId)
+            switch uploadStates[runId] {
+            case .uploading, .refused: break
+            default: uploadStates[runId] = .viaPhone
+            }
+        }
+    }
+
+    /// Applies a receipt of the iPhone. `removed` is `true` when the queue removed the recording.
+    func relayReceipt(_ receipt: RecordingRelayReceipt, removed: Bool) {
+        relayedRunIds.remove(receipt.runId)
+        switch receipt.outcome {
+        case .stored:
+            if removed { uploadStates[receipt.runId] = nil }
+        case .conflict:
+            uploadStates[receipt.runId] = .refused("Server has another recording")
+        case let .rejected(message):
+            uploadStates[receipt.runId] = .refused(message)
+        case .hashMismatch, .accountMismatch:
+            if uploadStates[receipt.runId] == .viaPhone { uploadStates[receipt.runId] = .failed }
+        }
+        reloadUploads()
+    }
+
+    /// The status of this watch for the iPhone.
+    func linkStatus(deviceLabel: String, appliedSettingsSeq: Int?) -> WatchLinkStatus {
+        WatchLinkStatus(
+            ownerId: pairing == .paired ? owner : nil,
+            needsCredential: pairing != .paired,
+            heldRunIds: runs.compactMap(\.preparedRunId),
+            heldGeneratedAtMs: pairing == .paired ? PreparedRunCache.generatedAtMs() : nil,
+            pendingUploads: uploads.count,
+            appliedSettingsSeq: appliedSettingsSeq,
+            deviceLabel: deviceLabel,
+            generatedAtMs: Int64(Date().timeIntervalSince1970 * 1000)
+        )
     }
 
     private func poll(_ code: WatchPairingCode, service: WatchService, attempt: Int) async {
@@ -285,6 +391,7 @@ final class WatchModel {
                 pairingTask = nil
                 activate(owner: userId)
                 pairing = .paired
+                linkStateDidChange()
                 Task {
                     await refreshRuns()
                     await uploadPending()
@@ -321,6 +428,7 @@ final class WatchModel {
             }
         }
         uploadStates = [:]
+        relayedRunIds = []
         reloadUploads()
     }
 
@@ -338,8 +446,10 @@ final class WatchModel {
         runs = []
         uploads = []
         uploadStates = [:]
+        relayedRunIds = []
         pairing = .unpaired
         fetch = .idle
+        linkStateDidChange()
     }
 
     private func reloadUploads() {
@@ -347,6 +457,7 @@ final class WatchModel {
         otherAccountRecordings = WatchFiles.uploadRoot().map {
             UploadQueue.otherAccountRecordingCount(root: $0, excludingOwner: owner)
         } ?? 0
+        linkStateDidChange()
     }
 
     private static func message(_ error: any Error) -> String {

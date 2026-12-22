@@ -33,6 +33,7 @@ final class WatchSettingsStore {
     private static let settingsKey = "run.leveret.watch.settings"
     private static let raceKey = "run.leveret.watch.race"
     private static let podKey = "run.leveret.watch.pairedPod"
+    private static let accountKey = "run.leveret.watch.accountSettings"
 
     var settings: WatchRunSettings {
         didSet { Self.store(settings, key: Self.settingsKey, in: defaults) }
@@ -53,6 +54,19 @@ final class WatchSettingsStore {
         }
     }
 
+    /// The account settings of the last context of the iPhone, or `nil`.
+    ///
+    /// The live screens do not read the distance unit, the power display or the critical power yet.
+    private(set) var account: WatchAccountSettings? {
+        didSet {
+            if let account {
+                Self.store(account, key: Self.accountKey, in: defaults)
+            } else {
+                defaults.removeObject(forKey: Self.accountKey)
+            }
+        }
+    }
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -60,6 +74,33 @@ final class WatchSettingsStore {
         settings = Self.load(WatchRunSettings.self, key: Self.settingsKey, from: defaults) ?? .standard
         race = Self.load(RaceSettings.self, key: Self.raceKey, from: defaults) ?? .standard
         pairedPod = Self.load(PairedPod.self, key: Self.podKey, from: defaults)
+        account = Self.load(WatchAccountSettings.self, key: Self.accountKey, from: defaults)
+    }
+
+    /// Applies the account settings of the iPhone one time per `changeSeq`.
+    ///
+    /// The power smoothing sets the window of the live power. `autoPauseEasy` turns `.off` into `.easyRuns`,
+    /// or `.easyRuns` into `.off`. The watch keeps `.always`. Returns `true` when the settings changed.
+    @discardableResult
+    func applyAccount(_ incoming: WatchAccountSettings) -> Bool {
+        guard incoming.changeSeq != account?.changeSeq else { return false }
+        var run = settings
+        if let window = PowerSmoothingWindow(rawValue: Int(incoming.powerSmoothingSec.rounded())) {
+            run.powerSmoothing = window
+        }
+        switch (run.autoPause, incoming.autoPauseEasy) {
+        case (.off, true): run.autoPause = .easyRuns
+        case (.easyRuns, false): run.autoPause = .off
+        default: break
+        }
+        if run != settings { settings = run }
+        account = incoming
+        return true
+    }
+
+    /// Forgets the account settings, for example after the watch loses its pairing.
+    func clearAccount() {
+        account = nil
     }
 
     private static func load<Value: Decodable>(_ type: Value.Type, key: String, from defaults: UserDefaults) -> Value? {
