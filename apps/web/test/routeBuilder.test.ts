@@ -9,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -20,7 +21,7 @@ import { apiRoutes, bodiesOf, prepareRoutes, sampleRoute, sent } from "./apiFake
 
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api).pipe(
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api).pipe(
     Layer.provideMerge(TestHost.layer()),
   );
 

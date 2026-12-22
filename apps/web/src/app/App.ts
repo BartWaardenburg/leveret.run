@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, Subscription, UiSchema, type View } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
 import { GetSession, LeveretClient, RunsTag, SessionTag } from "./leveret.ts";
@@ -298,10 +298,11 @@ const onboardingBar = (
 /**
  * The root of the web application: the icon rail shell around the page of
  * the current route, with the telemetry ribbon above a page of a signed-in
- * user. The entry module provides only the platform services:
- * the Router and the `HttpClient`. The App holds the Atom registry, so
- * state that a page shares through an Atom, such as the saved power zones,
- * stays while the runner moves between pages.
+ * user. The entry module provides only the platform services: the Router,
+ * the `HttpClient` and the Atom registry. A component that reads an Atom,
+ * such as the saved power zones, fails when the registry is not ready at its
+ * mount. A Layer that the App provides is still in build at that time on a
+ * slow device, so the registry must come from above the App.
  */
 export const App = Html.component({
   name: "App",
@@ -453,12 +454,6 @@ export const App = Html.component({
   })
   .pipe(
     Component.provide(
-      Layer.mergeAll(
-        GetSession.layer,
-        SignOut.layer,
-        CheckSession.layer,
-        SessionEnd.layer,
-        AtomRegistry.layer,
-      ),
+      Layer.mergeAll(GetSession.layer, SignOut.layer, CheckSession.layer, SessionEnd.layer),
     ),
   );

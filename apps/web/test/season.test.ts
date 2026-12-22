@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -38,7 +39,7 @@ const CP_TABLE = HtmlLocator.role("table", { name: "Critical power" });
 
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api).pipe(
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api).pipe(
     Layer.provideMerge(TestHost.layer()),
   );
 

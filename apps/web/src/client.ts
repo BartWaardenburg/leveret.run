@@ -3,6 +3,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
+import { AtomRegistry } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { Router } from "effect/ui";
 import { BrowserRouter, HtmlHydrate } from "effect/ui/html";
@@ -34,7 +35,8 @@ const apiClient = Layer.effect(
 /**
  * Hydrates the server-rendered page: `App` adopts the nodes, the Models and
  * the query results of the server render. The entry provides only the
- * platform services, the Router and the `HttpClient`.
+ * platform services: the Router, the `HttpClient` and the Atom registry,
+ * which is ready before the App mounts.
  */
 const hydration = Layer.unwrap(
   Effect.gen(function* () {
@@ -42,6 +44,6 @@ const hydration = Layer.unwrap(
     const state = yield* decodeHydrationState(document.getElementById("state")?.textContent);
     return HtmlHydrate.hydrate(App, Router.props(AppRoute), container, state);
   }),
-).pipe(Layer.provide([BrowserRouter.layer({ routes: AppRoute }), apiClient]));
+).pipe(Layer.provide([BrowserRouter.layer({ routes: AppRoute }), apiClient, AtomRegistry.layer]));
 
 Layer.launch(hydration).pipe(Effect.tapCause(Effect.logError), Effect.runFork);

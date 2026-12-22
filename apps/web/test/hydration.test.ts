@@ -5,8 +5,9 @@ import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
-import { HtmlHydrate, HtmlServer } from "effect/ui/html";
+import { HtmlHydrate, HtmlScheduler, HtmlServer } from "effect/ui/html";
 import { ssr } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
@@ -15,6 +16,7 @@ import { AppRoute } from "../src/app/routes.ts";
 import {
   apiRoutes,
   posted,
+  prepareRoutes,
   sampleRun,
   signedInRoutes,
   signedOutRoutes,
@@ -25,7 +27,7 @@ import {
 
 /** What both entry modules provide: the Router at `url` and the API client. */
 const platform = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api);
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api);
 
 /**
  * Each page, the instance path of its page component, a text that it
@@ -71,6 +73,38 @@ describe("the hydration of each page", () => {
       );
     });
   }
+});
+
+/**
+ * The pages with a component that reads an Atom, and the class of that
+ * component. Without a ready Atom registry the client drops the component.
+ */
+const ATOM_READERS: ReadonlyArray<readonly [string, string]> = [
+  ["/plan", "rr-ribbon"],
+  ["/settings", "rr-set-zone-table"],
+];
+
+describe("the hydration on a slow device", () => {
+  vitestIt.live.each(ATOM_READERS)("keeps each component of %s", ([url, className]) =>
+    Effect.gen(function* () {
+      const services = platform(url, apiRoutes(prepareRoutes).layer);
+      const rendered = yield* HtmlServer.renderToHtml(App, Router.props(AppRoute)).pipe(
+        Effect.provide(services),
+      );
+      const container = document.createElement("div");
+      container.innerHTML = rendered.html;
+      assert.strictEqual(container.getElementsByClassName(className).length, 1);
+      // Without a time budget each fiber yields at each step, as it does on a slow device.
+      yield* Layer.build(
+        HtmlHydrate.hydrate(App, Router.props(AppRoute), container, rendered.state).pipe(
+          Layer.provide(services),
+          Layer.provide(HtmlScheduler.layer({ budget: 0 })),
+        ),
+      );
+      yield* Effect.sleep("100 millis");
+      assert.strictEqual(container.getElementsByClassName(className).length, 1);
+    }).pipe(Effect.scoped),
+  );
 });
 
 describe("hydration state recovery", () => {

@@ -7,6 +7,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -38,10 +39,12 @@ const tilesAnswer = {
 
 /** What the entry module provides, and a fake of the browser downloads. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api, TestFiles.layer).pipe(
-    Layer.provideMerge(chartHost),
-    Layer.provideMerge(TestHost.layer()),
-  );
+  Layer.mergeAll(
+    Router.memory({ routes: AppRoute, url }),
+    AtomRegistry.layer,
+    api,
+    TestFiles.layer,
+  ).pipe(Layer.provideMerge(chartHost), Layer.provideMerge(TestHost.layer()));
 
 /** The server render of one page path. */
 const serverRender = (path: string, api: Layer.Layer<HttpClient.HttpClient>) =>

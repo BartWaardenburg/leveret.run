@@ -8,6 +8,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -109,6 +110,7 @@ const tab = HttpClient.make((request, url) =>
 const appTest = (url: string) =>
   Layer.mergeAll(
     Router.memory({ routes: AppRoute, url }),
+    AtomRegistry.layer,
     Layer.succeed(HttpClient.HttpClient, tab),
   ).pipe(Layer.provideMerge(TestHost.layer()));
 
@@ -243,9 +245,11 @@ describe("a session that ends while a page is open", () => {
 describe("the reads of a page", () => {
   const api = apiRoutes(prepareRoutes);
 
-  const host = Layer.mergeAll(Router.memory({ routes: AppRoute, url: "/runs" }), api.layer).pipe(
-    Layer.provideMerge(TestHost.layer()),
-  );
+  const host = Layer.mergeAll(
+    Router.memory({ routes: AppRoute, url: "/runs" }),
+    AtomRegistry.layer,
+    api.layer,
+  ).pipe(Layer.provideMerge(TestHost.layer()));
 
   layer(host)("/runs", (it) => {
     it.effect("name the user of the page, so the proxy can refuse another user", () =>
