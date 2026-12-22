@@ -2,7 +2,7 @@
  * A `UserStore` on an in-memory `node:sqlite` database, and an API backend
  * on it for route tests. `TOKENS` holds the bearer tokens of the test users.
  */
-import { InternalError, Unauthorized } from "@leveret/contract/Errors";
+import { InternalError, PlanRefusedError, Unauthorized } from "@leveret/contract/Errors";
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -25,17 +25,17 @@ import {
   createStretch,
   deleteRoute,
   getAccountDeletion,
-  getPlan,
   getRecords,
   getSettings,
   listRoutes,
   listShoes,
   listStretches,
-  putPlan,
   setAccountDeletion,
   updateSettings,
   updateShoe,
 } from "../../src/userStore/entities.ts";
+import { generatePlan, suggestForDay } from "../../src/userStore/generation.ts";
+import { getPlan, putPlan } from "../../src/userStore/plan.ts";
 import { getPrediction } from "../../src/userStore/predictions.ts";
 import {
   applyScheduledRuns,
@@ -238,6 +238,14 @@ export const makeMemoryPlan = (storeOf: (userId: string) => UserStoreSql): PlanB
     applyScheduledRuns(storeOf(userId), operations, nowMs).pipe(Effect.mapError(toPlanFailure)),
   getPlanContext: (userId, nowMs) => mapStoreError(getPlanContext(storeOf(userId), nowMs)),
   getPreparedSource: (userId, nowMs) => mapStoreError(getPreparedSource(storeOf(userId), nowMs)),
+  generatePlan: (userId, applyToken, nowMs) =>
+    generatePlan(storeOf(userId), applyToken, nowMs).pipe(
+      Effect.mapError((error) =>
+        Schema.is(PlanRefusedError)(error) ? error : toPlanFailure(error),
+      ),
+    ),
+  suggestForDay: (userId, date, nowMs) =>
+    mapStoreError(suggestForDay(storeOf(userId), date, nowMs)),
 });
 
 type TestSession = Effect.Success<ReturnType<ApiBackend["auth"]["verifySessionToken"]>>;
@@ -338,7 +346,8 @@ export const makeSqliteBackend = (
       mapStoreError(getRunDocument(storeOf(userId), runId, nowMs, model)),
     getExportSource: (userId) => mapStoreError(getExportSource(storeOf(userId), model)),
     getPlan: (userId) => mapStoreError(getPlan(storeOf(userId))),
-    putPlan: (userId, input, nowMs) => mapStoreError(putPlan(storeOf(userId), input, nowMs)),
+    putPlan: (userId, input, nowMs) =>
+      putPlan(storeOf(userId), input, nowMs).pipe(Effect.mapError(toPlanFailure)),
     getAccountDeletion: (userId) => mapStoreError(getAccountDeletion(storeOf(userId))),
     setAccountDeletion: (userId, scheduledForMs, nowMs) =>
       mapStoreError(setAccountDeletion(storeOf(userId), scheduledForMs, nowMs)),

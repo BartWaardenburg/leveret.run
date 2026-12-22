@@ -208,6 +208,31 @@ describe("workout validation (ADR 0011)", () => {
     }),
   );
 
+  it.effect("gives a distance step above CP its duration from the speed of the runner", () =>
+    Effect.gen(function* () {
+      const surge = (meters: number): Workout => ({
+        version: WORKOUT_VERSION,
+        id: "surge",
+        name: "Surge",
+        family: "reps",
+        elements: [
+          {
+            type: "step",
+            kind: "work",
+            name: "Surge",
+            end: { type: "meters", meters },
+            target: { type: "watts", minWatts: 400, maxWatts: 400 },
+          },
+        ],
+      });
+      // At 4 m/s, the 100 W above critical power empty 15 000 J in 150 s or 600 m.
+      const withSpeed = { ...runner, speedPerWatt: 0.01 };
+      yield* validateWorkout(surge(599), withSpeed);
+      const error = yield* Effect.flip(validateWorkout(surge(600), withSpeed));
+      expect(error.code).not.toBe("above-cp-requires-duration");
+    }),
+  );
+
   it.effect("rejects repeat counts above the maximum cap", () =>
     Effect.gen(function* () {
       const hugeRepeat: Workout = {

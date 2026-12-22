@@ -23,13 +23,14 @@ import { planInputProblem, toRunSummary } from "../http/documents.ts";
 import type { PlanBackend } from "../plan/service.ts";
 import { toPredictionDocument } from "../prediction/document.ts";
 import type {
+  PlanWriteError,
   PredictionSource,
   StoredFitnessReport,
   StoredPlan,
   StoredPutPlanInput,
   StoredRun,
 } from "../userStore/schema.ts";
-import { PLAN_TOOLS } from "./planTools.ts";
+import { PLAN_TOOLS, toOutcome } from "./planTools.ts";
 import type { McpPrincipal, McpTokenService } from "./tokens.ts";
 import { decodeArguments, NoArguments, type ToolDefinition, type ToolOutcome } from "./tool.ts";
 
@@ -55,7 +56,7 @@ interface McpBackend {
     userId: string,
     input: StoredPutPlanInput,
     nowMs: number,
-  ) => Effect.Effect<StoredPlan, InternalError>;
+  ) => Effect.Effect<StoredPlan, PlanWriteError | InternalError>;
 }
 
 /** JSON-RPC error codes: the standard ones and the server codes of this endpoint. */
@@ -212,7 +213,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     name: "update_plan",
     title: "Update plan",
     description:
-      "Replaces the training plan. Send the full plan: goalRace (or null), blockWeeks, and adaptations.",
+      "Replaces the training plan. Send the full plan: goalRace (or null), blockWeeks, and adaptations. Send the revision that you read as baseRevision, so a change of another client is not lost.",
     scopes: ["write_plan"],
     inputSchema: {
       type: "object",
@@ -220,6 +221,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
         goalRace: { type: ["object", "null"] },
         blockWeeks: { type: "array", items: { type: "object" } },
         adaptations: { type: "array", items: { type: "object" } },
+        baseRevision: { type: "integer", minimum: 1 },
       },
       required: ["goalRace", "blockWeeks", "adaptations"],
     },
@@ -231,8 +233,9 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
             return { ok: false, message: problem };
           }
           const nowMs = yield* Clock.currentTimeMillis;
-          const saved = yield* backend.putPlan(userId, plan, nowMs);
-          return { ok: true, data: { plan: saved } };
+          return yield* toOutcome(
+            Effect.map(backend.putPlan(userId, plan, nowMs), (saved) => ({ plan: saved })),
+          );
         }),
       ),
   },

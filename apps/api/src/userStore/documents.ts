@@ -4,7 +4,8 @@
  * document never contradicts itself.
  */
 import * as Effect from "effect/Effect";
-import { getPlan, getSettings, listRoutes, listShoes, listStretches } from "./entities.ts";
+import { getSettings, listRoutes, listShoes, listStretches } from "./entities.ts";
+import { getPlan } from "./plan.ts";
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
 import { getPredictionEffect, listPredictions } from "./predictions.ts";
 import type {

@@ -18,6 +18,10 @@ import {
   WatchCodeResponse,
   WatchPollResponse,
 } from "../../packages/contract/src/Auth.ts";
+import {
+  GeneratePlanResponse,
+  TodaySuggestionDocument,
+} from "../../packages/contract/src/Generation.ts";
 import { MapManifest } from "../../packages/contract/src/Maps.ts";
 import { TrainingPlanDocument } from "../../packages/contract/src/Plan.ts";
 import { PredictionDocument } from "../../packages/contract/src/Prediction.ts";
@@ -1847,5 +1851,134 @@ test(
     const { highSeconds = 0, seconds = 1 } = prediction.data.goal ?? {};
     expect(highSeconds / seconds).toBeCloseTo(1.08, 6);
     expect(prediction.data.computedAt).toBeGreaterThan(empty.data.computedAt);
+  }),
+);
+
+test(
+  "builds a plan of 40 weeks from the training of the runner, one time, and sends it to the watch",
+  Effect.gen(function* () {
+    const { apiUrl } = yield* context;
+    const authenticator = yield* makeSoftwareAuthenticator;
+    const regOpts = yield* postJson(
+      `${apiUrl}/auth/passkey/register/options`,
+      { deviceLabel: "Generation" },
+      PasskeyRegisterOptionsResponse,
+    );
+    const attestation = yield* authenticator.register(
+      String(regOpts.data.options["challenge"]),
+      "localhost",
+      "http://localhost",
+    );
+    const regVerify = yield* postJson(
+      `${apiUrl}/auth/passkey/register/verify`,
+      { challengeId: regOpts.data.challengeId, deviceLabel: "Generation", response: attestation },
+      AuthSessionResponse,
+    );
+    const headers = { authorization: `Bearer ${regVerify.data.sessionToken}` };
+
+    // Three run days in each of the last 3 weeks. The weekday of today is one of them.
+    const now = yield* Clock.currentTimeMillis;
+    const dayAt = (offset: number) =>
+      DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now + offset * 86_400_000));
+    const daysAgo = Arr.filter(Arr.range(1, 21), (day) => [0, 3, 5].includes(day % 7));
+    yield* Effect.forEach(
+      daysAgo,
+      (day) =>
+        postJson(
+          `${apiUrl}/imports/fit`,
+          {
+            filename: `${day}.fit`,
+            fitBase64: buildSyntheticFitBase64(`${dayAt(-day)}T07:30:00.000Z`, 900, () => 200),
+          },
+          ImportFitResponse,
+          headers,
+        ),
+      { concurrency: 4 },
+    );
+    yield* patchJson(
+      `${apiUrl}/settings`,
+      { cpMode: "manual", manualCpWatts: 280 },
+      SettingsDocument,
+      headers,
+    );
+    const goalRace = {
+      name: "Goal",
+      date: dayAt(39 * 7),
+      distanceKm: 42.195,
+      targetMinSec: 12_600,
+      targetMaxSec: 13_200,
+    };
+    yield* putJson(
+      `${apiUrl}/plan`,
+      { goalRace, blockWeeks: [], adaptations: [] },
+      TrainingPlanDocument,
+      headers,
+    );
+    const suggestion = yield* postJson(
+      `${apiUrl}/workouts/today`,
+      {},
+      TodaySuggestionDocument,
+      headers,
+    );
+    expect(suggestion.status).toBe(200);
+    expect(suggestion.data.candidates).not.toEqual([]);
+
+    const generate = (body: { readonly applyToken?: string }) =>
+      postJson(`${apiUrl}/plan/generate`, body, GeneratePlanResponse, headers);
+    const listed = sendJson(
+      HttpClientRequest.setHeaders(
+        HttpClientRequest.get(`${apiUrl}/scheduled-runs?from=${dayAt(0)}&to=${dayAt(6)}`),
+        headers,
+      ),
+      ScheduledRunListDocument,
+    );
+    const dryRun = yield* generate({});
+    expect(dryRun.status).toBe(200);
+    expect(dryRun.data.applied).toBe(false);
+    expect(dryRun.data.plan.blockWeeks).toHaveLength(40);
+    expect((yield* listed).data.runs).toEqual([]);
+
+    // Two applies at the same time give one set of runs.
+    const { applyToken } = dryRun.data;
+    const applyRequest = yield* HttpClientRequest.bodyJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.post(`${apiUrl}/plan/generate`), headers),
+      { applyToken },
+    );
+    const applies = yield* Effect.all([sendText(applyRequest), sendText(applyRequest)], {
+      concurrency: 2,
+    });
+    expect(new Set(Arr.map(applies, ({ status }) => status))).toEqual(new Set([200, 409]));
+    const again = yield* generate({});
+    expect([again.data.added, again.data.changed, again.data.removed]).toEqual([[], [], []]);
+    expect(again.data.plan.generation).toMatchObject({ revision: 1, stale: false });
+
+    const week = (yield* listed).data.runs;
+    expect(week).not.toEqual([]);
+    expect(Arr.every(week, (run) => run.origin === "plan" && run.locked === false)).toBe(true);
+    const readPrepared = sendJson(
+      HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/prepared-runs`), headers),
+      PreparedRunSet,
+    );
+    expect(Arr.map((yield* readPrepared).data.runs, (run) => run.scheduledRunId)).toEqual(
+      Arr.map(week, (run) => run.id),
+    );
+
+    // Six days before a race, the plan has a run today on each weekday that this test runs on.
+    yield* putJson(
+      `${apiUrl}/plan`,
+      {
+        goalRace: { ...goalRace, date: dayAt(6), distanceKm: 10 },
+        blockWeeks: [],
+        adaptations: [],
+      },
+      TrainingPlanDocument,
+      headers,
+    );
+    const next = yield* generate({});
+    expect((yield* generate({ applyToken: next.data.applyToken })).data.applied).toBe(true);
+    const ofToday = Arr.filter((yield* listed).data.runs, (run) => run.date === dayAt(0));
+    expect(Arr.map(ofToday, (run) => run.origin)).toEqual(["plan"]);
+    const preparedIds = Arr.map((yield* readPrepared).data.runs, (run) => run.scheduledRunId);
+    expect(preparedIds).toContain(ofToday[0]?.id);
   }),
 );

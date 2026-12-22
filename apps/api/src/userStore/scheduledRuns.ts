@@ -9,6 +9,7 @@ import {
   type PutScheduledRunRequest,
   ScheduledRun,
   type ScheduledRunOperation,
+  ScheduledRunOrigin,
   ScheduledRunStatus,
   StoredScheduledRun,
   WorkoutSource,
@@ -71,6 +72,8 @@ const RawScheduledRunRow = Schema.Struct({
   route_id: Schema.NullOr(Schema.String),
   status: ScheduledRunStatus,
   run_id: Schema.NullOr(Schema.String),
+  origin: ScheduledRunOrigin,
+  locked: Schema.Finite,
   revision: Schema.Finite,
   updated_at: Schema.Finite,
   change_seq: Schema.Finite,
@@ -112,6 +115,8 @@ const decodeScheduledRun = (raw: unknown): Effect.Effect<StoredScheduledRun, Use
       ...(row.route_id === null ? {} : { routeId: row.route_id }),
       status: row.status,
       ...(row.run_id === null ? {} : { runId: row.run_id }),
+      origin: row.origin,
+      locked: row.locked !== 0,
       revision: row.revision,
       updatedAt: row.updated_at,
       changeSeq: row.change_seq,
@@ -174,6 +179,17 @@ const keepsPlan = (request: PutScheduledRunRequest, stored: StoredScheduledRun):
   Equal.equals(request.source, stored.source);
 
 /**
+ * The lock after a write that changes a run. A run of the runner needs no
+ * lock, because a generation never changes it.
+ */
+const nextLock = (request: PutScheduledRunRequest, stored: StoredScheduledRun | null): boolean =>
+  stored?.origin === "plan" && (request.locked ?? true);
+
+/** Tells if a write asks for the lock that a run of the plan does not have, or for its end. */
+const changesLock = ({ locked }: PutScheduledRunRequest, stored: StoredScheduledRun): boolean =>
+  stored.origin === "plan" && locked !== undefined && locked !== stored.locked;
+
+/**
  * Tells if a write asks for what the store already holds. A linked run is
  * `done` for both statuses of a request that names the link. A request that
  * names no link and skips the run asks for a change.
@@ -183,7 +199,12 @@ const isSameContent = (request: PutScheduledRunRequest, stored: StoredScheduledR
     stored.runId === undefined
       ? request.status === stored.status
       : request.link !== undefined || request.status === "planned";
-  return sameStatus && nextRunId(request, stored) === stored.runId && keepsPlan(request, stored);
+  return (
+    sameStatus &&
+    nextRunId(request, stored) === stored.runId &&
+    keepsPlan(request, stored) &&
+    !changesLock(request, stored)
+  );
 };
 
 /** The snapshot of a scheduled run and the revision of the saved workout in it. */
@@ -341,8 +362,8 @@ const writeScheduledRun = <R>(
     yield* sql.exec(
       `INSERT INTO scheduled_runs (
         id, date, source_json, workout_id, workout_revision, workout_json, route_id,
-        status, run_id, revision, created_at, updated_at, change_seq
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        status, run_id, locked, revision, created_at, updated_at, change_seq
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         date = excluded.date,
         source_json = excluded.source_json,
@@ -352,6 +373,7 @@ const writeScheduledRun = <R>(
         route_id = excluded.route_id,
         status = excluded.status,
         run_id = excluded.run_id,
+        locked = excluded.locked,
         revision = excluded.revision,
         updated_at = excluded.updated_at,
         change_seq = excluded.change_seq`,
@@ -365,6 +387,7 @@ const writeScheduledRun = <R>(
         request.routeId ?? null,
         status,
         runId ?? null,
+        Number(nextLock(request, stored)),
         (stored?.revision ?? 0) + 1,
         nowMs,
         nowMs,

@@ -13,7 +13,8 @@ import {
   ZONE_BOUNDARY_COUNT,
 } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
-import { isTimeZone } from "../time/localDate.ts";
+import * as Option from "effect/Option";
+import { isCalendarDate, isTimeZone } from "../time/localDate.ts";
 import type { StoredRun } from "../userStore/schema.ts";
 
 /** Maps a stored run to the contract `RunSummary`. Empty optional fields stay absent. */
@@ -57,12 +58,39 @@ export const toRunSummary = (run: StoredRun): RunSummary => ({
   changeSeq: run.changeSeq,
 });
 
+/** The first date of a plan that names no day of the calendar, or `null`. */
+const planDateProblem = ({
+  adaptations,
+  blockWeeks,
+  goalRace,
+}: PutTrainingPlanRequest): string | null => {
+  const dates = [
+    ...(goalRace === null ? [] : [{ name: "Goal race date", date: goalRace.date }]),
+    ...Arr.map(blockWeeks, ({ startDate, weekNumber }) => ({
+      name: `Week ${weekNumber} startDate`,
+      date: startDate,
+    })),
+    ...Arr.flatMap(adaptations, ({ endDate, id, startDate }) => [
+      { name: `Adaptation ${id} startDate`, date: startDate },
+      { name: `Adaptation ${id} endDate`, date: endDate },
+    ]),
+  ];
+  return Option.match(
+    Arr.findFirst(dates, ({ date }) => !isCalendarDate(date)),
+    { onNone: () => null, onSome: ({ name }) => `${name} must be a day of the calendar.` },
+  );
+};
+
 /**
- * The domain problem of a plan, or `null` when the plan is valid: a goal
- * race with a minimum target above its maximum, or an adaptation that ends
- * before it starts.
+ * The domain problem of a plan, or `null` when the plan is valid: a date that
+ * does not exist, a goal race with a minimum target above its maximum, or an
+ * adaptation that ends before it starts.
  */
 export const planInputProblem = (plan: PutTrainingPlanRequest): string | null => {
+  const dateProblem = planDateProblem(plan);
+  if (dateProblem !== null) {
+    return dateProblem;
+  }
   if (plan.goalRace !== null && plan.goalRace.targetMinSec > plan.goalRace.targetMaxSec) {
     return "Goal race targetMinSec cannot exceed targetMaxSec.";
   }
