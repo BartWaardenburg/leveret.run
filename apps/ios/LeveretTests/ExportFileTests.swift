@@ -6,49 +6,55 @@ import Testing
 @Suite struct ExportFileTests {
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
-    @Test func aSignOutRemovesTheExportedFiles() async throws {
-        try await withPhone { phone, _ in
-            let model = phone.model
-            await phone.signIn(as: "a")
-            let archive = try #require(await model.exportAccount())
-            let route = try model.exports.write(Data("Alpha route".utf8), name: "Alpha-route.gpx")
-            #expect(exists(archive) && exists(route))
-            model.signOut()
-            #expect(!exists(archive) && !exists(route))
-        }
-    }
+    /// Reads the file, or `nil` for a file that is gone.
+    private func text(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
 
-    @Test func aChangeOfAccountRemovesTheExportedFilesAndARenewalKeepsThem() async throws {
-        try await withPhone { phone, _ in
-            let model = phone.model
-            await phone.signIn(as: "a")
-            let archive = try #require(await model.exportAccount())
-            await phone.signIn(as: "a")
-            #expect(exists(archive))
-            await phone.signIn(as: "b")
-            #expect(!exists(archive))
-        }
-    }
-
-    @Test func aSharedFileStaysUntilTheShareSheetCloses() async throws {
+    @Test func aSignOutKeepsAFileInUseForAnHour() async throws {
         try await withPhone { phone, _ in
             let model = phone.model
             await phone.signIn(as: "a")
             let shared = try #require(await model.exportAccount())
-            phone.share.isOpen = true
+            #expect(model.exports.isPresent(shared))
             model.signOut()
-            // The next export has the same name and never replaces the file in the share sheet.
-            let next = try #require(await model.exportAccount())
-            try await Task.sleep(for: .milliseconds(50))
-            #expect(try String(contentsOf: shared, encoding: .utf8).contains(#""secret":"a""#))
+            #expect(text(shared)?.contains(#""secret":"a""#) == true)
+            // No screen offers the file of the earlier account.
+            #expect(!model.exports.isPresent(shared))
 
-            phone.share.isOpen = false
-            try await eventually("removed file") { !exists(shared) }
-            #expect(exists(next))
+            phone.clock.now += ExportFiles.lifetime - 60
+            model.exports.removeEarlier()
+            #expect(exists(shared))
+            phone.clock.now += 61
+            model.exports.removeEarlier()
+            #expect(!exists(shared))
         }
     }
 
-    @Test func aStartRemovesTheFilesOfAnEarlierLaunchAndOfAnEarlierBuild() async throws {
+    @Test func theNextAccountWritesToAnotherFolder() async throws {
+        try await withPhone { phone, _ in
+            let model = phone.model
+            await phone.signIn(as: "a")
+            let first = try #require(await model.exportAccount())
+            await phone.signIn(as: "a")
+            #expect(model.exports.isPresent(first))
+            await phone.signIn(as: "b")
+            let second = try #require(await model.exportAccount())
+            #expect(first.lastPathComponent == second.lastPathComponent && first != second)
+            #expect(text(first)?.contains(#""secret":"a""#) == true && text(second)?.contains(#""secret":"b""#) == true)
+            #expect(!model.exports.isPresent(first) && model.exports.isPresent(second))
+        }
+    }
+
+    @Test func theAppRemovesAnEndedFolderAtItsTime() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("exports-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let exports = ExportFiles(temporaryFolder: folder, lifetime: 0.2)
+        let file = try exports.write(Data("Alpha".utf8), name: "a.gpx")
+        exports.accountWillChange()
+        #expect(exists(file))
+        try await eventually("removed file") { !exists(file) }
+    }
+
+    @Test func aLaterStartRemovesTheFilesOfAnEarlierLaunch() async throws {
         try await withPhone { phone, _ in
             await phone.signIn(as: "a")
             let archive = try #require(await phone.model.exportAccount())
@@ -57,7 +63,11 @@ import Testing
             let other = phone.temporaryFolder.appendingPathComponent("other.json")
             try Data().write(to: other)
             await phone.relaunch()
-            #expect(!exists(archive) && !earlier.contains(where: exists))
+            #expect(!phone.model.exports.isPresent(archive))
+            #expect(!earlier.contains(where: exists))
+            phone.clock.now += ExportFiles.lifetime + 1
+            await phone.relaunch()
+            #expect(!exists(archive))
             #expect(exists(other))
         }
     }

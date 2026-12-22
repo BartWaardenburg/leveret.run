@@ -107,7 +107,9 @@ The server holds the plan. The phone keeps the last answer in its cache, and it 
 
 ## Exports
 
-`ExportFiles` writes the GPX, CSV and account files in `tmp/exports/`, in one folder for each account. A sign-out and a change of account remove them. While the share sheet is open, the removal waits until the sheet closes. Each start removes the files of an earlier launch.
+`ExportFiles` writes the GPX, CSV and account files in `tmp/exports/`, in one folder with a random name for each account session.
+
+A sign-out, a change of account and a new start end the folder. No screen offers a file from an ended folder. The phone removes the folder 1 hour after its end, or at the next start after that hour. The app cannot see the end of an AirDrop transfer, so a removal at the sign-out could break one.
 
 ## Watch link
 

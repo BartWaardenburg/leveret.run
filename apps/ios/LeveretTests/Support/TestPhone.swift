@@ -34,9 +34,10 @@ final class MemoryKeychain: SessionKeychain {
     }
 }
 
+/// The time that the exports of a test phone see.
 @MainActor
-final class FakeShareSheet {
-    var isOpen = false
+final class TestClock {
+    var now = Date()
 }
 
 /// One iPhone with its own folder, Keychain, defaults and network, and the store with the widget wiring of the app.
@@ -46,8 +47,7 @@ final class TestPhone {
     let folder: URL
     let network = MapNetwork(followsPath: false)
     let snapshots: SharedSnapshotStore
-    /// The share sheet of the test.
-    let share = FakeShareSheet()
+    let clock = TestClock()
     private let keychain: MemoryKeychain
     private let defaults: UserDefaults
     private let defaultsName: String
@@ -69,13 +69,13 @@ final class TestPhone {
         if session != nil { defaults.set(server.baseURL.absoluteString, forKey: "leveret.serverURL") }
         snapshots = SharedSnapshotStore(directory: folder.appendingPathComponent("group", isDirectory: true))
         surfaces = PhoneSystemSurfaces(publisher: SharedSnapshotPublisher(store: snapshots))
-        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, share: share)
+        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, clock: clock)
         connectSurfaces()
     }
 
     /// Ends the process of the app and starts it again. The disk, the Keychain and the defaults stay.
     func relaunch() async {
-        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, share: share)
+        model = Self.model(server, folder: folder, keychain: keychain, defaults: defaults, network: network, clock: clock)
         connectSurfaces()
         await model.start()
     }
@@ -108,7 +108,7 @@ final class TestPhone {
 
     private static func model(
         _ server: FakeServer, folder: URL, keychain: MemoryKeychain, defaults: UserDefaults, network: MapNetwork,
-        share: FakeShareSheet
+        clock: TestClock
     ) -> LeveretPhoneModel {
         let passkey = PasskeyAssertion(credentialId: Data([1]), clientDataJSON: Data(), authenticatorData: Data(), signature: Data(), userId: nil)
         return LeveretPhoneModel(
@@ -120,7 +120,7 @@ final class TestPhone {
             defaults: defaults,
             network: network,
             tileRoot: folder.appendingPathComponent("tiles", isDirectory: true),
-            exports: ExportFiles(temporaryFolder: folder.appendingPathComponent("tmp"), isSharing: { share.isOpen }, checkInterval: .milliseconds(5))
+            exports: ExportFiles(temporaryFolder: folder.appendingPathComponent("tmp"), now: { clock.now })
         )
     }
 }
