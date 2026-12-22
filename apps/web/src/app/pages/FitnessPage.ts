@@ -13,6 +13,7 @@ import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockSubscription } from "../clock.ts";
 import { effectiveCp } from "../criticalPower.ts";
+import { dayIn, timeZoneOf } from "../days.ts";
 import { clockText, finite, numberText } from "../format.ts";
 import {
   GetFitness,
@@ -27,7 +28,7 @@ import {
 } from "../leveret.ts";
 import { predictRace } from "../plan.ts";
 import { AppRoute } from "../routes.ts";
-import { effortEligibility, isoDate } from "../runStats.ts";
+import { effortEligibility } from "../runStats.ts";
 import { ariaFlag, loading, oldBanner, pageHeading, readFailure } from "../view.ts";
 import {
   cpHistoryCard,
@@ -583,7 +584,7 @@ const report = (
   const active = effectiveCp(state.settings, cp);
   return h.div.class("rr-fit-body").children(
     heroCard(h, value, days, active, newestRow),
-    days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state.now)),
+    days.length === 0 ? null : loadCard(h, days, testDays(runs), todayOf(state)),
     dailyTable(h, days),
     h.div.class("rr-fit-row").children(
       cpHistoryCard(h, rows, {
@@ -600,8 +601,9 @@ const report = (
   );
 };
 
-/** The ISO day of the clock, or `null` before the browser read it. */
-const todayOf = (now: number | null): string | null => (now === null ? null : isoDate(now));
+/** The ISO day of the clock in the zone of the settings, or `null` before the browser read it. */
+const todayOf = ({ now, settings }: Pick<FitnessState, "now" | "settings">): string | null =>
+  now === null ? null : dayIn(now, timeZoneOf(settings));
 
 /**
  * The Fitness page as in the Paper design: the critical power, fitness,

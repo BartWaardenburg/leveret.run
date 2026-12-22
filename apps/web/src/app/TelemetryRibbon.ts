@@ -12,6 +12,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { effectiveCp } from "./criticalPower.ts";
+import { newestRun, runClock, timeZoneOf, wallClock } from "./days.ts";
 import { finite, numberText, rowDayText, shortDayText } from "./format.ts";
 import {
   GetFitness,
@@ -79,14 +80,19 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The form of today, or `null`. The newest point of the series is the day of
- * the newest run, so the form decays through the rest days up to `now`.
+ * the newest run, so the form decays through the rest days up to `now` in
+ * the time zone of the settings.
  */
-const todayForm = (fitness: FitnessReportDocument, now: number | null): number | null =>
+const todayForm = (
+  fitness: FitnessReportDocument,
+  now: number | null,
+  timeZone: string,
+): number | null =>
   Option.match(Arr.last(fitness.series), {
     onNone: () => null,
     onSome: (point) => {
       const pointDay = Date.parse(`${point.date}T00:00:00Z`) / DAY_MS;
-      const today = now === null ? null : Math.floor(now / DAY_MS);
+      const today = now === null ? null : Math.floor(wallClock(now, timeZone) / DAY_MS);
       return today === null || !Number.isFinite(pointDay) || today <= pointDay
         ? finite(point.form)
         : finite(restFitness(point, today - pointDay).form);
@@ -101,25 +107,15 @@ const cpChangeText = (change: number | null): string | null => {
 
 /** The day of the newest test run as `Thu 3 Dec`, or `-` without one. */
 const lastTestText = (runs: ReadonlyArray<RunSummary>): string => {
-  const tests = Arr.filter(runs, (run) => run.family === "test");
-  return tests.length === 0
-    ? MISSING
-    : rowDayText(
-        Arr.reduce(tests, Number.NEGATIVE_INFINITY, (latest, run) =>
-          Math.max(latest, run.startedAt),
-        ),
-      );
+  const newest = newestRun(Arr.filter(runs, (run) => run.family === "test"));
+  return newest === null ? MISSING : rowDayText(runClock(newest));
 };
 
 /** The day of the newest run as `16 Dec 2026`, or `null` without runs. */
-const lastRunText = (runs: ReadonlyArray<RunSummary>): string | null =>
-  runs.length === 0
-    ? null
-    : shortDayText(
-        Arr.reduce(runs, Number.NEGATIVE_INFINITY, (latest, run) =>
-          Math.max(latest, run.startedAt),
-        ),
-      );
+const lastRunText = (runs: ReadonlyArray<RunSummary>): string | null => {
+  const newest = newestRun(runs);
+  return newest === null ? null : shortDayText(runClock(newest));
+};
 
 /**
  * The readouts of the loaded runs, fitness report, and settings. The first
@@ -162,7 +158,7 @@ export const ribbonReadouts = (
       recent === null
         ? MISSING
         : numberText(Arr.reduce(recent, 0, (sum, run) => sum + (finite(run.load) ?? 0))),
-    form: fitness === null ? MISSING : wholeText(todayForm(fitness, now)),
+    form: fitness === null ? MISSING : wholeText(todayForm(fitness, now, timeZoneOf(settings))),
     lastRun: runs === null ? null : lastRunText(runs),
   };
 };

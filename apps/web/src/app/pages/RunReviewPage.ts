@@ -1,6 +1,11 @@
 import type { RunDetailDocument, RunStepResult, RunSummary } from "@leveret/contract/Runs";
 import { colorValue, palette, stepKindColors } from "@leveret/tokens/tokens";
-import { elevationChart, ROUTE_TONE_COLORS, routeMap } from "@leveret/ui/components/RouteMapView";
+import {
+  elevationChart,
+  PLANNED_ROUTE,
+  ROUTE_TONE_COLORS,
+  routeMap,
+} from "@leveret/ui/components/RouteMapView";
 import {
   type ChartEvents,
   chartLayout,
@@ -19,6 +24,7 @@ import {
 } from "@leveret/ui/geometry/route";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import { computeAerobicDecoupling } from "@leveret/models/Load";
+import { decodePolyline } from "@leveret/models/Route";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -39,6 +45,7 @@ import {
   shortDayText,
   timeText,
 } from "../format.ts";
+import { runClock } from "../days.ts";
 import { DownloadGpx, gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
 import {
   GetRun,
@@ -56,6 +63,7 @@ import {
 } from "../leveret.ts";
 import { asUser } from "../pageUser.ts";
 import { distanceNumber, distanceText, paceIn, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
+import { plannedCard, plannedLine } from "./review/PlannedCard.ts";
 import { MapCanvas } from "../map/MapCanvas.ts";
 import { runMapData } from "../map/mapData.ts";
 import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../rangeInspector.ts";
@@ -737,7 +745,7 @@ const ROUTE_LEGEND: ReadonlyArray<readonly [RouteTone, string]> = [
   ["run", "Work"],
 ];
 
-const routeLegend = <M>(h: Html.H<M>, tones: ReadonlyArray<RouteTone>) =>
+const routeLegend = <M>(h: Html.H<M>, tones: ReadonlyArray<RouteTone>, planned: boolean) =>
   h.div
     .class("rr-legend")
     .attrs({ role: "group", "aria-label": "Route legend" })
@@ -758,6 +766,17 @@ const routeLegend = <M>(h: Html.H<M>, tones: ReadonlyArray<RouteTone>) =>
             ]
           : [],
       ),
+      planned
+        ? h.span
+            .key("planned")
+            .children(
+              h.span
+                .class("rr-swatch-line")
+                .attrs({ "aria-hidden": "true", "data-dashed": "false" })
+                .style({ color: PLANNED_ROUTE.color }),
+              "Planned",
+            )
+        : null,
     );
 
 /** One stat of the side of the route card: the micro label, the value and its unit. */
@@ -833,6 +852,7 @@ const routeHead = <M>(
       : routeLegend(
           h,
           Arr.map(geometry.segments, (segment) => segment.tone),
+          geometry.planned !== null,
         ),
   );
 };
@@ -851,7 +871,12 @@ const routeCard = <M>(
   unit: DistanceUnit,
 ) => {
   const tones = sampleTones(detail, steps);
-  const geometry = routeGeometry(detail.columns, tones, MAP_FRAME, unit);
+  const route = detail.planned?.route;
+  const trace = {
+    ...detail.columns,
+    planned: route === undefined ? [] : decodePolyline(route.polyline),
+  };
+  const geometry = routeGeometry(trace, tones, MAP_FRAME, unit);
   const profile = elevationProfile(
     detail.columns.distanceM,
     detail.columns.altitudeM,
@@ -875,7 +900,7 @@ const routeCard = <M>(
               MapCanvas(h, {
                 key: `map-${detail.run.id}`,
                 props: {
-                  data: runMapData(detail.columns, tones, summary, unit),
+                  data: runMapData(trace, tones, summary, unit),
                   distanceUnit: unit,
                   interactive: "view",
                   label: distance,
@@ -887,9 +912,7 @@ const routeCard = <M>(
                     geometry,
                     MAP_FRAME,
                     distance,
-                    summary === null
-                      ? null
-                      : routePart(detail.columns, MAP_FRAME, summary.from, summary.to),
+                    summary === null ? null : routePart(trace, MAP_FRAME, summary.from, summary.to),
                   ),
                 },
               }),
@@ -986,7 +1009,7 @@ const inspectorSlot = (
   summary: RangeSummary | null,
   model: ReviewModel,
   unit: DistanceUnit,
-  old: boolean,
+  { old, shown }: PageState,
 ) => {
   const open =
     model.sheet && summary !== null && summary.distanceM !== null && summary.distanceM > 0;
@@ -1016,8 +1039,9 @@ const inspectorSlot = (
               userId,
               unit,
               old,
+              shown,
               runId: run.id,
-              startedAt: run.startedAt,
+              startedAt: runClock(run),
               durationSec: summary.durationSec,
               distanceM: summary.distanceM,
               elevationGainM: summary.elevationGainM,
@@ -1030,15 +1054,40 @@ const inspectorSlot = (
     );
 };
 
-/** The start of a run as `Tue 15 Dec 2026 at 06:42`, in UTC. */
+/** The start of a run as `Tue 15 Dec 2026 at 06:42`, from its own wall clock. */
 const startLine = (epochMs: number): string =>
   `${rowDayText(epochMs)} ${Str.slice(-4)(shortDayText(epochMs))} at ${timeText(epochMs)}`;
 
-/** Tells if the run is older than its last read, with the banner that says so. */
-interface Freshness {
+/** Tells if the page shows, and if the run is older than its last read, with the banner that says so. */
+interface PageState {
+  readonly shown: boolean;
   readonly old: boolean;
   readonly banner: View.Content<ReviewMessage> | null;
 }
+
+/** The head of the review: the family, the start, the title, the plan and the steady section. */
+const reviewTitle = <M>(
+  h: Html.H<M>,
+  detail: RunDetailDocument,
+  steps: ReturnType<typeof reviewSteps>,
+) => {
+  const run = detail.run;
+  return h.div
+    .class("rr-rv-head-main")
+    .children(
+      h.div
+        .class("rr-rv-meta")
+        .children(
+          run.family === undefined ? null : familyBadge(h, run.family),
+          h.time
+            .attr("datetime", isoText(run.startedAt) ?? undefined)
+            .children(startLine(runClock(run))),
+        ),
+      h.h1(runTitle(run)),
+      detail.planned === undefined ? null : plannedLine(h, detail.planned),
+      steadyLine(h, detail, steps),
+    );
+};
 
 const review = (
   h: Html.H<ReviewMessage>,
@@ -1047,7 +1096,7 @@ const review = (
   earlier: ReadonlyArray<RunSummary>,
   model: ReviewModel,
   unit: DistanceUnit,
-  freshness: Freshness,
+  page: PageState,
 ) => {
   const run = detail.run;
   const summary = model.selection === null ? null : rangeSummary(detail, model.selection);
@@ -1055,31 +1104,19 @@ const review = (
   const readouts = reviewReadouts(detail, steps);
   const previous = earlier[0];
   return h.article.class("rr-page", "rr-review").children(
-    freshness.banner,
+    page.banner,
     h.header
       .class("rr-rv-head")
       .attr("data-family", run.family ?? "none")
       .children(
-        h.div
-          .class("rr-rv-head-main")
-          .children(
-            h.div
-              .class("rr-rv-meta")
-              .children(
-                run.family === undefined ? null : familyBadge(h, run.family),
-                h.time
-                  .attr("datetime", isoText(run.startedAt) ?? undefined)
-                  .children(startLine(run.startedAt)),
-              ),
-            h.h1(runTitle(run)),
-            steadyLine(h, detail, steps),
-          ),
+        reviewTitle(h, detail, steps),
         RunControls(h, {
           key: `controls-${run.id}`,
           props: {
             userId,
             run,
-            old: freshness.old,
+            old: page.old,
+            shown: page.shown,
             gpx: hasGpsTrack(detail.columns.lat, detail.columns.lon),
             trim: detail.trim ?? null,
             canRestore: detail.canRestore === true,
@@ -1105,7 +1142,8 @@ const review = (
           }),
     routeCard(h, detail, steps, summary, unit),
     streamsCard(h, detail, steps, model.selection, model.touch, unit),
-    inspectorSlot(h, userId, run, summary, model, unit, freshness.old),
+    inspectorSlot(h, userId, run, summary, model, unit, page),
+    detail.planned === undefined ? null : plannedCard(h, detail.planned, run, unit),
     steps.length === 0 ? null : stepsTable(h, detail, steps, unit),
   );
 };
@@ -1167,7 +1205,7 @@ const IDLE_TRIM = { trim: "idle", trimFailure: null } as const;
  */
 export const RunReviewPage = Html.component({
   name: "RunReviewPage",
-  props: Schema.Struct({ userId: Schema.String, runId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, runId: Schema.String, shown: Schema.Boolean }),
   model: ReviewModel,
   message: ReviewMessage,
   queries: {
@@ -1249,7 +1287,7 @@ export const RunReviewPage = Html.component({
         return text === null
           ? $.evolve({})
           : $.run(
-              DownloadGpx.make({ filename: gpxFilename(name, detail.run.startedAt), text }).pipe(
+              DownloadGpx.make({ filename: gpxFilename(name, runClock(detail.run)), text }).pipe(
                 Command.asNoop,
               ),
             );
@@ -1282,6 +1320,7 @@ export const RunReviewPage = Html.component({
             model,
             unitOf(h.queries.settings),
             {
+              shown: h.props.shown,
               old: isOld(h.queries.run),
               banner: oldBanner(h, [h.queries.run, h.queries.runs, h.queries.settings]),
             },

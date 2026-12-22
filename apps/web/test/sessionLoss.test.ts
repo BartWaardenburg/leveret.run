@@ -17,10 +17,12 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestGlobalEvents } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
+import { DeviceTimeZone } from "../src/app/days.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { handleWebRequest } from "../src/app/webRoutes.ts";
 import {
   apiRoutes,
+  emptyWeek,
   prepareRoutes,
   sampleDeletion,
   samplePlan,
@@ -111,6 +113,7 @@ const sampleToken: McpToken = {
 };
 
 const samples: typeof prepareRoutes = {
+  ...emptyWeek,
   ...prepareRoutes,
   "/account/mcp-tokens": { status: 200, body: { version: 1, tokens: [sampleToken], audit: [] } },
 };
@@ -237,6 +240,7 @@ const appTest = (url: string) =>
     AtomRegistry.layer,
     Layer.succeed(HttpClient.HttpClient, tab),
     TestGlobalEvents.layer,
+    Layer.succeed(DeviceTimeZone, "UTC"),
   ).pipe(Layer.provideMerge(chartHost), Layer.provideMerge(TestHost.layer()));
 
 /** The `localStorage` that all tabs of the browser share. A full one takes no value. */
@@ -358,6 +362,19 @@ describe("a session that ends while a page is open", () => {
           ["user-1", "/plan"],
         ]);
         expect(browser.writes[0]?.body).toContain('"targetMinSec":19200');
+      }),
+    );
+
+    it.effect("closes the open sheet of the week with its page", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const title = Locator.inside(Locator.className("rr-dialog"), Locator.tag("h2"));
+        yield* play.click(HtmlLocator.role("button", { name: "Add Fri 2" }));
+        yield* play.expect(title).toHaveText("Plan a run");
+        yield* inOtherTab(null);
+        yield* play.expect(title).toBeAbsent();
+        yield* inOtherTab("user-1");
+        yield* play.expect(title).toHaveText("Plan a run");
       }),
     );
 
@@ -551,6 +568,7 @@ describe("a session that ends while a page is open", () => {
         const second = storage.get(MARKER_KEY);
         expect(second).not.toBe(first);
         yield* play.click(signOut);
+        yield* play.click(HtmlLocator.role("button", { name: "Leave" }));
         yield* play.expect(signOut).toBeAbsent();
         expect(storage.get(MARKER_KEY)).not.toBe(second);
         expect(storage.get(MARKER_KEY)).not.toContain("user");

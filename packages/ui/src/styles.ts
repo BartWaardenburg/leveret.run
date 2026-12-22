@@ -386,6 +386,18 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-form-actions .rr-alert, .rr-form-actions .rr-status { margin: 0; font-size: 13px; }
 .rr-button-danger { background: var(--color-deep-heather); }
 .rr-button-danger:hover:not(:disabled) { background: #6A3A5F; }
+.rr-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 12px; background: var(--color-surface); color: var(--color-ink); box-shadow: 0 12px 40px #1F1D1A33; }
+.rr-dialog::backdrop { background: #1F1D1A59; }
+.rr-dialog-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px; }
+.rr-dialog h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+.rr-dialog .rr-alert { margin: 0; }
+.rr-dialog-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.rr-dialog-fields .rr-input, .rr-dialog-fields .rr-select { width: 100%; min-width: 0; min-height: 36px; }
+.rr-dialog-subject { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.rr-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@keyframes rr-pulse { 50% { opacity: 0.45; } }
+.rr-skeleton { display: block; height: 12px; border-radius: 4px; background: var(--color-well); animation: rr-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .rr-skeleton { animation: none; } }
 .rr-button-sm { min-height: 32px; padding: 5px 12px; font-size: 13px; }
 .rr-stat-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 0; font-size: 12.5px; color: var(--color-muted); }
 .rr-stat-line b { font-weight: 600; color: var(--color-ink); font-variant-numeric: var(--font-numeric); }
@@ -508,15 +520,15 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-plan-goal-name h2 { margin: 0; font-family: var(--font-serif); font-size: 22px; font-weight: 600; letter-spacing: -0.01em; line-height: 26px; }
 .rr-plan-goal-name span { color: var(--color-muted); font-size: 15px; font-weight: 500; line-height: 26px; }
 .rr-plan-goal-stats { display: flex; flex-wrap: wrap; gap: 12px 16px; margin: 14px 0 0; }
-.rr-plan-goal-stats > div { display: flex; flex: none; flex-direction: column; gap: 4px; width: 150px; }
-.rr-plan-goal-stats > div:nth-child(2) { width: 260px; }
-.rr-plan-goal-stats > div:nth-child(3) { width: 180px; }
+.rr-plan-goal-stats > div { display: flex; flex: none; flex-direction: column; gap: 4px; width: 11.6em; max-width: 100%; }
+.rr-plan-goal-stats > div:nth-child(2) { width: 20em; }
+.rr-plan-goal-stats > div:nth-child(3) { width: 13.9em; }
 .rr-plan-goal-stats dt { color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
 .rr-plan-goal-stats dd { margin: 0; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 16px; }
 .rr-plan-goal-stats dd[data-tone="in"] { color: var(--color-olive); }
-.rr-plan-goal-stats .rr-plan-goal-value { display: flex; align-items: baseline; gap: 4px; color: var(--color-ink); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 32px; white-space: nowrap; }
+.rr-plan-goal-stats .rr-plan-goal-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; color: var(--color-ink); font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 32px; white-space: nowrap; }
 .rr-plan-goal-stats .rr-plan-goal-facts { display: flex; flex-wrap: wrap; gap: 0 16px; }
-.rr-plan-goal-stats .rr-plan-cp { display: grid; gap: 4px; width: 120px; margin: 4px 0 0; }
+.rr-plan-goal-stats .rr-plan-cp { display: grid; gap: 4px; width: 9.3em; margin: 4px 0 0; }
 .rr-plan-cp > div { display: flex; align-items: baseline; justify-content: space-between; }
 .rr-plan-goal-stats .rr-plan-cp dt { color: var(--color-muted); font-size: 12px; letter-spacing: 0; line-height: 16px; text-transform: none; }
 .rr-plan-goal-stats .rr-plan-cp dd { color: var(--color-ink); font-weight: 600; font-variant-numeric: var(--font-numeric); }

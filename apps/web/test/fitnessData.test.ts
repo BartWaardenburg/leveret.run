@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import type { CpHistoryEntry, FitnessDailyPoint } from "@leveret/contract/Runs";
+import { DEFAULT_ZONE_BOUNDARIES_PCT } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import {
@@ -16,7 +17,6 @@ import {
   zoneShift,
 } from "../src/app/pages/fitness/data.ts";
 import { type CpProvenance, criticalPowerFit } from "../src/app/runStats.ts";
-import { DEFAULT_BOUNDARIES } from "../src/app/zoneEditor.ts";
 import { seasonRuns } from "./seasonFake.ts";
 
 /** A day of the series with a fitness of `fitness`. */
@@ -203,7 +203,7 @@ describe("newestCpChange", () => {
 
 describe("zoneShift", () => {
   it("shifts the threshold zone from the current to the new CP", () => {
-    expect(zoneShift(DEFAULT_BOUNDARIES, 305, 308)).toStrictEqual({
+    expect(zoneShift(DEFAULT_ZONE_BOUNDARIES_PCT, 305, 308)).toStrictEqual({
       id: "Z4",
       from: { min: 284, max: 305 },
       to: { min: 286, max: 308 },

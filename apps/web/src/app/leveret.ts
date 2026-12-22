@@ -11,7 +11,12 @@ import {
   PasskeyRegisterVerifyRequest,
   SessionInfoResponse,
 } from "@leveret/contract/Auth";
-import { BadRequestError, NotFoundError, Unauthorized } from "@leveret/contract/Errors";
+import {
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+  Unauthorized,
+} from "@leveret/contract/Errors";
 import { MapManifest } from "@leveret/contract/Maps";
 import { McpTokensDocument } from "@leveret/contract/Mcp";
 import { TrainingPlanDocument } from "@leveret/contract/Plan";
@@ -19,9 +24,11 @@ import { RecordsDocument } from "@leveret/contract/Records";
 import { RouteListDocument } from "@leveret/contract/Routes";
 import { RouterStatus } from "@leveret/contract/Routing";
 import { FitnessReportDocument, RunDetailDocument, RunListDocument } from "@leveret/contract/Runs";
+import { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
 import { SettingsDocument } from "@leveret/contract/Settings";
 import { ShoeListDocument } from "@leveret/contract/Shoes";
 import { StretchListDocument } from "@leveret/contract/Stretches";
+import { WorkoutListDocument } from "@leveret/contract/Workouts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as HttpBody from "effect/http/HttpBody";
@@ -127,6 +134,12 @@ export const SettingsTag = Query.Tag("leveret/settings");
 
 /** The query that shows the persisted training plan. */
 export const PlanTag = Query.Tag("leveret/plan");
+
+/** The queries that show the saved workouts. */
+export const WorkoutsTag = Query.Tag("leveret/workouts");
+
+/** The queries that show the scheduled runs. A run, a route and a setting can change them. */
+export const ScheduleTag = Query.Tag("leveret/schedule");
 
 /** The queries that show the account: the active sessions and the deletion state. */
 export const AccountTag = Query.Tag("leveret/account");
@@ -411,6 +424,49 @@ export class GetPlan extends Query.Service<GetPlan>()("leveret/GetPlan", {
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
+/** The saved workouts of the user. */
+export class ListWorkouts extends Query.Service<ListWorkouts>()("leveret/ListWorkouts", {
+  args: UserArgs,
+  success: WorkoutListDocument,
+  error: ReadError,
+  staleTime: "1 minute",
+  tags: [WorkoutsTag, SessionTag],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId }) =>
+        client.workouts.list().pipe(Effect.mapError(readError), asUser(userId));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/**
+ * The scheduled runs of the user from one day to another, both included. The
+ * totals of a run follow the critical power and the speed of the runner, and
+ * an import can link a run, so the runs and the settings make it stale too.
+ */
+export class ListScheduledRuns extends Query.Service<ListScheduledRuns>()(
+  "leveret/ListScheduledRuns",
+  {
+    args: { ...UserArgs, from: Schema.String, to: Schema.String },
+    success: ScheduledRunListDocument,
+    error: ReadError,
+    staleTime: "1 minute",
+    tags: [ScheduleTag, RunsTag, SettingsTag, RoutesTag, SessionTag],
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId, from, to }) =>
+        client.scheduledRuns
+          .list({ query: { from, to } })
+          .pipe(Effect.mapError(readError), asUser(userId));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
 /** The active web, phone and watch sessions of the user. */
 export class ListAccountSessions extends Query.Service<ListAccountSessions>()(
   "leveret/ListAccountSessions",
@@ -456,7 +512,17 @@ export class GetAccountDeletion extends Query.Service<GetAccountDeletion>()(
     success: AccountDeletionStatus,
     error: ReadError,
     staleTime: "30 seconds",
-    tags: [AccountTag, RunsTag, ShoesTag, RoutesTag, StretchesTag, PlanTag, SessionTag],
+    tags: [
+      AccountTag,
+      RunsTag,
+      ShoesTag,
+      RoutesTag,
+      StretchesTag,
+      PlanTag,
+      WorkoutsTag,
+      ScheduleTag,
+      SessionTag,
+    ],
   },
 ) {
   static readonly layer = this.toLayer(
@@ -467,6 +533,12 @@ export class GetAccountDeletion extends Query.Service<GetAccountDeletion>()(
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
+
+/** Tells if a write failed because another device changed the document first. */
+export const isConflict: (error: unknown) => boolean = Schema.is(ConflictError);
+
+/** Tells if a write failed because the document does not exist any more. */
+export const isMissing: (error: unknown) => boolean = Schema.is(NotFoundError);
 
 /**
  * The text of a failed write: the message of a 400 answer, a signed-out
