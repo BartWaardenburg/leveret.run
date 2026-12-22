@@ -15,12 +15,13 @@ import {
   type Support,
   supportAfter,
   supportedLoad,
+  wholeLoad,
 } from "@leveret/models/PlanLoad";
 import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import type { CalendarWeek, RunDays } from "./Calendar.ts";
-import { carriedKmAfter, longRunTargetKm } from "./LongRun.ts";
+import { carriedKmAfter, carriedKmOf, longRunTargetKm } from "./LongRun.ts";
 
 /** The weeks before a plan in which the best training counts as the level of the runner. A choice. */
 export const LEVEL_WEEKS = 26;
@@ -77,7 +78,7 @@ export interface CourseBasis {
   readonly fitness: number;
   /** The load that the full plan starts from. It is higher than `startLoad` after a break. */
   readonly level: number;
-  /** The longest run of the 4 weeks before the plan. */
+  /** The length of a long run that the weeks before the plan carry. */
   readonly longestKm: number;
 }
 
@@ -117,6 +118,32 @@ export const bestLoad = (
   return Math.max(0, ...means);
 };
 
+/** The longest run of a past week. */
+export const longestIn = (past: ReadonlyArray<PastWeek>, monday: number): number =>
+  Arr.findFirst(past, ({ start }) => start === monday).pipe(
+    Option.match({ onNone: () => 0, onSome: (week) => week.longestKm }),
+  );
+
+/**
+ * The length of a long run that the training before a Monday carries. It reads
+ * the last 4 weeks with a run and each week off after them.
+ */
+export const carriedKmBefore = (past: ReadonlyArray<PastWeek>, monday: number): number => {
+  const trained = Arr.filter(
+    past,
+    ({ longestKm, start }) =>
+      longestKm > 0 && start < monday && start >= monday - LEVEL_WEEKS * DAYS_PER_WEEK,
+  );
+  const first = trained.at(-MEAN_WEEKS) ?? trained[0];
+  return first === undefined
+    ? 0
+    : carriedKmOf(
+        Arr.makeBy((monday - first.start) / DAYS_PER_WEEK, (index) =>
+          longestIn(past, first.start + index * DAYS_PER_WEEK),
+        ),
+      );
+};
+
 /**
  * The stored course when it goes on, else `null`. Another race and runs from
  * before the known history need a new one. In its first week a plan starts
@@ -141,6 +168,10 @@ export const courseToContinue = (
 
 /** A week of the calendar with its adaptations. */
 export type CourseCalendarWeek = CalendarWeek & { readonly factor: number };
+
+/** Tells if a week comes after a taper week. It never asks for more than that week. */
+export const isAfterTaperWeek = ({ role }: Pick<CalendarWeek, "role">): boolean =>
+  role.kind === "race" || (role.kind === "taper" && role.index === 1);
 
 /** What the runner did, or will do, in a week. */
 interface WeekDone {
@@ -184,21 +215,26 @@ export const followCourse = (
   ).pipe(Option.getOrUndefined)?.start;
   let support: Support = startSupport(startLoad, fitness, level);
   let carriedKm = longestKm;
+  // The load of the taper week before, without its adaptations.
+  let taperLoad = Number.POSITIVE_INFINITY;
   const supportedOf = (week: CourseCalendarWeek): number =>
     supportedLoad(support, fullOf(week), {
       isNormal: week.role.kind === "normal",
       isFirst: week.start === firstNormal,
       isShortHistory: hasShortHistory(firstRunDay, week.start),
     });
+  const askedOf = (week: CourseCalendarWeek): number =>
+    isAfterTaperWeek(week) ? Math.min(supportedOf(week), taperLoad) : supportedOf(week);
   return {
     aimOf: (week) => ({
-      load: Math.floor(supportedOf(week) * week.factor),
+      load: wholeLoad(askedOf(week) * week.factor),
       km: longRunTargetKm(fullOf(week).longKm, week, carriedKm),
     }),
     advance: (week, { load, longestKm: doneKm }) => {
       // A plan that starts inside a week does not judge that week.
       const isPartial = week.start === startMonday && startDay > startMonday;
       const km = isPartial ? Math.max(carriedKm, doneKm) : doneKm;
+      taperLoad = week.role.kind === "taper" ? askedOf(week) : Number.POSITIVE_INFINITY;
       carriedKm = carriedKmAfter(carriedKm, km, week, support.lastShare);
       support = supportAfter(support, fullOf(week), {
         isNormal: week.role.kind === "normal",

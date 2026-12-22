@@ -3,7 +3,7 @@ import { formatEpochDayToIsoDate } from "@leveret/models/IsoDate";
 import { fitnessAfter } from "@leveret/models/PlanLoad";
 import * as Arr from "effect/Array";
 import { mondayOf } from "../src/generate/Calendar.ts";
-import type { PlanInput } from "../src/generate/Plan.ts";
+import type { GeneratedWeek, PlanInput } from "../src/generate/Plan.ts";
 import { isHardTemplate, MONDAY, planInput } from "./support/generation.ts";
 import { type Rebuild, replay, shapeOf } from "./support/replay.ts";
 
@@ -92,6 +92,10 @@ describe("a runner who does each planned run", () => {
 const realBudgets = (rebuilds: ReadonlyArray<Rebuild>): ReadonlyArray<number> =>
   Arr.map(rebuilds, ({ plan }) => plan.weeks[0]?.loadBudget ?? 0);
 
+/** The first week of each rebuild. */
+const realWeeks = (rebuilds: ReadonlyArray<Rebuild>): ReadonlyArray<GeneratedWeek> =>
+  Arr.flatMap(rebuilds, ({ plan }) => plan.weeks.slice(0, 1));
+
 const LONG_PLANS = Arr.filter(RUNNERS, ([, input]) => (input.raceDay - MONDAY) / 7 > 15);
 
 describe("a runner who does a part of the plan", () => {
@@ -156,6 +160,7 @@ describe("a runner who does a part of the plan", () => {
     const { weeks } = (rebuilds[6] ?? rebuilds[0]).plan;
     const [week = expect.unreachable(), ...others] = weeks;
     expect(week.loadBudget).toBeLessThan((realBudgets(rebuilds)[2] ?? 0) * 0.6);
+    expect(week.loadBudget).toBeGreaterThan((realBudgets(rebuilds)[2] ?? 0) * 0.45);
     expect(week.runs.length).toBeGreaterThan(0);
     expect(Arr.some(week.runs, (run) => isHardTemplate(run.templateId))).toBe(false);
     expect(Math.max(...Arr.map(weeks, ({ fitnessRise }) => fitnessRise))).toBeLessThanOrEqual(5);
@@ -164,6 +169,95 @@ describe("a runner who does a part of the plan", () => {
     expect(Arr.map(next, (each) => shapeOf(each, 0))).toEqual(
       Arr.map(others, (each) => shapeOf(each, 0)),
     );
+  });
+});
+
+describe("the way back after missed weeks", () => {
+  const YEAR = planInput(52);
+  /** The runner misses `count` weeks from week 4 on. */
+  const missing = (
+    count: number,
+    rebuildOn: ReadonlyArray<number> = [0],
+  ): ReturnType<typeof replay> =>
+    replay(YEAR, {
+      rebuildOn,
+      shareOf: ({ day }) => (day >= MONDAY + 21 && day < MONDAY + 21 + count * 7 ? 0 : 1),
+    });
+  const full = budgetsOf(missing(0)[0]);
+
+  it("rises 10 % and 2 km a week at most, up to the full plan", () => {
+    const back = realWeeks(missing(3)).slice(6);
+    const normal = Arr.filter(back.slice(0, -3), ({ isDeload }) => !isDeload);
+    for (const [index, { loadBudget, longRunKm }] of normal.slice(1).entries()) {
+      const before = normal[index] ?? { loadBudget: 0, longRunKm: 0 };
+      expect(loadBudget).toBeLessThanOrEqual(before.loadBudget * 1.1 + 1);
+      expect(longRunKm).toBeLessThanOrEqual(before.longRunKm + 2);
+    }
+    expect(back[14]?.loadBudget).toBe(full[20]);
+  });
+
+  it("is the same plan on each day of a rebuild", () => {
+    const [, ...later] = Arr.dropWhile(missing(3, [0, 2, 4]), ({ today }) => today < MONDAY + 42);
+    const first = missing(3)[6] ?? expect.unreachable();
+    for (const { plan, today } of later) {
+      const expected = Arr.filter(first.plan.weeks, ({ start }) => start >= mondayOf(today));
+      expect(Arr.map(plan.weeks, (week) => shapeOf(week, today))).toEqual(
+        Arr.map(expected, (week) => shapeOf(week, today)),
+      );
+    }
+  });
+
+  it("starts lower and gives less in all after more missed weeks", () => {
+    const loads = Arr.map([0, 1, 2, 3, 4, 6, 12], (count) => {
+      const weeks = Arr.map(realWeeks(missing(count)), ({ loadBudget }) => loadBudget);
+      const first = (weeks[3 + count] ?? 0) / (full[3 + count] ?? 1);
+      return { first, sum: Arr.reduce(weeks.slice(3 + count), 0, (total, load) => total + load) };
+    });
+    for (const [index, { first, sum }] of loads.slice(1).entries()) {
+      expect(first).toBeLessThanOrEqual(loads[index]?.first ?? 0);
+      expect(sum).toBeLessThan(loads[index]?.sum ?? 0);
+    }
+  });
+
+  it("starts from the real training again when older runs arrive", () => {
+    const from = MONDAY + 56;
+    const rebuilds = replay(YEAR, {
+      rebuildOn: [0],
+      shareOf: ({ day }) => (day >= MONDAY + 21 && day < MONDAY + 42 ? 0 : 1),
+      changesOn: (today) =>
+        today >= from ? { historyFrom: MONDAY - 800, firstRunDay: MONDAY - 800 } : {},
+    });
+    const [before, after] = [rebuilds[7], rebuilds[8]];
+    expect(before?.plan.course.startMonday).toBe(MONDAY);
+    expect(after?.plan.course.startMonday).toBe(from);
+    expect(after?.plan.weeks[0]?.loadBudget).toBeLessThan((full[8] ?? 0) * 0.8);
+  });
+
+  it("counts a missed deload week as a missed week", () => {
+    const deload = Arr.takeWhile(missing(0)[0].plan.weeks, ({ isDeload }) => !isDeload).length;
+    const weeks = realWeeks(
+      replay(YEAR, {
+        rebuildOn: [0],
+        shareOf: ({ day }) => (Math.floor((day - MONDAY) / 7) === deload ? 0 : 1),
+      }),
+    );
+    const share = (weeks[deload + 1]?.loadBudget ?? 0) / (full[deload + 1] ?? 1);
+    expect(share).toBeCloseTo(0.8, 1);
+  });
+
+  it("does not slide down for a runner who does 40 to 85 % in turn", () => {
+    const shares = [0.7, 0.4, 0.85, 0.7, 0.6, 0.8];
+    const weeks = realWeeks(
+      replay(YEAR, {
+        rebuildOn: [0],
+        shareOf: ({ day }) => shares[Math.floor((day - MONDAY) / 7) % 6] ?? 1,
+      }),
+    );
+    for (const [index, { loadBudget }] of weeks.slice(0, -3).entries()) {
+      const part = loadBudget / (full[index] ?? 1);
+      expect(part, `week ${index + 1}`).toBeGreaterThan(0.5);
+      expect(index < 6 ? 0 : part, `week ${index + 1}`).toBeLessThan(0.9);
+    }
   });
 });
 

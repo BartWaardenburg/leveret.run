@@ -82,6 +82,12 @@ export const startLoadPath = (start: number, raceDistanceM: number): LoadPath =>
   };
 };
 
+/** The rounding error that a product or a sum of loads can have. */
+const ROUNDING_ERROR = 1e-6;
+
+/** A load in whole points. A load that is a rounding error below a whole number is that number. */
+export const wholeLoad = (load: number): number => Math.floor(load + ROUNDING_ERROR);
+
 /** The load that a week asks for before its limit. */
 export const askedLoad = (path: LoadPath, role: WeekRole): number => {
   switch (role.kind) {
@@ -164,7 +170,7 @@ export const supportedLoad = (
   { isFirst, isNormal, isShortHistory }: SupportedWeek,
 ): number => {
   const growth = isFirst || isShortHistory ? NORMAL_WEEK_GROWTH : RETURN_GROWTH;
-  const highest = asked * Math.max(load / full, isNormal ? growth : 0);
+  const highest = Math.max((asked * load) / full, isNormal ? asked * growth : 0);
   return Math.max(Math.min(load, MIN_START_LOAD), Math.min(load * share, highest));
 };
 

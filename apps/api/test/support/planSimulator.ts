@@ -21,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Order from "effect/Order";
 import * as Str from "effect/String";
 import {
+  HISTORY_DAYS,
   planInputOf,
   todayInputOf,
   type TrainingRun,
@@ -78,6 +79,8 @@ export interface Generation {
   /** The week of today. */
   readonly week: GeneratedWeek;
   readonly today: () => TodaySuggestion;
+  /** The suggestion for a runner who removed the runs of the plan. */
+  readonly todayWithoutRuns: () => TodaySuggestion;
 }
 
 /** A run without a plan. */
@@ -181,7 +184,14 @@ const stateOf = (
     date: formatEpochDayToIsoDate(each),
     load,
   })),
-  runs,
+  // The store reads the runs of the last weeks, or those since the start of the course.
+  runs: Arr.filter(
+    runs,
+    (run) =>
+      run.day >=
+      Math.min(MONDAY + day - HISTORY_DAYS, plan.generation?.course?.startMonday ?? MONDAY + day) -
+        1,
+  ),
   history: Arr.flatMap(runs, ({ day: each, template }) =>
     template === null ? [] : [{ ...template, day: each, inTargetShare: null }],
   ),
@@ -270,6 +280,8 @@ export const simulate = (
       plan,
       week,
       today: () => Effect.runSync(suggestToday(todayInputOf(after, MONDAY + day))),
+      todayWithoutRuns: () =>
+        Effect.runSync(suggestToday(todayInputOf({ ...after, scheduled: [] }, MONDAY + day))),
     };
   };
 

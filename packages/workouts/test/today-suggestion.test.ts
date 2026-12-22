@@ -71,6 +71,32 @@ describe("a workout for today", () => {
     expect(candidates[0]?.totals).toEqual({ seconds: 2700, distanceM: 8100 });
   });
 
+  it("T3: gives no hard run in the 7 days after an illness of 7 days", () => {
+    const hardAfter = (kind: "illness" | "vacation", days: number, daysBack: number): number => {
+      const last = WEDNESDAY - daysBack - 1;
+      const { candidates } = suggest({
+        trainedDays: Arr.filter(
+          Arr.makeBy(60, (back) => WEDNESDAY - back - 1),
+          (day) => day <= last - days || day > last,
+        ),
+        adaptations: [
+          {
+            kind,
+            startDate: formatEpochDayToIsoDate(last - days + 1),
+            endDate: formatEpochDayToIsoDate(last),
+            capacityPct: 0,
+          },
+        ],
+      });
+      return Arr.filter(candidates, ({ rule }) => rule === "T5").length;
+    };
+    expect(hardAfter("illness", 7, 1)).toBe(0);
+    expect(hardAfter("illness", 10, 6)).toBe(0);
+    expect(hardAfter("illness", 10, 7)).toBe(1);
+    expect(hardAfter("illness", 6, 1)).toBe(1);
+    expect(hardAfter("vacation", 10, 1)).toBe(1);
+  });
+
   it("T2: gives recovery after a hard run, after a long run and with a low form", () => {
     const expected = ["recovery", "easy"];
     expect(idsOf(suggest({ recorded: [run(WEDNESDAY - 1, { isHard: true })] }))).toEqual(expected);

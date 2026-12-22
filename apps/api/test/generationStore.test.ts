@@ -509,7 +509,7 @@ describe("a new generation", () => {
       const { weeks } = yield* dryRun(sql, Date.parse(`${MONDAY}T08:00:00.000Z`));
       expect(weeks[0]?.loadAfter).toBe(0);
       expect(Arr.map(weeks.slice(6, 12), (week) => week.runsAfter)).not.toContain(0);
-      expect(Math.max(...Arr.map(weeks, (week) => week.loadAfter))).toBeGreaterThan(190);
+      expect(Math.max(...Arr.map(weeks, (week) => week.loadAfter))).toBeGreaterThan(200);
     }).pipe(at),
   );
 

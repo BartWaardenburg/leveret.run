@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import { mondayOf, planCalendar, planPhases, usualRunDays } from "../src/generate/Calendar.ts";
-import { longRunCapKm } from "../src/generate/LongRun.ts";
+import { distanceKmOf, longRunCapKm } from "../src/generate/LongRun.ts";
 import { dayMarks, type KeptRun } from "../src/generate/Marks.ts";
 import {
   type GeneratedRun,
@@ -289,7 +289,7 @@ describe("the long run", () => {
   it("starts at 75 % of the cap for a runner who already runs longer", () => {
     const full = fullWeeksOf(planOf(planInput(16, { longestRunKm: 24 })));
     expect(full[0]).toBe(19);
-    expect(full.at(-1)).toBeGreaterThanOrEqual(22);
+    expect(full.at(-1)).toBe(24);
   });
 
   it("takes 75 % of the last full week in a deload week", () => {
@@ -305,7 +305,7 @@ describe("the long run", () => {
       capacityPct: 0,
     };
     const full = fullWeeksOf(planOf(planInput(16, { adaptations: [illness], longestRunKm: 10 })));
-    expect(full.at(-1)).toBeGreaterThanOrEqual(22);
+    expect(full.at(-1)).toBe(22);
     expect(full.slice(1, 3)).toEqual([0, 0]);
     for (const [index, km] of full.slice(6).entries()) {
       expect(km - (full[index + 5] ?? km)).toBeLessThanOrEqual(2);
@@ -319,6 +319,21 @@ describe("the long run", () => {
       (week) => week.longRunKm,
     );
     expect(taper).toEqual([14, 9]);
+  });
+
+  it("keeps the cap of the race in the last 14 days, also for a runner who runs longer", () => {
+    // The race is on a Wednesday, so the last full week ends 10 days before it.
+    const weeks = planOf(
+      planInput(6, { raceDistanceM: 5000, longestRunKm: 30, raceDay: MONDAY + 37 }),
+    );
+    const late = Arr.filter(
+      Arr.flatMap(weeks, (week) => week.runs),
+      (run) => isLongSlot(run) && run.day > MONDAY + 23,
+    );
+    expect(late.length).toBeGreaterThan(0);
+    for (const { totals } of late) {
+      expect(distanceKmOf(totals)).toBeLessThanOrEqual(14 * 0.6);
+    }
   });
 
   it("does not come back after the runner skipped it", () => {

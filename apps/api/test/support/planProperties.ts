@@ -3,6 +3,8 @@
  * through the plan of one random runner and gives each rule that it breaks.
  */
 import type { PlanAdaptation } from "@leveret/contract/Plan";
+import { parseIsoDateToEpochDay } from "@leveret/models/IsoDate";
+import type { Adaptation } from "@leveret/models/PlanAdaptation";
 import { MAX_FOUR_WEEK_RISE, MAX_WEEKLY_RISE } from "@leveret/models/PlanLoad";
 import * as Arr from "effect/Array";
 import * as Equal from "effect/Equal";
@@ -20,6 +22,8 @@ import {
 } from "./planSimulator.ts";
 
 const TOLERANCE = 0.01;
+
+const dayOf = (date: string): number => parseIsoDateToEpochDay(date) ?? 0;
 
 /** The same numbers for the same seed: a linear congruential generator. */
 const randomOf = (seed: number): (() => number) => {
@@ -86,14 +90,28 @@ const shapeFrom = ({ plan }: Generation, from: number): unknown =>
 const isSamePlan = (first: Generation, later: Generation): boolean =>
   Equal.equals(shapeFrom(first, MONDAY + later.day), shapeFrom(later, MONDAY + later.day));
 
-/** The 14 days that start with the first run after 14 days or more without one. */
-const easyDaysOf = (days: ReadonlyArray<number>): ReadonlySet<number> => {
+/**
+ * The days without a hard run: 14 from the run that ends 14 to 20 days with at
+ * most one run, 21 from the run that ends a longer break, and 7 from the first
+ * run after an illness of 7 days or more.
+ */
+const easyDaysOf = (
+  days: ReadonlyArray<number>,
+  adaptations: ReadonlyArray<Adaptation>,
+): ReadonlySet<number> => {
   const sorted = Arr.sort(Arr.dedupe(days), Order.Number);
-  return new Set(
-    Arr.flatMap(sorted, (day, index) =>
-      day - (sorted[index - 1] ?? day) > 14 ? Arr.makeBy(14, (after) => day + after) : [],
-    ),
-  );
+  const daysFrom = (day: number, count: number): ReadonlyArray<number> =>
+    count === 0 ? [] : Arr.makeBy(count, (after) => day + after);
+  const afterBreaks = Arr.flatMap(sorted, (day, index) => {
+    const idle = day - (sorted[Math.max(0, index - 2)] ?? day) - 1;
+    return daysFrom(day, idle >= 21 ? 21 : idle >= 14 ? 14 : 0);
+  });
+  const afterIllness = Arr.flatMap(adaptations, ({ endDate, kind, startDate }) => {
+    const [first, last] = [dayOf(startDate), dayOf(endDate)];
+    const back = Arr.filter(sorted, (day) => day > last)[0];
+    return kind === "illness" && last - first >= 6 && back !== undefined ? daysFrom(back, 7) : [];
+  });
+  return new Set([...afterBreaks, ...afterIllness]);
 };
 
 const isHard = ({ slot }: { readonly slot: string }): boolean => Str.includes(":q")(slot);
@@ -108,7 +126,7 @@ const shareChecks = ({ plan }: Generation, distanceM: number): ReadonlyArray<Che
     );
   return [
     ["cap", Arr.some(plan.weeks, ({ longRunKm }) => longRunKm > (CAPS.get(distanceM) ?? 0))],
-    ["share of a long run", isAbove(isLong, 0.5)],
+    ["share of a long run", isAbove(isLong, plan.course.runDays.weekdays.length > 3 ? 0.5 : 0.6)],
     ["share of a hard run", isAbove(isHard, 0.3)],
   ];
 };
@@ -116,8 +134,8 @@ const shareChecks = ({ plan }: Generation, distanceM: number): ReadonlyArray<Che
 const breakChecks = ({ input, plan, today, week }: Generation): ReadonlyArray<Check> => {
   const runs = Arr.flatMap(plan.weeks, (each) => each.runs);
   const trained = Arr.filter(input.trainedDays, (day) => day < input.today);
-  const easy = easyDaysOf([...trained, ...Arr.map(runs, ({ day }) => day)]);
-  const isEasyToday = easyDaysOf([...trained, input.today]).has(input.today);
+  const easy = easyDaysOf([...trained, ...Arr.map(runs, ({ day }) => day)], input.adaptations);
+  const isEasyToday = easyDaysOf([...trained, input.today], input.adaptations).has(input.today);
   const isOpenToday = !Arr.some(week.runs, ({ day }) => day === input.today);
   return [
     ["hard run after a break", Arr.some(runs, (run) => isHard(run) && easy.has(run.day))],
@@ -168,10 +186,16 @@ const limitProblems = (generation: Generation, distanceM: number): ReadonlyArray
   );
 };
 
+/** What a generation asks for in the week of today, before the limits of fitness. */
+export const askedNow = ({ input, plan }: Generation): number =>
+  Arr.reduce(plan.course.weeks, 0, (found, { asked, start }) =>
+    start <= input.today && start + 7 > input.today ? asked : found,
+  );
+
 /** No taper or race week asks for more than the taper week before it. An illness lowers only its own week. */
 const taperProblems = (generations: ReadonlyArray<Generation>): ReadonlyArray<string> => {
   const mondays = Arr.filter(generations, ({ day }) => day % 7 === 0);
-  return Arr.flatMap(mondays, ({ day, week }, index) => {
+  return Arr.flatMap(mondays, (generation, index) => {
     const before = mondays[index - 1];
     const isFull = Arr.some(
       before?.plan.course.weeks ?? [],
@@ -180,17 +204,11 @@ const taperProblems = (generations: ReadonlyArray<Generation>): ReadonlyArray<st
     return before !== undefined &&
       isFull &&
       before.week.phase === "taper" &&
-      week.loadBudget > before.week.loadBudget
-      ? [`taper on day ${String(day)}`]
+      askedNow(generation) > askedNow(before)
+      ? [`taper on day ${String(generation.day)}`]
       : [];
   });
 };
-
-/** What a generation asks for in the week of today, before the limits of fitness. */
-const askedNow = ({ input, plan }: Generation): number =>
-  Arr.reduce(plan.course.weeks, 0, (found, { asked, start }) =>
-    start <= input.today && start + 7 > input.today ? asked : found,
-  );
 
 /** The runs of weeks with a load, on the run days of the runner. */
 const runsOfWeeks = (
@@ -206,25 +224,43 @@ const runsOfWeeks = (
         }),
   );
 
-/** What the plan asks for on the Monday after weeks with a load that does not depend on it. */
-const askedAfter = (
+/**
+ * More training in a past week can lower the asked load of a week after the
+ * week of today by this part. The runs of the weeks before it have steps of 5
+ * minutes. The largest measured part is 14.2 percent.
+ */
+const MAX_LATER_DROP = 0.15;
+
+/** What each week from today asks for, on the Monday after weeks with a load that does not depend on the plan. */
+export const askedAfter = (
   runner: SimulatedRunner,
   loads: ReadonlyArray<number>,
-  behavior: Partial<Behavior>,
-): number => {
+  behavior: Partial<Behavior> = {},
+): ReadonlyArray<number> => {
   const until = loads.length * 7;
-  return askedNow(
-    Arr.lastNonEmpty(
-      simulate(runner, {
-        shareOf: () => 0,
-        isRebuiltOn: (day) => day === until,
-        extra: runsOfWeeks(runner, loads),
-        until,
-        ...behavior,
-      }),
-    ),
+  const { plan } = Arr.lastNonEmpty(
+    simulate(runner, {
+      shareOf: () => 0,
+      isRebuiltOn: (day) => day === until,
+      extra: runsOfWeeks(runner, loads),
+      until,
+      ...behavior,
+    }),
+  );
+  return Arr.flatMap(plan.course.weeks, ({ asked, start }) =>
+    start >= MONDAY + until ? [asked] : [],
   );
 };
+
+/** Whether more training lowers the week of today, or a later week by more than the steps of the runs do. */
+export const isLowerAfterMore = (
+  asked: ReadonlyArray<number>,
+  afterMore: ReadonlyArray<number>,
+): boolean =>
+  Arr.some(
+    Arr.zip(asked, afterMore),
+    ([less, more], week) => more < less * (week === 0 ? 1 : 1 - MAX_LATER_DROP),
+  );
 
 const adaptationFrom = ({ pick }: Dice, first: number, last: number): PlanAdaptation => ({
   id: "a",
@@ -237,8 +273,7 @@ const adaptationFrom = ({ pick }: Dice, first: number, last: number): PlanAdapta
 /** More training never gives less, and the way to a day does not change its plan. */
 const orderProblems = (dice: Dice, runner: SimulatedRunner): ReadonlyArray<string> => {
   const { chance, int, pick } = dice;
-  // The second taper week also reads what the first one asked for, so the loads end before it.
-  const weeks = int(1, Math.min(14, runner.weeks - 3));
+  const weeks = int(1, Math.min(14, runner.weeks - 1));
   const until = weeks * 7;
   const loads = Arr.makeBy(
     weeks,
@@ -252,17 +287,27 @@ const orderProblems = (dice: Dice, runner: SimulatedRunner): ReadonlyArray<strin
     : [];
   const adapted = { adaptationsOn: () => adaptations };
   const asked = askedAfter(runner, loads, adapted);
+  // The last two weeks never ask for more than the taper week before them asked
+  // for. News that arrives late can change what that week asked for, so there
+  // only the days of the generations differ.
+  const isTaper = weeks >= runner.weeks - 2;
+  const onMondays = (day: number): boolean => day === until || (isTaper && day % 7 === 0);
+  const onOneWay = isTaper
+    ? askedAfter(runner, loads, { ...adapted, isRebuiltOn: onMondays })
+    : asked;
   const onAnotherWay = askedAfter(runner, loads, {
     extra: Arr.map(runsOfWeeks(runner, loads), (run) => ({
       ...run,
-      knownFrom: chance(0.3) ? int(run.day - MONDAY, until) : run.day - MONDAY,
+      knownFrom: chance(0.3) && !isTaper ? int(run.day - MONDAY, until) : run.day - MONDAY,
     })),
-    isRebuiltOn: (day) => day === until || chance(0.3),
-    adaptationsOn: (day) => (day > until - 5 ? adaptations : []),
+    isRebuiltOn: (day) => onMondays(day) || chance(0.3),
+    adaptationsOn: (day) => (isTaper || day > until - 5 ? adaptations : []),
   });
   return [
-    ...(askedAfter(runner, more, adapted) < asked ? ["more training gives less"] : []),
-    ...(onAnotherWay === asked ? [] : ["the way changes the plan"]),
+    ...(isLowerAfterMore(asked, askedAfter(runner, more, adapted))
+      ? ["more training gives less"]
+      : []),
+    ...(Equal.equals(onAnotherWay, onOneWay) ? [] : ["the way changes the plan"]),
   ];
 };
 

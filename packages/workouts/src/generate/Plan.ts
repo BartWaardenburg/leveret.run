@@ -20,22 +20,32 @@ import {
   type LoadPath,
   startLoad,
   startLoadPath,
+  wholeLoad,
 } from "@leveret/models/PlanLoad";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Str from "effect/String";
-import { type Bench, type GenerationRunner, type MadeWorkout, makeBench } from "./Bench.ts";
+import {
+  type Bench,
+  type GenerationRunner,
+  LOAD_TOLERANCE,
+  type MadeWorkout,
+  makeBench,
+} from "./Bench.ts";
 import { type CalendarWeek, mondayOf, planCalendar, type RunDays, weekdayOf } from "./Calendar.ts";
 import {
   bestLoad,
+  carriedKmBefore,
   type CourseBasis,
   type CourseRun,
   courseToContinue,
   type CourseWeek,
   type Follower,
   followCourse,
+  isAfterTaperWeek,
+  longestIn,
   type PastWeek,
   type PlanCourse,
 } from "./Course.ts";
@@ -74,6 +84,8 @@ import {
 import {
   hardLoadLimit,
   hasBaseForHardRuns,
+  type Illness,
+  illnessesOf,
   isPastBreaks,
   type Readiness,
   readinessOn,
@@ -82,8 +94,15 @@ import {
 /** The most weeks of a plan, from its first Monday to the week of the race. */
 export const MAX_PLAN_WEEKS = 52;
 
-/** The largest part of the load of a week in one long run. */
+/**
+ * The largest part of the load of a week in one long run. A runner with few
+ * run days has no other day for that load, so the part is larger.
+ */
 const LONG_RUN_LOAD_SHARE = 0.5;
+const LONG_RUN_LOAD_SHARE_FEW_DAYS = 0.6;
+
+/** The number of run days up to which a runner has few of them. */
+const FEW_RUN_DAYS = 3;
 
 /** The largest part of the load of a week in one hard run. */
 const HARD_RUN_LOAD_SHARE = 0.3;
@@ -110,11 +129,11 @@ const LAST_LONG_RUN_DAYS = 6;
 /** How far the load of a run can move with the critical power and still be the same run. */
 const SAME_LOAD_SHARE = 0.05;
 
-/** The rounding that a sum of loads can have. */
-const LOAD_TOLERANCE = 1e-6;
-
-/** The shortest, the longest and the race week time of an easy run, in minutes. */
-const EASY_MINUTES = { min: 30, max: 75, step: 5, raceWeek: 30 } as const;
+/**
+ * The shortest, the longest and the race week time of an easy run, in minutes.
+ * A run counts as a long run from 90 minutes.
+ */
+const EASY_MINUTES = { min: 30, max: 75, maxFewDays: 85, step: 5, raceWeek: 30 } as const;
 
 /** A run of the stored plan that the generation can still change. */
 export interface OpenRun extends TemplateChoice {
@@ -142,7 +161,7 @@ export interface PlanInput {
   readonly past: ReadonlyArray<PastWeek>;
   /** The number of runs in the 28 days before this week. */
   readonly recentRuns: number;
-  /** Each day with a run in the last weeks and since the start of the plan. */
+  /** Each day with a run in the last 26 weeks. */
   readonly trainedDays: ReadonlyArray<number>;
   readonly runDays: RunDays;
   readonly recorded: ReadonlyArray<RecordedRun>;
@@ -271,6 +290,7 @@ interface PlanWork {
   readonly bench: Bench;
   readonly basis: CourseBasis;
   readonly aims: Aims;
+  readonly illnesses: ReadonlyArray<Illness>;
   /** The last week and this week of the stored plan. */
   readonly stored: ReadonlyArray<CourseWeek>;
 }
@@ -318,6 +338,12 @@ const freeSlot = (used: ReadonlySet<string>, monday: number, kind: SlotKind): st
   }
   return nameAt(index);
 };
+
+const hasFewRunDays = ({ basis }: PlanWork): boolean =>
+  basis.runDays.weekdays.length <= FEW_RUN_DAYS;
+
+const longRunShare = (work: PlanWork): number =>
+  hasFewRunDays(work) ? LONG_RUN_LOAD_SHARE_FEW_DAYS : LONG_RUN_LOAD_SHARE;
 
 type SlotKind = "long" | "q" | "e";
 
@@ -419,7 +445,7 @@ const placeLongRun = (work: PlanWork, draft: WeekDraft): Effect.Effect<number> =
     const made = yield* firstFit(
       bench,
       longRunChoices(km, input.runner.speedMps),
-      Math.min(draft.room, draft.shareBase * LONG_RUN_LOAD_SHARE),
+      Math.min(draft.room, draft.shareBase * longRunShare(work)),
     );
     if (made === null) {
       return 0;
@@ -441,14 +467,19 @@ const hardRunCount = (work: PlanWork, { readiness, week }: WeekDraft): number =>
   return Math.max(0, (hasTwo ? 2 : 1) - present);
 };
 
-const hardRunDay = ({ input, state }: PlanWork, { days }: WeekDraft): number | null =>
+/**
+ * The first day that can have a hard run. A small week does not give a run to
+ * each open day. The easy days after a break then can move, so the day must be
+ * past them with and without a run on the open days.
+ */
+const hardRunDay = ({ illnesses, input, state }: PlanWork, { days }: WeekDraft): number | null =>
   Option.getOrNull(
     Arr.findFirst(
       days,
       (day) =>
         day <= input.raceDay - LAST_HARD_RUN_DAYS &&
         canHoldHard(state.marks, day) &&
-        isPastBreaks([...state.runDays, ...days], day),
+        Arr.every([[], days], (open) => isPastBreaks([...state.runDays, ...open], illnesses, day)),
     ),
   );
 
@@ -518,23 +549,24 @@ const placeHardRuns = (work: PlanWork, draft: WeekDraft): Effect.Effect<void> =>
   });
 
 /** The longest easy run of a week. It is not longer than the long run of the week. */
-const maxEasyMinutes = ({ runs, week }: WeekDraft): number => {
+const maxEasyMinutes = (work: PlanWork, { runs, week }: WeekDraft): number => {
+  const max = hasFewRunDays(work) ? EASY_MINUTES.maxFewDays : EASY_MINUTES.max;
   if (week.role.kind === "race") {
     return EASY_MINUTES.raceWeek;
   }
   const longSeconds = Arr.findFirst(runs, (run) => run.slot === `${week.start}:long`).pipe(
     Option.flatMapNullishOr((run) => run.totals.seconds),
-    Option.getOrElse(() => EASY_MINUTES.max * 60),
+    Option.getOrElse(() => max * 60),
   );
   const steps = Math.floor(longSeconds / 60 / EASY_MINUTES.step);
-  return Math.max(EASY_MINUTES.min, Math.min(EASY_MINUTES.max, steps * EASY_MINUTES.step));
+  return Math.max(EASY_MINUTES.min, Math.min(max, steps * EASY_MINUTES.step));
 };
 
 /** Fills the open days with easy runs of one time. Gives `true` when they cannot get longer. */
 const placeEasyRuns = (work: PlanWork, draft: WeekDraft): Effect.Effect<boolean> =>
   Effect.gen(function* () {
     const { bench, state } = work;
-    const longest = maxEasyMinutes(draft);
+    const longest = maxEasyMinutes(work, draft);
     const isAfterLong = (day: number): boolean => state.marks.long.has(day - 1);
     // Without room for each day, the day after a long run goes first and then the last day.
     let days: ReadonlyArray<number> = [
@@ -580,23 +612,27 @@ const storedWeek = ({ stored }: PlanWork, week: WeekPlan, { load }: Aim): Course
   );
 
 /**
- * The aim of a week. The second taper week and the race week never ask for
- * more than the taper week before them, also when a late recording raises them.
+ * The aim of a week. A week after a taper week never asks for more than that
+ * week asked for, also when a late recording raises it. The last generation
+ * says what a past week asked for. `aims` compares two weeks to come.
  */
-const aimOf = ({ aims, state, stored }: PlanWork, week: WeekPlan): Aim => {
+const aimOf = ({ aims, input, stored }: PlanWork, week: WeekPlan): Aim => {
   const aim = aims.aimOf(week);
-  const isAfterTaper =
-    week.role.kind === "race" || (week.role.kind === "taper" && week.role.index === 1);
   const before = Arr.findFirst(
-    [...state.courseWeeks, ...stored],
-    ({ factor, start }) => isAfterTaper && factor > 0 && start === week.start - DAYS_PER_WEEK,
+    stored,
+    ({ factor, start }) =>
+      week.start <= input.today &&
+      isAfterTaperWeek(week) &&
+      factor > 0 &&
+      start === week.start - DAYS_PER_WEEK,
   );
   return Option.match(before, {
     onNone: () => aim,
-    onSome: ({ budget, factor }) => ({
-      ...aim,
-      load: Math.min(aim.load, Math.floor((budget / factor) * week.factor)),
-    }),
+    onSome: ({ asked, factor }) => {
+      // The stored load is rounded down after the adaptation, so it can hide less than 1 point.
+      const most = factor === 1 ? asked : (asked + 1) / factor;
+      return { ...aim, load: Math.min(aim.load, wholeLoad(most * week.factor)) };
+    },
   });
 };
 
@@ -615,7 +651,7 @@ const draftOf = (work: PlanWork, week: WeekPlan): WeekDraft => {
   const fitness = state.weekEnds.at(-1) ?? 0;
   const addable = addableOf(work, week, fitness, fixed);
   const asked = aim.load;
-  const possible = Math.min(asked, Math.floor(fixedSum + addable));
+  const possible = Math.min(asked, wholeLoad(fixedSum + addable));
   const budget =
     isStarted(work, week) && stored !== null ? Math.min(possible, stored.budget) : possible;
   const days = openDays(work, week);
@@ -659,14 +695,20 @@ const nextPath = (
 const isHardSlot = (slot: string): boolean => Str.includes(":q")(slot);
 const isLongSlot = (slot: string): boolean => Str.includes(":long")(slot);
 
-/** Tells if a stored run can stay: nothing else is on its day or too near to it. */
+/**
+ * Tells if a stored run can stay: nothing else is on its day or too near to
+ * it, and a hard run does not come too early after a break.
+ */
 const hasItsPlace = (
-  { state: { marks } }: PlanWork,
+  { illnesses, state: { marks, runDays } }: PlanWork,
+  open: ReadonlyArray<OpenRun>,
   { day, slot }: { readonly day: number; readonly slot: string },
 ): boolean =>
   !marks.taken.has(day) &&
   !marks.closed.has(day) &&
-  (!isHardSlot(slot) || canHoldHard(marks, day)) &&
+  (!isHardSlot(slot) ||
+    (canHoldHard(marks, day) &&
+      isPastBreaks([...runDays, ...Arr.map(open, (run) => run.day)], illnesses, day))) &&
   (!isLongSlot(slot) || canHoldLong(marks, day));
 
 /** Tells if a run is still the one that the last generation gave to its slot. */
@@ -702,7 +744,7 @@ const storedRuns = (
     );
     const valid = Arr.filter(
       Arr.flatten(runs),
-      (run) => isAsStored(stored, run) && hasItsPlace(work, run),
+      (run) => isAsStored(stored, run) && hasItsPlace(work, open, run),
     );
     return valid.length === open.length ? valid : null;
   });
@@ -772,7 +814,7 @@ const placeRuns = (
 /** The longest run of a week, done, kept or generated. */
 const longestOf = ({ input }: PlanWork, { runs, week }: WeekDraft): number =>
   Math.max(
-    longestIn(input.past, week.start),
+    Math.round(longestIn(input.past, week.start)),
     ...Arr.map(runs, (run) => Math.round(distanceKmOf(run.totals))),
     ...Arr.map(
       Arr.filter(input.kept, (run) => isActive(run) && inWeek(week, run.day)),
@@ -784,10 +826,10 @@ const longestOf = ({ input }: PlanWork, { runs, week }: WeekDraft): number =>
  * Tells if a long or a hard run has a larger part of a week than it can have.
  * The budget can drop to what the runs of the week give.
  */
-const hasTooLargeRun = ({ runs }: WeekDraft, budget: number): boolean =>
+const hasTooLargeRun = (work: PlanWork, { runs }: WeekDraft, budget: number): boolean =>
   Arr.some(runs, ({ load, slot }) => {
     const share = isLongSlot(slot)
-      ? LONG_RUN_LOAD_SHARE
+      ? longRunShare(work)
       : isHardSlot(slot)
         ? HARD_RUN_LOAD_SHARE
         : 1;
@@ -828,7 +870,7 @@ const fillWeek = (work: PlanWork, open: WeekDraft): Effect.Effect<FilledWeek> =>
       const { isFull, longRunKm } = yield* placeRuns({ ...work, state }, draft);
       const load = Math.ceil(sum(Arr.map(draft.runs, (run) => run.load)));
       const budget = isFull && isUntouched ? Math.min(open.budget, load) : open.budget;
-      if (budget >= shareBase || !hasTooLargeRun(draft, budget)) {
+      if (budget >= shareBase || !hasTooLargeRun(work, draft, budget)) {
         return { draft, state, budget, longRunKm };
       }
       shareBase = budget;
@@ -912,14 +954,6 @@ const weeksOf = (
     number: index + 1,
   }));
 
-/** The longest run of a past week. */
-const longestIn = (past: ReadonlyArray<PastWeek>, monday: number): number =>
-  Math.round(
-    Arr.findFirst(past, ({ start }) => start === monday).pipe(
-      Option.match({ onNone: () => 0, onSome: (week) => week.longestKm }),
-    ),
-  );
-
 /** What a plan that starts this week starts from. */
 const basisOf = (input: PlanInput): CourseBasis => {
   const startMonday = mondayOf(input.today);
@@ -936,9 +970,7 @@ const basisOf = (input: PlanInput): CourseBasis => {
     startLoad: load,
     fitness,
     level: Math.max(load, bestLoad(input.past, startMonday, historyFrom)),
-    longestKm: Math.max(
-      ...Arr.map([1, 2, 3, 4], (back) => longestIn(input.past, startMonday - back * DAYS_PER_WEEK)),
-    ),
+    longestKm: carriedKmBefore(input.past, startMonday),
   };
 };
 
@@ -1028,7 +1060,7 @@ const newCourse = (now: PlanInput, basis: CourseBasis, bench: Bench): Effect.Eff
     const input = {
       ...now,
       today: startMonday,
-      recorded: [],
+      recorded: Arr.filter(now.recorded, ({ day }) => day < startMonday),
       kept: [],
       usedSlots: [],
       trainedDays: Arr.filter(now.trainedDays, (day) => day < startMonday),
@@ -1041,6 +1073,7 @@ const newCourse = (now: PlanInput, basis: CourseBasis, bench: Bench): Effect.Eff
       input,
       bench,
       basis,
+      illnesses: [],
       stored: [],
       state: startState(input, [], new Map()),
       aims: {
@@ -1089,7 +1122,7 @@ export const buildPlan = (input: PlanInput): Effect.Effect<BuiltPlan> =>
     for (const week of ended) {
       follower.advance(week, {
         load: loads.get(week.start) ?? 0,
-        longestKm: longestIn(input.past, week.start),
+        longestKm: Math.round(longestIn(input.past, week.start)),
       });
     }
     const history =
@@ -1108,6 +1141,7 @@ export const buildPlan = (input: PlanInput): Effect.Effect<BuiltPlan> =>
       input: { ...input, history },
       bench,
       basis: course,
+      illnesses: illnessesOf(input.adaptations),
       stored: input.course?.weeks ?? [],
       state: startState(input, input.adaptations, steps),
       aims: supportedAims(follower, longRunCapKm(input.raceDistanceM)),

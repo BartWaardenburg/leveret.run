@@ -115,8 +115,11 @@ export const fullLongRunKm = (path: LongRunPath, week: CalendarWeek): number => 
   }
 };
 
+/** A length in whole kilometres. A rounding error does not take a kilometre. */
+const wholeKm = (km: number): number => Math.floor(km + 1e-6);
+
 /** The part of a full long run that a week gets. */
-const roleShare = ({ role }: CalendarWeek): number => {
+const roleShare = ({ role }: Pick<CalendarWeek, "role">): number => {
   switch (role.kind) {
     case "normal":
       return 1;
@@ -135,7 +138,7 @@ const roleShare = ({ role }: CalendarWeek): number => {
  */
 export const longRunTargetKm = (planKm: number, week: LongRunWeek, carriedKm: number): number => {
   const mostKm = Math.max(FIRST_LONG_KM, carriedKm + MAX_STEP_KM) * roleShare(week);
-  return Math.floor(Math.min(planKm, mostKm) * week.factor);
+  return wholeKm(Math.min(planKm, mostKm) * week.factor);
 };
 
 /**
@@ -146,7 +149,7 @@ export const longRunTargetKm = (planKm: number, week: LongRunWeek, carriedKm: nu
 export const carriedKmAfter = (
   carriedKm: number,
   km: number,
-  week: LongRunWeek,
+  week: Pick<LongRunWeek, "factor" | "role">,
   lastShare: number,
 ): number => {
   const enoughKm = carriedKm * roleShare(week) * KEEPS_FROM_SHARE;
@@ -155,9 +158,19 @@ export const carriedKmAfter = (
   return Math.max(km, carriedKm * (1 - loss));
 };
 
+/** A week before the plan counts as a normal week. */
+const WEEK_BEFORE = { role: { kind: "normal", weeksToRace: 0 }, factor: 1 } as const;
+
+/**
+ * The length that the runs before a plan carry, from the longest run of each
+ * week, oldest first. A week off takes the same part as inside a plan.
+ */
+export const carriedKmOf = (weeks: ReadonlyArray<number>): number =>
+  Arr.reduce(weeks, 0, (carriedKm, km) => carriedKmAfter(carriedKm, km, WEEK_BEFORE, 1));
+
 /** The length for a day that is `daysToRace` days before the race. */
 export const limitNearRace = (highestKm: number, km: number, daysToRace: number): number =>
-  daysToRace < FULL_LENGTH_UNTIL_DAYS ? Math.min(km, Math.floor(highestKm * TAPER_SHARES[0])) : km;
+  daysToRace < FULL_LENGTH_UNTIL_DAYS ? Math.min(km, wholeKm(highestKm * TAPER_SHARES[0])) : km;
 
 /** A long run on time: the `easy` template for at most 2 hours. */
 const timedChoice = (km: number, speedMps: number): TemplateChoice => {

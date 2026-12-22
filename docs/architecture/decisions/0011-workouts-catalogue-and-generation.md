@@ -116,9 +116,12 @@ Each week asks for the part of the full plan that the real training supports, ti
 - The comparison is with the full plan, never with the lowered one. More training in a past week therefore never gives less load, and less training never gives more. This holds for the load that a week asks for. The limits on the rise of fitness come after it.
 - An adapted week compares with the load that the adaptation leaves, with 50 percent as the lowest. The first week of an adaptation takes nothing from a runner who trained in the week before. From the second week without training the rule is the same for an illness and for missed weeks.
 - A plan that starts inside a week does not judge that week.
-- The second taper week and the race week never ask for more than the taper week before them. When an adaptation lowered that week, its load without the adaptation counts.
+- The second taper week and the race week never ask for more than the taper week before them asked for. When an adaptation lowered that week, its load without the adaptation counts. The code reads the asked load, because the limits of fitness lower the budget and depend on the day of the generation.
+- The weeks to come count with the load of their runs. These runs change in steps of 5 minutes, so more training can lower the asked load of a later week. The largest measured difference is 14.2 percent, and a test limits it to 15 percent. Most differences are below 5 percent. The next generation reads the real training. The asked load of the week of today never falls. A rule that counts the asked load in place of the runs removes this difference. It also moves the plan of a runner who does exactly what it says, so it is not used.
 
-The full plan of a new course starts from the best mean load of 4 weeks in the last 26 weeks, when that is above the mean load of now. The first week starts from the mean load of now, or from 80 percent of the load that holds the fitness (7 times the fitness) when that is higher. The fitness limits of the full plan start from the fitness of now.
+A load that is a rounding error below a whole number counts as that number. Without this rule, a runner who does each run can lose 5 minutes of each easy run, and the later weeks then follow.
+
+The full plan of a new course starts from the best mean load of 4 weeks in the last 26 weeks, when that is above the mean load of now. The first week starts from the mean load of now, or from 80 percent of the load that holds the fitness (7 times the fitness) when that is higher. The fitness limits of the full plan start from the fitness of now. The long run starts from the last 4 weeks with a run. Each week off after them takes 15 percent, as inside a plan.
 
 `apps/api/test/support/planProperties.ts` checks these rules for random runners. The suite runs a few fixed seeds. For a longer run, call `problemsOf(seed)` for more seeds.
 
@@ -137,7 +140,8 @@ The full plan of a new course starts from the best mean load of 4 weeks in the l
 - A full long run is at most 2 km above the length that the runs of the runner carry. A longer run raises this length. A week whose longest run is below 70 percent of it takes up to 15 percent. A deload and a taper week need less, in proportion.
 - A deload week has 75 percent of the last full week.
 - The cap is 14 km (5 km race), 18 km (10 km), 24 km (half marathon) or 32 km (marathon and longer).
-- It is at most 3 hours and at most 50 percent of the load of the week.
+- It is at most 3 hours and at most 50 percent of the load of the week. With 3 run days or fewer it is at most 60 percent.
+- The reason for the 60 percent: with 3 run days, a week has only 2 other runs. At 50 percent the marathon plan of such a runner stops at 24 km, and the long run gets shorter toward the race. At 60 percent it reaches the cap.
 - In the 14 days before the race it is at most 60 percent of the longest one. In the 6 days before the race there is none.
 - Two long runs have at least 5 days between their dates. A hard run is not on the day before or after a long run.
 - A long run below 10 km, or for a runner without a known speed, is an easy run on time.
@@ -149,8 +153,11 @@ The full plan of a new course starts from the best mean load of 4 weeks in the l
 - A normal week has 1 hard run, or 2 from 5 run days. A deload or a taper week has at most 1.
 - Two hard runs have at least 2 days between them. The last hard run is 4 days before the race or earlier.
 - The load of a hard run is at most 1.5 times the fitness, with 40 as the lowest limit. It is also at most 30 percent of the week.
-- The budget of a week can drop to the load of its runs. The 50 percent of the long run and the 30 percent of a hard run count from that final budget.
-- A break is 14 days or more with at most one run, whatever its cause. After it, a runner gets as many weeks without a hard run as the break had, 3 at most. They count from the run that ends the break. A second break adds its own weeks. The plan and the workout for a day use the same rule.
+- The budget of a week can drop to the load of its runs. The part of the long run and the 30 percent of a hard run count from that final budget.
+- A break is 14 days or more with at most one run, whatever its cause. After it, a runner gets as many weeks without a hard run as the break had, 3 at most. They count from the run that ends the break. A second break adds its own weeks.
+- The rule reads the days with a run of the last 26 weeks. The break before the first known run has no known length, so that run gives the 28 days of a new runner.
+- An illness of 7 days or more gives 7 days without a hard run, from the first run after it. An illness of 14 days without runs is also a break. A vacation and a missed week do not have this rule.
+- The plan and the workout for a day use the same rules for a break and an illness. A hard run of a started week that comes too early makes the generation build that week again. A run that the runner locked stays.
 - The templates are tempo and steady repeats (base), threshold and steady repeats (build), VO2 and threshold repeats (peak), and threshold repeats (taper). A template that does not fit gives its place to the next one.
 - A run with 90 percent of its work time inside the target raises the next run of the template. Below 70 percent it lowers the next one. Inside a plan that goes on, a done run without a step result counts as a run inside its target. After 28 days the template starts again from its default.
 
@@ -169,7 +176,7 @@ The numbers 70, 28 and 2 are choices of Leveret.
 
 #### Easy runs and adaptations
 
-- Easy runs fill the other days, from 30 to 75 minutes. An easy run is not longer than the long run of its week. The budget of a week drops to what its runs can give.
+- Easy runs fill the other days, from 30 to 75 minutes. With 3 run days or fewer they can have 85 minutes, because a run counts as long from 90 minutes. An easy run is not longer than the long run of its week. The budget of a week drops to what its runs can give.
 - A vacation, an illness and a missed week have only easy runs. With a capacity of 0 they have no run.
 - The weeks after an adaptation start lower: 70 and then 90 percent after an illness, 85 percent after a vacation or a missed week, 90 percent after a B-race.
 - The day of a B-race has no other run. It counts as a hard and a long run.
@@ -228,7 +235,7 @@ An empty list means that the day has its run, or that rest fits better.
 
 - The limit of one run also counts for a suggested long run. A runner with a low fitness then gets an easy run in its place.
 - A runner with a fitness near 25 stays at `2 x 4 min threshold` for the whole plan, and VO2 repeats never fit.
-- With few run days, 75 minutes is the limit of an easy run. A runner with a high fitness and 5 run days then loses some fitness in the base phase.
+- The longest easy run limits the load of a week. A runner with a high fitness and few run days then loses some fitness in the base phase.
 - After a fast rise of load in a history of 70 days or more, the 4-week limit can leave no load for this week. The plan then has rest days, and the suggestion is empty.
 - A runner with fewer than 2 full weeks of history starts at a low load, also when the runner is trained. An import of older runs solves it.
 

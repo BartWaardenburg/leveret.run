@@ -342,6 +342,21 @@ const usedSlotsOf = (state: TrainingState): ReadonlyArray<string> => {
   );
 };
 
+/**
+ * Each day with a run in the last 26 weeks. The days with a load reach further
+ * back than the runs that a generation reads.
+ */
+const trainedDaysOf = ({ dailyLoads, runs, today }: TrainingState): ReadonlyArray<number> => {
+  const first = today - LEVEL_WEEKS * DAYS_PER_WEEK;
+  const withLoad = Arr.flatMap(dailyLoads, ({ date, load }) =>
+    load > 0 ? [epochDayOf(date)] : [],
+  );
+  return Arr.filter(
+    Arr.dedupe([...withLoad, ...Arr.map(runs, ({ day }) => day)]),
+    (day) => day >= first,
+  );
+};
+
 /** The input of `buildPlan`. */
 export const planInputOf = (
   state: TrainingState,
@@ -370,7 +385,7 @@ export const planInputOf = (
     historyFrom,
     past: pastWeeksOf(state),
     recentRuns: Arr.filter(runs, ({ day }) => day >= monday - RECENT_DAYS && day < monday).length,
-    trainedDays: Arr.map(runs, ({ day }) => day),
+    trainedDays: trainedDaysOf(state),
     runDays: usualRunDays(
       Arr.map(recorded, (run) => run.day),
       Arr.map(
@@ -443,9 +458,9 @@ export const todayInputOf = (state: TrainingState, day: number): TodayInput => {
     planLongKm: week?.longRunKm ?? 0,
     longestRunKm: longestRunKmOf(runs, day),
     recentRuns: Arr.filter(recorded, (run) => run.day > day - RECENT_DAYS && run.day <= day).length,
-    trainedDays: Arr.map(
-      Arr.filter(recorded, (run) => run.day < day),
-      (run) => run.day,
+    trainedDays: Arr.filter(
+      [...trainedDaysOf(state), ...Arr.map(expected, (run) => run.day)],
+      (each) => each < day,
     ),
     recorded,
     scheduled: Arr.filter(kept, (run) => !isExpected(run)),

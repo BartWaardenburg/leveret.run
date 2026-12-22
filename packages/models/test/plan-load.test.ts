@@ -13,6 +13,7 @@ import {
   startLoadPath,
   startSupport,
   supportAfter,
+  wholeLoad,
   supportedLoad,
 } from "../src/PlanLoad.ts";
 
@@ -150,6 +151,12 @@ describe("the load that the training supports", () => {
     expect(startSupport(80, 27, 315).asked).toBeCloseTo(0.8 * 7 * 27, 9);
     expect(startSupport(80, 10, 315).asked).toBe(80);
     expect(startSupport(80, 60, 315).asked).toBe(315);
+  });
+
+  it("keeps a whole load that a calculation makes slightly lower", () => {
+    expect(331 * (227 / 331)).toBeLessThan(227);
+    expect(wholeLoad(331 * (227 / 331))).toBe(227);
+    expect(wholeLoad(226.9)).toBe(226);
   });
 
   it("does not go below the lowest load of a plan", () => {
