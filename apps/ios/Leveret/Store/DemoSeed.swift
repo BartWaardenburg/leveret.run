@@ -12,6 +12,8 @@ enum DemoSeed {
         var nextRuns: [PlannedRun]
         var plannedHistory: [PlannedRun]
         var fitness: FitnessReport
+        /// The effort of each run at each standard distance.
+        var efforts: [Int: [EffortRecord]]
         var records: RecordsReport
         var shoes: [ShoeRecord]
         var routes: [RouteRecord]
@@ -55,22 +57,16 @@ enum DemoSeed {
             }
         }
 
-        let year = String(today.prefix(4))
-        let records = RecordsReport(year: Int(year) ?? 2026, distances: BestEfforts.standardDistances.map { distance in
-            let list = BestEfforts.ranked(efforts[distance] ?? [], limit: 10).map(\.record)
-            return DistanceRecordSet(distanceM: distance, allTime: list, currentYear: list.filter { $0.date.hasPrefix(year) })
-        })
-
         let currentCp = cpOn(day: todayDay, first: firstDay, last: todayDay)
         let nextRuns = (0..<7).compactMap { offset -> PlannedRun? in
             let day = todayDay + offset
             guard let workout = workout(on: day, first: firstDay, cp: currentCp) else { return nil }
-            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true)
+            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true, lengthM: workout.lengthM)
         }
         let monday = todayDay - IsoDay.mondayIndex(epochDay: todayDay)
         let history = (monday..<todayDay).compactMap { day -> PlannedRun? in
             guard let workout = workout(on: day, first: firstDay, cp: cpOn(day: day, first: firstDay, last: todayDay)) else { return nil }
-            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true)
+            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true, lengthM: workout.lengthM)
         }
 
         return Seed(
@@ -79,7 +75,8 @@ enum DemoSeed {
             nextRuns: nextRuns,
             plannedHistory: history,
             fitness: FitnessReport(latestCpWatts: currentCp.rounded(), series: fitnessSeries(loads: loads, from: firstDay, to: todayDay), cpHistory: cpHistory),
-            records: records,
+            efforts: efforts,
+            records: records(efforts, year: Int(today.prefix(4)) ?? 2026),
             shoes: makeShoes(runs: runs),
             routes: routes,
             stretches: makeStretches(runs: runs, routeId: routes.first?.id),
@@ -140,7 +137,10 @@ enum DemoSeed {
         return Data(text.utf8)
     }
 
-    /// Returns `detail` cut to `range` with the samples rebased to zero, as the server trims a run.
+    /// Returns `detail` cut to `range` with the samples rebased to zero and every summary value of the kept part,
+    /// as the server trims a run.
+    ///
+    /// The step results stay on the original timeline, as in the response of the server.
     static func trimmed(_ detail: RunDetail, to range: RunTrimRange) -> RunDetail {
         let columns = detail.columns
         let kept = columns.elapsedSec.indices.filter { columns.elapsedSec[$0] >= range.startSec && columns.elapsedSec[$0] <= range.endSec }
@@ -157,12 +157,81 @@ enum DemoSeed {
             lat: pick(columns.lat),
             lon: pick(columns.lon)
         )
-        var run = detail.run
-        run.durationSec = range.durationSec
-        run.distanceM = trimmedColumns.distanceM.compactMap { $0 }.last ?? run.distanceM
-        let powers = trimmedColumns.powerW.compactMap { $0 }
-        if !powers.isEmpty { run.averagePowerW = (powers.reduce(0, +) / Double(powers.count)).rounded() }
-        return RunDetail(run: run, columns: trimmedColumns, stepResults: [], trim: range, canRestore: true)
+        return RunDetail(
+            run: summary(detail.run, full: columns.samples, kept: trimmedColumns.samples, seconds: range.durationSec),
+            columns: trimmedColumns, stepResults: detail.stepResults, trim: range, canRestore: true
+        )
+    }
+
+    /// The summary of the kept part of a run. No best value of a part is better than the value of the full run.
+    private static func summary(_ original: RunRecord, full: RunSampleSet, kept: RunSampleSet, seconds: Int) -> RunRecord {
+        var run = original
+        run.durationSec = seconds
+        run.distanceM = kept.distanceM.compactMap { $0 }.last ?? run.distanceM
+        run.averageSpeedMps = seconds > 0 ? run.distanceM / Double(seconds) : nil
+        run.averagePowerW = RunTrimMetrics.mean(kept.powerW)?.rounded()
+        run.averageHeartRateBpm = RunTrimMetrics.mean(kept.heartRateBpm)?.rounded()
+        func highest(_ values: [Double?], _ limit: Double?) -> Double? {
+            values.compactMap { $0 }.max().map { min($0, limit ?? $0) }
+        }
+        run.maxPowerW = highest(kept.powerW, original.maxPowerW)
+        run.maxHeartRateBpm = highest(kept.heartRateBpm, original.maxHeartRateBpm)
+        if let gain = original.elevationGainM, let whole = RunTrimMetrics.elevationGain(full), whole > 0 {
+            run.elevationGainM = (gain * (RunTrimMetrics.elevationGain(kept) ?? 0) / whole).rounded()
+        }
+        let steady = RunTrimMetrics.steadyEfficiency(kept)
+        run.efficiencyWPerBpm = steady?.wattsPerBpm
+        run.decouplingPct = original.decouplingPct == nil ? nil : steady?.decouplingPct
+        let signature = RunTrimMetrics.signature(kept)
+        run.signature64 = RunSignature(paceSecPerKm: signature.paceSecPerKm, heartRateBpm: signature.heartRateBpm)
+        run.bestPowers = original.bestPowers.compactMap { point in
+            RunTrimMetrics.bestPower(kept, durationSec: point.durationSec).map {
+                PowerCurvePoint(durationSec: point.durationSec, watts: min(point.watts, $0.rounded()))
+            }
+        }
+        return run
+    }
+
+    /// The 10 best efforts of each standard distance, and those of `year` among them.
+    private static func records(_ efforts: [Int: [EffortRecord]], year: Int) -> RecordsReport {
+        RecordsReport(year: year, distances: BestEfforts.standardDistances.map { distance in
+            let list = BestEfforts.ranked(efforts[distance] ?? [], limit: 10).map(\.record)
+            return DistanceRecordSet(distanceM: distance, allTime: list, currentYear: list.filter { $0.date.hasPrefix(String(year)) })
+        })
+    }
+
+    /// The fitness series and the best efforts of the runs of `seed` that are still present, after the trims.
+    static func totals(
+        of seed: Seed, presentRunIds: Set<String>, trims: [(original: RunDetail, trimmed: RunDetail)]
+    ) -> (fitness: FitnessReport, records: RecordsReport) {
+        var fitness = seed.fitness
+        let loads = Dictionary(fitness.series.map { ($0.date, $0.load) }, uniquingKeysWith: { first, _ in first })
+        var loadChanges: [String: Double] = [:]
+        for run in seed.runs where !presentRunIds.contains(run.id) {
+            loadChanges[run.day, default: 0] -= loads[run.day] ?? 0
+        }
+        var efforts = seed.efforts.mapValues { $0.filter { presentRunIds.contains($0.runId) } }
+        for trim in trims where presentRunIds.contains(trim.original.run.id) {
+            let day = trim.original.run.day
+            let cp = trim.original.run.strydCpWatts ?? 280
+            let whole = RunTrimMetrics.load(trim.original.columns.samples, cp: cp)
+            if whole > 0, let load = loads[day] {
+                let kept = (load * RunTrimMetrics.load(trim.trimmed.columns.samples, cp: cp) / whole).rounded()
+                loadChanges[day, default: 0] += kept - load
+            }
+            for (distance, list) in efforts {
+                let seconds = RunTrimMetrics.fastestSeconds(trim.trimmed.columns.samples, meters: Double(distance))
+                efforts[distance] = list.compactMap { record in
+                    guard record.runId == trim.original.run.id else { return record }
+                    return seconds.map {
+                        EffortRecord(distanceM: distance, elapsedSeconds: max(record.elapsedSeconds, $0.rounded()), date: record.date, runId: record.runId)
+                    }
+                }
+            }
+        }
+        fitness.series = FitnessModel.adjusted(fitness.series.map(\.day), loadChanges: loadChanges).map(FitnessPoint.init)
+        fitness.cpHistory.removeAll { !presentRunIds.contains($0.runId) }
+        return (fitness, records(efforts, year: seed.records.year))
     }
 
     /// Returns synthetic samples every 5 seconds for a demo run, along `route` when it has points.
@@ -333,8 +402,8 @@ enum DemoSeed {
         var fatigue = 50.0
         return (first...last).map { day in
             let load = loads[day] ?? 0
-            fitness += (load - fitness) / 42
-            fatigue += (load - fatigue) / 7
+            fitness = FitnessModel.nextAverage(fitness, load: load, days: FitnessModel.fitnessDays)
+            fatigue = FitnessModel.nextAverage(fatigue, load: load, days: FitnessModel.fatigueDays)
             return FitnessPoint(date: IsoDay.string(epochDay: day), load: load.rounded(), fitness: fitness, fatigue: fatigue, form: fitness - fatigue)
         }
     }

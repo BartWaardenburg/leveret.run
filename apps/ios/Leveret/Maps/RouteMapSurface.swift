@@ -21,13 +21,13 @@ struct RouteMapSurface: View {
     var body: some View {
         Group {
             if let style {
-                LeveretMapView(style: style, points: points, tones: tones)
+                LeveretMapView(style: style, points: points, tones: tones, unit: model.units)
                     .overlay(alignment: .bottomTrailing) { MapAttribution().padding(6) }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Route map")
             } else {
-                RouteMap(points: points, colours: colours)
+                RouteMap(points: points, colours: colours, unit: model.units)
             }
         }
         .task(id: model.mapSourceKey(for: points)) {

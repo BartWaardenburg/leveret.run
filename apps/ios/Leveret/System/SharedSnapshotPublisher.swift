@@ -57,6 +57,8 @@ final class SharedSnapshotPublisher {
             }
         } catch {
             needsRetry = true
+            // The file can hold the values of another account, so the widgets show no snapshot instead of an old one.
+            if (try? store.clear()) != nil { WidgetCenter.shared.reloadAllTimelines() }
             logger.error("The widget snapshot was not written: \(String(describing: error), privacy: .public)")
         }
     }
@@ -77,7 +79,7 @@ final class SharedSnapshotPublisher {
             .map { run in
                 SharedSnapshot.PlannedRun(
                     id: run.id,
-                    name: run.name,
+                    name: run.title(unit: model.units),
                     date: run.date,
                     family: run.family,
                     plannedMeters: LeveretPhoneModel.estimatedKm(run) * 1000,
@@ -96,7 +98,7 @@ final class SharedSnapshotPublisher {
             source: model.mode == .demo ? .demo : .live,
             distanceUnit: model.settings.distanceUnit,
             fitness: SharedSnapshot.Fitness(
-                cpWatts: model.currentCp,
+                cpWatts: model.shownCp,
                 wPrimeJoules: model.cpFit?.wPrimeJoules,
                 form: lastDay?.form,
                 formDate: lastDay?.date

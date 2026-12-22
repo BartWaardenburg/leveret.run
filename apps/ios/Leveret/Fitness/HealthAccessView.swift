@@ -44,13 +44,13 @@ struct HealthAccessView: View {
                 Text("Connect Apple Health")
                     .displayFont(28)
                     .foregroundStyle(Tokens.Colour.ink)
-                Text("Shows the runs of other apps that Leveret does not have.")
+                Text("Runs from other apps")
                     .scaledFont(15)
                     .foregroundStyle(Tokens.Colour.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             AccessTable(title: "Leveret reads", rows: [
-                ("Workouts", "Running"), ("Distance", "km"), ("Routes", "GPS"), ("Running power", "W"), ("Heart rate", "bpm"),
+                ("Workouts", "Running"), ("Distance", model.units.symbol), ("Routes", "GPS"), ("Running power", "W"), ("Heart rate", "bpm"),
             ])
             AccessTable(title: "Leveret writes", rows: [("Workouts", "From Leveret Watch")])
             VStack(spacing: 8) {
@@ -75,10 +75,6 @@ struct HealthAccessView: View {
     private var unavailable: some View {
         VStack(alignment: .leading, spacing: 8) {
             StatusHeader(status: "Not available")
-            Text("Apple Health is not available in this build.")
-                .scaledFont(15)
-                .foregroundStyle(Tokens.Colour.muted)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .leveretCard()
     }
@@ -96,9 +92,6 @@ struct HealthAccessView: View {
                 AccessRow(label: "Workouts from Leveret Watch", value: model.health.canWriteWorkouts ? "On" : "Off", last: true)
             }
             .leveretCard()
-            Text("Other apps do not sync. Watch runs still sync.")
-                .scaledFont(13)
-                .foregroundStyle(Tokens.Colour.muted)
             settingsLink
         }
     }
@@ -133,13 +126,7 @@ struct HealthAccessView: View {
             AccessRow(label: "Workouts from Leveret Watch", value: model.health.canWriteWorkouts ? "On" : "Off", last: true)
         }
         .leveretCard()
-        if model.mode == .demo {
-            Text("The demo reads no workouts from Apple Health.")
-                .scaledFont(14)
-                .foregroundStyle(Tokens.Colour.muted)
-        } else {
-            newRunsCard
-        }
+        if model.mode == .live { newRunsCard }
         settingsLink
     }
 
@@ -154,7 +141,7 @@ struct HealthAccessView: View {
             SectionTitle(title: "Not in Leveret", trailing: checkedText)
             let runs = newRuns
             if runs.isEmpty {
-                Text(model.health.ledger == nil ? "Leveret did not read Apple Health yet." : "Leveret has each run of the last 90 days.")
+                Text(model.health.ledger == nil ? "Not read yet" : "No runs in 90 days")
                     .scaledFont(15)
                     .foregroundStyle(Tokens.Colour.muted)
             } else {
@@ -163,15 +150,11 @@ struct HealthAccessView: View {
                     ForEach(runs) { run in
                         CompareRow(name: DayText.short(IsoDay.utcString(epochMs: run.startedAtMs)), columns: Self.columns, values: [
                             run.sourceName,
-                            run.distanceM.map { "\(RunFormat.distance(meters: $0)) km" } ?? "-",
+                            run.distanceM.map { model.units.text(meters: $0) } ?? "-",
                             RunFormat.duration(seconds: run.durationSec),
                         ], strongColumn: 1)
                     }
                 }
-                Text("Leveret cannot import these runs yet. Nothing goes to the server.")
-                    .scaledFont(13)
-                    .foregroundStyle(Tokens.Colour.muted)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             Button(model.health.isQuerying ? "Reading Apple Health" : "Read again") {
                 Task { await model.bridges?.refreshHealth() }

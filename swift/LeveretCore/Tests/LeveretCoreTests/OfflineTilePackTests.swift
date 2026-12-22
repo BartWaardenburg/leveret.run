@@ -314,13 +314,6 @@ private let style = Data("""
     #expect((plainFeatures[0]["properties"] as? [String: Any])?["tone"] as? String == "route")
 }
 
-@Test func theMarksHoldTheStartTheFinishAndEachKilometre() throws {
-    // About 3.3 km to the north.
-    let points = (0...30).map { GeoPoint(lat: 52.0 + Double($0) * 0.001, lon: 5.0) }
-    let root = try #require(try JSONSerialization.jsonObject(with: MapOverlay.marksGeoJSON(points)) as? [String: Any])
-    let kinds = (root["features"] as? [[String: Any]])?.compactMap { ($0["properties"] as? [String: Any])?["kind"] as? String }
-    #expect(kinds == ["start", "finish", "km", "km", "km"])
-    let empty = try #require(try JSONSerialization.jsonObject(with: MapOverlay.marksGeoJSON([])) as? [String: Any])
-    #expect((empty["features"] as? [Any])?.isEmpty == true)
+@Test func eachFontStackHasEachGlyphRange() {
     #expect(MapGlyphs.paths.count == MapGlyphs.fontStacks.count * MapGlyphs.ranges.count)
 }

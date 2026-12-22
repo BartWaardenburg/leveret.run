@@ -31,13 +31,23 @@ struct RunSignatureView: View {
     }
 }
 
-/// A route as one smooth line with a start mark, a finish mark and kilometre marks.
+/// The sizes and the numbers of the marks on a route map: start, finish and distance.
+enum RouteMarkStyle {
+    /// The diameter of a mark on a map with distance marks.
+    static let diameter: CGFloat = 16
+    /// The diameter of the start and the finish on a small map without distance marks.
+    static let smallDiameter: CGFloat = 9
+    static let ring: CGFloat = 2
+    static let numberSize: CGFloat = 9
+}
+
+/// A route as one smooth line with a start mark, a finish mark and numbered distance marks.
 ///
-/// `colours` gives a colour for each point, for example the step kind at that point of a run.
+/// The map has distance marks when `unit` is set. `colours` gives a colour for each point, for example the step kind at that point of a run.
 struct RouteMap: View {
     let points: [GeoPoint]
     var colours: [Color] = []
-    var showKilometres = true
+    var unit: DistanceUnitChoice?
 
     var body: some View {
         Canvas { context, size in
@@ -55,38 +65,43 @@ struct RouteMap: View {
                 line.addLines(projected)
                 context.stroke(line, with: .color(Tokens.Colour.olive), style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
             }
-            if showKilometres {
-                var covered = 0.0
-                var nextMark = 1000.0
-                for index in 1..<points.count {
-                    covered += RoutePolyline.distanceM(points[index - 1], points[index])
-                    if covered >= nextMark {
-                        let point = projected[index]
-                        context.fill(Path(ellipseIn: CGRect(x: point.x - 2.5, y: point.y - 2.5, width: 5, height: 5)), with: .color(Tokens.Colour.surface))
-                        context.stroke(Path(ellipseIn: CGRect(x: point.x - 2.5, y: point.y - 2.5, width: 5, height: 5)), with: .color(Tokens.Colour.ink), lineWidth: 1)
-                        nextMark += 1000
-                    }
-                }
-            }
-            if let start = projected.first {
-                context.fill(Path(ellipseIn: CGRect(x: start.x - 6, y: start.y - 6, width: 12, height: 12)), with: .color(Tokens.Colour.olive))
-                context.stroke(Path(ellipseIn: CGRect(x: start.x - 6, y: start.y - 6, width: 12, height: 12)), with: .color(.white), lineWidth: 2)
-            }
-            if let finish = projected.last {
-                let rect = CGRect(x: finish.x - 5, y: finish.y - 5, width: 10, height: 10)
-                context.fill(Path(rect), with: .color(Tokens.Colour.ink))
-                context.stroke(Path(rect), with: .color(.white), lineWidth: 2)
-            }
+            drawMarks(projected, size: size, in: context)
         }
         .background(Tokens.Colour.sand)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityLabel("Route map")
     }
 
+    /// Draws the start, the finish and the distance marks at places where they do not touch.
+    private func drawMarks(_ projected: [CGPoint], size: CGSize, in context: GraphicsContext) {
+        guard let first = projected.first, let last = projected.last else { return }
+        let diameter = unit == nil ? RouteMarkStyle.smallDiameter : RouteMarkStyle.diameter
+        let marks = unit.map { RouteMarks.distances(points, unit: $0) } ?? []
+        let places = project(marks.map(\.point), into: size.insetBy(by: 14), bounds: points)
+        let layout = RouteMarks.layout(start: first.place, finish: last.place, marks: places.map(\.place), diameter: diameter)
+        func disc(_ centre: CGPoint, _ width: CGFloat) -> Path {
+            Path(ellipseIn: CGRect(x: centre.x - width / 2, y: centre.y - width / 2, width: width, height: width))
+        }
+        for index in layout.shown {
+            context.fill(disc(places[index], diameter), with: .color(Tokens.Colour.ink))
+            context.draw(
+                Text("\(marks[index].number)").font(.system(size: RouteMarkStyle.numberSize, weight: .bold)).foregroundStyle(Tokens.Colour.surface),
+                at: places[index]
+            )
+        }
+        for place in [layout.finish, layout.start] {
+            context.fill(disc(CGPoint(place), diameter), with: .color(Tokens.Colour.ink))
+            context.fill(disc(CGPoint(place), diameter - 2 * RouteMarkStyle.ring), with: .color(Tokens.Colour.surface))
+        }
+        context.fill(disc(CGPoint(layout.start), diameter / 2.6), with: .color(Tokens.Colour.olive))
+    }
+
     /// Projects the points into `rect` with an equirectangular projection that keeps the aspect ratio.
-    private func project(_ points: [GeoPoint], into rect: CGRect) -> [CGPoint] {
-        let lats = points.map(\.lat)
-        let lons = points.map(\.lon)
+    ///
+    /// `bounds` are the points that fill `rect`, or `nil` for the points themselves.
+    private func project(_ points: [GeoPoint], into rect: CGRect, bounds: [GeoPoint]? = nil) -> [CGPoint] {
+        let lats = (bounds ?? points).map(\.lat)
+        let lons = (bounds ?? points).map(\.lon)
         let minLat = lats.min() ?? 0, maxLat = lats.max() ?? 0
         let minLon = lons.min() ?? 0, maxLon = lons.max() ?? 0
         let scaleLon = cos((minLat + maxLat) / 2 * .pi / 180)
@@ -98,6 +113,14 @@ struct RouteMap: View {
         return points.map { point in
             CGPoint(x: offsetX + (point.lon - minLon) * scaleLon * scale, y: offsetY + (maxLat - point.lat) * scale)
         }
+    }
+}
+
+extension CGPoint {
+    var place: RouteMarks.Place { RouteMarks.Place(x: x, y: y) }
+
+    init(_ place: RouteMarks.Place) {
+        self.init(x: place.x, y: place.y)
     }
 }
 

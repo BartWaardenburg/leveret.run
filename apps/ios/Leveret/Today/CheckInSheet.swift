@@ -20,16 +20,16 @@ struct CheckInSheet: View {
                         Text(run.displayTitle)
                             .displayFont(24)
                             .foregroundStyle(Tokens.Colour.ink)
-                        FactLine("\(RunFormat.distance(meters: run.distanceM)) km", RunFormat.duration(seconds: Double(run.durationSec)))
+                        FactLine(model.units.text(meters: run.distanceM), RunFormat.duration(seconds: Double(run.durationSec)))
                             .scaledFont(15)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Shoe")
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) {
+                            HStack(alignment: .top, spacing: 10) {
                                 ForEach(model.activeShoes) { shoe in
-                                    ShoeChoice(shoe: shoe, isSelected: shoeId == shoe.id) { shoeId = shoe.id }
+                                    ShoeChoice(shoe: shoe, unit: model.units, isSelected: shoeId == shoe.id) { shoeId = shoe.id }
                                 }
                             }
                         }
@@ -107,11 +107,12 @@ struct CheckInSheet: View {
 /// One shoe card with its silhouette and its kilometers.
 private struct ShoeChoice: View {
     let shoe: ShoeRecord
+    let unit: DistanceUnitChoice
     let isSelected: Bool
     let action: () -> Void
 
     /// The width of a card, scaled with the text so the shoe name keeps its room at each text size.
-    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 132
+    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 148
 
     var body: some View {
         Button(action: action) {
@@ -119,10 +120,9 @@ private struct ShoeChoice: View {
                 ShoeSilhouette(shoe: shoe).frame(width: 96, height: 40)
                 Text(shoe.name)
                     .scaledFont(14, weight: .semibold)
-                    .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(Tokens.Colour.ink)
-                Text("\(Int(shoe.totalKm)) km")
+                Text(unit.text(meters: shoe.totalKm * 1000, digits: 0))
                     .scaledFont(12)
                     .foregroundStyle(Tokens.Colour.muted)
             }

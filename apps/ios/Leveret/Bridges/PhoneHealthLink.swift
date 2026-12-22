@@ -44,7 +44,7 @@ final class PhoneHealthLink {
         store.setSession(isLive: model.mode == .live, ownerId: model.session?.userId)
         publish {
             $0.isQuerying = false
-            $0.ledger = self.store.stored?.ledger
+            $0.ledger = self.ownLedger
         }
         Task { await sceneBecameActive() }
     }
@@ -108,11 +108,19 @@ final class PhoneHealthLink {
         }
     }
 
+    /// The stored ledger of the signed-in account, or `nil`.
+    ///
+    /// A ledger file without an owner can be from another account, because the file system can refuse its removal.
+    private var ownLedger: HealthLedger? {
+        guard let owner = model?.session?.userId, store.stored?.ownerId == owner else { return nil }
+        return store.stored?.ledger
+    }
+
     private func updateAccess() async {
         let available = source.isAvailable && !unavailableInBuild
         let wouldShowSheet = available ? await source.shouldRequestAccess(writeWorkouts: true) : false
         let access = HealthImportPlan.accessState(
-            isAvailable: available, wouldShowSheet: wouldShowSheet, workoutCount: store.stored?.ledger.runs.count
+            isAvailable: available, wouldShowSheet: wouldShowSheet, workoutCount: ownLedger?.runs.count
         )
         let canWrite = available && source.canWriteWorkouts()
         publish {
