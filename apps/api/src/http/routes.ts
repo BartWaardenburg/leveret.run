@@ -1733,7 +1733,6 @@ export const makeApiRoutes = (
             ),
             {
               contentType: "application/zip",
-              contentLength: archive.size,
               headers: {
                 "cache-control": "private, no-store",
                 "content-disposition": `attachment; filename="${archive.filename}"`,

@@ -108,7 +108,6 @@ describe("the files of the account export", () => {
         expect(yield* hashOf(bytes), file.name).toBe(file.sha256);
       }
       expect(archive.headers.get("content-type")).toBe("application/zip");
-      expect(archive.headers.get("content-length")).toBe(String(archive.size));
       expect(archive.headers.get("content-disposition")).toBe(
         'attachment; filename="leveret-recordings-1-of-1.zip"',
       );

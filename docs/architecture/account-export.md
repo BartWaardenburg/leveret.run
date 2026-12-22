@@ -12,8 +12,9 @@ A runner can take all data out of Leveret. Three endpoints do this. Each one nee
 
 - An archive holds the original recording and the samples of each run, the oldest run first. `README.txt` in the first archive describes the two Leveret formats.
 - The list of objects in R2 decides which files exist. A file that is gone is not in the document and not in the archive.
-- The size of each archive is known before the first byte. When R2 fails during the download, the answer stops before its announced length and has no ZIP directory. No reader takes that part for a complete archive.
-- The Worker holds one file in memory at a time.
+- When R2 fails during the download, the Worker breaks the connection and the file has no ZIP directory. The browser reports a failed download, and no reader takes the part for a complete archive.
+- The list of archives gives the exact size of each archive. The download itself has no `Content-Length`, because the Workers runtime sends a stream in chunks.
+- The Worker reads the files one after the other, at the speed of the download. It never holds a full archive.
 - An import or a delete between two downloads can move a run to another archive. Each archive names its own files.
 
 `ARCHIVE_LIMITS` in `apps/api/src/account/exportFiles.ts` sets the size of an archive. The [limits of Cloudflare Workers](https://developers.cloudflare.com/workers/platform/limits/) decide the number of runs. One request can make 1,000 calls to Cloudflare services on the Free plan and 10,000 on the Paid plan. A run needs two reads.
