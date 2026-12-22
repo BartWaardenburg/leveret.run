@@ -55,13 +55,6 @@ struct RunTrimSheet: View {
                 Section("End") {
                     TrimControl(label: "End", seconds: endBinding, bounds: (window.startSec + RunTrim.minimumSec)...max(window.startSec + RunTrim.minimumSec, window.endSec))
                 }
-                if detail.trim != nil {
-                    Section {
-                        Text("Restore the original to widen the range again.")
-                            .scaledFont(13)
-                            .foregroundStyle(Tokens.Colour.muted)
-                    }
-                }
                 if detail.canRestore {
                     Section {
                         Button("Restore original", systemImage: "arrow.uturn.backward") {
@@ -121,14 +114,15 @@ private struct TrimControl: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(RunFormat.duration(seconds: Double(seconds)))
-                    .scaledFont(22, weight: .semibold)
-                    .foregroundStyle(Tokens.Colour.ink)
-                Spacer()
-                HStack(spacing: 8) {
-                    nudge("minus", by: -1)
-                    nudge("plus", by: 1)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    time
+                    Spacer(minLength: 8)
+                    nudges
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    time
+                    nudges
                 }
             }
             Slider(
@@ -141,6 +135,20 @@ private struct TrimControl: View {
             .accessibilityValue(RunFormat.duration(seconds: Double(seconds)))
         }
         .padding(.vertical, 4)
+    }
+
+    private var time: some View {
+        Text(RunFormat.duration(seconds: Double(seconds)))
+            .scaledFont(22, weight: .semibold)
+            .foregroundStyle(Tokens.Colour.ink)
+            .lineLimit(1)
+    }
+
+    private var nudges: some View {
+        HStack(spacing: 8) {
+            nudge("minus", by: -1)
+            nudge("plus", by: 1)
+        }
     }
 
     private func nudge(_ symbol: String, by step: Int) -> some View {

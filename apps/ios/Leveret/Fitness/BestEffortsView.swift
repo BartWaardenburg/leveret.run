@@ -34,9 +34,6 @@ struct BestEffortsView: View {
         }
         .leveretScreen()
         .navigationTitle("Best efforts")
-        .navigationDestination(for: String.self) { runId in
-            RunReviewView(runId: runId)
-        }
     }
 }
 
@@ -78,6 +75,10 @@ private struct ProgressionCard: View {
     let distanceM: Int
     let efforts: [EffortRecord]
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
+    @State private var chartWidth: CGFloat = 0
+
     var body: some View {
         let points = BestEfforts.progression(efforts)
         let records = points.filter(\.isRecord)
@@ -104,19 +105,42 @@ private struct ProgressionCard: View {
                     }
                 }
                 .chartYScale(domain: low...high, range: .plotDimension(startPadding: 4, endPadding: 4))
+                .chartXScale(domain: .automatic(includesZero: false), range: .plotDimension(padding: 6))
                 .chartYAxis {
-                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                    AxisMarks(position: .leading, values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 4)) { value in
                         AxisGridLine().foregroundStyle(Tokens.Colour.line.opacity(0.5))
-                        AxisValueLabel { if let seconds = value.as(Double.self) { Text(RunFormat.duration(seconds: seconds)) } }
+                        AxisValueLabel { if let seconds = value.as(Double.self) { Text(RunFormat.duration(seconds: seconds)).scaledFont(11) } }
                     }
                 }
-                .frame(height: 180)
+                .chartXAxis {
+                    let labels = dateLabels(points.map(\.record.date), timeWidth: TextWidth.of(RunFormat.duration(seconds: high), size: labelSize))
+                    AxisMarks(values: labels.map { Self.date($0.date) }) { value in
+                        AxisGridLine().foregroundStyle(Tokens.Colour.line.opacity(0.5))
+                        AxisValueLabel(anchor: labels[value.index].anchor.unitPoint) {
+                            Text(DayText.dayMonth(labels[value.index].date)).scaledFont(11).lineLimit(1).fixedSize()
+                        }
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chartWidth = $0 }
+                .frame(height: typeSize.isAccessibilitySize ? 240 : 180)
                 .accessibilityLabel("Record progression")
             } else {
                 Text(points.isEmpty ? "No effort yet" : "One effort so far").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
             }
         }
         .leveretCard()
+    }
+
+    /// The effort days whose labels fit under the chart, with the place of each label.
+    private func dateLabels(_ dates: [String], timeWidth: CGFloat) -> [(date: String, anchor: AxisLabels.Anchor)] {
+        let days = Set(dates).sorted()
+        guard let first = days.first.flatMap(IsoDay.epochDay), let last = days.last.flatMap(IsoDay.epochDay) else { return [] }
+        let span = Double(max(1, last - first))
+        return AxisLabels.fitting(
+            widths: days.map { TextWidth.of(DayText.dayMonth($0), size: labelSize) },
+            positions: days.map { Double((IsoDay.epochDay($0) ?? first) - first) / span },
+            plotWidth: chartWidth - timeWidth - 12, spacing: 14
+        ).map { (days[$0.index], $0.anchor) }
     }
 
     private static func date(_ text: String) -> Date {
@@ -129,6 +153,7 @@ private struct RankedCard: View {
     let distanceM: Int
     let efforts: [EffortRecord]
 
+    @Environment(LeveretPhoneModel.self) private var model
     /// The width of the place column, such as `#5`. It scales with the text size, so the place stays on one line.
     @ScaledMetric(relativeTo: .subheadline) private var placeWidth: CGFloat = 28
 
@@ -140,7 +165,7 @@ private struct RankedCard: View {
                 Text("No effort yet").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
             } else {
                 ColumnGroup(spacing: 12) {
-                    EqualColumnHeaders(labels: Self.labels)
+                    EqualColumnHeaders(labels: labels)
                         .padding(.leading, placeWidth + 8)
                     rows(ranked)
                 }
@@ -162,9 +187,9 @@ private struct RankedCard: View {
                         EqualColumns(texts: [
                             RunFormat.duration(seconds: row.record.elapsedSeconds),
                             row.rank == 1 ? "-" : RunFormat.signedDuration(seconds: row.gapSeconds),
-                            RunFormat.pace(secondsPerKm: row.record.secondsPerKm),
+                            RunFormat.pace(secondsPerKm: row.record.secondsPerKm, unit: model.units),
                             DayText.short(row.record.date),
-                        ], labels: Self.labels) { index, text in
+                        ], labels: labels) { index, text in
                             Text(text)
                                 .scaledFont(index == 0 ? 17 : 13, weight: index == 0 ? .semibold : .regular)
                                 .foregroundStyle(index == 0 ? Tokens.Colour.ink : Tokens.Colour.muted)
@@ -180,10 +205,10 @@ private struct RankedCard: View {
         }
     }
 
-    private static let labels = ["Time", "Gap", "Pace /km", "Date"]
+    private var labels: [String] { ["Time", "Gap", "Pace \(model.units.paceSymbol)", "Date"] }
 
     private func spoken(_ row: RankedEffort) -> String {
         let gap = row.rank == 1 ? "" : ", \(RunFormat.signedDuration(seconds: row.gapSeconds)) to the fastest"
-        return "Number \(row.rank), \(RunFormat.duration(seconds: row.record.elapsedSeconds))\(gap), \(RunFormat.pace(secondsPerKm: row.record.secondsPerKm)) per kilometer, \(DayText.short(row.record.date))"
+        return "Number \(row.rank), \(RunFormat.duration(seconds: row.record.elapsedSeconds))\(gap), \(RunFormat.pace(secondsPerKm: row.record.secondsPerKm, unit: model.units)) \(model.units.spokenPace), \(DayText.short(row.record.date))"
     }
 }

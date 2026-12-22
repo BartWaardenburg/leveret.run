@@ -97,8 +97,11 @@ final class LeveretPhoneModel {
     private(set) var health = PhoneHealthState()
     /// The original samples of the trimmed demo runs, so a restore works without a server.
     private var demoOriginals: [String: RunDetail] = [:]
+    /// The demo data before any trim, or `nil` outside the demo.
+    @ObservationIgnored private var demoSeed: DemoSeed.Seed?
     /// The goal time of the half marathon in seconds.
-    var halfGoalSec: Double = 5400
+    var halfGoalSec: Double = LeveretPhoneModel.defaultHalfGoalSec
+    private static let defaultHalfGoalSec: Double = 5400
     /// The last error of an edit, for the banner.
     var errorMessage: String?
     /// The writes and removals on this iPhone that failed: the cache key or `credentials`, and the reason.
@@ -514,6 +517,7 @@ final class LeveretPhoneModel {
         persist(runs, "runs")
         sharedStateDidChange()
         log(.deleted, title)
+        if api != nil { Task { await refresh() } }
         return true
     }
 
@@ -550,7 +554,9 @@ final class LeveretPhoneModel {
             guard epoch == sessionEpoch else { return false }
         } else {
             guard let current = details[id] else { return false }
-            let original = demoOriginals[id] ?? current
+            var original = demoOriginals[id] ?? current
+            original.stepResults = stepResults(for: original)
+            original.run = original.run.withEdits(of: current.run)
             demoOriginals[id] = original
             trimmed = DemoSeed.trimmed(original, to: range)
         }
@@ -568,7 +574,8 @@ final class LeveretPhoneModel {
             do { restored = try await api.restoreRun(id: id) } catch { return fail(error, epoch: epoch) }
             guard epoch == sessionEpoch else { return false }
         } else {
-            guard let original = demoOriginals.removeValue(forKey: id) else { return false }
+            guard var original = demoOriginals.removeValue(forKey: id) else { return false }
+            if let current = run(id: id) { original.run = original.run.withEdits(of: current) }
             restored = original
         }
         storeDetail(restored)
@@ -1338,6 +1345,9 @@ final class LeveretPhoneModel {
 
     /// The step results of a run: from the server, or from the plan of the run on this iPhone.
     func stepResults(for detail: RunDetail) -> [RunStepResult] {
+        if let trim = detail.trim {
+            return RunStepResult.trimmed(detail.stepResults, to: trim, samples: detail.columns.samples)
+        }
         if !detail.stepResults.isEmpty { return detail.stepResults }
         guard let steps = runPlans[detail.run.id], !steps.isEmpty else { return [] }
         return RunStepResult.derive(steps: steps, elapsedSec: detail.columns.elapsedSec, powerW: detail.columns.powerW)
@@ -1433,6 +1443,9 @@ final class LeveretPhoneModel {
         )
     }
 
+    /// The unit of every distance and pace on the phone screens.
+    var units: DistanceUnitChoice { settings.distanceUnit }
+
     /// The best efforts of each standard distance, all time.
     func efforts(distanceM: Int, currentYear: Bool = false) -> [EffortRecord] {
         guard let set = records?.distances.first(where: { $0.distanceM == distanceM }) else { return [] }
@@ -1490,10 +1503,24 @@ final class LeveretPhoneModel {
     }
 
     /// Stores a run detail from a trim or a restore, with its new summary in the run list.
+    ///
+    /// The load, the best efforts and the shoe distance follow from the runs. The server computes them for an
+    /// account, so the phone fetches them again. The demo computes its own.
     private func storeDetail(_ detail: RunDetail) {
+        let previous = run(id: detail.run.id)
         details[detail.run.id] = detail
         persist(detail, Self.detailKey(detail.run.id))
         replaceRun(detail.run)
+        if api != nil {
+            Task { await refresh() }
+        } else if let demoSeed {
+            let trims = demoOriginals.compactMap { id, original in details[id].map { (original: original, trimmed: $0) } }
+            (fitness, records) = DemoSeed.totals(of: demoSeed, trims: trims)
+            if let previous, let index = shoes.firstIndex(where: { $0.id == detail.run.shoeId }) {
+                shoes[index].loggedKm += (detail.run.distanceM - previous.distanceM) / 1000
+            }
+            sharedStateDidChange()
+        }
     }
 
     private func replaceRun(_ updated: RunRecord) {
@@ -1639,6 +1666,7 @@ final class LeveretPhoneModel {
         watchLink.pendingHandoff = nil
         watchLink.autoPairDeclined = false
         let seed = DemoSeed.make(today: today)
+        demoSeed = seed
         runs = seed.runs
         runPlans = seed.runPlans
         details = [:]
@@ -1661,6 +1689,7 @@ final class LeveretPhoneModel {
         keptCpFit = nil
         demoOriginals = [:]
         halfGoalSec = 6480
+        errorMessage = nil
         sync = .synced(now())
         sharedStateDidChange()
     }
@@ -1687,6 +1716,9 @@ final class LeveretPhoneModel {
         deletion = nil
         keptCpFit = nil
         demoOriginals = [:]
+        demoSeed = nil
+        halfGoalSec = Self.defaultHalfGoalSec
+        errorMessage = nil
         preparedRunsDocument = nil
         preparedRunsFetchedAt = nil
         watchLink.pendingHandoff = nil

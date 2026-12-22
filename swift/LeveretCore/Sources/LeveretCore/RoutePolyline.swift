@@ -151,7 +151,8 @@ public enum WorkoutStripLayout {
     /// Returns a structure line in words, for example `15 min warm-up, 5 x 3 min, 10 min cool-down`.
     ///
     /// Repeated work and recovery pairs with the same ends fold into one `n x` group and one recovery entry.
-    public static func structureLine(_ steps: [PreparedStep]) -> String {
+    /// A step of 1000 m or more shows its length in `unit`.
+    public static func structureLine(_ steps: [PreparedStep], unit: DistanceUnitChoice = .km) -> String {
         var parts: [String] = []
         var index = 0
         while index < steps.count {
@@ -166,27 +167,27 @@ public enum WorkoutStripLayout {
                     cursor += 2
                 }
                 if count > 1 {
-                    parts.append("\(count) x \(endText(step.end))")
-                    parts.append("\(endText(steps[index + 1].end)) \(kindText(.recovery))")
+                    parts.append("\(count) x \(endText(step.end, unit))")
+                    parts.append("\(endText(steps[index + 1].end, unit)) \(kindText(.recovery))")
                     index = cursor
                     continue
                 }
-                parts.append(endText(step.end))
+                parts.append(endText(step.end, unit))
             } else {
-                parts.append("\(endText(step.end)) \(kindText(step.kind))")
+                parts.append("\(endText(step.end, unit)) \(kindText(step.kind))")
             }
             index += 1
         }
         return parts.joined(separator: ", ")
     }
 
-    private static func endText(_ end: PreparedStepEnd) -> String {
+    private static func endText(_ end: PreparedStepEnd, _ unit: DistanceUnitChoice) -> String {
         switch end {
         case let .time(seconds):
             let minutes = seconds / 60
             return minutes.rounded() == minutes ? "\(Int(minutes)) min" : "\(Int(seconds)) s"
         case let .distance(meters):
-            return meters >= 1000 ? "\(RunFormat.fixed(meters / 1000, digits: meters.truncatingRemainder(dividingBy: 1000) == 0 ? 0 : 1)) km" : "\(Int(meters)) m"
+            return unit.stepLength(meters: meters)
         case .button:
             return "open"
         }

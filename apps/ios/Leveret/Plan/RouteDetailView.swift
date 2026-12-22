@@ -23,8 +23,8 @@ struct RouteDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
                 RouteMapSurface(points: route.points).frame(height: 260)
-                HStack(spacing: 24) {
-                    Readout(value: RunFormat.distance(meters: route.distanceM), unit: "km", label: "Distance")
+                AdaptiveRow {
+                    Readout(value: RunFormat.distance(meters: route.distanceM, unit: model.units), unit: model.units.symbol, label: "Distance")
                     Readout(value: "\(Int(route.elevationGainM))", unit: "m", label: "Climb")
                     Readout(value: route.shape.title, label: "Shape", size: 17)
                 }
@@ -51,7 +51,7 @@ struct RouteDetailView: View {
                 offlineCard(route)
 
                 GlassEffectContainer(spacing: 10) {
-                    HStack(spacing: 10) {
+                    AdaptiveRow(spacing: 10) {
                         GlassPill("Reverse", systemImage: "arrow.left.arrow.right") {
                             Task { await model.saveVariant(of: route, outAndBack: false) }
                         }
@@ -60,7 +60,7 @@ struct RouteDetailView: View {
                         }
                         if let file = gpxFile(route) {
                             ShareLink(item: file) {
-                                Label("GPX", systemImage: "square.and.arrow.up").scaledFont(15, weight: .semibold)
+                                Label("GPX", systemImage: "square.and.arrow.up").scaledFont(15, weight: .semibold).frame(minHeight: 30)
                             }
                             .buttonStyle(.glass)
                             .tint(Tokens.Colour.ink)
@@ -124,6 +124,8 @@ struct RouteDetailView: View {
                 Label("All offline routes", systemImage: "map")
                     .scaledFont(15)
                     .foregroundStyle(Tokens.Colour.olive)
+                    .frame(minHeight: PhoneLayout.touchTarget)
+                    .contentShape(Rectangle())
             }
         }
         .leveretCard()
@@ -207,7 +209,7 @@ private struct ShareBar: View {
                 }
             }
             .frame(height: 10)
-            HStack(spacing: 14) {
+            FlowLegend {
                 ForEach(Array(shares.enumerated()), id: \.offset) { index, share in
                     HStack(spacing: 5) {
                         Circle().fill(palette[index % palette.count]).frame(width: 7, height: 7)

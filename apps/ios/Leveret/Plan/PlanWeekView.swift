@@ -105,20 +105,31 @@ private struct BlockWeekCard: View {
     let total: Int
     let onAdapt: () -> Void
 
+    @Environment(LeveretPhoneModel.self) private var model
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center) {
-                SectionTitle(title: title)
-                GlassPill("Adapt", systemImage: "calendar.badge.exclamationmark", action: onAdapt)
-                    .fixedSize()
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center) {
+                    SectionTitle(title: title)
+                    adaptPill
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionTitle(title: title)
+                    adaptPill
+                }
             }
             AdaptiveRow {
                 Readout(value: "\(Int(week.loadBudget))", label: "Load budget")
-                Readout(value: RunFormat.fixed(week.longRunKm, digits: 1), unit: "km", label: "Long run")
+                Readout(value: model.units.number(km: week.longRunKm), unit: model.units.symbol, label: "Long run")
                 Spacer(minLength: 0)
             }
         }
         .leveretCard()
+    }
+
+    private var adaptPill: some View {
+        GlassPill("Adapt", systemImage: "calendar.badge.exclamationmark", action: onAdapt).fixedSize()
     }
 
     private var title: String {
@@ -134,12 +145,14 @@ private struct WeekSummaryCard: View {
     let summary: PlanWeekSummary
     let title: String
 
+    @Environment(LeveretPhoneModel.self) private var model
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: title)
             CompareGrid {
                 CompareHeader(name: "Measure", columns: Self.columns)
-                row("Km", done: summary.doneKm, planned: summary.plannedKm, digits: 1)
+                row(model.units.columnName, done: model.units.value(km: summary.doneKm), planned: model.units.value(km: summary.plannedKm), digits: 1)
                 row("Load", done: summary.doneLoad, planned: summary.plannedLoad, digits: 0)
             }
             VStack(spacing: 6) {
@@ -173,6 +186,7 @@ private struct PlanDayRow: View {
     let day: PlanDay
     let status: PlanDayStatus
 
+    @Environment(LeveretPhoneModel.self) private var model
     @ScaledMetric(relativeTo: .body) private var dayWidth: CGFloat = 36
     @ScaledMetric(relativeTo: .body) private var kmWidth: CGFloat = 56
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -188,8 +202,8 @@ private struct PlanDayRow: View {
                         StatusDot(status: status)
                     }
                     workout
-                    if kmText != "-" {
-                        Text("\(kmText) km")
+                    if distanceText != "-" {
+                        Text("\(distanceText) \(model.units.symbol)")
                             .scaledFont(16, weight: .medium)
                             .foregroundStyle(Tokens.Colour.ink)
                     }
@@ -210,10 +224,10 @@ private struct PlanDayRow: View {
                     workout
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(kmText)
+                        Text(distanceText)
                             .scaledFont(16, weight: .medium)
                             .foregroundStyle(Tokens.Colour.ink)
-                        Text(day.doneKm > 0 || day.hasWorkout ? "km" : " ")
+                        Text(day.doneKm > 0 || day.hasWorkout ? model.units.symbol : " ")
                             .scaledFont(11)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
@@ -254,9 +268,9 @@ private struct PlanDayRow: View {
         }
     }
 
-    private var kmText: String {
-        if day.doneKm > 0 { return RunFormat.fixed(day.doneKm, digits: 1) }
-        if day.hasWorkout, !day.skipped { return RunFormat.fixed(day.plannedKm, digits: 1) }
+    private var distanceText: String {
+        if day.doneKm > 0 { return model.units.number(km: day.doneKm) }
+        if day.hasWorkout, !day.skipped { return model.units.number(km: day.plannedKm) }
         return "-"
     }
 }
@@ -275,13 +289,15 @@ private struct RoutesCard: View {
                     Image(systemName: "arrow.down.circle")
                         .scaledFont(17)
                         .foregroundStyle(Tokens.Colour.olive)
+                        .frame(width: PhoneLayout.touchTarget, height: PhoneLayout.touchTarget)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Offline routes")
             }
             ForEach(model.routes) { route in
                 NavigationLink(value: route) {
                     AdaptiveRow(spacing: 12) {
-                        RouteMap(points: route.points, showKilometres: false).frame(width: 64, height: 48)
+                        RouteMap(points: route.points).frame(width: 64, height: 48)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(route.name)
                                 .scaledFont(16, weight: .semibold)
@@ -292,7 +308,7 @@ private struct RoutesCard: View {
                                 .foregroundStyle(Tokens.Colour.muted)
                         }
                         Spacer(minLength: 0)
-                        Text("\(RunFormat.distance(meters: route.distanceM)) km")
+                        Text(model.units.text(meters: route.distanceM))
                             .scaledFont(15, weight: .medium)
                             .foregroundStyle(Tokens.Colour.ink)
                     }
@@ -366,7 +382,7 @@ struct WorkoutCatalogueSheet: View {
                                                 .foregroundStyle(Tokens.Colour.muted)
                                         }
                                         WorkoutStrip(steps: workout.steps, height: 16)
-                                        Text(workout.structure)
+                                        Text(workout.structure(unit: model.units))
                                             .scaledFont(13)
                                             .foregroundStyle(Tokens.Colour.muted)
                                     }

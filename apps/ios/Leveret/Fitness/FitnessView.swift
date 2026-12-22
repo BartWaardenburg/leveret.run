@@ -2,6 +2,12 @@ import Charts
 import LeveretCore
 import SwiftUI
 
+/// The screens that the Fitness tab opens.
+enum FitnessScreen: Hashable {
+    case bestEfforts
+    case settings
+}
+
 /// The Fitness tab: the critical power curve, the half marathon range, and the recovery values.
 struct FitnessView: View {
     @Environment(LeveretPhoneModel.self) private var model
@@ -16,9 +22,7 @@ struct FitnessView: View {
                 }
                 HalfMarathonCard()
                 RecoveryCard()
-                NavigationLink {
-                    BestEffortsView()
-                } label: {
+                NavigationLink(value: FitnessScreen.bestEfforts) {
                     AdaptiveRow(spacing: 8) {
                         Label("Best efforts", systemImage: "stopwatch")
                             .scaledFont(16, weight: .semibold)
@@ -39,10 +43,17 @@ struct FitnessView: View {
         .navigationTitle("Fitness")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
+                NavigationLink(value: FitnessScreen.settings) { Image(systemName: "gearshape") }
                     .accessibilityLabel("Settings")
             }
         }
+        .navigationDestination(for: FitnessScreen.self) { screen in
+            switch screen {
+            case .bestEfforts: BestEffortsView()
+            case .settings: SettingsView()
+            }
+        }
+        .runReviewDestination()
     }
 
     /// The fitness series of the API, carried to today with a rest day for each day after its newest day.
@@ -50,8 +61,7 @@ struct FitnessView: View {
     /// Without the rest days, fitness, fatigue and form would show the values of the last day with a run.
     private var fitnessSeries: [FitnessModel.Day]? {
         guard let series = model.fitness?.series, !series.isEmpty else { return nil }
-        let days = series.map { FitnessModel.Day(date: $0.date, load: $0.load, fitness: $0.fitness, fatigue: $0.fatigue, form: $0.form) }
-        return FitnessModel.extended(days, through: model.today)
+        return FitnessModel.extended(series.map(\.day), through: model.today)
     }
 }
 
@@ -60,6 +70,10 @@ private struct CriticalPowerCard: View {
     @Environment(LeveretPhoneModel.self) private var model
 
     private static let ticks: [Double] = [5, 30, 60, 180, 300, 600, 1200, 3600]
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
+    @State private var chartWidth: CGFloat = 0
 
     var body: some View {
         let envelope = model.powerEnvelope.filter { $0.durationSec >= 5 }
@@ -104,28 +118,35 @@ private struct CriticalPowerCard: View {
                         .foregroundStyle(Tokens.Colour.ink.opacity(0.6))
                         .lineStyle(StrokeStyle(lineWidth: 0.8, dash: [2, 3]))
                         .annotation(position: .top, alignment: .trailing) {
-                            Text("CP \(Int(cp.rounded())) W").scaledFont(11, weight: .medium).foregroundStyle(Tokens.Colour.ink)
+                            // The readout above the chart shows the value. Large text has no free place next to the curve.
+                            if !typeSize.isAccessibilitySize {
+                                Text("CP \(Int(cp.rounded())) W").scaledFont(11, weight: .medium).foregroundStyle(Tokens.Colour.ink)
+                            }
                         }
                 }
             }
             .chartXScale(domain: 5...3600, type: .log)
             .chartYScale(domain: (lowest * 0.9)...(highest * 1.05))
             .chartXAxis {
-                AxisMarks(values: Self.ticks) { value in
+                let labels = timeLabels
+                AxisMarks(values: labels.map { Self.ticks[$0.index] }) { value in
                     AxisGridLine().foregroundStyle(Tokens.Colour.line.opacity(0.5))
                     AxisTick()
-                    AxisValueLabel { if let seconds = value.as(Double.self) { Text(Self.durationLabel(seconds)) } }
+                    AxisValueLabel(anchor: labels[value.index].anchor.unitPoint) {
+                        Text(Self.durationLabel(Self.ticks[labels[value.index].index])).scaledFont(11).lineLimit(1).fixedSize()
+                    }
                 }
             }
             .chartYAxis {
-                AxisMarks(position: .leading, values: .automatic(desiredCount: 5)) { value in
+                AxisMarks(position: .leading, values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 3 : 5)) { value in
                     AxisGridLine().foregroundStyle(Tokens.Colour.line.opacity(0.5))
-                    AxisValueLabel { if let watts = value.as(Double.self) { Text("\(Int(watts))") } }
+                    AxisValueLabel { if let watts = value.as(Double.self) { Text("\(Int(watts))").scaledFont(11) } }
                 }
             }
-            .frame(height: 220)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chartWidth = $0 }
+            .frame(height: typeSize.isAccessibilitySize ? 280 : 220)
             .accessibilityLabel("Power curve of the last 90 days")
-            HStack(spacing: 14) {
+            FlowLegend {
                 legend(Tokens.Colour.olive, "Best 90 days, W")
                 if fit != nil { legend(Tokens.Colour.deepOlive.opacity(0.6), "Model") }
                 if !tests.isEmpty {
@@ -137,6 +158,16 @@ private struct CriticalPowerCard: View {
             }
         }
         .leveretCard()
+    }
+
+    /// The time labels that fit under the curve. The scale of the axis is logarithmic.
+    private var timeLabels: [AxisLabels.Placement] {
+        let ends = (low: log(Self.ticks[0]), high: log(Self.ticks[Self.ticks.count - 1]))
+        return AxisLabels.fitting(
+            widths: Self.ticks.map { TextWidth.of(Self.durationLabel($0), size: labelSize) },
+            positions: Self.ticks.map { (log($0) - ends.low) / (ends.high - ends.low) },
+            plotWidth: chartWidth - TextWidth.of("000", size: labelSize) - 8
+        )
     }
 
     /// The day of the last test run, or `nil` without a test.
@@ -258,9 +289,9 @@ private struct HalfMarathonCard: View {
 
     private static let columns = ["Fastest", "Estimate", "Slowest"]
 
-    /// The goal pace for the 21.1 km of a half marathon, for example `Target 4:02 /km`.
+    /// The goal pace for the 21.1 km of a half marathon, for example `Target 4:02 /km`, in the unit of the runner.
     private var targetPace: String {
-        "Target \(RunFormat.pace(secondsPerKm: model.halfGoalSec / 21.0975)) /km"
+        "Target \(model.units.paceText(secondsPerKm: model.halfGoalSec / 21.0975))"
     }
 
     var body: some View {
@@ -303,7 +334,7 @@ private struct HalfMarathonCard: View {
                     )
                 }
             } else {
-                Text("No best effort from 3 km yet")
+                Text("No best effort from \(model.units.stepLength(meters: 3000)) yet")
                     .scaledFont(15)
                     .foregroundStyle(Tokens.Colour.muted)
             }
@@ -374,11 +405,12 @@ private struct RecoveryCard: View {
                     .scaledFont(15)
                     .foregroundStyle(Tokens.Colour.muted)
             } else {
+                let contexts = model.recoveryContexts
                 CompareGrid {
                     CompareHeader(name: "Normal band", columns: Self.columns)
-                    metric("Sleep", values: model.recovery.map(\.sleepHours), text: { hoursText($0) }, colour: Tokens.Colour.deepOlive)
-                    metric("Resting HR bpm", values: model.recovery.map(\.restingHeartRate), text: { "\(Int($0))" }, colour: Tokens.Colour.deepHeather)
-                    metric("HRV ms", values: model.recovery.map(\.hrvMs), text: { "\(Int($0))" }, colour: Tokens.Colour.ochre)
+                    metric("Sleep", .sleep, contexts.sleep, values: model.recovery.map(\.sleepHours), colour: Tokens.Colour.deepOlive)
+                    metric("Resting HR bpm", .restingHeartRate, contexts.restingHeartRate, values: model.recovery.map(\.restingHeartRate), colour: Tokens.Colour.deepHeather)
+                    metric("HRV ms", .hrv, contexts.hrv, values: model.recovery.map(\.hrvMs), colour: Tokens.Colour.ochre)
                 }
             }
         }
@@ -388,21 +420,10 @@ private struct RecoveryCard: View {
     private static let columns = ["Now", "Low", "High"]
 
     @ViewBuilder
-    private func metric(_ title: String, values: [Double], text: (Double) -> String, colour: Color) -> some View {
-        let mean = values.reduce(0, +) / Double(max(values.count, 1))
-        let deviation = (values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(max(values.count, 1))).squareRoot()
-        CompareRow(
-            name: title,
-            columns: Self.columns,
-            values: [values.last ?? mean, mean - deviation, mean + deviation].map(text),
-            strongColumn: 0
-        )
-        Sparkline(values: values, colour: colour, band: (mean - deviation)...(mean + deviation))
+    private func metric(_ title: String, _ measure: RecoveryMeasure, _ context: RecoveryContext, values: [Double], colour: Color) -> some View {
+        CompareRow(name: title, columns: Self.columns, values: measure.nowLowHigh(context), strongColumn: 0)
+        Sparkline(values: values, colour: colour, band: context.band.map { $0.low...$0.high })
             .frame(height: 32)
             .accessibilityHidden(true)
-    }
-
-    private func hoursText(_ hours: Double) -> String {
-        RecoveryContextSheet.sleep(hours)
     }
 }

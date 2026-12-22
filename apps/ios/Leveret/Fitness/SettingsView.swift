@@ -169,6 +169,7 @@ private struct ShoeColumnWidths: DynamicProperty {
 private struct ShoeColumnsHeader: View {
     let title: String
 
+    @Environment(LeveretPhoneModel.self) private var model
     private var widths = ShoeColumnWidths()
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -182,7 +183,7 @@ private struct ShoeColumnsHeader: View {
             Spacer()
             if !typeSize.isAccessibilitySize {
                 Group {
-                    ColumnLabel(text: "Km").frame(width: widths.km, alignment: .trailing)
+                    ColumnLabel(text: model.units.columnName).frame(width: widths.km, alignment: .trailing)
                     ColumnLabel(text: "Limit").frame(width: widths.limit, alignment: .trailing)
                 }
                 .accessibilityHidden(true)
@@ -195,6 +196,7 @@ private struct ShoeColumnsHeader: View {
 private struct ShoeRow: View {
     let shoe: ShoeRecord
 
+    @Environment(LeveretPhoneModel.self) private var model
     private var widths = ShoeColumnWidths()
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -225,7 +227,7 @@ private struct ShoeRow: View {
                     name
                         .layoutPriority(1)
                     Spacer(minLength: 0)
-                    Text("\(Int(shoe.totalKm))")
+                    Text(model.units.number(km: shoe.totalKm, digits: 0))
                         .foregroundStyle(Tokens.Colour.ink)
                         .frame(width: widths.km, alignment: .trailing)
                     Text(limitText)
@@ -243,7 +245,7 @@ private struct ShoeRow: View {
         VStack(alignment: .leading, spacing: 6) {
             name
             Group {
-                LabelledValue(label: "Km") { Text("\(Int(shoe.totalKm))").foregroundStyle(Tokens.Colour.ink) }
+                LabelledValue(label: model.units.columnName) { Text(model.units.number(km: shoe.totalKm, digits: 0)).foregroundStyle(Tokens.Colour.ink) }
                 LabelledValue(label: "Limit") { Text(limitText).foregroundStyle(Tokens.Colour.muted) }
             }
             .scaledFont(14)
@@ -260,7 +262,7 @@ private struct ShoeRow: View {
     }
 
     private var limitText: String {
-        shoe.limitKm.map { "\(Int($0))" } ?? "-"
+        shoe.limitKm.map { model.units.number(km: $0, digits: 0) } ?? "-"
     }
 
     @ViewBuilder private var wearBar: some View {
@@ -270,8 +272,8 @@ private struct ShoeRow: View {
     }
 
     private var spoken: String {
-        let limit = shoe.limitKm.map { "limit \(Int($0)) kilometers" } ?? "no limit"
-        return "\(shoe.name), \(Int(shoe.totalKm)) kilometers, \(limit)"
+        let limit = shoe.limitKm.map { "limit \(model.units.number(km: $0, digits: 0)) \(model.units.spokenName)" } ?? "no limit"
+        return "\(shoe.name), \(model.units.number(km: shoe.totalKm, digits: 0)) \(model.units.spokenName), \(limit)"
     }
 }
 
@@ -281,7 +283,8 @@ private struct AddShoeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var brand = ""
     @State private var modelName = ""
-    @State private var limit = "600"
+    /// The limit in the unit of the runner.
+    @State private var limit = ""
 
     var body: some View {
         NavigationStack {
@@ -290,7 +293,7 @@ private struct AddShoeSheet: View {
                 TextField("Model", text: $modelName)
                 HStack {
                     TextField("Limit", text: $limit).keyboardType(.numberPad)
-                    Text("km").foregroundStyle(Tokens.Colour.muted)
+                    Text(model.units.symbol).foregroundStyle(Tokens.Colour.muted)
                 }
             }
             .navigationTitle("Add shoe")
@@ -300,7 +303,7 @@ private struct AddShoeSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
                         Task {
-                            if await model.addShoe(brand: brand, model: modelName, limitKm: Double(limit).flatMap { $0 > 0 ? $0 : nil }) { dismiss() }
+                            if await model.addShoe(brand: brand, model: modelName, limitKm: limitKm) { dismiss() }
                         }
                     }
                     .disabled(brand.trimmingCharacters(in: .whitespaces).isEmpty || modelName.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -308,6 +311,12 @@ private struct AddShoeSheet: View {
             }
         }
         .presentationDetents([.medium])
+        .onAppear { limit = model.units.number(km: 600, digits: 0) }
+    }
+
+    /// The typed limit in kilometers with one decimal, or `nil` for no limit.
+    private var limitKm: Double? {
+        Double(limit).flatMap { $0 > 0 ? (model.units.kilometers(from: $0) * 10).rounded() / 10 : nil }
     }
 }
 

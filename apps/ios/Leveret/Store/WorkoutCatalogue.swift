@@ -8,7 +8,7 @@ struct CatalogueWorkout: Identifiable, Hashable, Sendable {
     let family: RecordingFamily
     let steps: [PreparedStep]
 
-    var structure: String { WorkoutStripLayout.structureLine(steps) }
+    func structure(unit: DistanceUnitChoice) -> String { WorkoutStripLayout.structureLine(steps, unit: unit) }
     var seconds: Double { WorkoutStripLayout.seconds(steps).reduce(0, +) }
 }
 

@@ -140,7 +140,10 @@ enum DemoSeed {
         return Data(text.utf8)
     }
 
-    /// Returns `detail` cut to `range` with the samples rebased to zero, as the server trims a run.
+    /// Returns `detail` cut to `range` with the samples rebased to zero and every summary value of the kept part,
+    /// as the server trims a run.
+    ///
+    /// The step results stay on the original timeline, as in the response of the server.
     static func trimmed(_ detail: RunDetail, to range: RunTrimRange) -> RunDetail {
         let columns = detail.columns
         let kept = columns.elapsedSec.indices.filter { columns.elapsedSec[$0] >= range.startSec && columns.elapsedSec[$0] <= range.endSec }
@@ -157,12 +160,72 @@ enum DemoSeed {
             lat: pick(columns.lat),
             lon: pick(columns.lon)
         )
-        var run = detail.run
-        run.durationSec = range.durationSec
-        run.distanceM = trimmedColumns.distanceM.compactMap { $0 }.last ?? run.distanceM
-        let powers = trimmedColumns.powerW.compactMap { $0 }
-        if !powers.isEmpty { run.averagePowerW = (powers.reduce(0, +) / Double(powers.count)).rounded() }
-        return RunDetail(run: run, columns: trimmedColumns, stepResults: [], trim: range, canRestore: true)
+        return RunDetail(
+            run: summary(detail.run, full: columns.samples, kept: trimmedColumns.samples, seconds: range.durationSec),
+            columns: trimmedColumns, stepResults: detail.stepResults, trim: range, canRestore: true
+        )
+    }
+
+    /// The summary of the kept part of a run. No best value of a part is better than the value of the full run.
+    private static func summary(_ original: RunRecord, full: RunSampleSet, kept: RunSampleSet, seconds: Int) -> RunRecord {
+        var run = original
+        run.durationSec = seconds
+        run.distanceM = kept.distanceM.compactMap { $0 }.last ?? run.distanceM
+        run.averageSpeedMps = seconds > 0 ? run.distanceM / Double(seconds) : nil
+        run.averagePowerW = RunTrimMetrics.mean(kept.powerW)?.rounded()
+        run.averageHeartRateBpm = RunTrimMetrics.mean(kept.heartRateBpm)?.rounded()
+        func highest(_ values: [Double?], _ limit: Double?) -> Double? {
+            values.compactMap { $0 }.max().map { min($0, limit ?? $0) }
+        }
+        run.maxPowerW = highest(kept.powerW, original.maxPowerW)
+        run.maxHeartRateBpm = highest(kept.heartRateBpm, original.maxHeartRateBpm)
+        if let gain = original.elevationGainM, let whole = RunTrimMetrics.elevationGain(full), whole > 0 {
+            run.elevationGainM = (gain * (RunTrimMetrics.elevationGain(kept) ?? 0) / whole).rounded()
+        }
+        let steady = RunTrimMetrics.steadyEfficiency(kept)
+        run.efficiencyWPerBpm = steady?.wattsPerBpm
+        run.decouplingPct = original.decouplingPct == nil ? nil : steady?.decouplingPct
+        let signature = RunTrimMetrics.signature(kept)
+        run.signature64 = RunSignature(paceSecPerKm: signature.paceSecPerKm, heartRateBpm: signature.heartRateBpm)
+        run.bestPowers = original.bestPowers.compactMap { point in
+            RunTrimMetrics.bestPower(kept, durationSec: point.durationSec).map {
+                PowerCurvePoint(durationSec: point.durationSec, watts: min(point.watts, $0.rounded()))
+            }
+        }
+        return run
+    }
+
+    /// The fitness series and the best efforts of `seed` after the trims, from the original and the trimmed runs.
+    static func totals(of seed: Seed, trims: [(original: RunDetail, trimmed: RunDetail)]) -> (fitness: FitnessReport, records: RecordsReport) {
+        var fitness = seed.fitness
+        var records = seed.records
+        var loadChanges: [String: Double] = [:]
+        for trim in trims {
+            let day = trim.original.run.day
+            let cp = trim.original.run.strydCpWatts ?? 280
+            let whole = RunTrimMetrics.load(trim.original.columns.samples, cp: cp)
+            if whole > 0, let load = fitness.series.first(where: { $0.date == day })?.load {
+                let kept = (load * RunTrimMetrics.load(trim.trimmed.columns.samples, cp: cp) / whole).rounded()
+                loadChanges[day, default: 0] += kept - load
+            }
+            for index in records.distances.indices {
+                let distance = records.distances[index].distanceM
+                let seconds = RunTrimMetrics.fastestSeconds(trim.trimmed.columns.samples, meters: Double(distance))
+                func retimed(_ list: [EffortRecord]) -> [EffortRecord] {
+                    let changed = list.compactMap { record -> EffortRecord? in
+                        guard record.runId == trim.original.run.id else { return record }
+                        return seconds.map {
+                            EffortRecord(distanceM: distance, elapsedSeconds: max(record.elapsedSeconds, $0.rounded()), date: record.date, runId: record.runId)
+                        }
+                    }
+                    return BestEfforts.ranked(changed, limit: changed.count).map(\.record)
+                }
+                records.distances[index].allTime = retimed(records.distances[index].allTime)
+                records.distances[index].currentYear = retimed(records.distances[index].currentYear)
+            }
+        }
+        fitness.series = FitnessModel.adjusted(fitness.series.map(\.day), loadChanges: loadChanges).map(FitnessPoint.init)
+        return (fitness, records)
     }
 
     /// Returns synthetic samples every 5 seconds for a demo run, along `route` when it has points.
@@ -333,8 +396,8 @@ enum DemoSeed {
         var fatigue = 50.0
         return (first...last).map { day in
             let load = loads[day] ?? 0
-            fitness += (load - fitness) / 42
-            fatigue += (load - fatigue) / 7
+            fitness = FitnessModel.nextAverage(fitness, load: load, days: FitnessModel.fitnessDays)
+            fatigue = FitnessModel.nextAverage(fatigue, load: load, days: FitnessModel.fatigueDays)
             return FitnessPoint(date: IsoDay.string(epochDay: day), load: load.rounded(), fitness: fitness, fatigue: fatigue, form: fitness - fatigue)
         }
     }

@@ -2,6 +2,16 @@ import Charts
 import LeveretCore
 import SwiftUI
 
+extension View {
+    /// Opens the review of a run for a link with the identifier of the run.
+    ///
+    /// Put it on the root view of a `NavigationStack`. SwiftUI ignores a destination on a view that
+    /// a link without a value pushed, and then opens the wrong screen.
+    func runReviewDestination() -> some View {
+        navigationDestination(for: String.self) { RunReviewView(runId: $0) }
+    }
+}
+
 /// The review of one run: the header, 3 main numbers, the route by step, the workout strip over the power and
 /// heart rate chart, the planned against the done reps, and the edit and delete actions.
 struct RunReviewView: View {
@@ -31,12 +41,12 @@ struct RunReviewView: View {
 
     private func content(_ run: RunRecord) -> some View {
         let steps = detail.map(model.stepResults(for:)) ?? []
-        let unit = model.settings.distanceUnit
+        let unit = model.units
         return ScrollView {
             VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
                 header(run)
                 AdaptiveRow {
-                    Readout(value: RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2), unit: unit.rawValue, label: "Distance")
+                    Readout(value: RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2), unit: unit.symbol, label: "Distance")
                     Spacer(minLength: 0)
                     if let share = workShare(steps) {
                         Readout(value: "\(Int((share * 100).rounded()))", unit: "%", label: "In target")
@@ -48,7 +58,7 @@ struct RunReviewView: View {
                         if let power = run.averagePowerW {
                             Readout(value: "\(Int(power))", unit: "W", label: "Avg power")
                         } else {
-                            Readout(value: run.paceSecPerKm.map { RunFormat.pace(secondsPerKm: $0, unit: unit) } ?? "-", unit: "/\(unit.rawValue)", label: "Pace")
+                            Readout(value: run.paceSecPerKm.map { RunFormat.pace(secondsPerKm: $0, unit: unit) } ?? "-", unit: unit.paceSymbol, label: "Pace")
                         }
                     }
                 }
@@ -67,7 +77,6 @@ struct RunReviewView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Workout, power and HR")
                         ReviewChart(detail: detail, steps: steps)
-                            .frame(height: steps.isEmpty ? 220 : 246)
                         FlowLegend {
                             legend(Tokens.Colour.olive, "Power W")
                             legend(Tokens.Colour.deepHeather, "HR bpm")
@@ -155,7 +164,7 @@ struct RunReviewView: View {
                     .foregroundStyle(Tokens.Colour.muted)
             }
         }
-        .leveretCard(wash: run.family?.colour ?? Tokens.Colour.line)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var startText: some View {
@@ -242,10 +251,17 @@ struct RunReviewView: View {
     }
 }
 
-/// The power line with its target bands and step boundaries, and the heart rate line on its own scale.
+/// The power over the heart rate, each in its own lane with its own axis values, on one time axis.
+///
+/// The workout strip stands above the lanes. The tint of each work step runs through both lanes, and its power
+/// target is a band in the power lane.
 private struct ReviewChart: View {
     let detail: RunDetail
     let steps: [RunStepResult]
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
+    @State private var chartWidth: CGFloat = 0
 
     private struct Sample: Identifiable {
         let id: Int
@@ -254,49 +270,65 @@ private struct ReviewChart: View {
         let heart: Double?
     }
 
+    /// One value on the shared vertical axis, with the text and the colour of its lane.
+    private struct AxisEntry {
+        let position: Double
+        let text: String
+        let colour: Color
+    }
+
     var body: some View {
         let samples = Self.samples(detail)
-        let maxPower = max(samples.compactMap(\.power).max() ?? 400, 100) * 1.1
+        let isLarge = typeSize.isAccessibilitySize
+        let powers = samples.compactMap(\.power)
         let hearts = samples.compactMap(\.heart)
-        let heartLow = (hearts.min() ?? 90) - 5
-        let heartHigh = (hearts.max() ?? 180) + 5
+        let targets = steps.filter { $0.kind == .work }.compactMap(\.plannedPowerRange?.upperBound)
+        let power = ChartLane(
+            values: powers.isEmpty ? [] : powers + targets, band: hearts.isEmpty ? 0...0.92 : 0.46...0.92,
+            floor: 0, minimumTicks: isLarge ? 2 : 3
+        )
+        let heart = ChartLane(values: hearts, band: power == nil ? 0...0.92 : 0...0.34)
+        let entries = Self.entries(heart, colour: Tokens.Colour.deepHeather) + Self.entries(power, colour: Tokens.Colour.olive)
+        let end = max(samples.last?.minute ?? 1, 1)
         Chart {
             ForEach(steps) { step in
-                if let range = step.plannedPowerRange, step.kind == .work {
+                if step.kind == .work {
+                    RectangleMark(
+                        xStart: .value("Start", Double(step.startedAtSec) / 60), xEnd: .value("End", Double(step.endedAtSec) / 60),
+                        yStart: .value("Bottom", 0.0), yEnd: .value("Top", 1.0)
+                    )
+                    .foregroundStyle(step.kind.colour.opacity(0.07))
+                }
+                if let power, let range = step.plannedPowerRange, step.kind == .work {
                     RectangleMark(
                         xStart: .value("Start", Double(step.startedAtSec) / 60),
                         xEnd: .value("End", Double(step.endedAtSec) / 60),
-                        yStart: .value("Low", range.lowerBound),
-                        yEnd: .value("High", range.upperBound)
+                        yStart: .value("Low", power.position(range.lowerBound)),
+                        yEnd: .value("High", power.position(range.upperBound))
                     )
-                    .foregroundStyle(Tokens.Colour.olive.opacity(0.18))
-                }
-                if step.startedAtSec > 0 {
-                    RuleMark(x: .value("Step", Double(step.startedAtSec) / 60))
-                        .foregroundStyle(Tokens.Colour.line)
-                        .lineStyle(StrokeStyle(lineWidth: 0.5))
+                    .foregroundStyle(Tokens.Colour.olive.opacity(0.2))
                 }
             }
             ForEach(samples) { sample in
-                if let power = sample.power {
-                    AreaMark(x: .value("Minute", sample.minute), y: .value("Power", power))
-                        .foregroundStyle(LinearGradient(colors: [Tokens.Colour.olive.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom))
-                    LineMark(x: .value("Minute", sample.minute), y: .value("Power", power), series: .value("Series", "Power"))
+                if let power, let watts = sample.power {
+                    AreaMark(
+                        x: .value("Minute", sample.minute),
+                        yStart: .value("Zero", power.position(0)), yEnd: .value("Power", power.position(watts))
+                    )
+                    .foregroundStyle(LinearGradient(colors: [Tokens.Colour.olive.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom))
+                    LineMark(x: .value("Minute", sample.minute), y: .value("Power", power.position(watts)), series: .value("Series", "Power"))
                         .foregroundStyle(Tokens.Colour.olive)
                         .lineStyle(StrokeStyle(lineWidth: 1.4))
                 }
-                if let heart = sample.heart {
-                    LineMark(
-                        x: .value("Minute", sample.minute),
-                        y: .value("Heart rate", (heart - heartLow) / (heartHigh - heartLow) * maxPower),
-                        series: .value("Series", "Heart rate")
-                    )
-                    .foregroundStyle(Tokens.Colour.deepHeather)
-                    .lineStyle(StrokeStyle(lineWidth: 1.2))
+                if let heart, let beats = sample.heart {
+                    LineMark(x: .value("Minute", sample.minute), y: .value("Heart rate", heart.position(beats)), series: .value("Series", "Heart rate"))
+                        .foregroundStyle(Tokens.Colour.deepHeather)
+                        .lineStyle(StrokeStyle(lineWidth: 1.4))
                 }
             }
         }
-        .chartYScale(domain: 0...maxPower)
+        .chartXScale(domain: 0...end)
+        .chartYScale(domain: 0...1)
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 if let anchor = proxy.plotFrame {
@@ -304,23 +336,66 @@ private struct ReviewChart: View {
                     strip(proxy: proxy, plot: plot)
                         .frame(width: geometry.size.width, height: 16)
                         .position(x: geometry.size.width / 2, y: plot.minY - 14)
+                    // At the accessibility sizes the legend under the chart names the lanes.
+                    if !isLarge {
+                        if let power { laneTitle("Power W", colour: Tokens.Colour.olive, above: power, plot: plot) }
+                        if let heart { laneTitle("HR bpm", colour: Tokens.Colour.deepHeather, above: heart, plot: plot) }
+                    }
                 }
             }
         }
         .padding(.top, steps.isEmpty ? 0 : 26)
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 6)) { value in
+            let labels = minuteLabels(end: end, axisWidth: entries.map { TextWidth.of($0.text, size: labelSize) }.max() ?? 0)
+            AxisMarks(values: labels.map(\.minute)) { value in
                 AxisGridLine().foregroundStyle(Tokens.Colour.line.opacity(0.5))
-                AxisValueLabel { if let minute = value.as(Double.self) { Text("\(Int(minute)) min") } }
+                AxisValueLabel(anchor: labels[value.index].anchor.unitPoint) {
+                    Text("\(Int(labels[value.index].minute)) min").scaledFont(11).lineLimit(1).fixedSize()
+                }
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+            AxisMarks(position: .trailing, values: entries.map(\.position)) { value in
                 AxisGridLine().foregroundStyle(Tokens.Colour.line.opacity(0.5))
-                AxisValueLabel { if let watts = value.as(Double.self) { Text("\(Int(watts))") } }
+                AxisValueLabel {
+                    Text(entries[value.index].text).scaledFont(11).foregroundStyle(entries[value.index].colour)
+                }
             }
         }
-        .accessibilityLabel("Power and heart rate chart")
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chartWidth = $0 }
+        .frame(height: (isLarge ? 320 : 240) + (steps.isEmpty ? 0 : 26))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.spoken(power: powers, heart: hearts))
+    }
+
+    private static func entries(_ lane: ChartLane?, colour: Color) -> [AxisEntry] {
+        guard let lane else { return [] }
+        return lane.ticks.map { AxisEntry(position: lane.position($0), text: "\(Int($0))", colour: colour) }
+    }
+
+    private static func spoken(power: [Double], heart: [Double]) -> String {
+        func range(_ name: String, _ values: [Double], _ unit: String) -> String? {
+            guard let low = values.min(), let high = values.max() else { return nil }
+            return "\(name) \(Int(low.rounded())) to \(Int(high.rounded())) \(unit)"
+        }
+        return [range("Power", power, "watts"), range("heart rate", heart, "beats per minute")].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// The title of a lane in the free space above its band.
+    private func laneTitle(_ title: String, colour: Color, above lane: ChartLane, plot: CGRect) -> some View {
+        Text(title)
+            .scaledFont(11, weight: .medium)
+            .foregroundStyle(colour)
+            .frame(width: plot.width, alignment: .leading)
+            .position(x: plot.midX, y: plot.maxY - lane.band.upperBound * plot.height - labelSize * 0.6)
+            .allowsHitTesting(false)
+    }
+
+    /// The minutes under the chart: the smallest round step whose labels all fit.
+    private func minuteLabels(end: Double, axisWidth: CGFloat) -> [(minute: Double, anchor: AxisLabels.Anchor)] {
+        AxisTicks.fitting(in: 0...end, plotWidth: chartWidth - axisWidth - 8) { minute in
+            TextWidth.of("\(Int(minute)) min", size: labelSize)
+        }.map { ($0.value, $0.anchor) }
     }
 
     /// The workout strip on the time axis of the chart, so each block sits over its own step in the plot.

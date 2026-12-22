@@ -23,15 +23,15 @@ struct RecoveryContextSheet: View {
                             .foregroundStyle(Tokens.Colour.muted)
                     }
                     if model.recovery.isEmpty {
-                        ContentUnavailableView("No Apple Health values", systemImage: "heart.text.square", description: Text("Leveret shows sleep, resting heart rate and HRV here when Apple Health shares them."))
+                        ContentUnavailableView("No Apple Health values", systemImage: "heart.text.square")
                     } else {
                         CompareGrid {
                             CompareHeader(name: "Measure", columns: RecoveryRow.columns)
-                            RecoveryRow(title: "Sleep", context: contexts.sleep, when: "Last night", format: Self.sleep)
+                            RecoveryRow(title: "Sleep", context: contexts.sleep, when: "Last night", measure: .sleep)
                             Divider()
-                            RecoveryRow(title: "Resting HR bpm", context: contexts.restingHeartRate, when: "This morning", format: { "\(Int($0.rounded()))" })
+                            RecoveryRow(title: "Resting HR bpm", context: contexts.restingHeartRate, when: "This morning", measure: .restingHeartRate)
                             Divider()
-                            RecoveryRow(title: "HRV (SDNN) ms", context: contexts.hrv, when: "Overnight", format: { "\(Int($0.rounded()))" })
+                            RecoveryRow(title: "HRV (SDNN) ms", context: contexts.hrv, when: "Overnight", measure: .hrv)
                         }
                         .leveretCard()
                     }
@@ -47,12 +47,6 @@ struct RecoveryContextSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
-
-    /// Hours as hours and minutes, for example `7h 42m`.
-    static func sleep(_ hours: Double) -> String {
-        let minutes = Int((hours * 60).rounded())
-        return "\(minutes / 60)h \(String(format: "%02d", minutes % 60))m"
-    }
 }
 
 /// One signal in the grid of the sheet: the last value next to the band limits, the band graphic, the time and the median.
@@ -60,7 +54,7 @@ private struct RecoveryRow: View {
     let title: String
     let context: RecoveryContext
     let when: String
-    let format: (Double) -> String
+    let measure: RecoveryMeasure
 
     @Environment(LeveretPhoneModel.self) private var model
 
@@ -69,7 +63,7 @@ private struct RecoveryRow: View {
         CompareRow(
             name: title,
             columns: Self.columns,
-            values: [context.latest?.value, band?.low, band?.high].map { $0.map(format) ?? "-" },
+            values: measure.nowLowHigh(context),
             strongColumn: 0
         )
         if let band, let value = context.latest?.value {
@@ -96,7 +90,7 @@ private struct RecoveryRow: View {
 
     private var bandText: Text {
         if let band = context.band {
-            return Text("Median \(format(band.median))")
+            return Text("Median \(measure.text(band.median))")
         }
         return Text("\(context.validDays) of \(RecoveryBaseline.windowDays) days. A band needs \(RecoveryBaseline.minimumDays).")
     }

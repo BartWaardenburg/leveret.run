@@ -70,9 +70,7 @@ struct TodayView: View {
                 Task { await model.importFit(from: url) }
             }
         }
-        .navigationDestination(for: String.self) { runId in
-            RunReviewView(runId: runId)
-        }
+        .runReviewDestination()
     }
 
     private var restCard: some View {
@@ -83,6 +81,7 @@ struct TodayView: View {
             Button("Open plan") { selectTab(.plan) }
                 .scaledFont(15, weight: .semibold)
                 .tint(Tokens.Colour.olive)
+                .frame(minHeight: PhoneLayout.touchTarget)
         }
         .leveretCard()
     }
@@ -98,12 +97,10 @@ private struct NextRunCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
+            FamilyLine(family: run.family) {
                 Text(DayText.relative(run.date, today: model.today))
                     .scaledFont(15, weight: .medium)
                     .foregroundStyle(Tokens.Colour.muted)
-                Spacer()
-                FamilyPill(family: run.family)
             }
             Text(run.name)
                 .displayFont(30)
@@ -115,13 +112,13 @@ private struct NextRunCard: View {
                     .foregroundStyle(Tokens.Colour.muted)
             }
             WorkoutStrip(steps: run.steps, height: 34)
-            Text(WorkoutStripLayout.structureLine(run.steps))
+            Text(WorkoutStripLayout.structureLine(run.steps, unit: model.units))
                 .scaledFont(14)
                 .foregroundStyle(Tokens.Colour.muted)
                 .fixedSize(horizontal: false, vertical: true)
             AdaptiveRow {
                 Readout(value: RunFormat.duration(seconds: run.plannedSeconds), label: "Time")
-                Readout(value: RunFormat.fixed(LeveretPhoneModel.estimatedKm(run), digits: 1), unit: "km", label: "Distance")
+                Readout(value: model.units.number(km: LeveretPhoneModel.estimatedKm(run)), unit: model.units.symbol, label: "Distance")
                 Readout(value: "\(Int(LeveretPhoneModel.estimatedLoad(run)))", label: "Load")
             }
             Divider().overlay(Tokens.Colour.line)
@@ -136,7 +133,7 @@ private struct NextRunCard: View {
 
     /// The target of the first work step, for example `285-300 W`, or `nil` for a run without a work target.
     private var workTarget: String? {
-        run.steps.first { $0.kind == .work && $0.target.text != nil }?.target.text
+        run.steps.lazy.filter { $0.kind == .work }.compactMap { $0.target.text(unit: model.units) }.first
     }
 
     @ViewBuilder private var watchState: some View {
@@ -159,6 +156,7 @@ private struct NextRunCard: View {
 private struct VolumeCard: View {
     let days: [DayVolume]
 
+    @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -176,12 +174,12 @@ private struct VolumeCard: View {
             }
             if typeSize.isAccessibilitySize {
                 CompareGrid {
-                    CompareHeader(name: "Day", columns: ["Km", "Load"])
+                    CompareHeader(name: "Day", columns: [model.units.columnName, "Load"])
                     ForEach(days) { day in
                         CompareRow(
                             name: weekday(day.date),
-                            columns: ["Km", "Load"],
-                            values: [RunFormat.fixed(day.km, digits: 1), "\(Int(day.load))"],
+                            columns: [model.units.columnName, "Load"],
+                            values: [model.units.number(km: day.km), "\(Int(day.load))"],
                             strongColumn: 0
                         )
                     }
@@ -209,13 +207,13 @@ private struct VolumeCard: View {
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(weekday(day.date)), \(RunFormat.fixed(day.km, digits: 1)) kilometers, load \(Int(day.load))")
+                .accessibilityLabel("\(weekday(day.date)), \(model.units.number(km: day.km)) \(model.units.spokenName), load \(Int(day.load))")
             }
         }
     }
 
     private var totals: some View {
-        FactLine("\(RunFormat.fixed(days.reduce(0) { $0 + $1.km }, digits: 1)) km", "Load \(Int(days.reduce(0) { $0 + $1.load }))")
+        FactLine(model.units.text(meters: days.reduce(0) { $0 + $1.km } * 1000), "Load \(Int(days.reduce(0) { $0 + $1.load }))")
             .scaledFont(14)
             .foregroundStyle(Tokens.Colour.ink)
     }
@@ -243,7 +241,7 @@ private struct LastRunCard: View {
                             .foregroundStyle(Tokens.Colour.ink)
                         FactLine(
                             DayText.relative(run.day, today: model.today),
-                            "\(RunFormat.distance(meters: run.distanceM, unit: model.settings.distanceUnit)) \(model.settings.distanceUnit.rawValue)",
+                            model.units.text(meters: run.distanceM),
                             RunFormat.duration(seconds: Double(run.durationSec))
                         )
                             .scaledFont(14)
@@ -277,7 +275,7 @@ private struct LastRunCard: View {
             }
         }
         .leveretCard()
-        .task(id: run.id) {
+        .task(id: run) {
             guard let detail = await model.detail(for: run.id) else {
                 inTarget = nil
                 return
@@ -316,7 +314,7 @@ private struct CpConsentCard: View {
             FactLine("\(fit.effortCount) efforts", "90 days", "Fit error \(RunFormat.fixed(fit.standardErrorPct, digits: 1))%")
                 .scaledFont(14)
                 .foregroundStyle(Tokens.Colour.muted)
-            HStack(spacing: 10) {
+            AdaptiveRow(spacing: 10) {
                 GlassPill("Accept") {
                     isSending = true
                     Task {
@@ -350,9 +348,9 @@ private struct RecoverySummaryCard: View {
                         .foregroundStyle(Tokens.Colour.muted)
                 }
                 AdaptiveRow {
-                    Readout(value: contexts.sleep.latest?.value.map(RecoveryContextSheet.sleep) ?? "-", label: "Sleep", size: 20)
-                    Readout(value: contexts.restingHeartRate.latest?.value.map { "\(Int($0.rounded()))" } ?? "-", unit: "bpm", label: "Resting HR", size: 20)
-                    Readout(value: contexts.hrv.latest?.value.map { "\(Int($0.rounded()))" } ?? "-", unit: "ms", label: "HRV", size: 20)
+                    Readout(value: RecoveryMeasure.sleep.nowLowHigh(contexts.sleep)[0], label: "Sleep", size: 20)
+                    Readout(value: RecoveryMeasure.restingHeartRate.nowLowHigh(contexts.restingHeartRate)[0], unit: "bpm", label: "Resting HR", size: 20)
+                    Readout(value: RecoveryMeasure.hrv.nowLowHigh(contexts.hrv)[0], unit: "ms", label: "HRV", size: 20)
                 }
             }
             .leveretCard()

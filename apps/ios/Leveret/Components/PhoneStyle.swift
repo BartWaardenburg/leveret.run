@@ -8,28 +8,41 @@ enum PhoneLayout {
     static let cardPadding: CGFloat = 16
     static let familyPillWidth: CGFloat = 92
     static let statusDot: CGFloat = 8
+    /// The smallest side of the area that takes a touch.
+    static let touchTarget: CGFloat = 44
+}
+
+/// A small capsule that takes touches in an area of at least 44 by 44 points.
+struct CompactCapsuleStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaledFont(13, weight: .semibold)
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(Tokens.Colour.deepOlive)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(Tokens.Colour.deepOlive.opacity(0.12)))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.6 : 1) : 0.4)
+            .frame(minWidth: PhoneLayout.touchTarget, minHeight: PhoneLayout.touchTarget)
+            .contentShape(Rectangle())
+    }
 }
 
 extension View {
     /// A raised card on the canvas: a 14 pt radius, a hairline edge and a soft layered shadow.
     /// In dark mode the card is matte: the shadow token is clear.
-    ///
-    /// `wash` fades a colour out from the top of the card, as the header card of a run takes the colour of its family.
-    func leveretCard(padding: CGFloat = PhoneLayout.cardPadding, wash: Color? = nil) -> some View {
+    func leveretCard(padding: CGFloat = PhoneLayout.cardPadding) -> some View {
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                ZStack(alignment: .top) {
-                    RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
-                        .fill(Tokens.Colour.surface)
-                        .shadow(color: Tokens.Colour.cardShadow.opacity(0.04), radius: 1, y: 1)
-                        .shadow(color: Tokens.Colour.cardShadow.opacity(0.06), radius: 12, y: 6)
-                    if let wash {
-                        RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
-                            .fill(LinearGradient(colors: [wash.opacity(0.2), wash.opacity(0)], startPoint: .top, endPoint: .center))
-                    }
-                }
+                RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
+                    .fill(Tokens.Colour.surface)
+                    .shadow(color: Tokens.Colour.cardShadow.opacity(0.04), radius: 1, y: 1)
+                    .shadow(color: Tokens.Colour.cardShadow.opacity(0.06), radius: 12, y: 6)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: PhoneLayout.cardRadius, style: .continuous)
@@ -70,6 +83,7 @@ struct GlassPill: View {
             }
             .scaledFont(15, weight: .semibold)
             .padding(.horizontal, 4)
+            .frame(minHeight: 30)
         }
         .buttonStyle(.glass)
         .tint(prominent ? Tokens.Colour.olive : Tokens.Colour.ink)
@@ -188,6 +202,29 @@ struct FamilyPill: View {
     }
 }
 
+/// A title or a date with the family badge at the end of the line.
+///
+/// The badge moves under the text when both do not fit on one line, so the text never breaks inside a word.
+struct FamilyLine<Leading: View>: View {
+    let family: RecordingFamily?
+    @ViewBuilder let leading: Leading
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                leading.lineLimit(1)
+                Spacer(minLength: 8)
+                FamilyPill(family: family)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                leading.fixedSize(horizontal: false, vertical: true)
+                FamilyPill(family: family)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// One 8 pt dot or ring for the state of a plan day.
 struct StatusDot: View {
     let status: PlanDayStatus
@@ -269,10 +306,10 @@ extension RecordingFamily {
 
 extension PreparedStepTarget {
     /// The target as text, for example `330-350 W` or `4:05-4:15 /km`, or `nil` without a target.
-    var text: String? {
+    func text(unit: DistanceUnitChoice) -> String? {
         switch self {
         case let .power(low, high): "\(Int(low))-\(Int(high)) W"
-        case let .pace(low, high): "\(RunFormat.pace(secondsPerKm: low))-\(RunFormat.pace(secondsPerKm: high)) /km"
+        case let .pace(low, high): "\(RunFormat.pace(secondsPerKm: low, unit: unit))-\(unit.paceText(secondsPerKm: high))"
         case let .heartRate(low, high): "\(Int(low))-\(Int(high)) bpm"
         case .none: nil
         }
@@ -299,6 +336,11 @@ enum DayText {
         let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
         let month = Int(parts[1]).map { months[max(0, min(11, $0 - 1))] } ?? ""
         return "\(weekday(day)) \(Int(parts[2]) ?? 0) \(month)"
+    }
+
+    /// The day and the month, for example `20 Dec`.
+    static func dayMonth(_ date: String) -> String {
+        short(date).split(separator: " ").dropFirst().joined(separator: " ")
     }
 
     /// The time of day in 24 hours, for example `06:42`, in the time zone of the phone.
@@ -329,5 +371,23 @@ enum DayText {
     /// The short weekday of a day number, for example `Mon`.
     static func weekday(_ epochDay: Int) -> String {
         ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][IsoDay.mondayIndex(epochDay: epochDay)]
+    }
+}
+
+extension AxisLabels.Anchor {
+    /// The point of the label that stands at its tick on a horizontal axis.
+    var unitPoint: UnitPoint {
+        switch self {
+        case .leading: .topLeading
+        case .trailing: .topTrailing
+        }
+    }
+}
+
+/// The width of text in the default font, for a layout that depends on whether texts fit.
+enum TextWidth {
+    /// Returns the width in points of `text` at `size` points, with digits of one width.
+    static func of(_ text: String, size: CGFloat, weight: UIFont.Weight = .regular) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight)]).width
     }
 }
