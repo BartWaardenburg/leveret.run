@@ -34,7 +34,7 @@ public struct WatchLinkContext: Codable, Hashable, Sendable {
     public var accountId: String
     public var generatedAtMs: Int64
     /// The body of `GET /runs/next` as the server sent it, or `nil` when the phone has none.
-    /// An installed watch build without routes reads this document.
+    /// The phone fills it for a watch build that does not read `preparedRunSetJSON`.
     public var preparedRunsJSON: Data?
     /// The body of `GET /prepared-runs` with an empty `routes` array, or `nil` when the phone has none.
     /// Each route goes to the watch as a file with `WatchRouteFile` metadata.
@@ -54,22 +54,21 @@ public struct WatchLinkContext: Codable, Hashable, Sendable {
 
     /// Returns a copy whose envelope fits in `maxBytes`.
     ///
-    /// The function removes runs from the end of both documents in step, so both hold the same days.
-    /// When the documents without a run are still too large, the copy loses `preparedRunsJSON`, and then
-    /// `preparedRunSetJSON`. When even that copy is too large, the result is `nil`.
+    /// The copy loses `preparedRunsJSON` before any run of `preparedRunSetJSON`, because a watch build that
+    /// reads version 2 needs no version 1. Then the last document loses runs from the end, and then the
+    /// document itself. When even that copy is too large, the result is `nil`.
     public func fitted(maxBytes: Int) -> WatchLinkContext? {
-        if Self.size(self) <= maxBytes { return self }
-        let runs = RunDocument(preparedRunsJSON)
-        let runSet = RunDocument(preparedRunSetJSON)
         var copy = self
-        for count in stride(from: max(runs?.count ?? 0, runSet?.count ?? 0) - 1, through: 0, by: -1) {
-            copy.preparedRunsJSON = runs?.prefix(count)
-            copy.preparedRunSetJSON = runSet?.prefix(count)
-            if Self.size(copy) <= maxBytes { return copy }
-        }
-        copy.preparedRunsJSON = nil
+        if preparedRunSetJSON != nil, Self.size(copy) > maxBytes { copy.preparedRunsJSON = nil }
         if Self.size(copy) <= maxBytes { return copy }
-        copy.preparedRunSetJSON = nil
+        let document = preparedRunSetJSON == nil ? \WatchLinkContext.preparedRunsJSON : \.preparedRunSetJSON
+        if let runs = RunDocument(copy[keyPath: document]) {
+            for count in stride(from: runs.count - 1, through: 0, by: -1) {
+                copy[keyPath: document] = runs.prefix(count)
+                if Self.size(copy) <= maxBytes { return copy }
+            }
+        }
+        copy[keyPath: document] = nil
         return Self.size(copy) <= maxBytes ? copy : nil
     }
 

@@ -59,7 +59,7 @@ public struct WatchRouteLedger: Codable, Hashable, Sendable {
 
     public init() {}
 
-    /// Stores the `routeHashes` of a watch status. An installed build without routes gives `nil`.
+    /// Stores the `routeHashes` of a watch status. A watch build without routes gives `nil`.
     public mutating func report(_ routeHashes: [String]?) {
         held = routeHashes.map(Set.init)
         for hash in routeHashes ?? [] { sentAtMs[hash] = nil }

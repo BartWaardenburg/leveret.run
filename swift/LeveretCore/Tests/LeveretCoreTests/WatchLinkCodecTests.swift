@@ -14,16 +14,21 @@ private func preparedRuns(_ count: Int) -> Data {
 }
 
 /// A week of 7 runs of 20 steps in the shape of `GET /runs/next` or `GET /prepared-runs`.
-private func weekOfRuns(version: Int) throws -> Data {
+///
+/// With `longNames`, each run name has 80 characters, which is the limit of the server, and each step name
+/// is an 80 character name with the count that the compiler adds.
+private func weekOfRuns(version: Int, longNames: Bool = false) throws -> Data {
+    let longName = String(repeating: "Threshold ", count: 8)
     let steps: [[String: Any]] = (1...20).map { index in
         [
-            "name": "Threshold interval \(index) of 20", "kind": "work", "end": ["type": "time", "seconds": 240],
+            "name": longNames ? "\(longName) \(index) of 20" : "Threshold interval \(index) of 20",
+            "kind": "work", "end": ["type": "time", "seconds": 240],
             "target": ["type": "power", "minWatts": 294, "maxWatts": 306],
         ]
     }
     let runs: [[String: Any]] = (1...7).map { day in
         var run: [String: Any] = [
-            "id": "sr.0195b6e0-7c00-7000-8000-00000000000\(day).12", "name": "20 x 4 min threshold",
+            "id": "sr.0195b6e0-7c00-7000-8000-00000000000\(day).12", "name": longNames ? longName : "20 x 4 min threshold",
             "date": "2026-12-2\(day)", "family": "reps", "steps": steps,
         ]
         if version == 2 {
@@ -179,31 +184,50 @@ private let everyMessage: [WatchLinkMessage] = [
     #expect(context.fitted(maxBytes: 60_000) == context)
 }
 
-@Test func bothDocumentsLoseTheSameRuns() throws {
+/// The context with both documents, and the size of its copy without version 1.
+private func contextWithBothDocuments(longNames: Bool = false) throws -> (context: WatchLinkContext, newOnly: Int) {
     let context = WatchLinkContext(
-        accountId: "u1", generatedAtMs: 1, preparedRunsJSON: try weekOfRuns(version: 1),
-        preparedRunSetJSON: try weekOfRuns(version: 2), settings: settings
+        accountId: "u1", generatedAtMs: 1, preparedRunsJSON: try weekOfRuns(version: 1, longNames: longNames),
+        preparedRunSetJSON: try weekOfRuns(version: 2, longNames: longNames), settings: settings
     )
-    let full = try #require(WatchLinkEnvelope.encode(.context(context))).count
-    let fitted = try #require(context.fitted(maxBytes: full / 2))
-    #expect(try #require(WatchLinkEnvelope.encode(.context(fitted))).count <= full / 2)
-    let kept = try runIds(fitted.preparedRunsJSON)
-    #expect(!kept.isEmpty && kept.count < 7)
-    #expect(try runIds(fitted.preparedRunSetJSON) == kept)
-    #expect(try runIds(context.preparedRunsJSON).starts(with: kept))
+    var newOnly = context
+    newOnly.preparedRunsJSON = nil
+    return (context, try #require(WatchLinkEnvelope.encode(.context(newOnly))).count)
 }
 
-@Test func aContextWithoutRoomForBothDocumentsKeepsTheNewOne() throws {
-    let context = WatchLinkContext(
-        accountId: "u1", generatedAtMs: 1, preparedRunsJSON: preparedRuns(1), preparedRunSetJSON: preparedRuns(1),
-        settings: settings
-    )
-    let full = try #require(WatchLinkEnvelope.encode(.context(context))).count
-    var one = try #require(context.fitted(maxBytes: full - 1))
-    #expect(try runIds(one.preparedRunSetJSON).isEmpty)
-    one.preparedRunsJSON = nil
-    let size = try #require(WatchLinkEnvelope.encode(.context(one))).count
-    #expect(context.fitted(maxBytes: size) == one)
-    one.preparedRunSetJSON = nil
-    #expect(context.fitted(maxBytes: size - 1) == one)
+@Test func theOldDocumentGoesBeforeADayOfTheNewOne() throws {
+    let (context, newOnly) = try contextWithBothDocuments()
+    for limit in [newOnly, newOnly + 5000] {
+        let fitted = try #require(context.fitted(maxBytes: limit))
+        #expect(fitted.preparedRunsJSON == nil)
+        #expect(fitted.preparedRunSetJSON == context.preparedRunSetJSON)
+    }
+}
+
+@Test func theNewDocumentLosesDaysFromTheEnd() throws {
+    let (context, newOnly) = try contextWithBothDocuments()
+    let fitted = try #require(context.fitted(maxBytes: newOnly - 1))
+    #expect(try #require(WatchLinkEnvelope.encode(.context(fitted))).count < newOnly)
+    #expect(fitted.preparedRunsJSON == nil)
+    #expect(try runIds(fitted.preparedRunSetJSON) == Array(runIds(context.preparedRunSetJSON).prefix(6)))
+}
+
+@Test func aContextWithoutRoomForTheNewDocumentKeepsTheSettings() throws {
+    var (context, _) = try contextWithBothDocuments()
+    var bare = context
+    bare.preparedRunsJSON = nil
+    bare.preparedRunSetJSON = nil
+    let bareSize = try #require(WatchLinkEnvelope.encode(.context(bare))).count
+    #expect(context.fitted(maxBytes: bareSize) == bare)
+    #expect(context.fitted(maxBytes: bareSize - 1) == nil)
+    context.preparedRunSetJSON = Data("not JSON".utf8)
+    #expect(context.fitted(maxBytes: bareSize) == bare)
+}
+
+@Test func aWeekWithTheLongestNamesFitsInTheContext() throws {
+    let (context, newOnly) = try contextWithBothDocuments(longNames: true)
+    let fitted = try #require(context.fitted(maxBytes: 60_000))
+    let days = try runIds(fitted.preparedRunSetJSON).count
+    print("Context with 7 runs of 20 steps and the longest names in version 2: \(newOnly) bytes, \(days) days fit")
+    #expect(days == 7)
 }
