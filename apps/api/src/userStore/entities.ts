@@ -55,6 +55,7 @@ import {
   decodeRow,
   incrementChangeSeq,
   migrateStore,
+  readableRows,
   readTimeZone,
 } from "./store.ts";
 import { fillRunZones, freshFillRuns, type ZoneFill } from "./zoneFill.ts";
@@ -162,7 +163,8 @@ const RawSettingsRow = Schema.Struct({
   change_seq: Schema.Finite,
 });
 
-const DEFAULT_USER_SETTINGS: StoredSettings = {
+/** The settings of a runner who never changed them. */
+export const DEFAULT_USER_SETTINGS: StoredSettings = {
   distanceUnit: "km",
   powerDisplay: "watts",
   tempUnit: "c",
@@ -268,7 +270,7 @@ export const listShoes = <R>(
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
     const rows = yield* sql.exec("SELECT * FROM shoes ORDER BY change_seq ASC");
     const mileageById = yield* loadShoeMileageById(sql);
-    return yield* Effect.forEach(rows, (raw) =>
+    return yield* readableRows(rows, (raw) =>
       Effect.flatMap(decodeRow(RawShoeRow, "listShoes.row", raw), (row) =>
         hydrateShoe(row, mileageById.get(row.id) ?? 0),
       ),
@@ -437,7 +439,7 @@ export const listRoutes = <R>(
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
     const rows = yield* sql.exec("SELECT * FROM routes ORDER BY change_seq DESC");
-    return yield* Effect.forEach(rows, (raw) =>
+    return yield* readableRows(rows, (raw) =>
       Effect.flatMap(decodeRow(RawRouteRow, "listRoutes.row", raw), hydrateRoute),
     );
   });

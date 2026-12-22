@@ -17,6 +17,7 @@ import {
   AccountSessionsDocument,
   RevokeSessionResponse,
 } from "./Account.ts";
+import { ExportArchivesDocument } from "./AccountExport.ts";
 import {
   AuthSessionResponse,
   LogoutResponse,
@@ -505,6 +506,11 @@ export class PlanGroup extends HttpApiGroup.make("plan")
   )
   .middleware(SessionAuth) {}
 
+const ArchiveIndexFromString = Schema.FiniteFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
 /**
  * Account lifecycle endpoints: active sessions, data export, scheduled
  * deletion, and MCP access tokens.
@@ -527,6 +533,19 @@ export class AccountGroup extends HttpApiGroup.make("account")
     HttpApiEndpoint.get("exportData", "/account/export", {
       success: AccountExportDocument,
       error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("exportArchives", "/account/export/archives", {
+      success: ExportArchivesDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("exportFiles", "/account/export/files", {
+      query: { archive: ArchiveIndexFromString },
+      success: HttpApiSchema.StreamUint8Array({ contentType: "application/zip" }),
+      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
     }),
   )
   .add(

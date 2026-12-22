@@ -96,6 +96,8 @@ export const clockAt = (nowMs: number): Clock.Clock => ({
 
 interface PlanApi {
   readonly call: ApiCall;
+  /** The answer of a GET without a read of its body. */
+  readonly open: (token: string, path: string) => Effect.Effect<Response>;
   readonly sql: UserStoreSql;
   readonly otherSql: UserStoreSql;
 }
@@ -158,7 +160,13 @@ export const openPlanApiWith = Effect.fnUntraced(function* ({
         body: answer === "" ? null : yield* Effect.orDie(Schema.decodeEffect(Json)(answer)),
       };
     });
-  return { call, sql, otherSql };
+  const open: PlanApi["open"] = (token, path) =>
+    Effect.promise(() =>
+      app.handler(
+        new Request(`http://localhost${path}`, { headers: { authorization: `Bearer ${token}` } }),
+      ),
+    );
+  return { call, open, sql, otherSql };
 });
 
 /** The API on one in-memory store for each of `user-1` and `user-2`. */

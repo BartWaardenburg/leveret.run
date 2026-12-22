@@ -520,6 +520,15 @@ export const getPredictionEffect = <R>(
     }),
   );
 
+/**
+ * Reads the stored predictions as they are, by distance and then oldest
+ * first. A corrupt run or plan stops a new computation, but not this read.
+ */
+export const readStoredPredictions = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<ReadonlyArray<StoredPrediction>, UserStoreError, R> =>
+  selectPredictions(sql, OLDEST_FIRST, []);
+
 /** Reads each stored prediction for the export, by distance and then oldest first. */
 export const listPredictions = <R>(
   sql: UserStoreSql<R>,
@@ -529,6 +538,6 @@ export const listPredictions = <R>(
     Effect.gen(function* () {
       yield* migrateStore(sql);
       yield* refreshPredictions(sql, yield* readGoalRace(sql), model);
-      return yield* selectPredictions(sql, OLDEST_FIRST, []);
+      return yield* readStoredPredictions(sql);
     }),
   );

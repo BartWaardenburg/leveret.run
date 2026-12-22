@@ -3,20 +3,28 @@
  * reads its rows in one transaction, so no write lands between them and the
  * document never contradicts itself.
  */
+import { CpMode } from "@leveret/contract/Settings";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { getPlan, getSettings, listRoutes, listShoes, listStretches } from "./entities.ts";
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
-import { getPredictionEffect, listPredictions } from "./predictions.ts";
+import { getPredictionEffect, listPredictions, readStoredPredictions } from "./predictions.ts";
+import { type ExportRows, type ItemTable, readExportRows } from "./exportRows.ts";
+import { listRunObjects } from "./runObjects.ts";
 import type {
   ExportSource,
   RunDocumentSource,
+  StoredPlan,
+  StoredRun,
   StoredRunMetricsUpdate,
   UserStoreError,
   UserStoreMigrationError,
   UserStoreSql,
 } from "./schema.ts";
 import { getPlannedForRun, listScheduledRuns } from "./scheduledRuns.ts";
-import { applyRunMetricsUpdate, getRun, listRuns } from "./store.ts";
+import { applyRunMetricsUpdate, getRun, listRuns, migrateStore } from "./store.ts";
 import { listWorkouts } from "./workouts.ts";
 
 /** Reads a run with its scheduled run and its effect on the prediction, or `null` for an unknown run. */
@@ -54,21 +62,59 @@ export const updateRunMetrics = <R>(
     ),
   );
 
-/** Reads the data of the account export. */
+/** The value of a single row, or `null` for a row that does not read. The error goes to the log. */
+const orNull = <A, R>(
+  read: Effect.Effect<A, UserStoreError | UserStoreMigrationError, R>,
+): Effect.Effect<A | null, UserStoreMigrationError, R> =>
+  Effect.catchTag(read, "@leveret/api/UserStoreError", (error) =>
+    Effect.as(Effect.logError("The export could not read a row", error), null),
+  );
+
+/** Tells if each stored row that the prediction model reads is in the export. */
+const canPredict = (
+  rows: ExportRows,
+  runs: ReadonlyArray<StoredRun>,
+  plan: StoredPlan | null,
+): boolean => {
+  const stored = (table: ItemTable): number =>
+    Arr.findFirst(rows.tableIds, (entry) => entry.table === table).pipe(
+      Option.match({ onNone: () => 0, onSome: ({ ids }) => ids.length }),
+    );
+  return (
+    stored("runs") === runs.length &&
+    stored("training_plan") === (plan === null ? 0 : 1) &&
+    Arr.every(rows.criticalPowerSettings, (row) => Schema.is(CpMode)(row.cp_mode))
+  );
+};
+
+/**
+ * Reads the data of the account export. A row that does not read is not in
+ * its list, and `rows.tableIds` still has its identifier.
+ */
 export const getExportSource = <R>(
   sql: UserStoreSql<R>,
   model: PredictionModel = PREDICTION_MODEL,
 ): Effect.Effect<ExportSource, UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
-    Effect.all({
-      settings: getSettings(sql),
-      shoes: listShoes(sql),
-      routes: listRoutes(sql),
-      stretches: listStretches(sql),
-      plan: getPlan(sql),
-      runs: listRuns(sql),
-      workouts: listWorkouts(sql, true),
-      scheduledRuns: listScheduledRuns(sql, null),
-      predictions: listPredictions(sql, model),
+    Effect.gen(function* () {
+      yield* migrateStore(sql);
+      const rows = yield* readExportRows(sql);
+      const plan = yield* orNull(getPlan(sql));
+      const runs = yield* listRuns(sql);
+      return {
+        rows,
+        plan,
+        runs,
+        objects: yield* listRunObjects(sql),
+        settings: yield* orNull(getSettings(sql)),
+        shoes: yield* listShoes(sql),
+        routes: yield* listRoutes(sql),
+        stretches: yield* listStretches(sql),
+        workouts: yield* listWorkouts(sql, true),
+        scheduledRuns: yield* listScheduledRuns(sql, null),
+        predictions: canPredict(rows, runs, plan)
+          ? yield* listPredictions(sql, model)
+          : yield* readStoredPredictions(sql),
+      };
     }),
   );

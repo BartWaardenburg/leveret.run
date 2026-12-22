@@ -3,11 +3,17 @@
  * scheduled deletion (ADR 0009, ADR 0012).
  */
 import * as Schema from "effect/Schema";
+import {
+  ExportArchive,
+  ExportedCriticalPower,
+  ExportedCriticalPowerSetting,
+  ExportedRoute,
+  ExportedRun,
+  UnreadableRow,
+} from "./AccountExport.ts";
 import { SessionScope } from "./Auth.ts";
 import { TrainingPlan } from "./Plan.ts";
 import { PredictionPoint } from "./Prediction.ts";
-import { SavedRoute } from "./Routes.ts";
-import { RunSummary } from "./Runs.ts";
 import { StoredScheduledRun } from "./ScheduledRuns.ts";
 import { UserSettings } from "./Settings.ts";
 import { Shoe } from "./Shoes.ts";
@@ -61,10 +67,10 @@ export const AccountExportDocument = Schema.Struct({
   exportedAt: IsoDateTime,
   settings: UserSettings,
   shoes: Schema.Array(Shoe),
-  routes: Schema.Array(SavedRoute),
+  routes: Schema.Array(ExportedRoute),
   stretches: Schema.Array(PersonalStretch),
   plan: Schema.NullOr(TrainingPlan),
-  runs: Schema.Array(RunSummary),
+  runs: Schema.Array(ExportedRun),
   /** The saved workouts with the deleted ones. */
   workouts: Schema.Array(SavedWorkout),
   scheduledRuns: Schema.Array(StoredScheduledRun),
@@ -73,6 +79,13 @@ export const AccountExportDocument = Schema.Struct({
    * an older server has none.
    */
   predictions: Schema.optionalKey(Schema.Array(PredictionPoint)),
+  /** The critical power after each run, oldest first. */
+  criticalPowerHistory: Schema.optionalKey(Schema.Array(ExportedCriticalPower)),
+  criticalPowerSettings: Schema.optionalKey(Schema.Array(ExportedCriticalPowerSetting)),
+  /** The ZIP archives with the files of the runs. */
+  archives: Schema.optionalKey(Schema.Array(ExportArchive)),
+  /** The stored rows that the export could not read. */
+  unreadable: Schema.optionalKey(Schema.Array(UnreadableRow)),
 }).annotate({ identifier: "AccountExportDocument" });
 
 export type AccountExportDocument = typeof AccountExportDocument.Type;

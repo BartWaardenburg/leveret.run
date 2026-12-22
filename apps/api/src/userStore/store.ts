@@ -975,14 +975,16 @@ export const listRuns = <R>(
     }
 
     const stepsByRun = new Map<string, Array<RunStepResult>>();
-    for (const raw of stepRows) {
-      const step = yield* decodeRow(RawStepResultRow, "listRuns.stepResults", raw);
+    const steps = yield* readableRows(stepRows, (raw) =>
+      decodeRow(RawStepResultRow, "listRuns.stepResults", raw),
+    );
+    for (const step of steps) {
       const list = stepsByRun.get(step.run_id) ?? [];
       list.push(toStepResult(step));
       stepsByRun.set(step.run_id, list);
     }
 
-    return yield* Effect.forEach(runRows, (raw) =>
+    return yield* readableRows(runRows, (raw) =>
       Effect.flatMap(decodeRow(RawRunRow, "listRuns.runs", raw), (decoded) =>
         hydrateRun(
           decoded,

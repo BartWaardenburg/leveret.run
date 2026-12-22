@@ -26,6 +26,8 @@ import type { Prediction } from "@leveret/models/Prediction";
 import type { BacktestReport, CpChoice } from "@leveret/models/PredictionHistory";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import type { ExportRows } from "./exportRows.ts";
+import type { StoredRunObjects } from "./runObjects.ts";
 
 /** A single parameter value accepted by SQLite statements. */
 export type SqlParam = string | number | null | ArrayBuffer;
@@ -415,7 +417,8 @@ export interface RunDocumentSource {
 
 /** The data of the account export, read in one transaction. */
 export interface ExportSource {
-  readonly settings: StoredSettings;
+  /** `null` when the stored settings do not read. */
+  readonly settings: StoredSettings | null;
   readonly shoes: ReadonlyArray<StoredShoe>;
   readonly routes: ReadonlyArray<StoredRoute>;
   readonly stretches: ReadonlyArray<StoredStretch>;
@@ -424,6 +427,8 @@ export interface ExportSource {
   readonly workouts: ReadonlyArray<SavedWorkout>;
   readonly scheduledRuns: ReadonlyArray<StoredScheduledRun>;
   readonly predictions: ReadonlyArray<StoredPrediction>;
+  readonly rows: ExportRows;
+  readonly objects: ReadonlyArray<StoredRunObjects>;
 }
 
 interface UserStoreMigration {

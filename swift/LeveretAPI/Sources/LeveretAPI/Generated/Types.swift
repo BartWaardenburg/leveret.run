@@ -165,6 +165,12 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /account/export`.
     /// - Remark: Generated from `#/paths//account/export/get(account.exportData)`.
     func account_exportData(_ input: Operations.Account_exportData.Input) async throws -> Operations.Account_exportData.Output
+    /// - Remark: HTTP `GET /account/export/archives`.
+    /// - Remark: Generated from `#/paths//account/export/archives/get(account.exportArchives)`.
+    func account_exportArchives(_ input: Operations.Account_exportArchives.Input) async throws -> Operations.Account_exportArchives.Output
+    /// - Remark: HTTP `GET /account/export/files`.
+    /// - Remark: Generated from `#/paths//account/export/files/get(account.exportFiles)`.
+    func account_exportFiles(_ input: Operations.Account_exportFiles.Input) async throws -> Operations.Account_exportFiles.Output
     /// - Remark: HTTP `GET /account/deletion`.
     /// - Remark: Generated from `#/paths//account/deletion/get(account.getDeletion)`.
     func account_getDeletion(_ input: Operations.Account_getDeletion.Input) async throws -> Operations.Account_getDeletion.Output
@@ -648,6 +654,22 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//account/export/get(account.exportData)`.
     public func account_exportData(headers: Operations.Account_exportData.Input.Headers = .init()) async throws -> Operations.Account_exportData.Output {
         try await account_exportData(Operations.Account_exportData.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /account/export/archives`.
+    /// - Remark: Generated from `#/paths//account/export/archives/get(account.exportArchives)`.
+    public func account_exportArchives(headers: Operations.Account_exportArchives.Input.Headers = .init()) async throws -> Operations.Account_exportArchives.Output {
+        try await account_exportArchives(Operations.Account_exportArchives.Input(headers: headers))
+    }
+    /// - Remark: HTTP `GET /account/export/files`.
+    /// - Remark: Generated from `#/paths//account/export/files/get(account.exportFiles)`.
+    public func account_exportFiles(
+        query: Operations.Account_exportFiles.Input.Query,
+        headers: Operations.Account_exportFiles.Input.Headers = .init()
+    ) async throws -> Operations.Account_exportFiles.Output {
+        try await account_exportFiles(Operations.Account_exportFiles.Input(
+            query: query,
+            headers: headers
+        ))
     }
     /// - Remark: HTTP `GET /account/deletion`.
     /// - Remark: Generated from `#/paths//account/deletion/get(account.getDeletion)`.

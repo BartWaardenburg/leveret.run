@@ -62,9 +62,12 @@ import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { decodeBase64Bytes, randomToken, sha256HexString } from "../auth/crypto.ts";
 import type { PasskeyAuthService } from "../auth/service.ts";
+import { toExportDocument } from "../account/exportDocument.ts";
+import { listArchives, openArchive, readRunFiles, runFiles } from "../account/exportFiles.ts";
 import {
   accountPurgeStarted,
   dequeueAccountDeletion,
@@ -88,7 +91,7 @@ import {
   workoutList,
 } from "../plan/service.ts";
 import { toPlannedForRun } from "../plan/present.ts";
-import { toPredictionDocument, toPredictionPoint } from "../prediction/document.ts";
+import { toPredictionDocument } from "../prediction/document.ts";
 import { noWeather, type WeatherLookup } from "../weather/WeatherKit.ts";
 import { planInputProblem, settingsInputProblem, toRunSummary } from "./documents.ts";
 import type { TileBackend } from "./tileRoutes.ts";
@@ -166,6 +169,10 @@ export interface ApiBackend {
   readonly listRunObjects: (
     userId: string,
   ) => Effect.Effect<ReadonlyArray<StoredRunObjects>, InternalError>;
+  /** The size of each run object of a user in R2, by key. */
+  readonly listRunObjectSizes: (
+    userId: string,
+  ) => Effect.Effect<ReadonlyMap<string, number>, InternalError>;
   readonly getExportSource: (userId: string) => Effect.Effect<ExportSource, InternalError>;
   readonly updateRun: (
     userId: string,
@@ -1699,31 +1706,40 @@ export const makeApiRoutes = (
       .handle("exportData", () =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const nowMs = yield* Clock.currentTimeMillis;
-          const {
-            plan,
-            predictions,
-            routes,
-            runs,
-            scheduledRuns,
-            settings,
-            shoes,
-            stretches,
-            workouts,
-          } = yield* backend.getExportSource(session.userId);
-          return {
-            version: ACCOUNT_DOCUMENT_VERSION,
-            exportedAt: toIsoDateTime(nowMs),
-            settings,
-            shoes: Arr.fromIterable(shoes),
-            routes: Arr.fromIterable(routes),
-            stretches: Arr.fromIterable(stretches),
-            plan,
-            runs: Arr.map(runs, toRunSummary),
-            workouts,
-            scheduledRuns,
-            predictions: Arr.map(predictions, toPredictionPoint),
-          };
+          const source = yield* backend.getExportSource(session.userId);
+          const files = runFiles(source.objects, yield* backend.listRunObjectSizes(session.userId));
+          return toExportDocument(
+            source,
+            files,
+            yield* listArchives(files),
+            toIsoDateTime(yield* Clock.currentTimeMillis),
+          );
+        }),
+      )
+      .handle("exportArchives", () =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const files = yield* readRunFiles(backend, session.userId);
+          return { version: ACCOUNT_DOCUMENT_VERSION, archives: yield* listArchives(files) };
+        }),
+      )
+      .handle("exportFiles", ({ query }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const archive = yield* openArchive(backend, session.userId, query.archive);
+          return HttpServerResponse.stream(
+            Stream.tapError(archive.stream, (error) =>
+              Effect.logError("An export archive stopped", error),
+            ),
+            {
+              contentType: "application/zip",
+              contentLength: archive.size,
+              headers: {
+                "cache-control": "private, no-store",
+                "content-disposition": `attachment; filename="${archive.filename}"`,
+              },
+            },
+          );
         }),
       )
       .handle("getDeletion", () =>
@@ -1906,6 +1922,8 @@ const unauthenticatedBackend: ApiBackend = {
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   listRunObjects: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  listRunObjectSizes: () =>
+    Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
   getExportSource: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   updateRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),

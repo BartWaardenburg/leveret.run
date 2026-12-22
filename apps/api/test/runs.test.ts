@@ -138,6 +138,7 @@ describe("ADR 0009 endpoint authentication coverage", () => {
         "POST /scheduled-runs/batch": `{"operations":[{"type":"put","id":"s-1","run":${SCHEDULED_RUN_BODY}}]}`,
       };
       const sampleQueries: Readonly<Record<string, string>> = {
+        "GET /account/export/files": "?archive=0",
         "GET /scheduled-runs": "?from=2026-12-21&to=2026-12-27",
         "DELETE /scheduled-runs/:scheduledRunId": "?baseRevision=1",
         "DELETE /workouts/:workoutId": "?baseRevision=1",

@@ -9,6 +9,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import type * as Scope from "effect/Scope";
 import { DatabaseSync } from "node:sqlite";
 import type { ApiBackend } from "../../src/http/routes.ts";
@@ -337,6 +338,16 @@ export const makeSqliteBackend = (
     getRecordingHash: (userId, runId) => mapStoreError(getRecordingHash(storeOf(userId), runId)),
     getRunDocument: (userId, runId, nowMs) =>
       mapStoreError(getRunDocument(storeOf(userId), runId, nowMs, model)),
+    listRunObjectSizes: (userId) =>
+      Effect.sync(
+        () =>
+          new Map(
+            Arr.map(
+              Arr.filter([...objects], ([key]) => Str.startsWith(`${userId}/runs/`)(key)),
+              ([key, bytes]) => [key, bytes.byteLength],
+            ),
+          ),
+      ),
     listRunObjects: (userId) => mapStoreError(listRunObjects(storeOf(userId))),
     getExportSource: (userId) => mapStoreError(getExportSource(storeOf(userId), model)),
     getPlan: (userId) => mapStoreError(getPlan(storeOf(userId))),
