@@ -143,7 +143,6 @@ export const WatchPage = Html.component({
           state: paired === null ? "todo" : "done",
           emblem: watchEmblem(h),
           title: "Pair your Watch",
-          sentence: "Open Leveret on your Apple Watch and enter the code it shows.",
           body: [
             h.form
               .class("rr-onb-code")
@@ -181,9 +180,7 @@ export const WatchPage = Html.component({
             alert === null ? null : h.p.attr("role", "alert").class("rr-onb-alert").children(alert),
           ],
           foot:
-            paired === null
-              ? "The code works for a few minutes. The Watch makes a new one."
-              : h.a.attr("href", AppRoute.Runs.href()).children("Go to runs"),
+            paired === null ? null : h.a.attr("href", AppRoute.Runs.href()).children("Go to runs"),
         }),
       );
     },

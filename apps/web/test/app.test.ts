@@ -260,6 +260,10 @@ describe("the app on the test host", () => {
           yield* play
             .expect(HtmlLocator.role("link", { name: "Enter the Watch code" }))
             .toBeAbsent();
+          // The cards name each step and its action, without sentences.
+          expect(
+            Arr.map(play.root.all(Locator.tag("p")), (text) => Locator.textOf(text)),
+          ).toStrictEqual(["Face ID, Touch ID or a security key"]);
           yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toBeAbsent();
         }),
     );

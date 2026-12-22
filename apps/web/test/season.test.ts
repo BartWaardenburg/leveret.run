@@ -308,7 +308,12 @@ describe("the season on the test host", () => {
         yield* play.expect(HtmlLocator.role("heading", { name: "No runs yet" })).toExist();
         yield* play.expect(HtmlLocator.role("link", { name: "Import FIT files" })).toExist();
         yield* play.expect(HtmlLocator.role("link", { name: "Pair Watch" })).toExist();
-        yield* play.expect(HtmlLocator.role("list", { name: "Getting started" })).toExist();
+        const steps = play.root.get(HtmlLocator.role("list", { name: "Getting started" }));
+        expect(
+          Arr.map(Locator.all(steps, Locator.tag("li")), (step) => Locator.textOf(step)),
+        ).toStrictEqual(["1Import your runs", "2Pair your Watch", "3Run your first workout"]);
+        const empty = play.root.get(Locator.attr("data-state", "empty"));
+        expect(Locator.all(empty, Locator.tag("p"))).toStrictEqual([]);
         yield* play.expect(HtmlLocator.role("search", { name: "Filter runs" })).toBeAbsent();
       }),
     );

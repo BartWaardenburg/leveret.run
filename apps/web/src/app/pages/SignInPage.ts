@@ -71,12 +71,7 @@ export const SignInPage = Html.component({
       const working = model._tag === "Working";
       const signedIn = AsyncResult.isSuccess(h.queries.session) && h.queries.session.value !== null;
       return h.section.class("rr-page", "rr-onb").children(
-        h.div
-          .class("rr-onb-head")
-          .children(
-            h.h1.children("Three short steps, then you run."),
-            h.p.children("It takes about a minute.", h.br, "You can change everything later."),
-          ),
+        h.div.class("rr-onb-head").children(h.h1.children("Three short steps, then you run.")),
         h.div.class("rr-onb-steps").children(
           stepCard(h, {
             step: 1,
@@ -84,7 +79,6 @@ export const SignInPage = Html.component({
             state: signedIn ? "done" : "todo",
             emblem: leveretMark(h, 56),
             title: "Welcome to Leveret",
-            sentence: "Your plan, your runs and your Watch in one calm place. Sign in to begin.",
             body: AsyncResult.match(h.queries.session, {
               onInitial: () => loading(h),
               onFailure: () => apiAlert(h),
@@ -119,7 +113,6 @@ export const SignInPage = Html.component({
                         .children(icon(h, "check", 16), "Signed in"),
                     ],
             }),
-            foot: "No password to make or remember.",
           }),
           stepCard(h, {
             step: 2,
@@ -127,17 +120,9 @@ export const SignInPage = Html.component({
             state: "todo",
             emblem: syncEmblem(h),
             title: "Bring in your recent runs",
-            sentence: "Runs from your Watch arrive on their own. Older runs come in as .fit files.",
             body: signedIn
-              ? optionCard(
-                  h,
-                  AppRoute.Import.href(),
-                  icon(h, "import", 20),
-                  "Upload .fit files",
-                  "Each file becomes one run.",
-                )
+              ? optionCard(h, AppRoute.Import.href(), icon(h, "import", 20), "Upload .fit files")
               : null,
-            foot: ".fit files up to 12 MB each.",
           }),
           stepCard(h, {
             step: 3,
@@ -145,17 +130,9 @@ export const SignInPage = Html.component({
             state: "todo",
             emblem: watchEmblem(h),
             title: "Pair your Watch",
-            sentence: "Open Leveret on your Apple Watch. It shows a six-character code.",
             body: signedIn
-              ? optionCard(
-                  h,
-                  AppRoute.Watch.href(),
-                  icon(h, "watch", 20),
-                  "Enter the Watch code",
-                  "The Watch joins this account.",
-                )
+              ? optionCard(h, AppRoute.Watch.href(), icon(h, "watch", 20), "Enter the Watch code")
               : null,
-            foot: "The code works for a few minutes. The Watch makes a new one.",
           }),
         ),
       );

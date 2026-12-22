@@ -520,16 +520,12 @@ const runsHead = (
   );
 
 /** One step of the getting-started list. */
-const checkStep = <M>(h: Html.H<M>, index: number, title: string, detail: string) =>
+const checkStep = <M>(h: Html.H<M>, index: number, title: string) =>
   h.li
     .key(String(index))
-    .children(
-      h.span.attr("aria-hidden", "true").children(String(index)),
-      h.b(title),
-      h.small(detail),
-    );
+    .children(h.span.attr("aria-hidden", "true").children(String(index)), h.b(title));
 
-/** The state of the runs page when the user has no run yet: the next steps in three lines. */
+/** The state of the runs page when the user has no run yet: the three next steps. */
 const emptyState = <M>(h: Html.H<M>) =>
   h.div
     .class("rr-card", "rr-empty")
@@ -538,9 +534,6 @@ const emptyState = <M>(h: Html.H<M>) =>
       h.div.class("rr-empty-lead").children(
         h.span.style({ color: "var(--color-deep-olive)" }).children(leveretMark(h, 44)),
         h.h2("No runs yet"),
-        h.p(
-          "Import your .fit files to see your past runs here, or pair your Watch for the next one.",
-        ),
         h.div.class("rr-actions").children(
           h.a
             .class("rr-button")
@@ -556,9 +549,9 @@ const emptyState = <M>(h: Html.H<M>) =>
         .class("rr-checklist")
         .attr("aria-label", "Getting started")
         .children(
-          checkStep(h, 1, "Import your runs", ".fit files, up to 12 MB each"),
-          checkStep(h, 2, "Pair your Watch", "Six-character code, about a minute"),
-          checkStep(h, 3, "Run your first workout", "The Watch sends it here on its own"),
+          checkStep(h, 1, "Import your runs"),
+          checkStep(h, 2, "Pair your Watch"),
+          checkStep(h, 3, "Run your first workout"),
         ),
     );
 
