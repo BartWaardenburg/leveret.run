@@ -48,7 +48,7 @@ private final class ExpensiveNetworkProtocol: URLProtocol, @unchecked Sendable {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("offline-tiles-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: root) }
     let store = OfflineTileStore(root: root)
-    let generation = await store.resetForSession(ownerId: "owner")
+    let generation = await store.resetForSession(.account("owner"))
     let downloader = OfflinePackDownloader(store: store, protocolClasses: [ExpensiveNetworkProtocol.self])
     let stored = (0..<4).map { TileCoordinate(z: 14, x: 100, y: $0) }
     let refused = TileCoordinate(z: 14, x: 100, y: 9)

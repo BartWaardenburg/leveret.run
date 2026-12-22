@@ -34,7 +34,7 @@ private func files(under root: URL, containing text: String) -> [String] {
 /// Downloads one pack of one tile for `owner` and returns the generation of the session.
 @discardableResult
 private func downloadPack(_ store: OfflineTileStore, owner: String, name: String, tilesetId: String) async throws -> Int {
-    let generation = await store.resetForSession(ownerId: owner)
+    let generation = await store.resetForSession(.account(owner))
     try await store.beginPartial(regionId, tilesetId: tilesetId, generation: generation)
     try await store.writeTile(Data("tile of \(tilesetId)".utf8), tile: tile, regionId: regionId, generation: generation)
     _ = try await store.commitPack(manifest(name: name, tilesetId: tilesetId), generation: generation)
@@ -47,16 +47,16 @@ private func downloadPack(_ store: OfflineTileStore, owner: String, name: String
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let store = OfflineTileStore(root: root)
-    let first = await store.resetForSession(ownerId: "owner-a")
+    let first = await store.resetForSession(.account("owner-a"))
     try await store.beginPartial(regionId, tilesetId: "tiles-1", generation: first)
 
     // The runner signs out while a tile response is on its way, and later signs in again.
-    let signedOut = await store.resetForSession(ownerId: nil)
+    let signedOut = await store.resetForSession(.nobody)
     #expect(signedOut > first)
     await #expect(throws: OfflineTileStoreError.staleSession) {
         try await store.writeTile(Data("late tile".utf8), tile: tile, regionId: regionId, generation: first)
     }
-    let next = await store.resetForSession(ownerId: "owner-a")
+    let next = await store.resetForSession(.account("owner-a"))
     await #expect(throws: OfflineTileStoreError.staleSession) {
         try await store.writeTile(Data("late tile".utf8), tile: tile, regionId: regionId, generation: first)
     }
@@ -80,7 +80,7 @@ private func downloadPack(_ store: OfflineTileStore, owner: String, name: String
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let store = OfflineTileStore(root: root)
-    let generation = await store.resetForSession(ownerId: "owner")
+    let generation = await store.resetForSession(.account("owner"))
     try await store.beginPartial(regionId, tilesetId: "tiles-1", generation: generation)
     await store.discardPartial(regionId, generation: generation)
 
@@ -95,16 +95,18 @@ private func downloadPack(_ store: OfflineTileStore, owner: String, name: String
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     // The account downloads a pack, and the process ends before the sign-out removes it.
-    try await downloadPack(OfflineTileStore(root: root), owner: "owner-a", name: "Secret loop", tilesetId: "tiles-1")
-    #expect(!files(under: root, containing: "Secret loop").isEmpty)
+    let earlier = OfflineTileStore(root: root)
+    try await downloadPack(earlier, owner: "owner-a", name: "Secret loop", tilesetId: "tiles-1")
+    let pack = try #require(await earlier.packFolder(regionId))
+    #expect(FileManager.default.fileExists(atPath: pack.appendingPathComponent(tile.path).path))
 
     // The next launch has no session, so it opens the demo.
     let relaunched = OfflineTileStore(root: root)
     #expect(await relaunched.packs(keeping: []).isEmpty)
     #expect(await relaunched.manifest(regionId) == nil)
-    await relaunched.resetForSession(ownerId: nil)
+    await relaunched.resetForSession(.nobody)
     #expect(await relaunched.packs(keeping: []).isEmpty)
-    #expect(files(under: root, containing: "Secret loop").isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: pack.path))
     #expect(await relaunched.packFolder(regionId) == nil)
 }
 
@@ -114,11 +116,11 @@ private func downloadPack(_ store: OfflineTileStore, owner: String, name: String
     try await downloadPack(OfflineTileStore(root: root), owner: "owner-a", name: "Home loop", tilesetId: "tiles-1")
 
     let sameOwner = OfflineTileStore(root: root)
-    await sameOwner.resetForSession(ownerId: "owner-a")
+    await sameOwner.resetForSession(.account("owner-a"))
     #expect(await sameOwner.packs(keeping: []).map(\.name) == ["Home loop"])
 
     let otherOwner = OfflineTileStore(root: root)
-    await otherOwner.resetForSession(ownerId: "owner-b")
+    await otherOwner.resetForSession(.account("owner-b"))
     #expect(await otherOwner.packs(keeping: []).isEmpty)
     #expect(files(under: root, containing: "Home loop").isEmpty)
 }
@@ -135,98 +137,95 @@ private func downloadPack(_ store: OfflineTileStore, owner: String, name: String
         try? manager.removeItem(at: root)
     }
 
-    await store.resetForSession(ownerId: "owner-b")
+    await store.resetForSession(.account("owner-b"))
     #expect(manager.fileExists(atPath: pack.path))
     #expect(await store.packs(keeping: []).isEmpty)
     #expect(await store.manifest(regionId) == nil)
     let relaunched = OfflineTileStore(root: root)
-    await relaunched.resetForSession(ownerId: "owner-b")
+    await relaunched.resetForSession(.account("owner-b"))
     #expect(await relaunched.packs(keeping: []).isEmpty)
 
     // The file system accepts the removal later.
     try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: pack.path)
-    await OfflineTileStore(root: root).resetForSession(ownerId: "owner-b")
+    await OfflineTileStore(root: root).resetForSession(.account("owner-b"))
     #expect(files(under: root, containing: "Secret loop").isEmpty)
 }
 
-/// Puts one pack and one unfinished download directly in the root, as an earlier build stored them.
-private func storeRootPacks(_ root: URL, owner: String) throws {
-    let manager = FileManager.default
-    let pack = root.appendingPathComponent(regionId)
-    try manager.createDirectory(at: pack, withIntermediateDirectories: true)
-    try manifest(name: "Home loop", tilesetId: "tiles-1").encoded().write(to: pack.appendingPathComponent("manifest.json"))
-    let partial = root.appendingPathComponent("route-2.partial")
-    try manager.createDirectory(at: partial, withIntermediateDirectories: true)
-    try Data("tiles-1".utf8).write(to: partial.appendingPathComponent(".tileset"))
-    try Data(owner.utf8).write(to: root.appendingPathComponent(".owner"))
-}
-
-@Test func thePacksOfAnEarlierBuildMoveToTheirAccountOneTime() async throws {
-    let root = temporaryRoot()
-    defer { try? FileManager.default.removeItem(at: root) }
-    try storeRootPacks(root, owner: "session-1")
-    let store = OfflineTileStore(root: root)
-    await store.resetForSession(ownerId: "account-a", sessionOwnerId: "session-1")
-    #expect(await store.packs(keeping: ["route-2"]).map(\.name) == ["Home loop"])
-    let partial = try #require(await store.partialFolder("route-2"))
-    #expect(FileManager.default.fileExists(atPath: partial.path))
-    #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["accounts"])
-
-    let relaunched = OfflineTileStore(root: root)
-    await relaunched.resetForSession(ownerId: "account-a", sessionOwnerId: "session-1")
-    #expect(await relaunched.packs(keeping: []).map(\.name) == ["Home loop"])
-}
-
-@Test func thePacksOfAnEarlierBuildGoForAnotherSession() async throws {
-    let root = temporaryRoot()
-    defer { try? FileManager.default.removeItem(at: root) }
-    try storeRootPacks(root, owner: "session-1")
-    let store = OfflineTileStore(root: root)
-    await store.resetForSession(ownerId: "account-b", sessionOwnerId: "session-2")
-    #expect(await store.packs(keeping: []).isEmpty)
-    #expect(files(under: root, containing: "Home loop").isEmpty)
-}
-
-@Test func aRefusedMoveOfAnEarlierPackGoesOnAtTheNextStart() async throws {
+@Test func thePacksOfAnEarlierBuildGoWithoutARead() async throws {
     let root = temporaryRoot()
     let manager = FileManager.default
     defer {
         try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
         try? manager.removeItem(at: root)
     }
-    try storeRootPacks(root, owner: "session-1")
-    // The root accepts no change, so no pack leaves it.
+    // The earlier build stored the packs in the root. Its owner file can name an account that does not own them.
+    let pack = root.appendingPathComponent(regionId)
+    try manager.createDirectory(at: pack, withIntermediateDirectories: true)
+    try manifest(name: "Secret loop", tilesetId: "tiles-1").encoded().write(to: pack.appendingPathComponent("manifest.json"))
+    try manager.createDirectory(at: root.appendingPathComponent("route-2.partial"), withIntermediateDirectories: true)
+    try Data("owner-b".utf8).write(to: root.appendingPathComponent(".owner"))
+    let glyph = root.appendingPathComponent("_shared/fonts/Noto/0-255.pbf")
+    try manager.createDirectory(at: glyph.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("glyph".utf8).write(to: glyph)
+
+    // The file system refuses the removal at the first start.
     let store = OfflineTileStore(root: root)
     try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
-    await store.resetForSession(ownerId: "account-a", sessionOwnerId: "session-1")
+    await store.resetForSession(.account("owner-b"))
+    #expect(manager.fileExists(atPath: pack.path))
     #expect(await store.packs(keeping: []).isEmpty)
+    #expect(await store.manifest(regionId) == nil)
 
     try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
-    await OfflineTileStore(root: root).resetForSession(ownerId: "account-a", sessionOwnerId: "session-1")
-    let relaunched = OfflineTileStore(root: root)
-    await relaunched.resetForSession(ownerId: "account-a", sessionOwnerId: "session-1")
-    #expect(await relaunched.packs(keeping: []).map(\.name) == ["Home loop"])
+    await OfflineTileStore(root: root).resetForSession(.account("owner-b"))
+    #expect(try manager.contentsOfDirectory(atPath: root.path) == ["_shared"])
+    #expect(manager.fileExists(atPath: glyph.path))
 }
 
-@Test func aNamedAccountTakesThePacksAndTheRunningDownloadOfItsSession() async throws {
+@Test func thePacksStayHiddenUntilTheAccountIsKnown() async throws {
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let store = OfflineTileStore(root: root)
-    let generation = try await downloadPack(store, owner: "session-1", name: "Home loop", tilesetId: "tiles-1")
-    try await store.beginPartial("route-2", tilesetId: "tiles-1", generation: generation)
+    try await downloadPack(store, owner: "owner-a", name: "Home loop", tilesetId: "tiles-1")
+    let pack = try #require(await store.packFolder(regionId))
 
-    await store.identify(ownerId: "account-a", sessionOwnerId: "session-1", generation: generation)
-    #expect(await store.packs(keeping: ["route-2"]).map(\.name) == ["Home loop"])
-    // The download goes on with its generation.
-    try await store.writeTile(Data("tile".utf8), tile: tile, regionId: "route-2", generation: generation)
-    #expect(await store.existing("route-2", tiles: [tile]).stored == [tile])
-    #expect(try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("accounts").path) == ["account-a"])
+    let generation = await store.resetForSession(.unknownAccount)
+    #expect(await store.packs(keeping: []).isEmpty)
+    #expect(await store.manifest(regionId) == nil)
+    #expect(await store.totalBytes() == 0)
+    #expect(await store.delete(regionId: regionId) == 0)
+    // A pack without an account would need a move later, so the store takes none.
+    await #expect(throws: OfflineTileStoreError.staleSession) {
+        try await store.beginPartial(regionId, tilesetId: "tiles-1", generation: generation)
+    }
+    #expect(FileManager.default.fileExists(atPath: pack.appendingPathComponent(tile.path).path))
 
-    // An answer for an earlier session names no account.
-    await store.resetForSession(ownerId: nil)
-    await store.identify(ownerId: "account-a", sessionOwnerId: "session-1", generation: generation)
-    #expect(await store.isCurrent(generation) == false)
-    #expect(files(under: root, containing: "Home loop").isEmpty)
+    await store.resetForSession(.account("owner-a"))
+    #expect(await store.packs(keeping: []).map(\.name) == ["Home loop"])
+    #expect(await store.delete(regionId: regionId) > 0)
+    #expect(!FileManager.default.fileExists(atPath: pack.path))
+}
+
+@Test func aFolderThatTheSystemRefusesToReadKeepsItsPacks() async throws {
+    let root = temporaryRoot()
+    let manager = FileManager.default
+    let store = OfflineTileStore(root: root)
+    try await downloadPack(store, owner: "owner-a", name: "Home loop", tilesetId: "tiles-1")
+    let folder = try #require(await store.packFolder(regionId)).deletingLastPathComponent()
+    defer {
+        try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        try? manager.removeItem(at: root)
+    }
+    try manager.setAttributes([.posixPermissions: 0o300], ofItemAtPath: folder.path)
+    await OfflineTileStore(root: root).resetForSession(.unknownAccount)
+    let unreadable = OfflineTileStore(root: root)
+    await unreadable.resetForSession(.account("owner-a"))
+    #expect(await unreadable.packs(keeping: []).isEmpty)
+
+    try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+    let relaunched = OfflineTileStore(root: root)
+    await relaunched.resetForSession(.account("owner-a"))
+    #expect(await relaunched.packs(keeping: []).map(\.name) == ["Home loop"])
 }
 
 // MARK: Tileset
@@ -235,7 +234,7 @@ private func storeRootPacks(_ root: URL, owner: String) throws {
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let store = OfflineTileStore(root: root)
-    let generation = await store.resetForSession(ownerId: "owner")
+    let generation = await store.resetForSession(.account("owner"))
     try await store.beginPartial(regionId, tilesetId: "tiles-1", generation: generation)
     try await store.writeTile(Data("old".utf8), tile: tile, regionId: regionId, generation: generation)
     try await store.writeTile(Data(), tile: otherTile, regionId: regionId, generation: generation)
@@ -259,7 +258,7 @@ private func storeRootPacks(_ root: URL, owner: String) throws {
     let root = temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }
     let store = OfflineTileStore(root: root)
-    let generation = await store.resetForSession(ownerId: "owner")
+    let generation = await store.resetForSession(.account("owner"))
     let partial = try #require(await store.partialFolder(regionId))
     let url = partial.appendingPathComponent(tile.path)
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -85,10 +85,10 @@ A pack draws with zero network: the style, the tiles and the glyphs are local `f
 A pack holds the name and the area of a route, so the packs belong to one account:
 
 - Each session start resets the store and starts a new generation. The store refuses each write of an earlier generation.
-- `<owner>` is a hash of the account, or of the session token until the server names the account. The packs then move to the account.
-- The demo and a sign-out remove all packs. A session of another account removes the packs of the earlier account. A new session of the same account keeps them.
+- `<owner>` is a hash of the account. A session after a manual sign-in has no account until the server names it. Until then the phone shows no pack and starts no download, and the packs stay on disk.
+- The demo and a sign-out remove all packs. A session of another known account removes the packs of the earlier account. A new session of the same account keeps them.
 - When the file system refuses a removal, the packs stay in the folder of their account. No other account sees them, and the next start tries again.
-- An earlier build stored the packs directly in the root, with the session in the file `.owner`. The first start moves them to the folder of the account, without a download.
+- An earlier build stored packs directly in the root. Each session start removes them, and the runner downloads the maps again.
 - A download of a new tileset removes a `.partial` folder of another tileset. A retry of the same tileset skips the tiles on disk.
 - The store writes `manifest.json` in the `.partial` folder first. Then it puts the folder in the place of the pack in one step, so a failed save keeps the earlier pack.
 - A deleted route loses its pack. After each good refresh, the phone removes the pack of each route that is not on the server.

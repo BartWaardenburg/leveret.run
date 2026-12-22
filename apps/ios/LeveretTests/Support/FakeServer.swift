@@ -155,6 +155,8 @@ final class FakeServer: HTTPSending {
         case "GET /workouts": return (Data(#"{"workouts":[]}"#.utf8), 200)
         case "GET /workouts/catalogue": return (Data(#"{"templates":[]}"#.utf8), 200)
         case "GET /account/export": return (Data(#"{"version":1,"exportedAt":"2026-12-22T09:00:00.000Z","secret":"\#(user)"}"#.utf8), 200)
+        case "GET /map/manifest":
+            return try json(MapTileManifest(available: true, labels: false, tileUrlTemplate: nil, minZoom: 0, maxZoom: 15, bounds: nil, tilesetId: "tiles-1"))
         case "GET /scheduled-runs": return try json(["runs": account.scheduled])
         case "POST /scheduled-runs/batch":
             let batch = try JSONDecoder().decode(Batch.self, from: request.body)

@@ -85,12 +85,8 @@ extension StoredSession {
     /// The name of the account for the data that this iPhone keeps: a hash, and never the token or the identifier.
     ///
     /// Before the server named the account, the session is its own owner.
-    public var ownerScope: String { userId.map { Self.scope("account", $0) } ?? sessionScope }
-
-    /// The name of the owner of this session before the server named the account.
-    public var sessionScope: String { Self.scope("session", token) }
-
-    private static func scope(_ kind: String, _ value: String) -> String {
-        "\(kind)-\(SHA256.hex(Data(value.utf8)).prefix(32))"
+    public var ownerScope: String {
+        let (kind, value) = userId.map { ("account", $0) } ?? ("session", token)
+        return "\(kind)-\(SHA256.hex(Data(value.utf8)).prefix(32))"
     }
 }

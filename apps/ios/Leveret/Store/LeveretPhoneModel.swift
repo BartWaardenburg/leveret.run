@@ -473,12 +473,13 @@ final class LeveretPhoneModel {
         storageFailures["credentials"] = nil
         moveWifiChoice(from: current, to: identified)
         session = identified
-        movePacks(to: identified)
+        startPackSession(identified)
         removeOtherCaches()
         bridges?.sessionChanged()
         // The watch can report before the phone knows its account. That receipt counts now.
         if let status = watchLink.status { setWatchStatus(status) }
         if hasUnsentPlanEdits { await refreshDocuments() }
+        await loadOfflinePacks()
     }
 
     /// Gives the cache of the owner `old` to the owner `new`. Returns `false` when the file system refused the move.
@@ -1619,6 +1620,7 @@ final class LeveretPhoneModel {
     /// The reason that this iPhone cannot download a pack now, or `nil` when it can.
     var packDownloadBlocker: String? {
         if mode == .demo { return "Sign in to download map packs." }
+        if session?.userId == nil { return "The server has not confirmed your account yet." }
         guard let mapManifest else { return "The map tiles of the server are not known yet." }
         return mapManifest.available ? nil : "The server has no map tiles yet."
     }
@@ -1841,25 +1843,16 @@ final class LeveretPhoneModel {
 
     /// Resets the tile store for `session`, after the reset of the session before it.
     ///
-    /// Without a session the store removes every pack. A download of an earlier session writes no byte,
-    /// because the store refuses each write of an earlier generation.
+    /// Without a session the store removes every pack. Before the server named the account, the store keeps the packs on
+    /// disk and shows none. A download of an earlier session writes no byte, because the store refuses each write of an
+    /// earlier generation.
     private func startPackSession(_ session: StoredSession?) {
         let previous = packSession
         let store = tileStore
         packSession = Task {
             _ = await previous?.value
-            return await store.resetForSession(ownerId: session?.ownerScope, sessionOwnerId: session?.sessionScope)
-        }
-    }
-
-    /// Gives the packs of the session to the account that the server named. The downloads of the session go on.
-    private func movePacks(to identified: StoredSession) {
-        guard let previous = packSession else { return }
-        let store = tileStore
-        packSession = Task {
-            let generation = await previous.value
-            await store.identify(ownerId: identified.ownerScope, sessionOwnerId: identified.sessionScope, generation: generation)
-            return generation
+            guard let session else { return await store.resetForSession(.nobody) }
+            return await store.resetForSession(session.userId == nil ? .unknownAccount : .account(session.ownerScope))
         }
     }
 
