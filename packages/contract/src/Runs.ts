@@ -4,6 +4,7 @@
  * (ADR 0002, ADR 0003, ADR 0008, ADR 0010).
  */
 import * as Schema from "effect/Schema";
+import { IncompleteIds, UnreadableIds } from "./Lists.ts";
 import { PredictionEffect } from "./Prediction.ts";
 import { StepKind } from "./PreparedRun.ts";
 import { PlannedForRun } from "./ScheduledRuns.ts";
@@ -174,6 +175,8 @@ export type DeleteRunResponse = typeof DeleteRunResponse.Type;
 export const RunListDocument = Schema.Struct({
   version: Version,
   runs: Schema.Array(RunSummary),
+  unreadableIds: UnreadableIds,
+  incompleteIds: IncompleteIds,
 }).annotate({ identifier: "RunListDocument" });
 
 export type RunListDocument = typeof RunListDocument.Type;

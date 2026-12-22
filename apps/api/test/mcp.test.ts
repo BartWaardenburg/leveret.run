@@ -647,11 +647,11 @@ describe("the MCP endpoint", () => {
         const plan = { ...PLAN, goalRace };
         yield* call("update_plan", plan);
         expect(yield* call("generate_plan", {})).toMatchObject(done({ applied: false }));
-        expect(yield* listScheduledRuns(userSql, null)).toEqual([]);
+        expect((yield* listScheduledRuns(userSql, null)).items).toEqual([]);
         expect(yield* call("generate_plan", { apply: true })).toMatchObject(
           done({ applied: true, plan: { revision: 2 } }),
         );
-        expect(yield* listScheduledRuns(userSql, null)).not.toEqual([]);
+        expect((yield* listScheduledRuns(userSql, null)).items).not.toEqual([]);
         expect(yield* call("update_plan", { ...plan, baseRevision: 1 })).toMatchObject(
           refused("Read it again"),
         );

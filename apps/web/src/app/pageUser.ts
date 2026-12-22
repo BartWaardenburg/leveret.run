@@ -22,6 +22,13 @@ import { readMarker } from "./sessionMarker.ts";
  */
 export const PAGE_USER_HEADER = "x-leveret-user";
 
+/**
+ * The query parameter that names the user of the page in a download link,
+ * because the browser sends no header of the page with a link. The `/api`
+ * proxy checks it as the header, and does not forward it.
+ */
+export const PAGE_USER_PARAMETER = "page-user";
+
 /** The user of a page and the session marker of the browser at the click that started a write. */
 export const Writer = Schema.Struct({
   userId: Schema.String,

@@ -55,6 +55,7 @@ export interface EncodedColumnObject {
 
 type ColumnKey = keyof RunSampleColumns;
 
+/** One column of the sample format. A stored value is the value times `scale`. */
 interface ColumnSpec {
   readonly id: number;
   readonly key: ColumnKey;
@@ -62,7 +63,8 @@ interface ColumnSpec {
   readonly optional: boolean;
 }
 
-const COLUMN_SPECS: ReadonlyArray<ColumnSpec> = [
+/** The columns of the sample format in the order of the file. */
+export const COLUMN_SPECS: ReadonlyArray<ColumnSpec> = [
   { id: 0, key: "elapsedSec", scale: 1, optional: false },
   { id: 1, key: "powerW", scale: 1, optional: false },
   { id: 2, key: "heartRateBpm", scale: 1, optional: false },

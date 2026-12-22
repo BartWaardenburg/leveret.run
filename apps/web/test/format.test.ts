@@ -4,6 +4,7 @@ import * as Arr from "effect/Array";
 import {
   clockText,
   dayText,
+  fileSizeText,
   shortDayText,
   timeText,
   numberText,
@@ -30,6 +31,12 @@ describe("the view formats", () => {
     expect(timeText(1_792_049_400_000)).toBe("07:30");
     expect(dayText(Number.NaN)).toBe("-");
     expect(timeText(Number.POSITIVE_INFINITY)).toBe("-");
+  });
+
+  it("prints the size of a file in the unit that fits", () => {
+    expect(
+      Arr.map([0, 900, 312_400, 999_999, 8_449_000, 84_200_000, 1_042_000_000], fileSizeText),
+    ).toStrictEqual(["0 B", "900 B", "312 KB", "1.0 MB", "8.4 MB", "84 MB", "1.0 GB"]);
   });
 
   it("derives pace from speed and leaves slow or missing samples empty", () => {

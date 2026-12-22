@@ -2,6 +2,7 @@
  * Saved GPX route schemas shared across the API Worker, web app, and Swift clients.
  */
 import * as Schema from "effect/Schema";
+import { UnreadableIds } from "./Lists.ts";
 import { ElevationProfile, RouteCoordinate, RoutePreference } from "./Routing.ts";
 import { RUN_DOCUMENT_VERSION } from "./Runs.ts";
 import { EntityId } from "./Workouts.ts";
@@ -53,6 +54,7 @@ export type SavedRoute = typeof SavedRoute.Type;
 export const RouteListDocument = Schema.Struct({
   version: Version,
   routes: Schema.Array(SavedRoute),
+  unreadableIds: UnreadableIds,
 }).annotate({ identifier: "RouteListDocument" });
 
 export type RouteListDocument = typeof RouteListDocument.Type;

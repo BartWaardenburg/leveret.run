@@ -44,7 +44,7 @@ const nightRace = seasonRace(41, 3000, {
 const markOf = (sql: UserStoreSql, id: string) =>
   Effect.gen(function* () {
     const run = yield* getRun(sql, id);
-    const listed = Arr.filter(yield* listRuns(sql), (entry) => entry.id === id);
+    const listed = Arr.filter((yield* listRuns(sql)).items, (entry) => entry.id === id);
     const { backtest } = yield* getPrediction(sql, NOW, MADE_MODEL);
     const marks = [
       run?.isRace,

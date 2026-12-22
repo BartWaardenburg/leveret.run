@@ -5,11 +5,27 @@
  */
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 /** The time zone of a runner whose clients sent none. */
 export const DEFAULT_TIME_ZONE = "UTC";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The second day of the year 0. `Date.UTC` takes that year as 1900. */
+const FIRST_MOMENT_MS = -62_167_132_800_000;
+
+/**
+ * A stored moment that has a calendar day with a year of four digits in each
+ * time zone. A row with another number does not decode, because a date
+ * function throws for some of these numbers.
+ */
+export const StoredMoment = Schema.Finite.check(
+  Schema.isBetween({
+    minimum: FIRST_MOMENT_MS,
+    maximum: Date.UTC(9999, 11, 30),
+  }),
+);
 
 /** Tells if the runtime knows a time zone name, for example `Europe/Amsterdam`. */
 export const isTimeZone = (name: string): boolean => Option.isSome(DateTime.zoneMakeNamed(name));

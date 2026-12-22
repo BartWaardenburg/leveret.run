@@ -34,7 +34,8 @@ Option 2.
 - D1 holds the stored values of the run: the summary row, the laps, the workout steps as run, and the best power per duration.
 - D1 also holds a short signature of 64 points per metric for the lists.
 - The sample object is a column file. Each column holds integers with a fixed scale, as the difference from the previous value. The Worker compresses the file with gzip (`CompressionStream`).
-- The R2 key holds the user, the run and the SHA-256 of the content. The Worker writes with `onlyIf`, so a second write of the same run changes nothing.
+- The R2 key holds the user, the run and an identifier of the upload. No two uploads share a key, and the Worker writes with `onlyIf`.
+- The table `run_files` of the user store records the key, the size and the SHA-256 of each file before the first write. The commit of the run gives the files their owner. A later upload removes the files of an upload without a commit after 1 hour.
 
 ## Why
 

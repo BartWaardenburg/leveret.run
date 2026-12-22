@@ -420,6 +420,7 @@ const isEditing = (panel: PanelTag): boolean =>
 
 /** What the head of the controls shows besides the panel. */
 interface HeadView {
+  readonly userId: string;
   readonly runId: string;
   readonly saved: boolean;
   readonly gpx: boolean;
@@ -487,7 +488,7 @@ const controlsHead = (h: Html.H<ControlsMessage>, panel: PanelTag, view: HeadVie
             .children(icon(h, "route", 14), "Export GPX")
         : null,
       h.a
-        .attrs({ href: runExportHref(view.runId), download: "" })
+        .attrs({ href: runExportHref(view.runId, view.userId), download: "" })
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
         .children(icon(h, "download", 14), "Export original"),
     ),
@@ -764,6 +765,7 @@ export const RunControls = Html.component({
         .attr("aria-label", "Run controls")
         .children(
           controlsHead(h, model.panel._tag, {
+            userId: h.props.userId,
             runId: h.props.run.id,
             saved: model.saved,
             gpx: h.props.gpx,

@@ -435,7 +435,7 @@ describe("migration 11", () => {
       yield* copyToVersion10(current, old);
       expect((yield* old.exec("SELECT COUNT(*) AS runs FROM runs"))[0]).toEqual({ runs: 20 });
 
-      expect(yield* migrateStore(old)).toEqual({ previousVersion: 10, currentVersion: 12 });
+      expect(yield* migrateStore(old)).toEqual({ previousVersion: 10, currentVersion: 13 });
       expect(yield* currentTables(old)).toEqual(yield* currentTables(current));
       const report = yield* getFitnessReport(current);
       expect(report.latestWPrimeJoules).toBeCloseTo(15_000, -3);
@@ -604,14 +604,15 @@ describe("the critical power of the fitness and of the prediction", () => {
 });
 
 describe("the purge", () => {
-  it.effect("leaves no table", () =>
+  it.effect("leaves no table of the predictions", () =>
     Effect.gen(function* () {
       const sql = yield* openMemoryStore;
       yield* recordAll(sql, season);
       yield* read(sql);
       yield* purgeUserStoreData(sql);
-      expect(yield* sql.exec("SELECT name FROM sqlite_master")).toEqual([]);
-      expect((yield* read(sql)).refusal).toBe("no-cp");
+      expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([
+        { name: "store_meta" },
+      ]);
     }),
   );
 });

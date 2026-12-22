@@ -7,7 +7,7 @@ import type { DatedPowerCurve } from "@leveret/models/CriticalPower";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
+import { DEFAULT_TIME_ZONE, localDateOf, StoredMoment } from "../time/localDate.ts";
 import { FIRST_PREDICTION_DAY, markPredictionsStale } from "./predictionState.ts";
 import {
   StaleZoneFillError,
@@ -19,6 +19,8 @@ import {
   decodeRow,
   fitStoredCp,
   migrateStore,
+  readableRows,
+  readCurvePoints,
   readMetaInteger,
   recomputeFitnessDaily,
   storedRunLoad,
@@ -29,7 +31,7 @@ const NullableFinite = Schema.NullOr(Schema.Finite);
 
 const FillRow = Schema.Struct({
   id: Schema.String,
-  started_at: Schema.Finite,
+  started_at: StoredMoment,
   local_date: Schema.NullOr(Schema.String),
   load_base: NullableFinite,
   duration_sec: Schema.Finite,
@@ -39,12 +41,6 @@ const FillRow = Schema.Struct({
   sample_object_key: Schema.String,
   trim_start_sec: NullableFinite,
   trim_end_sec: NullableFinite,
-});
-
-const CurvePointRow = Schema.Struct({
-  run_id: Schema.String,
-  duration_sec: Schema.Finite,
-  watts: Schema.Finite,
 });
 
 /** A run whose fitted critical power changes with the fill, so its load needs its samples. */
@@ -84,25 +80,6 @@ interface FilledRun extends ZoneFillRun {
   readonly wPrimeJoules: number | null;
 }
 
-const readCurvePoints = <R>(
-  sql: UserStoreSql<R>,
-): Effect.Effect<ReadonlyMap<string, DatedPowerCurve["points"]>, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const pointsByRun = new Map<string, DatedPowerCurve["points"]>();
-    const rows = yield* sql.exec(
-      "SELECT run_id, duration_sec, watts FROM run_best_powers ORDER BY duration_sec ASC",
-    );
-    for (const raw of rows) {
-      const row = yield* decodeRow(CurvePointRow, "zoneFill.bestPowers", raw);
-      const points = pointsByRun.get(row.run_id) ?? [];
-      pointsByRun.set(row.run_id, [
-        ...points,
-        { durationSeconds: row.duration_sec, watts: row.watts },
-      ]);
-    }
-    return pointsByRun;
-  });
-
 /** The first day that the fill changes: the earliest old or new day of a run without a zone. */
 const firstChangedDay = (
   rows: ReadonlyArray<typeof FillRow.Type>,
@@ -128,7 +105,7 @@ const planFill = <R>(
   timeZone: string,
 ): Effect.Effect<ReadonlyArray<FilledRun>, UserStoreError, R> =>
   Effect.gen(function* () {
-    const rows = yield* Effect.forEach(
+    const rows = yield* readableRows(
       yield* sql.exec(
         `SELECT r.id, r.started_at, r.local_date, r.load_base, r.duration_sec, r.stryd_cp_watts,
                 r.average_power_w, r.sample_object_key, r.trim_start_sec, r.trim_end_sec,

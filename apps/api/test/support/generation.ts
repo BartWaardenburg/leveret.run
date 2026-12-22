@@ -84,8 +84,12 @@ export const dryRun = (sql: UserStoreSql, nowMs = NOW): Generated => generatePla
 export const generate = (sql: UserStoreSql, nowMs = NOW): Generated =>
   Effect.flatMap(dryRun(sql, nowMs), ({ applyToken }) => generatePlan(sql, applyToken, nowMs));
 
-export const allRuns = (sql: UserStoreSql): ReturnType<typeof listScheduledRuns<never>> =>
-  listScheduledRuns(sql, null);
+export const allRuns = (
+  sql: UserStoreSql,
+): Effect.Effect<
+  ReadonlyArray<StoredScheduledRun>,
+  Effect.Error<ReturnType<typeof listScheduledRuns<never>>>
+> => Effect.map(listScheduledRuns(sql, null), ({ items }) => items);
 
 export const runsOfDay = (
   runs: ReadonlyArray<StoredScheduledRun>,

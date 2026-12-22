@@ -191,7 +191,7 @@ describe("POST /imports/strava", () => {
       expect(response.results[2]?.reason).toBe("Ride is not a run.");
       expect(response.results[5]?.runId).toBe("run-stored");
 
-      const runs = yield* listRuns(sql);
+      const runs = (yield* listRuns(sql)).items;
       const imported = Arr.filter(runs, (run) => run.id !== "run-stored");
       expect(Arr.map(imported, (run) => [run.sourceId, run.title, run.filename])).toEqual([
         ["strava:106", null, "106.gpx"],
