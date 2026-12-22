@@ -775,7 +775,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/scheduledRuns`.
             public var scheduledRuns: [Components.Schemas.StoredScheduledRun]
             /// - Remark: Generated from `#/components/schemas/AccountExportDocument/predictions`.
-            public var predictions: [Components.Schemas.PredictionPoint]
+            public var predictions: [Components.Schemas.PredictionPoint]?
             /// Creates a new `AccountExportDocument`.
             ///
             /// - Parameters:
@@ -799,7 +799,7 @@ extension Components {
                 runs: [Components.Schemas.RunSummary],
                 workouts: [Components.Schemas.SavedWorkout],
                 scheduledRuns: [Components.Schemas.StoredScheduledRun],
-                predictions: [Components.Schemas.PredictionPoint]
+                predictions: [Components.Schemas.PredictionPoint]? = nil
             ) {
                 self.version = version
                 self.exportedAt = exportedAt
@@ -862,7 +862,7 @@ extension Components {
                     [Components.Schemas.StoredScheduledRun].self,
                     forKey: .scheduledRuns
                 )
-                self.predictions = try container.decode(
+                self.predictions = try container.decodeIfPresent(
                     [Components.Schemas.PredictionPoint].self,
                     forKey: .predictions
                 )

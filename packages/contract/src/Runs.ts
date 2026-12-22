@@ -116,7 +116,10 @@ export const RunSummary = Schema.Struct({
   efficiencyWPerBpm: Schema.optionalKey(Schema.Finite),
   /** The weather at the start. A run without a position, or a server without WeatherKit, has none. */
   weather: Schema.optionalKey(RunWeather),
-  /** The run is a race. The back-test of the prediction uses it. */
+  /**
+   * The run is a race: the choice of the runner, or without a choice a match
+   * with the goal race of the plan. The back-test of the prediction uses it.
+   */
   isRace: Schema.optionalKey(Schema.Boolean),
   /** The scheduled run that this run completed. */
   scheduledRunId: Schema.optionalKey(EntityId),
@@ -139,6 +142,7 @@ export const UpdateRunRequest = Schema.Struct({
   effort: Schema.optional(Schema.NullOr(RunEffort)),
   note: Schema.optional(Schema.NullOr(Schema.String)),
   surface: Schema.optional(Schema.NullOr(RunSurface)),
+  /** The choice of the runner. It holds after each later change of the goal or the run. */
   isRace: Schema.optional(Schema.Boolean),
 }).annotate({ identifier: "UpdateRunRequest" });
 

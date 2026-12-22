@@ -142,8 +142,14 @@ describe("the documents that carry a prediction value", () => {
       const exported = yield* call("full-token", "GET", "/account/export");
       const { predictions } = yield* strict(AccountExportDocument, exported.body);
       const [count] = yield* sql.exec("SELECT COUNT(*) AS rows FROM predictions");
-      expect(predictions.length).toBe(count?.["rows"]);
-      expect(predictions.length).toBeGreaterThan(0);
+      expect(predictions).toHaveLength(Number(count?.["rows"]));
+      expect(predictions).not.toHaveLength(0);
+
+      // An archive of a server without predictions has no such key.
+      const { predictions: _predictions, ...older } = yield* Schema.decodeUnknownEffect(
+        Schema.Record(Schema.String, Schema.Unknown),
+      )(exported.body);
+      expect((yield* strict(AccountExportDocument, older)).predictions).toBeUndefined();
     }).pipe(Effect.scoped),
   );
 });

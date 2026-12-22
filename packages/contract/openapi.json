@@ -4616,8 +4616,7 @@
           "plan",
           "runs",
           "workouts",
-          "scheduledRuns",
-          "predictions"
+          "scheduledRuns"
         ],
         "additionalProperties": false
       },

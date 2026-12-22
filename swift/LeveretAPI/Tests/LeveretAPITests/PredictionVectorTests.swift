@@ -61,3 +61,20 @@ private func document(_ name: String) throws -> Document {
     #expect(value.backtest.rows.map(\.runId) == ["run-25"])
     #expect(value.backtest.medianAbsErrorPct != nil)
 }
+
+/// The generated types have no `null`, so this archive leaves out the two values that can be `null`.
+@Test func anExportWithoutPredictionsDecodes() throws {
+    let settings: [String: Any] = [
+        "distanceUnit": "km", "powerDisplay": "watts", "tempUnit": "c", "powerSmoothingSec": 3,
+        "autoPauseEasy": false, "cpMode": "auto", "timeZone": "UTC", "zoneBoundariesPct": [75, 85, 93, 100], "changeSeq": 0,
+    ]
+    let archive: [String: Any] = [
+        "version": 1, "exportedAt": "2026-08-20T12:00:00.000Z", "settings": settings, "shoes": [],
+        "routes": [], "stretches": [], "runs": [], "workouts": [], "scheduledRuns": [],
+    ]
+    let value = try JSONDecoder().decode(
+        Components.Schemas.AccountExportDocument.self,
+        from: JSONSerialization.data(withJSONObject: archive)
+    )
+    #expect(value.predictions == nil)
+}
