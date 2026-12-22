@@ -1,5 +1,6 @@
-import type { TrainingPlan } from "@leveret/contract/Plan";
-import type { FitnessReportDocument, RunSummary } from "@leveret/contract/Runs";
+import type { GoalRace, TrainingPlan } from "@leveret/contract/Plan";
+import type { PredictionDocument } from "@leveret/contract/Prediction";
+import type { FitnessReportDocument } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -15,15 +16,15 @@ import { clockText, numberText } from "./format.ts";
 import {
   GetFitness,
   GetPlan,
+  GetPrediction,
   GetSettings,
-  ListRuns,
-  shownRuns,
   shownSettings,
   shownValue,
   userQueryArgs,
 } from "./leveret.ts";
-import { daysBetween, predictRace, RACE_NAMES, raceDistanceOf } from "./plan.ts";
+import { daysBetween, goalSeconds, raceInText } from "./plan.ts";
 import { PlanSave, type PlanSaveState } from "./planSave.ts";
+import { predictionFor, raceName, rangeTextOf } from "./prediction.ts";
 
 /** The text of a value that is not loaded yet. */
 const MISSING = "-";
@@ -37,41 +38,28 @@ interface PlanReadouts {
   readonly cp: string;
 }
 
-/** The time to a race: whole weeks, or days in the last week. */
-const raceInText = (days: number): string => {
-  if (days < 7) {
-    return `${days} ${days === 1 ? "day" : "days"}`;
-  }
-  const weeks = Math.floor(days / 7);
-  return `${weeks} ${weeks === 1 ? "week" : "weeks"}`;
-};
-
 /**
  * The readouts of the plan ribbon: the goal race distance, the time to the
  * race, the target time, the predicted range and the CP. The time to the
  * race needs the clock of the browser, so it is `-` while `now` is `null`.
  */
 export const planReadouts = (
-  plan: TrainingPlan | null,
-  runs: ReadonlyArray<RunSummary> | null,
+  race: GoalRace | null,
+  prediction: PredictionDocument | null,
   fitness: FitnessReportDocument | null,
   settings: UserSettings | null,
   now: number | null,
 ): PlanReadouts => {
-  const race = plan?.goalRace ?? null;
-  const distance = raceDistanceOf(race);
   const cp = effectiveCp(settings, fitness?.latestCpWatts ?? null)?.watts ?? null;
-  const prediction = runs === null ? null : predictRace(distance, cp, runs);
   const today = now === null ? null : dayIn(now, timeZoneOf(settings));
   const days = race === null || today === null ? null : daysBetween(today, race.date);
+  const metres = race === null ? null : race.distanceKm * 1000;
+  const predicted = metres === null ? null : predictionFor(prediction, metres);
   return {
-    goal: race === null ? MISSING : RACE_NAMES[distance],
+    goal: metres === null ? MISSING : raceName(metres, settings?.distanceUnit ?? "km"),
     raceIn: days === null || days < 0 ? MISSING : raceInText(days),
-    target: race === null ? MISSING : clockText(race.targetMinSec),
-    predicted:
-      prediction === null
-        ? MISSING
-        : `${clockText(prediction.lowSeconds)} to ${clockText(prediction.highSeconds)}`,
+    target: race === null ? MISSING : clockText(goalSeconds(race)),
+    predicted: predicted === null ? MISSING : rangeTextOf(predicted),
     cp: cp === null ? MISSING : `${numberText(cp)} W`,
   };
 };
@@ -82,7 +70,7 @@ const cell = <M>(h: Html.H<M>, key: string, label: string, value: string) =>
 
 /**
  * The state of the plan that the dot of the first cell shows: the load of
- * `GET /plan`, or the last save of the plan editor.
+ * `GET /plan`, or the open write of the plan page.
  */
 type SyncState = "synced" | "loading" | "offline" | "saving" | "failed";
 
@@ -97,12 +85,12 @@ const SYNC_DOTS: Readonly<
   failed: { dot: "offline", text: "Not saved" },
 };
 
-/** The sync state of the ribbon: a pending or failed save of the editor first, else the load of the plan. */
+/** The sync state of the ribbon: the open write of the page first, else the load of the plan. */
 const syncStateOf = (
   save: PlanSaveState,
   plan: AsyncResult.AsyncResult<unknown, unknown>,
 ): SyncState => {
-  if (save !== null && save.kind !== "saved") {
+  if (save !== null) {
     return save.kind;
   }
   if (AsyncResult.isSuccess(plan)) {
@@ -111,14 +99,9 @@ const syncStateOf = (
   return AsyncResult.isFailure(plan) ? "offline" : "loading";
 };
 
-/**
- * The plan that the readouts show. While a save of the editor is on its way
- * or failed, the goal race is the one of the editor, not the saved one.
- */
-const shownPlan = (plan: TrainingPlan | null, save: PlanSaveState): TrainingPlan | null =>
-  plan === null || save === null || save.kind === "saved"
-    ? plan
-    : { ...plan, goalRace: save.goalRace };
+/** The goal race that the page shows: the one of its open write, else the stored one. */
+const shownGoal = (plan: TrainingPlan | null, save: PlanSaveState): GoalRace | null =>
+  save === null ? (plan?.goalRace ?? null) : save.goalRace;
 
 const PlanRibbonMessage = UiSchema.TaggedEnum({
   ReadClock: { now: Schema.Finite },
@@ -133,7 +116,7 @@ const ReadClock = Command.make("leveret/PlanRibbonReadClock", {}, () =>
  * The telemetry ribbon of the plan page, as in the Paper design: the goal
  * race, the time to the race, the target time, the predicted range and the
  * CP. The dot of the first cell shows the load state of the plan, or a
- * pending or failed save of the plan editor.
+ * pending or failed write of the plan page.
  */
 export const PlanRibbon = Html.component({
   name: "PlanRibbon",
@@ -142,7 +125,7 @@ export const PlanRibbon = Html.component({
   message: PlanRibbonMessage,
   queries: {
     plan: { query: GetPlan, args: userQueryArgs },
-    runs: { query: ListRuns, args: userQueryArgs },
+    prediction: { query: GetPrediction, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
     settings: { query: GetSettings, args: userQueryArgs },
   },
@@ -156,12 +139,11 @@ export const PlanRibbon = Html.component({
     subscriptions: () => [clockSubscription((now) => PlanRibbonMessage.ReadClock({ now }))],
     view: (h, model) => {
       const plan = shownValue(h.queries.plan)?.plan ?? null;
-      const runs = shownRuns(h.queries.runs);
       const fitness = shownValue(h.queries.fitness);
       const settings = shownSettings(h.queries.settings);
       const values = planReadouts(
-        shownPlan(plan, h.reads.save),
-        runs,
+        shownGoal(plan, h.reads.save),
+        shownValue(h.queries.prediction),
         fitness,
         settings,
         model.now,
@@ -195,6 +177,6 @@ export const PlanRibbon = Html.component({
   })
   .pipe(
     Component.provide(
-      Layer.mergeAll(GetPlan.layer, ListRuns.layer, GetFitness.layer, GetSettings.layer),
+      Layer.mergeAll(GetPlan.layer, GetPrediction.layer, GetFitness.layer, GetSettings.layer),
     ),
   );

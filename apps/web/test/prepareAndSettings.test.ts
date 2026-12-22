@@ -13,12 +13,14 @@ import { effectiveCp } from "../src/app/criticalPower.ts";
 import { stretchRequest } from "../src/app/pages/prepare/StretchesLibrary.ts";
 import { shoeRequest } from "../src/app/pages/settings/ShoesCard.ts";
 import { AppRoute } from "../src/app/routes.ts";
+import { planServer } from "./planFake.ts";
 import {
   apiRoutes,
   bodiesOf,
   prepareRoutes,
   sampleRoute,
   sampleRun,
+  samplePrediction,
   sampleSettings,
   sampleShoe,
   sampleStretch,
@@ -192,7 +194,12 @@ describe("the prepare page", () => {
         yield* play.expect(verdict).toHaveText("Feasible");
         yield* play.change(HtmlLocator.label("Work (% CP)"), "140");
         yield* play.expect(verdict).toHaveText("Not feasible at Threshold");
-        yield* play.expect(HtmlLocator.role("alert")).toExist();
+        yield* play.expect(HtmlLocator.role("button", { name: "Save" })).toExist();
+        yield* play
+          .expect(
+            Locator.and(HtmlLocator.role("button", { name: "Save" }), Locator.attr("disabled")),
+          )
+          .toBeAbsent();
         yield* play.click(HtmlLocator.role("button", { name: "Reset" }));
         yield* play.expect(verdict).toHaveText("Feasible");
         yield* play
@@ -204,7 +211,7 @@ describe("the prepare page", () => {
 });
 
 describe("the plan page", () => {
-  const api = apiRoutes(workoutRoutes);
+  const api = apiRoutes({ ...workoutRoutes, ...planServer([]).routes });
 
   layer(appTest("/plan", api.layer), { buildPerTest: true })("/plan", (it) => {
     it.effect("shows the predicted range, the season and the fuel marks of the race plan", () =>
@@ -213,7 +220,7 @@ describe("the plan page", () => {
         yield* play.expect(Locator.attr("aria-label", /^Predicted \d/u)).toExist();
         const season = HtmlLocator.role("list", { name: "12-week season" });
         yield* play
-          .expect(Locator.inside(season, Locator.attr("aria-label", /^Week 12, Taper, load \d/u)))
+          .expect(Locator.inside(season, Locator.attr("aria-label", /^Week 12, Peak, load \d/u)))
           .toExist();
         yield* play
           .expect(Locator.inside(season, Locator.attr("aria-label", /^Week 13,/u)))
@@ -334,6 +341,7 @@ describe("the settings page", () => {
         yield* play.expect(form).toBeAbsent();
         expect(yield* bodiesOf(Arr.drop(sent(api, "POST"), posts))).toStrictEqual([
           {
+            id: expect.any(String),
             brand: "Hoka",
             model: "Clifton 9",
             customName: null,
@@ -373,6 +381,8 @@ describe("the pages with a manual CP", () => {
   const api = apiRoutes({
     ...prepareRoutes,
     ...workoutRoutes,
+    ...planServer([]).routes,
+    "/prediction": { status: 200, body: { ...samplePrediction, cpWatts: 220, cpSource: "manual" } },
     "/settings": settingsAnswer,
     "PATCH /settings": {
       status: 200,
@@ -396,38 +406,25 @@ describe("the pages with a manual CP", () => {
   });
 
   layer(appTest("/plan", api.layer), { buildPerTest: true })("/plan", (it) => {
-    it.effect("plans the race power from the manual CP", () =>
+    it.effect("shows the CP of the prediction and the split powers as a share of it", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const goal = HtmlLocator.role("region", { name: "Race goal" });
         yield* play
-          .expect(Locator.inside(goal, Locator.className("rr-plan-cp")))
-          .toHaveText(/^Now220Target(?:\d+)Gap(?:0|[+\u2212]\d+)$/u);
-        yield* play.expect(Locator.inside(goal, Locator.text("288"))).toBeAbsent();
-        yield* play
-          .expect(
-            Locator.inside(
-              goal,
-              HtmlLocator.role("img", { name: /^Predicted 2:22:28 to 2:26:05,/u }),
-            ),
-          )
-          .toExist();
+          .expect(HtmlLocator.role("table", { name: "Goal needs" }))
+          .toHaveText(/CP W220/u);
         const plan = HtmlLocator.role("table", { name: "Race power plan" });
         yield* play.expect(Locator.inside(plan, Locator.text("Total and average"))).toExist();
-        const powers = play.root.all(Locator.inside(plan, Locator.className("rr-plan-power")));
-        const average = powers[powers.length - 1];
-        if (average === undefined) {
-          return expect.unreachable("the total row has a mean power");
-        }
-        const watts = Number.parseInt(Locator.textOf(average), 10);
+        const last = (className: string): number =>
+          Number.parseInt(
+            Arr.match(play.root.all(Locator.inside(plan, Locator.className(className))), {
+              onEmpty: () => "",
+              onNonEmpty: (cells) => Locator.textOf(Arr.lastNonEmpty(cells)),
+            }),
+            10,
+          );
+        const watts = last("rr-plan-power");
         expect(watts).toBeGreaterThan(0);
-        const shares = play.root.all(Locator.inside(plan, Locator.className("rr-plan-share")));
-        const totalShare = shares[shares.length - 1];
-        if (totalShare === undefined) {
-          return expect.unreachable("the total row has a share of the CP");
-        }
-        const share = Number.parseInt(Locator.textOf(totalShare), 10);
-        expect(Math.abs(share - (watts / 220) * 100)).toBeLessThanOrEqual(1);
+        expect(Math.abs(last("rr-plan-share") - (watts / 220) * 100)).toBeLessThanOrEqual(1);
       }),
     );
   });
@@ -484,6 +481,7 @@ describe("the run controls of a run review", () => {
               shoeId: sampleShoe.id,
               effort: 4,
               surface: "trail",
+              baseChangeSeq: sampleRun.changeSeq,
             },
           ]);
         }),
@@ -523,6 +521,7 @@ describe("the form requests", () => {
     effort: "",
     surface: "",
     note: "",
+    isRace: false,
   };
   const fullRunForm = {
     title: "Tempo",
@@ -531,6 +530,7 @@ describe("the form requests", () => {
     effort: "3",
     surface: "road",
     note: "Calm.",
+    isRace: true,
   };
 
   it("turns empty run fields into null and drops values outside the contract", () => {
@@ -541,6 +541,7 @@ describe("the form requests", () => {
       effort: "9",
       surface: "sand",
       note: " Windy. ",
+      isRace: false,
     };
     expect(runPatch(form, fullRunForm)).toStrictEqual({
       title: null,
@@ -549,6 +550,7 @@ describe("the form requests", () => {
       effort: null,
       surface: null,
       note: "Windy.",
+      isRace: false,
     });
     expect(runPatch(fullRunForm, emptyRunForm)).toStrictEqual({
       title: "Tempo",
@@ -557,6 +559,7 @@ describe("the form requests", () => {
       effort: 3,
       surface: "road",
       note: "Calm.",
+      isRace: true,
     });
   });
 

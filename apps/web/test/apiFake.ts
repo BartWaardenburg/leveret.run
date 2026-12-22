@@ -1,5 +1,6 @@
 import type { AccountDeletionStatus, AccountSession } from "@leveret/contract/Account";
 import type { TrainingPlan } from "@leveret/contract/Plan";
+import type { PredictionDocument } from "@leveret/contract/Prediction";
 import type { RecordsDocument } from "@leveret/contract/Records";
 import type { SavedRoute } from "@leveret/contract/Routes";
 import type { RunDetailDocument, RunSummary } from "@leveret/contract/Runs";
@@ -86,6 +87,10 @@ export const emptyWeek: Readonly<Record<string, Answer>> = {
   "/scheduled-runs": {
     status: 200,
     body: { version: 1, today: "2026-12-22", timeZone: "UTC", cpWatts: 288, runs: [] },
+  },
+  "/workouts/today": {
+    status: 200,
+    body: { version: 1, date: "2026-12-22", rulesVersion: "rules-v1", candidates: [] },
   },
 };
 
@@ -210,7 +215,7 @@ export const sampleRun: RunSummary = {
 export const runList: Answer = { status: 200, body: { version: 1, runs: [sampleRun] } };
 
 /** The detail of the sample run: 120 seconds of 1 Hz samples with a gap and a stop. */
-const runDetail: RunDetailDocument = {
+export const runDetail: RunDetailDocument = {
   version: 1,
   run: sampleRun,
   columns: {
@@ -334,6 +339,84 @@ export const samplePlan: TrainingPlan = {
   ],
   updatedAt: 1_797_000_000_000,
   changeSeq: 4,
+  revision: 4,
+};
+
+/** One prediction: `seconds` with a range of 3 percent on each side. */
+const predicted = (
+  distanceM: number,
+  seconds: number,
+  powerWatts: number,
+): PredictionDocument["standard"][number] => ({
+  distanceM,
+  seconds,
+  lowSeconds: seconds * 0.97,
+  highSeconds: seconds * 1.03,
+  powerWatts,
+  rangeSource: "own-races",
+  riegelSeconds: seconds + 60,
+  danielsSeconds: seconds + 90,
+});
+
+/** The prediction of a runner with the goal of `samplePlan`: 1:41:40, and 3 races of which 2 held. */
+export const samplePrediction: PredictionDocument = {
+  version: 1,
+  modelVersion: "prediction-v1",
+  computedAt: 1_797_000_000_000,
+  cpWatts: 288,
+  cpSource: "fitted",
+  ...(samplePlan.goalRace === null ? {} : { goalRace: samplePlan.goalRace }),
+  goal: predicted(21_097.5, 6100, 270),
+  target: { targetSeconds: 6000, requiredCpWatts: 293, gapWatts: 5, insideRange: true },
+  standard: [
+    predicted(5000, 1320, 297),
+    predicted(10_000, 2760, 288),
+    predicted(21_097.5, 6100, 270),
+    predicted(42_195, 12_900, 256),
+  ],
+  history: [],
+  backtest: {
+    raceCount: 3,
+    heldCount: 2,
+    medianAbsErrorPct: 2.1,
+    riegelMedianAbsErrorPct: 3.4,
+    danielsMedianAbsErrorPct: 3.9,
+    rows: [
+      {
+        date: "2026-06-14",
+        runId: "run_race_1",
+        distanceM: 10_000,
+        actualSeconds: 2820,
+        predictedSeconds: 2760,
+        lowSeconds: 2650,
+        highSeconds: 2870,
+        errorPct: 2.17,
+        held: true,
+      },
+      {
+        date: "2026-09-20",
+        runId: "run_race_2",
+        distanceM: 21_097.5,
+        actualSeconds: 6420,
+        predictedSeconds: 6120,
+        lowSeconds: 5900,
+        highSeconds: 6340,
+        errorPct: 4.9,
+        held: false,
+      },
+      {
+        date: "2026-10-18",
+        runId: "run_race_3",
+        distanceM: 5000,
+        actualSeconds: 1310,
+        predictedSeconds: 1320,
+        lowSeconds: 1280,
+        highSeconds: 1360,
+        errorPct: -0.76,
+        held: true,
+      },
+    ],
+  },
 };
 
 /** The answers of the API for a signed-in user. */
@@ -344,6 +427,7 @@ export const signedInRoutes: Readonly<Record<string, Answer>> = {
   [`/runs/${sampleRun.id}`]: { status: 200, body: runDetail },
   "/fitness": fitnessReport,
   "/plan": { status: 200, body: { version: 1, plan: null } },
+  "/prediction": { status: 200, body: samplePrediction },
   "/account/sessions": { status: 200, body: { version: 1, sessions: sampleSessions } },
   "/account/deletion": { status: 200, body: sampleDeletion },
 };

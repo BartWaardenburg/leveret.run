@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { RUN_DOCUMENT_VERSION } from "./Runs.ts";
 import { EpochMillis } from "./Time.ts";
 import { WorkoutFamily } from "./Workout.ts";
+import { EntityId } from "./Workouts.ts";
 
 const Version = Schema.Literal(RUN_DOCUMENT_VERSION).check(Schema.isInt());
 const NonNegativeKm = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
@@ -37,6 +38,12 @@ export type ShoeListDocument = typeof ShoeListDocument.Type;
 
 /** Request payload for `POST /shoes`. */
 export const CreateShoeRequest = Schema.Struct({
+  /**
+   * The identifier of the client for the new shoe. A repeat with the same
+   * content gives the stored shoe, and other content conflicts. The server
+   * makes an identifier when it is absent.
+   */
+  id: Schema.optionalKey(EntityId),
   brand: Schema.NonEmptyString,
   model: Schema.NonEmptyString,
   customName: Schema.optional(Schema.NullOr(Schema.String)),

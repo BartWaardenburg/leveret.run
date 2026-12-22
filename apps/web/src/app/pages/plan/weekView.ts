@@ -139,6 +139,21 @@ const linkButton = <M>(h: Html.H<M>, day: WeekDay, entry: WeekEntry, context: We
         .on("click", context.actions.link(day.date))
         .children("Link");
 
+/** The mark of a run that a generation of the plan does not change. */
+const lockMark = <M>(h: Html.H<M>) =>
+  h.span.class("rr-cal-lock").children(
+    h.svg.attrs({ viewBox: "0 0 16 16", "aria-hidden": "true" }).children(
+      h.rect.attrs({ x: "3", y: "7", width: "10", height: "7", rx: "1.5", fill: "currentColor" }),
+      h.path.attrs({
+        d: "M5 7V5a3 3 0 0 1 6 0v2",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "1.5",
+      }),
+    ),
+    h.span.class("rr-visually-hidden").children("Locked"),
+  );
+
 const entryCard = <M>(h: Html.H<M>, day: WeekDay, entry: WeekEntry, context: WeekContext<M>) =>
   h.div
     .key(entry.key)
@@ -155,6 +170,7 @@ const entryCard = <M>(h: Html.H<M>, day: WeekDay, entry: WeekEntry, context: Wee
                 h.span.class("rr-visually-hidden").children(`${FAMILY_NAMES[entry.family]} `),
               ],
           entryName(h, entry, context),
+          entry.scheduled?.locked === true ? lockMark(h) : null,
         ),
       entry.routeName === null ? null : h.div.class("rr-cal-route").children(entry.routeName),
       entry.state === "skipped" ? h.span.class("rr-cal-tag").children("Skipped") : null,

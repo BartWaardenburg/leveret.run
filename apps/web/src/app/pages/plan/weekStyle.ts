@@ -12,7 +12,7 @@ export const weekStyle = `
 .rr-cal-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .rr-cal-body { display: grid; grid-template-columns: minmax(0, 1fr) 18.5em; gap: 12px 20px; align-items: start; }
 .rr-cal-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.rr-cal-row h3 { margin: 0 0 8px; font-size: 13px; line-height: 16px; }
+.rr-cal-row h3 { margin: 0 0 8px; font-size: 13px; line-height: 1.231; }
 .rr-cal-row h3 span { margin-left: 6px; color: var(--color-muted); font-size: 12px; font-weight: 500; }
 .rr-cal-row ul { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .rr-cal-day { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 176px; padding: 10px 11px; border: 1px solid transparent; border-radius: 10px; background: var(--color-surface); }
@@ -20,24 +20,24 @@ export const weekStyle = `
 .rr-cal-day[data-state="planned"] { border: 1px dashed var(--color-tick); }
 .rr-cal-day[data-state="done"] { box-shadow: var(--shadow-card); }
 .rr-cal-day[aria-current="date"] { border: 1.5px dashed var(--color-olive); box-shadow: 0 0 0 4px #56633F1F; }
-.rr-cal-day-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; min-height: 18px; color: var(--color-muted); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
+.rr-cal-day-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; min-height: 18px; color: var(--color-muted); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
 .rr-cal-today { padding: 3px 6px; border-radius: 4px; background: var(--color-olive); color: var(--color-paper); font-weight: 600; }
 .rr-cal-rest { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 6px; color: var(--color-muted); }
 .rr-cal-entry { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; min-width: 0; }
 .rr-cal-entry + .rr-cal-entry { padding-top: 10px; border-top: 1px solid var(--color-hairline); }
 .rr-cal-title { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
-.rr-cal-name { min-width: 0; padding: 0; border: 0; background: none; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 18px; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
+.rr-cal-name { min-width: 0; padding: 0; border: 0; background: none; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 1.385; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
 .rr-cal-name:is(a, button:enabled):hover { color: var(--color-deep-olive); text-decoration: underline; }
 .rr-cal-entry[data-state="skipped"] .rr-cal-name { color: var(--color-muted); }
 .rr-cal-route { min-width: 0; color: var(--color-muted); font-size: 12px; overflow-wrap: anywhere; }
-.rr-cal-tag { color: var(--color-muted); font-size: var(--text-micro); font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 12px; text-transform: uppercase; }
+.rr-cal-tag { color: var(--color-muted); font-size: var(--text-micro); font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
 .rr-cal-values { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: auto; }
 .rr-cal-bar { display: flex; gap: 1px; height: 8px; border-radius: 2px; overflow: hidden; }
 .rr-cal-bar i { flex: 1 1 0; min-width: 1px; }
 .rr-cal-entry[data-state="skipped"] .rr-cal-bar { opacity: 0.4; }
-.rr-cal-volume :is(th, td) { padding: 1px 0 1px 6px; font-size: 12px; line-height: 16px; text-align: right; white-space: nowrap; }
+.rr-cal-volume :is(th, td) { padding: 1px 0 1px 6px; font-size: 12px; line-height: 1.333; text-align: right; white-space: nowrap; }
 .rr-cal-volume :is(th, td):first-child { padding-left: 0; color: var(--color-muted); text-align: left; }
-.rr-cal-volume thead th { color: var(--color-label); font-size: var(--text-micro); line-height: 12px; }
+.rr-cal-volume thead th { color: var(--color-label); font-size: var(--text-micro); line-height: 1.2; }
 .rr-cal-volume .rr-strong { font-weight: 600; }
 .rr-cal-choice { display: grid; gap: 12px; }
 .rr-cal-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.7em, 1fr)); gap: 12px; }

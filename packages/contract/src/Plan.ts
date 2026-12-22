@@ -4,7 +4,7 @@
  */
 import * as Schema from "effect/Schema";
 import { EpochMillis } from "./Time.ts";
-import { BaseRevision, Revision } from "./Workouts.ts";
+import { Revision } from "./Workouts.ts";
 
 /** Version of the training plan document. */
 export const PLAN_DOCUMENT_VERSION = 1;
@@ -103,8 +103,11 @@ export const PutTrainingPlanRequest = Schema.Struct({
   goalRace: Schema.NullOr(GoalRace),
   blockWeeks: Schema.Array(PlanBlockWeek),
   adaptations: Schema.Array(PlanAdaptation),
-  /** The revision that the change starts from. An absent value replaces each stored plan. */
-  baseRevision: BaseRevision,
+  /**
+   * The revision that the change starts from. 0 writes only when no plan
+   * exists. An absent value replaces each stored plan.
+   */
+  baseRevision: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 }).annotate({ identifier: "PutTrainingPlanRequest" });
 
 export type PutTrainingPlanRequest = typeof PutTrainingPlanRequest.Type;

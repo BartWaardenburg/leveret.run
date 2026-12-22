@@ -413,10 +413,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
         userStores
           .getByName(userId)
           .updateRun(runId, patch)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       deleteRun: (userId, runId) =>
         userStores
           .getByName(userId)
@@ -461,10 +458,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
         userStores
           .getByName(userId)
           .createShoe(id, input)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       updateShoe: (userId, shoeId, patch) =>
         userStores
           .getByName(userId)
@@ -485,10 +479,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
         userStores
           .getByName(userId)
           .createRoute(id, input)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       deleteRoute: (userId, routeId) =>
         userStores
           .getByName(userId)

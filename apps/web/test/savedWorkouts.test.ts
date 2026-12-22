@@ -382,7 +382,7 @@ describe("the plan of a workout from the builder", () => {
         yield* play.change(HtmlLocator.label("Date"), "1970-01-05");
         yield* play.change(HtmlLocator.label("Route"), sampleRoute.id);
         yield* play.click(button("Add to week"));
-        yield* play.expect(HtmlLocator.role("alert")).toHaveText("The API does not answer.");
+        yield* play.expect(HtmlLocator.role("alert")).toHaveText("Leveret does not answer.");
         yield* play.click(button("Retry"));
         yield* play.expect(status).toHaveText("Planned");
         const [first, second] = yield* bodiesOf(posted(planning));

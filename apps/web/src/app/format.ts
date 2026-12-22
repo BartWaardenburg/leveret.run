@@ -307,6 +307,21 @@ export const signedWhole = (value: number): string => {
   return whole > 0 ? `+${whole}` : `\u2212${Math.abs(whole)}`;
 };
 
+/** A signed number with one decimal and a true minus sign, such as `+1.0` or `−2.7`. */
+export const signedTenths = (value: number): string => {
+  const text = Math.abs(value).toFixed(1);
+  if (text === "0.0") {
+    return text;
+  }
+  return `${value > 0 ? "+" : "\u2212"}${text}`;
+};
+
 /** The change between two values as the runner reads them, so it agrees with their whole numbers. */
 export const wholeChange = (from: number, to: number): string =>
   signedWhole(Math.round(to) - Math.round(from));
+
+/** A signed time, such as `+1:40` or `−0:20`. */
+export const signedClock = (seconds: number): string => {
+  const whole = Math.round(seconds);
+  return whole === 0 ? "0:00" : `${whole > 0 ? "+" : "\u2212"}${clockText(Math.abs(whole))}`;
+};
