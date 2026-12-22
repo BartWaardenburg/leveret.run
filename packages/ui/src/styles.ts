@@ -312,7 +312,9 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-chart-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 10px; min-height: 20px; }
 .rr-readout { margin: 0 0 0 auto; font-size: 12.5px; color: var(--color-ink); font-variant-numeric: var(--font-numeric); white-space: nowrap; }
 .rr-readout em { font-style: normal; color: var(--color-muted); margin: 0 5px; }
-.rr-chart-hit { cursor: crosshair; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
+/* A browser ignores touch-action on an element inside a drawing, so the root of the drawing has it. */
+.rr-chart-select { touch-action: pan-y pinch-zoom; }
+.rr-chart-hit { cursor: crosshair; user-select: none; -webkit-user-select: none; }
 .rr-step-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 500; white-space: nowrap; }
 
 .rr-review-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 8px 0 0; font-size: 12.5px; color: var(--color-muted); }

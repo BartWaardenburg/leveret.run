@@ -20,6 +20,7 @@ import {
   TimeSeriesChartView,
 } from "../src/components/TimeSeriesChartView.ts";
 import { blockLines, WorkoutStripView } from "../src/components/WorkoutStripView.ts";
+import { reedRhythmStyle } from "../src/styles.ts";
 
 /** The attribute values of every element under a node, flattened. */
 const attributeValues = (node: Locator.Node): ReadonlyArray<string> => [
@@ -341,18 +342,33 @@ layer(TestHost.layer(), { buildPerTest: true })("the Effect UI views on the test
         yield* play.fire(pressed, "pointermove", at(1800, pointerType));
         yield* play.fire(HtmlLocator.role("img"), "pointerleave", at(1800, pointerType));
         yield* play.fire(pressed, "pointerup", at(3300, pointerType));
+        // The release of the pointer capture enters the slot under the pointer.
+        yield* play.fire(Locator.attr("data-slot", "146"), "pointerenter", at(3300, pointerType));
         expect(play.root.emitted).toStrictEqual([
           ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 1800 }),
           ChartEvents.SelectedRange({ startSeconds: 300, endSeconds: 3300 }),
         ]);
         // The label reads the end of the range.
         yield* play.expect(Locator.attr("data-readout")).toHaveText("55:00, 200 W");
+        yield* play.fire(Locator.attr("data-slot", "80"), "pointerenter", at(1820, pointerType));
+        yield* play.expect(Locator.attr("data-readout")).toHaveText("30:11, 200 W");
         play.root.setProps({ ...props, selection: { startSeconds: 300, endSeconds: 3300 } });
         yield* TestHost.settle;
         yield* play.expect(Locator.attr("data-selection", "300-3300")).toExist();
       }).pipe(Effect.provide(halfSize(1200))),
     );
   }
+
+  it.effect("TimeSeriesChartView leaves only the vertical scroll of a finger to the browser", () =>
+    Effect.gen(function* () {
+      const { play } = yield* dragChart(3600);
+      // The browser reads `touch-action` from the root of a drawing, not from its parts.
+      const root = play.root.get(HtmlLocator.role("img"));
+      expect(root.tag).toBe("svg");
+      expect(root.attrs?.["class"]).toBe("rr-chart-select");
+      expect(reedRhythmStyle).toContain(".rr-chart-select { touch-action: pan-y pinch-zoom; }");
+    }).pipe(Effect.provide(halfSize(1200))),
+  );
 
   it.effect("TimeSeriesChartView reads the ends of the run beside the plot", () =>
     Effect.gen(function* () {

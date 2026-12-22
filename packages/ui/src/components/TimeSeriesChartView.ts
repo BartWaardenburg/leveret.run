@@ -110,10 +110,10 @@ const Drag = Schema.Struct({
 
 type Drag = typeof Drag.Type;
 
-/** What the crosshair reads: a time slot under the pointer or the keys, or the exact second of a drag. */
+/** What the crosshair reads: a time slot under the pointer or the keys, or the exact second of a drag at `x`. */
 const Hover = UiSchema.TaggedEnum({
   Slot: { slot: Schema.Int },
-  Second: { second: Schema.Finite },
+  Second: { second: Schema.Finite, x: Schema.Finite },
 });
 
 /**
@@ -131,7 +131,7 @@ const ChartModel = Schema.Struct({
 type ChartModel = typeof ChartModel.Type;
 
 const ChartMessage = UiSchema.TaggedEnum({
-  Hovered: { slot: Schema.Int },
+  Hovered: { slot: Schema.Int, x: Schema.Finite },
   Pressed: { slot: Schema.Int, x: Schema.Finite },
   Measured: { left: Schema.Finite, width: Schema.Finite },
   Dragged: { x: Schema.Finite },
@@ -925,7 +925,7 @@ const followDrag = (
   const hover =
     range === null || drag.place === null
       ? Hover.Slot({ slot: drag.anchor })
-      : Hover.Second({ second: secondAtX(drag.place, drag.to, duration) });
+      : Hover.Second({ second: secondAtX(drag.place, drag.to, duration), x: drag.to });
   return {
     model: {
       ...model,
@@ -935,6 +935,14 @@ const followDrag = (
     event: range === null ? undoDrag(drag) : ChartEvents.SelectedRange(range),
   };
 };
+
+/**
+ * Tells if the pointer enters a slot at the place where its drag ended. The
+ * browser sends this event when the pressed slot releases the pointer. The
+ * crosshair keeps the exact second of the drag then.
+ */
+const isDragEnd = (hover: typeof Hover.Type | null, x: number): boolean =>
+  hover !== null && hover._tag === "Second" && hover.x === x;
 
 /** The sample that the crosshair reads. */
 const crosshairSample = (
@@ -997,7 +1005,7 @@ const hitSlots = (h: Html.H<typeof ChartMessage.Type>, frame: ChartFrame, drag: 
                 fill: "transparent",
                 "data-slot": String(slot),
               })
-              .on("pointerenter", ChartMessage.Hovered({ slot }))
+              .on("pointerenter", ({ x }) => ChartMessage.Hovered({ slot, x }))
               .on(
                 "pointerdown",
                 ({ button, x }) => (button === 0 ? ChartMessage.Pressed({ slot, x }) : undefined),
@@ -1107,8 +1115,12 @@ export const TimeSeriesChartView = Html.component({
 }).make({
   init: () => ({ hover: null, drag: null, keyAnchor: null }),
   update: {
-    Hovered: ($, { slot }) =>
-      $.set($.model.drag === null ? { ...$.model, hover: Hover.Slot({ slot }) } : $.model),
+    Hovered: ($, { slot, x }) =>
+      $.set(
+        $.model.drag !== null || isDragEnd($.model.hover, x)
+          ? $.model
+          : { ...$.model, hover: Hover.Slot({ slot }) },
+      ),
     Pressed: ($, { slot, x }) => {
       const lost = $.model.drag;
       const drag: Drag = {
@@ -1224,6 +1236,7 @@ export const TimeSeriesChartView = Html.component({
             frame.slots === 0
               ? {}
               : {
+                  class: "rr-chart-select",
                   tabindex: "0",
                   "aria-keyshortcuts":
                     "ArrowLeft ArrowRight Home End Shift+ArrowLeft Shift+ArrowRight Shift+Home Shift+End Escape",
