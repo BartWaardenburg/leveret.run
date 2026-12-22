@@ -50,7 +50,9 @@ final class MapNetwork {
     @ObservationIgnored var onChange: (@MainActor () -> Void)?
     @ObservationIgnored private let monitor = NWPathMonitor()
 
-    init() {
+    /// Without `followsPath`, the path changes only with ``update(connected:expensive:)``.
+    init(followsPath: Bool = true) {
+        guard followsPath else { return }
         monitor.pathUpdateHandler = { [weak self] path in
             let connected = path.status == .satisfied
             let expensive = path.isExpensive || path.isConstrained
@@ -63,7 +65,7 @@ final class MapNetwork {
         monitor.cancel()
     }
 
-    private func update(connected: Bool, expensive: Bool) {
+    func update(connected: Bool, expensive: Bool) {
         guard isConnected != connected || isExpensive != expensive else { return }
         if isConnected != connected { isConnected = connected }
         if isExpensive != expensive { isExpensive = expensive }

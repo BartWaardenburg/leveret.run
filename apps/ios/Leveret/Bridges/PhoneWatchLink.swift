@@ -136,7 +136,7 @@ final class PhoneWatchLink {
     private func sendContext() {
         guard let model, session.state.isActivated, session.state.hasCounterpart else { return }
         let account = PhoneWatchAccount(
-            userId: model.session?.userId, hasStoredServer: PhoneCredentials.serverURL != nil,
+            userId: model.session?.userId, hasStoredServer: PhoneCredentials.device.serverURL != nil,
             canReadStorage: UIApplication.shared.isProtectedDataAvailable
         )
         switch account {
