@@ -1,0 +1,101 @@
+import LeveretCore
+import SwiftUI
+import WidgetKit
+
+/// The small widget: the critical power, W′ and the form.
+struct FitnessWidget: Widget {
+    static let kind = "run.leveret.widget.fitness"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: Self.kind, provider: SnapshotTimeline()) { entry in
+            FitnessWidgetView(entry: entry)
+        }
+        .configurationDisplayName("Fitness")
+        .description("Your critical power, W\u{2032} and form.")
+        .supportedFamilies([.systemSmall])
+    }
+}
+
+struct FitnessWidgetView: View {
+    let entry: SnapshotEntry
+
+    var body: some View {
+        Group {
+            if let content = WidgetContent.fitness(snapshot: entry.snapshot) {
+                FitnessValuesView(content: content)
+            } else {
+                OpenLeveretView()
+            }
+        }
+        .dynamicTypeSize(.xSmall ... .accessibility1)
+        .containerBackground(Tokens.Colour.surface, for: .widget)
+        .widgetURL(URL(string: PhoneDeepLink.fitness.link))
+    }
+}
+
+/// The values of the fitness widget: the label row, the main number, a hairline and a two-row table.
+private struct FitnessValuesView: View {
+    let content: WidgetContent.Fitness
+
+    @ScaledMetric(relativeTo: .caption) private var markSize: CGFloat = 16
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 6) {
+                Text(content.cpLabel)
+                    .scaledFont(12, weight: .semibold)
+                    .foregroundStyle(Tokens.Colour.muted)
+                Spacer(minLength: 4)
+                if content.isDemo { DemoTag() }
+                LeveretLogo()
+                    .frame(width: markSize, height: markSize)
+                    .widgetAccentable()
+            }
+            Spacer(minLength: 2)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(content.cpValue)
+                    .scaledFont(34, weight: .bold)
+                    .foregroundStyle(Tokens.Colour.ink)
+                Text(content.cpUnit)
+                    .scaledFont(13)
+                    .foregroundStyle(Tokens.Colour.muted)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            Spacer(minLength: 4)
+            Rectangle()
+                .fill(Tokens.Colour.line)
+                .frame(height: 1)
+                .padding(.bottom, 6)
+            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
+                row(content.wPrime, colour: Tokens.Colour.deepHeather)
+                row(content.form, colour: Tokens.Colour.ink)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(content.accessibilityLabel)
+    }
+
+    private func row(_ row: WidgetContent.Row, colour: Color) -> some View {
+        GridRow {
+            Text(row.label)
+                .foregroundStyle(Tokens.Colour.muted)
+            Text(row.value)
+                .fontWeight(.semibold)
+                .foregroundStyle(colour)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .gridColumnAlignment(.trailing)
+        }
+        .scaledFont(12)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+}
+
+#Preview("Fitness", as: .systemSmall) {
+    FitnessWidget()
+} timeline: {
+    SnapshotEntry.sample()
+    SnapshotEntry(date: Date(), snapshot: nil)
+}

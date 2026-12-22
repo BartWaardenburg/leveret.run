@@ -11,4 +11,13 @@ extension PreparedStepKind {
         case .coolDown: Color(hex: DesignTokens.StepKind.coolDown)
         }
     }
+
+    /// The opacity of the block in a strip of one colour: work 1, warm-up and cool-down 0.7, recovery 0.4.
+    var monochromeOpacity: Double {
+        switch self {
+        case .work: 1
+        case .warmUp, .coolDown: 0.7
+        case .recovery: 0.4
+        }
+    }
 }

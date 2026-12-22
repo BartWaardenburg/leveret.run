@@ -4,7 +4,10 @@ import SwiftUI
 /// The Leveret A1 heavy-track mark from `design/logo-final/leveret-mark.svg`, on a light ground.
 ///
 /// Three filled tracks share one centre on the baseline: the inner arch and two ear tracks.
+/// With a `tint`, the three tracks use that colour at three opacities, for a dark ground such as the Live Activity.
 struct LeveretLogo: View {
+    var tint: Color?
+
     var body: some View {
         Canvas { context, size in
             let centre = (x: 23.46, y: 58.07)
@@ -48,9 +51,11 @@ struct LeveretLogo: View {
                 path.closeSubpath()
                 return path
             }
-            context.fill(arch(inner: 8.86, outer: 19.27), with: .color(Tokens.Colour.deepOlive))
-            context.fill(earTrack(inner: 22.35, outer: 28.91, bend: 66, ear: 31.31), with: .color(Tokens.Colour.olive))
-            context.fill(earTrack(inner: 31.99, outer: 38.54, bend: 40, ear: 34.21), with: .color(Color(hex: 0x6E7A4C)))
+            let colours = tint.map { [$0, $0.opacity(0.8), $0.opacity(0.6)] }
+                ?? [Tokens.Colour.deepOlive, Tokens.Colour.olive, Color(hex: 0x6E7A4C)]
+            context.fill(arch(inner: 8.86, outer: 19.27), with: .color(colours[0]))
+            context.fill(earTrack(inner: 22.35, outer: 28.91, bend: 66, ear: 31.31), with: .color(colours[1]))
+            context.fill(earTrack(inner: 31.99, outer: 38.54, bend: 40, ear: 34.21), with: .color(colours[2]))
         }
         .accessibilityHidden(true)
     }
