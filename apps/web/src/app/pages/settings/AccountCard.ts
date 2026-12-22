@@ -1,7 +1,7 @@
 /**
  * The account tab of the settings: the passkey and the active sessions
  * with a sign out for each other device, the privacy summary with the
- * export of all data, and the scheduled deletion of the account with its
+ * export of all data and the archives of the recordings, and the scheduled deletion of the account with its
  * 14-day grace period.
  */
 import {
@@ -9,6 +9,7 @@ import {
   AccountDeletionStatus,
   type AccountSession,
 } from "@leveret/contract/Account";
+import type { ExportArchive } from "@leveret/contract/AccountExport";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -16,18 +17,20 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { shortDayText } from "../../format.ts";
+import { fileSizeText, shortDayText } from "../../format.ts";
 import {
   ACCOUNT_EXPORT_HREF,
   AccountTag,
+  exportArchiveHref,
   GetAccountDeletion,
   GetSession,
   isOld,
   keptResult,
   LeveretClient,
   ListAccountSessions,
+  ListExportArchives,
   shownValue,
   userQueryArgs,
   writeFailureText,
@@ -274,15 +277,46 @@ const countText = (count: number, one: string, many: string): string =>
 const storedParts = (counts: AccountDeletionCounts): ReadonlyArray<string> => [
   countText(counts.runs, "run", "runs"),
   countText(counts.routes, "route", "routes"),
+  countText(counts.workouts, "workout", "workouts"),
+  countText(counts.scheduledRuns, "scheduled run", "scheduled runs"),
   countText(counts.stretches, "stretch", "stretches"),
   countText(counts.shoes, "shoe", "shoes"),
 ];
 
-/** The counts of the stored data, as `12 runs, 3 routes, 1 stretch, 2 shoes`. */
+/** The counts of the stored data, as `12 runs, 3 routes, 9 workouts`. */
 const storedText = (counts: AccountDeletionCounts): string => Arr.join(storedParts(counts), ", ");
 
+/** The name of an archive, as `Recordings 1 of 3`, or `Recordings` for the only one. */
+const archiveName = (archive: ExportArchive, count: number): string =>
+  count === 1 ? "Recordings" : `Recordings ${archive.index + 1} of ${count}`;
+
+/** One download link for each archive of the recordings, with its size. */
+const archiveLinks = <M>(h: Html.H<M>, archives: ReadonlyArray<ExportArchive>) =>
+  Arr.isReadonlyArrayEmpty(archives)
+    ? null
+    : h.ul
+        .class("rr-set-archives")
+        .children(
+          Arr.map(archives, (archive) =>
+            h.li
+              .key(String(archive.index))
+              .children(
+                h.a
+                  .attrs({ href: exportArchiveHref(archive), download: "" })
+                  .children(
+                    h.b(archiveName(archive, archives.length)),
+                    h.span(fileSizeText(archive.bytes)),
+                  ),
+              ),
+          ),
+        );
+
 /** The privacy card: what Leveret does not share, the stored data, and the export of all data. */
-const privacyCard = <M>(h: Html.H<M>, counts: AccountDeletionCounts | null) =>
+const privacyCard = <M>(
+  h: Html.H<M>,
+  counts: AccountDeletionCounts | null,
+  archives: View.Content<M> | null,
+) =>
   h.section
     .class("rr-set-card")
     .attr("aria-label", "Privacy & data")
@@ -320,6 +354,7 @@ const privacyCard = <M>(h: Html.H<M>, counts: AccountDeletionCounts | null) =>
               h.span("One JSON file with runs, routes, plan and shoes"),
             ),
         ),
+      archives,
     );
 
 /** The counts of the data that a deletion removes, as `12 runs, 3 routes, ...`. */
@@ -442,7 +477,7 @@ const deletionCard = (
 /**
  * The account tab: the passkey and the sessions of `GET /account/sessions`
  * with a sign out or unpair for each other device, the export
- * of all data from `GET /account/export`, and the deletion of the account
+ * of all data from `GET /account/export` with its archives, and the deletion of the account
  * with the counts of `GET /account/deletion`. A deletion needs two steps
  * and keeps a 14-day grace period, in which the runner can cancel it.
  */
@@ -458,6 +493,7 @@ export const AccountCard = Html.component({
   queries: {
     sessions: { query: ListAccountSessions, args: userQueryArgs },
     deletion: { query: GetAccountDeletion, args: userQueryArgs },
+    archives: { query: ListExportArchives, args: userQueryArgs },
   },
 })
   .make({
@@ -506,21 +542,29 @@ export const AccountCard = Html.component({
                   settingsTitle(h, "Account & sign-in"),
                   h.span.class("rr-set-chip").children("Passkey"),
                 ),
-              oldBanner(h, [h.queries.sessions]),
+              oldBanner(h, [h.queries.sessions], "sessions-old"),
               AsyncResult.match(keptResult(h.queries.sessions), {
                 onInitial: () => loading(h),
-                onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
+                onFailure: (failure) => readFailure(h, AsyncResult.error(failure), "sessions"),
                 onSuccess: ({ value }) =>
                   signInCard(h, value.sessions, model.revoking, isOld(h.queries.sessions)),
               }),
             ),
         ),
         h.div.class("rr-set-stack").children(
-          privacyCard(h, counts),
-          oldBanner(h, [h.queries.deletion]),
+          privacyCard(
+            h,
+            counts,
+            AsyncResult.match(keptResult(h.queries.archives), {
+              onInitial: () => loading(h),
+              onFailure: (failure) => readFailure(h, AsyncResult.error(failure), "archives"),
+              onSuccess: ({ value }) => archiveLinks(h, value.archives),
+            }),
+          ),
+          oldBanner(h, [h.queries.deletion, h.queries.archives], "data-old"),
           AsyncResult.match(keptResult(h.queries.deletion), {
             onInitial: () => loading(h),
-            onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
+            onFailure: (failure) => readFailure(h, AsyncResult.error(failure), "deletion"),
             onSuccess: ({ value }) => deletionCard(h, value, model.step, isOld(h.queries.deletion)),
           }),
           model.failure === null
@@ -535,6 +579,7 @@ export const AccountCard = Html.component({
       Layer.mergeAll(
         ListAccountSessions.layer,
         GetAccountDeletion.layer,
+        ListExportArchives.layer,
         RevokeSession.layer,
         ChangeDeletion.layer,
       ),

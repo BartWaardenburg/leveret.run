@@ -85,14 +85,18 @@ export const signInPrompt = <M>(h: Html.H<M>): Paragraph<M> =>
 
 /**
  * The state of a page when the API does not answer: the offline banner of
- * the Paper state design, with a button that reads the data again.
+ * the Paper state design, with a button that reads the data again. A component
+ * that can show two of them gives each its own `key`.
  */
-export const apiAlert = <M>(h: Html.H<M>): View.Content<M> =>
-  OfflineBanner(h, { key: "offline", props: { loss: "missing" } });
+export const apiAlert = <M>(h: Html.H<M>, key = "offline"): View.Content<M> =>
+  OfflineBanner(h, { key, props: { loss: "missing" } });
 
-/** The mark of old values: the banner with a button that reads the data again. */
-export const notRefreshed = <M>(h: Html.H<M>): View.Content<M> =>
-  OfflineBanner(h, { key: "not-refreshed", props: { loss: "old" } });
+/**
+ * The mark of old values: the banner with a button that reads the data again.
+ * A component that can show two of them gives each its own `key`.
+ */
+export const notRefreshed = <M>(h: Html.H<M>, key = "not-refreshed"): View.Content<M> =>
+  OfflineBanner(h, { key, props: { loss: "old" } });
 
 /**
  * The mark of a page or a card that shows old values, because the last read
@@ -101,7 +105,8 @@ export const notRefreshed = <M>(h: Html.H<M>): View.Content<M> =>
 export const oldBanner = <M>(
   h: Html.H<M>,
   results: ReadonlyArray<AsyncResult.AsyncResult<unknown, unknown>>,
-): View.Content<M> | null => (Arr.some(results, isOld) ? notRefreshed(h) : null);
+  key?: string,
+): View.Content<M> | null => (Arr.some(results, isOld) ? notRefreshed(h, key) : null);
 
 /** The state of a page while its data loads. */
 export const loading = <M>(h: Html.H<M>): Paragraph<M> =>
@@ -111,7 +116,8 @@ export const loading = <M>(h: Html.H<M>): Paragraph<M> =>
 export const readFailure = <M>(
   h: Html.H<M>,
   error: Option.Option<{ readonly _tag: string }>,
+  key?: string,
 ): View.Content<M> =>
   Option.exists(error, (value) => value._tag === "@leveret/web/SignedOut")
     ? signInPrompt(h)
-    : apiAlert(h);
+    : apiAlert(h, key);

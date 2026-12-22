@@ -5,6 +5,7 @@
  * provides: the service binding on the server, the `/api` proxy in the browser.
  */
 import { AccountDeletionStatus, AccountSessionsDocument } from "@leveret/contract/Account";
+import { type ExportArchive, ExportArchivesDocument } from "@leveret/contract/AccountExport";
 import { LeveretApi } from "@leveret/contract/Api";
 import {
   PasskeyLoginVerifyRequest,
@@ -154,6 +155,9 @@ export const runExportHref = (runId: string): string =>
 
 /** The browser path of the JSON archive of all data of the user. */
 export const ACCOUNT_EXPORT_HREF = "/api/account/export";
+
+/** The browser path of an archive of the account export. */
+export const exportArchiveHref = (archive: ExportArchive): string => `/api${archive.href}`;
 
 /**
  * The map tiles that the API serves. The manifest is public, so a page reads
@@ -500,6 +504,26 @@ export class ListMcpTokens extends Query.Service<ListMcpTokens>()("leveret/ListM
       const client = yield* LeveretClient;
       return ({ userId }) =>
         client.account.listMcpTokens().pipe(Effect.mapError(readError), asUser(userId));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The archives with the recordings and the samples of the runs of the user. */
+export class ListExportArchives extends Query.Service<ListExportArchives>()(
+  "leveret/ListExportArchives",
+  {
+    args: UserArgs,
+    success: ExportArchivesDocument,
+    error: ReadError,
+    staleTime: "30 seconds",
+    tags: [AccountTag, RunsTag, SessionTag],
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId }) =>
+        client.account.exportArchives().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }

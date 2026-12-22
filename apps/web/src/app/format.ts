@@ -310,3 +310,19 @@ export const signedWhole = (value: number): string => {
 /** The change between two values as the runner reads them, so it agrees with their whole numbers. */
 export const wholeChange = (from: number, to: number): string =>
   signedWhole(Math.round(to) - Math.round(from));
+
+/** The size of a file in decimal units, as `312 KB`, `8.4 MB` or `1.0 GB`. */
+export const fileSizeText = (bytes: number): string => {
+  const units = [
+    { unit: "GB", size: 1e9 },
+    { unit: "MB", size: 1e6 },
+    { unit: "KB", size: 1e3 },
+  ];
+  // The rounded number decides the unit, so 999,999 bytes are 1.0 MB and not 1000 KB.
+  const { unit, size } = Option.getOrElse(
+    Arr.findFirst(units, (each) => bytes >= each.size * 0.9995),
+    () => ({ unit: "B", size: 1 }),
+  );
+  const value = bytes / size;
+  return `${numberText(value, size >= 1e6 && value < 9.95 ? 1 : 0)} ${unit}`;
+};

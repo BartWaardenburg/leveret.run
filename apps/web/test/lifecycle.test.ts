@@ -35,6 +35,7 @@ import {
   apiRoutes,
   bodiesOf,
   prepareRoutes,
+  sampleArchives,
   sampleDeletion,
   samplePlan,
   sampleSessions,
@@ -791,6 +792,87 @@ describe("the account card of the settings", () => {
         }
       }),
     );
+
+    it.effect("links each archive of the recordings with its size", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+        yield* play.expect(Locator.className("rr-set-archives")).toExist();
+        const links = play.root.all(
+          Locator.inside(Locator.className("rr-set-archives"), HtmlLocator.role("link")),
+        );
+        expect(textsOf(links)).toStrictEqual([
+          "Recordings 1 of 384 MB",
+          "Recordings 2 of 31.0 GB",
+          "Recordings 3 of 3312 KB",
+        ]);
+        expect(Arr.map(links, (link) => link.attrs?.["href"])).toStrictEqual(
+          Arr.makeBy(3, (index) => `/api/account/export/files?archive=${index}`),
+        );
+      }),
+    );
+  });
+
+  const banners = Locator.inside(
+    Locator.className("rr-set-account"),
+    Locator.className("rr-banner"),
+  );
+
+  layer(
+    appTest(
+      "/settings",
+      apiRoutes({
+        ...prepareRoutes,
+        "/account/sessions": serverError,
+        "/account/deletion": serverError,
+        "/account/export/archives": serverError,
+      }).layer,
+    ),
+    { buildPerTest: true },
+  )("/settings without an answer for the account", (it) => {
+    it.effect("shows one banner for each part that did not load", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+        yield* play.expect(HtmlLocator.role("region", { name: "Privacy & data" })).toExist();
+        expect(textsOf(play.root.all(banners))).toStrictEqual(
+          Arr.makeBy(3, () => "The API does not answer.Try again"),
+        );
+      }),
+    );
+  });
+
+  layer(
+    appTest(
+      "/settings",
+      apiRoutes({
+        ...prepareRoutes,
+        "/account/sessions": [
+          { status: 200, body: { version: 1, sessions: sampleSessions } },
+          serverError,
+        ],
+        "GET /account/deletion": [{ status: 200, body: sampleDeletion }, serverError],
+        "/account/export/archives": [{ status: 200, body: sampleArchives }, serverError],
+        "DELETE /account/sessions/session_phone": {
+          status: 200,
+          body: { version: 1, revokedSessionId: "session_phone" },
+        },
+      }).layer,
+    ),
+    { buildPerTest: true },
+  )("/settings with an old account", (it) => {
+    it.effect("marks each part that shows old values", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Sign out iPhone" }));
+        yield* play.expect(Locator.attr("data-counts")).toExist();
+        expect(textsOf(play.root.all(banners))).toStrictEqual([
+          "Not refreshedRetry",
+          "Not refreshedRetry",
+        ]);
+      }),
+    );
   });
 
   const scheduled = { ...sampleDeletion, scheduledFor: "2026-12-31T08:00:00.000Z" };
@@ -815,7 +897,9 @@ describe("the account card of the settings", () => {
         const confirm = HtmlLocator.role("group", { name: "Delete account" });
         yield* play
           .expect(Locator.attr("data-counts"))
-          .toHaveText("12 runs, 1 route, 1 stretch, 2 shoes, 3 sessions");
+          .toHaveText(
+            "12 runs, 1 route, 3 workouts, 1 scheduled run, 1 stretch, 2 shoes, 3 sessions",
+          );
 
         yield* play.click(ask);
         yield* play.expect(confirm).toExist();
@@ -876,10 +960,10 @@ describe("the account card of the settings", () => {
         routes: 0,
         stretches: 2,
         shoes: 1,
-        workouts: 0,
-        scheduledRuns: 0,
+        workouts: 1,
+        scheduledRuns: 2,
         sessions: 1,
       }),
-    ).toBe("1 run, 0 routes, 2 stretches, 1 shoe, 1 session");
+    ).toBe("1 run, 0 routes, 1 workout, 2 scheduled runs, 2 stretches, 1 shoe, 1 session");
   });
 });
