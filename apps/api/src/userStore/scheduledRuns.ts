@@ -127,6 +127,35 @@ const readScheduledRun = <R>(
     return Option.isNone(first) ? null : yield* decodeScheduledRun(first.value);
   });
 
+/** The recorded run of a scheduled run. It is not in a JSON column, so it always decodes. */
+const RawLinkRow = Schema.Struct({
+  run_id: Schema.NullOr(Schema.String),
+});
+
+/** A row before a write. A row that does not decode takes only a delete. */
+type StoredRow =
+  | { readonly state: "none" }
+  | { readonly state: "readable"; readonly run: StoredScheduledRun }
+  | { readonly state: "unreadable"; readonly runId: string | undefined };
+
+/** Reads the row of a scheduled run before a write. A failure of the query still fails. */
+const readStoredRow = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+): Effect.Effect<StoredRow, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const first = Arr.head(yield* sql.exec("SELECT * FROM scheduled_runs WHERE id = ?", [id]));
+    if (Option.isNone(first)) {
+      return { state: "none" };
+    }
+    const run = yield* readableRow(first.value, decodeScheduledRun);
+    if (Option.isSome(run)) {
+      return { state: "readable", run: run.value };
+    }
+    const row = yield* decodeRow(RawLinkRow, "scheduledRuns.link", first.value);
+    return { state: "unreadable", runId: row.run_id ?? undefined };
+  });
+
 /** The `change_seq` of the delete of a scheduled run, or `null` for an identifier without a delete. */
 const readDeleteSeq = <R>(
   sql: UserStoreSql<R>,
@@ -388,7 +417,11 @@ const putOne = <R>(
     if ((yield* readDeleteSeq(sql, id)) !== null) {
       return yield* deleted(id);
     }
-    const stored = yield* readScheduledRun(sql, id);
+    const row = yield* readStoredRow(sql, id);
+    if (row.state === "unreadable") {
+      return yield* invalid(id, "the stored run does not read. Delete it and plan it again.");
+    }
+    const stored = row.state === "readable" ? row.run : null;
     if (stored !== null && isSameContent(request, stored)) {
       return;
     }
@@ -399,9 +432,22 @@ const putOne = <R>(
     yield* writeScheduledRun(sql, id, request, stored, nowMs);
   });
 
+const linkedRunOf = (row: StoredRow): string | undefined => {
+  switch (row.state) {
+    case "none":
+      return undefined;
+    case "readable":
+      return row.run.runId;
+    case "unreadable":
+      return row.runId;
+  }
+};
+
 /**
  * Deletes one run. The tombstone closes the identifier, also for a run that
  * the store never had, so a repeat of the delete never removes a later run.
+ * No list shows the revision of a row that does not decode, so the delete of
+ * such a row does not check it.
  */
 const deleteOne = <R>(
   sql: UserStoreSql<R>,
@@ -413,12 +459,12 @@ const deleteOne = <R>(
     if ((yield* readDeleteSeq(sql, id)) !== null) {
       return;
     }
-    const stored = yield* readScheduledRun(sql, id);
-    if (stored !== null && stored.revision !== baseRevision) {
+    const row = yield* readStoredRow(sql, id);
+    if (row.state === "readable" && row.run.revision !== baseRevision) {
       return yield* conflict(id);
     }
     const changeSeq = yield* incrementChangeSeq(sql);
-    yield* moveRunLink(sql, id, stored?.runId, undefined, changeSeq);
+    yield* moveRunLink(sql, id, linkedRunOf(row), undefined, changeSeq);
     yield* sql.exec("DELETE FROM scheduled_runs WHERE id = ?", [id]);
     yield* sql.exec(
       "INSERT INTO deleted_scheduled_runs (id, deleted_at, change_seq) VALUES (?, ?, ?)",

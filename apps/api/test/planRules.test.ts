@@ -340,3 +340,40 @@ describe("the zone of a new run", () => {
     }).pipe(Effect.scoped),
   );
 });
+
+describe("a scheduled run whose stored row does not decode", () => {
+  const CORRUPT = [
+    ["snapshot", "UPDATE scheduled_runs SET workout_json = '{' WHERE id = 's'"],
+    ["source", "UPDATE scheduled_runs SET source_json = '{}' WHERE id = 's'"],
+  ];
+
+  for (const [name = "", statement = ""] of CORRUPT) {
+    it.effect(`with a corrupt ${name} takes a delete and refuses a change`, () =>
+      Effect.gen(function* () {
+        const { call, sql } = yield* openPlanApi;
+        yield* call(FULL, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 2), null));
+        yield* Effect.orDie(recordRun(sql, runInput("run-1", "2026-12-21T07:00:00Z")));
+        const link = { type: "run" as const, runId: "run-1" };
+        yield* call(FULL, "PUT", "/scheduled-runs/s", runRequest("2026-12-21", null, { link }));
+        yield* Effect.orDie(sql.exec(statement));
+
+        const change = yield* call(
+          FULL,
+          "PUT",
+          "/scheduled-runs/s",
+          runRequest("2026-12-22", 1, { link }),
+        );
+        expect(change.status).toBe(400);
+
+        // No list shows the revision of this row, so the delete works with each one.
+        const removed = yield* call(FULL, "DELETE", "/scheduled-runs/s?baseRevision=7");
+        expect(removed.status).toBe(200);
+        expect(yield* Effect.orDie(sql.exec("SELECT id FROM scheduled_runs"))).toEqual([]);
+        expect(yield* Effect.orDie(sql.exec("SELECT scheduled_run_id FROM runs"))).toEqual([
+          { scheduled_run_id: null },
+        ]);
+        expect(yield* call(FULL, "DELETE", "/scheduled-runs/s?baseRevision=7")).toEqual(removed);
+      }).pipe(Effect.scoped),
+    );
+  }
+});
