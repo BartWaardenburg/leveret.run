@@ -23,13 +23,15 @@ public struct WatchPlanDocuments: Codable, Hashable, Sendable {
 
     public init() {}
 
-    public mutating func readNextRuns(_ json: Data, atMs time: Int64) {
-        nextRunsJSON = json
+    /// Stores a new answer. The runs and routes in `unreadable` stay as the earlier answer has them.
+    public mutating func readNextRuns(_ json: Data, atMs time: Int64, unreadable: UnreadablePlanItems = .init()) {
+        nextRunsJSON = unreadable.complete(nextRuns: json, from: nextRunsJSON)
         nextRunsReadAtMs = time
     }
 
-    public mutating func readRunSet(_ document: PreparedRunSetDocument, atMs time: Int64) {
-        runSet = document
+    /// Stores a new answer. The runs and routes in `unreadable` stay as the earlier answer has them.
+    public mutating func readRunSet(_ document: PreparedRunSetDocument, atMs time: Int64, unreadable: UnreadablePlanItems = .init()) {
+        runSet = unreadable.complete(document, from: runSet)
         runSetReadAtMs = time
     }
 

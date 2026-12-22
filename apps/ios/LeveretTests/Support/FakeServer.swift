@@ -12,6 +12,10 @@ struct FakeAccount {
     var deletedScheduled: Set<String> = []
     var routes: [RouteRecord] = []
     var shoes: [ShoeRecord] = []
+    var stretches: [StretchRecord] = []
+    var workouts: [SavedWorkout] = []
+    /// The items that the server stores and cannot read. Each list leaves them out and names them.
+    var unreadable: Set<String> = []
     /// The identifiers of deleted routes. The server never uses one again.
     var deletedRoutes: Set<String> = []
     var settings: SettingsRecord = .defaults
@@ -173,13 +177,25 @@ final class FakeServer: HTTPSending {
         let id = String(request.path.split(separator: "/").dropFirst().first ?? "")
         switch request.key {
         case "GET /auth/session": return try json(SessionInfo(userId: user, deviceId: "phone", expiresAt: 1_900_000_000_000))
-        case "GET /runs": return try json(["runs": account.runs])
-        case "GET /runs/next": return (Data(#"{"version":1,"runs":[]}"#.utf8), 200)
+        case "GET /runs": return try list("runs", account.runs, account)
+        case "GET /runs/next":
+            return try json(NextAnswer(runs: account.scheduled.filter { $0.status == .planned && !account.unreadable.contains($0.id) }.map {
+                .init(id: "sr.\($0.id).\($0.revision)", name: $0.name, date: $0.date)
+            }))
         case "GET /prepared-runs":
             preparedAnswers += 1
-            return try json(PreparedAnswer(generatedAt: 1_797_930_000_000 + preparedAnswers, today: Sample.today, runs: account.scheduled.filter { $0.status == .planned }.map {
-                .init(id: "sr.\($0.id).\($0.revision)", scheduledRunId: $0.id, name: $0.name, date: $0.date, family: "easy")
-            }))
+            let routes = account.routes.filter { !account.unreadable.contains($0.id) }.map {
+                PreparedAnswer.Route(id: $0.id, hash: "hash-\($0.id)", name: $0.name, distanceM: $0.distanceM, polyline: $0.polyline)
+            }
+            return try json(PreparedAnswer(generatedAt: 1_797_930_000_000 + preparedAnswers, today: Sample.today, runs: account.scheduled.filter {
+                $0.status == .planned && !account.unreadable.contains($0.id)
+            }.map { run in
+                let route = routes.first { $0.id == run.routeId }
+                return .init(
+                    id: "sr.\(run.id).\(run.revision)", scheduledRunId: run.id, name: run.name, date: run.date, family: "easy", routeId: route?.id,
+                    routeHash: route?.hash
+                )
+            }, routes: routes))
         case "GET /prediction": return try json(account.servedPrediction)
         case "POST /workouts/today":
             let date = try JSONDecoder().decode(DayBody.self, from: request.body).date
@@ -191,7 +207,7 @@ final class FakeServer: HTTPSending {
                 latestCpWatts: account.cpWatts, series: [FitnessPoint(date: Sample.today, load: load, fitness: 40, fatigue: 50, form: -10)], cpHistory: []
             ))
         case "GET /records": return try json(RecordsReport(year: 2026, distances: []))
-        case "GET /shoes": return try json(["shoes": account.shoes])
+        case "GET /shoes": return try list("shoes", account.shoes, account)
         case "POST /shoes":
             let new = try JSONDecoder().decode(ShoeBody.self, from: request.body)
             let shoe = ShoeRecord(
@@ -215,8 +231,8 @@ final class FakeServer: HTTPSending {
             guard !account.deletedRoutes.contains(route.id) else { return (Data("{}".utf8), 409) }
             account.routes.append(route)
             return try json(["route": route])
-        case "GET /stretches": return (Data(#"{"stretches":[]}"#.utf8), 200)
-        case "GET /routes": return try json(["routes": account.routes])
+        case "GET /stretches": return try list("stretches", account.stretches, account)
+        case "GET /routes": return try list("routes", account.routes, account)
         case "GET /settings": return try json(["settings": account.settings])
         case "PATCH /settings":
             let patch = try JSONDecoder().decode(SettingsBody.self, from: request.body)
@@ -237,12 +253,12 @@ final class FakeServer: HTTPSending {
                 revision: (account.plan?.revision ?? 0) + 1, generation: account.plan?.generation.map { _ in PlanGeneration(stale: true) }
             )
             return try json(TrainingPlanDocument(plan: account.plan))
-        case "GET /workouts": return (Data(#"{"workouts":[]}"#.utf8), 200)
+        case "GET /workouts": return try list("workouts", account.workouts, account)
         case "GET /workouts/catalogue": return (Data(#"{"templates":[]}"#.utf8), 200)
         case "GET /account/export": return (Data(#"{"version":1,"exportedAt":"2026-12-22T09:00:00.000Z","secret":"\#(user)"}"#.utf8), 200)
         case "GET /map/manifest":
             return try json(MapTileManifest(available: true, labels: false, tileUrlTemplate: nil, minZoom: 0, maxZoom: 15, bounds: nil, tilesetId: "tiles-1"))
-        case "GET /scheduled-runs": return try json(["runs": account.scheduled])
+        case "GET /scheduled-runs": return try list("runs", account.scheduled, account)
         case "POST /scheduled-runs/batch":
             let batch = try JSONDecoder().decode(Batch.self, from: request.body)
             // The server takes each operation of a batch or none.
@@ -352,13 +368,29 @@ final class FakeServer: HTTPSending {
     }
 
     private struct PreparedAnswer: Encodable {
-        struct Run: Encodable { let id, scheduledRunId, name, date, family: String; let steps: [String] = [] }
+        struct Run: Encodable { let id, scheduledRunId, name, date, family: String; let steps: [String] = []; let routeId, routeHash: String? }
+        struct Route: Encodable { let id, hash, name: String; let distanceM: Double; let polyline: String }
 
         let version = 2
         let generatedAt: Int
         let today: String
         let runs: [Run]
-        let routes: [String] = []
+        let routes: [Route]
+    }
+
+    private struct NextAnswer: Encodable {
+        struct Run: Encodable { let version = 1; let id, name, date: String; let steps: [String] = [] }
+
+        let version = 1
+        let runs: [Run]
+    }
+
+    /// A list without the unreadable items, which `unreadableIds` names.
+    private func list<Item: Encodable & Identifiable>(_ key: String, _ items: [Item], _ account: FakeAccount) throws -> (Data, Int) where Item.ID == String {
+        let unreadable = items.map(\.id).filter(account.unreadable.contains)
+        var document: [String: Any] = [key: try JSONSerialization.jsonObject(with: JSONEncoder().encode(items.filter { !unreadable.contains($0.id) }))]
+        if !unreadable.isEmpty { document["unreadableIds"] = unreadable }
+        return (try JSONSerialization.data(withJSONObject: document), 200)
     }
 
     private func json(_ value: some Encodable) throws -> (Data, Int) { (try JSONEncoder().encode(value), 200) }

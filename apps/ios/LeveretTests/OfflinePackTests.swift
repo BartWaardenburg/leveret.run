@@ -91,4 +91,36 @@ import Testing
             #expect(phone.model.packDownloadBlocker == nil)
         }
     }
+
+    @Test func anUnreadableRouteKeepsItsMapAndADeletedRouteLosesIt() async throws {
+        try await withPhone(session: session) { phone, server in
+            let folder = try storePack(in: accountFolder(phone))
+            await phone.model.start()
+            #expect(phone.model.storedPacks.map(\.name) == ["Alpha route"])
+
+            server.accounts["a"]?.unreadable = ["alpha-route"]
+            await phone.model.refresh()
+            #expect(phone.model.routes.map(\.id) == ["alpha-route"])
+            #expect(phone.model.storedPacks.map(\.name) == ["Alpha route"])
+            #expect(FileManager.default.fileExists(atPath: folder.path))
+            await phone.relaunch()
+            #expect(phone.model.routes.map(\.id) == ["alpha-route"] && phone.model.storedPacks.count == 1)
+
+            server.accounts["a"]?.routes = []
+            await phone.model.refresh()
+            #expect(phone.model.routes.isEmpty && phone.model.storedPacks.isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: folder.path))
+        }
+    }
+
+    /// The cache can lose a route that the phone still has a map of.
+    @Test func theMapOfAnUnreadableRouteStaysWithoutTheRoute() async throws {
+        try await withPhone(session: session) { phone, server in
+            let folder = try storePack(in: accountFolder(phone))
+            server.accounts["a"]?.unreadable = ["alpha-route"]
+            await phone.model.start()
+            #expect(phone.model.routes.isEmpty)
+            #expect(FileManager.default.fileExists(atPath: folder.path))
+        }
+    }
 }

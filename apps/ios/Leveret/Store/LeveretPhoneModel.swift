@@ -172,6 +172,8 @@ final class LeveretPhoneModel {
     @ObservationIgnored private var askedPrediction: PredictionFacts?
     /// The number of reads of the prediction that have no answer yet, without the reads of a refresh.
     private var newItemIds = NewItemIds()
+    /// The items of the last good answer for each list that the server could not read. They are not deleted.
+    private var unreadableIds: [AccountVersions.Document: Set<String>] = [:]
     private var predictionReads = 0
     /// The order of the writes and the refreshes. It decides whether a response, a detail or a total is current.
     private var versions = AccountVersions()
@@ -668,19 +670,22 @@ final class LeveretPhoneModel {
         guard epoch == sessionEpoch else { return nil }
 
         var intake = Intake(number: number)
-        apply(results.account.runs, .runs, &intake) { setRuns($0.sorted { $0.startedAt > $1.startedAt }) }
-        applyPrepared(next: results.next, set: results.set, &intake)
-        applySchedule(results.schedule, &intake)
+        // The prediction of this answer belongs to these runs, also when a later write keeps them out of the list.
+        let answeredRuns = results.account.runs.map { $0.items(keeping: runs) }
+        applyList(results.account.runs, .runs, earlier: runs, &intake) { setRuns($0.sorted { $0.startedAt > $1.startedAt }) }
+        applySchedule(results.schedule, range, &intake)
         applyLibrary(results.library, &intake)
         if let totals = results.account.totals {
             apply(totals.fitness, .fitness, &intake) { fitnessReport = $0; persist($0, "fitness", version: number) }
             apply(totals.records, .records, &intake) { recordsReport = $0; persist($0, "records", version: number) }
-            applyPrediction(totals.prediction, runs: ((try? results.account.runs.get()).map(RunRecord.predictionDigest)) ?? runsDigest, &intake)
+            applyPrediction(totals.prediction, runs: (try? answeredRuns.get()).map(RunRecord.predictionDigest) ?? runsDigest, &intake)
         }
-        apply(results.shoes, .shoes, &intake) { shoes = $0; persist(shoes, "shoes") }
+        applyList(results.shoes, .shoes, earlier: shoes, &intake) { shoes = $0; persist(shoes, "shoes") }
         var fetchedRoutes = false
-        apply(results.routes, .routes, &intake) { routes = $0; persist(routes, "routes"); fetchedRoutes = true }
-        apply(results.stretches, .stretches, &intake) { stretches = $0; persist(stretches, "stretches") }
+        applyList(results.routes, .routes, earlier: routes, &intake) { routes = $0; persist(routes, "routes"); fetchedRoutes = true }
+        // The documents of the watch follow the lists, which name the unreadable runs and routes.
+        applyPrepared(next: results.next, set: results.set, &intake)
+        applyList(results.stretches, .stretches, earlier: stretches, &intake) { stretches = $0; persist(stretches, "stretches") }
         apply(results.settings, .settings, &intake) { settings = $0; persist(settings, "settings") }
         applyPlan(results.plan, &intake)
         askedPrediction = predictionFacts
@@ -699,7 +704,7 @@ final class LeveretPhoneModel {
         }
         sharedStateDidChange()
         bridges?.accountDocumentsChanged()
-        if fetchedRoutes { await pruneOrphanPacks(routeIds: Set(routes.map(\.id))) }
+        if fetchedRoutes { await pruneOrphanPacks(routeIds: Set(routes.map(\.id)).union(unreadableIds[.routes] ?? [])) }
         guard epoch == sessionEpoch else { return nil }
         return intake.overtaken
     }
@@ -712,7 +717,7 @@ final class LeveretPhoneModel {
             let prediction: Result<PredictionDocument, PhoneAPIError>
         }
 
-        let runs: Result<[RunRecord], PhoneAPIError>
+        let runs: Result<ListAnswer<RunRecord>, PhoneAPIError>
         /// `nil` when the runs did not arrive. The phone then asks for no totals, because it cannot take them.
         let totals: Totals?
     }
@@ -1386,7 +1391,7 @@ final class LeveretPhoneModel {
             var intake = Intake(number: versions.beginRequest())
             let result = await Self.attempt { () async throws(PhoneAPIError) in try await api.scheduledRuns(from: range.from, to: range.to) }
             guard epoch == sessionEpoch else { return }
-            applySchedule(result, &intake)
+            applySchedule(result, range, &intake)
             if intake.failures.contains(.unauthorized) { signInRequired = true }
             sharedStateDidChange()
             reads += 1
@@ -1669,7 +1674,7 @@ final class LeveretPhoneModel {
               let edits = cache.load(PlanEditsMigration.StoredEdits.self, key: PlanEditsMigration.editsKey)?.value
         else { return }
         guard let serverRoutes = try? await api.routes(), epoch == sessionEpoch else { return }
-        let plan = PlanEditsMigration.plan(edits, today: today, routeIds: Set(serverRoutes.map(\.id)))
+        let plan = PlanEditsMigration.plan(edits, today: today, routeIds: Set(serverRoutes.items.map(\.id)).union(serverRoutes.unreadableIds))
         let outcome = await PlanEditsMigration.run(plan) { operations in
             guard epoch == sessionEpoch else { return .unavailable }
             do throws(PhoneAPIError) {
@@ -1704,21 +1709,27 @@ final class LeveretPhoneModel {
         }
     }
 
-    private func applySchedule(_ result: Result<ScheduledWindow, PhoneAPIError>, _ intake: inout Intake) {
+    private func applySchedule(
+        _ result: Result<ListAnswer<ScheduledRun>, PhoneAPIError>, _ range: (from: String, to: String), _ intake: inout Intake
+    ) {
         if case .failure = result, intake.number > versions.version(of: .scheduledRuns) { scheduleState = .failed }
-        apply(result, .scheduledRuns, &intake) {
-            lostRunIds.formUnion($0.runsLost(since: schedule).subtracting(planWrites.runIds))
+        applyList(result, .scheduledRuns, earlier: schedule?.runs ?? [], &intake) {
+            let window = ScheduledWindow(from: range.from, to: range.to, runs: $0)
+            lostRunIds.formUnion(window.runsLost(since: schedule).subtracting(planWrites.runIds))
             planWrites.recordRead()
-            schedule = $0
+            schedule = window
             scheduleState = .current
             persist(schedule, "scheduled-runs")
         }
     }
 
-    private func applyLibrary(_ result: Result<WorkoutLibrary, PhoneAPIError>, _ intake: inout Intake) {
+    private func applyLibrary(
+        _ result: Result<(saved: ListAnswer<SavedWorkout>, templates: [WorkoutTemplate]), PhoneAPIError>, _ intake: inout Intake
+    ) {
         if case .failure = result { workoutLibraryFailed = true }
-        apply(result, .workouts, &intake) {
-            workoutLibrary = $0
+        let templates = (try? result.get())?.templates ?? []
+        applyList(result.map(\.saved), .workouts, earlier: workoutLibrary?.saved ?? [], &intake) {
+            workoutLibrary = WorkoutLibrary(saved: $0, templates: templates)
             workoutLibraryFailed = false
             persist(workoutLibrary, "workouts")
         }
@@ -1728,9 +1739,12 @@ final class LeveretPhoneModel {
     private func applyPrepared(next: Result<Data?, PhoneAPIError>, set: Result<Data, PhoneAPIError>, _ intake: inout Intake) {
         let readAtMs = Int64(now().timeIntervalSince1970 * 1000)
         let before = watchPlan
-        apply(next, .nextRuns, &intake) { if let json = $0 { watchPlan.readNextRuns(json, atMs: readAtMs) } }
+        let unreadable = UnreadablePlanItems(
+            runIds: unreadableIds[.scheduledRuns] ?? [], routeIds: unreadableIds[.routes] ?? [], scheduled: schedule?.runs ?? []
+        )
+        apply(next, .nextRuns, &intake) { if let json = $0 { watchPlan.readNextRuns(json, atMs: readAtMs, unreadable: unreadable) } }
         apply(set, .preparedRunSet, &intake) {
-            if let document = PreparedRunSetDocument($0) { watchPlan.readRunSet(document, atMs: readAtMs) }
+            if let document = PreparedRunSetDocument($0) { watchPlan.readRunSet(document, atMs: readAtMs, unreadable: unreadable) }
         }
         if watchPlan != before { persist(watchPlan, "watch-plan") }
     }
@@ -2590,6 +2604,7 @@ final class LeveretPhoneModel {
         askedPrediction = nil
         predictionReads = 0
         newItemIds = NewItemIds()
+        unreadableIds = [:]
         conflictTimer?.cancel()
         conflictTimer = nil
         lostRunIds = []
@@ -2658,6 +2673,20 @@ final class LeveretPhoneModel {
             if versions.accept(document, from: intake.number) { update(value) } else { intake.overtaken = true }
         case let .failure(error):
             intake.failures.append(error)
+        }
+    }
+
+    /// Gives a good list to `update`, with the earlier item for each item that the server could not read.
+    private func applyList<Item: Identifiable & Sendable>(
+        _ result: Result<ListAnswer<Item>, PhoneAPIError>,
+        _ document: AccountVersions.Document,
+        earlier: [Item],
+        _ intake: inout Intake,
+        _ update: ([Item]) -> Void
+    ) where Item.ID == String {
+        apply(result, document, &intake) { answer in
+            unreadableIds[document] = answer.unreadableIds
+            update(answer.items(keeping: earlier))
         }
     }
 

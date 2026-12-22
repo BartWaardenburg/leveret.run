@@ -97,9 +97,9 @@ struct PhoneAPI: Sendable {
     /// `GET /routes`.
     ///
     /// The generated `SavedRoute` leaves out the nullable `elevation` and refuses the document of the server.
-    func routes() async throws(PhoneAPIError) -> [RouteRecord] {
+    func routes() async throws(PhoneAPIError) -> ListAnswer<RouteRecord> {
         let body: RoutesBody = try await request("GET", "/routes")
-        return body.routes
+        return ListAnswer(body.routes, unreadableIds: body.unreadableIds)
     }
 
     /// `DELETE /routes/:id`.
@@ -158,9 +158,9 @@ struct PhoneAPI: Sendable {
     // MARK: Scheduled runs
 
     /// `GET /scheduled-runs` for the days `from` to `to`.
-    func scheduledRuns(from: String, to: String) async throws(PhoneAPIError) -> ScheduledWindow {
+    func scheduledRuns(from: String, to: String) async throws(PhoneAPIError) -> ListAnswer<ScheduledRun> {
         let body: ScheduledRunsBody = try await request("GET", "/scheduled-runs?from=\(try Self.segment(from))&to=\(try Self.segment(to))")
-        return ScheduledWindow(from: from, to: to, runs: body.runs)
+        return ListAnswer(body.runs, unreadableIds: body.unreadableIds)
     }
 
     /// Sends the writes: one with `PUT` or `DELETE`, more with one batch that the server takes in full or not at all.
@@ -190,10 +190,10 @@ struct PhoneAPI: Sendable {
     }
 
     /// `GET /workouts/catalogue` and `GET /workouts`.
-    func workoutLibrary() async throws(PhoneAPIError) -> WorkoutLibrary {
+    func workoutLibrary() async throws(PhoneAPIError) -> (saved: ListAnswer<SavedWorkout>, templates: [WorkoutTemplate]) {
         let catalogue: CatalogueBody = try await request("GET", "/workouts/catalogue")
         let saved: SavedWorkoutsBody = try await request("GET", "/workouts")
-        return WorkoutLibrary(saved: saved.workouts, templates: catalogue.templates)
+        return (ListAnswer(saved.workouts, unreadableIds: saved.unreadableIds), catalogue.templates)
     }
 
     /// `GET /prepared-runs` as the server sends it. The watch decodes the runs and the routes itself.
@@ -206,9 +206,9 @@ struct PhoneAPI: Sendable {
     // MARK: JSON requests
 
     /// `GET /runs`.
-    func runs() async throws(PhoneAPIError) -> [RunRecord] {
+    func runs() async throws(PhoneAPIError) -> ListAnswer<RunRecord> {
         let body: RunsBody = try await request("GET", "/runs")
-        return body.runs
+        return ListAnswer(body.runs, unreadableIds: body.unreadableIds)
     }
 
     /// `GET /runs/:id`.
@@ -238,9 +238,9 @@ struct PhoneAPI: Sendable {
     }
 
     /// `GET /shoes`.
-    func shoes() async throws(PhoneAPIError) -> [ShoeRecord] {
+    func shoes() async throws(PhoneAPIError) -> ListAnswer<ShoeRecord> {
         let body: ShoesBody = try await request("GET", "/shoes")
-        return body.shoes
+        return ListAnswer(body.shoes, unreadableIds: body.unreadableIds)
     }
 
     /// `POST /shoes` with the brand, the model and the optional limit in one request. A repeat with the same `id` gives the stored shoe.
@@ -262,9 +262,9 @@ struct PhoneAPI: Sendable {
     }
 
     /// `GET /stretches`.
-    func stretches() async throws(PhoneAPIError) -> [StretchRecord] {
+    func stretches() async throws(PhoneAPIError) -> ListAnswer<StretchRecord> {
         let body: StretchesBody = try await request("GET", "/stretches")
-        return body.stretches
+        return ListAnswer(body.stretches, unreadableIds: body.unreadableIds)
     }
 
     /// `GET /settings`.
@@ -378,7 +378,7 @@ struct PhoneAPI: Sendable {
 
     private struct FitUpload: Encodable { var filename: String; var fitBase64: String; var timeZone: String }
     private struct TimeZonePatch: Encodable { var timeZone: String }
-    private struct ScheduledRunsBody: Decodable { var runs: [ScheduledRun] }
+    private struct ScheduledRunsBody: Decodable { var runs: [ScheduledRun]; var unreadableIds: [String]? }
     private struct ScheduledRunBody: Decodable { var run: ScheduledRun }
     private struct DeletedBody: Decodable { var deletedScheduledRunId: String }
     private struct BatchBody: Encodable { var operations: [ScheduledRunOperation] }
@@ -386,14 +386,14 @@ struct PhoneAPI: Sendable {
     /// Synthesized encoding leaves out a `nil` token.
     private struct GenerateBody: Encodable { var applyToken: String? }
     private struct CatalogueBody: Decodable { var templates: [WorkoutTemplate] }
-    private struct SavedWorkoutsBody: Decodable { var workouts: [SavedWorkout] }
-    private struct RunsBody: Decodable { var runs: [RunRecord] }
+    private struct SavedWorkoutsBody: Decodable { var workouts: [SavedWorkout]; var unreadableIds: [String]? }
+    private struct RunsBody: Decodable { var runs: [RunRecord]; var unreadableIds: [String]? }
     private struct RunBody: Decodable { var run: RunRecord }
-    private struct ShoesBody: Decodable { var shoes: [ShoeRecord] }
+    private struct ShoesBody: Decodable { var shoes: [ShoeRecord]; var unreadableIds: [String]? }
     private struct ShoeBody: Decodable { var shoe: ShoeRecord }
     private struct RouteBody: Decodable { var route: RouteRecord }
-    private struct RoutesBody: Decodable { var routes: [RouteRecord] }
-    private struct StretchesBody: Decodable { var stretches: [StretchRecord] }
+    private struct RoutesBody: Decodable { var routes: [RouteRecord]; var unreadableIds: [String]? }
+    private struct StretchesBody: Decodable { var stretches: [StretchRecord]; var unreadableIds: [String]? }
     private struct SettingsBody: Decodable { var settings: SettingsRecord }
     private struct ErrorBody: Decodable { var message: String?; var reason: String? }
     private struct NoBody: Encodable {}

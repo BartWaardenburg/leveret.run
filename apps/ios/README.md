@@ -134,6 +134,14 @@ When today has no run, the Today tab shows the workouts of `POST /workouts/today
 - `Add` makes the identifier of the run from the day and the Today screen, not from the workout. Two picks then never add two runs.
 - After a lost answer, the phone reads the schedule before the next `Add`. The second workout replaces the first one.
 
+## Unreadable items
+
+A list of the server names each item that the server could not read in `unreadableIds`. The item is not deleted.
+
+- `ListAnswer` in `swift/LeveretCore` keeps the item that the phone has. An absent item without a name is deleted.
+- The offline map of an unreadable route stays, also when the phone does not have the route.
+- `GET /prepared-runs` and `GET /runs/next` do not name the items that they leave out. `UnreadablePlanItems` takes these runs and routes from the earlier document, so the watch keeps them.
+
 ## Edits of a run, and new routes and shoes
 
 - An edit of a run sends the `changeSeq` of the run that the sheet opened with. After a conflict, the phone reads the run again.
