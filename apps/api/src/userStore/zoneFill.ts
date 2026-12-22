@@ -3,7 +3,7 @@
  * settings gives each of them its local date. Each stored value is then the
  * value of an ingest in that zone.
  */
-import { type DatedPowerCurve, fitCriticalPowerFromWindow } from "@leveret/models/CriticalPower";
+import type { DatedPowerCurve } from "@leveret/models/CriticalPower";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -16,6 +16,7 @@ import {
 } from "./schema.ts";
 import {
   decodeRow,
+  fittedCpWatts,
   migrateStore,
   readMetaInteger,
   recomputeFitnessDaily,
@@ -99,11 +100,6 @@ const readCurvePoints = <R>(
     }
     return pointsByRun;
   });
-
-const fittedCpWatts = (curves: ReadonlyArray<DatedPowerCurve>, date: string): number | null => {
-  const fit = fitCriticalPowerFromWindow(curves, date);
-  return fit.status === "fitted" ? Math.round(fit.cpWatts * 10) / 10 : null;
-};
 
 /** The first day that the fill changes: the earliest old or new day of a run without a zone. */
 const firstChangedDay = (

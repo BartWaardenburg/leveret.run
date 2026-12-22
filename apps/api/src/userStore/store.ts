@@ -381,6 +381,15 @@ const loadDatedPowerCurves = <R>(
     return curves;
   });
 
+/** The fitted critical power on a day with one decimal, or `null` for a refused fit. */
+export const fittedCpWatts = (
+  curves: ReadonlyArray<DatedPowerCurve>,
+  date: string,
+): number | null => {
+  const fit = fitCriticalPowerFromWindow(curves, date);
+  return fit.status === "fitted" ? Math.round(fit.cpWatts * 10) / 10 : null;
+};
+
 const resolveEffectiveCpForLoad = (
   leveretCpWatts: number | null,
   input: {
@@ -617,8 +626,7 @@ const insertRunAndUpdateFitness = <R>(
         })),
       },
     ];
-    const cpFit = fitCriticalPowerFromWindow(allCurves, runDate);
-    const leveretCpWatts = cpFit.status === "fitted" ? Math.round(cpFit.cpWatts * 10) / 10 : null;
+    const leveretCpWatts = fittedCpWatts(allCurves, runDate);
     const runLoad = computeStoredRunLoad(input, leveretCpWatts);
 
     yield* sql.exec(
@@ -1075,8 +1083,7 @@ const recomputeCpAndLoadFromDate = <R>(
       if (runDate < fromDate) {
         continue;
       }
-      const cpFit = fitCriticalPowerFromWindow(curves, runDate);
-      const nextCp = cpFit.status === "fitted" ? Math.round(cpFit.cpWatts * 10) / 10 : null;
+      const nextCp = fittedCpWatts(curves, runDate);
       yield* sql.exec(
         "UPDATE cp_history SET leveret_cp_watts = ?, change_seq = ? WHERE run_id = ?",
         [nextCp, changeSeq, row.id],
@@ -1218,8 +1225,7 @@ export const applyRunMetricsUpdate = <R>(
       yield* replaceRunDerivedTables(sql, runId, runDate, update);
 
       const curves = yield* loadDatedPowerCurves(sql);
-      const cpFit = fitCriticalPowerFromWindow(curves, runDate);
-      const leveretCpWatts = cpFit.status === "fitted" ? Math.round(cpFit.cpWatts * 10) / 10 : null;
+      const leveretCpWatts = fittedCpWatts(curves, runDate);
       const nextLoad = resolveUpdatedRunLoad(existing, update, leveretCpWatts);
 
       const nextOriginalSummary =
