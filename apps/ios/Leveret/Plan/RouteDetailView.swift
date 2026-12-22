@@ -40,29 +40,9 @@ struct RouteDetailView: View {
                 if !stretches.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Stretches", trailing: "\(stretches.count)")
-                        EqualColumnHeaders(labels: Self.stretchLabels)
-                        ForEach(stretches) { stretch in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(stretch.name).scaledFont(15, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    Spacer()
-                                    Sparkline(values: stretch.attempts.sorted { $0.date < $1.date }.map(\.elapsedSeconds), colour: Tokens.Colour.ochre)
-                                        .frame(width: 64, height: 20)
-                                }
-                                EqualColumns(texts: [
-                                    "\(Int(stretch.distanceM))",
-                                    RunFormat.shown(stretch.avgGradePct, digits: 1),
-                                    "\(stretch.attempts.count)",
-                                    stretch.bestSeconds.map { RunFormat.duration(seconds: $0) } ?? "-",
-                                ], labels: Self.stretchLabels) { index, text in
-                                    Text(text)
-                                        .scaledFont(15, weight: index == 3 ? .semibold : .regular)
-                                        .foregroundStyle(index == 3 ? Tokens.Colour.ink : Tokens.Colour.muted)
-                                }
-                            }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(stretchLabel(stretch))
+                        ColumnGroup {
+                            EqualColumnHeaders(labels: Self.stretchLabels)
+                            stretchRows(stretches)
                         }
                     }
                     .leveretCard()
@@ -139,6 +119,34 @@ struct RouteDetailView: View {
             .leveretCard()
         }
         .buttonStyle(.plain)
+    }
+
+    /// The rows of the stretches. The ideal width of a name is zero, so a long name wraps and does not stack the columns.
+    @ViewBuilder
+    private func stretchRows(_ stretches: [StretchRecord]) -> some View {
+        ForEach(stretches) { stretch in
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(stretch.name).scaledFont(15, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    Sparkline(values: stretch.attempts.sorted { $0.date < $1.date }.map(\.elapsedSeconds), colour: Tokens.Colour.ochre)
+                        .frame(width: 64, height: 20)
+                }
+                EqualColumns(texts: [
+                    "\(Int(stretch.distanceM))",
+                    RunFormat.shown(stretch.avgGradePct, digits: 1),
+                    "\(stretch.attempts.count)",
+                    stretch.bestSeconds.map { RunFormat.duration(seconds: $0) } ?? "-",
+                ], labels: Self.stretchLabels) { index, text in
+                    Text(text)
+                        .scaledFont(15, weight: index == 3 ? .semibold : .regular)
+                        .foregroundStyle(index == 3 ? Tokens.Colour.ink : Tokens.Colour.muted)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(stretchLabel(stretch))
+        }
     }
 
     /// The stretch for VoiceOver, with the units that the column headers show.

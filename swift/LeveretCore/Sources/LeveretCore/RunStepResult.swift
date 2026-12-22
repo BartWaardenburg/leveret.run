@@ -61,6 +61,15 @@ public struct RunStepResult: Codable, Hashable, Sendable, Identifiable {
         guard let low = plannedMinPowerW, let high = plannedMaxPowerW, low <= high else { return nil }
         return low...high
     }
+
+    /// The power target that every work step shares, or `nil` when one work step has no target or another target.
+    ///
+    /// A run without work steps has no shared target.
+    public static func sharedWorkTarget(_ steps: [RunStepResult]) -> ClosedRange<Double>? {
+        let work = steps.filter { $0.kind == .work }
+        guard let first = work.first?.plannedPowerRange else { return nil }
+        return work.allSatisfy({ $0.plannedPowerRange == first }) ? first : nil
+    }
 }
 
 extension RunStepResult {

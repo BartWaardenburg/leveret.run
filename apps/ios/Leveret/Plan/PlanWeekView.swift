@@ -112,10 +112,10 @@ private struct BlockWeekCard: View {
                 GlassPill("Adapt", systemImage: "calendar.badge.exclamationmark", action: onAdapt)
                     .fixedSize()
             }
-            HStack(alignment: .firstTextBaseline, spacing: 24) {
+            AdaptiveRow {
                 Readout(value: "\(Int(week.loadBudget))", label: "Load budget")
                 Readout(value: RunFormat.fixed(week.longRunKm, digits: 1), unit: "km", label: "Long run")
-                Spacer()
+                Spacer(minLength: 0)
             }
         }
         .leveretCard()

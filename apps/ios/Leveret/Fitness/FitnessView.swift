@@ -10,7 +10,7 @@ struct FitnessView: View {
         ScrollView {
             VStack(spacing: PhoneLayout.gutter) {
                 CriticalPowerCard()
-                if let series = model.fitness?.series, let last = series.last {
+                if let series = fitnessSeries, let last = series.last {
                     FormCard(series: series, last: last)
                     WeeklyLoadCard(series: series)
                 }
@@ -43,6 +43,15 @@ struct FitnessView: View {
                     .accessibilityLabel("Settings")
             }
         }
+    }
+
+    /// The fitness series of the API, carried to today with a rest day for each day after its newest day.
+    ///
+    /// Without the rest days, fitness, fatigue and form would show the values of the last day with a run.
+    private var fitnessSeries: [FitnessModel.Day]? {
+        guard let series = model.fitness?.series, !series.isEmpty else { return nil }
+        let days = series.map { FitnessModel.Day(date: $0.date, load: $0.load, fitness: $0.fitness, fatigue: $0.fatigue, form: $0.form) }
+        return FitnessModel.extended(days, through: model.today)
     }
 }
 
@@ -150,26 +159,33 @@ private struct CriticalPowerCard: View {
 }
 
 /// Fitness, fatigue and form of today from the fitness series, with the change of fitness over 6 weeks.
+///
+/// The change shows only when the series holds the day 6 weeks before today.
 private struct FormCard: View {
-    let series: [FitnessPoint]
-    let last: FitnessPoint
+    let series: [FitnessModel.Day]
+    let last: FitnessModel.Day
 
     var body: some View {
-        let earlier = series.dropLast(42).last ?? series.first ?? last
-        let change = Int(last.fitness.rounded()) - Int(earlier.fitness.rounded())
         AdaptiveRow {
-            Readout(value: "\(Int(last.fitness.rounded()))", label: "Fitness, \(PlanAdaptationModel.signed(Double(change))) in 6 wk")
+            Readout(value: "\(Int(last.fitness.rounded()))", label: fitnessLabel)
             Readout(value: "\(Int(last.fatigue.rounded()))", label: "Fatigue, 7-day load")
             Readout(value: PlanAdaptationModel.signed(last.form.rounded()), label: "Form")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .leveretCard()
     }
+
+    private var fitnessLabel: String {
+        guard let change = FitnessModel.fitnessChange(series, overDays: 42) else { return "Fitness" }
+        return "Fitness, \(PlanAdaptationModel.signed(last.fitness.rounded() - (last.fitness - change).rounded())) in 6 wk"
+    }
 }
 
-/// The load of each of the last 6 weeks as bars, with the ISO week under each bar. The current week is dark.
+/// The load of each of the last 6 weeks as bars, with the ISO week under each bar.
+///
+/// The last full week is dark. The current week is not over, so its bar has the pale `currentBar` colour.
 private struct WeeklyLoadCard: View {
-    let series: [FitnessPoint]
+    let series: [FitnessModel.Day]
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -206,7 +222,7 @@ private struct WeeklyLoadCard: View {
                         .scaledFont(12, weight: .medium)
                         .foregroundStyle(Tokens.Colour.ink)
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(isCurrent ? Tokens.Colour.line : (week.id == weeks.dropLast().last?.id ? Tokens.Colour.deepOlive : Tokens.Colour.olive.opacity(0.55)))
+                        .fill(isCurrent ? Tokens.Colour.currentBar : (week.id == weeks.dropLast().last?.id ? Tokens.Colour.deepOlive : Tokens.Colour.olive.opacity(0.55)))
                         .frame(height: max(3, 56 * week.load / highest))
                     Text("W\(WeekLabel.isoWeekNumber(epochDay: week.id))")
                         .scaledFont(11)
@@ -219,8 +235,8 @@ private struct WeeklyLoadCard: View {
         }
     }
 
-    /// The summed load of the last 6 weeks, oldest first.
-    private static func weeks(_ series: [FitnessPoint]) -> [WeekLoad] {
+    /// The summed load of the last 6 weeks, oldest first. The newest week holds the newest day of the series, which is today.
+    private static func weeks(_ series: [FitnessModel.Day]) -> [WeekLoad] {
         guard let lastDay = series.last.flatMap({ IsoDay.epochDay($0.date) }) else { return [] }
         let current = WeekLabel.weekStart(epochDay: lastDay)
         var sums: [Int: Double] = [:]

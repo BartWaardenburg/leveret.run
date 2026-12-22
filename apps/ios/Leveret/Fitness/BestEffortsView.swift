@@ -113,7 +113,7 @@ private struct ProgressionCard: View {
                 .frame(height: 180)
                 .accessibilityLabel("Record progression")
             } else {
-                Text("One effort so far").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
+                Text(points.isEmpty ? "No effort yet" : "One effort so far").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
             }
         }
         .leveretCard()
@@ -129,6 +129,9 @@ private struct RankedCard: View {
     let distanceM: Int
     let efforts: [EffortRecord]
 
+    /// The width of the place column, such as `#5`. It scales with the text size, so the place stays on one line.
+    @ScaledMetric(relativeTo: .subheadline) private var placeWidth: CGFloat = 28
+
     var body: some View {
         let ranked = BestEfforts.ranked(efforts)
         VStack(alignment: .leading, spacing: 12) {
@@ -136,41 +139,47 @@ private struct RankedCard: View {
             if ranked.isEmpty {
                 Text("No effort yet").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
             } else {
-                EqualColumnHeaders(labels: Self.labels)
-                    .padding(.leading, Self.placeWidth + 8)
-            }
-            ForEach(ranked) { row in
-                NavigationLink(value: row.record.runId) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("#\(row.rank)")
-                            .scaledFont(15, weight: .semibold)
-                            .foregroundStyle(row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.muted)
-                            .frame(width: Self.placeWidth, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 4) {
-                            EqualColumns(texts: [
-                                RunFormat.duration(seconds: row.record.elapsedSeconds),
-                                row.rank == 1 ? "-" : RunFormat.signedDuration(seconds: row.gapSeconds),
-                                RunFormat.pace(secondsPerKm: row.record.secondsPerKm),
-                                DayText.short(row.record.date),
-                            ], labels: Self.labels) { index, text in
-                                Text(text)
-                                    .scaledFont(index == 0 ? 17 : 13, weight: index == 0 ? .semibold : .regular)
-                                    .foregroundStyle(index == 0 ? Tokens.Colour.ink : Tokens.Colour.muted)
-                            }
-                            HairlineBar(fraction: row.barFraction, colour: row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.olive.opacity(0.55), height: 5)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(spoken(row))
+                ColumnGroup(spacing: 12) {
+                    EqualColumnHeaders(labels: Self.labels)
+                        .padding(.leading, placeWidth + 8)
+                    rows(ranked)
                 }
-                .buttonStyle(.plain)
             }
         }
         .leveretCard()
     }
 
-    private static let placeWidth: CGFloat = 28
+    @ViewBuilder
+    private func rows(_ ranked: [RankedEffort]) -> some View {
+        ForEach(ranked) { row in
+            NavigationLink(value: row.record.runId) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("#\(row.rank)")
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.muted)
+                        .frame(width: placeWidth, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 4) {
+                        EqualColumns(texts: [
+                            RunFormat.duration(seconds: row.record.elapsedSeconds),
+                            row.rank == 1 ? "-" : RunFormat.signedDuration(seconds: row.gapSeconds),
+                            RunFormat.pace(secondsPerKm: row.record.secondsPerKm),
+                            DayText.short(row.record.date),
+                        ], labels: Self.labels) { index, text in
+                            Text(text)
+                                .scaledFont(index == 0 ? 17 : 13, weight: index == 0 ? .semibold : .regular)
+                                .foregroundStyle(index == 0 ? Tokens.Colour.ink : Tokens.Colour.muted)
+                        }
+                        HairlineBar(fraction: row.barFraction, colour: row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.olive.opacity(0.55), height: 5)
+                    }
+                }
+                .contentShape(Rectangle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken(row))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     private static let labels = ["Time", "Gap", "Pace /km", "Date"]
 
     private func spoken(_ row: RankedEffort) -> String {

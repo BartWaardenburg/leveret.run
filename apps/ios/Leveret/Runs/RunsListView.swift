@@ -219,7 +219,7 @@ private struct RunRow: View {
             DayText.start(run),
             run.displayTitle,
             run.family?.title,
-            "\(RunFormat.distance(meters: run.distanceM, unit: unit)) \(unit.rawValue)",
+            "\(RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2)) \(unit.rawValue)",
             RunFormat.duration(seconds: Double(run.durationSec)),
             run.averagePowerW.map { "\(Int($0)) watts" },
         ].compactMap { $0 }.joined(separator: ", ")

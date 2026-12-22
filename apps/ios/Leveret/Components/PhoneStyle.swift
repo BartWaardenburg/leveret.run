@@ -113,7 +113,9 @@ struct SectionTitle: View {
     }
 }
 
-/// Views side by side, such as readouts. At the accessibility text sizes the views stack, so no number shrinks or clips.
+/// Views side by side, such as readouts.
+///
+/// The views stack at the accessibility text sizes and when one line is too narrow for them, so no number clips.
 struct AdaptiveRow<Content: View>: View {
     var spacing: CGFloat = 24
     @ViewBuilder let content: Content
@@ -122,11 +124,18 @@ struct AdaptiveRow<Content: View>: View {
 
     var body: some View {
         if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 12) { content }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            stacked
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: spacing) { content }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: spacing) { content }
+                stacked
+            }
         }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 12) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -145,6 +154,7 @@ struct Readout: View {
                     .scaledFont(size, weight: .semibold)
                     .foregroundStyle(Tokens.Colour.ink)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                 if let unit {
                     Text(unit)
                         .scaledFont(13, weight: .medium)
@@ -323,9 +333,9 @@ enum DayText {
         "\(dayMonthYear(date)) at \(clock(date))"
     }
 
-    /// The start of a run, for example `Tue 15 Dec at 06:42`.
+    /// The start of a run, for example `Tue 15 Dec at 06:42`. The day and the time are both in the time zone of the phone.
     static func start(_ run: RunRecord) -> String {
-        "\(short(run.day)) at \(clock(run.startDate))"
+        LocalMoment.start(epochMs: run.startedAt, timeZone: .current)
     }
 
     /// The short weekday of a day number, for example `Mon`.

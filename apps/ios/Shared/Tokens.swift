@@ -40,6 +40,9 @@ enum Tokens {
         static let deepHeather = Tokens.tone(DesignTokens.Palette.deepHeather, dark: 0xD7A3C9)
         /// Wheat, `#D4A857`. Warm-up blocks.
         static let wheat = Color(hex: DesignTokens.Palette.wheat)
+        /// The bar of a period that is not over yet, such as the current week. Light: line, `#E3D6C1`.
+        /// Dark: `#7A7165`, with a contrast of 3.4 to 1 on the dark surface `#211F1C`.
+        static let currentBar = Tokens.tone(DesignTokens.Palette.line, dark: DesignTokens.Palette.label)
         /// The shadow of a card: ink in light mode, none in dark mode, so dark cards stay matte.
         static let cardShadow = Tokens.tone(0x2E2A24, dark: 0x000000, darkOpacity: 0)
     }

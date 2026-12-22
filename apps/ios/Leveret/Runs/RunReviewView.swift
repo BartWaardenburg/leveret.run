@@ -373,10 +373,9 @@ private struct RepBreakdown: View {
         .leveretCard()
     }
 
-    /// The power target of the work steps, for example `285-300 W`, when all work steps share one target.
+    /// The power target of the work steps, for example `285-300 W`, when every work step has this one target.
     private func target(_ rows: [RunStepResult]) -> String? {
-        let ranges = Set(rows.compactMap { $0.plannedPowerRange.map { "\(Int($0.lowerBound.rounded()))-\(Int($0.upperBound.rounded())) W" } })
-        return ranges.count == 1 ? ranges.first : nil
+        RunStepResult.sharedWorkTarget(rows).map { "\(Int($0.lowerBound.rounded()))-\(Int($0.upperBound.rounded())) W" }
     }
 }
 

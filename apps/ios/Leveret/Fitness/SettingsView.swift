@@ -170,6 +170,7 @@ private struct ShoeColumnsHeader: View {
     let title: String
 
     private var widths = ShoeColumnWidths()
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(title: String) {
         self.title = title
@@ -179,11 +180,13 @@ private struct ShoeColumnsHeader: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
             Spacer()
-            Group {
-                ColumnLabel(text: "Km").frame(width: widths.km, alignment: .trailing)
-                ColumnLabel(text: "Limit").frame(width: widths.limit, alignment: .trailing)
+            if !typeSize.isAccessibilitySize {
+                Group {
+                    ColumnLabel(text: "Km").frame(width: widths.km, alignment: .trailing)
+                    ColumnLabel(text: "Limit").frame(width: widths.limit, alignment: .trailing)
+                }
+                .accessibilityHidden(true)
             }
-            .accessibilityHidden(true)
         }
         .textCase(nil)
     }
@@ -193,35 +196,77 @@ private struct ShoeRow: View {
     let shoe: ShoeRecord
 
     private var widths = ShoeColumnWidths()
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(shoe: ShoeRecord) {
         self.shoe = shoe
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            ShoeSilhouette(shoe: shoe).frame(width: 64, height: 28)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(shoe.name).scaledFont(16, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
-                    Spacer()
-                    Text("\(Int(shoe.totalKm))")
-                        .foregroundStyle(Tokens.Colour.ink)
-                        .frame(width: widths.km, alignment: .trailing)
-                    Text(shoe.limitKm.map { "\(Int($0))" } ?? "-")
-                        .foregroundStyle(Tokens.Colour.muted)
-                        .frame(width: widths.limit, alignment: .trailing)
-                }
-                .scaledFont(14)
-                if let wear = shoe.wear {
-                    HairlineBar(fraction: wear, colour: wear >= 0.9 ? Tokens.Colour.deepHeather : Tokens.Colour.olive)
-                }
+        Group {
+            if typeSize.isAccessibilitySize {
+                stacked
+            } else {
+                columns
             }
         }
         .padding(.vertical, 4)
         .opacity(shoe.isRetired ? 0.6 : 1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
+    }
+
+    /// The name and the kilometers on one line, with the kilometers in the columns of the header.
+    private var columns: some View {
+        HStack(spacing: 12) {
+            ShoeSilhouette(shoe: shoe).frame(width: 64, height: 28)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    name
+                        .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    Text("\(Int(shoe.totalKm))")
+                        .foregroundStyle(Tokens.Colour.ink)
+                        .frame(width: widths.km, alignment: .trailing)
+                    Text(limitText)
+                        .foregroundStyle(Tokens.Colour.muted)
+                        .frame(width: widths.limit, alignment: .trailing)
+                }
+                .scaledFont(14)
+                wearBar
+            }
+        }
+    }
+
+    /// At the accessibility sizes: the full name, then one line for the kilometers and one line for the limit.
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            name
+            Group {
+                LabelledValue(label: "Km") { Text("\(Int(shoe.totalKm))").foregroundStyle(Tokens.Colour.ink) }
+                LabelledValue(label: "Limit") { Text(limitText).foregroundStyle(Tokens.Colour.muted) }
+            }
+            .scaledFont(14)
+            wearBar
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var name: some View {
+        Text(shoe.name)
+            .scaledFont(16, weight: .semibold)
+            .foregroundStyle(Tokens.Colour.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var limitText: String {
+        shoe.limitKm.map { "\(Int($0))" } ?? "-"
+    }
+
+    @ViewBuilder private var wearBar: some View {
+        if let wear = shoe.wear {
+            HairlineBar(fraction: wear, colour: wear >= 0.9 ? Tokens.Colour.deepHeather : Tokens.Colour.olive)
+        }
     }
 
     private var spoken: String {
