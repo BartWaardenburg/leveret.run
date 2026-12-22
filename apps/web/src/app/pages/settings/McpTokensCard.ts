@@ -279,11 +279,15 @@ export const McpTokensCard = Html.component({
     failure: Schema.NullOr(Schema.String),
   }),
   message: McpMessage,
-  // After Back or Forward, no command waits for the answer of a write.
-  restore: (model) =>
-    model.busy._tag === "Idle"
-      ? model
-      : { ...model, busy: { _tag: "Idle" as const }, failure: NO_ANSWER },
+  // The browser keeps this state in its history, which must never hold the
+  // text of a token. After Back or Forward, no command waits for the answer of
+  // a write.
+  restore: (model) => ({
+    ...model,
+    secret: null,
+    copied: false,
+    ...(model.busy._tag === "Idle" ? {} : { busy: { _tag: "Idle" as const }, failure: NO_ANSWER }),
+  }),
   queries: { tokens: { query: ListMcpTokens, args: userQueryArgs } },
 })
   .make({
