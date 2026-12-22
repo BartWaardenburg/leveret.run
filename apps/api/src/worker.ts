@@ -1,5 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { InternalError } from "@leveret/contract/Errors";
+import { InternalError, PlanRefusedError } from "@leveret/contract/Errors";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -53,6 +53,10 @@ import { makeWeatherKit, noWeather, weatherKitConfig } from "./weather/WeatherKi
 /** Keeps a refused plan write for the client. Another failure of the store is internal. */
 const planStoreFailure = (error: unknown): PlanWriteError | InternalError =>
   Schema.is(PlanWriteError)(error) ? error : new InternalError({ message: String(error) });
+
+/** Keeps the reason why a race has no plan, and a refused plan write. */
+const generationFailure = (error: unknown): PlanRefusedError | PlanWriteError | InternalError =>
+  Schema.is(PlanRefusedError)(error) ? error : planStoreFailure(error);
 
 /** The hourly cron of the account purge, at minute 17 to stay off the top of the hour. */
 const ACCOUNT_PURGE_CRON = "17 * * * *";
@@ -288,6 +292,19 @@ export default class Api extends Cloudflare.Worker<Api>()(
         userStores
           .getByName(userId)
           .getPreparedSource(nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      generatePlan: (userId, applyToken, nowMs) =>
+        userStores
+          .getByName(userId)
+          .generatePlan(applyToken, nowMs)
+          .pipe(Effect.mapError(generationFailure), Effect.provideContext(context)),
+      suggestForDay: (userId, date, nowMs) =>
+        userStores
+          .getByName(userId)
+          .suggestForDay(date, nowMs)
           .pipe(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
@@ -565,10 +582,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
         userStores
           .getByName(userId)
           .putPlan(input, nowMs)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       getAccountDeletion: (userId) =>
         userStores
           .getByName(userId)

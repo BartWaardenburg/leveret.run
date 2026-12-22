@@ -19,6 +19,8 @@ import { WorkoutValidationError } from "./Errors.ts";
 export interface RunnerPhysiology {
   readonly cpWatts: number;
   readonly wPrimeJoules: number;
+  /** Meters per second for each watt. It gives the duration of a distance step above critical power. */
+  readonly speedPerWatt?: number;
 }
 
 const isPositiveFinite = (value: number): boolean => Number.isFinite(value) && value > 0;
@@ -172,6 +174,20 @@ const flattenElements = (
     return flattened;
   });
 
+/** The duration of a step with a power target, or `null` when nothing tells it. */
+const durationOf = (
+  { end }: WorkoutStep,
+  targetWatts: number,
+  { speedPerWatt }: RunnerPhysiology,
+): number | null => {
+  if (end.type === "seconds") {
+    return end.seconds;
+  }
+  return end.type === "meters" && speedPerWatt !== undefined && isPositiveFinite(speedPerWatt)
+    ? end.meters / (speedPerWatt * targetWatts)
+    : null;
+};
+
 const advanceWPrimeBalance = (
   step: WorkoutStep,
   stepIndex: number,
@@ -183,13 +199,14 @@ const advanceWPrimeBalance = (
     return Effect.succeed(wPrimeBalance);
   }
 
-  if (step.end.type !== "seconds") {
+  const durationSec = durationOf(step, targetWatts, physiology);
+  if (durationSec === null) {
     if (targetWatts > physiology.cpWatts) {
       return Effect.fail(
         new WorkoutValidationError({
           code: "above-cp-requires-duration",
           message:
-            "Steps above critical power must have a fixed duration in seconds to verify W' feasibility.",
+            "A step above critical power needs a duration, or a distance and the speed of the runner, to verify W' feasibility.",
           stepIndex,
           stepName: step.name,
         }),
@@ -198,7 +215,6 @@ const advanceWPrimeBalance = (
     return Effect.succeed(wPrimeBalance);
   }
 
-  const durationSec = step.end.seconds;
   if (targetWatts > physiology.cpWatts) {
     const excessWatts = targetWatts - physiology.cpWatts;
     if (durationSec >= physiology.wPrimeJoules / excessWatts) {

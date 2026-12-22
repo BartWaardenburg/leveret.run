@@ -1289,6 +1289,10 @@ extension Components {
             public var status: Components.Schemas.ScheduledRunStatus
             /// - Remark: Generated from `#/components/schemas/StoredScheduledRun/runId`.
             public var runId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/StoredScheduledRun/origin`.
+            public var origin: Components.Schemas.ScheduledRunOrigin?
+            /// - Remark: Generated from `#/components/schemas/StoredScheduledRun/locked`.
+            public var locked: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/StoredScheduledRun/revision`.
             public var revision: Swift.Int
             /// - Remark: Generated from `#/components/schemas/StoredScheduledRun/updatedAt`.
@@ -1306,6 +1310,8 @@ extension Components {
             ///   - routeId:
             ///   - status:
             ///   - runId:
+            ///   - origin:
+            ///   - locked:
             ///   - revision:
             ///   - updatedAt:
             ///   - changeSeq:
@@ -1318,6 +1324,8 @@ extension Components {
                 routeId: Swift.String? = nil,
                 status: Components.Schemas.ScheduledRunStatus,
                 runId: Swift.String? = nil,
+                origin: Components.Schemas.ScheduledRunOrigin? = nil,
+                locked: Swift.Bool? = nil,
                 revision: Swift.Int,
                 updatedAt: Swift.Int64,
                 changeSeq: Swift.Int
@@ -1330,6 +1338,8 @@ extension Components {
                 self.routeId = routeId
                 self.status = status
                 self.runId = runId
+                self.origin = origin
+                self.locked = locked
                 self.revision = revision
                 self.updatedAt = updatedAt
                 self.changeSeq = changeSeq
@@ -1343,6 +1353,8 @@ extension Components {
                 case routeId
                 case status
                 case runId
+                case origin
+                case locked
                 case revision
                 case updatedAt
                 case changeSeq
@@ -1381,6 +1393,14 @@ extension Components {
                     Swift.String.self,
                     forKey: .runId
                 )
+                self.origin = try container.decodeIfPresent(
+                    Components.Schemas.ScheduledRunOrigin.self,
+                    forKey: .origin
+                )
+                self.locked = try container.decodeIfPresent(
+                    Swift.Bool.self,
+                    forKey: .locked
+                )
                 self.revision = try container.decode(
                     Swift.Int.self,
                     forKey: .revision
@@ -1402,11 +1422,18 @@ extension Components {
                     "routeId",
                     "status",
                     "runId",
+                    "origin",
+                    "locked",
                     "revision",
                     "updatedAt",
                     "changeSeq"
                 ])
             }
+        }
+        /// - Remark: Generated from `#/components/schemas/ScheduledRunOrigin`.
+        @frozen public enum ScheduledRunOrigin: String, Codable, Hashable, Sendable, CaseIterable {
+            case user = "user"
+            case plan = "plan"
         }
         /// - Remark: Generated from `#/components/schemas/ScheduledRunStatus`.
         @frozen public enum ScheduledRunStatus: String, Codable, Hashable, Sendable, CaseIterable {
@@ -3251,6 +3278,10 @@ extension Components {
             public var updatedAt: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/TrainingPlan/changeSeq`.
             public var changeSeq: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/TrainingPlan/revision`.
+            public var revision: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/TrainingPlan/generation`.
+            public var generation: Components.Schemas.PlanGeneration?
             /// Creates a new `TrainingPlan`.
             ///
             /// - Parameters:
@@ -3258,22 +3289,30 @@ extension Components {
             ///   - adaptations:
             ///   - updatedAt:
             ///   - changeSeq:
+            ///   - revision:
+            ///   - generation:
             public init(
                 blockWeeks: [Components.Schemas.PlanBlockWeek],
                 adaptations: [Components.Schemas.PlanAdaptation],
                 updatedAt: Swift.Int64,
-                changeSeq: Swift.Int
+                changeSeq: Swift.Int,
+                revision: Swift.Int? = nil,
+                generation: Components.Schemas.PlanGeneration? = nil
             ) {
                 self.blockWeeks = blockWeeks
                 self.adaptations = adaptations
                 self.updatedAt = updatedAt
                 self.changeSeq = changeSeq
+                self.revision = revision
+                self.generation = generation
             }
             public enum CodingKeys: String, CodingKey {
                 case blockWeeks
                 case adaptations
                 case updatedAt
                 case changeSeq
+                case revision
+                case generation
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -3293,11 +3332,81 @@ extension Components {
                     Swift.Int.self,
                     forKey: .changeSeq
                 )
+                self.revision = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .revision
+                )
+                self.generation = try container.decodeIfPresent(
+                    Components.Schemas.PlanGeneration.self,
+                    forKey: .generation
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "blockWeeks",
                     "adaptations",
                     "updatedAt",
-                    "changeSeq"
+                    "changeSeq",
+                    "revision",
+                    "generation"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PlanGeneration`.
+        public struct PlanGeneration: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlanGeneration/generatedAt`.
+            public var generatedAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/PlanGeneration/rulesVersion`.
+            public var rulesVersion: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PlanGeneration/revision`.
+            public var revision: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/PlanGeneration/stale`.
+            public var stale: Swift.Bool
+            /// Creates a new `PlanGeneration`.
+            ///
+            /// - Parameters:
+            ///   - generatedAt:
+            ///   - rulesVersion:
+            ///   - revision:
+            ///   - stale:
+            public init(
+                generatedAt: Swift.Int64,
+                rulesVersion: Swift.String,
+                revision: Swift.Int,
+                stale: Swift.Bool
+            ) {
+                self.generatedAt = generatedAt
+                self.rulesVersion = rulesVersion
+                self.revision = revision
+                self.stale = stale
+            }
+            public enum CodingKeys: String, CodingKey {
+                case generatedAt
+                case rulesVersion
+                case revision
+                case stale
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.generatedAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .generatedAt
+                )
+                self.rulesVersion = try container.decode(
+                    Swift.String.self,
+                    forKey: .rulesVersion
+                )
+                self.revision = try container.decode(
+                    Swift.Int.self,
+                    forKey: .revision
+                )
+                self.stale = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .stale
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "generatedAt",
+                    "rulesVersion",
+                    "revision",
+                    "stale"
                 ])
             }
         }
@@ -4401,6 +4510,599 @@ extension Components {
             case full = "full"
             case watch = "watch"
         }
+        /// - Remark: Generated from `#/components/schemas/PlanRefusedErrorEncoded`.
+        public struct PlanRefusedErrorEncoded: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlanRefusedErrorEncoded/_tag`.
+            @frozen public enum _TagPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case _commat_leveretContractPlanRefusedError = "@leveret/contract/PlanRefusedError"
+            }
+            /// - Remark: Generated from `#/components/schemas/PlanRefusedErrorEncoded/_tag`.
+            public var _tag: Components.Schemas.PlanRefusedErrorEncoded._TagPayload
+            /// - Remark: Generated from `#/components/schemas/PlanRefusedErrorEncoded/reason`.
+            @frozen public enum ReasonPayload: String, Codable, Hashable, Sendable, CaseIterable {
+                case noGoal = "no-goal"
+                case raceInPast = "race-in-past"
+                case raceTooFar = "race-too-far"
+                case noCp = "no-cp"
+                case invalidDate = "invalid-date"
+            }
+            /// - Remark: Generated from `#/components/schemas/PlanRefusedErrorEncoded/reason`.
+            public var reason: Components.Schemas.PlanRefusedErrorEncoded.ReasonPayload
+            /// - Remark: Generated from `#/components/schemas/PlanRefusedErrorEncoded/message`.
+            public var message: Swift.String
+            /// Creates a new `PlanRefusedErrorEncoded`.
+            ///
+            /// - Parameters:
+            ///   - _tag:
+            ///   - reason:
+            ///   - message:
+            public init(
+                _tag: Components.Schemas.PlanRefusedErrorEncoded._TagPayload,
+                reason: Components.Schemas.PlanRefusedErrorEncoded.ReasonPayload,
+                message: Swift.String
+            ) {
+                self._tag = _tag
+                self.reason = reason
+                self.message = message
+            }
+            public enum CodingKeys: String, CodingKey {
+                case _tag
+                case reason
+                case message
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self._tag = try container.decode(
+                    Components.Schemas.PlanRefusedErrorEncoded._TagPayload.self,
+                    forKey: ._tag
+                )
+                self.reason = try container.decode(
+                    Components.Schemas.PlanRefusedErrorEncoded.ReasonPayload.self,
+                    forKey: .reason
+                )
+                self.message = try container.decode(
+                    Swift.String.self,
+                    forKey: .message
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "_tag",
+                    "reason",
+                    "message"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse`.
+        public struct GeneratePlanResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/version`.
+            public var version: Components.Schemas.GeneratePlanResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/rulesVersion`.
+            public var rulesVersion: Swift.String
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/applied`.
+            public var applied: Swift.Bool
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/applyToken`.
+            public var applyToken: Swift.String
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/weeks`.
+            public var weeks: [Components.Schemas.PlanWeekDiff]
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/added`.
+            public var added: [Components.Schemas.PlanRun]
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/changed`.
+            public var changed: [Components.Schemas.PlanRunChange]
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/removed`.
+            public var removed: [Components.Schemas.PlanRun]
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanResponse/plan`.
+            public var plan: Components.Schemas.GeneratedPlan
+            /// Creates a new `GeneratePlanResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - rulesVersion:
+            ///   - applied:
+            ///   - applyToken:
+            ///   - weeks:
+            ///   - added:
+            ///   - changed:
+            ///   - removed:
+            ///   - plan:
+            public init(
+                version: Components.Schemas.GeneratePlanResponse.VersionPayload,
+                rulesVersion: Swift.String,
+                applied: Swift.Bool,
+                applyToken: Swift.String,
+                weeks: [Components.Schemas.PlanWeekDiff],
+                added: [Components.Schemas.PlanRun],
+                changed: [Components.Schemas.PlanRunChange],
+                removed: [Components.Schemas.PlanRun],
+                plan: Components.Schemas.GeneratedPlan
+            ) {
+                self.version = version
+                self.rulesVersion = rulesVersion
+                self.applied = applied
+                self.applyToken = applyToken
+                self.weeks = weeks
+                self.added = added
+                self.changed = changed
+                self.removed = removed
+                self.plan = plan
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case rulesVersion
+                case applied
+                case applyToken
+                case weeks
+                case added
+                case changed
+                case removed
+                case plan
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.GeneratePlanResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.rulesVersion = try container.decode(
+                    Swift.String.self,
+                    forKey: .rulesVersion
+                )
+                self.applied = try container.decode(
+                    Swift.Bool.self,
+                    forKey: .applied
+                )
+                self.applyToken = try container.decode(
+                    Swift.String.self,
+                    forKey: .applyToken
+                )
+                self.weeks = try container.decode(
+                    [Components.Schemas.PlanWeekDiff].self,
+                    forKey: .weeks
+                )
+                self.added = try container.decode(
+                    [Components.Schemas.PlanRun].self,
+                    forKey: .added
+                )
+                self.changed = try container.decode(
+                    [Components.Schemas.PlanRunChange].self,
+                    forKey: .changed
+                )
+                self.removed = try container.decode(
+                    [Components.Schemas.PlanRun].self,
+                    forKey: .removed
+                )
+                self.plan = try container.decode(
+                    Components.Schemas.GeneratedPlan.self,
+                    forKey: .plan
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "rulesVersion",
+                    "applied",
+                    "applyToken",
+                    "weeks",
+                    "added",
+                    "changed",
+                    "removed",
+                    "plan"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/GeneratedPlan`.
+        public struct GeneratedPlan: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/GeneratedPlan/goalRace`.
+            public var goalRace: Components.Schemas.GoalRace
+            /// - Remark: Generated from `#/components/schemas/GeneratedPlan/blockWeeks`.
+            public var blockWeeks: [Components.Schemas.PlanBlockWeek]
+            /// - Remark: Generated from `#/components/schemas/GeneratedPlan/adaptations`.
+            public var adaptations: [Components.Schemas.PlanAdaptation]
+            /// - Remark: Generated from `#/components/schemas/GeneratedPlan/updatedAt`.
+            public var updatedAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/GeneratedPlan/changeSeq`.
+            public var changeSeq: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/GeneratedPlan/revision`.
+            public var revision: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/GeneratedPlan/generation`.
+            public var generation: Components.Schemas.PlanGeneration?
+            /// Creates a new `GeneratedPlan`.
+            ///
+            /// - Parameters:
+            ///   - goalRace:
+            ///   - blockWeeks:
+            ///   - adaptations:
+            ///   - updatedAt:
+            ///   - changeSeq:
+            ///   - revision:
+            ///   - generation:
+            public init(
+                goalRace: Components.Schemas.GoalRace,
+                blockWeeks: [Components.Schemas.PlanBlockWeek],
+                adaptations: [Components.Schemas.PlanAdaptation],
+                updatedAt: Swift.Int64,
+                changeSeq: Swift.Int,
+                revision: Swift.Int? = nil,
+                generation: Components.Schemas.PlanGeneration? = nil
+            ) {
+                self.goalRace = goalRace
+                self.blockWeeks = blockWeeks
+                self.adaptations = adaptations
+                self.updatedAt = updatedAt
+                self.changeSeq = changeSeq
+                self.revision = revision
+                self.generation = generation
+            }
+            public enum CodingKeys: String, CodingKey {
+                case goalRace
+                case blockWeeks
+                case adaptations
+                case updatedAt
+                case changeSeq
+                case revision
+                case generation
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.goalRace = try container.decode(
+                    Components.Schemas.GoalRace.self,
+                    forKey: .goalRace
+                )
+                self.blockWeeks = try container.decode(
+                    [Components.Schemas.PlanBlockWeek].self,
+                    forKey: .blockWeeks
+                )
+                self.adaptations = try container.decode(
+                    [Components.Schemas.PlanAdaptation].self,
+                    forKey: .adaptations
+                )
+                self.updatedAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .updatedAt
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
+                )
+                self.revision = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .revision
+                )
+                self.generation = try container.decodeIfPresent(
+                    Components.Schemas.PlanGeneration.self,
+                    forKey: .generation
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "goalRace",
+                    "blockWeeks",
+                    "adaptations",
+                    "updatedAt",
+                    "changeSeq",
+                    "revision",
+                    "generation"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PlanRun`.
+        public struct PlanRun: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlanRun/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PlanRun/date`.
+            public var date: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PlanRun/source`.
+            public var source: Components.Schemas.WorkoutSource
+            /// - Remark: Generated from `#/components/schemas/PlanRun/name`.
+            public var name: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PlanRun/family`.
+            public var family: Components.Schemas.WorkoutFamily
+            /// - Remark: Generated from `#/components/schemas/PlanRun/totals`.
+            public var totals: Components.Schemas.PlannedTotals
+            /// Creates a new `PlanRun`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - date:
+            ///   - source:
+            ///   - name:
+            ///   - family:
+            ///   - totals:
+            public init(
+                id: Swift.String,
+                date: Swift.String,
+                source: Components.Schemas.WorkoutSource,
+                name: Swift.String,
+                family: Components.Schemas.WorkoutFamily,
+                totals: Components.Schemas.PlannedTotals
+            ) {
+                self.id = id
+                self.date = date
+                self.source = source
+                self.name = name
+                self.family = family
+                self.totals = totals
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case date
+                case source
+                case name
+                case family
+                case totals
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
+                )
+                self.date = try container.decode(
+                    Swift.String.self,
+                    forKey: .date
+                )
+                self.source = try container.decode(
+                    Components.Schemas.WorkoutSource.self,
+                    forKey: .source
+                )
+                self.name = try container.decode(
+                    Swift.String.self,
+                    forKey: .name
+                )
+                self.family = try container.decode(
+                    Components.Schemas.WorkoutFamily.self,
+                    forKey: .family
+                )
+                self.totals = try container.decode(
+                    Components.Schemas.PlannedTotals.self,
+                    forKey: .totals
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
+                    "date",
+                    "source",
+                    "name",
+                    "family",
+                    "totals"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PlannedTotals`.
+        public struct PlannedTotals: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlannedTotals/seconds`.
+            public var seconds: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/PlannedTotals/distanceM`.
+            public var distanceM: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/PlannedTotals/load`.
+            public var load: Swift.Double?
+            /// Creates a new `PlannedTotals`.
+            ///
+            /// - Parameters:
+            ///   - seconds:
+            ///   - distanceM:
+            ///   - load:
+            public init(
+                seconds: Swift.Double? = nil,
+                distanceM: Swift.Double? = nil,
+                load: Swift.Double? = nil
+            ) {
+                self.seconds = seconds
+                self.distanceM = distanceM
+                self.load = load
+            }
+            public enum CodingKeys: String, CodingKey {
+                case seconds
+                case distanceM
+                case load
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.seconds = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .seconds
+                )
+                self.distanceM = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .distanceM
+                )
+                self.load = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .load
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "seconds",
+                    "distanceM",
+                    "load"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PlanRunChange`.
+        public struct PlanRunChange: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlanRunChange/before`.
+            public var before: Components.Schemas.PlanRun
+            /// - Remark: Generated from `#/components/schemas/PlanRunChange/after`.
+            public var after: Components.Schemas.PlanRun
+            /// Creates a new `PlanRunChange`.
+            ///
+            /// - Parameters:
+            ///   - before:
+            ///   - after:
+            public init(
+                before: Components.Schemas.PlanRun,
+                after: Components.Schemas.PlanRun
+            ) {
+                self.before = before
+                self.after = after
+            }
+            public enum CodingKeys: String, CodingKey {
+                case before
+                case after
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.before = try container.decode(
+                    Components.Schemas.PlanRun.self,
+                    forKey: .before
+                )
+                self.after = try container.decode(
+                    Components.Schemas.PlanRun.self,
+                    forKey: .after
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "before",
+                    "after"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/PlanWeekDiff`.
+        public struct PlanWeekDiff: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/PlanWeekDiff/weekStart`.
+            public var weekStart: Swift.String
+            /// - Remark: Generated from `#/components/schemas/PlanWeekDiff/phase`.
+            public var phase: Components.Schemas.PlanPhase
+            /// - Remark: Generated from `#/components/schemas/PlanWeekDiff/loadBefore`.
+            public var loadBefore: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanWeekDiff/loadAfter`.
+            public var loadAfter: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanWeekDiff/longKmBefore`.
+            public var longKmBefore: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanWeekDiff/longKmAfter`.
+            public var longKmAfter: Swift.Double
+            /// - Remark: Generated from `#/components/schemas/PlanWeekDiff/runsBefore`.
+            public var runsBefore: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/PlanWeekDiff/runsAfter`.
+            public var runsAfter: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/PlanWeekDiff/kept`.
+            public var kept: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/PlanWeekDiff/fitnessRise`.
+            public var fitnessRise: Swift.Double
+            /// Creates a new `PlanWeekDiff`.
+            ///
+            /// - Parameters:
+            ///   - weekStart:
+            ///   - phase:
+            ///   - loadBefore:
+            ///   - loadAfter:
+            ///   - longKmBefore:
+            ///   - longKmAfter:
+            ///   - runsBefore:
+            ///   - runsAfter:
+            ///   - kept:
+            ///   - fitnessRise:
+            public init(
+                weekStart: Swift.String,
+                phase: Components.Schemas.PlanPhase,
+                loadBefore: Swift.Double,
+                loadAfter: Swift.Double,
+                longKmBefore: Swift.Double,
+                longKmAfter: Swift.Double,
+                runsBefore: Swift.Int,
+                runsAfter: Swift.Int,
+                kept: Swift.Int,
+                fitnessRise: Swift.Double
+            ) {
+                self.weekStart = weekStart
+                self.phase = phase
+                self.loadBefore = loadBefore
+                self.loadAfter = loadAfter
+                self.longKmBefore = longKmBefore
+                self.longKmAfter = longKmAfter
+                self.runsBefore = runsBefore
+                self.runsAfter = runsAfter
+                self.kept = kept
+                self.fitnessRise = fitnessRise
+            }
+            public enum CodingKeys: String, CodingKey {
+                case weekStart
+                case phase
+                case loadBefore
+                case loadAfter
+                case longKmBefore
+                case longKmAfter
+                case runsBefore
+                case runsAfter
+                case kept
+                case fitnessRise
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.weekStart = try container.decode(
+                    Swift.String.self,
+                    forKey: .weekStart
+                )
+                self.phase = try container.decode(
+                    Components.Schemas.PlanPhase.self,
+                    forKey: .phase
+                )
+                self.loadBefore = try container.decode(
+                    Swift.Double.self,
+                    forKey: .loadBefore
+                )
+                self.loadAfter = try container.decode(
+                    Swift.Double.self,
+                    forKey: .loadAfter
+                )
+                self.longKmBefore = try container.decode(
+                    Swift.Double.self,
+                    forKey: .longKmBefore
+                )
+                self.longKmAfter = try container.decode(
+                    Swift.Double.self,
+                    forKey: .longKmAfter
+                )
+                self.runsBefore = try container.decode(
+                    Swift.Int.self,
+                    forKey: .runsBefore
+                )
+                self.runsAfter = try container.decode(
+                    Swift.Int.self,
+                    forKey: .runsAfter
+                )
+                self.kept = try container.decode(
+                    Swift.Int.self,
+                    forKey: .kept
+                )
+                self.fitnessRise = try container.decode(
+                    Swift.Double.self,
+                    forKey: .fitnessRise
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "weekStart",
+                    "phase",
+                    "loadBefore",
+                    "loadAfter",
+                    "longKmBefore",
+                    "longKmAfter",
+                    "runsBefore",
+                    "runsAfter",
+                    "kept",
+                    "fitnessRise"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/GeneratePlanRequest`.
+        public struct GeneratePlanRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/GeneratePlanRequest/applyToken`.
+            public var applyToken: Swift.String?
+            /// Creates a new `GeneratePlanRequest`.
+            ///
+            /// - Parameters:
+            ///   - applyToken:
+            public init(applyToken: Swift.String? = nil) {
+                self.applyToken = applyToken
+            }
+            public enum CodingKeys: String, CodingKey {
+                case applyToken
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.applyToken = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .applyToken
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "applyToken"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/TrainingPlanDocument`.
         public struct TrainingPlanDocument: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/TrainingPlanDocument/version`.
@@ -4436,21 +5138,27 @@ extension Components {
             public var blockWeeks: [Components.Schemas.PlanBlockWeek]
             /// - Remark: Generated from `#/components/schemas/PutTrainingPlanRequest/adaptations`.
             public var adaptations: [Components.Schemas.PlanAdaptation]
+            /// - Remark: Generated from `#/components/schemas/PutTrainingPlanRequest/baseRevision`.
+            public var baseRevision: Swift.Int?
             /// Creates a new `PutTrainingPlanRequest`.
             ///
             /// - Parameters:
             ///   - blockWeeks:
             ///   - adaptations:
+            ///   - baseRevision:
             public init(
                 blockWeeks: [Components.Schemas.PlanBlockWeek],
-                adaptations: [Components.Schemas.PlanAdaptation]
+                adaptations: [Components.Schemas.PlanAdaptation],
+                baseRevision: Swift.Int? = nil
             ) {
                 self.blockWeeks = blockWeeks
                 self.adaptations = adaptations
+                self.baseRevision = baseRevision
             }
             public enum CodingKeys: String, CodingKey {
                 case blockWeeks
                 case adaptations
+                case baseRevision
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -4462,9 +5170,14 @@ extension Components {
                     [Components.Schemas.PlanAdaptation].self,
                     forKey: .adaptations
                 )
+                self.baseRevision = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .baseRevision
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "blockWeeks",
-                    "adaptations"
+                    "adaptations",
+                    "baseRevision"
                 ])
             }
         }
@@ -6610,6 +7323,10 @@ extension Components {
             public var status: Components.Schemas.ScheduledRunStatus
             /// - Remark: Generated from `#/components/schemas/ScheduledRun/runId`.
             public var runId: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ScheduledRun/origin`.
+            public var origin: Components.Schemas.ScheduledRunOrigin?
+            /// - Remark: Generated from `#/components/schemas/ScheduledRun/locked`.
+            public var locked: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/ScheduledRun/revision`.
             public var revision: Swift.Int
             /// - Remark: Generated from `#/components/schemas/ScheduledRun/updatedAt`.
@@ -6631,6 +7348,8 @@ extension Components {
             ///   - routeId:
             ///   - status:
             ///   - runId:
+            ///   - origin:
+            ///   - locked:
             ///   - revision:
             ///   - updatedAt:
             ///   - changeSeq:
@@ -6645,6 +7364,8 @@ extension Components {
                 routeId: Swift.String? = nil,
                 status: Components.Schemas.ScheduledRunStatus,
                 runId: Swift.String? = nil,
+                origin: Components.Schemas.ScheduledRunOrigin? = nil,
+                locked: Swift.Bool? = nil,
                 revision: Swift.Int,
                 updatedAt: Swift.Int64,
                 changeSeq: Swift.Int,
@@ -6659,6 +7380,8 @@ extension Components {
                 self.routeId = routeId
                 self.status = status
                 self.runId = runId
+                self.origin = origin
+                self.locked = locked
                 self.revision = revision
                 self.updatedAt = updatedAt
                 self.changeSeq = changeSeq
@@ -6674,6 +7397,8 @@ extension Components {
                 case routeId
                 case status
                 case runId
+                case origin
+                case locked
                 case revision
                 case updatedAt
                 case changeSeq
@@ -6714,6 +7439,14 @@ extension Components {
                     Swift.String.self,
                     forKey: .runId
                 )
+                self.origin = try container.decodeIfPresent(
+                    Components.Schemas.ScheduledRunOrigin.self,
+                    forKey: .origin
+                )
+                self.locked = try container.decodeIfPresent(
+                    Swift.Bool.self,
+                    forKey: .locked
+                )
                 self.revision = try container.decode(
                     Swift.Int.self,
                     forKey: .revision
@@ -6743,60 +7476,13 @@ extension Components {
                     "routeId",
                     "status",
                     "runId",
+                    "origin",
+                    "locked",
                     "revision",
                     "updatedAt",
                     "changeSeq",
                     "steps",
                     "totals"
-                ])
-            }
-        }
-        /// - Remark: Generated from `#/components/schemas/PlannedTotals`.
-        public struct PlannedTotals: Codable, Hashable, Sendable {
-            /// - Remark: Generated from `#/components/schemas/PlannedTotals/seconds`.
-            public var seconds: Swift.Double?
-            /// - Remark: Generated from `#/components/schemas/PlannedTotals/distanceM`.
-            public var distanceM: Swift.Double?
-            /// - Remark: Generated from `#/components/schemas/PlannedTotals/load`.
-            public var load: Swift.Double?
-            /// Creates a new `PlannedTotals`.
-            ///
-            /// - Parameters:
-            ///   - seconds:
-            ///   - distanceM:
-            ///   - load:
-            public init(
-                seconds: Swift.Double? = nil,
-                distanceM: Swift.Double? = nil,
-                load: Swift.Double? = nil
-            ) {
-                self.seconds = seconds
-                self.distanceM = distanceM
-                self.load = load
-            }
-            public enum CodingKeys: String, CodingKey {
-                case seconds
-                case distanceM
-                case load
-            }
-            public init(from decoder: any Swift.Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.seconds = try container.decodeIfPresent(
-                    Swift.Double.self,
-                    forKey: .seconds
-                )
-                self.distanceM = try container.decodeIfPresent(
-                    Swift.Double.self,
-                    forKey: .distanceM
-                )
-                self.load = try container.decodeIfPresent(
-                    Swift.Double.self,
-                    forKey: .load
-                )
-                try decoder.ensureNoAdditionalProperties(knownKeys: [
-                    "seconds",
-                    "distanceM",
-                    "load"
                 ])
             }
         }
@@ -7444,6 +8130,8 @@ extension Components {
             public var status: Components.Schemas.PutScheduledRunRequest.StatusPayload
             /// - Remark: Generated from `#/components/schemas/PutScheduledRunRequest/link`.
             public var link: Components.Schemas.RunLinkChange?
+            /// - Remark: Generated from `#/components/schemas/PutScheduledRunRequest/locked`.
+            public var locked: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/PutScheduledRunRequest/baseRevision`.
             public var baseRevision: Swift.Int?
             /// Creates a new `PutScheduledRunRequest`.
@@ -7454,6 +8142,7 @@ extension Components {
             ///   - routeId:
             ///   - status:
             ///   - link:
+            ///   - locked:
             ///   - baseRevision:
             public init(
                 date: Swift.String,
@@ -7461,6 +8150,7 @@ extension Components {
                 routeId: Swift.String? = nil,
                 status: Components.Schemas.PutScheduledRunRequest.StatusPayload,
                 link: Components.Schemas.RunLinkChange? = nil,
+                locked: Swift.Bool? = nil,
                 baseRevision: Swift.Int? = nil
             ) {
                 self.date = date
@@ -7468,6 +8158,7 @@ extension Components {
                 self.routeId = routeId
                 self.status = status
                 self.link = link
+                self.locked = locked
                 self.baseRevision = baseRevision
             }
             public enum CodingKeys: String, CodingKey {
@@ -7476,6 +8167,7 @@ extension Components {
                 case routeId
                 case status
                 case link
+                case locked
                 case baseRevision
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -7500,6 +8192,10 @@ extension Components {
                     Components.Schemas.RunLinkChange.self,
                     forKey: .link
                 )
+                self.locked = try container.decodeIfPresent(
+                    Swift.Bool.self,
+                    forKey: .locked
+                )
                 self.baseRevision = try container.decodeIfPresent(
                     Swift.Int.self,
                     forKey: .baseRevision
@@ -7510,6 +8206,7 @@ extension Components {
                     "routeId",
                     "status",
                     "link",
+                    "locked",
                     "baseRevision"
                 ])
             }
@@ -7953,6 +8650,188 @@ extension Components {
                     "templateId",
                     "autoName",
                     "baseRevision"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TodaySuggestionDocument`.
+        public struct TodaySuggestionDocument: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TodaySuggestionDocument/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/TodaySuggestionDocument/version`.
+            public var version: Components.Schemas.TodaySuggestionDocument.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/TodaySuggestionDocument/date`.
+            public var date: Swift.String
+            /// - Remark: Generated from `#/components/schemas/TodaySuggestionDocument/rulesVersion`.
+            public var rulesVersion: Swift.String
+            /// - Remark: Generated from `#/components/schemas/TodaySuggestionDocument/form`.
+            public var form: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/TodaySuggestionDocument/weekLoadLeft`.
+            public var weekLoadLeft: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/TodaySuggestionDocument/candidates`.
+            public var candidates: [Components.Schemas.WorkoutCandidate]
+            /// Creates a new `TodaySuggestionDocument`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - date:
+            ///   - rulesVersion:
+            ///   - form:
+            ///   - weekLoadLeft:
+            ///   - candidates:
+            public init(
+                version: Components.Schemas.TodaySuggestionDocument.VersionPayload,
+                date: Swift.String,
+                rulesVersion: Swift.String,
+                form: Swift.Double? = nil,
+                weekLoadLeft: Swift.Double? = nil,
+                candidates: [Components.Schemas.WorkoutCandidate]
+            ) {
+                self.version = version
+                self.date = date
+                self.rulesVersion = rulesVersion
+                self.form = form
+                self.weekLoadLeft = weekLoadLeft
+                self.candidates = candidates
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case date
+                case rulesVersion
+                case form
+                case weekLoadLeft
+                case candidates
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.TodaySuggestionDocument.VersionPayload.self,
+                    forKey: .version
+                )
+                self.date = try container.decode(
+                    Swift.String.self,
+                    forKey: .date
+                )
+                self.rulesVersion = try container.decode(
+                    Swift.String.self,
+                    forKey: .rulesVersion
+                )
+                self.form = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .form
+                )
+                self.weekLoadLeft = try container.decodeIfPresent(
+                    Swift.Double.self,
+                    forKey: .weekLoadLeft
+                )
+                self.candidates = try container.decode(
+                    [Components.Schemas.WorkoutCandidate].self,
+                    forKey: .candidates
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "date",
+                    "rulesVersion",
+                    "form",
+                    "weekLoadLeft",
+                    "candidates"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WorkoutCandidate`.
+        public struct WorkoutCandidate: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/WorkoutCandidate/source`.
+            public var source: Components.Schemas.TemplateSource
+            /// - Remark: Generated from `#/components/schemas/WorkoutCandidate/workout`.
+            public var workout: Components.Schemas.Workout
+            /// - Remark: Generated from `#/components/schemas/WorkoutCandidate/steps`.
+            public var steps: [Components.Schemas.PreparedStep]
+            /// - Remark: Generated from `#/components/schemas/WorkoutCandidate/totals`.
+            public var totals: Components.Schemas.PlannedTotals
+            /// - Remark: Generated from `#/components/schemas/WorkoutCandidate/rule`.
+            public var rule: Swift.String
+            /// Creates a new `WorkoutCandidate`.
+            ///
+            /// - Parameters:
+            ///   - source:
+            ///   - workout:
+            ///   - steps:
+            ///   - totals:
+            ///   - rule:
+            public init(
+                source: Components.Schemas.TemplateSource,
+                workout: Components.Schemas.Workout,
+                steps: [Components.Schemas.PreparedStep],
+                totals: Components.Schemas.PlannedTotals,
+                rule: Swift.String
+            ) {
+                self.source = source
+                self.workout = workout
+                self.steps = steps
+                self.totals = totals
+                self.rule = rule
+            }
+            public enum CodingKeys: String, CodingKey {
+                case source
+                case workout
+                case steps
+                case totals
+                case rule
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.source = try container.decode(
+                    Components.Schemas.TemplateSource.self,
+                    forKey: .source
+                )
+                self.workout = try container.decode(
+                    Components.Schemas.Workout.self,
+                    forKey: .workout
+                )
+                self.steps = try container.decode(
+                    [Components.Schemas.PreparedStep].self,
+                    forKey: .steps
+                )
+                self.totals = try container.decode(
+                    Components.Schemas.PlannedTotals.self,
+                    forKey: .totals
+                )
+                self.rule = try container.decode(
+                    Swift.String.self,
+                    forKey: .rule
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "source",
+                    "workout",
+                    "steps",
+                    "totals",
+                    "rule"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/TodaySuggestionRequest`.
+        public struct TodaySuggestionRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/TodaySuggestionRequest/date`.
+            public var date: Swift.String?
+            /// Creates a new `TodaySuggestionRequest`.
+            ///
+            /// - Parameters:
+            ///   - date:
+            public init(date: Swift.String? = nil) {
+                self.date = date
+            }
+            public enum CodingKeys: String, CodingKey {
+                case date
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.date = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .date
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "date"
                 ])
             }
         }

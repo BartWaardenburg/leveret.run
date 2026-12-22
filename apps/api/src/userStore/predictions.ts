@@ -31,7 +31,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { effectiveCpWatts } from "../plan/effectiveCp.ts";
 import { addDays, localDateOf } from "../time/localDate.ts";
-import { getPlan } from "./entities.ts";
+import { getPlan } from "./plan.ts";
 import { FIRST_PREDICTION_DAY } from "./predictionState.ts";
 import { isRaceRun, RaceChoice } from "./raceMark.ts";
 import type {

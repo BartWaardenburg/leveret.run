@@ -153,6 +153,12 @@ Each saved workout and each scheduled run has a revision. The client makes the i
 - A stored snapshot outside the limits of a workout ([0011](0011-workouts-catalogue-and-generation.md)) is such a bad row.
 - One transaction reads all rows of a document (the detail of a run, the export). So the two sides of a link always agree. The read of the samples from R2 comes after it.
 
+The training plan is one row with a revision. `PUT /plan` and the MCP tool `update_plan` take an optional `baseRevision`:
+
+- With the key, the rules of the table above count. A write from an old revision gives 409.
+- Without the key, the write replaces each stored plan. Clients from before the key work in this way.
+- A generation ([0011](0011-workouts-catalogue-and-generation.md)) raises the same revision. A plan that changed after the dry run gives 409.
+
 The identifier of a scheduled run is never used again:
 
 - A delete leaves a tombstone with the identifier, the time and the `changeSeq` of the delete.

@@ -5,7 +5,7 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { putPlan } from "../../src/userStore/entities.ts";
+import { putPlan } from "../../src/userStore/plan.ts";
 import type {
   RecordRunInput,
   SqlRow,
@@ -115,7 +115,9 @@ export const setGoal = (
   sql: UserStoreSql,
   goalRace: GoalRace | null,
 ): Effect.Effect<StoredPlan, UserStoreError | UserStoreMigrationError> =>
-  putPlan(sql, { goalRace, blockWeeks: [], adaptations: [] }, NOW);
+  putPlan(sql, { goalRace, blockWeeks: [], adaptations: [] }, NOW).pipe(
+    Effect.catchTag("@leveret/api/PlanWriteError", Effect.die),
+  );
 
 /** Runs an effect with the clock at `moment`. */
 export const at =

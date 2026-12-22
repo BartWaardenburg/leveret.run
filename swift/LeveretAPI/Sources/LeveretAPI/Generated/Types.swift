@@ -81,6 +81,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /workouts/catalogue`.
     /// - Remark: Generated from `#/paths//workouts/catalogue/get(workouts.catalogue)`.
     func workouts_catalogue(_ input: Operations.Workouts_catalogue.Input) async throws -> Operations.Workouts_catalogue.Output
+    /// - Remark: HTTP `POST /workouts/today`.
+    /// - Remark: Generated from `#/paths//workouts/today/post(workouts.today)`.
+    func workouts_today(_ input: Operations.Workouts_today.Input) async throws -> Operations.Workouts_today.Output
     /// - Remark: HTTP `PUT /workouts/{workoutId}`.
     /// - Remark: Generated from `#/paths//workouts/{workoutId}/put(workouts.put)`.
     func workouts_put(_ input: Operations.Workouts_put.Input) async throws -> Operations.Workouts_put.Output
@@ -156,6 +159,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `PUT /plan`.
     /// - Remark: Generated from `#/paths//plan/put(plan.put)`.
     func plan_put(_ input: Operations.Plan_put.Input) async throws -> Operations.Plan_put.Output
+    /// - Remark: HTTP `POST /plan/generate`.
+    /// - Remark: Generated from `#/paths//plan/generate/post(plan.generate)`.
+    func plan_generate(_ input: Operations.Plan_generate.Input) async throws -> Operations.Plan_generate.Output
     /// - Remark: HTTP `GET /account/sessions`.
     /// - Remark: Generated from `#/paths//account/sessions/get(account.sessions)`.
     func account_sessions(_ input: Operations.Account_sessions.Input) async throws -> Operations.Account_sessions.Output
@@ -409,6 +415,17 @@ extension APIProtocol {
     public func workouts_catalogue(headers: Operations.Workouts_catalogue.Input.Headers = .init()) async throws -> Operations.Workouts_catalogue.Output {
         try await workouts_catalogue(Operations.Workouts_catalogue.Input(headers: headers))
     }
+    /// - Remark: HTTP `POST /workouts/today`.
+    /// - Remark: Generated from `#/paths//workouts/today/post(workouts.today)`.
+    public func workouts_today(
+        headers: Operations.Workouts_today.Input.Headers = .init(),
+        body: Operations.Workouts_today.Input.Body
+    ) async throws -> Operations.Workouts_today.Output {
+        try await workouts_today(Operations.Workouts_today.Input(
+            headers: headers,
+            body: body
+        ))
+    }
     /// - Remark: HTTP `PUT /workouts/{workoutId}`.
     /// - Remark: Generated from `#/paths//workouts/{workoutId}/put(workouts.put)`.
     public func workouts_put(
@@ -630,6 +647,17 @@ extension APIProtocol {
         body: Operations.Plan_put.Input.Body
     ) async throws -> Operations.Plan_put.Output {
         try await plan_put(Operations.Plan_put.Input(
+            headers: headers,
+            body: body
+        ))
+    }
+    /// - Remark: HTTP `POST /plan/generate`.
+    /// - Remark: Generated from `#/paths//plan/generate/post(plan.generate)`.
+    public func plan_generate(
+        headers: Operations.Plan_generate.Input.Headers = .init(),
+        body: Operations.Plan_generate.Input.Body
+    ) async throws -> Operations.Plan_generate.Output {
+        try await plan_generate(Operations.Plan_generate.Input(
             headers: headers,
             body: body
         ))

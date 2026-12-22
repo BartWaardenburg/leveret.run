@@ -1,6 +1,8 @@
 import { McpScope } from "@leveret/contract/Mcp";
 import { describe, expect, it } from "@effect/vitest";
+import { formatEpochDayToIsoDate } from "@leveret/models/IsoDate";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
@@ -9,9 +11,12 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Str from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
 import { DatabaseSync } from "node:sqlite";
 import { makeApiRoutes } from "../src/http/routes.ts";
 import { MCP_PROTOCOL_VERSION, mcpRoutes } from "../src/mcp/server.ts";
+import { updateSettings } from "../src/userStore/entities.ts";
+import { listScheduledRuns } from "../src/userStore/scheduledRuns.ts";
 import { recordRun } from "../src/userStore/store.ts";
 import { accountBackendParts, makeAccountsSql, openAccountsDb } from "./support/accounts.ts";
 import { repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
@@ -149,7 +154,7 @@ const setup = Effect.gen(function* () {
       return yield* Schema.decodeUnknownEffect(CreatedToken)(reply.body);
     });
 
-  return { accountsSql, send, account, rpc, createToken };
+  return { accountsSql, userSql, send, account, rpc, createToken };
 });
 
 const callTool = (name: string, args: unknown = {}, id: number = 1) => ({
@@ -342,6 +347,7 @@ describe("the MCP endpoint", () => {
           "list_workouts",
           "list_catalogue",
           "list_scheduled_runs",
+          "suggest_workout",
         ]);
         expect(yield* toolNames(planner.plaintext)).toEqual([
           "update_plan",
@@ -475,6 +481,23 @@ describe("the MCP endpoint", () => {
           result: { isError: false, structuredContent: { plan: { blockWeeks: [] } } },
         });
 
+        const badDate = yield* rpc(
+          planner.plaintext,
+          callTool("update_plan", {
+            ...PLAN,
+            adaptations: [
+              {
+                id: "a-1",
+                kind: "illness",
+                startDate: "2027-02-29",
+                endDate: "2027-03-07",
+                capacityPct: 0,
+              },
+            ],
+          }),
+        );
+        expect(badDate.body).toMatchObject({ result: { isError: true } });
+
         const readBack = yield* rpc(planner.plaintext, callTool("get_plan"));
         expect(readBack.body).toMatchObject({
           result: { structuredContent: { plan: { goalRace: null, adaptations: [] } } },
@@ -509,6 +532,11 @@ describe("the MCP endpoint", () => {
           { token: writer.plaintext, tool: "list_workouts" },
           { token: writer.plaintext, tool: "list_catalogue" },
           { token: writer.plaintext, tool: "list_scheduled_runs" },
+          { token: writer.plaintext, tool: "suggest_workout" },
+          { token: reader.plaintext, tool: "suggest_workout" },
+          { token: runner.plaintext, tool: "suggest_workout" },
+          { token: reader.plaintext, tool: "generate_plan" },
+          { token: writer.plaintext, tool: "generate_plan" },
           { token: reader.plaintext, tool: "save_workout" },
           { token: reader.plaintext, tool: "delete_workout" },
           { token: reader.plaintext, tool: "schedule_run" },
@@ -584,6 +612,54 @@ describe("the MCP endpoint", () => {
         );
         expect(yield* call("delete_workout", { workoutId: "w-9", baseRevision: 1 })).toMatchObject(
           refused("w-9"),
+        );
+      }),
+    ),
+  );
+
+  it.effect("generates a plan, and refuses a stale save of it", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { createToken, rpc, userSql } = yield* setup;
+        yield* updateSettings(userSql, { cpMode: "manual", manualCpWatts: 250 });
+        const { plaintext } = yield* createToken({
+          label: "Planner",
+          scopes: ["read_runs", "read_plan", "write_plan"],
+        });
+        const call = (name: string, args: unknown) =>
+          Effect.map(rpc(plaintext, callTool(name, args)), (reply) => reply.body);
+        const done = (data: unknown) => ({ result: { isError: false, structuredContent: data } });
+        const refused = (text: string) => ({
+          result: { isError: true, content: [{ text: expect.stringContaining(text) }] },
+        });
+
+        expect(yield* call("generate_plan", {})).toMatchObject(refused("no goal race"));
+        const day = formatEpochDayToIsoDate(
+          Math.floor((yield* TestClock.withLive(Clock.currentTimeMillis)) / 86_400_000) + 60,
+        );
+        const goalRace = {
+          name: "Ten",
+          date: day,
+          distanceKm: 10,
+          targetMinSec: 2700,
+          targetMaxSec: 2820,
+        };
+        const plan = { ...PLAN, goalRace };
+        yield* call("update_plan", plan);
+        expect(yield* call("generate_plan", {})).toMatchObject(done({ applied: false }));
+        expect(yield* listScheduledRuns(userSql, null)).toEqual([]);
+        expect(yield* call("generate_plan", { apply: true })).toMatchObject(
+          done({ applied: true, plan: { revision: 2 } }),
+        );
+        expect(yield* listScheduledRuns(userSql, null)).not.toEqual([]);
+        expect(yield* call("update_plan", { ...plan, baseRevision: 1 })).toMatchObject(
+          refused("Read it again"),
+        );
+        expect(yield* call("update_plan", { ...plan, baseRevision: 2 })).toMatchObject(
+          done({ plan: { revision: 3 } }),
+        );
+        expect(yield* call("suggest_workout", {})).toMatchObject(
+          done({ rulesVersion: "rules-v1" }),
         );
       }),
     ),

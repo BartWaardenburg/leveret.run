@@ -1,0 +1,1353 @@
+{
+  "suggestForNewRunner": {
+    "request": {},
+    "response": {
+      "version": 1,
+      "date": "2026-12-23",
+      "rulesVersion": "rules-v1",
+      "candidates": [
+        {
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {}
+          },
+          "workout": {
+            "version": 1,
+            "id": "easy",
+            "name": "45 min easy",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Easy",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 2700
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 68,
+                  "highPct": 78
+                }
+              }
+            ]
+          },
+          "steps": [],
+          "totals": {
+            "seconds": 2700
+          },
+          "rule": "T1"
+        },
+        {
+          "source": {
+            "type": "template",
+            "templateId": "recovery",
+            "values": {}
+          },
+          "workout": {
+            "version": 1,
+            "id": "recovery",
+            "name": "30 min recovery",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Recovery",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1800
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 60,
+                  "highPct": 70
+                }
+              }
+            ]
+          },
+          "steps": [],
+          "totals": {
+            "seconds": 1800
+          },
+          "rule": "T1"
+        }
+      ]
+    }
+  },
+  "suggestForToday": {
+    "request": {
+      "date": "2026-12-23"
+    },
+    "response": {
+      "version": 1,
+      "date": "2026-12-23",
+      "rulesVersion": "rules-v1",
+      "form": -2.9,
+      "weekLoadLeft": 212.3,
+      "candidates": [
+        {
+          "source": {
+            "type": "template",
+            "templateId": "tempo",
+            "values": {
+              "minutes": 15
+            }
+          },
+          "workout": {
+            "version": 1,
+            "id": "tempo~minutes=15",
+            "name": "15 min tempo",
+            "family": "steady_hard",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Warm-up",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 900
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 70,
+                  "highPct": 80
+                }
+              },
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Tempo",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 900
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 88,
+                  "highPct": 92
+                }
+              },
+              {
+                "type": "step",
+                "kind": "cool-down",
+                "name": "Cool-down",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 600
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 65,
+                  "highPct": 75
+                }
+              }
+            ]
+          },
+          "steps": [
+            {
+              "name": "Warm-up",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 900
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 189,
+                "maxWatts": 216
+              }
+            },
+            {
+              "name": "Tempo",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 900
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 238,
+                "maxWatts": 248
+              }
+            },
+            {
+              "name": "Cool-down",
+              "kind": "coolDown",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 176,
+                "maxWatts": 203
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 2400,
+            "distanceM": 7200,
+            "load": 42.5
+          },
+          "rule": "T5"
+        },
+        {
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 45
+            }
+          },
+          "workout": {
+            "version": 1,
+            "id": "easy",
+            "name": "45 min easy",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Easy",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 2700
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 68,
+                  "highPct": 78
+                }
+              }
+            ]
+          },
+          "steps": [
+            {
+              "name": "Easy",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 2700
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 184,
+                "maxWatts": 211
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 2700,
+            "distanceM": 8100,
+            "load": 40
+          },
+          "rule": "T6"
+        }
+      ]
+    }
+  },
+  "savePlan": {
+    "request": {
+      "goalRace": {
+        "name": "City 10",
+        "date": "2027-01-03",
+        "distanceKm": 10,
+        "targetMinSec": 2700,
+        "targetMaxSec": 2820
+      },
+      "blockWeeks": [],
+      "adaptations": []
+    },
+    "response": {
+      "version": 1,
+      "plan": {
+        "goalRace": {
+          "name": "City 10",
+          "date": "2027-01-03",
+          "distanceKm": 10,
+          "targetMinSec": 2700,
+          "targetMaxSec": 2820
+        },
+        "blockWeeks": [],
+        "adaptations": [],
+        "updatedAt": 1798027200000,
+        "changeSeq": 37,
+        "revision": 1
+      }
+    }
+  },
+  "previewPlan": {
+    "request": {},
+    "response": {
+      "version": 1,
+      "rulesVersion": "rules-v1",
+      "applied": false,
+      "applyToken": "b0db2cd4b74b3ef11f84d469ab14b61302cddad2362ca6b6cf9a101a53f2a733",
+      "weeks": [
+        {
+          "weekStart": "2026-12-21",
+          "phase": "taper",
+          "loadBefore": 0,
+          "loadAfter": 159,
+          "longKmBefore": 0,
+          "longKmAfter": 7,
+          "runsBefore": 0,
+          "runsAfter": 3,
+          "kept": 0,
+          "fitnessRise": -1.3
+        },
+        {
+          "weekStart": "2026-12-28",
+          "phase": "race",
+          "loadBefore": 0,
+          "loadAfter": 54,
+          "longKmBefore": 0,
+          "longKmAfter": 0,
+          "runsBefore": 0,
+          "runsAfter": 2,
+          "kept": 0,
+          "fitnessRise": -2.4
+        }
+      ],
+      "added": [
+        {
+          "id": "plan.1.2026-12-21.long",
+          "date": "2026-12-27",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 40
+            }
+          },
+          "name": "40 min easy",
+          "family": "easy",
+          "totals": {
+            "seconds": 2400,
+            "distanceM": 7200,
+            "load": 35.5
+          }
+        },
+        {
+          "id": "plan.1.2026-12-21.q1",
+          "date": "2026-12-24",
+          "source": {
+            "type": "template",
+            "templateId": "reps-threshold",
+            "values": {
+              "count": 2,
+              "workMinutes": 4
+            }
+          },
+          "name": "2 x 4 min threshold",
+          "family": "reps",
+          "totals": {
+            "seconds": 1920,
+            "distanceM": 5760,
+            "load": 34.1
+          }
+        },
+        {
+          "id": "plan.1.2026-12-21.e1",
+          "date": "2026-12-26",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 40
+            }
+          },
+          "name": "40 min easy",
+          "family": "easy",
+          "totals": {
+            "seconds": 2400,
+            "distanceM": 7200,
+            "load": 35.5
+          }
+        },
+        {
+          "id": "plan.1.2026-12-28.e1",
+          "date": "2026-12-29",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 30
+            }
+          },
+          "name": "30 min easy",
+          "family": "easy",
+          "totals": {
+            "seconds": 1800,
+            "distanceM": 5400,
+            "load": 26.6
+          }
+        },
+        {
+          "id": "plan.1.2026-12-28.e2",
+          "date": "2026-12-31",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 30
+            }
+          },
+          "name": "30 min easy",
+          "family": "easy",
+          "totals": {
+            "seconds": 1800,
+            "distanceM": 5400,
+            "load": 26.6
+          }
+        }
+      ],
+      "changed": [],
+      "removed": [],
+      "plan": {
+        "goalRace": {
+          "name": "City 10",
+          "date": "2027-01-03",
+          "distanceKm": 10,
+          "targetMinSec": 2700,
+          "targetMaxSec": 2820
+        },
+        "blockWeeks": [
+          {
+            "weekNumber": 1,
+            "startDate": "2026-12-21",
+            "phase": "taper",
+            "loadBudget": 159,
+            "longRunKm": 7,
+            "isDeload": false,
+            "isBRace": false
+          },
+          {
+            "weekNumber": 2,
+            "startDate": "2026-12-28",
+            "phase": "race",
+            "loadBudget": 54,
+            "longRunKm": 0,
+            "isDeload": false,
+            "isBRace": false
+          }
+        ],
+        "adaptations": [],
+        "updatedAt": 1798027200000,
+        "changeSeq": 37,
+        "revision": 2,
+        "generation": {
+          "generatedAt": 1798027200000,
+          "rulesVersion": "rules-v1",
+          "revision": 1,
+          "stale": false
+        }
+      }
+    }
+  },
+  "applyPlan": {
+    "request": {
+      "applyToken": "b0db2cd4b74b3ef11f84d469ab14b61302cddad2362ca6b6cf9a101a53f2a733"
+    },
+    "response": {
+      "version": 1,
+      "rulesVersion": "rules-v1",
+      "applied": true,
+      "applyToken": "b0db2cd4b74b3ef11f84d469ab14b61302cddad2362ca6b6cf9a101a53f2a733",
+      "weeks": [
+        {
+          "weekStart": "2026-12-21",
+          "phase": "taper",
+          "loadBefore": 0,
+          "loadAfter": 159,
+          "longKmBefore": 0,
+          "longKmAfter": 7,
+          "runsBefore": 0,
+          "runsAfter": 3,
+          "kept": 0,
+          "fitnessRise": -1.3
+        },
+        {
+          "weekStart": "2026-12-28",
+          "phase": "race",
+          "loadBefore": 0,
+          "loadAfter": 54,
+          "longKmBefore": 0,
+          "longKmAfter": 0,
+          "runsBefore": 0,
+          "runsAfter": 2,
+          "kept": 0,
+          "fitnessRise": -2.4
+        }
+      ],
+      "added": [
+        {
+          "id": "plan.1.2026-12-21.long",
+          "date": "2026-12-27",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 40
+            }
+          },
+          "name": "40 min easy",
+          "family": "easy",
+          "totals": {
+            "seconds": 2400,
+            "distanceM": 7200,
+            "load": 35.5
+          }
+        },
+        {
+          "id": "plan.1.2026-12-21.q1",
+          "date": "2026-12-24",
+          "source": {
+            "type": "template",
+            "templateId": "reps-threshold",
+            "values": {
+              "count": 2,
+              "workMinutes": 4
+            }
+          },
+          "name": "2 x 4 min threshold",
+          "family": "reps",
+          "totals": {
+            "seconds": 1920,
+            "distanceM": 5760,
+            "load": 34.1
+          }
+        },
+        {
+          "id": "plan.1.2026-12-21.e1",
+          "date": "2026-12-26",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 40
+            }
+          },
+          "name": "40 min easy",
+          "family": "easy",
+          "totals": {
+            "seconds": 2400,
+            "distanceM": 7200,
+            "load": 35.5
+          }
+        },
+        {
+          "id": "plan.1.2026-12-28.e1",
+          "date": "2026-12-29",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 30
+            }
+          },
+          "name": "30 min easy",
+          "family": "easy",
+          "totals": {
+            "seconds": 1800,
+            "distanceM": 5400,
+            "load": 26.6
+          }
+        },
+        {
+          "id": "plan.1.2026-12-28.e2",
+          "date": "2026-12-31",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 30
+            }
+          },
+          "name": "30 min easy",
+          "family": "easy",
+          "totals": {
+            "seconds": 1800,
+            "distanceM": 5400,
+            "load": 26.6
+          }
+        }
+      ],
+      "changed": [],
+      "removed": [],
+      "plan": {
+        "goalRace": {
+          "name": "City 10",
+          "date": "2027-01-03",
+          "distanceKm": 10,
+          "targetMinSec": 2700,
+          "targetMaxSec": 2820
+        },
+        "blockWeeks": [
+          {
+            "weekNumber": 1,
+            "startDate": "2026-12-21",
+            "phase": "taper",
+            "loadBudget": 159,
+            "longRunKm": 7,
+            "isDeload": false,
+            "isBRace": false
+          },
+          {
+            "weekNumber": 2,
+            "startDate": "2026-12-28",
+            "phase": "race",
+            "loadBudget": 54,
+            "longRunKm": 0,
+            "isDeload": false,
+            "isBRace": false
+          }
+        ],
+        "adaptations": [],
+        "updatedAt": 1798027200000,
+        "changeSeq": 38,
+        "revision": 2,
+        "generation": {
+          "generatedAt": 1798027200000,
+          "rulesVersion": "rules-v1",
+          "revision": 1,
+          "stale": false
+        }
+      }
+    }
+  },
+  "savePlanWithRevision": {
+    "request": {
+      "goalRace": {
+        "name": "City 10",
+        "date": "2027-01-03",
+        "distanceKm": 5,
+        "targetMinSec": 2700,
+        "targetMaxSec": 2820
+      },
+      "blockWeeks": [
+        {
+          "weekNumber": 1,
+          "startDate": "2026-12-21",
+          "phase": "taper",
+          "loadBudget": 159,
+          "longRunKm": 7,
+          "isDeload": false,
+          "isBRace": false
+        },
+        {
+          "weekNumber": 2,
+          "startDate": "2026-12-28",
+          "phase": "race",
+          "loadBudget": 54,
+          "longRunKm": 0,
+          "isDeload": false,
+          "isBRace": false
+        }
+      ],
+      "adaptations": [],
+      "baseRevision": 2
+    },
+    "response": {
+      "version": 1,
+      "plan": {
+        "goalRace": {
+          "name": "City 10",
+          "date": "2027-01-03",
+          "distanceKm": 5,
+          "targetMinSec": 2700,
+          "targetMaxSec": 2820
+        },
+        "blockWeeks": [
+          {
+            "weekNumber": 1,
+            "startDate": "2026-12-21",
+            "phase": "taper",
+            "loadBudget": 159,
+            "longRunKm": 7,
+            "isDeload": false,
+            "isBRace": false
+          },
+          {
+            "weekNumber": 2,
+            "startDate": "2026-12-28",
+            "phase": "race",
+            "loadBudget": 54,
+            "longRunKm": 0,
+            "isDeload": false,
+            "isBRace": false
+          }
+        ],
+        "adaptations": [],
+        "updatedAt": 1798027200000,
+        "changeSeq": 39,
+        "revision": 3,
+        "generation": {
+          "generatedAt": 1798027200000,
+          "rulesVersion": "rules-v1",
+          "revision": 1,
+          "stale": true
+        }
+      }
+    }
+  },
+  "lockRun": {
+    "request": {
+      "date": "2026-12-27",
+      "source": {
+        "type": "template",
+        "templateId": "easy",
+        "values": {
+          "minutes": 40
+        }
+      },
+      "status": "planned",
+      "locked": true,
+      "baseRevision": 1
+    },
+    "response": {
+      "version": 1,
+      "run": {
+        "id": "plan.1.2026-12-21.long",
+        "date": "2026-12-27",
+        "source": {
+          "type": "template",
+          "templateId": "easy",
+          "values": {
+            "minutes": 40
+          }
+        },
+        "workout": {
+          "version": 1,
+          "id": "easy~minutes=40",
+          "name": "40 min easy",
+          "family": "easy",
+          "elements": [
+            {
+              "type": "step",
+              "kind": "work",
+              "name": "Easy",
+              "end": {
+                "type": "seconds",
+                "seconds": 2400
+              },
+              "target": {
+                "type": "percentCp",
+                "lowPct": 68,
+                "highPct": 78
+              }
+            }
+          ]
+        },
+        "status": "planned",
+        "origin": "plan",
+        "locked": true,
+        "revision": 2,
+        "updatedAt": 1798027200000,
+        "changeSeq": 40,
+        "steps": [
+          {
+            "name": "Easy",
+            "kind": "work",
+            "end": {
+              "type": "time",
+              "seconds": 2400
+            },
+            "target": {
+              "type": "power",
+              "minWatts": 184,
+              "maxWatts": 211
+            }
+          }
+        ],
+        "totals": {
+          "seconds": 2400,
+          "distanceM": 7200,
+          "load": 35.5
+        }
+      }
+    }
+  },
+  "previewNextPlan": {
+    "request": {},
+    "response": {
+      "version": 1,
+      "rulesVersion": "rules-v1",
+      "applied": false,
+      "applyToken": "750747d7d94b177aeee46fc3a595f46135b9854ba1966de0b25b43c589633211",
+      "weeks": [
+        {
+          "weekStart": "2026-12-21",
+          "phase": "taper",
+          "loadBefore": 159,
+          "loadAfter": 159,
+          "longKmBefore": 7,
+          "longKmAfter": 8,
+          "runsBefore": 3,
+          "runsAfter": 3,
+          "kept": 1,
+          "fitnessRise": -1.1
+        },
+        {
+          "weekStart": "2026-12-28",
+          "phase": "race",
+          "loadBefore": 54,
+          "loadAfter": 54,
+          "longKmBefore": 0,
+          "longKmAfter": 0,
+          "runsBefore": 2,
+          "runsAfter": 2,
+          "kept": 0,
+          "fitnessRise": -2.4
+        }
+      ],
+      "added": [],
+      "changed": [
+        {
+          "before": {
+            "id": "plan.1.2026-12-21.e1",
+            "date": "2026-12-26",
+            "source": {
+              "type": "template",
+              "templateId": "easy",
+              "values": {
+                "minutes": 40
+              }
+            },
+            "name": "40 min easy",
+            "family": "easy",
+            "totals": {
+              "seconds": 2400,
+              "distanceM": 7200,
+              "load": 35.5
+            }
+          },
+          "after": {
+            "id": "plan.1.2026-12-21.e1",
+            "date": "2026-12-26",
+            "source": {
+              "type": "template",
+              "templateId": "easy",
+              "values": {
+                "minutes": 50
+              }
+            },
+            "name": "50 min easy",
+            "family": "easy",
+            "totals": {
+              "seconds": 3000,
+              "distanceM": 9000,
+              "load": 44.4
+            }
+          }
+        }
+      ],
+      "removed": [],
+      "plan": {
+        "goalRace": {
+          "name": "City 10",
+          "date": "2027-01-03",
+          "distanceKm": 5,
+          "targetMinSec": 2700,
+          "targetMaxSec": 2820
+        },
+        "blockWeeks": [
+          {
+            "weekNumber": 1,
+            "startDate": "2026-12-21",
+            "phase": "taper",
+            "loadBudget": 159,
+            "longRunKm": 8,
+            "isDeload": false,
+            "isBRace": false
+          },
+          {
+            "weekNumber": 2,
+            "startDate": "2026-12-28",
+            "phase": "race",
+            "loadBudget": 54,
+            "longRunKm": 0,
+            "isDeload": false,
+            "isBRace": false
+          }
+        ],
+        "adaptations": [],
+        "updatedAt": 1798027200000,
+        "changeSeq": 39,
+        "revision": 4,
+        "generation": {
+          "generatedAt": 1798027200000,
+          "rulesVersion": "rules-v1",
+          "revision": 2,
+          "stale": false
+        }
+      }
+    }
+  },
+  "readPlan": {
+    "response": {
+      "version": 1,
+      "plan": {
+        "goalRace": {
+          "name": "City 10",
+          "date": "2027-01-03",
+          "distanceKm": 5,
+          "targetMinSec": 2700,
+          "targetMaxSec": 2820
+        },
+        "blockWeeks": [
+          {
+            "weekNumber": 1,
+            "startDate": "2026-12-21",
+            "phase": "taper",
+            "loadBudget": 159,
+            "longRunKm": 7,
+            "isDeload": false,
+            "isBRace": false
+          },
+          {
+            "weekNumber": 2,
+            "startDate": "2026-12-28",
+            "phase": "race",
+            "loadBudget": 54,
+            "longRunKm": 0,
+            "isDeload": false,
+            "isBRace": false
+          }
+        ],
+        "adaptations": [],
+        "updatedAt": 1798027200000,
+        "changeSeq": 39,
+        "revision": 3,
+        "generation": {
+          "generatedAt": 1798027200000,
+          "rulesVersion": "rules-v1",
+          "revision": 1,
+          "stale": true
+        }
+      }
+    }
+  },
+  "listScheduledRuns": {
+    "response": {
+      "version": 1,
+      "today": "2026-12-23",
+      "timeZone": "UTC",
+      "cpWatts": 270,
+      "runs": [
+        {
+          "id": "plan.1.2026-12-21.q1",
+          "date": "2026-12-24",
+          "source": {
+            "type": "template",
+            "templateId": "reps-threshold",
+            "values": {
+              "count": 2,
+              "workMinutes": 4
+            }
+          },
+          "workout": {
+            "version": 1,
+            "id": "reps-threshold~count=2",
+            "name": "2 x 4 min threshold",
+            "family": "reps",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Warm-up",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 600
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 70,
+                  "highPct": 80
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 2,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Threshold",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 240
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 98,
+                      "highPct": 102
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Recovery",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 120
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 65,
+                      "highPct": 75
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "step",
+                "kind": "cool-down",
+                "name": "Cool-down",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 600
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 65,
+                  "highPct": 75
+                }
+              }
+            ]
+          },
+          "status": "planned",
+          "origin": "plan",
+          "locked": false,
+          "revision": 1,
+          "updatedAt": 1798027200000,
+          "changeSeq": 38,
+          "steps": [
+            {
+              "name": "Warm-up",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 189,
+                "maxWatts": 216
+              }
+            },
+            {
+              "name": "Threshold 1 of 2",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 265,
+                "maxWatts": 275
+              }
+            },
+            {
+              "name": "Recovery 1 of 2",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 176,
+                "maxWatts": 203
+              }
+            },
+            {
+              "name": "Threshold 2 of 2",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 265,
+                "maxWatts": 275
+              }
+            },
+            {
+              "name": "Recovery 2 of 2",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 176,
+                "maxWatts": 203
+              }
+            },
+            {
+              "name": "Cool-down",
+              "kind": "coolDown",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 176,
+                "maxWatts": 203
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 1920,
+            "distanceM": 5760,
+            "load": 34.1
+          }
+        },
+        {
+          "id": "plan.1.2026-12-21.e1",
+          "date": "2026-12-26",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 40
+            }
+          },
+          "workout": {
+            "version": 1,
+            "id": "easy~minutes=40",
+            "name": "40 min easy",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Easy",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 2400
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 68,
+                  "highPct": 78
+                }
+              }
+            ]
+          },
+          "status": "planned",
+          "origin": "plan",
+          "locked": false,
+          "revision": 1,
+          "updatedAt": 1798027200000,
+          "changeSeq": 38,
+          "steps": [
+            {
+              "name": "Easy",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 2400
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 184,
+                "maxWatts": 211
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 2400,
+            "distanceM": 7200,
+            "load": 35.5
+          }
+        },
+        {
+          "id": "plan.1.2026-12-21.long",
+          "date": "2026-12-27",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 40
+            }
+          },
+          "workout": {
+            "version": 1,
+            "id": "easy~minutes=40",
+            "name": "40 min easy",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Easy",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 2400
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 68,
+                  "highPct": 78
+                }
+              }
+            ]
+          },
+          "status": "planned",
+          "origin": "plan",
+          "locked": true,
+          "revision": 2,
+          "updatedAt": 1798027200000,
+          "changeSeq": 40,
+          "steps": [
+            {
+              "name": "Easy",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 2400
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 184,
+                "maxWatts": 211
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 2400,
+            "distanceM": 7200,
+            "load": 35.5
+          }
+        },
+        {
+          "id": "plan.1.2026-12-28.e1",
+          "date": "2026-12-29",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 30
+            }
+          },
+          "workout": {
+            "version": 1,
+            "id": "easy~minutes=30",
+            "name": "30 min easy",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Easy",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1800
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 68,
+                  "highPct": 78
+                }
+              }
+            ]
+          },
+          "status": "planned",
+          "origin": "plan",
+          "locked": false,
+          "revision": 1,
+          "updatedAt": 1798027200000,
+          "changeSeq": 38,
+          "steps": [
+            {
+              "name": "Easy",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 1800
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 184,
+                "maxWatts": 211
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 1800,
+            "distanceM": 5400,
+            "load": 26.6
+          }
+        },
+        {
+          "id": "plan.1.2026-12-28.e2",
+          "date": "2026-12-31",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 30
+            }
+          },
+          "workout": {
+            "version": 1,
+            "id": "easy~minutes=30",
+            "name": "30 min easy",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Easy",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1800
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 68,
+                  "highPct": 78
+                }
+              }
+            ]
+          },
+          "status": "planned",
+          "origin": "plan",
+          "locked": false,
+          "revision": 1,
+          "updatedAt": 1798027200000,
+          "changeSeq": 38,
+          "steps": [
+            {
+              "name": "Easy",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 1800
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 184,
+                "maxWatts": 211
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 1800,
+            "distanceM": 5400,
+            "load": 26.6
+          }
+        }
+      ]
+    }
+  }
+}

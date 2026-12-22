@@ -6,6 +6,7 @@
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Predicate from "effect/Predicate";
@@ -41,9 +42,16 @@ import {
   ForbiddenError,
   InternalError,
   NotFoundError,
+  PlanRefusedError,
   TooManyRequestsError,
   Unauthorized,
 } from "./Errors.ts";
+import {
+  GeneratePlanRequest,
+  GeneratePlanResponse,
+  TodaySuggestionDocument,
+  TodaySuggestionRequest,
+} from "./Generation.ts";
 import {
   CreateMcpTokenRequest,
   CreateMcpTokenResponse,
@@ -294,6 +302,13 @@ export class WorkoutsGroup extends HttpApiGroup.make("workouts")
     }),
   )
   .add(
+    HttpApiEndpoint.post("today", "/workouts/today", {
+      payload: TodaySuggestionRequest,
+      success: TodaySuggestionDocument,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
     HttpApiEndpoint.put("put", "/workouts/:workoutId", {
       params: { workoutId: EntityId },
       payload: PutWorkoutRequest,
@@ -489,7 +504,7 @@ export class SettingsGroup extends HttpApiGroup.make("settings")
   )
   .middleware(SessionAuth) {}
 
-/** Server-side training plan persistence endpoints. */
+/** The training plan and its generation. */
 export class PlanGroup extends HttpApiGroup.make("plan")
   .add(
     HttpApiEndpoint.get("get", "/plan", {
@@ -501,7 +516,14 @@ export class PlanGroup extends HttpApiGroup.make("plan")
     HttpApiEndpoint.put("put", "/plan", {
       payload: PutTrainingPlanRequest,
       success: TrainingPlanDocument,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("generate", "/plan/generate", {
+      payload: GeneratePlanRequest,
+      success: GeneratePlanResponse,
+      error: [BadRequestError, PlanRefusedError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}
@@ -612,6 +634,15 @@ const openDocumentSchemas = (
   return { ...spec, components: { ...components, schemas } };
 };
 
+/**
+ * Gives a request that does not decode the body of a `BadRequestError` with
+ * status 400, on each endpoint. It declares no error, because an endpoint that
+ * reads no input cannot give one.
+ */
+export class RequestDecoding extends HttpApiMiddleware.Service<RequestDecoding>()(
+  "@leveret/contract/RequestDecoding",
+) {}
+
 /** The complete API of the Worker. */
 export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(HealthGroup)
@@ -631,6 +662,7 @@ export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(SettingsGroup)
   .add(PlanGroup)
   .add(AccountGroup)
+  .middleware(RequestDecoding)
   .annotateMerge(
     OpenApi.annotations({
       title: "Leveret API",
