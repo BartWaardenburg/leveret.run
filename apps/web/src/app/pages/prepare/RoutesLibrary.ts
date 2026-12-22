@@ -31,6 +31,7 @@ import { AppRoute } from "../../routes.ts";
 import { distanceNumber, unitOf } from "../../units.ts";
 import {
   GetSettings,
+  isOld,
   keptResult,
   LeveretClient,
   ListRoutes,
@@ -549,6 +550,7 @@ const cardFoot = (
   deleting: string | null,
   focusRouteId: string | null,
   exportOpener: string | null,
+  old: boolean,
 ) =>
   confirming === route.id
     ? h.div
@@ -560,7 +562,7 @@ const cardFoot = (
           h.button
             .attr("type", "button")
             .class("rr-button", "rr-button-danger")
-            .disabled(deleting === route.id)
+            .disabled(old || deleting === route.id)
             .on("click", RoutesMessage.ConfirmedDelete({ routeId: route.id }))
             .children(deleting === route.id ? "Deleting" : "Delete route"),
           h.button
@@ -597,6 +599,7 @@ const routeCard = (
   focusRouteId: string | null,
   exportOpener: string | null,
   unit: DistanceUnit,
+  old: boolean,
 ) =>
   h.article
     .key(route.id)
@@ -636,7 +639,7 @@ const routeCard = (
               fact(h, "Climb", `+${numberText(route.elevationGainM)}`, "m", null),
             ),
           breakdownRow(h, "Surface", route.surfaceBreakdown),
-          cardFoot(h, route, confirming, deleting, focusRouteId, exportOpener),
+          cardFoot(h, route, confirming, deleting, focusRouteId, exportOpener, old),
         ),
     );
 
@@ -863,6 +866,7 @@ export const RoutesLibrary = Html.component({
                           model.focusRouteId,
                           model.exportOpener,
                           unit,
+                          isOld(h.queries.routes),
                         ),
                       ),
                     ),

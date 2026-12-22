@@ -16,6 +16,7 @@ import { Html } from "effect/ui/html";
 import { shortDayText, timeText } from "../../format.ts";
 import {
   AccountTag,
+  isOld,
   keptResult,
   LeveretClient,
   ListMcpTokens,
@@ -190,7 +191,7 @@ const scopeRow = (h: Html.H<McpMessage>, scope: McpScope, on: boolean) => {
 };
 
 /** One token row: the label, the masked token, the scopes, the use, and a revoke. */
-const tokenRow = (h: Html.H<McpMessage>, token: McpToken, revoking: string | null) =>
+const tokenRow = (h: Html.H<McpMessage>, token: McpToken, revoking: string | null, old: boolean) =>
   h.li
     .key(token.id)
     .class("rr-set-session")
@@ -221,7 +222,7 @@ const tokenRow = (h: Html.H<McpMessage>, token: McpToken, revoking: string | nul
         ? h.button
             .attrs({ type: "button", "aria-label": `Revoke ${token.label}` })
             .class("rr-set-session-end")
-            .disabled(revoking !== null)
+            .disabled(old || revoking !== null)
             .on("click", McpMessage.ClickedRevoke({ tokenId: token.id }))
             .children(revoking === token.id ? "Revoking" : "Revoke")
         : h.span.class("rr-set-session-end").children("Revoked"),
@@ -362,7 +363,11 @@ export const McpTokensCard = Html.component({
                 : h.ul
                     .class("rr-set-sessions")
                     .attr("aria-label", "MCP tokens")
-                    .children(Arr.map(value.tokens, (token) => tokenRow(h, token, revoking))),
+                    .children(
+                      Arr.map(value.tokens, (token) =>
+                        tokenRow(h, token, revoking, isOld(h.queries.tokens)),
+                      ),
+                    ),
               h.form
                 .class("rr-set-fields")
                 .attrs({ "aria-label": "New MCP token", novalidate: "" })

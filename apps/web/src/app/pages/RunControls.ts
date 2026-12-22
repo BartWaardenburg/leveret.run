@@ -312,7 +312,7 @@ const editForm = (
     );
 
 /** The delete confirmation of a run. */
-const deleteConfirmation = (h: Html.H<ControlsMessage>, deleting: boolean) =>
+const deleteConfirmation = (h: Html.H<ControlsMessage>, deleting: boolean, old: boolean) =>
   h.div
     .class("rr-confirm")
     .attrs({ role: "group", "aria-label": "Delete run" })
@@ -321,7 +321,7 @@ const deleteConfirmation = (h: Html.H<ControlsMessage>, deleting: boolean) =>
       h.button
         .attr("type", "button")
         .class("rr-button", "rr-button-danger", "rr-button-sm")
-        .disabled(deleting)
+        .disabled(deleting || old)
         .on("click", ControlsMessage.ConfirmedDelete())
         .children(deleting ? "Deleting" : "Delete run"),
       h.button
@@ -347,7 +347,12 @@ interface HeadView {
  * The trim state of a trimmed run: a badge with the kept range on the
  * original timeline and the Restore original button.
  */
-const trimRow = (h: Html.H<ControlsMessage>, trim: RunTrimRange | null, restoring: boolean) =>
+const trimRow = (
+  h: Html.H<ControlsMessage>,
+  trim: RunTrimRange | null,
+  restoring: boolean,
+  old: boolean,
+) =>
   h.div
     .class("rr-trim-row")
     .attrs({ role: "group", "aria-label": "Trim" })
@@ -363,7 +368,7 @@ const trimRow = (h: Html.H<ControlsMessage>, trim: RunTrimRange | null, restorin
       h.button
         .attr("type", "button")
         .class("rr-button", "rr-button-quiet", "rr-button-sm")
-        .disabled(restoring)
+        .disabled(restoring || old)
         .on("click", ControlsMessage.ClickedRestore())
         .children(icon(h, "restore", 14), restoring ? "Restoring" : "Restore original"),
     );
@@ -417,7 +422,7 @@ const panelBody = (
       return editForm(h, form, shoes, panel === "Saving", old);
     case "Confirming":
     case "Deleting":
-      return deleteConfirmation(h, panel === "Deleting");
+      return deleteConfirmation(h, panel === "Deleting", old);
     case "Closed":
       return null;
   }
@@ -522,7 +527,7 @@ export const RunControls = Html.component({
             gpx: h.props.gpx,
           }),
           model.panel._tag === "Editing" ? oldBanner(h, [h.queries.shoes]) : null,
-          h.props.canRestore ? trimRow(h, h.props.trim, model.restoring) : null,
+          h.props.canRestore ? trimRow(h, h.props.trim, model.restoring, h.props.old) : null,
           panelBody(h, model.panel._tag, model.form, shoes, h.props.old),
           model.failure === null
             ? null

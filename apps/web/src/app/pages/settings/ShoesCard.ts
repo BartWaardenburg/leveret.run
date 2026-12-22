@@ -20,6 +20,7 @@ import { compareTable } from "../../compareTable.ts";
 import { numberText, signedWhole } from "../../format.ts";
 import {
   GetSettings,
+  isOld,
   keptResult,
   LeveretClient,
   ListRuns,
@@ -323,6 +324,7 @@ const retireConfirmation = (
   shoe: Shoe,
   runs: number | null,
   unit: DistanceUnit,
+  old: boolean,
 ) =>
   h.section
     .class("rr-set-card", "rr-set-retire")
@@ -348,6 +350,7 @@ const retireConfirmation = (
           h.button
             .attr("type", "button")
             .class("rr-set-btn", "rr-set-btn-danger")
+            .disabled(old)
             .on("click", ShoesMessage.ToggledRetired({ shoeId: shoe.id, retire: true }))
             .children("Retire"),
         ),
@@ -355,11 +358,13 @@ const retireConfirmation = (
     );
 
 /** The tile action: Retire opens the confirmation, Restore puts the shoe back in use at once. */
-const shoeAction = (h: Html.H<ShoesMessage>, shoe: Shoe, retired: boolean, confirming: boolean) => {
+const shoeAction = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean, old: boolean) => {
+  const retired = shoe.retiredAt !== null;
   const verb = retired ? "Restore" : "Retire";
   return h.button
     .attrs({ type: "button", "aria-label": `${verb} ${shoeName(shoe)}` })
     .class("rr-set-textbtn", "rr-set-shoe-action")
+    .disabled(old)
     .attr("data-verb", retired ? "restore" : "retire")
     .attr("aria-expanded", retired ? undefined : ariaFlag(confirming))
     .on(
@@ -372,7 +377,13 @@ const shoeAction = (h: Html.H<ShoesMessage>, shoe: Shoe, retired: boolean, confi
 };
 
 /** One shoe tile: the side view, the name, the mileage, the state, the defaults and the action. */
-const shoeTile = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean, unit: DistanceUnit) => {
+const shoeTile = (
+  h: Html.H<ShoesMessage>,
+  shoe: Shoe,
+  confirming: boolean,
+  unit: DistanceUnit,
+  old: boolean,
+) => {
   const retired = shoe.retiredAt !== null;
   return h.li
     .key(shoe.id)
@@ -386,7 +397,7 @@ const shoeTile = (h: Html.H<ShoesMessage>, shoe: Shoe, confirming: boolean, unit
         : h.p.class("rr-set-shoe-model").children(`${shoe.brand} ${shoe.model}`),
       mileage(h, shoe, unit),
       defaultsLine(h, shoe),
-      shoeAction(h, shoe, retired, confirming),
+      shoeAction(h, shoe, confirming, old),
     );
 };
 
@@ -631,6 +642,7 @@ export const ShoesCard = Html.component({
       const shoes = shownValue(h.queries.shoes)?.shoes ?? [];
       const confirming = Arr.findFirst(shoes, (shoe) => shoe.id === model.confirming);
       const runs = shownRuns(h.queries.runs);
+      const old = isOld(h.queries.shoes);
       return h.div.class("rr-set-stack").children(
         model.state._tag === "Closed" ? null : shoeForm(h, model.form, model.state),
         h.section
@@ -664,7 +676,7 @@ export const ShoesCard = Html.component({
                         .attr("aria-label", "Shoes")
                         .children(
                           Arr.map(ordered(value.shoes), (shoe) =>
-                            shoeTile(h, shoe, model.confirming === shoe.id, unit),
+                            shoeTile(h, shoe, model.confirming === shoe.id, unit, old),
                           ),
                         ),
                       limitTable(h, ordered(value.shoes), unit),
@@ -676,7 +688,7 @@ export const ShoesCard = Html.component({
           onNone: () => null,
           onSome: (shoe) =>
             shoe.retiredAt === null
-              ? retireConfirmation(h, shoe, runs === null ? null : runCount(shoe, runs), unit)
+              ? retireConfirmation(h, shoe, runs === null ? null : runCount(shoe, runs), unit, old)
               : null,
         }),
       );

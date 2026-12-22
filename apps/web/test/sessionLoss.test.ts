@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, layer, vi } from "@effect/vitest";
+import type { McpToken } from "@leveret/contract/Mcp";
 import type { TrainingPlan } from "@leveret/contract/Plan";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -22,6 +24,7 @@ import {
   prepareRoutes,
   sampleDeletion,
   samplePlan,
+  sampleRoute,
   sampleRun,
   sampleSettings,
   unauthorized,
@@ -64,6 +67,12 @@ interface Browser {
   writes: ReadonlyArray<Write>;
   /** The paths of the reads that need a session. */
   reads: ReadonlyArray<string>;
+  /** The paths that refuse a read for want of a session, while the session goes on. */
+  refuses: ReadonlyArray<string>;
+  /** The number of session checks that a tab sent. */
+  checks: number;
+  /** Holds each write of `/plan` until it completes. */
+  holdsPlan: Deferred.Deferred<void> | null;
   /** The day of the scheduled deletion of the account. */
   deletion: string | null;
 }
@@ -77,6 +86,9 @@ const freshBrowser: Browser = {
   passkey: "user-1",
   writes: [],
   reads: [],
+  refuses: [],
+  checks: 0,
+  holdsPlan: null,
   deletion: null,
 };
 
@@ -87,9 +99,25 @@ const notFound = {
   body: { _tag: "@leveret/contract/NotFoundError", message: "Not found." },
 };
 
+/** An MCP token of the user. */
+const sampleToken: McpToken = {
+  id: "mcp_desk",
+  label: "Desk",
+  prefix: "lvr_mcp_0123",
+  scopes: ["read_runs"],
+  createdAt: Date.UTC(2026, 11, 20, 9),
+  lastUsedAt: null,
+  revokedAt: null,
+};
+
+const samples: typeof prepareRoutes = {
+  ...prepareRoutes,
+  "/account/mcp-tokens": { status: 200, body: { version: 1, tokens: [sampleToken], audit: [] } },
+};
+
 /** The answer of an endpoint of the fake API that no test changes. */
 const sampleAnswer = (method: string, path: string) => {
-  const answer = prepareRoutes[`${method} ${path}`] ?? prepareRoutes[path] ?? notFound;
+  const answer = samples[`${method} ${path}`] ?? samples[path] ?? notFound;
   return "status" in answer ? answer : (answer[0] ?? notFound);
 };
 
@@ -108,6 +136,19 @@ const protectedAnswer = (user: string, method: string, path: string) => {
   }
   return sampleAnswer(method, path);
 };
+
+/**
+ * The number of reads of one path that the API refuses at most. A page that
+ * reads without end then stops, so the test fails and does not hang.
+ */
+const REFUSED_READS = 12;
+
+/** Tells if the API refuses a read of a path. */
+const isRefused = (method: string, path: string): boolean =>
+  method === "GET" && Arr.contains(browser.refuses, path) && readsOf(path) <= REFUSED_READS;
+
+/** The number of reads of a path. */
+const readsOf = (path: string): number => Arr.filter(browser.reads, (read) => read === path).length;
 
 /** Keeps each read, and each write with its user, for the assertions. */
 const record = (user: string | null, method: string, path: string, body: string): void => {
@@ -150,7 +191,9 @@ const answerOf = (method: string, path: string, body: string) => {
   }
   const user = browser.account;
   record(user, method, path, body);
-  return user === null ? unauthorized : protectedAnswer(user, method, path);
+  return user === null || isRefused(method, path)
+    ? unauthorized
+    : protectedAnswer(user, method, path);
 };
 
 const bodyText = (request: HttpClientRequest.HttpClientRequest): string =>
@@ -164,6 +207,9 @@ const api = HttpClient.make((request, url) =>
         ? yield* Effect.never
         : HttpClientResponse.fromWeb(request, new Response(null, { status: 503 }));
     }
+    if (request.method === "PUT" && browser.holdsPlan !== null) {
+      yield* Deferred.await(browser.holdsPlan);
+    }
     const { status, body } = answerOf(request.method, url.pathname, bodyText(request));
     return HttpClientResponse.fromWeb(request, Response.json(body, { status }));
   }),
@@ -172,6 +218,9 @@ const api = HttpClient.make((request, url) =>
 /** The `HttpClient` of the browser entry: it calls the `/api` proxy of the web Worker. */
 const tab = HttpClient.make((request, url) =>
   Effect.suspend(() => {
+    if (url.pathname === "/api/auth/session") {
+      browser.checks += 1;
+    }
     const body = bodyText(request);
     const init = { method: request.method, headers: { ...request.headers } };
     const sent = new Request(url, body === "" ? init : { ...init, body });
@@ -617,6 +666,37 @@ describe("a session that ends while a page is open", () => {
       }),
     );
 
+    for (const refuses of [
+      ["/runs", "/fitness"],
+      ["/runs", "/fitness", "/shoes"],
+    ]) {
+      it.effect(`ends when ${refuses.length} endpoints refuse a session that goes on`, () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          browser.reads = [];
+          browser.checks = 0;
+          browser.refuses = refuses;
+          yield* inOtherTab("user-1");
+          yield* play.expect(signOut).toExist();
+          // One read of the return, and one more after the check of the first refusals.
+          expect(Arr.map(refuses, readsOf)).toStrictEqual(Arr.map(refuses, () => 2));
+          // The check of the return, and one check for each round of refusals.
+          expect(browser.checks).toBe(3);
+
+          browser.refuses = [];
+          yield* play.click(retry);
+          yield* play.expect(Locator.text("Not refreshed")).toBeAbsent();
+          // The paths answered in the meantime, so a new refusal is a first one.
+          browser.reads = [];
+          browser.refuses = ["/runs"];
+          yield* TestClock.adjust("1 minute");
+          yield* goTo(AppRoute.Plan());
+          yield* TestHost.settle;
+          expect(readsOf("/runs")).toBe(2);
+        }),
+      );
+    }
+
     it.effect("stops the clock of a hidden page", () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(sampleRun.startedAt);
@@ -632,6 +712,62 @@ describe("a session that ends while a page is open", () => {
         yield* play.click(retry);
         yield* play.expect(signOut).toExist();
         yield* play.expect(thisWeek).toBeAbsent();
+      }),
+    );
+  });
+
+  /** The paths of the reads of user data. The map manifest is public. */
+  const userReads = (): ReadonlySet<string> =>
+    new Set(Arr.filter(browser.reads, (path) => path !== "/map/manifest"));
+
+  /** Each page of a user. */
+  const PAGES = [
+    AppRoute.Home(),
+    AppRoute.Runs(),
+    AppRoute.RunReview({ params: { runId: sampleRun.id } }),
+    AppRoute.Import(),
+    AppRoute.Fitness(),
+    AppRoute.Prepare({ search: {} }),
+    AppRoute.RouteBuilder(),
+    AppRoute.Plan(),
+    AppRoute.Settings(),
+    AppRoute.Watch(),
+  ];
+
+  for (const page of PAGES) {
+    const path = AppRoute.printPath(page);
+    layer(appTest(path), { buildPerTest: true })(`${path} back in sight`, (it) => {
+      it.effect("reads the same data as at its opening", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const opening = userReads();
+          expect(opening.size).toBeGreaterThan(0);
+          browser.reads = [];
+          yield* inOtherTab(null);
+          yield* inOtherTab("user-1");
+          yield* play.expect(signOut).toExist();
+          expect(userReads()).toStrictEqual(opening);
+        }),
+      );
+    });
+  }
+
+  layer(appTest("/plan"), { buildPerTest: true })("/plan kept behind another page", (it) => {
+    it.effect("reads its data when the runner opens it, and not before", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        yield* inOtherTab(null);
+        yield* goTo(AppRoute.Runs());
+        browser.reads = [];
+        yield* inOtherTab("user-1");
+        yield* play.expect(signOut).toExist();
+        expect(browser.reads).toContain("/runs");
+        expect(browser.reads).not.toContain("/plan");
+
+        browser.reads = [];
+        yield* goTo(AppRoute.Plan());
+        expect(readsOf("/plan")).toBe(1);
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
       }),
     );
   });
@@ -757,6 +893,44 @@ describe("a session that ends while a page is open", () => {
     );
   });
 
+  /** The buttons that write on a card of the settings, with the tab and the read of the card. */
+  const OLD_WRITES = [
+    { tab: "Shoes", path: "/shoes", before: [], button: "Retire Tempo pair" },
+    { tab: "Shoes", path: "/shoes", before: ["Retire Tempo pair"], button: "Retire" },
+    { tab: "Account", path: "/account/deletion", before: [], button: "Cancel deletion" },
+    {
+      tab: "Account",
+      path: "/account/deletion",
+      before: ["Delete account"],
+      button: "Schedule deletion",
+    },
+    { tab: "Account", path: "/account/sessions", before: [], button: "Sign out iPhone" },
+    { tab: "Account", path: "/account/mcp-tokens", before: [], button: "Revoke Desk" },
+  ];
+
+  for (const { tab, path, before, button } of OLD_WRITES) {
+    layer(appTest("/settings"), { buildPerTest: true })(`/settings with an old ${path}`, (it) => {
+      it.effect(`disables ${button} until the read succeeds`, () =>
+        Effect.gen(function* () {
+          browser.deletion = button === "Cancel deletion" ? "2026-12-31T08:00:00.000Z" : null;
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.click(HtmlLocator.role("tab", { name: tab }));
+          for (const step of before) {
+            yield* play.click(HtmlLocator.role("button", { name: step }));
+          }
+          expect(isDisabled(play, button)).toBe(false);
+          yield* signInWithout(path);
+          yield* play.expect(notRefreshed).toExist();
+          expect(isDisabled(play, button)).toBe(true);
+          browser.broken = null;
+          yield* play.click(retry);
+          yield* play.expect(notRefreshed).toBeAbsent();
+          expect(isDisabled(play, button)).toBe(false);
+        }),
+      );
+    });
+  }
+
   layer(appTest("/plan"), { buildPerTest: true })("/plan with an old plan", (it) => {
     it.effect("sends no plan that it computes from the old one, and keeps the new goal", () =>
       Effect.gen(function* () {
@@ -776,6 +950,33 @@ describe("a session that ends while a page is open", () => {
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
         expect(browser.writes).toHaveLength(1);
         expect(browser.writes[0]?.body).toContain('"targetMinSec":19200');
+      }),
+    );
+
+    it.effect("keeps a newer goal unsaved when the save of an earlier goal succeeds", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        const held = yield* Deferred.make<void>();
+        browser.holdsPlan = held;
+        yield* play.change(goal, "5:20:00");
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saving");
+        yield* signInWithout("/plan");
+        yield* play.expect(notRefreshed).toExist();
+        yield* play.type(goal, "5:10:00");
+        yield* play.change(goal, "5:10:00");
+
+        browser.broken = null;
+        yield* Deferred.succeed(held, undefined);
+        yield* TestHost.settle;
+        expect(browser.writes).toHaveLength(1);
+        expect(browser.writes[0]?.body).toContain('"targetMinSec":19200');
+        yield* play.expect(Locator.text("Plan not saved.")).toExist();
+        yield* play.expect(Locator.text("Saved")).toBeAbsent();
+
+        yield* play.click(Locator.inside(Locator.attr("data-save", "failed"), retry));
+        yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
+        expect(browser.writes).toHaveLength(2);
+        expect(browser.writes[1]?.body).toContain('"targetMinSec":18600');
       }),
     );
   });
@@ -803,6 +1004,46 @@ describe("a session that ends while a page is open", () => {
           browser.broken = null;
           yield* play.click(retry);
           yield* play.expect(notRefreshed).toBeAbsent();
+        }),
+      );
+    });
+  }
+
+  /** The delete of a saved item: the button that asks, and the button that sends the write. */
+  const OLD_DELETES = [
+    {
+      url: "/prepare",
+      path: "/routes",
+      ask: `Delete ${sampleRoute.name}`,
+      group: `Delete ${sampleRoute.name}`,
+      confirm: "Delete route",
+    },
+    {
+      url: `/runs/${sampleRun.id}`,
+      path: `/runs/${sampleRun.id}`,
+      ask: "Delete run",
+      group: "Delete run",
+      confirm: "Delete run",
+    },
+  ];
+
+  for (const { url, path, ask, group, confirm } of OLD_DELETES) {
+    layer(appTest(url), { buildPerTest: true })(`${url} with an old item`, (it) => {
+      it.effect("deletes it only after a refresh", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.click(HtmlLocator.role("button", { name: ask }));
+          const button = Locator.inside(
+            HtmlLocator.role("group", { name: group }),
+            Locator.and(HtmlLocator.role("button", { name: confirm }), Locator.attr("disabled")),
+          );
+          yield* play.expect(button).toBeAbsent();
+          yield* signInWithout(path);
+          yield* play.expect(notRefreshed).toExist();
+          yield* play.expect(button).toExist();
+          browser.broken = null;
+          yield* play.click(retry);
+          yield* play.expect(button).toBeAbsent();
         }),
       );
     });
@@ -839,6 +1080,18 @@ describe("a session that ends while a page is open", () => {
         browser.session = "hangs";
         yield* inOtherTab("user-2");
         expect(play.root.head().title).toBe("Run");
+      }),
+    );
+
+    it.effect("sends only the edited title, so a note from another tab stays", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Edit run" }));
+        yield* play.type(HtmlLocator.label("Title"), "Hill reps");
+        yield* play.click(HtmlLocator.role("button", { name: "Save changes" }));
+        expect(Arr.map(browser.writes, ({ path, body }) => [path, body])).toStrictEqual([
+          [`/runs/${sampleRun.id}`, '{"title":"Hill reps"}'],
+        ]);
       }),
     );
 

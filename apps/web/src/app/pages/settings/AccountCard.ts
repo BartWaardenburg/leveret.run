@@ -24,6 +24,7 @@ import {
   AccountTag,
   GetAccountDeletion,
   GetSession,
+  isOld,
   keptResult,
   LeveretClient,
   ListAccountSessions,
@@ -172,7 +173,12 @@ const endVerb = (session: AccountSession, busy: boolean): string => {
 };
 
 /** One session row: the device, `This device`, the access and the day, and the end action. */
-const sessionRow = (h: Html.H<AccountMessage>, session: AccountSession, revoking: string | null) =>
+const sessionRow = (
+  h: Html.H<AccountMessage>,
+  session: AccountSession,
+  revoking: string | null,
+  old: boolean,
+) =>
   h.li
     .key(session.id)
     .class("rr-set-session")
@@ -201,7 +207,7 @@ const sessionRow = (h: Html.H<AccountMessage>, session: AccountSession, revoking
         : h.button
             .attrs({ type: "button", "aria-label": `${endVerb(session, false)} ${session.label}` })
             .class("rr-set-session-end")
-            .disabled(revoking !== null)
+            .disabled(old || revoking !== null)
             .on("click", AccountMessage.ClickedRevoke({ sessionId: session.id }))
             .children(endVerb(session, revoking === session.id)),
     );
@@ -217,6 +223,7 @@ const signInCard = (
   h: Html.H<AccountMessage>,
   sessions: ReadonlyArray<AccountSession>,
   revoking: string | null,
+  old: boolean,
 ) => {
   const current = Arr.filter(sessions, (session) => session.current);
   const others = Arr.filter(sessions, (session) => !session.current);
@@ -241,7 +248,9 @@ const signInCard = (
     h.ul
       .class("rr-set-sessions")
       .attr("aria-labelledby", "account-sessions")
-      .children(Arr.map([...current, ...others], (session) => sessionRow(h, session, revoking))),
+      .children(
+        Arr.map([...current, ...others], (session) => sessionRow(h, session, revoking, old)),
+      ),
     h.p.class("rr-set-card-foot").children("No password, no public profile"),
   ];
 };
@@ -341,7 +350,7 @@ const deletionStep = <M>(
     );
 
 /** The confirmation of a deletion: what ends at once, and the schedule and keep actions. */
-const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep) =>
+const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep, old: boolean) =>
   h.div
     .class("rr-set-confirm")
     .attrs({ role: "group", "aria-label": "Delete account" })
@@ -352,7 +361,7 @@ const deletionConfirmation = (h: Html.H<AccountMessage>, step: DeletionStep) =>
       h.button
         .attr("type", "button")
         .class("rr-set-btn", "rr-set-btn-danger", "rr-set-btn-wide")
-        .disabled(step === "scheduling")
+        .disabled(old || step === "scheduling")
         .on("click", AccountMessage.ConfirmedDeletion())
         .children(step === "scheduling" ? "Scheduling" : "Schedule deletion"),
       h.button
@@ -371,6 +380,7 @@ const deletionCard = (
   h: Html.H<AccountMessage>,
   status: AccountDeletionStatus,
   step: DeletionStep,
+  old: boolean,
 ) =>
   h.section
     .class("rr-set-card", "rr-set-danger-card")
@@ -404,7 +414,7 @@ const deletionCard = (
         ),
       status.scheduledFor === null
         ? step === "confirming" || step === "scheduling"
-          ? deletionConfirmation(h, step)
+          ? deletionConfirmation(h, step, old)
           : h.button
               .attrs({ type: "button", "aria-expanded": "false" })
               .class("rr-set-btn", "rr-set-btn-danger", "rr-set-btn-wide")
@@ -420,7 +430,7 @@ const deletionCard = (
               h.button
                 .attr("type", "button")
                 .class("rr-set-btn", "rr-set-btn-wide")
-                .disabled(step === "cancelling")
+                .disabled(old || step === "cancelling")
                 .on("click", AccountMessage.ClickedCancelDeletion())
                 .children(step === "cancelling" ? "Cancelling" : "Cancel deletion"),
             ),
@@ -500,7 +510,8 @@ export const AccountCard = Html.component({
               AsyncResult.match(keptResult(h.queries.sessions), {
                 onInitial: () => loading(h),
                 onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
-                onSuccess: ({ value }) => signInCard(h, value.sessions, model.revoking),
+                onSuccess: ({ value }) =>
+                  signInCard(h, value.sessions, model.revoking, isOld(h.queries.sessions)),
               }),
             ),
         ),
@@ -510,7 +521,7 @@ export const AccountCard = Html.component({
           AsyncResult.match(keptResult(h.queries.deletion), {
             onInitial: () => loading(h),
             onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
-            onSuccess: ({ value }) => deletionCard(h, value, model.step),
+            onSuccess: ({ value }) => deletionCard(h, value, model.step, isOld(h.queries.deletion)),
           }),
           model.failure === null
             ? null
