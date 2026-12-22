@@ -46,13 +46,20 @@ enum RouteMarkStyle {
 /// The map has distance marks when `unit` is set. `colours` gives a colour for each point, for example the step kind at that point of a run.
 struct RouteMap: View {
     let points: [GeoPoint]
+    /// The planned route, as a pale line under the route.
+    var planned: [GeoPoint] = []
     var colours: [Color] = []
     var unit: DistanceUnitChoice?
 
     var body: some View {
         Canvas { context, size in
             guard points.count > 1 else { return }
-            let projected = project(points, into: size.insetBy(by: 14))
+            let projected = project(points, into: size.insetBy(by: 14), bounds: points + planned)
+            if planned.count > 1 {
+                var line = Path()
+                line.addLines(project(planned, into: size.insetBy(by: 14), bounds: points + planned))
+                context.stroke(line, with: .color(Tokens.Colour.muted.opacity(0.35)), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+            }
             if colours.count == points.count {
                 for index in 1..<projected.count {
                     var segment = Path()
@@ -77,7 +84,7 @@ struct RouteMap: View {
         guard let first = projected.first, let last = projected.last else { return }
         let diameter = unit == nil ? RouteMarkStyle.smallDiameter : RouteMarkStyle.diameter
         let marks = unit.map { RouteMarks.distances(points, unit: $0) } ?? []
-        let places = project(marks.map(\.point), into: size.insetBy(by: 14), bounds: points)
+        let places = project(marks.map(\.point), into: size.insetBy(by: 14), bounds: points + planned)
         let layout = RouteMarks.layout(start: first.place, finish: last.place, marks: places.map(\.place), diameter: diameter)
         func disc(_ centre: CGPoint, _ width: CGFloat) -> Path {
             Path(ellipseIn: CGRect(x: centre.x - width / 2, y: centre.y - width / 2, width: width, height: width))

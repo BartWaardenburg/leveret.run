@@ -22,7 +22,8 @@ import Testing
 
 @Test func aManualCriticalPowerOutsideTheRangeIsInvalid() {
     #expect(ManualCpEntry.watts("285") == 285)
-    for text in ["", "0", "-1", "nan", "inf", "10000", "10000000000000000000"] { #expect(ManualCpEntry.watts(text) == nil) }
+    #expect(ManualCpEntry.watts("50") == 50 && ManualCpEntry.watts("1000") == 1000)
+    for text in ["", "0", "-1", "49", "1001", "9999", "nan", "inf", "10000", "10000000000000000000"] { #expect(ManualCpEntry.watts(text) == nil) }
 }
 
 @Test func aNumberThatIsTooLargeForAnIntegerShowsADash() {

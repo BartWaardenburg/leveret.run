@@ -4,8 +4,26 @@ import Testing
 @Test func aRouteLineDecodesAndEncodes() {
     let points = RoutePolyline.decode("52.35,4.90;52.36,4.91")
     #expect(points == [GeoPoint(lat: 52.35, lon: 4.90), GeoPoint(lat: 52.36, lon: 4.91)])
-    #expect(RoutePolyline.encode(points) == "52.350000,4.900000;52.360000,4.910000")
     #expect(RoutePolyline.decode(RoutePolyline.encode(points)) == points)
+}
+
+/// The example of the encoded polyline format, which the server uses for each stored route.
+@Test func anEncodedRouteLineDecodesAndEncodes() {
+    let points = [GeoPoint(lat: 38.5, lon: -120.2), GeoPoint(lat: 40.7, lon: -120.95), GeoPoint(lat: 43.252, lon: -126.453)]
+    let text = "_p~iF~ps|U_ulLnnqC_mqNvxq`@"
+    #expect(RoutePolyline.decode(text) == points)
+    #expect(RoutePolyline.encode(points) == text)
+    #expect(RoutePolyline.encode([]).isEmpty)
+}
+
+@Test func aDamagedEncodedLineDecodesAsEmpty() {
+    // A cut value, a latitude without a longitude, a character outside the format, and a value without an end.
+    #expect(RoutePolyline.decode("_p~iF~ps|U_").isEmpty)
+    #expect(RoutePolyline.decode("_p~iF").isEmpty)
+    #expect(RoutePolyline.decode("_p~iF ~ps|U").isEmpty)
+    #expect(RoutePolyline.decode(String(repeating: "~", count: 80)).isEmpty)
+    // Three steps of 38.5 degrees go past the pole.
+    #expect(RoutePolyline.decode("_p~iF?_p~iF?_p~iF?").isEmpty)
 }
 
 @Test func aMalformedRouteLineDecodesAsEmpty() {
@@ -75,6 +93,21 @@ private let intervals: [PreparedStep] = [
 
 @Test func theStructureLineFoldsRepeatedReps() {
     #expect(WorkoutStripLayout.structureLine(intervals) == "15 min warm-up, 3 x 3 min, 2 min easy, 2.4 km cool-down")
+}
+
+@Test func theStructureLineTakesTheRecoveryAfterTheLastRep() {
+    func line(lastRecovery seconds: Double) -> String {
+        let last = PreparedStep(name: "Easy", kind: .recovery, end: .time(seconds: seconds), target: .none)
+        return WorkoutStripLayout.structureLine(Array(intervals.dropLast()) + [last] + intervals.suffix(1))
+    }
+    #expect(line(lastRecovery: 120) == "15 min warm-up, 3 x 3 min, 2 min easy, 2.4 km cool-down")
+    #expect(line(lastRecovery: 300) == "15 min warm-up, 3 x 3 min, 2 min easy, 5 min easy, 2.4 km cool-down")
+}
+
+@Test func theStructureLineShowsARecoveryWithAnotherEnd() {
+    var steps = Array(intervals[1...5])
+    steps[3] = PreparedStep(name: "Easy", kind: .recovery, end: .time(seconds: 240), target: .none)
+    #expect(WorkoutStripLayout.structureLine(steps) == "2 x 3 min, 2 min easy, 4 min easy, 3 min")
 }
 
 @Test func thePlannedDistanceCountsTimeAtThePace() {

@@ -148,7 +148,7 @@ struct HealthAccessView: View {
                 CompareGrid {
                     CompareHeader(name: "Date", columns: Self.columns)
                     ForEach(runs) { run in
-                        CompareRow(name: DayText.short(IsoDay.utcString(epochMs: run.startedAtMs)), columns: Self.columns, values: [
+                        CompareRow(name: DayText.short(IsoDay.string(from: Date(timeIntervalSince1970: Double(run.startedAtMs) / 1000))), columns: Self.columns, values: [
                             run.sourceName,
                             run.distanceM.map { model.units.text(meters: $0) } ?? "-",
                             RunFormat.duration(seconds: run.durationSec),

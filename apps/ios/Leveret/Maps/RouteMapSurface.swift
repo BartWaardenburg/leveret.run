@@ -10,6 +10,8 @@ import SwiftUI
 /// draws the route on its own unless a pack covers it.
 struct RouteMapSurface: View {
     let points: [GeoPoint]
+    /// The planned route, as a pale line under the route.
+    var planned: [GeoPoint] = []
     /// The tone of each point on the map, for example the step of a run at that point.
     var tones: [MapRouteTone] = []
     /// The colour of each point when the map draws the route on its own.
@@ -21,13 +23,13 @@ struct RouteMapSurface: View {
     var body: some View {
         Group {
             if let style {
-                LeveretMapView(style: style, points: points, tones: tones, unit: model.units)
+                LeveretMapView(style: style, points: points, planned: planned, tones: tones, unit: model.units)
                     .overlay(alignment: .bottomTrailing) { MapAttribution().padding(6) }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Route map")
             } else {
-                RouteMap(points: points, colours: colours, unit: model.units)
+                RouteMap(points: points, planned: planned, colours: colours, unit: model.units)
             }
         }
         .task(id: model.mapSourceKey(for: points)) {

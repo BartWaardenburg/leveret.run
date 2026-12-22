@@ -23,6 +23,11 @@ final class PhoneSystemSurfaces {
         #endif
     }
 
+    /// Called at a sign-out and before the data of another account loads.
+    func accountWillChange() {
+        publisher.clear()
+    }
+
     /// Called when the scene becomes active or goes to the background.
     func scenePhaseChanged(_ phase: ScenePhase, model: LeveretPhoneModel) {
         switch phase {
