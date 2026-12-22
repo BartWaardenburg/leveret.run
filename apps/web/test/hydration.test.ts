@@ -33,24 +33,36 @@ const platform = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
 /**
  * Each page, the instance path of its page component, a text that it
  * renders, and the answers of the API. A page with user data has the user
- * id in its key.
+ * id in its key, and the key of its frame.
  */
 const PAGES: ReadonlyArray<readonly [string, string, string, Parameters<typeof apiRoutes>[0]?]> = [
-  ["/", "/App/AppShell[]/[content]/RunsPage[user-1/]", "Tempo"],
+  ["/", "/App/AppShell[]/[content]/PageFrame[user-1/]/[page]/RunsPage[user-1/]", "Tempo"],
   [
     `/runs/${sampleRun.id}`,
-    `/App/AppShell[]/[content]/RunReviewPage[user-1/runs/${sampleRun.id}]`,
+    `/App/AppShell[]/[content]/PageFrame[user-1/runs/${sampleRun.id}]/[page]/RunReviewPage[user-1/runs/${sampleRun.id}]`,
     "Avg power",
   ],
-  ["/import", "/App/AppShell[]/[content]/ImportPage[user-1/import]", "FIT files"],
-  ["/fitness", "/App/AppShell[]/[content]/FitnessPage[user-1/fitness]", "Critical power"],
+  [
+    "/import",
+    "/App/AppShell[]/[content]/PageFrame[user-1/import]/[page]/ImportPage[user-1/import]",
+    "FIT files",
+  ],
+  [
+    "/fitness",
+    "/App/AppShell[]/[content]/PageFrame[user-1/fitness]/[page]/FitnessPage[user-1/fitness]",
+    "Critical power",
+  ],
   [
     `/runs/${workoutRun.id}`,
-    `/App/AppShell[]/[content]/RunReviewPage[user-1/runs/${workoutRun.id}]`,
+    `/App/AppShell[]/[content]/PageFrame[user-1/runs/${workoutRun.id}]/[page]/RunReviewPage[user-1/runs/${workoutRun.id}]`,
     "Work total",
     workoutRoutes,
   ],
-  ["/watch", "/App/AppShell[]/[content]/WatchPage[user-1/watch]", "Pairing code"],
+  [
+    "/watch",
+    "/App/AppShell[]/[content]/PageFrame[user-1/watch]/[page]/WatchPage[user-1/watch]",
+    "Pairing code",
+  ],
   ["/signin", "/App/SignInPage[/signin]", "Go to runs"],
   ["/nowhere", "/App", "Page not found."],
 ];

@@ -84,7 +84,7 @@ export const SignInPage = Html.component({
               onInitial: () => loading(h),
               onFailure: () => apiAlert(h),
               onSuccess: ({ value }) =>
-                value === null
+                sessionUserId(value) === null
                   ? [
                       h.button
                         .attr("type", "button")

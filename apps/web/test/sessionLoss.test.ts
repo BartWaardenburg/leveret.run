@@ -9,6 +9,7 @@ import * as HttpEffect from "effect/http/HttpEffect";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
 import { AtomRegistry } from "effect/reactivity";
+import * as TestClock from "effect/testing/TestClock";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestGlobalEvents } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -39,15 +40,28 @@ interface Write {
 /**
  * The session that all tabs of the browser share. A test changes `account`
  * as a second tab does. `passkey` is the account of the next sign-in.
+ * `session` tells how the API answers a check of the session, and `broken`
+ * is a path that the API cannot read.
  */
 interface Browser {
   online: boolean;
+  session: "answers" | "fails" | "hangs";
+  broken: string | null;
   account: string | null;
   passkey: string;
   writes: ReadonlyArray<Write>;
 }
 
-const browser: Browser = { online: true, account: "user-1", passkey: "user-1", writes: [] };
+const freshBrowser: Browser = {
+  online: true,
+  session: "answers",
+  broken: null,
+  account: "user-1",
+  passkey: "user-1",
+  writes: [],
+};
+
+const browser: Browser = { ...freshBrowser };
 
 const notFound = {
   status: 404,
@@ -68,8 +82,12 @@ const protectedAnswer = (user: string, method: string, path: string, body: strin
 };
 
 const answerOf = (method: string, path: string, body: string) => {
-  if (!browser.online) {
+  if (!browser.online || path === browser.broken) {
     return { status: 503, body: {} };
+  }
+  if (path === "/auth/logout") {
+    browser.account = null;
+    return { status: 200, body: { ok: true } };
   }
   if (path === "/auth/passkey/login/options") {
     const options = { challenge: "AAEC", rpId: "localhost" };
@@ -92,7 +110,12 @@ const bodyText = (request: HttpClientRequest.HttpClientRequest): string =>
 
 /** The API behind the web Worker. */
 const api = HttpClient.make((request, url) =>
-  Effect.sync(() => {
+  Effect.gen(function* () {
+    if (url.pathname === "/auth/session" && browser.session !== "answers") {
+      return browser.session === "hangs"
+        ? yield* Effect.never
+        : HttpClientResponse.fromWeb(request, new Response(null, { status: 503 }));
+    }
     const { status, body } = answerOf(request.method, url.pathname, bodyText(request));
     return HttpClientResponse.fromWeb(request, Response.json(body, { status }));
   }),
@@ -119,6 +142,27 @@ const appTest = (url: string) =>
     TestGlobalEvents.layer,
   ).pipe(Layer.provideMerge(TestHost.layer()));
 
+/** The `localStorage` that all tabs of the browser share. */
+const storage = new Map<string, string>();
+
+const localStorage = {
+  getItem: (key: string) => storage.get(key) ?? null,
+  setItem: (key: string, value: string) => {
+    storage.set(key, value);
+  },
+};
+
+const MARKER_KEY = "leveret.session-marker";
+
+/** A sign-in or a sign-out in another tab: the session changes and the tab writes a new marker. */
+const inOtherTab = (account: string | null) =>
+  Effect.gen(function* () {
+    browser.account = account;
+    storage.set(MARKER_KEY, `0.${storage.size}.${account}`);
+    yield* TestGlobalEvents.fireCustomEvent("leveret:session-marker");
+    yield* TestHost.settle;
+  });
+
 class FakeAssertion {
   readonly clientDataJSON = new ArrayBuffer(1);
   readonly authenticatorData = new ArrayBuffer(1);
@@ -138,6 +182,18 @@ const signOut = HtmlLocator.role("button", { name: "Sign out" });
 const retry = HtmlLocator.role("button", { name: "Retry" });
 const goal = HtmlLocator.label("Goal time");
 
+/** The pages that the App keeps mounted and hidden. */
+const hiddenPages = Locator.attr("hidden", "");
+
+/** The part of a play that finds elements. */
+interface Page {
+  readonly root: { readonly all: (locator: Locator.Locator) => ReadonlyArray<unknown> };
+}
+
+/** Tells if the goal field is on the screen, and not only in a hidden page. */
+const isShown = (play: Page): boolean =>
+  play.root.all(goal).length > play.root.all(Locator.inside(hiddenPages, goal)).length;
+
 /** Opens the goal editor of the plan page and commits a goal of 5:20:00. */
 const editGoal = Effect.gen(function* () {
   const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
@@ -149,7 +205,9 @@ const editGoal = Effect.gen(function* () {
 
 describe("a session that ends while a page is open", () => {
   beforeEach(() => {
-    Object.assign(browser, { online: true, account: "user-1", passkey: "user-1", writes: [] });
+    Object.assign(browser, freshBrowser);
+    storage.clear();
+    vi.stubGlobal("localStorage", localStorage);
     vi.stubGlobal("PublicKeyCredential", FakeCredential);
     vi.stubGlobal("AuthenticatorAssertionResponse", FakeAssertion);
     vi.stubGlobal("navigator", {
@@ -277,7 +335,168 @@ describe("a session that ends while a page is open", () => {
     );
   });
 
+  /** The ways in which the check of the session can stay without an answer. */
+  const NO_ANSWERS = ["fails", "hangs"] as const;
+
+  layer(appTest("/plan"), { buildPerTest: true })("/plan with a new session marker", (it) => {
+    for (const mode of NO_ANSWERS) {
+      it.effect(`hides the page of the user before while the check ${mode}`, () =>
+        Effect.gen(function* () {
+          const play = yield* editGoal;
+          browser.session = mode;
+          yield* inOtherTab("user-2");
+          expect(isShown(play)).toBe(false);
+          yield* play.expect(signOut).toBeAbsent();
+          yield* play.expect(HtmlLocator.role("region", { name: "Plan telemetry" })).toBeAbsent();
+
+          yield* TestClock.adjust("3 seconds");
+          yield* TestHost.settle;
+          expect(isShown(play)).toBe(false);
+          browser.session = "answers";
+          yield* play.click(retry);
+          yield* play.expect(signOut).toExist();
+          yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
+          expect(HtmlLocator.value(play.root.get(goal))).toBe("4:00:00");
+        }),
+      );
+    }
+
+    it.effect("shows the draft again after an answer for the same user", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        browser.session = "hangs";
+        yield* inOtherTab("user-1");
+        expect(isShown(play)).toBe(false);
+        browser.session = "answers";
+        yield* TestClock.adjust("3 seconds");
+        yield* play.click(retry);
+        yield* play.expect(signOut).toExist();
+        expect(isShown(play)).toBe(true);
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
+      }),
+    );
+
+    it.effect("hides the page during the check when the browser has no storage", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        vi.stubGlobal("localStorage", undefined);
+        browser.session = "hangs";
+        yield* TestGlobalEvents.fire("window", "focus");
+        yield* TestHost.settle;
+        expect(isShown(play)).toBe(false);
+        browser.session = "answers";
+        yield* TestClock.adjust("3 seconds");
+        yield* play.click(retry);
+        yield* TestHost.settle;
+        expect(isShown(play)).toBe(true);
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
+      }),
+    );
+
+    it.effect("writes a new marker at a sign-in and at a sign-out", () =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        const first = storage.get(MARKER_KEY);
+        browser.account = null;
+        yield* play.change(goal, "5:20:00");
+        yield* play.click(signIn);
+        yield* play.expect(signOut).toExist();
+        const second = storage.get(MARKER_KEY);
+        expect(second).not.toBe(first);
+        yield* play.click(signOut);
+        yield* play.expect(signOut).toBeAbsent();
+        expect(storage.get(MARKER_KEY)).not.toBe(second);
+        expect(storage.get(MARKER_KEY)).not.toContain("user");
+      }),
+    );
+  });
+
+  /** Goes to a page as a click on its link does. */
+  const goTo = (route: AppRoute) =>
+    Effect.gen(function* () {
+      const router = yield* Router.Router;
+      yield* router.push(route);
+      yield* TestHost.settle;
+    });
+
+  layer(appTest("/plan"), { buildPerTest: true })("/plan and a navigation", (it) => {
+    const plan = AppRoute.Plan();
+
+    /** Ends the session with an unsaved goal, and goes through `routes`. */
+    const leaveWithDraft = (routes: ReadonlyArray<AppRoute>) =>
+      Effect.gen(function* () {
+        const play = yield* editGoal;
+        browser.account = null;
+        yield* play.change(goal, "5:20:00");
+        yield* play.expect(signIn).toExist();
+        yield* Effect.forEach(routes, goTo);
+        return play;
+      });
+
+    for (const [name, routes] of [
+      ["the runs", [AppRoute.Runs(), plan]],
+      ["the sign-in page", [AppRoute.SignIn(), plan]],
+      [
+        "an unknown page",
+        [AppRoute.NotFound({ params: { "*": "nowhere" } }), AppRoute.Fitness(), plan],
+      ],
+    ] as const) {
+      it.effect(`keeps the unsaved goal through ${name}`, () =>
+        Effect.gen(function* () {
+          const play = yield* leaveWithDraft(routes);
+          yield* play.click(signIn);
+          yield* play.expect(signOut).toExist();
+          expect(isShown(play)).toBe(true);
+          expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
+          yield* play.expect(retry).toExist();
+        }),
+      );
+    }
+
+    it.effect("keeps the unsaved goal for a runner who signs in on another page", () =>
+      Effect.gen(function* () {
+        const play = yield* leaveWithDraft([AppRoute.Runs()]);
+        yield* play.click(signIn);
+        yield* play.expect(signOut).toExist();
+        expect(isShown(play)).toBe(false);
+        yield* goTo(AppRoute.Fitness());
+        yield* goTo(plan);
+        expect(isShown(play)).toBe(true);
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("5:20:00");
+      }),
+    );
+
+    it.effect("drops the unsaved goal when another user signs in on another page", () =>
+      Effect.gen(function* () {
+        const play = yield* leaveWithDraft([AppRoute.Runs()]);
+        browser.passkey = "user-2";
+        yield* play.click(signIn);
+        yield* play.expect(signOut).toExist();
+        yield* play.expect(goal).toBeAbsent();
+        yield* goTo(plan);
+        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
+        expect(HtmlLocator.value(play.root.get(goal))).toBe("4:00:00");
+      }),
+    );
+  });
+
   layer(appTest("/settings"), { buildPerTest: true })("/settings", (it) => {
+    it.effect("keeps the typed shoe when the settings do not load after the sign-in", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Add shoe" }));
+        yield* play.type(HtmlLocator.label("Brand"), "Hoka");
+        yield* play.type(HtmlLocator.label("Model"), "Clifton 9");
+        browser.account = null;
+        const form = HtmlLocator.role("form", { name: "Add shoe" });
+        yield* play.click(Locator.inside(form, HtmlLocator.role("button", { name: "Add shoe" })));
+        browser.broken = "/settings";
+        yield* play.click(signIn);
+        yield* play.expect(signOut).toExist();
+        expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Brand")))).toBe("Hoka");
+      }),
+    );
+
     it.effect("keeps the typed shoe", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
@@ -296,6 +515,17 @@ describe("a session that ends while a page is open", () => {
   });
 
   layer(appTest(`/runs/${sampleRun.id}`), { buildPerTest: true })("/runs/:runId", (it) => {
+    it.effect("gives no name of a hidden run to the document", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(HtmlLocator.role("button", { name: "Edit run" })).toExist();
+        expect(play.root.head().title).not.toBe("Run");
+        browser.session = "hangs";
+        yield* inOtherTab("user-2");
+        expect(play.root.head().title).toBe("Run");
+      }),
+    );
+
     it.effect("keeps the edited title of the run", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));

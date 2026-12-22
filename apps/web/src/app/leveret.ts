@@ -36,6 +36,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 import { HtmlFiles } from "effect/ui/html";
 import { asUser, EndedInRender, pageClient, SessionEnd } from "./pageUser.ts";
+import { readMarker } from "./sessionMarker.ts";
 
 /** The typed client of `LeveretApi`. */
 export class LeveretClient extends Context.Service<
@@ -71,15 +72,18 @@ const ReadError = Schema.Union([SignedOut, ApiUnavailable]);
 const readError = (error: unknown): SignedOut | ApiUnavailable =>
   Schema.is(Unauthorized)(error) ? new SignedOut() : new ApiUnavailable();
 
+/** Tells if a read failed for want of a session or of an answer, and not because of the data. */
+const isTemporary = Schema.is(ReadError);
+
 /**
- * The result that a view shows. A read without a session keeps the last
- * value on the screen, so the forms below it keep their unsaved changes
- * while the runner signs in again.
+ * The result that a view shows. A read without a session or without an
+ * answer keeps the last value on the screen, so the forms below it keep
+ * their unsaved changes.
  */
 export const keptResult = <A, E extends { readonly _tag: string }>(
   result: AsyncResult.AsyncResult<A, E>,
 ): AsyncResult.AsyncResult<A, E> =>
-  AsyncResult.isFailure(result) && Option.exists(AsyncResult.error(result), Schema.is(SignedOut))
+  AsyncResult.isFailure(result) && Option.exists(AsyncResult.error(result), isTemporary)
     ? Option.getOrElse(result.previousSuccess, () => result)
     : result;
 
@@ -139,12 +143,47 @@ export class GetMapManifest extends Query.Service<GetMapManifest>()("leveret/Get
 /** The answer of a session check whose session ended during the server render. */
 const ENDED = "ended";
 
-/** The answer of a session check: the session, `null` without one, or `ENDED`. */
-const SessionAnswer = Schema.NullOr(Schema.Union([SessionInfoResponse, Schema.Literal(ENDED)]));
+/**
+ * The answer of a session check: the session, `null` without one, or `ENDED`,
+ * and the session marker that the answer belongs to. A server render has no
+ * marker.
+ */
+export const SessionAnswer = Schema.Struct({
+  session: Schema.NullOr(Schema.Union([SessionInfoResponse, Schema.Literal(ENDED)])),
+  marker: Schema.NullOr(Schema.String),
+});
+
+export type SessionAnswer = typeof SessionAnswer.Type;
+
+/** The answer of a browser whose user signed out. */
+export const noSession = (): SessionAnswer => ({ session: null, marker: readMarker() });
 
 /** The user of a session check, or `null` when it found no active session. */
-export const sessionUserId = (answer: typeof SessionAnswer.Type): string | null =>
-  answer === null || answer === ENDED ? null : answer.userId;
+export const sessionUserId = ({ session }: SessionAnswer): string | null =>
+  session === null || session === ENDED ? null : session.userId;
+
+/** Tells if the session ended during the server render of the page. */
+export const endedInRender = ({ session }: SessionAnswer): boolean => session === ENDED;
+
+/**
+ * Asks the API for the session. A tab that writes a new marker during the
+ * request can change the session after the API read it, so the request then
+ * runs again.
+ */
+export const askSession = (
+  client: LeveretClient["Service"],
+): Effect.Effect<SessionAnswer, ApiUnavailable> =>
+  Effect.gen(function* () {
+    const marker = readMarker();
+    const session = yield* client.auth
+      .session()
+      .pipe(
+        Effect.catch((error) =>
+          Schema.is(Unauthorized)(error) ? Effect.succeed(null) : Effect.fail(new ApiUnavailable()),
+        ),
+      );
+    return readMarker() === marker ? { session, marker } : yield* askSession(client);
+  });
 
 /** The session of the browser. */
 export class GetSession extends Query.Service<GetSession>()("leveret/GetSession", {
@@ -156,18 +195,11 @@ export class GetSession extends Query.Service<GetSession>()("leveret/GetSession"
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      const read = client.auth
-        .session()
-        .pipe(
-          Effect.catch((error) =>
-            Schema.is(Unauthorized)(error)
-              ? Effect.succeed(null)
-              : Effect.fail(new ApiUnavailable()),
-          ),
-        );
       return () =>
         Effect.gen(function* () {
-          return (yield* EndedInRender) ? ENDED : yield* read;
+          return (yield* EndedInRender)
+            ? { session: ENDED, marker: null }
+            : yield* askSession(client);
         });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));

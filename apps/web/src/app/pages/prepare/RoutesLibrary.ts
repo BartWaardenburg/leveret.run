@@ -745,7 +745,11 @@ const stretchCounts = (
  */
 export const RoutesLibrary = Html.component({
   name: "RoutesLibrary",
-  props: Schema.Struct({ userId: Schema.String, saved: Schema.NullOr(Schema.String) }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    saved: Schema.NullOr(Schema.String),
+    shown: Schema.Boolean,
+  }),
   model: Schema.Struct({
     importing: Schema.Boolean,
     confirming: Schema.NullOr(Schema.String),
@@ -864,7 +868,7 @@ export const RoutesLibrary = Html.component({
           }),
           exportDialog(
             h,
-            exportOf(h.queries.routes, model.exporting),
+            h.props.shown ? exportOf(h.queries.routes, model.exporting) : null,
             {
               cancel: RoutesMessage.ClosedExport(),
               download: RoutesMessage.DownloadedExport(),

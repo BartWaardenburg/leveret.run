@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { Command, UiSchema } from "effect/ui";
 import { LeveretClient, RunsTag, SessionTag, verifyPasskey } from "./leveret.ts";
 import { PasskeyFailed, Passkeys } from "./passkeys.ts";
+import { changesSession } from "./sessionMarker.ts";
 
 /** The result of a passkey ceremony. */
 const CeremonyResult = UiSchema.TaggedEnum({
@@ -52,6 +53,7 @@ export class RunPasskeyCeremony extends Command.Service<RunPasskeyCeremony>()(
       ) =>
         verifyPasskey(action, { challengeId, response }).pipe(
           Effect.provideService(HttpClient.HttpClient, http),
+          changesSession,
         );
       const register = Effect.gen(function* () {
         const options = yield* client.auth.registerOptions({ payload: {} });

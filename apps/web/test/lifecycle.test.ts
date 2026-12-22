@@ -1,4 +1,4 @@
-import { assert, describe, expect, it, layer } from "@effect/vitest";
+import { assert, describe, expect, it, layer, vi } from "@effect/vitest";
 import {
   type PlanAdaptation,
   type PlanBlockWeek,
@@ -794,7 +794,7 @@ describe("the account card of the settings", () => {
   });
 
   const scheduled = { ...sampleDeletion, scheduledFor: "2026-12-31T08:00:00.000Z" };
-  const deletionApi = apiRoutes({
+  const deletionRoutes = {
     ...prepareRoutes,
     "GET /account/deletion": [
       { status: 200, body: sampleDeletion },
@@ -803,7 +803,8 @@ describe("the account card of the settings", () => {
     ],
     "POST /account/deletion": { status: 200, body: scheduled },
     "DELETE /account/deletion": { status: 200, body: sampleDeletion },
-  });
+  };
+  const deletionApi = apiRoutes(deletionRoutes);
 
   layer(appTest("/settings", deletionApi.layer), { buildPerTest: true })("/settings", (it) => {
     it.effect("schedules the deletion after two steps and cancels it", () =>
@@ -841,6 +842,31 @@ describe("the account card of the settings", () => {
       }),
     );
   });
+
+  layer(appTest("/settings", apiRoutes(deletionRoutes).layer), { buildPerTest: true })(
+    "/settings beside another tab",
+    (it) => {
+      it.effect("tells the other tabs to check the session at each change of the deletion", () =>
+        Effect.gen(function* () {
+          const markers: Array<string> = [];
+          const setItem = (_: string, value: string) => {
+            markers.push(value);
+          };
+          vi.stubGlobal("localStorage", { getItem: () => markers.at(-1) ?? null, setItem });
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+          yield* play.click(HtmlLocator.role("button", { name: "Delete account" }));
+          yield* play.click(HtmlLocator.role("button", { name: "Schedule deletion" }));
+          expect(markers).toHaveLength(1);
+          yield* play.click(HtmlLocator.role("button", { name: "Cancel deletion" }));
+          expect(markers).toHaveLength(2);
+          expect(markers[0]).not.toBe(markers[1]);
+          // The tab that changes the deletion keeps its page.
+          yield* play.expect(HtmlLocator.role("button", { name: "Sign out" })).toExist();
+        }).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllGlobals()))),
+      );
+    },
+  );
 
   it("names the counts of a deletion in the singular and the plural", () => {
     expect(deletionCountsText({ runs: 1, routes: 0, stretches: 2, shoes: 1, sessions: 1 })).toBe(

@@ -23,6 +23,7 @@ import {
   ACCOUNT_EXPORT_HREF,
   AccountTag,
   GetAccountDeletion,
+  GetSession,
   LeveretClient,
   ListAccountSessions,
   userQueryArgs,
@@ -30,6 +31,7 @@ import {
   keptResult,
 } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
+import { changesSession } from "../../sessionMarker.ts";
 import { loading, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
@@ -78,12 +80,13 @@ class RevokeSession extends Command.Service<RevokeSession>()("leveret/RevokeSess
 /**
  * Schedules the deletion of the account with `POST /account/deletion`, or
  * cancels it with `DELETE /account/deletion`, and writes the new state into
- * the cache.
+ * the cache. The API ends other sessions of the user when it schedules a
+ * deletion, so each tab of the browser checks its session again.
  */
 class ChangeDeletion extends Command.Service<ChangeDeletion>()("leveret/ChangeDeletion", {
   args: { userId: Schema.String, schedule: Schema.Boolean },
   success: AccountMessage,
-  invalidates: () => [AccountTag],
+  invalidates: () => [AccountTag, GetSession],
   writes: (message, { userId }) =>
     message._tag === "ChangedDeletion" ? [GetAccountDeletion.set({ userId }, message.status)] : [],
 }) {
@@ -97,6 +100,7 @@ class ChangeDeletion extends Command.Service<ChangeDeletion>()("leveret/ChangeDe
             onFailure: (error) => AccountMessage.Failed({ reason: writeFailureText(error) }),
           }),
           asUser(userId),
+          changesSession,
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));

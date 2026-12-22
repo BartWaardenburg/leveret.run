@@ -651,7 +651,7 @@ const inspectorView = (model: BuilderModel, unit: DistanceUnit): InspectorView =
  */
 export const RouteBuilder = Html.component({
   name: "RouteBuilder",
-  props: Schema.Struct({ userId: Schema.String }),
+  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
   model: BuilderModel,
   message: BuilderMessage,
   queries: {
@@ -777,12 +777,13 @@ export const RouteBuilder = Html.component({
         );
       },
     },
-    subscriptions: () => [
-      HtmlSubscription.shortcuts([
-        { key: "z", mod: true, shift: false, message: BuilderMessage.Undid() },
-        { key: "z", mod: true, shift: true, message: BuilderMessage.Redid() },
-        { key: "Z", mod: true, shift: true, message: BuilderMessage.Redid() },
-      ]),
+    subscriptions: ({ props }) => [
+      props.shown &&
+        HtmlSubscription.shortcuts([
+          { key: "z", mod: true, shift: false, message: BuilderMessage.Undid() },
+          { key: "z", mod: true, shift: true, message: BuilderMessage.Redid() },
+          { key: "Z", mod: true, shift: true, message: BuilderMessage.Redid() },
+        ]),
     ],
     view: (h, model) => {
       const route = model.route;
@@ -819,7 +820,7 @@ export const RouteBuilder = Html.component({
           ),
         exportDialog(
           h,
-          model.exportFrom === null ? null : routeExport(model),
+          model.exportFrom === null || !h.props.shown ? null : routeExport(model),
           {
             cancel: BuilderMessage.ClosedExport(),
             download: BuilderMessage.Downloaded(),
