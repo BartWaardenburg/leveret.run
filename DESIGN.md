@@ -120,6 +120,7 @@ The Paper board is A4-01, screens 1 and 3. The page is the third page of a run, 
 - The ground is plain black. The route ahead is sage, and the route behind is heather `#9C6A8F`. Amber is only for a runner off the route or without GPS.
 - The top shows the state `ON ROUTE`, the distance left as the main number, and a progress bar. The bottom row shows pace, power and distance in three columns.
 - The map turns, so the direction of the run is up. The runner is a white arrow at one place on the screen. The Digital Crown sets the width of the map: 300 m, 600 m, 1.2 km, 2.4 km or the whole route.
+- The start mark is an open ring and the finish mark is a filled disc, both in warm off-white. When both are at one place, they stand side by side. The whole route and the screen before the first position show both marks.
 - Off the route, an amber block shows the distance to the route. A dotted amber line joins the runner to the nearest point. The corner of the system clock stays black, because the system draws a white clock.
 - Without GPS for 10 seconds, the state is `NO GPS` and the arrow is hollow.
 - The always-on screen shows the amber block as amber text on black.

@@ -292,7 +292,10 @@ private struct RouteDrawing {
             stroke(done, RouteColour.done, 4.5)
             stroke(ahead, .black, 8)
             stroke(ahead, RouteColour.ahead, 5)
-            kilometers(map, runner: guidance.position.map { point($0, map) })
+            let runner = guidance.position.map { point($0, map) }
+            let ends = guidance.position == nil || zoom.spanM == nil ? endMarks(map) : nil
+            kilometers(map, taken: [runner, ends?.start, ends?.finish].compactMap(\.self))
+            if let ends { draw(ends) }
         }
         guard let position = guidance.position else { return }
         let runner = point(position, map)
@@ -345,9 +348,32 @@ private struct RouteDrawing {
         )
     }
 
+    /// The places of the start and the finish on the map of the whole route. The two marks of a loop stand side by side.
+    private func endMarks(_ map: RouteMapTransform) -> (start: CGPoint, finish: CGPoint) {
+        let start = point(line.points[0], map), finish = point(line.points[line.points.count - 1], map)
+        let layout = RouteMarks.layout(
+            start: RouteMarks.Place(x: start.x, y: start.y), finish: RouteMarks.Place(x: finish.x, y: finish.y), marks: [],
+            diameter: Self.endMarkDiameter * unit, spacing: 1.5 * unit
+        )
+        return (CGPoint(x: layout.start.x, y: layout.start.y), CGPoint(x: layout.finish.x, y: layout.finish.y))
+    }
+
+    /// The outer diameter of a start or finish mark, with its black edge.
+    private static let endMarkDiameter = 11.0
+
+    /// The start is an open ring of 8 points and the finish is a filled one. A black edge keeps them apart from the line.
+    private func draw(_ ends: (start: CGPoint, finish: CGPoint)) {
+        let white = GraphicsContext.Shading.color(Tokens.Watch.label.dimmed(isDimmed))
+        for place in [ends.start, ends.finish] {
+            context.fill(circle(place, radius: Self.endMarkDiameter / 2), with: .color(.black))
+        }
+        context.stroke(circle(ends.start, radius: 3.1), with: white, lineWidth: 1.8 * unit)
+        context.fill(circle(ends.finish, radius: 4), with: white)
+    }
+
     /// A dot and a label at each whole kilometer. A wide map skips kilometers, so two labels never touch.
-    /// A mark near the runner has no label.
-    private func kilometers(_ map: RouteMapTransform, runner: CGPoint?) {
+    /// A mark near a place in `taken`, such as the runner, has no label.
+    private func kilometers(_ map: RouteMapTransform, taken: [CGPoint]) {
         let spacing = 1000 / map.metersPerPoint / unit
         guard let step = [1, 2, 5, 10, 20].first(where: { Double($0) * spacing >= 48 }) else { return }
         for kilometer in stride(from: step, to: Int(min(line.lengthM / 1000, 1000).rounded(.up)), by: step) {
@@ -355,7 +381,7 @@ private struct RouteDrawing {
             let place = point(line.point(at: distance), map)
             guard CGRect(origin: .zero, size: size).contains(place) else { continue }
             context.fill(circle(place, radius: 1.6), with: .color(Color(hex: 0x0A0D0A)))
-            if let runner, hypot(place.x - runner.x, place.y - runner.y) < 26 * unit { continue }
+            if taken.contains(where: { hypot(place.x - $0.x, place.y - $0.y) < 26 * unit }) { continue }
             // The label sits at a right angle to the line, on its right or its left side, so it does not cover the line.
             let segment = line.segment(at: distance)
             let start = point(line.points[segment], map), end = point(line.points[segment + 1], map)
