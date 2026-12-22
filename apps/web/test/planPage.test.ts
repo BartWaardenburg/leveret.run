@@ -130,6 +130,25 @@ describe("the plan page", () => {
       apiRoutes({
         ...workoutRoutes,
         "/plan": planOk,
+        "/runs": { status: 200, body: { version: 1, runs: [] } },
+      }).layer,
+    ),
+    { buildPerTest: true },
+  )("/plan without runs", (it) => {
+    it.effect("shows a short label without a prediction", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(Locator.className("rr-plan-goal-facts")).toHaveText("No prediction");
+      }),
+    );
+  });
+
+  layer(
+    appTest(
+      "/plan",
+      apiRoutes({
+        ...workoutRoutes,
+        "/plan": planOk,
         "PUT /plan": [serverError, planOk, serverError, planOk],
       }).layer,
     ),

@@ -597,13 +597,13 @@ const goalHead = <M>(h: Html.H<M>, model: PlanModel) => {
   ];
 };
 
-/** The facts below the predicted range: the midpoint and its gap to the goal, or why there is no prediction. */
+/** The facts below the predicted range: the midpoint and its gap to the goal. */
 const rangeFacts = (
   prediction: RacePrediction | null,
   goal: number | null,
 ): ReadonlyArray<string> => {
   if (prediction === null) {
-    return ["No prediction: needs a CP and 3 runs with power."];
+    return ["No prediction"];
   }
   const mid = (prediction.lowSeconds + prediction.highSeconds) / 2;
   const midpoint = `Midpoint ${clockText(mid)}`;
