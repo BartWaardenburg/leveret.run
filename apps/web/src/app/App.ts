@@ -21,18 +21,21 @@ import {
   SessionAnswer,
   sessionUserId,
   SessionTag,
-  UserTag,
 } from "./leveret.ts";
 import {
   afterAnswer,
   afterNavigation,
+  afterRead,
   afterRefusal,
   afterReturn,
+  hasRefusals,
+  isAsking,
   isHidden,
   isProtected,
   isWaitingFor,
   keptPages,
   mountedPages,
+  opensKeptPage,
   ownerId,
   PageOwner,
   readsAgain,
@@ -50,7 +53,8 @@ import { RunsPage } from "./pages/RunsPage.ts";
 import { SettingsPage } from "./pages/SettingsPage.ts";
 import { SignInPage } from "./pages/SignInPage.ts";
 import { WatchPage } from "./pages/WatchPage.ts";
-import { SessionEnd } from "./pageUser.ts";
+import { PAGE_READS } from "./pageReads.ts";
+import { SessionReplies } from "./pageUser.ts";
 import { AppRoute } from "./routes.ts";
 import { changesSession, isNewerThanPage, onMarkerEvent, readMarker } from "./sessionMarker.ts";
 import { PlanRibbon } from "./PlanRibbon.ts";
@@ -114,7 +118,8 @@ const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
   AnsweredSession: { userId: Schema.NullOr(Schema.String), marker: Marker },
   UnansweredSession: { phase: Schema.Literals(["late", "failed"]) },
-  EndedSession: { marker: Marker },
+  RefusedRequest: { path: Schema.String, marker: Marker },
+  ReadPath: { path: Schema.String },
   ChangedVisibility: { visible: Schema.Boolean, marker: Marker },
   ReturnedToPage: { marker: Marker },
   ClickedSignOut: {},
@@ -181,22 +186,42 @@ const checkSession = () =>
   );
 
 /**
- * Reads the data of the mounted pages again. A read of a hidden page can have
- * failed, and another tab can have changed the data, while no page could show.
+ * Reads the data of the page of a route again. A read can have failed, and
+ * another tab can have changed the data, while the page did not show.
  */
-class ReadPagesAgain extends Command.Service<ReadPagesAgain>()("leveret/ReadPagesAgain", {
+class ReadPageAgain extends Command.Service<ReadPageAgain>()("leveret/ReadPageAgain", {
+  args: { route: AppRoute },
   success: Schema.Void,
-  invalidates: () => [UserTag],
+  invalidates: ({ route }) => PAGE_READS[route._tag],
 }) {
   static readonly layer = this.toLayer(Effect.succeed(() => Effect.void));
 }
 
-/** Each API answer that the session of the browser ended. */
-const endedSessions = Subscription.make(
-  "ended-sessions",
+/** The command that reads the data of the page of a route again. */
+const readPageAgain = (route: AppRoute) => ReadPageAgain.make({ route }).pipe(Command.asNoop);
+
+/** Each API answer that refuses a request for want of a session. */
+const refusedRequests = Subscription.make(
+  "refused-requests",
   Stream.unwrap(
-    Effect.map(SessionEnd, (ended) =>
-      Stream.map(Stream.fromPubSub(ended), () => AppMessage.EndedSession({ marker: readMarker() })),
+    Effect.map(SessionReplies, (replies) =>
+      Stream.fromPubSub(replies).pipe(
+        Stream.filter(({ refused }) => refused),
+        Stream.map(({ path }) => AppMessage.RefusedRequest({ path, marker: readMarker() })),
+      ),
+    ),
+  ),
+);
+
+/** Each read that succeeds. */
+const succeededReads = Subscription.make(
+  "succeeded-reads",
+  Stream.unwrap(
+    Effect.map(SessionReplies, (replies) =>
+      Stream.fromPubSub(replies).pipe(
+        Stream.filter(({ refused }) => !refused),
+        Stream.map(({ path }) => AppMessage.ReadPath({ path })),
+      ),
     ),
   ),
 );
@@ -562,18 +587,22 @@ export const App = Html.component({
       visible: true,
     }),
     update: {
-      ChangedRoute: ($, { route }) =>
-        $.evolve({ route, owner: afterNavigation($.model.owner, $.model.route) }),
+      ChangedRoute: ($, { route }) => {
+        const { owner, route: from } = $.model;
+        const next = $.evolve({ route, owner: afterNavigation(owner, from) });
+        return opensKeptPage(owner, from, route) ? next.run(readPageAgain(route)) : next;
+      },
       AnsweredSession: ($, seen) => {
         const owner = afterAnswer($.model.owner, seen, $.model.route);
         const next = $.evolve({ owner });
-        return readsAgain($.model.owner, owner)
-          ? next.run(ReadPagesAgain.make().pipe(Command.asNoop))
-          : next;
+        return readsAgain($.model.owner, owner) ? next.run(readPageAgain($.model.route)) : next;
       },
       UnansweredSession: ($, { phase }) => $.evolve({ owner: withoutAnswer($.model.owner, phase) }),
-      EndedSession: ($, { marker }) =>
-        $.evolve({ owner: afterRefusal($.model.owner, marker, $.model.route) }).run(checkSession()),
+      RefusedRequest: ($, refusal) => {
+        const next = $.evolve({ owner: afterRefusal($.model.owner, refusal, $.model.route) });
+        return isAsking($.model.owner, refusal.marker) ? next : next.run(checkSession());
+      },
+      ReadPath: ($, { path }) => $.evolve({ owner: afterRead($.model.owner, path) }),
       ChangedVisibility: ($, { visible, marker }) =>
         visible && !$.model.visible
           ? $.evolve({ visible, owner: afterReturn($.model.owner, marker, $.model.route) }).run(
@@ -597,7 +626,8 @@ export const App = Html.component({
       const answer = lastAnswer(queries.session);
       return [
         Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
-        endedSessions,
+        refusedRequests,
+        ...(hasRefusals(model.owner) ? [succeededReads] : []),
         ...returnsToPage,
         ...(model.owner._tag === "Checking" && model.owner.phase === "waiting" ? [lateAnswer] : []),
         ...(answer === null
@@ -667,8 +697,8 @@ export const App = Html.component({
         GetSession.layer,
         SignOut.layer,
         CheckSession.layer,
-        ReadPagesAgain.layer,
-        SessionEnd.layer,
+        ReadPageAgain.layer,
+        SessionReplies.layer,
       ),
     ),
   );

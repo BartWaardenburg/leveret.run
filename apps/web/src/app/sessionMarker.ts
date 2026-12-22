@@ -8,6 +8,8 @@
  *
  * A full or blocked `localStorage` does not keep the marker. The page then
  * knows only the changes that it heard, so its marker starts with `UNSURE`.
+ * Without a `BroadcastChannel` as well, a page hears no change. It then checks
+ * the session at the next focus or return to the tab, not before.
  */
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

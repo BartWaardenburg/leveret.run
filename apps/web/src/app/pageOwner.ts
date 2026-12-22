@@ -28,21 +28,23 @@ const Marker = Schema.NullOr(Schema.String);
  * mounts no other page at that time. The unsaved changes of a kept page are
  * there when the same user comes back to it.
  *
- * `refusals` counts the reads that the API refused for the marker while the
- * session of the user went on.
+ * `refused` holds the paths that the API refused for the marker while the
+ * session of the user went on. A path leaves it when a read of it succeeds.
+ * `asking` holds the paths that the API refused since the check started.
  */
 export const PageOwner = UiSchema.TaggedEnum({
   Visitor: { marker: Marker },
   Open: {
     userId: Schema.String,
     marker: Marker,
-    refusals: Schema.Int,
+    refused: Schema.Array(Schema.String),
     kept: Schema.Array(AppRoute),
   },
   Checking: {
     userId: Schema.NullOr(Schema.String),
     marker: Marker,
-    refusals: Schema.Int,
+    refused: Schema.Array(Schema.String),
+    asking: Schema.Array(Schema.String),
     phase: Schema.Literals(["waiting", "late", "failed"]),
     kept: Schema.Array(AppRoute),
   },
@@ -92,6 +94,14 @@ export const afterNavigation = (owner: PageOwner, from: AppRoute): PageOwner =>
     ? { ...owner, kept: Arr.filter(owner.kept, (page) => !samePage(page, from)) }
     : owner;
 
+/** The paths that the API refused for a marker before a check of that marker. */
+const refusedFor = (owner: PageOwner, marker: string | null): ReadonlyArray<string> => {
+  if ((owner._tag !== "Open" && owner._tag !== "Checking") || owner.marker !== marker) {
+    return [];
+  }
+  return owner._tag === "Open" ? owner.refused : Arr.union(owner.refused, owner.asking);
+};
+
 /** The owner after an answer about the session at a route. An answer for an older marker does not end a check. */
 export const afterAnswer = (
   owner: PageOwner,
@@ -110,7 +120,7 @@ export const afterAnswer = (
   return PageOwner.Open({
     userId,
     marker,
-    refusals: owner._tag === "Checking" ? owner.refusals : 0,
+    refused: refusedFor(owner, marker),
     kept: mine === userId ? keptPages(owner) : [],
   });
 };
@@ -122,22 +132,35 @@ const whileChecking = (owner: PageOwner, marker: string | null, route: AppRoute)
     : PageOwner.Checking({
         userId: ownerId(owner),
         marker,
-        refusals: owner._tag !== "Visitor" && owner.marker === marker ? owner.refusals : 0,
+        refused: refusedFor(owner, marker),
+        asking: [],
         phase: "waiting",
         kept: owner._tag === "Visitor" ? [] : mountedPages(owner, route),
       });
 
-/** The owner after the API refused a read for want of a session. */
+/** Tells if a check for exactly this marker waits. Refusals that arrive together share one check. */
+export const isAsking = (owner: PageOwner, marker: string | null): boolean =>
+  owner._tag === "Checking" && owner.phase === "waiting" && owner.marker === marker;
+
+/** The owner after the API refused a request to `path` for want of a session. */
 export const afterRefusal = (
   owner: PageOwner,
-  marker: string | null,
+  { path, marker }: { readonly path: string; readonly marker: string | null },
   route: AppRoute,
 ): PageOwner => {
-  const next = whileChecking(owner, marker, route);
-  return owner._tag === "Open" && next._tag === "Checking"
-    ? { ...next, refusals: next.refusals + 1 }
-    : next;
+  const next = isAsking(owner, marker) ? owner : whileChecking(owner, marker, route);
+  return next._tag === "Checking" ? { ...next, asking: Arr.union(next.asking, [path]) } : next;
 };
+
+/** Tells if the owner holds a refused path. */
+export const hasRefusals = (owner: PageOwner): boolean =>
+  owner._tag === "Checking" || (owner._tag === "Open" && owner.refused.length > 0);
+
+/** The owner after a read of `path` that succeeded. A later refusal of the path is then a first one. */
+export const afterRead = (owner: PageOwner, path: string): PageOwner =>
+  (owner._tag === "Open" || owner._tag === "Checking") && Arr.contains(owner.refused, path)
+    ? { ...owner, refused: Arr.filter(owner.refused, (refused) => refused !== path) }
+    : owner;
 
 /** The owner after the runner comes back to a tab in which the marker is `marker` now. */
 export const afterReturn = (owner: PageOwner, marker: string | null, route: AppRoute): PageOwner =>
@@ -154,13 +177,25 @@ export const withoutAnswer = (owner: PageOwner, phase: "late" | "failed"): PageO
   owner._tag === "Checking" ? { ...owner, phase } : owner;
 
 /**
- * Tells if the pages must read their data again: the pages of the user come
- * back after a time in which a read could fail or give the data of another
- * session. A read that the API refuses again for one session is not a matter
- * of the session, so it starts no further round.
+ * Tells if a check found a cause to read again. A path that the API refuses
+ * again for one session is not a matter of the session, so a check that only
+ * such paths started gives no further round.
+ */
+const hasNewRefusal = (refused: ReadonlyArray<string>, asking: ReadonlyArray<string>): boolean =>
+  asking.length === 0 || Arr.some(asking, (path) => !Arr.contains(refused, path));
+
+/**
+ * Tells if the page that shows must read its data again: it comes back after
+ * a time in which a read could fail or give the data of another session.
  */
 export const readsAgain = (before: PageOwner, after: PageOwner): boolean =>
   after._tag === "Open" &&
   (before._tag === "Ended" ||
-    (before._tag === "Checking" && after.refusals < 2) ||
+    (before._tag === "Checking" && hasNewRefusal(before.refused, before.asking)) ||
     (before._tag === "Open" && before.marker !== after.marker));
+
+/** Tells if a navigation to a route opens a page that was mounted and hidden. */
+export const opensKeptPage = (owner: PageOwner, from: AppRoute, to: AppRoute): boolean =>
+  owner._tag === "Open" &&
+  !samePage(from, to) &&
+  Arr.some(owner.kept, (page) => samePage(page, to));

@@ -37,11 +37,20 @@ class WriteWithoutUser extends Schema.TaggedError<WriteWithoutUser>()(
   { url: Schema.String },
 ) {}
 
-/** Announces each API answer that says that the session of the browser ended. */
-export class SessionEnd extends Context.Service<SessionEnd, PubSub.PubSub<void>>()(
-  "@leveret/web/SessionEnd",
+/**
+ * What an API answer tells about the session of the browser: `refused` for a
+ * 401, and else a read that succeeded. `path` is the path of the request.
+ */
+interface SessionReply {
+  readonly path: string;
+  readonly refused: boolean;
+}
+
+/** Announces each API answer that refuses a request for want of a session, and each read that succeeds. */
+export class SessionReplies extends Context.Service<SessionReplies, PubSub.PubSub<SessionReply>>()(
+  "@leveret/web/SessionReplies",
 ) {
-  static readonly layer = Layer.effect(SessionEnd, PubSub.sliding<void>(1));
+  static readonly layer = Layer.effect(SessionReplies, PubSub.unbounded<SessionReply>());
 }
 
 /**
@@ -84,11 +93,28 @@ export const onSessionEnd =
       ),
     );
 
-/** The `HttpClient` of the pages: it names the user of a request and announces a 401. */
+/** What an answer tells about the session, or `null` when it tells nothing. */
+const sessionReply = (
+  request: HttpClientRequest.HttpClientRequest,
+  status: number,
+): SessionReply | null => {
+  if (!needsSession(request)) {
+    return null;
+  }
+  const refused = status === 401;
+  const read = request.method === "GET" && status < 300;
+  return refused || read ? { path: request.url, refused } : null;
+};
+
+/** The `HttpClient` of the pages: it names the user of a request and announces what the answer tells. */
 export const pageClient =
-  (ended: PubSub.PubSub<void>) =>
+  (replies: PubSub.PubSub<SessionReply>) =>
   (client: HttpClient.HttpClient): HttpClient.HttpClient =>
-    client.pipe(
-      HttpClient.mapRequestInputEffect(withPageUser),
-      onSessionEnd(PubSub.publish(ended, undefined)),
+    HttpClient.transform(
+      HttpClient.mapRequestInputEffect(client, withPageUser),
+      (answer, request) =>
+        Effect.tap(answer, ({ status }) => {
+          const reply = sessionReply(request, status);
+          return reply === null ? Effect.void : PubSub.publish(replies, reply);
+        }),
     );
