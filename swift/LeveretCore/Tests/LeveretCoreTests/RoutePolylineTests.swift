@@ -4,8 +4,26 @@ import Testing
 @Test func aRouteLineDecodesAndEncodes() {
     let points = RoutePolyline.decode("52.35,4.90;52.36,4.91")
     #expect(points == [GeoPoint(lat: 52.35, lon: 4.90), GeoPoint(lat: 52.36, lon: 4.91)])
-    #expect(RoutePolyline.encode(points) == "52.350000,4.900000;52.360000,4.910000")
     #expect(RoutePolyline.decode(RoutePolyline.encode(points)) == points)
+}
+
+/// The example of the encoded polyline format, which the server uses for each stored route.
+@Test func anEncodedRouteLineDecodesAndEncodes() {
+    let points = [GeoPoint(lat: 38.5, lon: -120.2), GeoPoint(lat: 40.7, lon: -120.95), GeoPoint(lat: 43.252, lon: -126.453)]
+    let text = "_p~iF~ps|U_ulLnnqC_mqNvxq`@"
+    #expect(RoutePolyline.decode(text) == points)
+    #expect(RoutePolyline.encode(points) == text)
+    #expect(RoutePolyline.encode([]).isEmpty)
+}
+
+@Test func aDamagedEncodedLineDecodesAsEmpty() {
+    // A cut value, a latitude without a longitude, a character outside the format, and a value without an end.
+    #expect(RoutePolyline.decode("_p~iF~ps|U_").isEmpty)
+    #expect(RoutePolyline.decode("_p~iF").isEmpty)
+    #expect(RoutePolyline.decode("_p~iF ~ps|U").isEmpty)
+    #expect(RoutePolyline.decode(String(repeating: "~", count: 80)).isEmpty)
+    // Three steps of 38.5 degrees go past the pole.
+    #expect(RoutePolyline.decode("_p~iF?_p~iF?_p~iF?").isEmpty)
 }
 
 @Test func aMalformedRouteLineDecodesAsEmpty() {
