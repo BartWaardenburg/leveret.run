@@ -153,7 +153,7 @@ final class LeveretPhoneModel {
     /// The map manifest of the server, or `nil` before the first answer and in the demo.
     private(set) var mapManifest: MapTileManifest?
     /// The network path, for the map source and the Wi-Fi rule of the downloads.
-    let mapNetwork = MapNetwork()
+    let mapNetwork: MapNetwork
     /// `true` when a pack downloads only on a Wi-Fi network. On by default.
     ///
     /// `UserDefaults` holds one value for each account. The demo keeps its value in memory only.
@@ -161,7 +161,7 @@ final class LeveretPhoneModel {
         get { wifiOnlyChoice ?? true }
         set {
             wifiOnlyChoice = newValue
-            if let session { UserDefaults.standard.set(newValue, forKey: Self.wifiOnlyKey(session)) }
+            if let session { defaults.set(newValue, forKey: Self.wifiOnlyKey(session)) }
             enforceWiFiRule()
         }
     }
@@ -174,8 +174,8 @@ final class LeveretPhoneModel {
 
     private static func wifiOnlyKey(_ session: StoredSession) -> String { "\(wifiOnlyPrefix)-\(session.ownerScope)" }
 
-    private static func storedWifiOnly(_ session: StoredSession) -> Bool? {
-        UserDefaults.standard.object(forKey: wifiOnlyKey(session)) as? Bool
+    private func storedWifiOnly(_ session: StoredSession) -> Bool? {
+        defaults.object(forKey: Self.wifiOnlyKey(session)) as? Bool
     }
 
     private let tileStore: OfflineTileStore
@@ -191,12 +191,17 @@ final class LeveretPhoneModel {
     /// The tile plan of each route at its change sequence.
     @ObservationIgnored private var packPlans: [String: (changeSeq: Int, plan: Result<[TileCoordinate], OfflinePackPlanError>)] = [:]
 
+    /// The files that the screens export for the share sheet.
+    @ObservationIgnored let exports: ExportFiles
     /// The caches of the accounts on this iPhone.
     private let caches: AccountCaches
     /// The cache of the account of the session. The demo writes nothing to it.
     @ObservationIgnored private var cache: PhoneCache
     private let now: @Sendable () -> Date
     private let passkeys: any PasskeyAuthorizer
+    private let transport: PhoneTransport
+    @ObservationIgnored private let credentials: PhoneCredentials
+    @ObservationIgnored private let defaults: UserDefaults
     /// The requests of the signed-in session, or `nil` in the demo.
     private(set) var api: PhoneAPI?
     /// Increments at each sign-in, sign-out and demo load. A request that started in an earlier session
@@ -209,7 +214,13 @@ final class LeveretPhoneModel {
     init(
         cacheDirectory: URL? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
-        passkeys: (any PasskeyAuthorizer)? = nil
+        passkeys: (any PasskeyAuthorizer)? = nil,
+        transport: PhoneTransport = PhoneTransport(),
+        credentials: PhoneCredentials = .device,
+        defaults: UserDefaults = .standard,
+        network: MapNetwork? = nil,
+        tileRoot: URL? = nil,
+        exports: ExportFiles? = nil
     ) {
         let base = cacheDirectory
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -217,13 +228,20 @@ final class LeveretPhoneModel {
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("phone-cache", isDirectory: true)
         caches = AccountCaches(root: base)
         cache = caches.cache(scope: "demo")
-        let store = OfflineTileStore()
+        let store = OfflineTileStore(root: tileRoot)
         tileStore = store
         packDownloader = OfflinePackDownloader(store: store)
         self.now = now
+        self.transport = transport
+        self.credentials = credentials
+        self.defaults = defaults
+        mapNetwork = network ?? MapNetwork()
+        self.exports = exports ?? ExportFiles()
         self.passkeys = passkeys ?? Self.systemPasskeys()
         mapNetwork.onChange = { [weak self] in self?.networkChanged() }
     }
+
+    private func authService(_ server: URL) -> PasskeyService { PasskeyService(baseURL: server, sender: transport.authSender) }
 
     private static func systemPasskeys() -> any PasskeyAuthorizer {
         #if os(iOS)
@@ -244,8 +262,9 @@ final class LeveretPhoneModel {
 
     /// Loads the cache or the demo data, then refreshes from the server.
     func start() async {
-        if let server = PhoneCredentials.serverURL, let stored = PhoneCredentials.session {
-            beginSession(api: PhoneAPI(baseURL: server, token: stored.token), session: stored)
+        exports.removeEarlier()
+        if let server = credentials.serverURL, let stored = credentials.session {
+            beginSession(api: PhoneAPI(baseURL: server, token: stored.token, session: transport.session), session: stored)
             removeOtherCaches()
             loadCache()
             await refreshDocuments()
@@ -264,15 +283,15 @@ final class LeveretPhoneModel {
     func connect(server: String, token: String) async -> Bool {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         let stored = StoredSession(token: trimmed, method: .manual)
-        guard PhoneCredentials.save(server: server, session: stored), let url = PhoneCredentials.serverURL else {
+        guard credentials.save(server: server, session: stored), let url = credentials.serverURL else {
             errorMessage = "Address or token not valid"
             return false
         }
-        accountWillChange()
+        leaveAccount()
         storageFailures = [:]
         clearCache(keepingEditsOf: .everyAccount)
         clearState()
-        beginSession(api: PhoneAPI(baseURL: url, token: trimmed), session: stored)
+        beginSession(api: PhoneAPI(baseURL: url, token: trimmed, session: transport.session), session: stored)
         await refreshDocuments()
         await identifySession()
         return true
@@ -280,19 +299,26 @@ final class LeveretPhoneModel {
 
     /// Forgets the address, the token and the cache, and shows the demo data.
     func disconnect() {
-        accountWillChange()
+        leaveAccount()
         storageFailures = [:]
-        if !PhoneCredentials.clear() {
+        if !credentials.clear() {
             storageFailures["credentials"] = "The session token is still in the Keychain"
         }
         clearCache(keepingEditsOf: .noAccount)
         loadDemo()
     }
 
+    /// Removes the values of the account that other parts of the system can read: the widgets and the exported files.
+    private func leaveAccount() {
+        accountWillChange()
+        exports.accountWillChange()
+    }
+
     /// Ends the session on the server without waiting for the answer, then forgets it on this iPhone.
     func signOut() {
         if let token = session?.token, let server = api?.baseURL {
-            Task.detached { try? await PasskeyService(baseURL: server).logout(token: token) }
+            let service = authService(server)
+            Task.detached { try? await service.logout(token: token) }
         }
         disconnect()
     }
@@ -304,10 +330,10 @@ final class LeveretPhoneModel {
     /// With `immediateOnly`, the system shows no sheet when this iPhone has no passkey. A failure in under
     /// half a second then means that no sheet showed, and the outcome is `noLocalPasskey`.
     func signInWithPasskey(immediateOnly: Bool) async -> PasskeySignInOutcome {
-        guard let server = PhoneCredentials.defaultServerURL else { return .unavailable("This build has no server address.") }
+        guard let server = credentials.defaultServerURL else { return .unavailable("This build has no server address.") }
         let attempt = authAttempts.begin(sessionEpoch: sessionEpoch)
         defer { authAttempts.end(attempt) }
-        let service = PasskeyService(baseURL: server)
+        let service = authService(server)
         let options: PasskeyLoginOptions
         do {
             options = try PasskeyWire.loginOptions(from: try await service.loginOptions())
@@ -348,10 +374,10 @@ final class LeveretPhoneModel {
 
     /// Creates a new account with a new passkey. Each call makes a new account on the server.
     func createAccountWithPasskey() async -> PasskeySignInOutcome {
-        guard let server = PhoneCredentials.defaultServerURL else { return .unavailable("This build has no server address.") }
+        guard let server = credentials.defaultServerURL else { return .unavailable("This build has no server address.") }
         let attempt = authAttempts.begin(sessionEpoch: sessionEpoch)
         defer { authAttempts.end(attempt) }
-        let service = PasskeyService(baseURL: server)
+        let service = authService(server)
         let options: PasskeyRegistrationOptions
         do {
             options = try PasskeyWire.registrationOptions(from: try await service.registerOptions(deviceLabel: PhoneDevice.label))
@@ -402,20 +428,21 @@ final class LeveretPhoneModel {
     private func adopt(_ auth: AuthSession, server: URL, method: StoredSession.Method, attempt: AuthAttempt) async -> PasskeySignInOutcome {
         guard isCurrent(attempt) else {
             let token = auth.sessionToken
-            Task.detached { try? await PasskeyService(baseURL: server).logout(token: token) }
+            let service = authService(server)
+            Task.detached { try? await service.logout(token: token) }
             return .cancelled
         }
         let stored = StoredSession(
             token: auth.sessionToken, userId: auth.userId, deviceId: auth.deviceId, expiresAtMs: auth.expiresAt, method: method
         )
-        guard PhoneCredentials.save(server: server.absoluteString, session: stored) else {
+        guard credentials.save(server: server.absoluteString, session: stored) else {
             return .failed("The Keychain refused the session.")
         }
-        if session?.userId != stored.userId { accountWillChange() }
+        if session?.userId != stored.userId { leaveAccount() }
         storageFailures = [:]
         clearCache(keepingEditsOf: .account(scope: stored.ownerScope))
         clearState()
-        beginSession(api: PhoneAPI(baseURL: server, token: auth.sessionToken), session: stored)
+        beginSession(api: PhoneAPI(baseURL: server, token: auth.sessionToken, session: transport.session), session: stored)
         await refresh()
         return .signedIn
     }
@@ -430,7 +457,7 @@ final class LeveretPhoneModel {
         let epoch = sessionEpoch
         let info: SessionInfo
         do {
-            info = try await PasskeyService(baseURL: server).session(token: current.token)
+            info = try await authService(server).session(token: current.token)
         } catch {
             if error == .unauthorized, epoch == sessionEpoch { signInRequired = true }
             return
@@ -438,7 +465,7 @@ final class LeveretPhoneModel {
         guard epoch == sessionEpoch, session == current else { return }
         let identified = current.identified(userId: info.userId, deviceId: info.deviceId, expiresAtMs: info.expiresAt)
         guard moveCache(from: current, to: identified) else { return }
-        guard PhoneCredentials.update(identified) else {
+        guard credentials.update(identified) else {
             storageFailures["credentials"] = "The session is not stored on this iPhone"
             moveCache(from: identified, to: current)
             return
@@ -446,11 +473,13 @@ final class LeveretPhoneModel {
         storageFailures["credentials"] = nil
         moveWifiChoice(from: current, to: identified)
         session = identified
+        startPackSession(identified)
         removeOtherCaches()
         bridges?.sessionChanged()
         // The watch can report before the phone knows its account. That receipt counts now.
         if let status = watchLink.status { setWatchStatus(status) }
         if hasUnsentPlanEdits { await refreshDocuments() }
+        await loadOfflinePacks()
     }
 
     /// Gives the cache of the owner `old` to the owner `new`. Returns `false` when the file system refused the move.
@@ -471,12 +500,12 @@ final class LeveretPhoneModel {
     /// Gives the Wi-Fi choice of the session `old` to the account that the server named.
     private func moveWifiChoice(from old: StoredSession, to identified: StoredSession) {
         if let wifiOnlyChoice {
-            UserDefaults.standard.set(wifiOnlyChoice, forKey: Self.wifiOnlyKey(identified))
+            defaults.set(wifiOnlyChoice, forKey: Self.wifiOnlyKey(identified))
         } else {
-            wifiOnlyChoice = Self.storedWifiOnly(identified)
+            wifiOnlyChoice = storedWifiOnly(identified)
             enforceWiFiRule()
         }
-        UserDefaults.standard.removeObject(forKey: Self.wifiOnlyKey(old))
+        defaults.removeObject(forKey: Self.wifiOnlyKey(old))
     }
 
     private static func message(_ error: any Error) -> String {
@@ -917,9 +946,9 @@ final class LeveretPhoneModel {
         } else {
             data = DemoSeed.exportArchive(now: now(), runs: runs.count)
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("leveret-export-\(today).json")
+        let url: URL
         do {
-            try data.write(to: url, options: .atomic)
+            url = try exports.write(data, name: "leveret-export-\(today).json")
         } catch {
             errorMessage = "Export not written"
             return nil
@@ -1591,6 +1620,7 @@ final class LeveretPhoneModel {
     /// The reason that this iPhone cannot download a pack now, or `nil` when it can.
     var packDownloadBlocker: String? {
         if mode == .demo { return "Sign in to download map packs." }
+        if session?.userId == nil { return "The server has not confirmed your account yet." }
         guard let mapManifest else { return "The map tiles of the server are not known yet." }
         return mapManifest.available ? nil : "The server has no map tiles yet."
     }
@@ -1613,7 +1643,7 @@ final class LeveretPhoneModel {
         if mode == .live, generation != nil { packs = await tileStore.packs(keeping: Set(keep)) }
         let bytes = await tileStore.totalBytes()
         guard epoch == sessionEpoch else { return }
-        // The file system can refuse the removal of the packs of another account. No route of this account has them.
+        // A pack can be left from a route that another device deleted. The next good refresh removes it.
         storedPacks = packs.filter { pack in routes.contains { $0.id == pack.routeId } }
         offlinePackBytes = bytes
         freeDeviceBytes = Self.freeBytes()
@@ -1763,7 +1793,7 @@ final class LeveretPhoneModel {
     /// The values that choose the map source of `points`. A change of one of them loads the map again.
     func mapSourceKey(for points: [GeoPoint]) -> MapSourceKey {
         MapSourceKey(
-            first: points.first, last: points.last, count: points.count, pack: pack(covering: points)?.regionId,
+            first: points.first, last: points.last, count: points.count, pack: pack(covering: points)?.regionId, owner: session?.ownerScope,
             online: mode == .live && mapNetwork.isConnected && mapManifest?.available == true
         )
     }
@@ -1771,6 +1801,7 @@ final class LeveretPhoneModel {
     /// The map style of `points`: a covering pack, else the tiles of the server, else `nil` for the drawn route.
     func mapStyle(for points: [GeoPoint]) async -> ResolvedMapStyle? {
         if let pack = pack(covering: points) {
+            _ = await packSession?.value
             return await MapStyleLoader.style(for: .pack(pack), store: tileStore)
         }
         guard mode == .live, mapNetwork.isConnected, let manifest = mapManifest, manifest.available, let base = api?.baseURL else { return nil }
@@ -1810,16 +1841,18 @@ final class LeveretPhoneModel {
         offlinePackBytes = 0
     }
 
-    /// Resets the tile store for the session of `owner`, after the reset of the session before it.
+    /// Resets the tile store for `session`, after the reset of the session before it.
     ///
-    /// Without an owner the store removes every pack. A download of an earlier session writes no byte,
-    /// because the store refuses each write of an earlier generation.
-    private func startPackSession(owner: String?) {
+    /// Without a session the store removes every pack. Before the server named the account, the store keeps the packs on
+    /// disk and shows none. A download of an earlier session writes no byte, because the store refuses each write of an
+    /// earlier generation.
+    private func startPackSession(_ session: StoredSession?) {
         let previous = packSession
         let store = tileStore
         packSession = Task {
             _ = await previous?.value
-            return await store.resetForSession(ownerId: owner)
+            guard let session else { return await store.resetForSession(.nobody) }
+            return await store.resetForSession(session.userId == nil ? .unknownAccount : .account(session.ownerScope))
         }
     }
 
@@ -2058,14 +2091,14 @@ final class LeveretPhoneModel {
         self.api = api
         self.session = session
         if let session { cache = caches.cache(scope: session.ownerScope) }
-        wifiOnlyChoice = session.flatMap(Self.storedWifiOnly)
-        UserDefaults.standard.removeObject(forKey: Self.wifiOnlyPrefix)
+        wifiOnlyChoice = session.flatMap(storedWifiOnly)
+        defaults.removeObject(forKey: Self.wifiOnlyPrefix)
         versions = api == nil ? AccountVersions() : cachedVersions()
         signInRequired = false
         watchLink.status = nil
         watchLink.message = nil
         mode = api == nil ? .demo : .live
-        startPackSession(owner: api == nil ? nil : session.map { OfflineTileStore.owner(token: $0.token) })
+        startPackSession(api == nil ? nil : session)
         bridges?.sessionChanged()
     }
 

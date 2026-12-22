@@ -17,6 +17,7 @@
 		C6E833365E48C0D9088CE545 /* LeveretCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7A3FB51184AC7C14CA04474A /* LeveretCore */; };
 		D15AD18B9F20D5B4D1B7E1E6 /* LeveretWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 380490EA5FB1DB1AF700F874 /* LeveretWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D91663EFED430F00FAFDB40F /* LeveretDevice in Frameworks */ = {isa = PBXBuildFile; productRef = 669BED0E20222897ADE4AF54 /* LeveretDevice */; };
+		DD4166ECE92E091E6DEFEBA6 /* WatchSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F3BDC01953EDCCDCB60D16A /* WatchSettingsStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,6 +27,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 26A845628768B8039A620E3F;
 			remoteInfo = LeveretWidgets;
+		};
+		B1BE9A20156CA81C02411130 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A5DBD2C6D86F7DD2AD658202 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7E2538071726AA37C4E76266;
+			remoteInfo = Leveret;
 		};
 		D998B99725A53EF1FD238A53 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -65,7 +73,9 @@
 		02671953C44C2EBA67255A31 /* LeveretDevice */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretDevice; path = ../../swift/LeveretDevice; sourceTree = SOURCE_ROOT; };
 		380490EA5FB1DB1AF700F874 /* LeveretWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LeveretWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		71B7F7582727451D7E91B67E /* Leveret.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Leveret.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		72F34C5B04B9B5327CD80B0B /* LeveretTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = LeveretTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8CA23FA82F4B57E60CFE3C69 /* LeveretWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = LeveretWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		9F3BDC01953EDCCDCB60D16A /* WatchSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WatchSettingsStore.swift; path = LeveretWatch/WatchSettingsStore.swift; sourceTree = "<group>"; };
 		A24F494D9DBBDB4C484391C0 /* LeveretAPI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretAPI; path = ../../swift/LeveretAPI; sourceTree = SOURCE_ROOT; };
 		B5137F86F2C27CA5D754CEF4 /* LeveretCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = LeveretCore; path = ../../swift/LeveretCore; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -105,6 +115,15 @@
 			explicitFolders = (
 			);
 			path = LeveretWatch;
+			sourceTree = "<group>";
+		};
+		F000A43D75B5AAA89BBC224A /* LeveretTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = LeveretTests;
 			sourceTree = "<group>";
 		};
 		F071EF850C87CA19A430BB1F /* LeveretWidgets */ = {
@@ -151,6 +170,14 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		028D06725FF01A824367F1ED /* LeveretWatchSources */ = {
+			isa = PBXGroup;
+			children = (
+				9F3BDC01953EDCCDCB60D16A /* WatchSettingsStore.swift */,
+			);
+			name = LeveretWatchSources;
+			sourceTree = "<group>";
+		};
 		2494299678AD2D1C5D4BF7BF /* Packages */ = {
 			isa = PBXGroup;
 			children = (
@@ -165,7 +192,9 @@
 			isa = PBXGroup;
 			children = (
 				73980720230EF51E2798609E /* Leveret */,
+				F000A43D75B5AAA89BBC224A /* LeveretTests */,
 				C936FBDA1FC3034E705ADE29 /* LeveretWatch */,
+				028D06725FF01A824367F1ED /* LeveretWatchSources */,
 				F071EF850C87CA19A430BB1F /* LeveretWidgets */,
 				2494299678AD2D1C5D4BF7BF /* Packages */,
 				19CC48862CE3525B69472A57 /* PhoneShared */,
@@ -178,6 +207,7 @@
 			isa = PBXGroup;
 			children = (
 				71B7F7582727451D7E91B67E /* Leveret.app */,
+				72F34C5B04B9B5327CD80B0B /* LeveretTests.xctest */,
 				380490EA5FB1DB1AF700F874 /* LeveretWatch.app */,
 				8CA23FA82F4B57E60CFE3C69 /* LeveretWidgets.appex */,
 			);
@@ -270,6 +300,28 @@
 			productReference = 380490EA5FB1DB1AF700F874 /* LeveretWatch.app */;
 			productType = "com.apple.product-type.application";
 		};
+		E5C7FCA2ED066AF03B43882F /* LeveretTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 950EC62EAED8D65370DA61A8 /* Build configuration list for PBXNativeTarget "LeveretTests" */;
+			buildPhases = (
+				831937F14CE47AA1D95F4F12 /* Sources */,
+				DBD7719A8D4E722FF244D0A7 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5B365B865B6964EAEDD15161 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				F000A43D75B5AAA89BBC224A /* LeveretTests */,
+			);
+			name = LeveretTests;
+			packageProductDependencies = (
+			);
+			productName = LeveretTests;
+			productReference = 72F34C5B04B9B5327CD80B0B /* LeveretTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -288,6 +340,10 @@
 						ProvisioningStyle = Automatic;
 					};
 					C84C70B536259A2F5026DFA9 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					E5C7FCA2ED066AF03B43882F = {
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
@@ -316,6 +372,7 @@
 				7E2538071726AA37C4E76266 /* Leveret */,
 				26A845628768B8039A620E3F /* LeveretWidgets */,
 				C84C70B536259A2F5026DFA9 /* LeveretWatch */,
+				E5C7FCA2ED066AF03B43882F /* LeveretTests */,
 			);
 		};
 /* End PBXProject section */
@@ -329,6 +386,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		AA6696BAF93822675B742876 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DBD7719A8D4E722FF244D0A7 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -366,6 +430,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		831937F14CE47AA1D95F4F12 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DD4166ECE92E091E6DEFEBA6 /* WatchSettingsStore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -373,6 +445,11 @@
 			isa = PBXTargetDependency;
 			target = C84C70B536259A2F5026DFA9 /* LeveretWatch */;
 			targetProxy = D998B99725A53EF1FD238A53 /* PBXContainerItemProxy */;
+		};
+		5B365B865B6964EAEDD15161 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7E2538071726AA37C4E76266 /* Leveret */;
+			targetProxy = B1BE9A20156CA81C02411130 /* PBXContainerItemProxy */;
 		};
 		66D06C4A7A08C47FF35E0158 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -471,6 +548,22 @@
 				WATCHOS_DEPLOYMENT_TARGET = 26.0;
 			};
 			name = Debug;
+		};
+		9AEE303458F9A04191B0836E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = run.leveret.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Leveret.app/Leveret";
+			};
+			name = Release;
 		};
 		9E2730419D3A402E9AE275B1 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -621,6 +714,22 @@
 			};
 			name = Debug;
 		};
+		E4C75EF7EE683F79F356FA64 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = run.leveret.app.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Leveret.app/Leveret";
+			};
+			name = Debug;
+		};
 		F668195CD19960936339F624 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -653,6 +762,15 @@
 			buildConfigurations = (
 				82D8DB861403446C43D550D9 /* Debug */,
 				A2E15D6BF9C6891516DBD48A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		950EC62EAED8D65370DA61A8 /* Build configuration list for PBXNativeTarget "LeveretTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E4C75EF7EE683F79F356FA64 /* Debug */,
+				9AEE303458F9A04191B0836E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

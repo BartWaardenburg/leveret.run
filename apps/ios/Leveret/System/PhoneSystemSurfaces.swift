@@ -8,11 +8,15 @@ import UIKit
 /// When the scene goes to the background, the snapshot is written at once, so a write that failed gets a second try.
 @MainActor
 final class PhoneSystemSurfaces {
-    private let publisher = SharedSnapshotPublisher()
+    private let publisher: SharedSnapshotPublisher
     private let activities = SyncActivityController()
     #if DEBUG
     private var simulatedSync: Task<Void, Never>?
     #endif
+
+    init(publisher: SharedSnapshotPublisher = SharedSnapshotPublisher()) {
+        self.publisher = publisher
+    }
 
     /// Called after each change of a value that the widgets or the Live Activity show.
     func modelChanged(_ model: LeveretPhoneModel) {

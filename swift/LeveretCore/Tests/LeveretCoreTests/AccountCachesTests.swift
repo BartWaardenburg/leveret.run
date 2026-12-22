@@ -16,6 +16,8 @@ private func session(_ token: String, user: String? = nil) -> StoredSession {
     #expect(first != session("token-1", user: "user-b").ownerScope)
     #expect(first != session("token-1").ownerScope)
     #expect(session("token-1").ownerScope != session("token-2").ownerScope)
+    // The name is on disk, so a new build must give the same one.
+    #expect(session("abc").ownerScope == "session-ba7816bf8f01cfea414140de5dae2223")
     #expect(!first.contains("user-a") && !session("token-1").ownerScope.contains("token-1"))
     #expect(PhoneCache.isValid(key: first) && PhoneCache.isValid(key: session("token-1").ownerScope))
 }

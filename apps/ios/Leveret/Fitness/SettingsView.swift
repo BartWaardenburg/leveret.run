@@ -451,7 +451,7 @@ struct SyncCenterView: View {
             }
             Section("Account") {
                 if model.mode == .live {
-                    LabeledContent("Server", value: PhoneCredentials.serverURL?.host() ?? "-")
+                    LabeledContent("Server", value: PhoneCredentials.device.serverURL?.host() ?? "-")
                     LabeledContent("Sign-in", value: model.session?.method == .passkey ? "Passkey" : "Sign-in code")
                     Button("Sync now") { Task { await model.refresh() } }
                         .disabled(model.isSyncing)
@@ -518,13 +518,7 @@ struct SyncCenterView: View {
                 run.averagePowerW.map(RunFormat.whole) ?? "", run.averageHeartRateBpm.map(RunFormat.whole) ?? "",
             ].joined(separator: ","))
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("leveret-runs.csv")
-        do {
-            try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
-            return url
-        } catch {
-            return nil
-        }
+        return try? model.exports.write(Data((lines.joined(separator: "\n") + "\n").utf8), name: "leveret-runs.csv")
     }
 
     private func icon(_ kind: SyncEvent.Kind) -> String {

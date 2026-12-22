@@ -1,10 +1,11 @@
 # Leveret for iPhone and Apple Watch
 
-This folder holds the Xcode project with three targets:
+This folder holds the Xcode project with three products and one test target:
 
 - `Leveret`: the iPhone app, bundle identifier `run.leveret.app`.
 - `LeveretWatch`: an independent watch app, bundle identifier `run.leveret.app.watch`. The iPhone app embeds it, but the watch app can also install alone.
 - `LeveretWidgets`: the WidgetKit extension of the iPhone app, bundle identifier `run.leveret.app.widgets`. The iPhone app embeds it. It holds the Home Screen widgets and the Live Activity.
+- `LeveretTests`: the unit tests of the iPhone app. They run in the app on a simulator.
 
 The targets use the local packages in `swift/LeveretCore`, `swift/LeveretDevice` and `swift/LeveretAPI`. The `Leveret` target also links MapLibre Native 7.1.0 from `https://github.com/maplibre/maplibre-gl-native-distribution`. The watch app and the widgets do not link MapLibre.
 
@@ -15,9 +16,10 @@ The targets use the local packages in `swift/LeveretCore`, `swift/LeveretDevice`
 | `Leveret/` | `Leveret` |
 | `LeveretWatch/` | `LeveretWatch` |
 | `LeveretWidgets/` | `LeveretWidgets` |
+| `LeveretTests/` | `LeveretTests`, with `WatchSettingsStore.swift` of the watch app |
 | `PhoneShared/` | `Leveret` and `LeveretWidgets` |
-| `Shared/` | All three targets |
-| `Config/` | The `Info.plist` and entitlements files of each target |
+| `Shared/` | The three products |
+| `Config/` | The `Info.plist` and entitlements files of each product |
 
 Each source folder is a synchronized folder. Xcode compiles each Swift file in the folder, so a new source file needs no project change. Do not put a plist in a source folder: Xcode then also copies it into the bundle as a resource.
 
@@ -71,19 +73,22 @@ An offline pack holds the tiles of a corridor along one saved route, at zoom 8 t
 
 | Path | Content |
 | --- | --- |
-| `<regionId>/manifest.json` | The `OfflinePackManifest` of a finished pack |
-| `<regionId>/<z>/<x>/<y>.mvt` | One tile. An empty file is a tile without data. |
-| `<regionId>.partial/` | The tiles of a running, a waiting or a failed download |
-| `<regionId>.partial/.tileset` | The tileset of the tiles in the `.partial` folder |
-| `.owner` | The hash of the session token that owns the packs |
+| `accounts/<owner>/` | The packs of one account |
+| `accounts/<owner>/<regionId>/manifest.json` | The `OfflinePackManifest` of a finished pack |
+| `accounts/<owner>/<regionId>/<z>/<x>/<y>.mvt` | One tile. An empty file is a tile without data. |
+| `accounts/<owner>/<regionId>.partial/` | The tiles of a running, a waiting or a failed download |
+| `accounts/<owner>/<regionId>.partial/.tileset` | The tileset of the tiles in the `.partial` folder |
 | `_shared/fonts/<fontstack>/<range>.pbf` | The glyph files of the labels, for all packs |
 
 A pack draws with zero network: the style, the tiles and the glyphs are local `file://` URLs.
 
-A pack holds the name and the area of a route, so the packs belong to one session:
+A pack holds the name and the area of a route, so the packs belong to one account:
 
 - Each session start resets the store and starts a new generation. The store refuses each write of an earlier generation.
-- The demo and a sign-out remove all packs. A session of another token removes the packs of the earlier token.
+- `<owner>` is a hash of the account. A session after a manual sign-in has no account until the server names it. Until then the phone shows no pack and starts no download, and the packs stay on disk.
+- The demo and a sign-out remove all packs. A session of another known account removes the packs of the earlier account. A new session of the same account keeps them.
+- When the file system refuses a removal, the packs stay in the folder of their account. No other account sees them, and the next start tries again.
+- An earlier build stored packs directly in the root. Each session start removes them, and the runner downloads the maps again.
 - A download of a new tileset removes a `.partial` folder of another tileset. A retry of the same tileset skips the tiles on disk.
 - The store writes `manifest.json` in the `.partial` folder first. Then it puts the folder in the place of the pack in one step, so a failed save keeps the earlier pack.
 - A deleted route loses its pack. After each good refresh, the phone removes the pack of each route that is not on the server.
@@ -99,6 +104,10 @@ The server holds the plan. The phone keeps the last answer in its cache, and it 
 - `PlanWriteQueue` in `swift/LeveretCore` keeps each write that failed. Retry sends all of them again, and each write then completes its original action. A dismissal, or a newer edit of the same run, removes a failed write.
 - A write and a read can overlap. The phone keeps the highest revision of each run, and it reads the week again when the two answers do not agree.
 - `PlanEditsMigration` in `swift/LeveretCore` sends the plan edits of an earlier app version to the server one time. The edits stay on the phone when the server refuses one of them.
+
+## Exports
+
+`ExportFiles` writes the GPX, CSV and account files in `tmp/exports/`, in one folder for each account. A sign-out and a change of account remove them. While the share sheet is open, the removal waits until the sheet closes. Each start removes the files of an earlier launch.
 
 ## Watch link
 
@@ -127,7 +136,9 @@ A device build needs a paid team. Automatic signing then adds the App Group, Ass
 
 ## Test
 
-The logic lives in the Swift packages. Run their tests with Swift Testing:
+`LeveretTests` runs `LeveretPhoneModel` against a fake server in memory. Each test gives the store its own transport, Keychain, folders, user defaults, clock and network state. During the tests, the app itself starts no session and no link. The command is in `docs/development/quality-gates.md`.
+
+The other logic lives in the Swift packages. Run their tests with Swift Testing:
 
 ```sh
 (cd swift/LeveretCore && swift test)

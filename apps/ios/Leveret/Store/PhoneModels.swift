@@ -547,6 +547,8 @@ struct MapSourceKey: Hashable, Sendable {
     var count: Int
     /// The region of the covering pack, or `nil`.
     var pack: String?
+    /// The owner of the pack folder. The folder moves when the server names the account of the session.
+    var owner: String?
     /// `true` when the iPhone can draw the tiles of the server.
     var online: Bool
 }
