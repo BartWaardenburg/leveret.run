@@ -41,21 +41,23 @@ struct GoalSheet: View {
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var entry: GoalEntry?
-    /// The goal race when the sheet opened.
-    @State private var opened: GoalRace?
+    @State private var edit: GoalEdit?
     @State private var step: Step = .editing
 
     var body: some View {
         NavigationStack {
             Form {
-                if let entry { fields(Binding(get: { self.entry ?? entry }, set: { self.entry = $0 })) }
+                if let edit {
+                    fields(edit, Binding(get: { self.edit?.entry ?? edit.entry }, set: { self.edit?.entry = $0 }))
+                } else {
+                    PlanAccessSection()
+                }
             }
             .scrollContentBackground(.hidden)
             .background(Tokens.Colour.canvas.ignoresSafeArea())
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) { saveButton }
-            .navigationTitle(opened == nil ? "New goal" : "Edit goal")
+            .navigationTitle(edit.map { $0.opened == nil ? "New goal" : "Edit goal" } ?? "Goal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(step == .sending) }
@@ -64,14 +66,15 @@ struct GoalSheet: View {
         // A swipe must not drop the typed values of a conflict.
         .interactiveDismissDisabled(step == .sending || step == .changedElsewhere)
         .onAppear(perform: open)
+        .onChange(of: model.planLoadState) { open() }
     }
 
     @ViewBuilder
-    private func fields(_ entry: Binding<GoalEntry>) -> some View {
+    private func fields(_ edit: GoalEdit, _ entry: Binding<GoalEntry>) -> some View {
         let value = entry.wrappedValue
         switch step {
         case .editing, .sending: EmptyView()
-        case .changedElsewhere: conflict(value)
+        case .changedElsewhere: ConflictSection(rows: edit.conflictRows(unit: model.units))
         case let .notSaved(reason): Section { problem(reason) }
         }
         PlanAccessSection()
@@ -124,23 +127,7 @@ struct GoalSheet: View {
 
     private func problem(_ text: String) -> some View { ProblemLabel(text) }
 
-    /// The typed goal next to the goal of the server.
-    private func conflict(_ entry: GoalEntry) -> some View {
-        let mine = values(entry.race(changing: opened, today: model.today, unit: model.units))
-        let newer = values(model.trainingPlan?.goalRace)
-        return ConflictSection(rows: ["Race", "Race date", "Distance \(model.units.symbol)", "Target time"].enumerated().map { index, name in
-            .init(name: name, mine: mine[index], newer: newer[index])
-        })
-    }
-
-    private func values(_ race: GoalRace?) -> [String] {
-        guard let race else { return ["No goal", "-", "-", "-"] }
-        return [
-            race.name, DayText.short(race.date), model.units.number(km: race.distanceKm), RunFormat.duration(seconds: race.targetSeconds),
-        ]
-    }
-
-    private var race: GoalRace? { entry?.race(changing: opened, today: model.today, unit: model.units) }
+    private var race: GoalRace? { edit?.race(today: model.today, unit: model.units) }
 
     private var canSave: Bool { step != .sending && race != nil && model.canSavePlan }
 
@@ -163,19 +150,19 @@ struct GoalSheet: View {
     }
 
     private func save(_ race: GoalRace) async {
-        switch await model.saveGoal(race) {
+        switch await model.saveGoal(race, from: edit?.base) {
         case .saved: dismiss()
-        case .changedElsewhere: step = .changedElsewhere
+        case let .changedElsewhere(newer):
+            edit?.continue(from: newer)
+            step = .changedElsewhere
         case let .notSaved(reason): step = .notSaved(reason)
         }
     }
 
-    /// Fills the fields one time. A new goal starts on the Sunday that is 12 weeks after this week.
+    /// Fills the fields one time. A plan that did not load yet is not known, so the form waits for it.
     private func open() {
-        guard entry == nil else { return }
-        opened = model.trainingPlan?.goalRace
-        let monday = PlanWeek.dates(weekContaining: model.today).first ?? model.today
-        entry = opened.map { GoalEntry($0, unit: model.units) } ?? GoalEntry(date: IsoDay.adding(12 * 7 + 6, to: monday) ?? model.today)
+        guard edit == nil, model.planLoadState == .loaded else { return }
+        edit = GoalEdit(plan: model.trainingPlan, today: model.today, unit: model.units)
     }
 
     /// The day as a moment in the time zone of the phone, for the date picker.

@@ -19,6 +19,9 @@ enum PhoneAPIError: Error, Equatable, Sendable {
     /// The server or the network failed. A retry can help.
     case unavailable(String)
 
+    /// `true` when the server can have the write of the request.
+    var isUncertain: Bool { if case .unavailable = self { true } else { false } }
+
     /// A short text for the sync log and the error banner.
     var message: String {
         switch self {
@@ -205,10 +208,15 @@ struct PhoneAPI: Sendable {
 
     // MARK: JSON requests
 
-    /// `GET /runs`.
+    /// `GET /runs`. The runs of `incompleteIds` carry the mark ``RunRecord/isIncomplete``.
     func runs() async throws(PhoneAPIError) -> ListAnswer<RunRecord> {
         let body: RunsBody = try await request("GET", "/runs")
-        return ListAnswer(body.runs, unreadableIds: body.unreadableIds)
+        let incomplete = Set(body.incompleteIds ?? [])
+        return ListAnswer(body.runs, unreadableIds: body.unreadableIds).mapItems { run in
+            var run = run
+            run.isIncomplete = incomplete.contains(run.id) ? true : nil
+            return run
+        }
     }
 
     /// `GET /runs/:id`.
@@ -387,7 +395,7 @@ struct PhoneAPI: Sendable {
     private struct GenerateBody: Encodable { var applyToken: String? }
     private struct CatalogueBody: Decodable { var templates: [WorkoutTemplate] }
     private struct SavedWorkoutsBody: Decodable { var workouts: [SavedWorkout]; var unreadableIds: [String]? }
-    private struct RunsBody: Decodable { var runs: [RunRecord]; var unreadableIds: [String]? }
+    private struct RunsBody: Decodable { var runs: [RunRecord]; var unreadableIds, incompleteIds: [String]? }
     private struct RunBody: Decodable { var run: RunRecord }
     private struct ShoesBody: Decodable { var shoes: [ShoeRecord]; var unreadableIds: [String]? }
     private struct ShoeBody: Decodable { var shoe: ShoeRecord }

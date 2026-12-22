@@ -61,6 +61,13 @@ struct RunEdit: Equatable, Sendable {
         return (onTop(of: after, opened: before), newer, conflicts(opened: before, newer: after))
     }
 
+    /// This edit with the values of `lost` that `newer` has too. The phone sent `lost` itself, so they are no change of another device.
+    func confirming(_ lost: LostRunEdit, in newer: RunEdit) -> RunEdit {
+        var edit = self
+        for field in lost.fields where newer.value(field) == lost.edit.value(field) { edit.take(field, from: lost.edit) }
+        return edit
+    }
+
     mutating func take(_ field: Field, from other: RunEdit) {
         switch field {
         case .title: title = other.title
@@ -86,6 +93,12 @@ struct RunEdit: Equatable, Sendable {
     }
 }
 
+/// An edit of a run whose answer did not arrive, with its changed fields. The server can have it.
+struct LostRunEdit: Equatable, Sendable {
+    let edit: RunEdit
+    let fields: [RunEdit.Field]
+}
+
 /// The identifiers of new routes and shoes that the server did not confirm.
 ///
 /// A second attempt with the same content sends the same identifier, so a lost answer never makes a second item.
@@ -101,4 +114,7 @@ struct NewItemIds {
 
     /// Ends the attempts for `content`. The next item with this content is another item.
     mutating func finish(_ content: some Hashable) { ids[content] = nil }
+
+    /// Ends the attempts whose item is deleted. The server never uses an identifier again.
+    mutating func forget(_ deleted: Set<String>) { ids = ids.filter { !deleted.contains($0.value) } }
 }

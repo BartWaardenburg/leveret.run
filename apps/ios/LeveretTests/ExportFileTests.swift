@@ -48,18 +48,40 @@ import Testing
         }
     }
 
-    @Test func aStartWithAnEarlierClockKeepsAFileForOneMoreHour() async throws {
+    /// The seconds that the runner sets the clock back or forward before a new start of the app.
+    @Test(arguments: [-7200.0, 7200, 90_000])
+    func aNewClockTimeAndANewStartRemoveNoFileInUse(seconds: Double) async throws {
         try await withPhone { phone, _ in
             await phone.signIn(as: "a")
             let shared = try #require(await phone.model.exportAccount())
             phone.model.signOut()
-            phone.clock.set(-7200)
+            phone.clock.advance(60)
+            phone.clock.set(seconds)
             await phone.relaunch()
             #expect(exists(shared))
-            phone.clock.advance(ExportFiles.lifetime + 1)
+            phone.clock.advance(ExportFiles.lifetime - 120)
+            await phone.relaunch()
+            #expect(exists(shared))
+            phone.clock.advance(61)
             await phone.relaunch()
             #expect(!exists(shared))
         }
+    }
+
+    @Test func aRestartOfTheDeviceEndsEachTransfer() async throws {
+        try await withPhone { phone, _ in
+            await phone.signIn(as: "a")
+            let shared = try #require(await phone.model.exportAccount())
+            phone.model.signOut()
+            phone.clock.restartDevice()
+            await phone.relaunch()
+            #expect(!exists(shared))
+        }
+    }
+
+    @Test func theDeviceUptimeGoesForward() {
+        let first = ExportFiles.deviceUptime()
+        #expect(first > 0 && ExportFiles.deviceUptime() >= first)
     }
 
     @Test func theNextAccountWritesToAnotherFolder() async throws {

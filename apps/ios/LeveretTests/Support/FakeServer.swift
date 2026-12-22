@@ -16,6 +16,10 @@ struct FakeAccount {
     var workouts: [SavedWorkout] = []
     /// The items that the server stores and cannot read. Each list leaves them out and names them.
     var unreadable: Set<String> = []
+    /// The best powers of a run that the server stores and cannot read, by run and duration. Only the list names such a run.
+    var unreadablePowers: [String: Set<Int>] = [:]
+    /// The workout steps of a run that the server stores and cannot read, by run and index.
+    var unreadableSteps: [String: Set<Int>] = [:]
     /// The identifiers of deleted routes. The server never uses one again.
     var deletedRoutes: Set<String> = []
     var settings: SettingsRecord = .defaults
@@ -49,6 +53,18 @@ struct FakeAccount {
         return document
     }
 
+    /// The run as the server can send it.
+    func served(_ run: RunRecord) -> RunRecord {
+        var run = run
+        run.bestPowers.removeAll { unreadablePowers[run.id]?.contains($0.durationSec) == true }
+        return run
+    }
+
+    /// The runs of the list that lack a best power or a step.
+    var incompleteIds: [String] {
+        runs.map(\.id).filter { !unreadable.contains($0) && (unreadablePowers[$0] != nil || unreadableSteps[$0] != nil) }
+    }
+
     /// The token of the present difference. A change of the plan or of a run gives another one.
     var planToken: String {
         "plan-\(plan?.revision ?? 0)-" + scheduled.map { "\($0.id).\($0.revision)" }.joined(separator: "-")
@@ -59,6 +75,8 @@ struct FakeAccount {
 struct FakeRequest: Sendable {
     let method: String
     let path: String
+    /// The values after the question mark.
+    var query: [String: String] = [:]
     let token: String?
     let body: Data
 
@@ -177,7 +195,7 @@ final class FakeServer: HTTPSending {
         let id = String(request.path.split(separator: "/").dropFirst().first ?? "")
         switch request.key {
         case "GET /auth/session": return try json(SessionInfo(userId: user, deviceId: "phone", expiresAt: 1_900_000_000_000))
-        case "GET /runs": return try list("runs", account.runs, account)
+        case "GET /runs": return try list("runs", account.runs.map(account.served), account, incompleteIds: account.incompleteIds)
         case "GET /runs/next":
             return try json(NextAnswer(runs: account.scheduled.filter { $0.status == .planned && !account.unreadable.contains($0.id) }.map {
                 .init(id: "sr.\($0.id).\($0.revision)", name: $0.name, date: $0.date)
@@ -258,7 +276,9 @@ final class FakeServer: HTTPSending {
         case "GET /account/export": return (Data(#"{"version":1,"exportedAt":"2026-12-22T09:00:00.000Z","secret":"\#(user)"}"#.utf8), 200)
         case "GET /map/manifest":
             return try json(MapTileManifest(available: true, labels: false, tileUrlTemplate: nil, minZoom: 0, maxZoom: 15, bounds: nil, tilesetId: "tiles-1"))
-        case "GET /scheduled-runs": return try list("runs", account.scheduled, account)
+        case "GET /scheduled-runs":
+            let (from, to) = (request.query["from"] ?? "", request.query["to"] ?? "9999")
+            return try list("runs", account.scheduled.filter { from <= $0.date && $0.date <= to }, account)
         case "POST /scheduled-runs/batch":
             let batch = try JSONDecoder().decode(Batch.self, from: request.body)
             // The server takes each operation of a batch or none.
@@ -278,7 +298,9 @@ final class FakeServer: HTTPSending {
         }
         switch (request.method, request.path.split(separator: "/").first ?? "") {
         case ("GET", "runs"):
-            guard let detail = account.details[id] else { return (Data("{}".utf8), 404) }
+            guard var detail = account.details[id] else { return (Data("{}".utf8), 404) }
+            detail.run = account.served(detail.run)
+            detail.stepResults.removeAll { account.unreadableSteps[id]?.contains($0.stepIndex) == true }
             return try json(detail)
         case ("PATCH", "runs"):
             guard let index = account.runs.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
@@ -286,14 +308,14 @@ final class FakeServer: HTTPSending {
             guard edit.baseChangeSeq == nil || edit.baseChangeSeq == account.runs[index].changeSeq else { return (Data("{}".utf8), 409) }
             if let title = edit.title { account.runs[index].title = title }
             if let note = edit.note { account.runs[index].note = note }
-            if let effort = edit.effort { account.runs[index].effort = effort }
+            if edit.hasEffort { account.runs[index].effort = edit.effort }
             if let isRace = edit.isRace {
                 account.runs[index].isRace = isRace
                 account.prediction.goal?.rangeSource = isRace ? .ownRaces : .published
             }
             account.runs[index].changeSeq += 1
             account.details[id]?.run = account.runs[index]
-            return try json(["run": account.runs[index]])
+            return try json(["run": account.served(account.runs[index])])
         case ("POST", "runs") where request.path.hasSuffix("/trim"):
             guard var detail = account.details[id], let index = account.runs.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
             let range = try JSONDecoder().decode(RunTrimRange.self, from: request.body)
@@ -358,7 +380,27 @@ final class FakeServer: HTTPSending {
     }
 
     private struct GenerateBody: Decodable { let applyToken: String? }
-    private struct RunBody: Decodable { let title, note: String?; let effort: Int?; let isRace: Bool?; let baseChangeSeq: Int? }
+    private struct RunBody: Decodable {
+        let title, note: String?
+        let effort: Int?
+        /// `true` also for `null`, which removes the rating.
+        let hasEffort: Bool
+        let isRace: Bool?
+        let baseChangeSeq: Int?
+
+        private enum CodingKeys: String, CodingKey { case title, note, effort, isRace, baseChangeSeq }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            title = try container.decodeIfPresent(String.self, forKey: .title)
+            note = try container.decodeIfPresent(String.self, forKey: .note)
+            effort = try container.decodeIfPresent(Int.self, forKey: .effort)
+            hasEffort = container.contains(.effort)
+            isRace = try container.decodeIfPresent(Bool.self, forKey: .isRace)
+            baseChangeSeq = try container.decodeIfPresent(Int.self, forKey: .baseChangeSeq)
+        }
+    }
+
     private struct ShoeBody: Decodable { let id: String?; let brand, model: String; let limitKm: Double? }
     private struct NewRouteBody: Decodable {
         let id: String?
@@ -386,10 +428,11 @@ final class FakeServer: HTTPSending {
     }
 
     /// A list without the unreadable items, which `unreadableIds` names.
-    private func list<Item: Encodable & Identifiable>(_ key: String, _ items: [Item], _ account: FakeAccount) throws -> (Data, Int) where Item.ID == String {
+    private func list<Item: Encodable & Identifiable>(_ key: String, _ items: [Item], _ account: FakeAccount, incompleteIds: [String] = []) throws -> (Data, Int) where Item.ID == String {
         let unreadable = items.map(\.id).filter(account.unreadable.contains)
         var document: [String: Any] = [key: try JSONSerialization.jsonObject(with: JSONEncoder().encode(items.filter { !unreadable.contains($0.id) }))]
         if !unreadable.isEmpty { document["unreadableIds"] = unreadable }
+        if !incompleteIds.isEmpty { document["incompleteIds"] = incompleteIds }
         return (try JSONSerialization.data(withJSONObject: document), 200)
     }
 
@@ -461,9 +504,14 @@ extension FakeRequest {
     init(_ request: URLRequest) {
         let header = request.value(forHTTPHeaderField: "Authorization")
         self.init(
-            method: request.httpMethod ?? "GET", path: request.url?.path() ?? "", token: header.map { String($0.dropFirst("Bearer ".count)) },
+            method: request.httpMethod ?? "GET", path: request.url?.path() ?? "", query: Self.query(request.url), token: header.map { String($0.dropFirst("Bearer ".count)) },
             body: request.httpBody ?? request.httpBodyStream.map(Self.read) ?? Data()
         )
+    }
+
+    private static func query(_ url: URL?) -> [String: String] {
+        let items = url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+        return Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
     }
 
     /// `URLSession` gives the body to a protocol as a stream.

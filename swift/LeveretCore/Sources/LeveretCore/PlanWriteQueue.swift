@@ -15,10 +15,15 @@ public struct PlanWrite: Hashable, Sendable {
 
     public let operations: [ScheduledRunOperation]
     public let followUp: FollowUp
+    /// The only day on which the write makes sense, or `nil` for a write that waits as long as it needs.
+    ///
+    /// A workout that the runner adds for today has this day. After it, nobody wants the run any more.
+    public let onlyOn: String?
 
-    public init(_ operations: [ScheduledRunOperation], then followUp: FollowUp = .none) {
+    public init(_ operations: [ScheduledRunOperation], then followUp: FollowUp = .none, onlyOn: String? = nil) {
         self.operations = operations
         self.followUp = followUp
+        self.onlyOn = onlyOn
     }
 
     public var runIds: Set<String> { Set(operations.map(\.id)) }
@@ -111,6 +116,15 @@ public struct PlanWriteQueue: Hashable, Sendable {
 
     public mutating func dismissFailed() {
         failed = []
+    }
+
+    /// Drops the failed writes whose only day is before `today`. Returns `true` when it dropped one.
+    ///
+    /// The server can have a dropped write whose answer was lost, so the caller reads the schedule again.
+    public mutating func dropFailed(before today: String) -> Bool {
+        let count = failed.count
+        failed.removeAll { $0.onlyOn.map { $0 < today } ?? false }
+        return failed.count < count
     }
 
     /// Starts a session. A new session of the same account keeps its failed writes.

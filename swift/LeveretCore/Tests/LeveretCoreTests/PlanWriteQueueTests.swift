@@ -112,3 +112,15 @@ private func begin(_ write: PlanWrite, in queue: inout PlanWriteQueue) {
     #expect(!repeats(1, overtaken: false) && !repeats(1, needsNewRuns: false))
     #expect(!repeats(PlanEditRules.maximumReads))
 }
+
+@Test func onlyAWriteForOneDayEndsWithItsDay() {
+    var queue = PlanWriteQueue()
+    let suggestion = PlanWrite([put("a")], onlyOn: "2026-12-22")
+    let own = PlanWrite([put("b")])
+    fail(suggestion, in: &queue)
+    fail(own, in: &queue)
+    let sameDay = queue.dropFailed(before: "2026-12-22")
+    #expect(!sameDay && queue.failed == [suggestion, own])
+    let nextDay = queue.dropFailed(before: "2026-12-23")
+    #expect(nextDay && queue.failed == [own])
+}

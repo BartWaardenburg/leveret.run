@@ -73,9 +73,7 @@ struct AdaptPlanSheet: View {
                 Button {
                     isSending = true
                     Task {
-                        var stored = adaptation
-                        stored.id = UUID().uuidString.lowercased()
-                        if await model.applyAdaptation(stored) { dismiss() }
+                        if await model.applyAdaptation(adaptation) { dismiss() }
                         isSending = false
                     }
                 } label: {

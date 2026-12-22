@@ -130,4 +130,99 @@ import Testing
             #expect(server.accounts["a"]?.scheduled.last?.routeId == "alpha-route")
         }
     }
+
+    // MARK: Incomplete runs
+
+    private static let powers = [(120, 400.0), (300, 350), (600, 320), (1200, 300)].map { PowerCurvePoint(durationSec: $0.0, watts: $0.1) }
+
+    @Test func anIncompleteRunKeepsItsKnownBestPowers() async throws {
+        try await withPhone { phone, server in
+            server.accounts["a"]?.runs[0].bestPowers = Self.powers
+            server.accounts["a"]?.details["alpha-run"]?.run.bestPowers = Self.powers
+            await phone.signIn(as: "a")
+            let fit = try #require(phone.model.cpFit)
+            #expect(phone.model.runs.first?.isIncomplete != true)
+            server.accounts["a"]?.unreadablePowers = ["alpha-run": [300]]
+            await phone.model.refresh()
+            #expect(phone.model.runs.first?.bestPowers == Self.powers && phone.model.runs.first?.isIncomplete == true)
+            #expect(phone.model.cpFit == fit)
+            await phone.relaunch()
+            #expect(phone.model.runs.first?.bestPowers == Self.powers && phone.model.cpFit == fit)
+            // The answers for one run do not name what is missing.
+            let detail = try #require(await phone.model.detail(for: "alpha-run"))
+            #expect(detail.run.bestPowers == Self.powers)
+            let run = try #require(phone.model.runs.first)
+            var edit = RunEdit(run)
+            edit.title = "Evening"
+            #expect(await phone.model.save(edit, of: run) == .saved)
+            #expect(phone.model.runs.first?.bestPowers == Self.powers && phone.model.runs.first?.isIncomplete == true)
+            server.accounts["a"]?.unreadablePowers = [:]
+            await phone.model.refresh()
+            #expect(phone.model.runs.first?.isIncomplete != true && phone.model.runs.first?.bestPowers == Self.powers)
+        }
+    }
+
+    @Test func anIncompleteRunWithoutAKnownPartShowsTheAnswer() async throws {
+        try await withPhone { phone, server in
+            server.accounts["a"]?.runs[0].bestPowers = Self.powers
+            server.accounts["a"]?.unreadablePowers = ["alpha-run": [300]]
+            await phone.signIn(as: "a")
+            #expect(phone.model.runs.first?.bestPowers.map(\.durationSec) == [120, 600, 1200])
+            #expect(phone.model.runs.first?.isIncomplete == true)
+        }
+    }
+
+    @Test func aNewRangeTakesNoBestPowerOfTheEarlierRange() async throws {
+        try await withPhone { phone, server in
+            server.accounts["a"]?.runs[0].bestPowers = Self.powers
+            await phone.signIn(as: "a")
+            server.accounts["a"]?.runs[0].durationSec = 500
+            server.accounts["a"]?.runs[0].changeSeq = 2
+            server.accounts["a"]?.unreadablePowers = ["alpha-run": [300]]
+            await phone.model.refresh()
+            #expect(phone.model.runs.first?.bestPowers.map(\.durationSec) == [120, 600, 1200])
+        }
+    }
+
+    // MARK: Planned runs of another week and of the watch
+
+    @Test func anUnreadableRunStaysAfterAChangeOfWeek() async throws {
+        try await withPhone { phone, server in
+            server.accounts["a"]?.scheduled.append(Sample.planned("far", on: "2027-02-10", name: "Far"))
+            await phone.signIn(as: "a")
+            let model = phone.model
+            let showFarWeek = { () async in
+                for _ in 0..<7 { model.showWeek(movedBy: 1) }
+                await model.reloadSchedule()
+            }
+            await showFarWeek()
+            server.accounts["a"]?.unreadable = ["far"]
+            await model.reloadSchedule()
+            #expect(model.scheduledRun(id: "far") != nil)
+            model.showCurrentWeek()
+            await model.reloadSchedule()
+            await showFarWeek()
+            #expect(model.scheduledRun(id: "far") != nil)
+            // The server can read its day again, and the run is gone.
+            server.accounts["a"]?.unreadable = []
+            server.accounts["a"]?.scheduled.removeLast()
+            await model.reloadSchedule()
+            #expect(model.scheduledRun(id: "far") == nil)
+        }
+    }
+
+    @Test func aSkippedRunThatIsReadableAgainLeavesTheWatch() async throws {
+        try await withFullAccount { phone, server in
+            let model = phone.model
+            server.accounts["a"]?.unreadable = ["alpha-wed"]
+            await model.refresh()
+            #expect(try watch(model).set.keys.contains("sr.alpha-wed.1"))
+            server.accounts["a"]?.unreadable = []
+            let run = try #require(model.scheduledRun(id: "alpha-wed"))
+            #expect(await model.setSkipped(true, run))
+            try await eventually("a watch without the skipped run") {
+                (try? watch(model).set.keys.contains { $0.hasPrefix("sr.alpha-wed") }) == false
+            }
+        }
+    }
 }

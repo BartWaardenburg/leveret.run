@@ -1,3 +1,4 @@
+import Foundation
 import LeveretCore
 import Testing
 
@@ -231,4 +232,39 @@ private func scheduled(
     #expect(link([plan, scheduled("b", date)], ["r1"]) == nil)
     #expect(link([plan], []) == nil && link([], ["r1"]) == nil)
     #expect(link([scheduled("a", date, .done, runId: "r1")], ["r1"]) == nil)
+}
+
+/// The window of an answer that has the runs `ids` and names the runs `unreadable`.
+private func answered(_ from: String, _ to: String, _ runs: [ScheduledRun], unreadable: [String] = [], after earlier: ScheduledWindow?) -> ScheduledWindow {
+    ScheduledWindow(from: from, to: to, answer: ListAnswer(runs, unreadableIds: unreadable), after: earlier)
+}
+
+@Test func anUnreadableRunStaysUntilTheServerAnswersForItsDay() throws {
+    let (far, near) = (scheduled("far", "2027-02-10"), scheduled("near", "2026-12-23"))
+    let first = answered("2027-02-01", "2027-02-14", [far], after: nil)
+    let named = answered("2027-02-01", "2027-02-14", [], unreadable: ["far"], after: first)
+    #expect(named.runs == [far] && named.unreadable == [far])
+    // Another week, also after a restart from the cache, does not end the copy, and it does not show the run.
+    let cached = try JSONDecoder().decode(ScheduledWindow.self, from: JSONEncoder().encode(named))
+    let other = answered("2026-12-14", "2027-01-03", [near], after: cached)
+    #expect(other.runs == [near] && other.unreadable == [far])
+    #expect(answered("2027-02-01", "2027-02-14", [], unreadable: ["far"], after: other).runs == [far])
+    #expect(answered("2027-02-01", "2027-02-14", [], after: other) == ScheduledWindow(from: "2027-02-01", to: "2027-02-14", runs: []))
+    // A run that moved to a day of the answer is readable again.
+    var moved = far
+    (moved.date, moved.revision) = ("2026-12-24", 2)
+    let readable = answered("2026-12-14", "2027-01-03", [near, moved], after: other)
+    #expect(readable.runs == [near, moved] && readable.unreadable.isEmpty)
+}
+
+@Test func aStoredWriteMakesARunReadable() {
+    let run = scheduled("a", "2026-12-23")
+    let window = answered("2026-12-14", "2027-01-03", [], unreadable: ["a"], after: answered("2026-12-14", "2027-01-03", [run], after: nil))
+    var (stored, deleted) = (window, window)
+    var newer = run
+    newer.revision = 2
+    stored.merge([newer])
+    #expect(stored.runs == [newer] && stored.unreadable.isEmpty)
+    deleted.merge([], deletedIds: ["a"])
+    #expect(deleted.runs.isEmpty && deleted.unreadable.isEmpty)
 }

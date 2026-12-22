@@ -178,7 +178,8 @@ struct RunReviewView: View {
     }
 
     private var startText: some View {
-        Text(model.run(id: runId).map(DayText.start) ?? "")
+        let run = model.run(id: runId)
+        return FactLine([run.map(DayText.start) ?? ""] + (run?.isIncomplete == true ? ["Incomplete"] : []))
             .scaledFont(14)
             .foregroundStyle(Tokens.Colour.muted)
     }

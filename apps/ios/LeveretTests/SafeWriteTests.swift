@@ -163,4 +163,106 @@ import Testing
             #expect(model.shoes.count == 2)
         }
     }
+
+    // MARK: Values that the runner took back
+
+    @Test func aValueTakenBackAfterALostAnswerLeavesTheServer() async throws {
+        try await withRun { model, server, run in
+            var edit = RunEdit(run)
+            edit.effort = 5
+            server.failures["PATCH /runs/alpha-run"] = .answerLost
+            #expect(await model.save(edit, of: run) == .notSaved)
+            server.failures = [:]
+            edit.effort = nil
+            #expect(await model.save(edit, of: run) == .saved)
+            let stored = try #require(server.accounts["a"]?.runs.first)
+            #expect(stored.effort == nil && model.run(id: run.id)?.effort == nil)
+        }
+    }
+
+    @Test func aLostAnswerDoesNotHideTheChangeOfAnotherDevice() async throws {
+        try await withRun { model, server, run in
+            var edit = RunEdit(run)
+            edit.effort = 5
+            server.failures["PATCH /runs/alpha-run"] = .answerLost
+            #expect(await model.save(edit, of: run) == .notSaved)
+            server.failures = [:]
+            try change(server) { $0.effort = 2 }
+            edit.effort = 4
+            let newer = try #require(server.accounts["a"]?.runs.first)
+            #expect(await model.save(edit, of: run) == .changedElsewhere(newer))
+            #expect(server.accounts["a"]?.runs.first?.effort == 2)
+        }
+    }
+
+    @Test func aSaveOfTheSettingsSendsOnlyTheChanges() async throws {
+        try await withRun { model, server, _ in
+            var changed = model.settings
+            changed.powerDisplay = .percentCp
+            server.failures["PATCH /settings"] = .answerLost
+            #expect(await model.saveSettings(changed) == false)
+            server.failures = [:]
+            let first = try fields(server)
+            #expect(first == ["powerDisplay"])
+            let count = server.count("PATCH /settings")
+            // The server can have the change, so the earlier value is sent too.
+            #expect(await model.saveSettings(model.settings))
+            let second = try fields(server)
+            #expect(second == ["powerDisplay"])
+            #expect(await model.saveSettings(model.settings))
+            #expect(server.count("PATCH /settings") == count + 1)
+        }
+    }
+
+    private func fields(_ server: FakeServer) throws -> [String] {
+        let body = try #require(server.requests.last { $0.key == "PATCH /settings" }?.body)
+        return try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any]).keys.sorted()
+    }
+
+    // MARK: Planned runs
+
+    @Test func aChosenDayOrRouteDoesNotReplaceTheOneOfAnotherDevice() async throws {
+        try await withRun { model, server, _ in
+            let opened = try #require(model.scheduledRun(id: "alpha-wed"))
+            server.accounts["a"]?.scheduled[0].date = "2026-12-24"
+            server.accounts["a"]?.scheduled[0].revision = 2
+            await model.refresh()
+            let current = try #require(model.scheduledRun(id: "alpha-wed"))
+            #expect(await model.change(current, openedAs: opened, date: "2026-12-26", routeId: current.routeId, closing: UUID()) == false)
+            #expect(model.planBanner == .conflict && server.accounts["a"]?.scheduled[0].date == "2026-12-24")
+            // The day of the other device stays with a new route.
+            #expect(await model.change(current, openedAs: opened, date: current.date, routeId: nil, closing: UUID()))
+            #expect(server.accounts["a"]?.scheduled[0].date == "2026-12-24" && server.accounts["a"]?.scheduled[0].routeId == nil)
+        }
+    }
+
+    @Test func aPickedWorkoutDoesNotReplaceTheOneOfAnotherDevice() async throws {
+        try await withRun { model, server, _ in
+            let opened = try #require(model.scheduledRun(id: "alpha-wed"))
+            let other = WorkoutSource.template(templateId: "easy", values: ["minutes": 30])
+            server.accounts["a"]?.scheduled[0].source = other
+            server.accounts["a"]?.scheduled[0].revision = 2
+            await model.refresh()
+            let current = try #require(model.scheduledRun(id: "alpha-wed"))
+            let pick = PlanPick(sheet: UUID(), date: current.date, source: Sample.long)
+            #expect(await model.plan(pick, replacing: current, openedAs: opened) == false)
+            #expect(model.planBanner == .conflict && server.accounts["a"]?.scheduled[0].source == other)
+            #expect(await model.plan(pick, replacing: current, openedAs: current))
+            #expect(server.accounts["a"]?.scheduled[0].source == Sample.long)
+        }
+    }
+
+    @Test func aRouteDeletedAfterALostAnswerCanBeSavedAgain() async throws {
+        try await withRun { model, server, _ in
+            let route = try #require(model.routes.first)
+            server.failures["POST /routes"] = .answerLost
+            #expect(await model.saveVariant(of: route, outAndBack: false) == nil)
+            server.failures = [:]
+            await model.refresh()
+            let stored = try #require(model.routes.last)
+            #expect(await model.deleteRoute(id: stored.id))
+            let again = try #require(await model.saveVariant(of: route, outAndBack: false))
+            #expect(again.id != stored.id && server.accounts["a"]?.routes.count == 2)
+        }
+    }
 }

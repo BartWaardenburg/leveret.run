@@ -57,6 +57,8 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var signature64: RunSignature
     var bestPowers: [PowerCurvePoint]
     var changeSeq: Int
+    /// `true` for a run with a best power or a step that the server could not read. The phone sets it from the list of runs.
+    var isIncomplete: Bool?
 
     var startDate: Date { Date(timeIntervalSince1970: Double(startedAt) / 1000) }
     /// The day of the start. The API files the load of the run under `localDate`, so the kilometers and the load agree.
@@ -83,6 +85,23 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
         run.isRace = nil
         run.scheduledRunId = nil
         run.changeSeq = 0
+        run.isIncomplete = nil
+        return run
+    }
+
+    /// `true` when both have the same recorded range. A trim gives another one.
+    func hasSameRange(as other: RunRecord) -> Bool {
+        startedAt == other.startedAt && durationSec == other.durationSec && distanceM == other.distanceM
+    }
+
+    /// This run with each best power that only `earlier` has. After a trim, the earlier values are of another range.
+    func completed(from earlier: RunRecord?) -> RunRecord {
+        guard let earlier, hasSameRange(as: earlier) else { return self }
+        let held = Set(bestPowers.map(\.durationSec))
+        let missing = earlier.bestPowers.filter { !held.contains($0.durationSec) }
+        guard !missing.isEmpty else { return self }
+        var run = self
+        run.bestPowers = (bestPowers + missing).sorted { $0.durationSec < $1.durationSec }
         return run
     }
 
@@ -521,34 +540,44 @@ struct ShoePatch: Encodable, Hashable, Sendable {
     }
 }
 
-/// The changes of the settings for `PATCH /settings`.
+/// The changes of the settings for `PATCH /settings`. A field without a change is `nil`, so a value of another device stays.
 struct SettingsPatch: Encodable, Hashable, Sendable {
-    var distanceUnit: DistanceUnitChoice
-    var powerDisplay: SettingsRecord.PowerDisplay
-    var tempUnit: SettingsRecord.TempUnit
-    var powerSmoothingSec: Double
-    var autoPauseEasy: Bool
-    var cpMode: SettingsRecord.CpMode
+    var distanceUnit: DistanceUnitChoice?
+    var powerDisplay: SettingsRecord.PowerDisplay?
+    var tempUnit: SettingsRecord.TempUnit?
+    var powerSmoothingSec: Double?
+    var autoPauseEasy: Bool?
+    var cpMode: SettingsRecord.CpMode?
     var manualCpWatts: Double?
 
-    init(_ settings: SettingsRecord) {
-        distanceUnit = settings.distanceUnit
-        powerDisplay = settings.powerDisplay
-        tempUnit = settings.tempUnit
-        powerSmoothingSec = settings.powerSmoothingSec
-        autoPauseEasy = settings.autoPauseEasy
-        cpMode = settings.cpMode
-        manualCpWatts = settings.cpMode == .manual ? settings.manualCpWatts : nil
+    /// The fields of `settings` that differ from one of `possible`: the settings that the server can have.
+    init(_ settings: SettingsRecord, from possible: [SettingsRecord]) {
+        func change<Value: Equatable>(_ field: KeyPath<SettingsRecord, Value>) -> Value? {
+            possible.contains { $0[keyPath: field] != settings[keyPath: field] } ? settings[keyPath: field] : nil
+        }
+        distanceUnit = change(\.distanceUnit)
+        powerDisplay = change(\.powerDisplay)
+        tempUnit = change(\.tempUnit)
+        powerSmoothingSec = change(\.powerSmoothingSec)
+        autoPauseEasy = change(\.autoPauseEasy)
+        cpMode = change(\.cpMode)
+        // The manual value goes with a change to the manual mode.
+        if settings.cpMode == .manual, cpMode != nil || change(\.manualCpWatts) != nil { manualCpWatts = settings.manualCpWatts }
+    }
+
+    var isEmpty: Bool {
+        distanceUnit == nil && powerDisplay == nil && tempUnit == nil && powerSmoothingSec == nil && autoPauseEasy == nil && cpMode == nil
+            && manualCpWatts == nil
     }
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(distanceUnit, forKey: .distanceUnit)
-        try container.encode(powerDisplay, forKey: .powerDisplay)
-        try container.encode(tempUnit, forKey: .tempUnit)
-        try container.encode(powerSmoothingSec, forKey: .powerSmoothingSec)
-        try container.encode(autoPauseEasy, forKey: .autoPauseEasy)
-        try container.encode(cpMode, forKey: .cpMode)
+        try container.encodeIfPresent(distanceUnit, forKey: .distanceUnit)
+        try container.encodeIfPresent(powerDisplay, forKey: .powerDisplay)
+        try container.encodeIfPresent(tempUnit, forKey: .tempUnit)
+        try container.encodeIfPresent(powerSmoothingSec, forKey: .powerSmoothingSec)
+        try container.encodeIfPresent(autoPauseEasy, forKey: .autoPauseEasy)
+        try container.encodeIfPresent(cpMode, forKey: .cpMode)
         try container.encodeIfPresent(manualCpWatts, forKey: .manualCpWatts)
     }
 

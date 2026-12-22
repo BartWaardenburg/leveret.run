@@ -7,9 +7,16 @@ public struct ListAnswer<Item: Identifiable & Sendable>: Sendable where Item.ID 
     public let unreadableIds: Set<String>
 
     public init(_ items: [Item], unreadableIds: [String]? = nil) {
-        self.items = items
-        self.unreadableIds = Set(unreadableIds ?? []).subtracting(items.map(\.id))
+        self.init(items, unreadable: Set(unreadableIds ?? []))
     }
+
+    private init(_ items: [Item], unreadable: Set<String>) {
+        self.items = items
+        unreadableIds = unreadable.subtracting(items.map(\.id))
+    }
+
+    /// This answer with each item changed by `change`.
+    public func mapItems(_ change: (Item) -> Item) -> ListAnswer { ListAnswer(items.map(change), unreadable: unreadableIds) }
 
     /// The items with the item of `earlier` for each unreadable identifier, at its earlier place.
     public func items(keeping earlier: [Item]) -> [Item] {

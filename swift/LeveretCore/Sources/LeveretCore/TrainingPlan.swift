@@ -189,6 +189,11 @@ public struct TrainingPlanUpdate: Encodable, Hashable, Sendable {
         )
     }
 
+    /// `true` when `plan` has the values of this update.
+    public func isStored(in plan: TrainingPlan) -> Bool {
+        plan.goalRace == goalRace && plan.blockWeeks == blockWeeks && plan.adaptations == adaptations
+    }
+
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         if let goalRace {

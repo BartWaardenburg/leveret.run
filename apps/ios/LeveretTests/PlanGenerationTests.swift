@@ -146,7 +146,7 @@ import Testing
             try await server.holding("POST /plan/generate")
             #expect(!model.canEdit(run) && !model.canEditPlan && !model.canSavePlan)
             #expect(await model.setSkipped(true, run) == false)
-            #expect(await model.saveGoal(race) != .saved)
+            #expect(await model.saveGoal(race, from: model.trainingPlan) != .saved)
             await model.startPlanBuild()
             model.closePlanBuild()
             #expect(server.count("POST /plan/generate") == 2)
@@ -167,9 +167,41 @@ import Testing
             server.accounts["a"]?.plan?.revision = 3
             server.accounts["a"]?.plan?.goalRace?.name = "New goal"
             await model.reloadPlan()
+            // No later read can bring the newer plan back.
+            server.failures["GET /plan"] = .status(503)
             server.release("POST /plan/generate")
             await apply.value
             #expect(model.trainingPlan?.revision == 3 && model.trainingPlan?.goalRace?.name == "New goal")
+        }
+    }
+
+    @Test func aFailedAddOfYesterdayIsNotSentWithALaterBuild() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            let candidate = WorkoutCandidate(source: Sample.easy, workout: WorkoutTitle(name: "Easy", family: .easy), steps: [], totals: PlannedTotals())
+            server.failures["PUT /scheduled-runs/"] = .status(503)
+            #expect(await model.addSuggestion(candidate, for: Sample.today) == false)
+            let friday = try #require(model.scheduledRun(id: "alpha-fri"))
+            #expect(await model.setSkipped(true, friday) == false)
+            server.failures = [:]
+            phone.clock.advance(86_400)
+            await model.startPlanBuild()
+            #expect(server.accounts["a"]?.scheduled.contains { $0.date == Sample.today } == false)
+            // The edit of a planned run is still sent.
+            #expect(server.accounts["a"]?.scheduled.first { $0.id == "alpha-fri" }?.status == .skipped)
+        }
+    }
+
+    @Test func aFailedRunThatTheRunnerPlannedOnADateKeepsItsEdit() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            server.failures["PUT /scheduled-runs/"] = .status(503)
+            #expect(await model.plan(PlanPick(sheet: UUID(), date: Sample.today, source: Sample.easy)) == false)
+            server.failures = [:]
+            phone.clock.advance(86_400)
+            model.dayMayHaveChanged()
+            await model.startPlanBuild()
+            #expect(server.accounts["a"]?.scheduled.contains { $0.date == Sample.today } == true)
         }
     }
 
@@ -492,7 +524,7 @@ import Testing
             #expect(model.suggestions == .idle)
             await model.loadSuggestions()
             #expect(server.count("POST /workouts/today") == 2)
-            #expect(await model.saveGoal(Sample.race) == .saved)
+            #expect(await model.saveGoal(Sample.race, from: model.trainingPlan) == .saved)
             #expect(model.suggestions == .idle)
         }
     }

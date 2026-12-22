@@ -312,9 +312,9 @@ struct ColumnGroup<Content: View>: View {
 struct FactLine: View {
     let facts: [String]
 
-    init(_ facts: String...) {
-        self.facts = facts
-    }
+    init(_ facts: String...) { self.init(facts) }
+
+    init(_ facts: [String]) { self.facts = facts }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {

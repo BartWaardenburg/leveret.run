@@ -5,24 +5,21 @@ import Observation
 ///
 /// Each session of an account has its own folder with a random name under the temporary folder. A sign-out, a change of
 /// account and a new start of the app end the folder, and the next account writes to another one. An ended folder
-/// goes after ``lifetime``, also when the runner sets the clock of the iPhone. The share sheet and AirDrop can read a file after the runner left the account, and the
-/// app cannot see the end of a transfer.
+/// goes after ``lifetime``, also when the runner sets the clock of the iPhone. The share sheet and AirDrop can read a file
+/// after the runner left the account, and the app cannot see the end of a transfer.
 @MainActor
 @Observable
 final class ExportFiles {
     /// The time that an ended folder stays.
     static let lifetime: TimeInterval = 60 * 60
 
-    /// The file that marks an ended folder. Its modification date is the end.
+    /// The file that marks an ended folder. Its text is the uptime at the end.
     private static let endMark = ".ended"
 
     @ObservationIgnored private let temporaryFolder: URL
     @ObservationIgnored private let lifetime: TimeInterval
-    @ObservationIgnored private let now: () -> Date
-    /// The seconds on a clock that nobody can set.
+    /// The seconds since the device started. Nobody can set this clock, and a restart of the app does not change it.
     @ObservationIgnored private let uptime: () -> TimeInterval
-    /// The uptime at which each ended folder goes.
-    @ObservationIgnored private var removalTimes: [String: TimeInterval] = [:]
     private var accountFolder = UUID().uuidString
     @ObservationIgnored private var removal: Task<Void, Never>?
 
@@ -30,18 +27,15 @@ final class ExportFiles {
 
     init(
         temporaryFolder: URL = FileManager.default.temporaryDirectory, lifetime: TimeInterval = ExportFiles.lifetime,
-        now: @escaping () -> Date = { Date() }, uptime: @escaping () -> TimeInterval = ExportFiles.continuousUptime
+        uptime: @escaping () -> TimeInterval = ExportFiles.deviceUptime
     ) {
         self.temporaryFolder = temporaryFolder
         self.lifetime = lifetime
-        self.now = now
         self.uptime = uptime
     }
 
-    private nonisolated static let started = ContinuousClock.now
-
-    /// The seconds since the first call. The clock also counts while the iPhone sleeps.
-    nonisolated static func continuousUptime() -> TimeInterval { (ContinuousClock.now - started) / .seconds(1) }
+    /// The seconds since the device started. The clock also counts while the iPhone sleeps.
+    nonisolated static func deviceUptime() -> TimeInterval { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000 }
 
     /// Writes one export of the present account and returns its URL.
     func write(_ data: Data, name: String) throws -> URL {
@@ -71,12 +65,9 @@ final class ExportFiles {
         var nextWait: TimeInterval?
         for name in Self.names(in: root) where name != accountFolder {
             let folder = root.appendingPathComponent(name)
-            let removalTime = removalTimes[name] ?? uptime() + timeLeft(folder)
-            removalTimes[name] = removalTime
-            let left = removalTime - uptime()
+            let left = timeLeft(folder)
             if left <= 0 {
                 try? manager.removeItem(at: folder)
-                removalTimes[name] = nil
             } else {
                 nextWait = min(nextWait ?? left, left)
             }
@@ -92,17 +83,18 @@ final class ExportFiles {
         }
     }
 
-    /// The seconds that a folder stays from now. A folder without a mark ends now, and so does a folder with a mark
-    /// after now: the runner then set the clock back, and the real end is not known.
+    /// The seconds that a folder stays from now. A folder without a mark ends now.
+    ///
+    /// A mark after the present uptime is from before a restart of the device. No transfer is active then, so the folder goes.
     private func timeLeft(_ folder: URL) -> TimeInterval {
-        let mark = folder.appendingPathComponent(Self.endMark).path
-        let manager = FileManager.default
-        // The disk can round the date of the mark up.
-        if let end = try? manager.attributesOfItem(atPath: mark)[.modificationDate] as? Date, end <= now() + 1 {
-            return lifetime - now().timeIntervalSince(end)
+        let mark = folder.appendingPathComponent(Self.endMark)
+        let present = uptime()
+        if let text = try? String(contentsOf: mark, encoding: .utf8), let end = TimeInterval(text) {
+            return end <= present ? lifetime - (present - end) : 0
         }
-        // Without a mark on disk, the next start has no end for the folder, so the folder goes now.
-        return manager.createFile(atPath: mark, contents: nil, attributes: [.modificationDate: now()]) ? lifetime : 0
+        // Without a mark on disk, no later start knows the end of the folder, so the folder goes now.
+        do { try Data(String(present).utf8).write(to: mark, options: .atomic) } catch { return 0 }
+        return lifetime
     }
 
     private static func names(in folder: URL) -> [String] {

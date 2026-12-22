@@ -20,6 +20,13 @@ struct PlanAndSendSheet: View {
     @State private var showsCatalogue = false
     @State private var removing: ScheduledRun?
     @State private var sheet = UUID()
+    /// The run that the runner saw before the choice of a day or a route.
+    @State private var opened: ScheduledRun
+
+    init(run: ScheduledRun) {
+        self.run = run
+        _opened = State(initialValue: run)
+    }
 
     /// The run as the store has it now. A conflict or a skip changes it while the sheet is open.
     private var current: ScheduledRun { model.scheduledRun(id: run.id) ?? run }
@@ -78,7 +85,9 @@ struct PlanAndSendSheet: View {
                 Button("Save") {
                     isSaving = true
                     Task {
-                        await model.change(current, date: shownDate, routeId: shownRouteId, closing: sheet)
+                        let isStored = await model.change(current, openedAs: opened, date: shownDate, routeId: shownRouteId, closing: sheet)
+                        // The banner tells about the change of the other device, and the sheet shows it. A second save wins.
+                        if !isStored, model.planBanner == .conflict { opened = current }
                         isSaving = false
                     }
                 }

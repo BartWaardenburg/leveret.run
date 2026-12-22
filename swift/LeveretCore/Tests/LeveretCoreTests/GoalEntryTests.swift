@@ -85,3 +85,13 @@ func aTimeParses(distance: GoalEntry.Distance, time: String, seconds: Int?) {
     let manual = StoredPrediction(PredictionDocument(cpWatts: 330, cpSource: .manual, goalRace: race), runs: runs)
     #expect(manual.document(for: PredictionFacts(goalRace: race, manualCpWatts: 330, runs: runs)) != nil && manual.document(for: facts) == nil)
 }
+
+@Test(arguments: [(16.0934, 3500, "0:58:20"), (15, 3599, "0:59:59"), (16.0934, 3600, "1:00:00"), (10, 2640, "44:00"), (14.9999, 3500, nil)])
+func aStoredGoalOpensAsAValidEntry(distanceKm: Double, seconds: Int, time: String?) {
+    let stored = GoalRace(name: "Bridge run", date: "2027-02-14", distanceKm: distanceKm, targetMinSec: seconds, targetMaxSec: seconds)
+    for unit in [DistanceUnitChoice.km, .mi] {
+        let opened = GoalEntry(stored, unit: unit)
+        if let time { #expect(opened.time == time) }
+        #expect(opened.race(changing: stored, today: today, unit: unit) == stored)
+    }
+}

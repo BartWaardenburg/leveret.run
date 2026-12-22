@@ -128,12 +128,34 @@ public struct ScheduledWindow: Codable, Hashable, Sendable {
     public let from: String
     public let to: String
     public private(set) var runs: [ScheduledRun]
+    /// The last known copy of each run that the server could not read, also of a run outside the days of the window.
+    /// `nil` without such a run.
+    private var kept: [ScheduledRun]?
 
     public init(from: String, to: String, runs: [ScheduledRun]) {
         self.from = from
         self.to = to
         self.runs = Self.sorted(runs)
     }
+
+    /// The window of `answer` for the days `from` to `to`, with the runs of `earlier` that the server could not read.
+    ///
+    /// The server names only the unreadable runs of these days. A run on another day stays until the server answers for
+    /// its day without its name.
+    public init(from: String, to: String, answer: ListAnswer<ScheduledRun>, after earlier: ScheduledWindow?) {
+        let known = Dictionary((earlier?.kept ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let days = from...to
+        let answered = Set(answer.items.map(\.id))
+        let copies = known.merging((earlier?.runs ?? []).map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        let kept = copies.values.filter { run in
+            answer.unreadableIds.contains(run.id) || (known[run.id] != nil && !answered.contains(run.id) && !days.contains(run.date))
+        }
+        self.init(from: from, to: to, runs: answer.items + kept.filter { days.contains($0.date) })
+        self.kept = kept.isEmpty ? nil : Self.sorted(kept)
+    }
+
+    /// The last known copies of the runs that the server could not read.
+    public var unreadable: [ScheduledRun] { kept ?? [] }
 
     /// Returns the range that holds the week of `shown` and the week of `today`, with one week on each side.
     public static func range(shown: String, today: String) -> (from: String, to: String)? {
@@ -159,6 +181,9 @@ public struct ScheduledWindow: Codable, Hashable, Sendable {
         let held = Dictionary(runs.map { ($0.id, $0.revision) }, uniquingKeysWith: max)
         let newer = updated.filter { $0.revision >= held[$0.id] ?? 0 }
         let replaced = Set(newer.map(\.id)).union(sawRead ? [] : deletedIds)
+        // The server read these runs for its answer.
+        kept?.removeAll { replaced.contains($0.id) }
+        if kept?.isEmpty == true { kept = nil }
         runs = Self.sorted(runs.filter { !replaced.contains($0.id) } + newer.filter { (from...to).contains($0.date) })
     }
 

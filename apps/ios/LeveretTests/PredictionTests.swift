@@ -208,7 +208,7 @@ import Testing
         #expect(race.date > model.today && model.prediction?.goalRace == race)
         var next = race
         next.distanceKm = 10
-        #expect(await model.saveGoal(next) == .saved)
+        #expect(await model.saveGoal(next, from: model.trainingPlan) == .saved)
         #expect(model.prediction?.goal?.distanceM == 10_000)
     }
 

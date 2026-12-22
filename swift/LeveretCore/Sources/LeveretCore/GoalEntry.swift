@@ -60,6 +60,8 @@ public struct GoalEntry: Hashable, Sendable {
         length = distance == .other ? Self.lengthText(meters: meters, unit: unit) : ""
         date = race.date
         time = RunFormat.duration(seconds: race.targetSeconds)
+        // Below one hour the clock has no hours, and a long race needs them. The entry reads the time for its rounded length.
+        if race.targetSeconds.rounded() < 3600, let shown = self.meters(unit: unit), shown >= Self.hoursFromMeters { time = "0:\(time)" }
     }
 
     /// The length of the race in meters, or `nil` while the text is not a length.

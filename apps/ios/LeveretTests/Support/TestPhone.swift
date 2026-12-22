@@ -37,7 +37,7 @@ final class MemoryKeychain: SessionKeychain {
 
 /// The time of a test phone: the clock that the runner can set, and the seconds since the start of the device.
 final class TestClock: Sendable {
-    private let state = Mutex((now: Sample.now, uptime: 0.0))
+    private let state = Mutex((now: Sample.now, uptime: 90_000.0))
 
     var now: Date { state.withLock { $0.now } }
     var uptime: TimeInterval { state.withLock { $0.uptime } }
@@ -52,6 +52,9 @@ final class TestClock: Sendable {
 
     /// Sets the clock `seconds` later, or earlier for a negative value. No time goes by.
     func set(_ seconds: TimeInterval) { state.withLock { $0.now += seconds } }
+
+    /// Starts the device again. The uptime starts at zero.
+    func restartDevice() { state.withLock { $0.uptime = 0 } }
 }
 
 /// One iPhone with its own folder, Keychain, defaults and network, and the store with the widget wiring of the app.
@@ -134,7 +137,7 @@ final class TestPhone {
             defaults: defaults,
             network: network,
             tileRoot: folder.appendingPathComponent("tiles", isDirectory: true),
-            exports: ExportFiles(temporaryFolder: folder.appendingPathComponent("tmp"), now: { clock.now }, uptime: { clock.uptime })
+            exports: ExportFiles(temporaryFolder: folder.appendingPathComponent("tmp"), uptime: { clock.uptime })
         )
     }
 }
