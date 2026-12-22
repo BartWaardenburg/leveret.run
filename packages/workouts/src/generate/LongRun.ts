@@ -1,0 +1,151 @@
+/**
+ * The length of the long run in each week of a plan
+ * (docs/architecture/decisions/0011-workouts-catalogue-and-generation.md).
+ * Each number is a choice of Leveret.
+ */
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import type { MadeWorkout } from "./Bench.ts";
+import type { CalendarWeek } from "./Calendar.ts";
+import type { TemplateChoice } from "./Progress.ts";
+
+/** The rise of the long run from one normal week to the next. */
+const STEP_KM = 2;
+
+/** The first long run of a runner without a longer one. */
+const FIRST_LONG_KM = 8;
+
+/** The longest long run by race distance. */
+const CAPS: ReadonlyArray<{ readonly upToM: number; readonly km: number }> = [
+  { upToM: 5000, km: 14 },
+  { upToM: 10_000, km: 18 },
+  { upToM: 21_100, km: 24 },
+  { upToM: Number.POSITIVE_INFINITY, km: 32 },
+];
+
+/** The part of the cap that a runner can hold in the weeks before the long run has to rise. */
+const HOLD_SHARE = 0.75;
+
+const DELOAD_SHARE = 0.75;
+const TAPER_SHARES = [0.6, 0.4] as const;
+
+/** The days before the race in which a long run is at most the first taper share of the longest. */
+const FULL_LENGTH_UNTIL_DAYS = 14;
+
+/** The longest time of a long run. */
+const MAX_SECONDS = 3 * 60 * 60;
+
+/** The shortest run of the `long` template. A shorter one is an easy run on time. */
+const TEMPLATE_MIN_KM = 10;
+
+/** The limits and the step of the `easy` template, in minutes. */
+const TIMED = { min: 20, max: 120, step: 5 } as const;
+
+/** The speed that turns a distance into a time for a runner without a known speed, in m/s. */
+const UNKNOWN_SPEED_MPS = 2.5;
+
+/** What the long run of the next week starts from. */
+export interface LongRunPath {
+  readonly lastKm: number;
+  readonly highestKm: number;
+  readonly holdKm: number;
+  readonly capKm: number;
+  /** The Mondays of the weeks with a full long run. */
+  readonly fullWeeks: ReadonlyArray<number>;
+}
+
+/** The longest long run of a plan for a race distance. */
+export const longRunCapKm = (raceDistanceM: number): number =>
+  Arr.findFirst(CAPS, (cap) => raceDistanceM <= cap.upToM).pipe(
+    Option.match({ onNone: () => FIRST_LONG_KM, onSome: (cap) => cap.km }),
+  );
+
+/** The path of a plan from the longest run of the last 4 weeks. */
+export const startLongRuns = (
+  longestKm: number,
+  raceDistanceM: number,
+  weeks: ReadonlyArray<CalendarWeek>,
+): LongRunPath => {
+  const capKm = longRunCapKm(raceDistanceM);
+  const lastKm = Math.min(capKm, Math.max(FIRST_LONG_KM - STEP_KM, Math.floor(longestKm)));
+  return {
+    lastKm,
+    highestKm: Math.max(FIRST_LONG_KM, lastKm),
+    holdKm: Math.max(FIRST_LONG_KM, Math.min(lastKm, Math.floor(capKm * HOLD_SHARE))),
+    capKm,
+    fullWeeks: Arr.map(
+      Arr.filter(weeks, (week) => week.role.kind === "normal"),
+      (week) => week.start,
+    ),
+  };
+};
+
+/** The length of a full week: up by one step, and at the cap only in the last full weeks. */
+const fullKm = (path: LongRunPath, weekStart: number): number => {
+  const weeksAfter = Arr.filter(path.fullWeeks, (start) => start > weekStart).length;
+  const needed = path.capKm - weeksAfter * STEP_KM;
+  return Math.min(path.capKm, path.lastKm + STEP_KM, Math.max(path.holdKm, needed));
+};
+
+/** The planned length for a week, in whole kilometres. */
+export const longRunTargetKm = (
+  path: LongRunPath,
+  week: CalendarWeek & { readonly factor: number },
+): number => {
+  switch (week.role.kind) {
+    case "normal":
+      return Math.floor(fullKm(path, week.start) * week.factor);
+    case "deload":
+      return Math.floor(path.lastKm * DELOAD_SHARE * week.factor);
+    case "taper":
+      return Math.floor(path.highestKm * TAPER_SHARES[week.role.index] * week.factor);
+    case "race":
+      return 0;
+  }
+};
+
+/** The length for a day that is `daysToRace` days before the race. */
+export const limitNearRace = (path: LongRunPath, km: number, daysToRace: number): number =>
+  daysToRace < FULL_LENGTH_UNTIL_DAYS
+    ? Math.min(km, Math.floor(path.highestKm * TAPER_SHARES[0]))
+    : km;
+
+/** A long run on time: the `easy` template for at most 2 hours. */
+const timedChoice = (km: number, speedMps: number): TemplateChoice => {
+  const minutes = (km * 1000) / speedMps / 60;
+  const stepped = Math.floor(minutes / TIMED.step) * TIMED.step;
+  return {
+    templateId: "easy",
+    values: { minutes: Math.min(TIMED.max, Math.max(TIMED.min, stepped)) },
+  };
+};
+
+/**
+ * The templates of a long run, the best one first. Without a speed, no
+ * distance has a known load, so the run is on time.
+ */
+export const longRunChoices = (
+  km: number,
+  speedMps: number | null,
+): ReadonlyArray<TemplateChoice> => {
+  const speed = speedMps ?? UNKNOWN_SPEED_MPS;
+  const limited = Math.min(km, Math.floor((speed * MAX_SECONDS) / 1000));
+  const timed = timedChoice(limited, speed);
+  return speedMps === null || limited < TEMPLATE_MIN_KM
+    ? [timed]
+    : [{ templateId: "long", values: { km: limited } }, timed];
+};
+
+/** The length of a long run in kilometres, or 0 without a speed for a run on time. */
+export const longRunKmOf = ({ totals, values }: MadeWorkout): number =>
+  values["km"] ?? Math.round((totals.distanceM ?? 0) / 1000);
+
+/** The path after a week. Only a full week changes the length that the next one starts from. */
+export const nextLongRuns = (
+  path: LongRunPath,
+  week: CalendarWeek & { readonly factor: number },
+  km: number,
+): LongRunPath =>
+  week.role.kind === "normal" && week.factor === 1 && km > 0
+    ? { ...path, lastKm: km, highestKm: Math.max(path.highestKm, km) }
+    : path;

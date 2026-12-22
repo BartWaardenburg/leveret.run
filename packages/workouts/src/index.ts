@@ -34,3 +34,28 @@ export {
 export { countSteps, flattenSteps } from "./Steps.ts";
 export { plannedTotals } from "./Totals.ts";
 export { validateWorkout, type RunnerPhysiology } from "./Validation.ts";
+export { type GenerationRunner } from "./generate/Bench.ts";
+export { mondayOf, RUN_DAY_WEEKS, type RunDays, usualRunDays } from "./generate/Calendar.ts";
+export { type KeptRun, type RecordedRun } from "./generate/Marks.ts";
+export {
+  buildPlan,
+  type GeneratedRun,
+  type GeneratedWeek,
+  MAX_PLAN_WEEKS,
+  type PlanInput,
+  type RaceRefusal,
+  raceRefusal,
+} from "./generate/Plan.ts";
+export { type TemplateRun, type TemplateValues } from "./generate/Progress.ts";
+export {
+  suggestToday,
+  type TodayCandidate,
+  type TodayInput,
+  type TodayRule,
+  type TodaySuggestion,
+} from "./generate/Today.ts";
+export {
+  GeneratedWorkoutError,
+  GeneratedWorkoutErrorCode,
+  validateGenerated,
+} from "./generate/Validate.ts";

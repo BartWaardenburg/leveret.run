@@ -1,0 +1,368 @@
+import { describe, expect, it } from "@effect/vitest";
+import { computeFitnessSeries } from "@leveret/models/Fitness";
+import { formatEpochDayToIsoDate } from "@leveret/models/IsoDate";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import { planPhases, usualRunDays } from "../src/generate/Calendar.ts";
+import { longRunCapKm } from "../src/generate/LongRun.ts";
+import type { KeptRun } from "../src/generate/Marks.ts";
+import { type GeneratedWeek, type PlanInput, raceRefusal } from "../src/generate/Plan.ts";
+import { validateGenerated } from "../src/generate/Validate.ts";
+import {
+  isHardTemplate,
+  isLongSlot,
+  MONDAY,
+  planInput,
+  planOf,
+  randomPlanInput,
+} from "./support/generation.ts";
+
+const RANDOM_PLANS = Arr.makeBy(500, (seed) => {
+  const input = randomPlanInput(seed);
+  return { seed, input, weeks: planOf(input) };
+});
+
+const runsOf = (weeks: ReadonlyArray<GeneratedWeek>) => Arr.flatMap(weeks, (week) => week.runs);
+
+const countPhases = (weeks: number, raceDistanceM: number): Record<string, number> => {
+  const counts: Record<string, number> = {};
+  for (const phase of planPhases(weeks, raceDistanceM)) {
+    counts[phase] = (counts[phase] ?? 0) + 1;
+  }
+  return counts;
+};
+
+/** The fitness at the end of each week, from the fitness model and not from the plan. */
+const weekEndsOf = (input: PlanInput, weeks: ReadonlyArray<GeneratedWeek>) => {
+  const [first] = weeks;
+  if (first === undefined) {
+    return [];
+  }
+  const zeros = Arr.makeBy(weeks.length * 7, (index) => ({ day: first.start + index, load: 0 }));
+  const series = computeFitnessSeries(
+    Arr.map(
+      Arr.filter(
+        [...zeros, ...input.recorded, ...input.kept, ...runsOf(weeks)],
+        (run) => run.day < first.start + weeks.length * 7,
+      ),
+      (run) => ({ date: formatEpochDayToIsoDate(run.day), load: run.load }),
+    ),
+    { fitness: input.weekEndFitness.at(-1) ?? 0 },
+  );
+  return Arr.makeBy(weeks.length, (index) => series[index * 7 + 6]?.fitness ?? Number.NaN);
+};
+
+const kept = (changes: Partial<KeptRun> & { readonly day: number }): KeptRun => ({
+  load: 50,
+  isHard: false,
+  isLong: false,
+  isSkipped: false,
+  ...changes,
+});
+
+describe("the phases of a plan", () => {
+  it.each([
+    [3, 10_000, { taper: 2, race: 1 }],
+    [8, 10_000, { base: 3, build: 2, peak: 1, taper: 1, race: 1 }],
+    [16, 21_097.5, { base: 7, build: 4, peak: 2, taper: 2, race: 1 }],
+    [30, 42_195, { base: 17, build: 8, peak: 2, taper: 2, race: 1 }],
+  ])("for %i weeks to a race of %d m", (weeks, distance, expected) => {
+    expect(countPhases(weeks, distance)).toEqual(expected);
+  });
+
+  it("gives each fourth week of base and build less load", () => {
+    const weeks = planOf(planInput(16));
+    expect(
+      Arr.map(
+        Arr.filter(weeks, (week) => week.isDeload),
+        (week) => week.weekNumber,
+      ),
+    ).toEqual([4, 8]);
+    for (const week of Arr.filter(weeks, (candidate) => candidate.isDeload)) {
+      const before = weeks[week.weekNumber - 2];
+      const share = week.loadBudget / (before?.loadBudget ?? 0);
+      expect(share).toBeGreaterThan(0.7);
+      expect(share).toBeLessThanOrEqual(0.8);
+    }
+  });
+});
+
+describe("500 random plans", () => {
+  it("raise fitness by at most 5 points in a week and 18 points in 4 weeks", () => {
+    for (const { input, seed, weeks } of RANDOM_PLANS) {
+      const ends = [...input.weekEndFitness, ...weekEndsOf(input, weeks)];
+      for (const [index, week] of weeks.entries()) {
+        const end = ends[index + 4] ?? Number.NaN;
+        expect(week.fitnessRise, `seed ${seed}`).toBeCloseTo(end - (ends[index + 3] ?? 0), 6);
+        // The runs of the runner alone can break a limit. The plan then adds none.
+        if (week.runs.length > 0) {
+          expect(end - (ends[index + 3] ?? 0), `seed ${seed}`).toBeLessThanOrEqual(5 + 1e-9);
+          expect(end - (ends[index] ?? 0), `seed ${seed}`).toBeLessThanOrEqual(18 + 1e-9);
+        }
+      }
+    }
+  });
+
+  it("have no generated run above the budget of its week", () => {
+    for (const { input, seed, weeks } of RANDOM_PLANS) {
+      for (const week of Arr.filter(weeks, (candidate) => candidate.runs.length > 0)) {
+        const load = Arr.reduce(
+          Arr.filter(
+            [...input.recorded, ...input.kept, ...week.runs],
+            (run) => run.day >= week.start && run.day < week.start + 7,
+          ),
+          0,
+          (sum, run) => sum + run.load,
+        );
+        expect(load, `seed ${seed}`).toBeLessThanOrEqual(week.loadBudget + 1e-6);
+      }
+    }
+  });
+
+  it.effect("have only workouts that pass each check", () =>
+    Effect.gen(function* () {
+      for (const { input, weeks } of RANDOM_PLANS) {
+        for (const week of weeks) {
+          for (const run of week.runs) {
+            yield* validateGenerated(run.workout, { ...input.runner, maxLoad: week.loadBudget });
+          }
+        }
+      }
+    }),
+  );
+
+  it("keep hard and long runs apart, and off the days before the race", () => {
+    for (const { input, seed, weeks } of RANDOM_PLANS) {
+      const runs = runsOf(weeks);
+      const hard = Arr.filter(runs, (run) => isHardTemplate(run.templateId));
+      const long = Arr.filter(runs, isLongSlot);
+      const others = [...input.recorded, ...Arr.filter(input.kept, (run) => !run.isSkipped)];
+      const hardDays = Arr.map(
+        [...hard, ...Arr.filter(others, (run) => run.isHard)],
+        (run) => run.day,
+      );
+      const longDays = Arr.map(
+        [...long, ...Arr.filter(others, (run) => run.isLong)],
+        (run) => run.day,
+      );
+      for (const run of hard) {
+        const near = Arr.filter(hardDays, (day) => day !== run.day && Math.abs(day - run.day) < 3);
+        expect(near, `seed ${seed}`).toEqual([]);
+        expect(Arr.filter(longDays, (day) => Math.abs(day - run.day) < 2)).toEqual([]);
+        expect(input.raceDay - run.day).toBeGreaterThanOrEqual(4);
+      }
+      for (const run of long) {
+        const near = Arr.filter(longDays, (day) => day !== run.day && Math.abs(day - run.day) < 5);
+        expect(near, `seed ${seed}`).toEqual([]);
+        expect(input.raceDay - run.day).toBeGreaterThanOrEqual(6);
+      }
+      expect(Arr.every(runs, (run) => run.day >= input.today && run.day < input.raceDay - 2)).toBe(
+        true,
+      );
+    }
+  });
+
+  it("give one run a day at most, and none on a day with a run of the runner", () => {
+    for (const { input, seed, weeks } of RANDOM_PLANS) {
+      const days = Arr.map(runsOf(weeks), (run) => run.day);
+      expect(new Set(days).size, `seed ${seed}`).toBe(days.length);
+      const taken = new Set(Arr.map([...input.recorded, ...input.kept], (run) => run.day));
+      expect(Arr.filter(days, (day) => taken.has(day))).toEqual([]);
+      expect(new Set(Arr.map(runsOf(weeks), (run) => run.slot)).size).toBe(days.length);
+    }
+  });
+
+  it("are the same for the same input", () => {
+    for (const { input, weeks } of RANDOM_PLANS.slice(0, 50)) {
+      expect(planOf(input)).toEqual(weeks);
+    }
+  });
+});
+
+describe("the long run", () => {
+  it.each([10_000, 21_097.5, 42_195])("rises by 2 km at most to the cap of %d m", (distance) => {
+    const weeks = planOf(
+      planInput(24, {
+        raceDistanceM: distance,
+        weekEndFitness: [70, 70, 70, 70],
+        runner: { cpWatts: 270, wPrimeJoules: 18_000, speedMps: 3.3 },
+      }),
+    );
+    const normal = Arr.map(
+      Arr.filter(
+        weeks,
+        (week) => !week.isDeload && week.phase !== "taper" && week.phase !== "race",
+      ),
+      (week) => week.longRunKm,
+    );
+    for (const [index, km] of normal.entries()) {
+      expect(km - (normal[index - 1] ?? km)).toBeLessThanOrEqual(2);
+    }
+    expect(Math.max(...normal)).toBe(longRunCapKm(distance));
+    expect(weeks.at(-1)?.longRunKm).toBe(0);
+  });
+
+  it("is at 60 and 40 % of the longest in the taper", () => {
+    const weeks = planOf(planInput(16));
+    const taper = Arr.map(
+      Arr.filter(weeks, (week) => week.phase === "taper"),
+      (week) => week.longRunKm,
+    );
+    expect(taper).toEqual([14, 9]);
+  });
+
+  it("does not come back after the runner skipped it", () => {
+    const skipped = kept({ day: MONDAY + 6, load: 0, isLong: true, isSkipped: true });
+    const [week] = planOf(planInput(16, { kept: [skipped] }));
+    expect(Arr.some(week?.runs ?? [], isLongSlot)).toBe(false);
+  });
+});
+
+describe("a plan for a runner without a base", () => {
+  it("starts a new runner with easy runs and a small load", () => {
+    const weeks = planOf(
+      planInput(12, {
+        weekEndFitness: [0, 0, 0, 0],
+        meanWeeklyLoad: null,
+        longestRunKm: 0,
+        recentRuns: 0,
+        raceDistanceM: 5000,
+        runner: { cpWatts: 200, wPrimeJoules: null, speedMps: null },
+        runDays: { weekdays: [1, 3, 6], longDay: 6 },
+      }),
+    );
+    expect(weeks[0]?.loadBudget).toBeLessThanOrEqual(90);
+    expect(Arr.every(runsOf(weeks), (run) => run.templateId === "easy")).toBe(true);
+    expect(runsOf(weeks).length).toBeGreaterThan(20);
+  });
+
+  it("gives no hard run in the first 3 weeks after 4 weeks without a run", () => {
+    const weeks = planOf(
+      planInput(16, {
+        weekEndFitness: [55, 46, 39, 33],
+        meanWeeklyLoad: 0,
+        longestRunKm: 0,
+        recentRuns: 0,
+      }),
+    );
+    const early = runsOf(weeks.slice(0, 3));
+    expect(Arr.some(early, (run) => isHardTemplate(run.templateId))).toBe(false);
+    expect(weeks[0]?.loadBudget).toBeLessThan(100);
+  });
+});
+
+describe("a race that is near, far or in the past", () => {
+  it("gives only short easy runs for a race in 5 days", () => {
+    const [week, ...others] = planOf(planInput(1, { raceDay: MONDAY + 5 }));
+    expect(others).toEqual([]);
+    expect(week?.phase).toBe("race");
+    expect(Arr.map(week?.runs ?? [], (run) => [run.templateId, run.values["minutes"]])).toEqual([
+      ["easy", 30],
+      ["easy", 30],
+    ]);
+  });
+
+  it("holds the load until 24 weeks before a race in 40 weeks", () => {
+    const weeks = planOf(planInput(40, { raceDistanceM: 42_195 }));
+    expect(weeks).toHaveLength(40);
+    const held = Arr.filter(weeks.slice(0, 16), (week) => !week.isDeload);
+    const budgets = Arr.map(held, (week) => week.loadBudget);
+    expect(Math.max(...budgets)).toBeLessThanOrEqual(45 * 7);
+  });
+
+  it("refuses a race in the past and a race above 52 weeks", () => {
+    expect(raceRefusal(MONDAY, MONDAY, MONDAY - 1)).toBe("race-in-past");
+    expect(raceRefusal(MONDAY, MONDAY, MONDAY + 52 * 7)).toBe("race-too-far");
+    expect(raceRefusal(MONDAY, MONDAY, MONDAY + 52 * 7 - 1)).toBeNull();
+    expect(raceRefusal(MONDAY, MONDAY, MONDAY)).toBeNull();
+  });
+});
+
+describe("the runs of a week", () => {
+  it("tries the next hard template when the first one has too much load", () => {
+    const weeks = planOf(
+      planInput(8, {
+        weekEndFitness: [25, 25, 25, 25],
+        raceDistanceM: 10_000,
+        longestRunKm: 8,
+        runDays: { weekdays: [1, 3, 6], longDay: 6 },
+      }),
+    );
+    const build = Arr.filter(weeks, (week) => week.phase === "build" && !week.isDeload);
+    expect(build.length).toBeGreaterThan(0);
+    for (const week of build) {
+      expect(Arr.filter(week.runs, (run) => isHardTemplate(run.templateId))).toHaveLength(1);
+    }
+  });
+
+  it("gives a started week the load of the run days that are left", () => {
+    const [started] = planOf(planInput(16, { today: MONDAY + 5 }));
+    const loadOf = (week: GeneratedWeek | undefined): number =>
+      Arr.reduce(week?.runs ?? [], 0, (sum, run) => sum + run.load);
+    expect(loadOf(started)).toBeLessThanOrEqual((45 * 7 * 1.06 * 2) / 5);
+    expect(loadOf(started)).toBeGreaterThan(80);
+    expect(Arr.every(started?.runs ?? [], (run) => run.day >= MONDAY + 5)).toBe(true);
+  });
+
+  it("puts no run in an illness without capacity, and starts lower after it", () => {
+    const illness = {
+      kind: "illness" as const,
+      startDate: formatEpochDayToIsoDate(MONDAY + 7),
+      endDate: formatEpochDayToIsoDate(MONDAY + 13),
+      capacityPct: 0,
+    };
+    const plain = planOf(planInput(16));
+    const weeks = planOf(planInput(16, { adaptations: [illness] }));
+    expect(weeks[1]?.runs).toEqual([]);
+    expect(weeks[2]?.loadBudget).toBeLessThan((plain[2]?.loadBudget ?? 0) * 0.75);
+  });
+
+  it("keeps the day of a B-race free and has no hard run in the 2 days before it", () => {
+    const day = MONDAY + 7 + 5;
+    const race = {
+      kind: "b_race" as const,
+      startDate: formatEpochDayToIsoDate(day),
+      endDate: formatEpochDayToIsoDate(day),
+      capacityPct: 100,
+    };
+    const weeks = planOf(planInput(16, { adaptations: [race] }));
+    const near = Arr.filter(runsOf(weeks), (run) => run.day >= day - 2 && run.day <= day);
+    expect(weeks[1]?.isBRace).toBe(true);
+    expect(Arr.some(near, (run) => run.day === day)).toBe(false);
+    expect(Arr.every(near, (run) => run.templateId === "easy")).toBe(true);
+  });
+
+  it("raises a hard run after a run inside its targets and lowers it after a miss", () => {
+    const first = (inTargetShare: number): number | undefined => {
+      const history = [
+        { templateId: "tempo", values: { minutes: 25 }, day: MONDAY - 6, inTargetShare },
+        { templateId: "steady-reps", values: { count: 2 }, day: MONDAY - 3, inTargetShare: null },
+      ];
+      const [tempo] = Arr.filter(
+        runsOf(planOf(planInput(16, { history }))),
+        (run) => run.templateId === "tempo",
+      );
+      return tempo?.values["minutes"];
+    };
+    expect(first(0.95)).toBe(30);
+    expect(first(0.8)).toBe(25);
+    expect(first(0.5)).toBe(20);
+  });
+});
+
+describe("the usual run days", () => {
+  const weeksOfDays = (weekdays: ReadonlyArray<number>): ReadonlyArray<number> =>
+    Arr.flatMap(Arr.range(1, 8), (back) => Arr.map(weekdays, (day) => MONDAY - back * 7 + day));
+
+  it("are the most frequent weekdays and the day of the long runs", () => {
+    const days = [...weeksOfDays([0, 2, 4, 5]), MONDAY - 6];
+    expect(usualRunDays(days, weeksOfDays([5]), MONDAY)).toEqual({
+      weekdays: [0, 2, 4, 5],
+      longDay: 5,
+    });
+  });
+
+  it("are Tuesday, Thursday and Sunday without a history", () => {
+    expect(usualRunDays([], [], MONDAY)).toEqual({ weekdays: [1, 3, 6], longDay: 6 });
+  });
+});
