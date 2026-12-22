@@ -8,7 +8,7 @@ import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { finite } from "../../format.ts";
-import { MIN_RANGE_SEC, rangeSummary } from "../../rangeInspector.ts";
+import { meanOf, MIN_RANGE_SEC, spanOf } from "../../rangeInspector.ts";
 
 /** A planned power range, in watts. */
 export interface PowerRange {
@@ -149,26 +149,37 @@ const targetSeries = (
       };
 };
 
-/** Share of the finite values in `[from, to]` that are inside the target of the step, in percent. */
+/** Share of the finite values in `[from, end)` that are inside the target of the step, in percent. */
 const clippedInTargetPct = (
   columns: RunDetailDocument["columns"],
   step: RunStepResult,
   from: number,
-  to: number,
+  end: number,
 ): number | null => {
   const target = targetSeries(columns, step);
-  if (target === null || from > to) {
+  if (target === null) {
     return null;
   }
   const valid = Arr.filter(
-    Arr.map(target.values.slice(from, to + 1), finite),
+    Arr.map(target.values.slice(from, end), finite),
     (value): value is number => value !== null,
   );
   const inside = Arr.filter(valid, (value) => value >= target.min && value <= target.max);
   return valid.length === 0 ? null : Math.round((inside.length / valid.length) * 100);
 };
 
-/** Recomputes metrics for a step that was cut to `[startSec, endSec]` on the trimmed timeline. */
+/** The index of the first row at or after a second, or the number of rows. */
+const firstRowFrom = (elapsedSec: ReadonlyArray<number>, second: number): number =>
+  Option.getOrElse(
+    Arr.findFirstIndex(elapsedSec, (value) => value >= second),
+    () => elapsedSec.length,
+  );
+
+/**
+ * Recomputes metrics for a step that was cut to `[startSec, endSec)` on the
+ * trimmed timeline, with the rule of the server. The row at `endSec` belongs
+ * to the next step. Only the distance reaches to that row.
+ */
 const clippedStepMetrics = (
   detail: RunDetailDocument,
   step: RunStepResult,
@@ -190,18 +201,20 @@ const clippedStepMetrics = (
     averageSpeedMps: null,
     inTargetPct: null,
   };
-  const summary = durationSec >= MIN_RANGE_SEC ? rangeSummary(detail, { startSec, endSec }) : null;
-  if (summary === null) {
+  const { columns } = detail;
+  const from = firstRowFrom(columns.elapsedSec, startSec);
+  const end = firstRowFrom(columns.elapsedSec, endSec);
+  if (durationSec < MIN_RANGE_SEC || from >= end) {
     return base;
   }
-  const distanceM = summary.distanceM ?? 0;
+  const last = Math.min(end, columns.elapsedSec.length - 1);
   return {
     ...base,
-    actualDistanceM: distanceM,
-    averagePowerW: summary.averagePowerW,
-    averageHeartRateBpm: summary.averageHeartRateBpm,
-    averageSpeedMps: distanceM > 0 && durationSec > 0 ? distanceM / durationSec : null,
-    inTargetPct: clippedInTargetPct(detail.columns, step, summary.from, summary.to),
+    actualDistanceM: spanOf(columns.distanceM, from, last) ?? 0,
+    averagePowerW: meanOf(columns.powerW, from, end - 1),
+    averageHeartRateBpm: meanOf(columns.heartRateBpm, from, end - 1),
+    averageSpeedMps: meanOf(columns.speedMps, from, end - 1),
+    inTargetPct: clippedInTargetPct(columns, step, from, end),
   };
 };
 

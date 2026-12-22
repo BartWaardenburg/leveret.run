@@ -166,10 +166,71 @@ describe("trimmed run steps", () => {
       });
       return step?.inTargetPct;
     };
-    expect(shareOf({ plannedMinHeartRateBpm: 140, plannedMaxHeartRateBpm: 160 })).toBe(50);
+    expect(shareOf({ plannedMinHeartRateBpm: 140, plannedMaxHeartRateBpm: 160 })).toBe(51);
     expect(shareOf({ plannedMinPaceSecPerKm: 240, plannedMaxPaceSecPerKm: 260 })).toBe(26);
     expect(shareOf({})).toBeNull();
   });
+});
+
+describe("the row at the end of a cut step", () => {
+  const [first] = workoutDetail.stepResults ?? [];
+  const untargeted = { plannedMinPowerW: null, plannedMaxPowerW: null };
+  const rows = Arr.makeBy(41, (index) => index);
+  /** The rows of the first step hold `inside`, and the ones of the next step hold `next`. */
+  const values = (inside: number, next: number) =>
+    Arr.map(rows, (row) => (row < 20 ? inside : next));
+
+  for (const { average, name, next, target, value } of [
+    {
+      name: "power",
+      target: { plannedMinPowerW: 280, plannedMaxPowerW: 310 },
+      average: "averagePowerW",
+      value: 300,
+      next: 200,
+    },
+    {
+      name: "heart rate",
+      target: { ...untargeted, plannedMinHeartRateBpm: 140, plannedMaxHeartRateBpm: 155 },
+      average: "averageHeartRateBpm",
+      value: 150,
+      next: 100,
+    },
+    {
+      name: "pace",
+      target: { ...untargeted, plannedMinPaceSecPerKm: 240, plannedMaxPaceSecPerKm: 260 },
+      average: "averageSpeedMps",
+      value: 4,
+      next: 2,
+    },
+  ] as const) {
+    it(`belongs to the next step: ${name}`, () => {
+      if (first === undefined) {
+        return expect.fail("The workout has no step.");
+      }
+      const steps = reviewSteps({
+        ...workoutDetail,
+        trim: { startSec: 10, endSec: 50 },
+        stepResults: [
+          { ...first, ...target, startedAtSec: 0, endedAtSec: 30 },
+          { ...first, ...target, startedAtSec: 30, endedAtSec: 60 },
+        ],
+        columns: {
+          ...workoutDetail.columns,
+          elapsedSec: rows,
+          distanceM: Arr.map(rows, (row) => row * 4),
+          powerW: values(300, 200),
+          heartRateBpm: values(150, 100),
+          speedMps: values(4, 2),
+          cadenceSpm: Arr.map(rows, () => null),
+          altitudeM: Arr.map(rows, () => null),
+          lat: Arr.map(rows, () => null),
+          lon: Arr.map(rows, () => null),
+        },
+      });
+      expect(steps[0]).toMatchObject({ inTargetPct: 100, [average]: value, actualDistanceM: 80 });
+      expect(steps[1]).toMatchObject({ inTargetPct: 0, [average]: next });
+    });
+  }
 });
 
 describe("QA polish across web pages", () => {
