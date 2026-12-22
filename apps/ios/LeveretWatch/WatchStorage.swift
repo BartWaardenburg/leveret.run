@@ -1,5 +1,6 @@
 import Foundation
 import LeveretAPI
+import LeveretDevice
 import Security
 
 /// The watch-scoped bearer token and the account that owns it, in the Keychain of the watch.
@@ -92,21 +93,22 @@ enum WatchFiles {
         return folder
     }
 
-    /// The folder that holds one upload queue per account, created when it does not exist.
+    /// The folder that holds one upload queue per account, resolved one time per process.
     ///
-    /// The recordings hold heart rate, so the folder is excluded from the backup.
-    static func uploadRoot() -> URL? {
-        guard var root = supportFolder()?.appendingPathComponent("upload-queues", isDirectory: true) else { return nil }
-        do {
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try root.setResourceValues(values)
-        } catch {
-            return root
-        }
-        return root
-    }
+    /// The recordings hold heart rate, so the folder must be excluded from the backup. When Application
+    /// Support cannot be excluded, the queues go to `Library/Caches`, which the system never backs up.
+    /// The result is `nil` only when neither folder can be created.
+    static func uploadRoot() -> URL? { resolvedUploadRoot }
+
+    private static let resolvedUploadRoot: URL? = {
+        guard let support = supportFolder(),
+              let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        else { return nil }
+        return BackupExcludedFolder.resolve(
+            primary: support.appendingPathComponent("upload-queues", isDirectory: true),
+            fallback: caches.appendingPathComponent("Leveret/upload-queues", isDirectory: true)
+        )
+    }()
 
     /// The folder for the copy of a recording during a transfer to the iPhone.
     static func relayFolder() -> URL {

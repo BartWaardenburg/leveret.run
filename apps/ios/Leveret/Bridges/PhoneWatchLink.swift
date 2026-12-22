@@ -291,21 +291,23 @@ final class PhoneWatchLink {
         await withBackgroundTime { await self.relay.retryPending() }
     }
 
-    /// The folder of the relay queues. The recordings hold heart rate, so it is excluded from the backup.
-    private static func relayQueueRoot() -> URL? {
-        guard var root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("relay-queues", isDirectory: true)
+    /// The folder of the relay queues, resolved one time per process.
+    ///
+    /// The recordings hold heart rate, so the folder must be excluded from the backup. When Application
+    /// Support cannot be excluded, the queues go to `Library/Caches`, which the system never backs up.
+    /// Without a usable folder the relay has no queue: the phone then refuses each file, and the watch keeps it.
+    private static func relayQueueRoot() -> URL? { resolvedRelayQueueRoot }
+
+    private static let resolvedRelayQueueRoot: URL? = {
+        let manager = FileManager.default
+        guard let support = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
+              let caches = manager.urls(for: .cachesDirectory, in: .userDomainMask).first
         else { return nil }
-        do {
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try root.setResourceValues(values)
-        } catch {
-            return root
-        }
-        return root
-    }
+        return BackupExcludedFolder.resolve(
+            primary: support.appendingPathComponent("relay-queues", isDirectory: true),
+            fallback: caches.appendingPathComponent("relay-queues", isDirectory: true)
+        )
+    }()
 
     /// Keeps the application running in the background while `work` runs.
     private func withBackgroundTime(_ work: () async -> Void) async {

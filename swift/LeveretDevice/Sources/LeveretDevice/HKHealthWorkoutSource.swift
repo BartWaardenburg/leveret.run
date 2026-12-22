@@ -5,7 +5,8 @@ import LeveretCore
 
 /// The running workouts of `HKHealthStore`.
 ///
-/// The phone reads workouts, routes, heart rate and running power. It asks to write workouts for the
+/// The phone reads workouts, distance, routes, heart rate and running power. The primer of the Apple Health
+/// screen lists the same types. It asks to write workouts for the
 /// watch, because the phone and its watch application share one authorization. The phone writes nothing.
 public final class HKHealthWorkoutSource: HealthWorkoutSource, @unchecked Sendable {
     private let store = HKHealthStore()

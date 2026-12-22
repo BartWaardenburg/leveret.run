@@ -50,7 +50,7 @@ struct HealthAccessView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             AccessTable(title: "Leveret reads", rows: [
-                ("Workouts", "Running"), ("Routes", "GPS"), ("Running power", "W"), ("Heart rate", "bpm"),
+                ("Workouts", "Running"), ("Distance", "km"), ("Routes", "GPS"), ("Running power", "W"), ("Heart rate", "bpm"),
             ])
             AccessTable(title: "Leveret writes", rows: [("Workouts", "From Leveret Watch")])
             VStack(spacing: 8) {

@@ -263,3 +263,131 @@ private func pump(_ fixture: Fixture) async {
     #expect(try fixture.phoneQueue.pending().isEmpty)
     #expect(try fixture.watchQueue.pending().isEmpty)
 }
+
+/// Holds each upload until the test releases it with a result.
+private final class GatedUploader: @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls: [String] = []
+    private var waiting: [CheckedContinuation<RelayUploadResult, Never>] = []
+
+    var runIds: [String] { lock.withLock { calls } }
+
+    func upload(runId: String) async -> RelayUploadResult {
+        await withCheckedContinuation { continuation in
+            lock.withLock {
+                calls.append(runId)
+                waiting.append(continuation)
+            }
+        }
+    }
+
+    func release(_ result: RelayUploadResult) {
+        let continuation = lock.withLock { waiting.isEmpty ? nil : waiting.removeFirst() }
+        continuation?.resume(returning: result)
+    }
+}
+
+/// Yields to other tasks until `condition` is true, for at most 10,000 turns.
+@MainActor
+private func waitUntil(_ condition: () -> Bool) async {
+    for _ in 0..<10_000 where !condition() {
+        await Task.yield()
+    }
+}
+
+@MainActor
+@Test func aNewAccountDuringAnUploadNeverGetsARecordingOfTheFirstAccount() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("watchlink-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let phoneRoot = root.appendingPathComponent("relay-queues")
+    let queueA = try UploadQueue.forOwner("account-a", root: phoneRoot)
+    for runId in ["a1", "a2"] {
+        let data = try recording(runId: runId)
+        try queueA.enqueue(runId: runId, sha256: SHA256.hex(data), recording: data)
+    }
+    let pair = FakeWatchLinkPair(inbox: root.appendingPathComponent("inbox"))
+    pair.phone.activate()
+    pair.watch.activate()
+    _ = pair.phone.drain()
+    _ = pair.watch.drain()
+
+    let phone = PhoneRelayEngine(session: pair.phone)
+    var phases: [String] = []
+    var refreshes = 0
+    var signIns = 0
+    phone.phaseChanged = { runId, phase in phases.append("\(runId) \(phase)") }
+    phone.refreshRequested = { refreshes += 1 }
+    phone.signInRequested = { signIns += 1 }
+    let uploaderA = GatedUploader()
+    phone.configure(isLive: true, userId: "account-a", queueRoot: phoneRoot) { runId, _, _ in
+        await uploaderA.upload(runId: runId)
+    }
+
+    let retry = Task { await phone.retryPending() }
+    await waitUntil { !uploaderA.runIds.isEmpty }
+    #expect(uploaderA.runIds == ["a1"])
+
+    let uploaderB = FakeUploader()
+    phone.configure(isLive: true, userId: "account-b", queueRoot: phoneRoot) { runId, sha256, data in
+        uploaderB.upload(runId: runId, sha256: sha256, data: data)
+    }
+    phases = []
+    uploaderA.release(.retryableFailure("offline"))
+    await retry.value
+
+    #expect(uploaderB.count == 0)
+    #expect(uploaderA.runIds == ["a1"])
+    #expect(try queueA.pending().map(\.runId) == ["a1", "a2"])
+    #expect(phases.isEmpty)
+    #expect(refreshes == 0)
+    #expect(signIns == 0)
+    #expect(pair.phone.sentQueued.isEmpty)
+    #expect(phone.uploadsInFlight.isEmpty)
+}
+
+@MainActor
+@Test func aStoredReceiptOfAnEarlierAccountRemovesNothing() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("watchlink-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let phoneRoot = root.appendingPathComponent("relay-queues")
+    let queueA = try UploadQueue.forOwner("account-a", root: phoneRoot)
+    let data = try recording(runId: "a1")
+    try queueA.enqueue(runId: "a1", sha256: SHA256.hex(data), recording: data)
+    let pair = FakeWatchLinkPair(inbox: root.appendingPathComponent("inbox"))
+    pair.phone.activate()
+    _ = pair.phone.drain()
+
+    let phone = PhoneRelayEngine(session: pair.phone)
+    let uploaderA = GatedUploader()
+    phone.configure(isLive: true, userId: "account-a", queueRoot: phoneRoot) { runId, _, _ in
+        await uploaderA.upload(runId: runId)
+    }
+    let retry = Task { await phone.retryPending() }
+    await waitUntil { !uploaderA.runIds.isEmpty }
+    phone.configure(isLive: false, userId: nil, queueRoot: nil, uploader: nil)
+    uploaderA.release(.stored(runId: "a1", sha256: SHA256.hex(data)))
+    await retry.value
+
+    #expect(try queueA.pending().map(\.runId) == ["a1"])
+    #expect(pair.phone.sentQueued.isEmpty)
+}
+
+@MainActor
+@Test func aQueueScanKeepsTheRelayLedgerSoAFreshEngineDoesNotOfferAgain() async throws {
+    let fixture = try fixture()
+    defer { try? FileManager.default.removeItem(at: fixture.root) }
+    fixture.pair.watch.holdsDelivery = true
+    #expect(fixture.watch.offerDue(direct: ["run-1": .retryableFailure], isPaired: true) == ["run-1"])
+
+    #expect(try fixture.watchQueue.pending().map(\.runId) == ["run-1"])
+    #expect(fixture.watchQueue.quarantinedFileNames().isEmpty)
+
+    var clock = startMs + 61_000
+    let fresh = WatchRelayEngine(
+        session: fixture.pair.watch, relayFolder: fixture.root.appendingPathComponent("relay-fresh"), deviceLabel: "Watch Ultra",
+        now: { clock += 1; return clock }
+    )
+    fresh.setOwner("u1", queue: fixture.watchQueue)
+    #expect(fresh.offerDue(direct: ["run-1": .retryableFailure], isPaired: true).isEmpty)
+    #expect(fixture.watchQueue.quarantinedFileNames().isEmpty)
+}

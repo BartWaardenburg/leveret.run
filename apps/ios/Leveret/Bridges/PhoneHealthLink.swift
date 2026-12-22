@@ -9,27 +9,26 @@ import LeveretDevice
 /// The result stays in `<Application Support>/health/ledger.json`. The folder is excluded from the
 /// backup, and the file has complete file protection. The ledger is not in the phone cache, not in the
 /// App Group and not in a WatchConnectivity message.
+///
+/// Each session change cancels the running query. `HealthLedgerStore` drops the result of a query that
+/// ends after a session change, so a sign-out never gets the ledger of the earlier account back.
 @MainActor
 final class PhoneHealthLink {
-    /// The ledger file with the account that it belongs to.
-    private struct StoredLedger: Codable {
-        var ownerId: String?
-        var ledger: HealthLedger
-    }
-
     private let source: any HealthWorkoutSource
+    private let store: HealthLedgerStore
     private weak var model: LeveretPhoneModel?
-    private var stored: StoredLedger?
     /// `true` after a request failed because the build has no Apple Health.
     private var unavailableInBuild = false
+    private var queryTask: Task<Void, Never>?
 
     init(source: (any HealthWorkoutSource)? = nil) {
-        self.source = source ?? HKHealthWorkoutSource()
+        let source = source ?? HKHealthWorkoutSource()
+        self.source = source
+        store = HealthLedgerStore(source: source, folder: Self.ledgerFolder)
     }
 
     func start(model: LeveretPhoneModel) {
         self.model = model
-        stored = Self.loadLedger()
     }
 
     func sceneBecameActive() async {
@@ -37,15 +36,16 @@ final class PhoneHealthLink {
         await query(force: false)
     }
 
-    /// Deletes the ledger after a sign-out, in the demo, and for another account.
+    /// Cancels the running query, and deletes the ledger after a sign-out, in the demo, and for another account.
     func sessionChanged() {
         guard let model else { return }
-        let owner = model.mode == .live ? model.session?.userId : nil
-        if model.mode == .demo || (stored != nil && owner != nil && stored?.ownerId != owner) {
-            stored = nil
-            Self.deleteLedger()
+        queryTask?.cancel()
+        queryTask = nil
+        store.setSession(isLive: model.mode == .live, ownerId: model.session?.userId)
+        publish {
+            $0.isQuerying = false
+            $0.ledger = self.store.stored?.ledger
         }
-        publish { $0.ledger = self.stored?.ledger }
         Task { await sceneBecameActive() }
     }
 
@@ -74,38 +74,45 @@ final class PhoneHealthLink {
     /// The demo runs no query: its runs are not real.
     func query(force: Bool) async {
         guard let model, model.mode == .live, !unavailableInBuild, source.isAvailable, !model.health.isQuerying else { return }
-        guard !(await source.shouldRequestAccess(writeWorkouts: true)) else { return }
-        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-        guard force || HealthImportPlan.isQueryDue(lastQueryMs: stored?.ledger.queriedAtMs, nowMs: nowMs) else { return }
-        publish { $0.isQuerying = true }
+        queryTask?.cancel()
+        let task = Task { await self.runQuery(force: force) }
+        queryTask = task
+        await task.value
+    }
+
+    private func runQuery(force: Bool) async {
         let since = Date().addingTimeInterval(-Double(HealthImportPlan.lookbackDays) * 86_400)
-        let runs: [HealthSourceRun]
-        do {
-            runs = try await source.runningWorkouts(since: since)
-        } catch {
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let outcome = await store.query(
+            force: force,
+            since: since,
+            nowMs: nowMs,
+            willQuery: { publish { $0.isQuerying = true } },
+            known: { model?.knownRuns ?? [] }
+        )
+        switch outcome {
+        case .discarded, .skipped:
+            return
+        case .failed:
             publish {
                 $0.isQuerying = false
                 $0.message = "Apple Health did not answer."
             }
-            return
+        case let .updated(ledger):
+            publish {
+                $0.isQuerying = false
+                $0.ledger = ledger
+                $0.message = nil
+            }
+            await updateAccess()
         }
-        let ledger = HealthLedger(queriedAtMs: nowMs, runs: HealthImportPlan.classify(runs, known: model.knownRuns))
-        let next = StoredLedger(ownerId: model.session?.userId, ledger: ledger)
-        stored = next
-        Self.saveLedger(next)
-        publish {
-            $0.isQuerying = false
-            $0.ledger = ledger
-            $0.message = nil
-        }
-        await updateAccess()
     }
 
     private func updateAccess() async {
         let available = source.isAvailable && !unavailableInBuild
         let wouldShowSheet = available ? await source.shouldRequestAccess(writeWorkouts: true) : false
         let access = HealthImportPlan.accessState(
-            isAvailable: available, wouldShowSheet: wouldShowSheet, workoutCount: stored?.ledger.runs.count
+            isAvailable: available, wouldShowSheet: wouldShowSheet, workoutCount: store.stored?.ledger.runs.count
         )
         let canWrite = available && source.canWriteWorkouts()
         publish {
@@ -121,33 +128,17 @@ final class PhoneHealthLink {
         model.setHealth(state)
     }
 
-    // MARK: Ledger file
-
-    private static func folder() -> URL? {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("health", isDirectory: true)
-    }
-
-    private static func loadLedger() -> StoredLedger? {
-        guard let url = folder()?.appendingPathComponent("ledger.json"), let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(StoredLedger.self, from: data)
-    }
-
-    private static func saveLedger(_ ledger: StoredLedger) {
-        guard var folder = folder(), let data = try? JSONEncoder().encode(ledger) else { return }
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try folder.setResourceValues(values)
-            try data.write(to: folder.appendingPathComponent("ledger.json"), options: [.atomic, .completeFileProtection])
-        } catch {
-            return
-        }
-    }
-
-    private static func deleteLedger() {
-        guard let folder = folder() else { return }
-        try? FileManager.default.removeItem(at: folder.appendingPathComponent("ledger.json"))
-    }
+    /// The folder of the ledger file, resolved one time per process. The ledger holds heart rate, so the
+    /// folder must be excluded from the backup. When Application Support cannot be excluded, the ledger
+    /// goes to `Library/Caches`, which the system never backs up.
+    private static let ledgerFolder: URL? = {
+        let manager = FileManager.default
+        guard let support = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
+              let caches = manager.urls(for: .cachesDirectory, in: .userDomainMask).first
+        else { return nil }
+        return BackupExcludedFolder.resolve(
+            primary: support.appendingPathComponent("health", isDirectory: true),
+            fallback: caches.appendingPathComponent("health", isDirectory: true)
+        )
+    }()
 }

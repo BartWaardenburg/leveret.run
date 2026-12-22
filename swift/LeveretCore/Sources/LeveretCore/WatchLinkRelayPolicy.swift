@@ -13,7 +13,10 @@ public struct RelayLedgerEntry: Codable, Hashable, Sendable {
     }
 }
 
-/// The offers of the watch to the phone, in `relay-ledger.json` in the folder of the upload queue.
+/// The offers of the watch to the phone, in `relay-ledger.json` in the `UploadQueue/relayDirectory` of the queue.
+///
+/// The file must not be directly in the queue directory: `UploadQueue/pending()` takes each JSON file
+/// there for an entry, and moves a file that is not an entry to the quarantine.
 ///
 /// The ledger makes the watch offer a recording one time. The file holds identifiers and hashes only.
 public struct RelayLedger: Codable, Hashable, Sendable {
@@ -33,12 +36,15 @@ public struct RelayLedger: Codable, Hashable, Sendable {
         return ledger
     }
 
-    /// Writes the ledger atomically to `directory`. Returns `false` when the write failed.
+    /// Writes the ledger atomically to `directory`, and creates the directory when it does not exist.
+    /// Returns `false` when the write failed.
     @discardableResult
     public func save(to directory: URL) -> Bool {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        guard let data = try? encoder.encode(self) else { return false }
+        guard let data = try? encoder.encode(self),
+              (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil
+        else { return false }
         return (try? data.write(to: directory.appendingPathComponent(Self.fileName), options: .atomic)) != nil
     }
 

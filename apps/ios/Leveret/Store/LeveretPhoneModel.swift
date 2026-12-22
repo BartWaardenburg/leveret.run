@@ -114,6 +114,8 @@ final class LeveretPhoneModel {
     /// compares its copy after each `await` and drops its response, so the response of an old account
     /// never lands in the state of the next session.
     private var sessionEpoch = 0
+    /// The latest passkey sign-in or registration. Its result becomes the session only while it is current.
+    private var authAttempts = AuthAttemptGate()
 
     init(
         cacheDirectory: URL? = nil,
@@ -204,15 +206,18 @@ final class LeveretPhoneModel {
     /// half a second then means that no sheet showed, and the outcome is `noLocalPasskey`.
     func signInWithPasskey(immediateOnly: Bool) async -> PasskeySignInOutcome {
         guard let server = PhoneCredentials.defaultServerURL else { return .unavailable("This build has no server address.") }
+        let attempt = authAttempts.begin(sessionEpoch: sessionEpoch)
+        defer { authAttempts.end(attempt) }
         let service = PasskeyService(baseURL: server)
         let options: PasskeyLoginOptions
         do {
             options = try PasskeyWire.loginOptions(from: try await service.loginOptions())
         } catch let error as PasskeyWireError {
-            return .failed(error.message)
+            return isCurrent(attempt) ? .failed(error.message) : .cancelled
         } catch {
-            return .failed(Self.message(error))
+            return isCurrent(attempt) ? .failed(Self.message(error)) : .cancelled
         }
+        guard isCurrent(attempt) else { return .cancelled }
         let clock = ContinuousClock()
         let started = clock.now
         let assertion: PasskeyAssertion
@@ -221,60 +226,84 @@ final class LeveretPhoneModel {
                 challenge: options.challenge, relyingParty: options.relyingParty, immediateOnly: immediateOnly
             )
         } catch {
+            guard isCurrent(attempt) else { return .cancelled }
             if case .notAvailable = error { return .unavailable("Passkeys are not available in this build.") }
             if immediateOnly, clock.now - started < .milliseconds(500) { return .noLocalPasskey }
             if case let .failed(text) = error { return .failed(text) }
             return .cancelled
         }
+        guard isCurrent(attempt) else { return .cancelled }
         let body = PasskeyWire.loginBody(
             challengeId: options.challengeId, deviceLabel: PhoneDevice.label, credentialId: assertion.credentialId,
             clientDataJSON: assertion.clientDataJSON, authenticatorData: assertion.authenticatorData,
             signature: assertion.signature, userHandle: assertion.userId
         )
+        let auth: AuthSession
         do {
-            return await adopt(try await service.loginVerify(body: body), server: server, method: .passkey)
+            auth = try await service.loginVerify(body: body)
         } catch {
-            return .failed(Self.message(error))
+            return isCurrent(attempt) ? .failed(Self.message(error)) : .cancelled
         }
+        return await adopt(auth, server: server, method: .passkey, attempt: attempt)
     }
 
     /// Creates a new account with a new passkey. Each call makes a new account on the server.
     func createAccountWithPasskey() async -> PasskeySignInOutcome {
         guard let server = PhoneCredentials.defaultServerURL else { return .unavailable("This build has no server address.") }
+        let attempt = authAttempts.begin(sessionEpoch: sessionEpoch)
+        defer { authAttempts.end(attempt) }
         let service = PasskeyService(baseURL: server)
         let options: PasskeyRegistrationOptions
         do {
             options = try PasskeyWire.registrationOptions(from: try await service.registerOptions(deviceLabel: PhoneDevice.label))
         } catch let error as PasskeyWireError {
-            return .failed(error.message)
+            return isCurrent(attempt) ? .failed(error.message) : .cancelled
         } catch {
-            return .failed(Self.message(error))
+            return isCurrent(attempt) ? .failed(Self.message(error)) : .cancelled
         }
+        guard isCurrent(attempt) else { return .cancelled }
         let registration: PasskeyRegistration
         do {
             registration = try await passkeys.register(
                 challenge: options.challenge, relyingParty: options.relyingParty, userName: options.userName, userId: options.userId
             )
         } catch {
+            guard isCurrent(attempt) else { return .cancelled }
             switch error {
             case .notAvailable: return .unavailable("Passkeys are not available in this build.")
             case .cancelled: return .cancelled
             case let .failed(text): return .failed(text)
             }
         }
+        guard isCurrent(attempt) else { return .cancelled }
         let body = PasskeyWire.registrationBody(
             challengeId: options.challengeId, deviceLabel: PhoneDevice.label, credentialId: registration.credentialId,
             clientDataJSON: registration.clientDataJSON, attestationObject: registration.attestationObject
         )
+        let auth: AuthSession
         do {
-            return await adopt(try await service.registerVerify(body: body), server: server, method: .passkey)
+            auth = try await service.registerVerify(body: body)
         } catch {
-            return .failed(Self.message(error))
+            return isCurrent(attempt) ? .failed(Self.message(error)) : .cancelled
         }
+        return await adopt(auth, server: server, method: .passkey, attempt: attempt)
+    }
+
+    /// `true` while the result of `attempt` can still become the session.
+    private func isCurrent(_ attempt: AuthAttempt) -> Bool {
+        authAttempts.isCurrent(attempt, sessionEpoch: sessionEpoch)
     }
 
     /// Stores a new session of the server, clears the cache and loads the account.
-    private func adopt(_ auth: AuthSession, server: URL, method: StoredSession.Method) async -> PasskeySignInOutcome {
+    ///
+    /// A session of an attempt that is no longer current changes nothing on this iPhone. The phone ends that
+    /// session on the server without waiting for the answer.
+    private func adopt(_ auth: AuthSession, server: URL, method: StoredSession.Method, attempt: AuthAttempt) async -> PasskeySignInOutcome {
+        guard isCurrent(attempt) else {
+            let token = auth.sessionToken
+            Task.detached { try? await PasskeyService(baseURL: server).logout(token: token) }
+            return .cancelled
+        }
         let stored = StoredSession(
             token: auth.sessionToken, userId: auth.userId, deviceId: auth.deviceId, expiresAtMs: auth.expiresAt, method: method
         )
