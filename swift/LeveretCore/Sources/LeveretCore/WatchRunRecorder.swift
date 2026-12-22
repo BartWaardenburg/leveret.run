@@ -14,6 +14,8 @@ public struct WatchRunSample: Hashable, Sendable, Codable {
     public let altitudeM: Double?
     public let lat: Double?
     public let lon: Double?
+    /// The horizontal accuracy of the position in meters. The journal keeps it for the route, and the recording does not.
+    public let horizontalAccuracyM: Double?
     public let buttonPressed: Bool
 
     public init(
@@ -26,6 +28,7 @@ public struct WatchRunSample: Hashable, Sendable, Codable {
         altitudeM: Double? = nil,
         lat: Double? = nil,
         lon: Double? = nil,
+        horizontalAccuracyM: Double? = nil,
         buttonPressed: Bool = false
     ) {
         self.elapsedSec = elapsedSec
@@ -37,7 +40,24 @@ public struct WatchRunSample: Hashable, Sendable, Codable {
         self.altitudeM = altitudeM
         self.lat = lat
         self.lon = lon
+        self.horizontalAccuracyM = horizontalAccuracyM
         self.buttonPressed = buttonPressed
+    }
+
+    /// A damaged accuracy gives a sample without it, because the sample itself is part of the recording.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        elapsedSec = try container.decode(Double.self, forKey: .elapsedSec)
+        distanceM = try container.decode(Double.self, forKey: .distanceM)
+        powerW = try container.decodeIfPresent(Double.self, forKey: .powerW)
+        heartRateBpm = try container.decodeIfPresent(Double.self, forKey: .heartRateBpm)
+        speedMps = try container.decodeIfPresent(Double.self, forKey: .speedMps)
+        cadenceSpm = try container.decodeIfPresent(Double.self, forKey: .cadenceSpm)
+        altitudeM = try container.decodeIfPresent(Double.self, forKey: .altitudeM)
+        lat = try container.decodeIfPresent(Double.self, forKey: .lat)
+        lon = try container.decodeIfPresent(Double.self, forKey: .lon)
+        horizontalAccuracyM = try? container.decode(Double.self, forKey: .horizontalAccuracyM)
+        buttonPressed = try container.decode(Bool.self, forKey: .buttonPressed)
     }
 }
 
@@ -106,6 +126,8 @@ public struct WatchRunIdentity: Hashable, Sendable, Codable {
     public let device: String
     /// The start of the run in milliseconds since 1970.
     public let startedAt: Int64
+    /// The IANA time zone of the watch at the start, or `nil` when the watch does not know it.
+    public let timeZone: String?
 
     public init(
         runId: String,
@@ -113,7 +135,8 @@ public struct WatchRunIdentity: Hashable, Sendable, Codable {
         family: RecordingFamily?,
         powerSource: RecordingPowerSource,
         device: String,
-        startedAt: Int64
+        startedAt: Int64,
+        timeZone: String? = nil
     ) {
         self.runId = runId
         self.preparedRunId = preparedRunId
@@ -121,6 +144,21 @@ public struct WatchRunIdentity: Hashable, Sendable, Codable {
         self.powerSource = powerSource
         self.device = device
         self.startedAt = startedAt
+        self.timeZone = timeZone
+    }
+
+    /// A damaged plan field or time zone gives an identity without it. The run itself stays readable.
+    ///
+    /// The server refuses a recording with an empty time zone, so the zone must be one that the system knows.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        runId = try container.decode(String.self, forKey: .runId)
+        preparedRunId = try? container.decode(String.self, forKey: .preparedRunId)
+        family = try? container.decode(RecordingFamily.self, forKey: .family)
+        powerSource = try container.decode(RecordingPowerSource.self, forKey: .powerSource)
+        device = try container.decode(String.self, forKey: .device)
+        startedAt = try container.decode(Int64.self, forKey: .startedAt)
+        timeZone = (try? container.decode(String.self, forKey: .timeZone)).flatMap { TimeZone(identifier: $0) == nil ? nil : $0 }
     }
 }
 
@@ -265,6 +303,7 @@ public struct WatchRunRecorder: Sendable {
             powerSource: identity.powerSource,
             device: identity.device,
             startedAt: identity.startedAt,
+            timeZone: identity.timeZone,
             columns: Self.columnNames,
             stepEvents: stepEvents
         )

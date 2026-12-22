@@ -207,3 +207,13 @@ private func feed(
             == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
     )
 }
+
+@Test func theRecordingHeaderHoldsTheTimeZoneOfTheIdentity() throws {
+    let zoned = WatchRunIdentity(
+        runId: "run-zone", preparedRunId: nil, family: nil, powerSource: .watch, device: "Apple Watch",
+        startedAt: 1_797_408_000_000, timeZone: "Europe/Amsterdam"
+    )
+    var recorder = WatchRunRecorder(identity: zoned, steps: [])
+    _ = feed(&recorder, seconds: 3)
+    #expect(try RecordingCodec.decode(recorder.finish().data).header.timeZone == "Europe/Amsterdam")
+}

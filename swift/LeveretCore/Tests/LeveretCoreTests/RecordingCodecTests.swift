@@ -97,3 +97,18 @@ private let vectorURL = URL(fileURLWithPath: #filePath)
         try RecordingCodec.decode(Data(packet))
     }
 }
+
+@Test func theHeaderHoldsTheTimeZoneOfTheWatchOrNoKey() throws {
+    let samples = RecordingSampleColumns(
+        elapsedSec: [], powerW: [], heartRateBpm: [], speedMps: [], cadenceSpm: [], altitudeM: [], distanceM: [], lat: [], lon: []
+    )
+    for zone in ["Europe/Amsterdam", nil] {
+        let header = RecordingHeader(
+            runId: "run-zone", preparedRunId: nil, powerSource: .watch, device: "Apple Watch", startedAt: 1_797_408_000_000,
+            timeZone: zone, columns: [], stepEvents: []
+        )
+        let data = try RecordingCodec.encode(WatchRecording(header: header, samples: samples))
+        #expect(try RecordingCodec.decode(data).header.timeZone == zone)
+        #expect((data.range(of: Data("timeZone".utf8)) != nil) == (zone != nil))
+    }
+}

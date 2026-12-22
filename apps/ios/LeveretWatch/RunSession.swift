@@ -111,6 +111,9 @@ final class RunSession {
     /// The finished recording after the end, for the summary.
     private(set) var finished: FinishedWatchRun?
     private(set) var totals: RunTotals?
+    /// The place on the route, or `nil` for a run without a route or without the file of its route.
+    /// The recorder never reads it.
+    private(set) var follower: RouteFollower?
 
     private let model: WatchModel
     /// The queue of the account that was paired when the run started.
@@ -162,6 +165,11 @@ final class RunSession {
     private var watchPower: Double?
     private var watchSpeed: Double?
 
+    /// The seconds between two looks for a route file that is not on the watch yet.
+    private static let routeRetrySeconds = 30.0
+    /// The positions of the run while the route is not loaded yet, so a late route file starts at the right place.
+    private var routeTrace: [RunPosition] = []
+
     /// Creates an armed run. The pod starts to search at once.
     init(plan: RunPlan, model: WatchModel, settings: WatchRunSettings, race: RaceGoal?, haptics: any HapticPlayer = WatchHapticPlayer()) {
         self.plan = plan
@@ -186,6 +194,7 @@ final class RunSession {
             steps: plan.steps
         )
         listenToPod()
+        loadRoute()
     }
 
     /// Opens the journal of an interrupted run again. Call ``resumeInterrupted()`` next.
@@ -197,7 +206,7 @@ final class RunSession {
         haptics: any HapticPlayer = WatchHapticPlayer()
     ) throws(RunJournalError) {
         let resumed = try RunJournal.resume(run)
-        plan = RunPlan(interrupted: run)
+        plan = RunPlan(interrupted: run, hidesNames: model.hidesNames)
         self.settings = settings
         self.race = plan.kind == .race ? race : nil
         self.model = model
@@ -222,7 +231,10 @@ final class RunSession {
             ?? (settings.distanceSource == .pod && resumed.recorder.identity.powerSource == .pod ? .pod : .watch)
         powerGaps = resumed.powerGapTracker(limit: 3)
         journaledOpenGap = resumed.openPowerGapStart
+        routeTrace = plan.route == nil ? [] : resumed.positions
+        model.runStarted(runId: run.identity.runId)
         listenToPod()
+        loadRoute()
     }
 
     /// Returns `true` when the run pauses by itself when the runner stands still.
@@ -231,6 +243,9 @@ final class RunSession {
     private static func autoPauses(_ plan: RunPlan, settings: WatchRunSettings) -> Bool {
         plan.kind != .race && settings.autoPause.applies(to: plan.family, stepCount: plan.steps.count)
     }
+
+    /// The name of the route on the watch, or `nil` without a route or without its file.
+    var routeName: String? { plan.route.flatMap { model.routes[$0]?.name } }
 
     /// The active step, or `nil` in a run without steps and after the last step.
     var activeStep: PreparedStep? { recorder.activeStep }
@@ -338,7 +353,8 @@ final class RunSession {
                 family: old.family,
                 powerSource: powerSource,
                 device: old.device,
-                startedAt: Int64((start.timeIntervalSince1970 * 1000).rounded())
+                startedAt: Int64((start.timeIntervalSince1970 * 1000).rounded()),
+                timeZone: TimeZone.autoupdatingCurrent.identifier
             ),
             steps: plan.steps
         )
@@ -350,13 +366,15 @@ final class RunSession {
             abortStart(error.localizedDescription)
             return
         }
+        model.runStarted(runId: recorder.identity.runId)
         if let queue {
             journal = try? RunJournal.start(
                 directory: queue.journalDirectory,
                 identity: recorder.identity,
                 steps: plan.steps,
                 name: plan.name,
-                distanceSource: distanceSource
+                distanceSource: distanceSource,
+                route: plan.route
             )
         }
         if settings.waterLockAtStart {
@@ -469,6 +487,7 @@ final class RunSession {
     func resume() {
         guard case .paused = phase else { return }
         autoPause.reset()
+        follower?.resume()
         clock.start(at: Date())
         phase = .running
         session?.resume()
@@ -504,13 +523,64 @@ final class RunSession {
         guard phase == .running || pauseReason != nil else { return }
         clockTask?.cancel()
         clockTask = nil
-        releaseSensors()
+        // The journal goes first, so the look for interrupted runs after the run does not find it.
         journal?.discard()
         journal = nil
+        releaseSensors()
         session?.end()
         builder?.discardWorkout()
         clearSession()
         phase = .closed
+    }
+
+    /// Loads the route of the run off the main actor, and looks again for a file that is not there yet.
+    ///
+    /// The follower first takes the positions of the run up to now, so it knows the right leg of the route.
+    private func loadRoute() {
+        guard let file = plan.route else { return }
+        model.routeInUse = file
+        tasks.append(Task { [weak self, model] in
+            while !Task.isCancelled {
+                guard let trace = self?.routeTrace else { return }
+                let loaded = await Task.detached(priority: .utility) { () -> RouteFollower? in
+                    guard let line = model.route(file)?.line else { return nil }
+                    var follower = RouteFollower(line: line)
+                    follower.replay(trace)
+                    return follower
+                }.value
+                if var loaded {
+                    guard let self, !Task.isCancelled else { return }
+                    loaded.replay(self.routeTrace.dropFirst(trace.count))
+                    loaded.resume()
+                    self.routeTrace = []
+                    self.follower = loaded
+                    return
+                }
+                try? await Task.sleep(for: .seconds(Self.routeRetrySeconds))
+            }
+        })
+    }
+
+    /// Moves the place on the route, after the recorder and the journal took the sample.
+    ///
+    /// `cuePlays` is `true` when a step haptic plays in this tick. The off-route haptic then waits for the next one.
+    private func followRoute(_ location: CLLocation?, at now: Date, cuePlays: Bool) {
+        guard follower != nil else {
+            if plan.route != nil, let location {
+                let point = GeoPoint(lat: location.coordinate.latitude, lon: location.coordinate.longitude)
+                routeTrace.append(RunPosition(elapsedSec: elapsed, point: point, accuracyM: location.horizontalAccuracy))
+            }
+            return
+        }
+        let fix = location.map {
+            RouteFix(
+                time: $0.timestamp.timeIntervalSince1970, lat: $0.coordinate.latitude, lon: $0.coordinate.longitude,
+                accuracyM: $0.horizontalAccuracy, courseDegrees: self.location.course(at: now)
+            )
+        }
+        guard follower?.update(fix: fix, now: now.timeIntervalSince1970) == true, !cuePlays else { return }
+        haptics.play(.failure)
+        follower?.alertPlayed(at: now.timeIntervalSince1970)
     }
 
     private func listenToPod() {
@@ -603,6 +673,7 @@ final class RunSession {
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = false
         pod.stop()
         location.stop()
+        model.runEnded()
         tasks.forEach { $0.cancel() }
         tasks = []
         cardTask?.cancel()
@@ -673,6 +744,7 @@ final class RunSession {
             altitudeM: fix.flatMap { $0.verticalAccuracy >= 0 ? $0.altitude : nil },
             lat: fix?.coordinate.latitude,
             lon: fix?.coordinate.longitude,
+            horizontalAccuracyM: fix?.horizontalAccuracy,
             buttonPressed: buttonPressed
         )
         let countBefore = recorder.sampleCount
@@ -687,7 +759,13 @@ final class RunSession {
         let smoothed = smoothing.add(second: Int(elapsed.rounded(.down)), watts: recorder.lastPowerW)
         livePower = podGapSeconds == nil ? smoothed : nil
         splitter.record(elapsedSec: elapsed, distanceM: race == nil ? distance : courseDistance, powerW: power)
-        guard let cue = RunCue.cue(for: events) else { return }
+        let cue = RunCue.cue(for: events)
+        if let cue { play(cue) }
+        followRoute(fix, at: now, cuePlays: cue != nil)
+    }
+
+    /// Plays the haptic of a step change and shows the card of the step that ended.
+    private func play(_ cue: RunCue) {
         switch cue {
         case .stepStarted:
             haptics.play(.stepChange)
