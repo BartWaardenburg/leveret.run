@@ -11,8 +11,14 @@ let package = Package(
     products: [
         .library(name: "LeveretDevice", targets: ["LeveretDevice"]),
     ],
+    dependencies: [
+        .package(path: "../LeveretCore"),
+    ],
     targets: [
-        .target(name: "LeveretDevice"),
-        .testTarget(name: "LeveretDeviceTests", dependencies: ["LeveretDevice"]),
+        .target(name: "LeveretDevice", dependencies: [.product(name: "LeveretCore", package: "LeveretCore")]),
+        .testTarget(
+            name: "LeveretDeviceTests",
+            dependencies: ["LeveretDevice", .product(name: "LeveretCore", package: "LeveretCore")]
+        ),
     ]
 )
