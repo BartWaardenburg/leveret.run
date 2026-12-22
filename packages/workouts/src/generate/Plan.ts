@@ -23,6 +23,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
+import * as Str from "effect/String";
 import { type Bench, type GenerationRunner, type MadeWorkout, makeBench } from "./Bench.ts";
 import { type CalendarWeek, mondayOf, planCalendar, type RunDays, weekdayOf } from "./Calendar.ts";
 import {
@@ -237,12 +238,22 @@ const place = (
   draft.days = Arr.filter(draft.days, (open) => open !== day);
 };
 
-/** The runs of a week that the generation does not change. */
+/**
+ * The runs of a week that the generation does not change. A run that the
+ * runner moved to another week also keeps its place in the week of its slot.
+ */
 const presentRuns = (
   { input }: PlanWork,
   week: WeekPlan,
-): ReadonlyArray<{ readonly isHard: boolean; readonly isLong: boolean }> =>
-  Arr.filter([...input.recorded, ...input.kept], (run) => inWeek(week, run.day));
+): ReadonlyArray<{ readonly isHard: boolean; readonly isLong: boolean }> => [
+  ...Arr.filter(input.recorded, (run) => inWeek(week, run.day)),
+  ...Arr.filter(
+    input.kept,
+    (run) =>
+      inWeek(week, run.day) ||
+      (run.slot !== undefined && Str.startsWith(`${week.start}:`)(run.slot)),
+  ),
+];
 
 /**
  * The day of the long run: the usual one, else the latest day that fits.

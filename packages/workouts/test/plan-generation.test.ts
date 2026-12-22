@@ -218,6 +218,14 @@ describe("the long run", () => {
   });
 });
 
+describe("a run that the runner moved to the next week", () => {
+  it("keeps its place in the week of its slot", () => {
+    const moved = kept({ day: MONDAY + 7, load: 60, isLong: true, slot: `${MONDAY}:long` });
+    const [week] = planOf(planInput(16, { kept: [moved] }));
+    expect(Arr.some(week?.runs ?? [], isLongSlot)).toBe(false);
+  });
+});
+
 describe("a plan for a runner without a base", () => {
   it("starts a new runner with easy runs and a small load", () => {
     const weeks = planOf(
