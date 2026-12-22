@@ -36,13 +36,18 @@ import { mapTilesConfig } from "./maps/config.ts";
 import { bindMapTilesBucket } from "./MapTilesBucket.ts";
 import { mcpRoutes } from "./mcp/server.ts";
 import { makeMcpTokenService } from "./mcp/tokens.ts";
+import type { PlanBackend } from "./plan/service.ts";
 import { routingConfig } from "./routing/config.ts";
 import { makeRouteService } from "./routing/service.ts";
 import { fetchValhallaSend, makeValhallaClient } from "./routing/valhalla.ts";
 import { bindRunSamplesBucket } from "./RunSamplesBucket.ts";
-import { UserStoreError } from "./userStore/schema.ts";
+import { PlanWriteError, UserStoreError } from "./userStore/schema.ts";
 import { UserStore, UserStoreLive } from "./UserStore.ts";
 import { makeWeatherKit, noWeather, weatherKitConfig } from "./weather/WeatherKit.ts";
+
+/** Keeps a refused plan write for the client. Another failure of the store is internal. */
+const planStoreFailure = (error: unknown): PlanWriteError | InternalError =>
+  Schema.is(PlanWriteError)(error) ? error : new InternalError({ message: String(error) });
 
 /** The hourly cron of the account purge, at minute 17 to stay off the top of the hour. */
 const ACCOUNT_PURGE_CRON = "17 * * * *";
@@ -226,9 +231,71 @@ export default class Api extends Cloudflare.Worker<Api>()(
         ),
     });
 
+    const planBackendFor = (context: Context.Context<RuntimeContext>): PlanBackend => ({
+      listWorkouts: (userId, includeDeleted) =>
+        userStores
+          .getByName(userId)
+          .listWorkouts(includeDeleted)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      putWorkout: (userId, workoutId, request, nowMs) =>
+        userStores
+          .getByName(userId)
+          .putWorkout(workoutId, request, nowMs)
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
+      deleteWorkout: (userId, workoutId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .deleteWorkout(workoutId, nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      listScheduledRuns: (userId, range) =>
+        userStores
+          .getByName(userId)
+          .listScheduledRuns(range)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      applyScheduledRuns: (userId, operations, nowMs) =>
+        userStores
+          .getByName(userId)
+          .applyScheduledRuns(operations, nowMs)
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
+      getPlanContext: (userId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .getPlanContext(nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getPreparedSource: (userId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .getPreparedSource(nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      getPlannedForRun: (userId, runId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .getPlannedForRun(runId, nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+    });
+
     const apiBackendFor = (context: Context.Context<RuntimeContext>): ApiBackend => ({
       tiles: makeTileBackend(mapTilesStoreFor(context), tilesConfig),
       routing,
+      plan: planBackendFor(context),
       auth: makePasskeyAuthService(accountsSqlFor(context), authConfig),
       accountsSql: accountsSqlFor(context),
       mcpTokens: makeMcpTokenService(accountsSqlFor(context)),
@@ -467,10 +534,6 @@ export default class Api extends Cloudflare.Worker<Api>()(
         ),
       migrate: (userId, targetVersion) =>
         userStores.getByName(userId).migrate(targetVersion).pipe(Effect.provideContext(context)),
-      putWorkout: (userId, input) =>
-        userStores.getByName(userId).putWorkout(input).pipe(Effect.provideContext(context)),
-      putPlannedRun: (userId, input) =>
-        userStores.getByName(userId).putPlannedRun(input).pipe(Effect.provideContext(context)),
       snapshot: (userId, targetVersion) =>
         userStores.getByName(userId).snapshot(targetVersion).pipe(Effect.provideContext(context)),
     });

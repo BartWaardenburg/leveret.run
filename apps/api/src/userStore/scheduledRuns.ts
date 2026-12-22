@@ -1,0 +1,521 @@
+/**
+ * The scheduled runs of one runner (ADR 0011). A run holds a snapshot of its
+ * workout and no foreign key, so it outlives the workout and the route.
+ * Every write goes through a batch, which the store applies as a whole.
+ */
+import {
+  type PutScheduledRunRequest,
+  type ScheduledRunOperation,
+  ScheduledRunStatus,
+  type StoredScheduledRun,
+  WorkoutSource,
+} from "@leveret/contract/ScheduledRuns";
+import type { Workout } from "@leveret/contract/Workout";
+import { instantiate } from "@leveret/workouts/catalogue/index";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { effectiveCpWatts } from "../plan/effectiveCp.ts";
+import { addDays, isCalendarDate, localDateOf } from "../time/localDate.ts";
+import { encodeJsonField, getSettings } from "./entities.ts";
+import {
+  type ApplyScheduledRunsResult,
+  type DateRange,
+  type PlanContext,
+  type PlannedRouteLine,
+  type PlannedSource,
+  type PreparedSource,
+  PlanWriteError,
+  type UserStoreError,
+  type UserStoreMigrationError,
+  type UserStoreSql,
+} from "./schema.ts";
+import {
+  decodeRow,
+  incrementChangeSeq,
+  latestFittedCpWatts,
+  migrateStore,
+  readCpHistory,
+  readMetaInteger,
+  readTimeZone,
+} from "./store.ts";
+import { readWorkout, WorkoutJson } from "./workouts.ts";
+
+/** The number of days after today that the watch gets. */
+const PREPARED_DAYS_AHEAD = 6;
+
+/** The window of the average speed of the runner. */
+const SPEED_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
+
+const SourceJson = Schema.fromJsonString(WorkoutSource);
+
+const RawScheduledRunRow = Schema.Struct({
+  id: Schema.String,
+  date: Schema.String,
+  source_json: SourceJson,
+  workout_revision: Schema.NullOr(Schema.Finite),
+  workout_json: WorkoutJson,
+  route_id: Schema.NullOr(Schema.String),
+  status: ScheduledRunStatus,
+  run_id: Schema.NullOr(Schema.String),
+  revision: Schema.Finite,
+  updated_at: Schema.Finite,
+  change_seq: Schema.Finite,
+});
+
+const RawRouteLineRow = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  distance_m: Schema.Finite,
+  polyline: Schema.String,
+  watch_polyline: Schema.String,
+});
+
+const RawSpeedRow = Schema.Struct({
+  distance_m: Schema.NullOr(Schema.Finite),
+  duration_sec: Schema.NullOr(Schema.Finite),
+});
+
+const decodeScheduledRun = (raw: unknown): Effect.Effect<StoredScheduledRun, UserStoreError> =>
+  Effect.map(decodeRow(RawScheduledRunRow, "scheduledRuns.row", raw), (row) => ({
+    id: row.id,
+    date: row.date,
+    source: row.source_json,
+    workout: row.workout_json,
+    workoutRevision: row.workout_revision,
+    routeId: row.route_id,
+    status: row.status,
+    runId: row.run_id,
+    revision: row.revision,
+    updatedAt: row.updated_at,
+    changeSeq: row.change_seq,
+  }));
+
+const readScheduledRun = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+): Effect.Effect<StoredScheduledRun | null, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const first = Arr.head(yield* sql.exec("SELECT * FROM scheduled_runs WHERE id = ?", [id]));
+    return Option.isNone(first) ? null : yield* decodeScheduledRun(first.value);
+  });
+
+const conflict = (id: string): PlanWriteError =>
+  new PlanWriteError({
+    code: "conflict",
+    message: `Scheduled run ${id} changed since this client read it. Read it again.`,
+  });
+
+const invalid = (id: string, message: string): PlanWriteError =>
+  new PlanWriteError({ code: "invalid", message: `Scheduled run ${id}: ${message}` });
+
+/** The recorded run after a write. An absent `runId` keeps the link. */
+const nextRunId = (
+  request: PutScheduledRunRequest,
+  stored: StoredScheduledRun | null,
+): string | null => (request.runId === undefined ? (stored?.runId ?? null) : request.runId);
+
+/** Tells if a write keeps the day, the route and the source of a scheduled run. */
+const keepsPlan = (request: PutScheduledRunRequest, stored: StoredScheduledRun): boolean =>
+  request.date === stored.date &&
+  request.routeId === stored.routeId &&
+  Equal.equals(request.source, stored.source);
+
+/**
+ * Tells if a write asks for what the store already holds. A linked run is
+ * `done` for both statuses of a request that names the link. A request that
+ * names no link and skips the run asks for a change.
+ */
+const isSameContent = (request: PutScheduledRunRequest, stored: StoredScheduledRun): boolean => {
+  const sameStatus =
+    stored.runId === null
+      ? request.status === stored.status
+      : request.runId !== undefined || request.status === "planned";
+  return sameStatus && nextRunId(request, stored) === stored.runId && keepsPlan(request, stored);
+};
+
+/** The snapshot of a scheduled run and the revision of the saved workout in it. */
+interface Snapshot {
+  readonly workout: Workout;
+  readonly workoutRevision: number | null;
+}
+
+/** The snapshot of a source that the scheduled run did not have before. */
+const snapshotOf = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  source: WorkoutSource,
+): Effect.Effect<Snapshot, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (source.type === "template") {
+      const workout = yield* instantiate(source.templateId, source.values).pipe(
+        Effect.mapError((error) => invalid(id, error.message)),
+      );
+      return { workout, workoutRevision: null };
+    }
+    const saved = yield* readWorkout(sql, source.workoutId);
+    return saved === null || saved.deleted
+      ? yield* invalid(id, `workout ${source.workoutId} does not exist.`)
+      : { workout: saved.workout, workoutRevision: saved.revision };
+  });
+
+/**
+ * The snapshot of an unchanged source. A run that follows its workout takes
+ * the current workout. A deleted workout leaves the snapshot as it is.
+ */
+const keptSnapshot = <R>(
+  sql: UserStoreSql<R>,
+  stored: StoredScheduledRun,
+  followsWorkout: boolean,
+): Effect.Effect<Snapshot, UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (stored.source.type === "template" || !followsWorkout) {
+      return stored;
+    }
+    const saved = yield* readWorkout(sql, stored.source.workoutId);
+    return saved === null || saved.deleted
+      ? stored
+      : { workout: saved.workout, workoutRevision: saved.revision };
+  });
+
+const assertRoute = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  routeId: string | null,
+): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (routeId === null) {
+      return;
+    }
+    const rows = yield* sql.exec("SELECT id FROM routes WHERE id = ?", [routeId]);
+    if (rows.length === 0) {
+      return yield* invalid(id, `route ${routeId} does not exist.`);
+    }
+  });
+
+const assertRunIsFree = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  runId: string | null,
+): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (runId === null) {
+      return;
+    }
+    const runs = yield* sql.exec("SELECT id FROM runs WHERE id = ?", [runId]);
+    if (runs.length === 0) {
+      return yield* invalid(id, `run ${runId} does not exist.`);
+    }
+    const linked = yield* sql.exec("SELECT id FROM scheduled_runs WHERE run_id = ? AND id <> ?", [
+      runId,
+      id,
+    ]);
+    if (linked.length > 0) {
+      return yield* invalid(id, `run ${runId} already completed another scheduled run.`);
+    }
+  });
+
+/** Checks a write that is not stale: the day, the route, the recorded run and a done run. */
+const assertValid = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  request: PutScheduledRunRequest,
+  stored: StoredScheduledRun | null,
+): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (!isCalendarDate(request.date)) {
+      return yield* invalid(id, `${request.date} is not a day of the calendar.`);
+    }
+    const isDone = stored !== null && stored.runId !== null;
+    if (isDone && (request.runId === undefined || !keepsPlan(request, stored))) {
+      return yield* invalid(id, "a done run can change only its recorded run.");
+    }
+    yield* assertRoute(sql, id, request.routeId);
+    yield* assertRunIsFree(sql, id, nextRunId(request, stored));
+  });
+
+/** Moves the plan link of the recorded runs with the scheduled run. */
+const moveRunLink = <R>(
+  sql: UserStoreSql<R>,
+  scheduledRunId: string,
+  from: string | null,
+  to: string | null,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (from === to) {
+      return;
+    }
+    yield* sql.exec("UPDATE runs SET scheduled_run_id = NULL, change_seq = ? WHERE id = ?", [
+      changeSeq,
+      from,
+    ]);
+    yield* sql.exec("UPDATE runs SET scheduled_run_id = ?, change_seq = ? WHERE id = ?", [
+      scheduledRunId,
+      changeSeq,
+      to,
+    ]);
+  });
+
+/** The snapshot of a write: the kept one for an unchanged source, and else a new one. */
+const nextSnapshot = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  request: PutScheduledRunRequest,
+  stored: StoredScheduledRun | null,
+  isPlanned: boolean,
+  nowMs: number,
+): Effect.Effect<Snapshot, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    if (stored === null || !Equal.equals(request.source, stored.source)) {
+      return yield* snapshotOf(sql, id, request.source);
+    }
+    const today = localDateOf(nowMs, yield* readTimeZone(sql));
+    return yield* keptSnapshot(sql, stored, isPlanned && request.date >= today);
+  });
+
+const writeScheduledRun = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  request: PutScheduledRunRequest,
+  stored: StoredScheduledRun | null,
+  nowMs: number,
+): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    const runId = nextRunId(request, stored);
+    const status = runId === null ? request.status : "done";
+    const snapshot = yield* nextSnapshot(sql, id, request, stored, status === "planned", nowMs);
+    const changeSeq = yield* incrementChangeSeq(sql);
+    yield* sql.exec(
+      `INSERT INTO scheduled_runs (
+        id, date, source_json, workout_id, workout_revision, workout_json, route_id,
+        status, run_id, revision, created_at, updated_at, change_seq
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        date = excluded.date,
+        source_json = excluded.source_json,
+        workout_id = excluded.workout_id,
+        workout_revision = excluded.workout_revision,
+        workout_json = excluded.workout_json,
+        route_id = excluded.route_id,
+        status = excluded.status,
+        run_id = excluded.run_id,
+        revision = excluded.revision,
+        updated_at = excluded.updated_at,
+        change_seq = excluded.change_seq`,
+      [
+        id,
+        request.date,
+        yield* encodeJsonField(SourceJson, "putScheduledRun.source", request.source),
+        request.source.type === "saved" ? request.source.workoutId : null,
+        snapshot.workoutRevision,
+        yield* encodeJsonField(WorkoutJson, "putScheduledRun.workout", snapshot.workout),
+        request.routeId,
+        status,
+        runId,
+        (stored?.revision ?? 0) + 1,
+        nowMs,
+        nowMs,
+        changeSeq,
+      ],
+    );
+    yield* moveRunLink(sql, id, stored?.runId ?? null, runId, changeSeq);
+  });
+
+/** Creates or changes one run. A repeat of a write that landed changes nothing. */
+const putOne = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  request: PutScheduledRunRequest,
+  nowMs: number,
+): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    const stored = yield* readScheduledRun(sql, id);
+    if (stored !== null && isSameContent(request, stored)) {
+      return;
+    }
+    if (request.baseRevision !== (stored?.revision ?? null)) {
+      return yield* conflict(id);
+    }
+    yield* assertValid(sql, id, request, stored);
+    yield* writeScheduledRun(sql, id, request, stored, nowMs);
+  });
+
+/** Deletes one run. A missing run is a repeat of a delete that landed. */
+const deleteOne = <R>(
+  sql: UserStoreSql<R>,
+  id: string,
+  baseRevision: number,
+): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
+  Effect.gen(function* () {
+    const stored = yield* readScheduledRun(sql, id);
+    if (stored === null) {
+      return;
+    }
+    if (stored.revision !== baseRevision) {
+      return yield* conflict(id);
+    }
+    const changeSeq = yield* incrementChangeSeq(sql);
+    yield* moveRunLink(sql, id, stored.runId, null, changeSeq);
+    yield* sql.exec("DELETE FROM scheduled_runs WHERE id = ?", [id]);
+  });
+
+/**
+ * Applies the operations in order, or none of them. The answer holds the
+ * final state of each run that an operation named.
+ */
+export const applyScheduledRuns = <R>(
+  sql: UserStoreSql<R>,
+  operations: ReadonlyArray<ScheduledRunOperation>,
+  nowMs: number,
+): Effect.Effect<
+  ApplyScheduledRunsResult,
+  PlanWriteError | UserStoreError | UserStoreMigrationError,
+  R
+> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      yield* migrateStore(sql);
+      for (const operation of operations) {
+        yield* operation.type === "put"
+          ? putOne(sql, operation.id, operation.run, nowMs)
+          : deleteOne(sql, operation.id, operation.baseRevision);
+      }
+      const runs: Array<StoredScheduledRun> = [];
+      const deletedIds: Array<string> = [];
+      for (const id of Arr.dedupe(Arr.map(operations, (operation) => operation.id))) {
+        const run = yield* readScheduledRun(sql, id);
+        if (run === null) {
+          deletedIds.push(id);
+        } else {
+          runs.push(run);
+        }
+      }
+      return { runs, deletedIds, changeSeq: yield* readMetaInteger(sql, "change_seq") };
+    }),
+  );
+
+/** Lists the scheduled runs of a date range, or all of them, by date and then by identifier. */
+export const listScheduledRuns = <R>(
+  sql: UserStoreSql<R>,
+  range: DateRange | null,
+): Effect.Effect<ReadonlyArray<StoredScheduledRun>, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    yield* migrateStore(sql);
+    const rows =
+      range === null
+        ? yield* sql.exec("SELECT * FROM scheduled_runs ORDER BY date ASC, id ASC")
+        : yield* sql.exec(
+            "SELECT * FROM scheduled_runs WHERE date >= ? AND date <= ? ORDER BY date ASC, id ASC",
+            [range.from, range.to],
+          );
+    return yield* Effect.forEach(rows, (raw) => decodeScheduledRun(raw));
+  });
+
+const readSpeedMps = <R>(
+  sql: UserStoreSql<R>,
+  nowMs: number,
+): Effect.Effect<number | null, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const first = Arr.head(
+      yield* sql.exec(
+        `SELECT SUM(distance_m) AS distance_m, SUM(duration_sec) AS duration_sec
+         FROM runs WHERE started_at >= ? AND distance_m > 0`,
+        [nowMs - SPEED_WINDOW_MS],
+      ),
+    );
+    if (Option.isNone(first)) {
+      return null;
+    }
+    const row = yield* decodeRow(RawSpeedRow, "readSpeedMps", first.value);
+    return row.distance_m === null || row.duration_sec === null || row.duration_sec <= 0
+      ? null
+      : row.distance_m / row.duration_sec;
+  });
+
+/** Reads what the compile and the totals of a workout need to know of the runner. */
+export const getPlanContext = <R>(
+  sql: UserStoreSql<R>,
+  nowMs: number,
+): Effect.Effect<PlanContext, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    const settings = yield* getSettings(sql);
+    return {
+      timeZone: settings.timeZone,
+      today: localDateOf(nowMs, settings.timeZone),
+      cpWatts: effectiveCpWatts(settings, latestFittedCpWatts(yield* readCpHistory(sql))),
+      speedMps: yield* readSpeedMps(sql, nowMs),
+    };
+  });
+
+const readRouteLine = <R>(
+  sql: UserStoreSql<R>,
+  routeId: string,
+): Effect.Effect<PlannedRouteLine | null, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const first = Arr.head(
+      yield* sql.exec(
+        "SELECT id, name, distance_m, polyline, watch_polyline FROM routes WHERE id = ?",
+        [routeId],
+      ),
+    );
+    if (Option.isNone(first)) {
+      return null;
+    }
+    const row = yield* decodeRow(RawRouteLineRow, "readRouteLine", first.value);
+    return {
+      id: row.id,
+      name: row.name,
+      distanceM: row.distance_m,
+      polyline: row.polyline,
+      watchPolyline: row.watch_polyline,
+    };
+  });
+
+/** Reads the planned runs from today to 6 days ahead, and each route that they use one time. */
+export const getPreparedSource = <R>(
+  sql: UserStoreSql<R>,
+  nowMs: number,
+): Effect.Effect<PreparedSource, UserStoreError | UserStoreMigrationError, R> =>
+  sql.transaction(
+    Effect.gen(function* () {
+      const context = yield* getPlanContext(sql, nowMs);
+      const listed = yield* listScheduledRuns(sql, {
+        from: context.today,
+        to: addDays(context.today, PREPARED_DAYS_AHEAD),
+      });
+      const runs = Arr.filter(listed, (run) => run.status === "planned");
+      const routeIds = Arr.dedupe(
+        Arr.filter(
+          Arr.map(runs, (run) => run.routeId),
+          (routeId) => routeId !== null,
+        ),
+      );
+      const routes = yield* Effect.forEach(routeIds, (routeId) => readRouteLine(sql, routeId));
+      return { context, runs, routes: Arr.filter(routes, (route) => route !== null) };
+    }),
+  );
+
+/** Reads the scheduled run that a recorded run completed, or `null`. */
+export const getPlannedForRun = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  nowMs: number,
+): Effect.Effect<PlannedSource | null, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    yield* migrateStore(sql);
+    const first = Arr.head(
+      yield* sql.exec("SELECT * FROM scheduled_runs WHERE run_id = ?", [runId]),
+    );
+    if (Option.isNone(first)) {
+      return null;
+    }
+    const run = yield* decodeScheduledRun(first.value);
+    return {
+      context: yield* getPlanContext(sql, nowMs),
+      run,
+      route: run.routeId === null ? null : yield* readRouteLine(sql, run.routeId),
+    };
+  });

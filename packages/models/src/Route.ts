@@ -423,6 +423,36 @@ export const simplifyPolyline = <P extends GeoPoint>(
   return kept;
 };
 
+/** A simplified line and the largest distance of a source point to it, in metres. */
+export interface LimitedLine<P extends GeoPoint> {
+  readonly points: ReadonlyArray<P>;
+  readonly toleranceM: number;
+}
+
+/** The factor between two tolerances of `simplifyToLimit`. */
+const TOLERANCE_STEP = 1.5;
+
+/**
+ * A line with at most `maxPoints` points, and never fewer than its two ends.
+ * The tolerance starts at `toleranceM` and grows in steps until the line
+ * fits. Each step starts from the source, so the final tolerance holds for
+ * each source point.
+ */
+export const simplifyToLimit = <P extends GeoPoint>(
+  points: ReadonlyArray<P>,
+  maxPoints: number,
+  toleranceM = WATCH_TOLERANCE_M,
+): LimitedLine<P> => {
+  const limit = Math.max(2, maxPoints);
+  let tolerance = toleranceM;
+  let line = simplifyPolyline(points, tolerance);
+  while (line.length > limit) {
+    tolerance *= TOLERANCE_STEP;
+    line = simplifyPolyline(points, tolerance);
+  }
+  return { points: line, toleranceM: tolerance };
+};
+
 /** The profile samples of a line: the distance along it at each point with a known elevation. */
 export const elevationSamples = (
   points: ReadonlyArray<ElevatedPoint>,

@@ -82,9 +82,52 @@ Each step writes with a condition, so a replay is safe.
 - The watch shows the time of the last sync, so the runner can see at home that the run is there.
 - A prepared run never changes after the start. An edit on the server makes a new revision.
 
+### The two prepared run documents
+
+| Endpoint             | Reader                       | Content                                                                                           |
+| -------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `GET /runs/next`     | Watch builds without routes  | Version 1: the compiled runs. A closed schema, so the document never gets a new key.              |
+| `GET /prepared-runs` | Watch builds with routes     | Version 2: the compiled runs, their planned totals, and each route one time. Open to new keys.    |
+
+- Both documents hold the planned runs from today to 6 days later. The day is the calendar day in the time zone of the settings.
+- The identifier of a prepared run is `sr.<scheduledRunId>.<revision>`. An edit or a move gives a new identifier.
+- A run without a power target needs no critical power. A run with one is absent until the critical power is known.
+- A route line has at most 1 500 points. Its hash is the first 16 characters of the SHA-256 of the line.
+
+### From the phone to the watch
+
+- The application context holds the bodies of both documents. The body of version 2 has an empty `routes` array.
+- A context has at most 60 000 bytes. The phone removes the last runs from both documents in step until the context fits.
+- Each route goes as one file with `transferFile`. Its metadata has the kind `route`, the route identifier and the hash.
+- The watch reports the route hashes that it holds. The phone sends a missing hash one time, and again after 10 minutes without a report.
+- A watch build that reports no route hashes gets no route file.
+
 ### Edits and conflicts
 
 The server owns each document. The web and the phone edit online. The watch does not edit: it reads prepared runs and writes recordings. So no merge of offline edits is necessary.
+
+Each saved workout and each scheduled run has a revision. The client makes the identifier, and each write names the revision that it starts from (`baseRevision`).
+
+| Stored row       | `baseRevision`           | Content of the request | Result                              |
+| ---------------- | ------------------------ | ---------------------- | ----------------------------------- |
+| None             | `null`                   | Any                    | The server creates revision 1       |
+| None             | A number                 | Any                    | 409                                 |
+| Present          | Any                      | Equal to the row       | 200, and the server writes nothing  |
+| Present          | The stored revision      | Different              | The revision goes up by one         |
+| Present          | `null` or another number | Different              | 409                                 |
+
+- The equal content rule makes a retry safe after a lost answer.
+- A batch of scheduled run writes is one transaction. One refused operation refuses the batch.
+- A delete of a scheduled run that does not exist gives 200. A delete with an old revision gives 409.
+
+### The link of a recording to its scheduled run
+
+The recording header names the prepared run. The ingest reads the scheduled run identifier from it and ignores the revision, so an edit after the start of the run does not break the link.
+
+- The first recording links the scheduled run and makes it `done`. Another recording changes nothing.
+- A done run accepts only a change of its link.
+- A delete of the recording makes the scheduled run `planned` again. A delete of the scheduled run keeps the recording.
+- A delete of a route removes it from the scheduled runs and raises their revisions.
 
 ## Why
 

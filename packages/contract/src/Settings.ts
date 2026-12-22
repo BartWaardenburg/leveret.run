@@ -43,6 +43,18 @@ export const CpMode = Schema.Literals(["auto", "manual"]).annotate({
 
 export type CpMode = typeof CpMode.Type;
 
+/** The number of boundaries between the power zones. */
+export const ZONE_BOUNDARY_COUNT = 4;
+
+/** The lowest zone boundary in percent of CP. */
+export const MIN_ZONE_BOUNDARY_PCT = 40;
+
+/** The highest zone boundary in percent of CP. */
+export const MAX_ZONE_BOUNDARY_PCT = 130;
+
+/** The zone boundaries of a runner who never changed them, in percent of CP. */
+export const DEFAULT_ZONE_BOUNDARIES_PCT: ReadonlyArray<number> = [75, 85, 93, 100];
+
 /** Stored per-user preferences and CP configuration. */
 export const UserSettings = Schema.Struct({
   distanceUnit: DistanceUnit,
@@ -52,6 +64,10 @@ export const UserSettings = Schema.Struct({
   autoPauseEasy: Schema.Boolean,
   cpMode: CpMode,
   manualCpWatts: Schema.NullOr(PositiveWatts),
+  /** The IANA name of the time zone that gives "today" and the day of a run. */
+  timeZone: Schema.NonEmptyString,
+  /** The four boundaries between the five power zones in percent of CP, in rising order. */
+  zoneBoundariesPct: Schema.Array(Schema.Finite),
   changeSeq: Schema.Int,
 }).annotate({ identifier: "UserSettings" });
 
@@ -74,6 +90,10 @@ export const UpdateSettingsRequest = Schema.Struct({
   autoPauseEasy: Schema.optional(Schema.Boolean),
   cpMode: Schema.optional(CpMode),
   manualCpWatts: Schema.optional(Schema.NullOr(PositiveWatts)),
+  /** A name that the server does not know gives 400. */
+  timeZone: Schema.optional(Schema.NonEmptyString),
+  /** Four values from `MIN_ZONE_BOUNDARY_PCT` to `MAX_ZONE_BOUNDARY_PCT` in rising order, else 400. */
+  zoneBoundariesPct: Schema.optional(Schema.Array(Schema.Finite)),
 }).annotate({ identifier: "UpdateSettingsRequest" });
 
 export type UpdateSettingsRequest = typeof UpdateSettingsRequest.Type;

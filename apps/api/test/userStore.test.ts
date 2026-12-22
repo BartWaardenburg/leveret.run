@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -18,234 +17,124 @@ import {
   updateSettings,
   updateShoe,
 } from "../src/userStore/entities.ts";
-import {
-  LATEST_SCHEMA_VERSION,
-  type SqlParam,
-  type SqlRow,
-  UserStoreError,
-  type UserStoreSql,
-} from "../src/userStore/schema.ts";
+import { applyScheduledRuns } from "../src/userStore/scheduledRuns.ts";
+import { LATEST_SCHEMA_VERSION } from "../src/userStore/schema.ts";
 import {
   deleteRun,
   getFitnessReport,
   getRun,
   listRuns,
   migrateStore,
-  putPlannedRun,
-  putWorkout,
+  purgeUserStoreData,
   readSnapshot,
   recordRun,
   recordWatchRecording,
   updateRun,
 } from "../src/userStore/store.ts";
-
-const SqlCellSchema = Schema.Union([
-  Schema.String,
-  Schema.Finite,
-  Schema.Null,
-  Schema.instanceOf(ArrayBuffer),
-]);
-const SqlRowSchema = Schema.Record(Schema.String, SqlCellSchema);
-
-const toSqliteValue = (param: SqlParam): string | number | null | Uint8Array =>
-  param instanceof ArrayBuffer ? new Uint8Array(param) : param;
-
-const memorySql = (db: DatabaseSync): UserStoreSql => {
-  let depth = 0;
-  return {
-    exec: (query, params = []) =>
-      Effect.gen(function* () {
-        const rawRows = yield* Effect.try({
-          try: () => {
-            const stmt = db.prepare(query);
-            const bound = Arr.map(params, toSqliteValue);
-            return stmt.columns().length > 0 ? stmt.all(...bound) : (stmt.run(...bound), []);
-          },
-          catch: (error) =>
-            new UserStoreError({
-              operation: "sqlite.exec",
-              message: String(error),
-            }),
-        });
-        const decoded: Array<SqlRow> = [];
-        for (const raw of rawRows) {
-          const row = yield* Schema.decodeUnknownEffect(SqlRowSchema)(raw).pipe(
-            Effect.mapError(
-              (error) =>
-                new UserStoreError({
-                  operation: "sqlite.decode",
-                  message: String(error),
-                }),
-            ),
-          );
-          decoded.push(row);
-        }
-        return decoded;
-      }),
-    transaction: (effect) =>
-      Effect.acquireUseRelease(
-        Effect.try({
-          try: () => {
-            const name = `sp_${depth}`;
-            depth += 1;
-            db.exec(depth === 1 ? "BEGIN" : `SAVEPOINT ${name}`);
-            return { depthAtEntry: depth, name };
-          },
-          catch: (error) =>
-            new UserStoreError({
-              operation: "sqlite.begin",
-              message: String(error),
-            }),
-        }),
-        () => effect,
-        ({ depthAtEntry, name }, exit) =>
-          Effect.sync(() => {
-            depth = depthAtEntry - 1;
-            if (exit._tag === "Success") {
-              db.exec(depthAtEntry === 1 ? "COMMIT" : `RELEASE SAVEPOINT ${name}`);
-            } else {
-              db.exec(depthAtEntry === 1 ? "ROLLBACK" : `ROLLBACK TO SAVEPOINT ${name}`);
-            }
-          }),
-      ),
-  };
-};
+import { putWorkout } from "../src/userStore/workouts.ts";
+import { repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
+import { runInput } from "./support/runs.ts";
+import { makeMemorySql, openMemoryStore } from "./support/userStore.ts";
 
 describe("user store SQLite migrations and change counter", () => {
-  it.effect(
-    "upgrades a v1 store to v2 on access, preserves rows, and keeps change_seq monotonic",
-    () =>
-      Effect.gen(function* () {
-        const db = yield* Effect.acquireRelease(
-          Effect.sync(() => new DatabaseSync(":memory:")),
-          (opened) =>
-            Effect.sync(() => {
-              opened.close();
-            }),
-        );
-        const sql = memorySql(db);
+  it.effect("upgrades a new store step by step and keeps change_seq", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      expect(yield* migrateStore(sql, 1)).toEqual({ previousVersion: 0, currentVersion: 1 });
+      expect(yield* readSnapshot(sql, 2)).toEqual({ schemaVersion: 2, changeSeq: 0 });
+      yield* updateSettings(sql, { distanceUnit: "mi" });
+      expect(yield* readSnapshot(sql)).toEqual({
+        schemaVersion: LATEST_SCHEMA_VERSION,
+        changeSeq: 1,
+      });
+      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 10, currentVersion: 10 });
+    }).pipe(Effect.scoped),
+  );
 
-        const init = yield* migrateStore(sql, 1);
-        expect(init).toEqual({ previousVersion: 0, currentVersion: 1 });
+  it.effect("migrates a version 9 store with runs and keeps every run value", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* migrateStore(sql, 9);
+      yield* sql.exec(
+        "INSERT INTO workouts (id, title, created_at, change_seq) VALUES ('w-1', 'Old', 1, 1)",
+      );
+      yield* sql.exec(
+        "INSERT INTO planned_runs (id, workout_id, scheduled_at, change_seq) VALUES ('p-1', 'w-1', 2, 2)",
+      );
+      yield* sql.exec(
+        "INSERT INTO user_settings (id, distance_unit, cp_mode, manual_cp_watts, change_seq) VALUES (1, 'mi', 'manual', 290, 3)",
+      );
+      const startedAt = Date.parse("2026-10-18T22:30:00.000Z");
+      yield* sql.exec(
+        `INSERT INTO runs (
+          id, source_id, filename, started_at, duration_sec, distance_m, load, signature_64,
+          sample_object_key, sample_sha256, original_object_key, original_sha256, change_seq,
+          title, note, effort
+        ) VALUES ('old-run', 'fit:1', 'old.fit', ?, 1800, 6000, 42.5, ?, 's', 's', 'o', 'o', 4,
+          'Evening', 'Wind', 3)`,
+        [startedAt, '{"paceSecPerKm":[300],"heartRateBpm":[150]}'],
+      );
+      yield* sql.exec(
+        "INSERT INTO run_best_powers (run_id, duration_sec, watts) VALUES ('old-run', 300, 310)",
+      );
+      yield* sql.exec(
+        "INSERT INTO best_efforts (run_id, distance_m, elapsed_seconds, date) VALUES ('old-run', 1000, 240, '2026-10-18')",
+      );
+      yield* sql.exec(
+        "INSERT INTO cp_history (id, date, run_id, change_seq) VALUES ('cp:old-run', '2026-10-18', 'old-run', 4)",
+      );
+      yield* sql.exec(
+        "INSERT INTO fitness_daily (date, load, fitness, fatigue, form, change_seq) VALUES ('2026-10-18', 42.5, 1, 6, -5, 4)",
+      );
+      yield* sql.exec("UPDATE store_meta SET value = 4 WHERE key = 'change_seq'");
 
-        const firstWrite = yield* putWorkout(sql, {
-          id: "w-1",
-          title: "Easy 8k",
-          createdAt: 1_700_000_000_000,
-          targetVersion: 1,
-        });
-        expect(firstWrite).toEqual({ schemaVersion: 1, changeSeq: 1 });
+      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 9, currentVersion: 10 });
 
-        const secondWrite = yield* putPlannedRun(sql, {
-          id: "pr-1",
-          workoutId: "w-1",
-          scheduledAt: 1_700_086_400_000,
-          targetVersion: 1,
-        });
-        expect(secondWrite).toEqual({ schemaVersion: 1, changeSeq: 2 });
-
-        const v1Snapshot = yield* readSnapshot(sql, 1);
-        expect(v1Snapshot).toEqual({
-          schemaVersion: 1,
-          changeSeq: 2,
-          workouts: [
-            {
-              id: "w-1",
-              title: "Easy 8k",
-              createdAt: 1_700_000_000_000,
-              changeSeq: 1,
-            },
-          ],
-          plannedRuns: [
-            {
-              id: "pr-1",
-              workoutId: "w-1",
-              scheduledAt: 1_700_086_400_000,
-              changeSeq: 2,
-            },
-          ],
-        });
-
-        const upgraded = yield* readSnapshot(sql, 2);
-        expect(upgraded).toEqual({
-          schemaVersion: 2,
-          changeSeq: 2,
-          workouts: [
-            {
-              id: "w-1",
-              title: "Easy 8k",
-              createdAt: 1_700_000_000_000,
-              family: "easy",
-              changeSeq: 1,
-            },
-          ],
-          plannedRuns: [
-            {
-              id: "pr-1",
-              workoutId: "w-1",
-              scheduledAt: 1_700_086_400_000,
-              changeSeq: 2,
-            },
-          ],
-        });
-
-        const upgradedLatest = yield* readSnapshot(sql, LATEST_SCHEMA_VERSION);
-        expect(upgradedLatest.schemaVersion).toBe(9);
-        expect(upgradedLatest.changeSeq).toBe(2);
-        expect(upgradedLatest.workouts).toEqual(upgraded.workouts);
-
-        const thirdWrite = yield* putWorkout(sql, {
-          id: "w-2",
-          title: "6x1k intervals",
-          createdAt: 1_700_172_800_000,
-          family: "reps",
-        });
-        expect(thirdWrite).toEqual({ schemaVersion: 9, changeSeq: 3 });
-
-        const finalSnapshot = yield* readSnapshot(sql);
-        expect(finalSnapshot.changeSeq).toBe(3);
-        expect(finalSnapshot.workouts).toHaveLength(2);
-        expect(finalSnapshot.workouts[1]?.family).toBe("reps");
-      }).pipe(Effect.scoped),
+      expect(yield* getRun(sql, "old-run")).toMatchObject({
+        id: "old-run",
+        startedAt,
+        load: 42.5,
+        title: "Evening",
+        note: "Wind",
+        effort: 3,
+        bestPowers: [{ durationSec: 300, watts: 310 }],
+        timeZone: "UTC",
+        localDate: "2026-10-18",
+        changeSeq: 4,
+      });
+      expect(yield* getSettings(sql)).toMatchObject({
+        distanceUnit: "mi",
+        cpMode: "manual",
+        manualCpWatts: 290,
+        timeZone: "UTC",
+        zoneBoundariesPct: [75, 85, 93, 100],
+      });
+      expect((yield* getFitnessReport(sql)).series).toHaveLength(1);
+      expect(yield* sql.exec("SELECT * FROM workouts")).toEqual([]);
+      expect(yield* sql.exec("SELECT * FROM scheduled_runs")).toEqual([]);
+      expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE name = 'planned_runs'")).toEqual(
+        [],
+      );
+    }).pipe(Effect.scoped),
   );
 
   it.effect(
-    "keeps one row, preserves family on omitted update, and advances change_seq on repeated writes",
+    "purges a store with a workout, a scheduled run and a recording to an empty store",
     () =>
       Effect.gen(function* () {
-        const db = yield* Effect.acquireRelease(
-          Effect.sync(() => new DatabaseSync(":memory:")),
-          (opened) =>
-            Effect.sync(() => {
-              opened.close();
-            }),
+        const sql = yield* openMemoryStore;
+        yield* putWorkout(sql, "w-1", workoutRequest(repeatWorkout("w-1", 5), null), 1);
+        yield* applyScheduledRuns(
+          sql,
+          [{ type: "put", id: "s-1", run: runRequest("2026-12-21", null) }],
+          1,
         );
-        const sql = memorySql(db);
-
-        const first = yield* putWorkout(sql, {
-          id: "w-repeat",
-          title: "5x1k",
-          createdAt: 1_700_000_000_000,
-          family: "reps",
-        });
-        const second = yield* putWorkout(sql, {
-          id: "w-repeat",
-          title: "5x1k",
-          createdAt: 1_700_000_000_000,
-        });
-
-        expect(first).toEqual({ schemaVersion: 9, changeSeq: 1 });
-        expect(second).toEqual({ schemaVersion: 9, changeSeq: 2 });
-
-        const snapshot = yield* readSnapshot(sql);
-        expect(snapshot.workouts).toHaveLength(1);
-        expect(snapshot.workouts[0]).toEqual({
-          id: "w-repeat",
-          title: "5x1k",
-          createdAt: 1_700_000_000_000,
-          family: "reps",
-          changeSeq: 2,
-        });
+        yield* recordWatchRecording(
+          sql,
+          runInput("run-1", "2026-12-21T08:00:00Z", { preparedRunId: "sr.s-1.1" }),
+        );
+        expect(yield* purgeUserStoreData(sql)).toEqual({ runs: 1 });
+        expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -258,7 +147,7 @@ describe("user store SQLite migrations and change counter", () => {
             opened.close();
           }),
       );
-      const sql = memorySql(db);
+      const sql = makeMemorySql(db);
       const result = yield* Effect.result(migrateStore(sql, 99));
       expect(result._tag).toBe("Failure");
     }).pipe(Effect.scoped),
@@ -275,7 +164,7 @@ describe("user store SQLite migrations and change counter", () => {
               opened.close();
             }),
         );
-        const sql = memorySql(db);
+        const sql = makeMemorySql(db);
 
         const emptySignature64 = {
           paceSecPerKm: Array.from({ length: 64 }, () => 285),
@@ -405,7 +294,7 @@ describe("user store SQLite migrations and change counter", () => {
               opened.close();
             }),
         );
-        const sql = memorySql(db);
+        const sql = makeMemorySql(db);
 
         const emptySignature64 = {
           paceSecPerKm: Array.from({ length: 64 }, () => 280),
@@ -502,7 +391,7 @@ describe("user store SQLite migrations and change counter", () => {
             opened.close();
           }),
       );
-      const sql = memorySql(db);
+      const sql = makeMemorySql(db);
 
       const shoe = yield* createShoe(sql, "shoe-1", {
         brand: "Nike",
@@ -646,7 +535,7 @@ describe("user store SQLite migrations and change counter", () => {
             opened.close();
           }),
       );
-      const sql = memorySql(db);
+      const sql = makeMemorySql(db);
 
       const route = yield* createRoute(sql, "route-1", {
         name: "Amstel loop",

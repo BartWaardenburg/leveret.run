@@ -4,7 +4,14 @@
  */
 import type { PutTrainingPlanRequest } from "@leveret/contract/Plan";
 import type { RunSummary } from "@leveret/contract/Runs";
+import {
+  MAX_ZONE_BOUNDARY_PCT,
+  MIN_ZONE_BOUNDARY_PCT,
+  type UpdateSettingsRequest,
+  ZONE_BOUNDARY_COUNT,
+} from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
+import { isTimeZone } from "../time/localDate.ts";
 import type { StoredRun } from "../userStore/schema.ts";
 
 /** Maps a stored run to the contract `RunSummary`. Empty optional fields stay absent. */
@@ -33,6 +40,9 @@ export const toRunSummary = (run: StoredRun): RunSummary => ({
   ...(run.decouplingPct === null ? {} : { decouplingPct: run.decouplingPct }),
   ...(run.efficiencyWPerBpm === null ? {} : { efficiencyWPerBpm: run.efficiencyWPerBpm }),
   ...(run.weather === null ? {} : { weather: run.weather }),
+  ...(run.scheduledRunId === null ? {} : { scheduledRunId: run.scheduledRunId }),
+  localDate: run.localDate,
+  timeZone: run.timeZone,
   signature64: {
     paceSecPerKm: Arr.fromIterable(run.signature64.paceSecPerKm),
     heartRateBpm: Arr.fromIterable(run.signature64.heartRateBpm),
@@ -60,4 +70,30 @@ export const planInputProblem = (plan: PutTrainingPlanRequest): string | null =>
   return reversed._tag === "Some"
     ? `Adaptation ${reversed.value.id} startDate cannot be after endDate.`
     : null;
+};
+
+const zoneBoundariesProblem = (boundaries: ReadonlyArray<number>): string | null => {
+  if (boundaries.length !== ZONE_BOUNDARY_COUNT) {
+    return `zoneBoundariesPct needs ${ZONE_BOUNDARY_COUNT} values.`;
+  }
+  const outside = Arr.some(
+    boundaries,
+    (value) => value < MIN_ZONE_BOUNDARY_PCT || value > MAX_ZONE_BOUNDARY_PCT,
+  );
+  if (outside) {
+    return `Each zone boundary must be from ${MIN_ZONE_BOUNDARY_PCT} to ${MAX_ZONE_BOUNDARY_PCT}.`;
+  }
+  return Arr.some(boundaries, (value, index) => index > 0 && value <= (boundaries[index - 1] ?? 0))
+    ? "The zone boundaries must rise."
+    : null;
+};
+
+/** The domain problem of a settings update, or `null` when the update is valid. */
+export const settingsInputProblem = (patch: UpdateSettingsRequest): string | null => {
+  if (patch.timeZone !== undefined && !isTimeZone(patch.timeZone)) {
+    return `Time zone ${patch.timeZone} is not known.`;
+  }
+  return patch.zoneBoundariesPct === undefined
+    ? null
+    : zoneBoundariesProblem(patch.zoneBoundariesPct);
 };

@@ -12,9 +12,11 @@ import type {
   RunWeather,
   UpdateRunRequest,
 } from "@leveret/contract/Runs";
+import type { StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { UpdateSettingsRequest, UserSettings } from "@leveret/contract/Settings";
 import type { CreateShoeRequest, Shoe, UpdateShoeRequest } from "@leveret/contract/Shoes";
 import type { CreateStretchRequest, PersonalStretch } from "@leveret/contract/Stretches";
+import type { SavedWorkout } from "@leveret/contract/Workouts";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -53,34 +55,27 @@ export class UserStoreMigrationError extends Schema.TaggedError<UserStoreMigrati
   },
 ) {}
 
+/**
+ * A write of the plan that the store refused: `conflict` for a stale
+ * revision, `invalid` for a value that the plan cannot hold.
+ */
+export class PlanWriteError extends Schema.TaggedError<PlanWriteError>()(
+  "@leveret/api/PlanWriteError",
+  {
+    code: Schema.Literals(["conflict", "invalid"]),
+    message: Schema.String,
+  },
+) {}
+
 /** Run families from ADR 0015. */
 export const RunFamily = Schema.Literals(["easy", "reps", "long", "steady_hard", "test"]);
 
 /** A run family from ADR 0015. */
 type RunFamily = typeof RunFamily.Type;
 
-const WorkoutRow = Schema.Struct({
-  id: Schema.String,
-  title: Schema.String,
-  createdAt: Schema.Int,
-  family: Schema.optional(RunFamily),
-  changeSeq: Schema.Int,
-});
-export type WorkoutRow = typeof WorkoutRow.Type;
-
-const PlannedRunRow = Schema.Struct({
-  id: Schema.String,
-  workoutId: Schema.String,
-  scheduledAt: Schema.Int,
-  changeSeq: Schema.Int,
-});
-export type PlannedRunRow = typeof PlannedRunRow.Type;
-
 export const UserStoreSnapshot = Schema.Struct({
   schemaVersion: Schema.Int,
   changeSeq: Schema.Int,
-  workouts: Schema.Array(WorkoutRow),
-  plannedRuns: Schema.Array(PlannedRunRow),
 });
 export type UserStoreSnapshot = typeof UserStoreSnapshot.Type;
 
@@ -89,29 +84,6 @@ export const MigrateResult = Schema.Struct({
   currentVersion: Schema.Int,
 });
 export type MigrateResult = typeof MigrateResult.Type;
-
-export const WriteResult = Schema.Struct({
-  schemaVersion: Schema.Int,
-  changeSeq: Schema.Int,
-});
-export type WriteResult = typeof WriteResult.Type;
-
-export const PutWorkoutInput = Schema.Struct({
-  id: Schema.String,
-  title: Schema.String,
-  createdAt: Schema.Int,
-  family: Schema.optional(RunFamily),
-  targetVersion: Schema.optional(Schema.Int),
-});
-export type PutWorkoutInput = typeof PutWorkoutInput.Type;
-
-export const PutPlannedRunInput = Schema.Struct({
-  id: Schema.String,
-  workoutId: Schema.String,
-  scheduledAt: Schema.Int,
-  targetVersion: Schema.optional(Schema.Int),
-});
-export type PutPlannedRunInput = typeof PutPlannedRunInput.Type;
 
 export const MigrateInput = Schema.Struct({
   targetVersion: Schema.optional(Schema.Int),
@@ -139,6 +111,7 @@ export interface RecordRunInput {
   readonly strydCpWatts: number | null;
   readonly signature64: RunSignature64;
   readonly bestPowers: ReadonlyArray<BestPowerInput>;
+  /** The store sets the date of each effort to the local date of the run. */
   readonly bestEfforts?: ReadonlyArray<BestEffortRecord>;
   readonly stepResults?: ReadonlyArray<RunStepResult>;
   readonly family?: RunFamily;
@@ -154,6 +127,10 @@ export interface RecordRunInput {
   readonly sampleSha256: string;
   readonly originalObjectKey: string;
   readonly originalSha256: string;
+  /** The time zone from the recording header or the import request. */
+  readonly timeZone?: string | null;
+  /** The prepared run of the recording header. It links the run to its scheduled run. */
+  readonly preparedRunId?: string | null;
 }
 
 export interface RecordRunResult {
@@ -231,6 +208,10 @@ export interface StoredRun {
   readonly originalDurationSec: number | null;
   readonly originalSummary: OriginalRunSummary | null;
   readonly weather: RunWeather | null;
+  readonly scheduledRunId: string | null;
+  readonly timeZone: string;
+  /** The calendar day of the start in `timeZone`. */
+  readonly localDate: string;
   readonly changeSeq: number;
 }
 
@@ -263,6 +244,9 @@ export interface StoredAccountCounts {
   readonly routes: number;
   readonly stretches: number;
   readonly shoes: number;
+  /** The saved workouts without the deleted ones. */
+  readonly workouts: number;
+  readonly scheduledRuns: number;
 }
 
 export interface StoredAccountDeletionState {
@@ -312,12 +296,64 @@ export interface StoredFitnessReport {
   readonly cpHistory: ReadonlyArray<StoredCpHistory>;
 }
 
+/** The result of a workout write. */
+export interface PutWorkoutResult {
+  readonly workout: SavedWorkout;
+  readonly updatedScheduledRunIds: ReadonlyArray<string>;
+}
+
+/** An inclusive range of calendar days. */
+export interface DateRange {
+  readonly from: string;
+  readonly to: string;
+}
+
+/** The result of a batch of scheduled run writes. */
+export interface ApplyScheduledRunsResult {
+  readonly runs: ReadonlyArray<StoredScheduledRun>;
+  readonly deletedIds: ReadonlyArray<string>;
+  readonly changeSeq: number;
+}
+
+/** What the compile and the totals of a workout need to know of the runner. */
+export interface PlanContext {
+  readonly timeZone: string;
+  /** The day of the request in `timeZone`. */
+  readonly today: string;
+  readonly cpWatts: number | null;
+  /** The average speed of the last 90 days. */
+  readonly speedMps: number | null;
+}
+
+/** The part of a saved route that the plan shows. */
+export interface PlannedRouteLine {
+  readonly id: string;
+  readonly name: string;
+  readonly distanceM: number;
+  readonly polyline: string;
+  readonly watchPolyline: string;
+}
+
+/** The planned runs of the next days with their routes, for the watch. */
+export interface PreparedSource {
+  readonly context: PlanContext;
+  readonly runs: ReadonlyArray<StoredScheduledRun>;
+  readonly routes: ReadonlyArray<PlannedRouteLine>;
+}
+
+/** The scheduled run of a recorded run. */
+export interface PlannedSource {
+  readonly context: PlanContext;
+  readonly run: StoredScheduledRun;
+  readonly route: PlannedRouteLine | null;
+}
+
 interface UserStoreMigration {
   readonly version: number;
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 9;
+export const LATEST_SCHEMA_VERSION = 10;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -332,6 +368,9 @@ export const LATEST_SCHEMA_VERSION = 9;
  * Version 8 adds the nullable `weather_json` column to `runs` for the WeatherKit conditions at the start.
  * Version 9 adds the control points, the watch line, the elevation profile and the routing
  * preference of a drawn route to `routes`.
+ * Version 10 replaces `workouts` and `planned_runs` with the saved workouts and `scheduled_runs`,
+ * and adds the plan link, the time zone and the local date to `runs`, and the time zone and the
+ * power zone boundaries to `user_settings`.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -550,6 +589,50 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
       `ALTER TABLE routes ADD COLUMN watch_polyline TEXT NOT NULL DEFAULT ''`,
       `ALTER TABLE routes ADD COLUMN elevation_profile TEXT`,
       `ALTER TABLE routes ADD COLUMN preference TEXT`,
+    ],
+  },
+  {
+    version: 10,
+    statements: [
+      `DROP TABLE IF EXISTS planned_runs`,
+      `DROP TABLE IF EXISTS workouts`,
+      `CREATE TABLE workouts (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        family TEXT NOT NULL,
+        document TEXT NOT NULL,
+        template_id TEXT,
+        auto_name INTEGER NOT NULL DEFAULT 1,
+        revision INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE TABLE scheduled_runs (
+        id TEXT PRIMARY KEY NOT NULL,
+        date TEXT NOT NULL,
+        source_json TEXT NOT NULL,
+        workout_id TEXT,
+        workout_revision INTEGER,
+        workout_json TEXT NOT NULL,
+        route_id TEXT,
+        status TEXT NOT NULL DEFAULT 'planned',
+        run_id TEXT,
+        revision INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE INDEX idx_scheduled_runs_date ON scheduled_runs (date)`,
+      `CREATE INDEX idx_scheduled_runs_workout ON scheduled_runs (workout_id)`,
+      `CREATE UNIQUE INDEX idx_scheduled_runs_run ON scheduled_runs (run_id) WHERE run_id IS NOT NULL`,
+      `ALTER TABLE runs ADD COLUMN scheduled_run_id TEXT`,
+      `ALTER TABLE runs ADD COLUMN time_zone TEXT`,
+      `ALTER TABLE runs ADD COLUMN local_date TEXT`,
+      `CREATE INDEX idx_runs_local_date ON runs (local_date)`,
+      `ALTER TABLE user_settings ADD COLUMN time_zone TEXT NOT NULL DEFAULT 'UTC'`,
+      `ALTER TABLE user_settings ADD COLUMN zone_boundaries_pct TEXT NOT NULL DEFAULT '[75,85,93,100]'`,
     ],
   },
 ];

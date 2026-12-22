@@ -60,6 +60,7 @@ import {
   recordWatchRecording,
   updateRun,
 } from "../src/userStore/store.ts";
+import { makeMemoryPlan } from "./support/userStore.ts";
 import { sha256HexString } from "../src/auth/crypto.ts";
 import { noMapTiles } from "../src/maps/backend.ts";
 import { makeRouteService } from "../src/routing/service.ts";
@@ -244,6 +245,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
 
       const backend: ApiBackend = {
         ...unusedAccountBackendParts,
+        plan: makeMemoryPlan(() => sql),
         tiles: noMapTiles,
         routing: makeRouteService({ valhalla: null }),
         auth: {
@@ -489,6 +491,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
 
       const backend: ApiBackend = {
         ...accountBackendParts(accountsSql),
+        plan: makeMemoryPlan(() => userSql),
         tiles: noMapTiles,
         routing: makeRouteService({ valhalla: null }),
         auth,

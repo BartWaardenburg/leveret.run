@@ -51,7 +51,7 @@ const makeWorld = (sql: AccountsSql): PurgeWorld => {
         Effect.gen(function* () {
           const state = {
             scheduledForMs: deletion.get(userId) ?? null,
-            counts: { runs: 0, routes: 0, stretches: 0, shoes: 0 },
+            counts: { runs: 0, routes: 0, stretches: 0, shoes: 0, workouts: 0, scheduledRuns: 0 },
           };
           yield* world
             .afterDeletionRead(userId)

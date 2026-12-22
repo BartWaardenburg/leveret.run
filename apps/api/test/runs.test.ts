@@ -1,75 +1,14 @@
 import { LeveretApi } from "@leveret/contract/Api";
-import { InternalError, Unauthorized } from "@leveret/contract/Errors";
-import { PreparedRuns } from "@leveret/contract/PreparedRun";
+import { InternalError } from "@leveret/contract/Errors";
 import { describe, expect, it } from "@effect/vitest";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as Layer from "effect/Layer";
-import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type ApiBackend, apiRoutes, makeApiRoutes } from "../src/http/routes.ts";
-import { noMapTiles } from "../src/maps/backend.ts";
-import { makeRouteService } from "../src/routing/service.ts";
-import { unusedAccountBackendParts } from "./support/accounts.ts";
-
-const makeTestBackend = (
-  verifySessionToken: ApiBackend["auth"]["verifySessionToken"],
-  latestCpWatts: number | null = null,
-): ApiBackend => ({
-  ...unusedAccountBackendParts,
-  tiles: noMapTiles,
-  routing: makeRouteService({ valhalla: null }),
-  auth: {
-    secureCookie: false,
-    beginRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    completeRegister: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    beginLogin: Effect.fail(new InternalError({ message: "not implemented" })),
-    completeLogin: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    verifySessionToken,
-    logoutSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    createWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    claimWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    pollWatchCode: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    listSessions: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    revokeSession: () => Effect.fail(new InternalError({ message: "not implemented" })),
-    revokeNonCurrentSessionsForDeletion: () =>
-      Effect.fail(new InternalError({ message: "not implemented" })),
-  },
-  putRunObjectCreateOnly: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  getRunObject: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  deleteRunObject: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  recordRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  recordWatchRecording: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  listRuns: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  getRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  updateRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  deleteRun: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  getFitnessReport: () =>
-    Effect.succeed({
-      latestCpWatts,
-      series: [],
-      cpHistory: [],
-    }),
-  getRecords: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  listShoes: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  createShoe: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  updateShoe: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  listRoutes: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  createRoute: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  deleteRoute: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  listStretches: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  createStretch: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  getSettings: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  updateSettings: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  applyRunMetricsUpdate: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  getPlan: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  putPlan: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  getAccountDeletion: () => Effect.fail(new InternalError({ message: "not implemented" })),
-  setAccountDeletion: () => Effect.fail(new InternalError({ message: "not implemented" })),
-});
+import { makeSqliteBackend, openMemoryStore } from "./support/userStore.ts";
 
 const PUBLIC_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
   "GET /health",
@@ -88,116 +27,24 @@ const WATCH_ALLOWED_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
   "PUT /runs/:runId/recording",
 ]);
 
+const PLAN_ENDPOINT_KEYS: Array<string> = [
+  "GET /workouts",
+  "GET /workouts/catalogue",
+  "PUT /workouts/:workoutId",
+  "DELETE /workouts/:workoutId",
+  "GET /scheduled-runs",
+  "PUT /scheduled-runs/:scheduledRunId",
+  "DELETE /scheduled-runs/:scheduledRunId",
+  "POST /scheduled-runs/batch",
+];
+
+const WORKOUT_BODY =
+  '{"workout":{"version":1,"id":"test_id","name":"Easy","family":"easy","elements":[{"type":"step","kind":"work","name":"Easy","end":{"type":"seconds","seconds":600},"target":{"type":"none"}}]},"autoName":false,"baseRevision":null}';
+const SCHEDULED_RUN_BODY =
+  '{"date":"2026-12-22","source":{"type":"saved","workoutId":"w-1"},"routeId":null,"status":"planned","baseRevision":null}';
+
 const materializePath = (path: string): string =>
   Str.replace(/:([A-Za-z0-9_]+)/gu, "test_id")(path);
-
-describe("the next prepared runs", () => {
-  it.effect("returns an empty prepared runs list when no critical power is fitted yet", () =>
-    Effect.gen(function* () {
-      const backend = makeTestBackend(
-        (token) =>
-          token === "valid-token"
-            ? Effect.succeed({
-                userId: "user-1",
-                deviceId: "device-1",
-                tokenHash: "hash-1",
-                scope: "full",
-                expiresAt: 1_900_000_000_000,
-              })
-            : Effect.fail(new Unauthorized({ message: "Invalid session." })),
-        null,
-      );
-      const app = HttpRouter.toWebHandler(
-        makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
-        { disableLogger: true },
-      );
-      yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
-
-      const response = yield* Effect.promise(() =>
-        app.handler(
-          new Request("http://localhost/runs/next", {
-            headers: { authorization: "Bearer valid-token" },
-          }),
-        ),
-      );
-      expect(response.status).toBe(200);
-      const body = yield* Effect.promise(() => response.json());
-      const document = yield* Schema.decodeUnknownEffect(PreparedRuns)(body);
-      expect(document).toEqual({ version: 1, runs: [] });
-    }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "compiles the starter threshold workout with absolute watt targets when critical power is fitted",
-    () =>
-      Effect.gen(function* () {
-        const backend = makeTestBackend(
-          (token) =>
-            token === "watch-token"
-              ? Effect.succeed({
-                  userId: "user-1",
-                  deviceId: "watch-1",
-                  tokenHash: "hash-watch",
-                  scope: "watch",
-                  expiresAt: 1_900_000_000_000,
-                })
-              : Effect.fail(new Unauthorized({ message: "Invalid session." })),
-          300,
-        );
-        const app = HttpRouter.toWebHandler(
-          makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
-          { disableLogger: true },
-        );
-        yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
-
-        const expectedDate = DateTime.formatIsoDateUtc(DateTime.nowUnsafe());
-        const response = yield* Effect.promise(() =>
-          app.handler(
-            new Request("http://localhost/runs/next", {
-              headers: { authorization: "Bearer watch-token" },
-            }),
-          ),
-        );
-        expect(response.status).toBe(200);
-        const body = yield* Effect.promise(() => response.json());
-        const document = yield* Schema.decodeUnknownEffect(PreparedRuns)(body);
-        expect(document.version).toBe(1);
-        expect(document.runs).toHaveLength(1);
-
-        const compiled = document.runs[0];
-        expect(compiled).toBeDefined();
-        expect(compiled?.id).toBe(`threshold-5x4m-${expectedDate}`);
-        expect(compiled?.name).toBe("5 x 4 min threshold");
-        expect(compiled?.date).toBe(expectedDate);
-        expect(compiled?.family).toBe("reps");
-        expect(compiled?.steps).toHaveLength(12);
-        expect(compiled?.steps[0]).toEqual({
-          name: "Warm-up",
-          kind: "warmUp",
-          end: { type: "time", seconds: 600 },
-          target: { type: "power", minWatts: 210, maxWatts: 240 },
-        });
-        expect(compiled?.steps[1]).toEqual({
-          name: "Threshold 1 of 5",
-          kind: "work",
-          end: { type: "time", seconds: 240 },
-          target: { type: "power", minWatts: 294, maxWatts: 306 },
-        });
-        expect(compiled?.steps[2]).toEqual({
-          name: "Recovery 1 of 5",
-          kind: "recovery",
-          end: { type: "time", seconds: 120 },
-          target: { type: "power", minWatts: 195, maxWatts: 225 },
-        });
-        expect(compiled?.steps[11]).toEqual({
-          name: "Cool-down",
-          kind: "coolDown",
-          end: { type: "time", seconds: 600 },
-          target: { type: "power", minWatts: 195, maxWatts: 225 },
-        });
-      }).pipe(Effect.scoped),
-  );
-});
 
 describe("ADR 0009 endpoint authentication coverage", () => {
   it.effect("returns 401 when unauthenticated for every protected endpoint in LeveretApi", () =>
@@ -248,22 +95,13 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       expect(checkedProtected).toContain("GET /auth/session");
       expect(checkedProtected).toContain("POST /auth/logout");
       expect(checkedProtected).toContain("POST /auth/watch/claim");
+      expect(checkedProtected).toEqual(expect.arrayContaining(PLAN_ENDPOINT_KEYS));
     }).pipe(Effect.scoped),
   );
 
   it.effect("returns 403 for watch-scoped tokens on every non-watch protected endpoint", () =>
     Effect.gen(function* () {
-      const backend = makeTestBackend((token) =>
-        token === "watch-token"
-          ? Effect.succeed({
-              userId: "user-1",
-              deviceId: "watch-1",
-              tokenHash: "hash-watch",
-              scope: "watch",
-              expiresAt: 1_900_000_000_000,
-            })
-          : Effect.fail(new Unauthorized({ message: "Invalid session." })),
-      );
+      const backend = makeSqliteBackend(yield* openMemoryStore);
       const app = HttpRouter.toWebHandler(
         makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
         { disableLogger: true },
@@ -295,6 +133,13 @@ describe("ADR 0009 endpoint authentication coverage", () => {
         "POST /stretches": '{"name":"Hill","distanceM":400,"elevationGainM":20,"avgGradePct":5}',
         "PATCH /settings": '{"distanceUnit":"mi"}',
         "PUT /plan": '{"goalRace":null,"blockWeeks":[],"adaptations":[]}',
+        "PUT /workouts/:workoutId": WORKOUT_BODY,
+        "PUT /scheduled-runs/:scheduledRunId": SCHEDULED_RUN_BODY,
+        "POST /scheduled-runs/batch": `{"operations":[{"type":"put","id":"s-1","run":${SCHEDULED_RUN_BODY}}]}`,
+      };
+      const sampleQueries: Readonly<Record<string, string>> = {
+        "GET /scheduled-runs": "?from=2026-12-21&to=2026-12-27",
+        "DELETE /scheduled-runs/:scheduledRunId": "?baseRevision=1",
       };
 
       const forbiddenChecked: Array<string> = [];
@@ -304,7 +149,7 @@ describe("ADR 0009 endpoint authentication coverage", () => {
           continue;
         }
         forbiddenChecked.push(key);
-        const url = `http://localhost${materializePath(endpoint.path)}`;
+        const url = `http://localhost${materializePath(endpoint.path)}${sampleQueries[key] ?? ""}`;
         const init: RequestInit =
           endpoint.method === "GET" || endpoint.method === "HEAD"
             ? {
@@ -354,6 +199,7 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       expect(forbiddenChecked).toContain("PATCH /settings");
       expect(forbiddenChecked).toContain("GET /auth/session");
       expect(forbiddenChecked).toContain("POST /auth/logout");
+      expect(forbiddenChecked).toEqual(expect.arrayContaining(PLAN_ENDPOINT_KEYS));
 
       const nextRes = yield* Effect.promise(() =>
         app.handler(
@@ -368,9 +214,14 @@ describe("ADR 0009 endpoint authentication coverage", () => {
 
   it.effect("returns 500 when session lookup fails due to a store outage", () =>
     Effect.gen(function* () {
-      const backend = makeTestBackend(() =>
-        Effect.fail(new InternalError({ message: "D1 unavailable" })),
-      );
+      const working = makeSqliteBackend(yield* openMemoryStore);
+      const backend: ApiBackend = {
+        ...working,
+        auth: {
+          ...working.auth,
+          verifySessionToken: () => Effect.fail(new InternalError({ message: "D1 unavailable" })),
+        },
+      };
       const app = HttpRouter.toWebHandler(
         makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
         { disableLogger: true },

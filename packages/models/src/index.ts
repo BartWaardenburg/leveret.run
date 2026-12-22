@@ -80,6 +80,7 @@ export {
   resampleProfile,
   routeShape,
   simplifyPolyline,
+  simplifyToLimit,
   syntheticElevationM,
   WATCH_TOLERANCE_M,
   type DirectRouteResult,

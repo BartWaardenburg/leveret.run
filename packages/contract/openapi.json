@@ -1513,6 +1513,671 @@
         }
       }
     },
+    "/workouts": {
+      "get": {
+        "tags": [
+          "workouts"
+        ],
+        "operationId": "workouts.list",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "WorkoutListDocument",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkoutListDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/workouts/catalogue": {
+      "get": {
+        "tags": [
+          "workouts"
+        ],
+        "operationId": "workouts.catalogue",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "WorkoutCatalogueDocument",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkoutCatalogueDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/workouts/{workoutId}": {
+      "put": {
+        "tags": [
+          "workouts"
+        ],
+        "operationId": "workouts.put",
+        "parameters": [
+          {
+            "name": "workoutId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "WorkoutResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutWorkoutRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "tags": [
+          "workouts"
+        ],
+        "operationId": "workouts.remove",
+        "parameters": [
+          {
+            "name": "workoutId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DeleteWorkoutResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteWorkoutResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/scheduled-runs": {
+      "get": {
+        "tags": [
+          "scheduledRuns"
+        ],
+        "operationId": "scheduledRuns.list",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": true
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ScheduledRunListDocument",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRunListDocument"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/scheduled-runs/{scheduledRunId}": {
+      "put": {
+        "tags": [
+          "scheduledRuns"
+        ],
+        "operationId": "scheduledRuns.put",
+        "parameters": [
+          {
+            "name": "scheduledRunId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ScheduledRunResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutScheduledRunRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "delete": {
+        "tags": [
+          "scheduledRuns"
+        ],
+        "operationId": "scheduledRuns.remove",
+        "parameters": [
+          {
+            "name": "scheduledRunId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+            },
+            "required": true
+          },
+          {
+            "name": "baseRevision",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DeleteScheduledRunResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteScheduledRunResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/scheduled-runs/batch": {
+      "post": {
+        "tags": [
+          "scheduledRuns"
+        ],
+        "operationId": "scheduledRuns.batch",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ScheduledRunBatchResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduledRunBatchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduledRunBatchRequest"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/fitness": {
       "get": {
         "tags": [
@@ -3753,6 +4418,16 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "workouts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "scheduledRuns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "sessions": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -3764,6 +4439,8 @@
           "routes",
           "stretches",
           "shoes",
+          "workouts",
+          "scheduledRuns",
           "sessions"
         ],
         "additionalProperties": false
@@ -3822,6 +4499,18 @@
             "items": {
               "$ref": "#/components/schemas/RunSummary"
             }
+          },
+          "workouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedWorkout"
+            }
+          },
+          "scheduledRuns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoredScheduledRun"
+            }
           }
         },
         "required": [
@@ -3832,7 +4521,544 @@
           "routes",
           "stretches",
           "plan",
-          "runs"
+          "runs",
+          "workouts",
+          "scheduledRuns"
+        ],
+        "additionalProperties": false
+      },
+      "StoredScheduledRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkoutSource"
+          },
+          "workout": {
+            "$ref": "#/components/schemas/Workout"
+          },
+          "workoutRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "routeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScheduledRunStatus"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "date",
+          "source",
+          "workout",
+          "workoutRevision",
+          "routeId",
+          "status",
+          "runId",
+          "revision",
+          "updatedAt",
+          "changeSeq"
+        ],
+        "additionalProperties": false
+      },
+      "ScheduledRunStatus": {
+        "type": "string",
+        "enum": [
+          "planned",
+          "skipped",
+          "done"
+        ]
+      },
+      "Workout": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "family": {
+            "$ref": "#/components/schemas/WorkoutFamily"
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkoutElement"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "id",
+          "name",
+          "family",
+          "elements"
+        ],
+        "additionalProperties": false
+      },
+      "WorkoutElement": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/WorkoutStep"
+          },
+          {
+            "$ref": "#/components/schemas/WorkoutRepeat"
+          }
+        ]
+      },
+      "WorkoutRepeat": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "repeat"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkoutStep"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "count",
+          "steps"
+        ],
+        "additionalProperties": false
+      },
+      "WorkoutStep": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "step"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WorkoutStepKind"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "end": {
+            "$ref": "#/components/schemas/WorkoutStepEnd"
+          },
+          "target": {
+            "$ref": "#/components/schemas/WorkoutStepTarget"
+          }
+        },
+        "required": [
+          "type",
+          "kind",
+          "name",
+          "end",
+          "target"
+        ],
+        "additionalProperties": false
+      },
+      "WorkoutStepTarget": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PercentCpTarget"
+          },
+          {
+            "$ref": "#/components/schemas/WattsTarget"
+          },
+          {
+            "$ref": "#/components/schemas/PaceSecPerKmTarget"
+          },
+          {
+            "$ref": "#/components/schemas/HeartRateBpmTarget"
+          },
+          {
+            "$ref": "#/components/schemas/WorkoutNoTarget"
+          }
+        ]
+      },
+      "WorkoutNoTarget": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "HeartRateBpmTarget": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "heartRateBpm"
+            ]
+          },
+          "minBpm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "maxBpm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "minBpm",
+          "maxBpm"
+        ],
+        "additionalProperties": false
+      },
+      "PaceSecPerKmTarget": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "paceSecPerKm"
+            ]
+          },
+          "minSecondsPerKm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "maxSecondsPerKm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "minSecondsPerKm",
+          "maxSecondsPerKm"
+        ],
+        "additionalProperties": false
+      },
+      "WattsTarget": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "watts"
+            ]
+          },
+          "minWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "maxWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "minWatts",
+          "maxWatts"
+        ],
+        "additionalProperties": false
+      },
+      "PercentCpTarget": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "percentCp"
+            ]
+          },
+          "lowPct": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "highPct": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "lowPct",
+          "highPct"
+        ],
+        "additionalProperties": false
+      },
+      "WorkoutStepEnd": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/WorkoutSecondsEnd"
+          },
+          {
+            "$ref": "#/components/schemas/WorkoutMetersEnd"
+          },
+          {
+            "$ref": "#/components/schemas/WorkoutButtonEnd"
+          }
+        ]
+      },
+      "WorkoutButtonEnd": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "button"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "WorkoutMetersEnd": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "meters"
+            ]
+          },
+          "meters": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "meters"
+        ],
+        "additionalProperties": false
+      },
+      "WorkoutSecondsEnd": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "seconds"
+            ]
+          },
+          "seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "seconds"
+        ],
+        "additionalProperties": false
+      },
+      "WorkoutStepKind": {
+        "type": "string",
+        "enum": [
+          "warm-up",
+          "work",
+          "recovery",
+          "cool-down"
+        ]
+      },
+      "WorkoutFamily": {
+        "type": "string",
+        "enum": [
+          "easy",
+          "reps",
+          "long",
+          "steady_hard",
+          "test"
+        ]
+      },
+      "WorkoutSource": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SavedWorkoutSource"
+          },
+          {
+            "$ref": "#/components/schemas/TemplateSource"
+          }
+        ]
+      },
+      "TemplateSource": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "template"
+            ]
+          },
+          "templateId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "type",
+          "templateId",
+          "values"
+        ],
+        "additionalProperties": false
+      },
+      "SavedWorkoutSource": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "saved"
+            ]
+          },
+          "workoutId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          }
+        },
+        "required": [
+          "type",
+          "workoutId"
+        ],
+        "additionalProperties": false
+      },
+      "SavedWorkout": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "workout": {
+            "$ref": "#/components/schemas/Workout"
+          },
+          "templateId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "autoName": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "workout",
+          "templateId",
+          "autoName",
+          "revision",
+          "updatedAt",
+          "deleted",
+          "changeSeq"
         ],
         "additionalProperties": false
       },
@@ -3977,6 +5203,18 @@
           },
           "weather": {
             "$ref": "#/components/schemas/RunWeather"
+          },
+          "scheduledRunId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "localDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "timeZone": {
+            "type": "string",
+            "minLength": 1
           },
           "signature64": {
             "$ref": "#/components/schemas/RunSignature64"
@@ -4133,16 +5371,6 @@
           "track",
           "treadmill",
           "mixed"
-        ]
-      },
-      "WorkoutFamily": {
-        "type": "string",
-        "enum": [
-          "easy",
-          "reps",
-          "long",
-          "steady_hard",
-          "test"
         ]
       },
       "TrainingPlan": {
@@ -4727,6 +5955,16 @@
               }
             ]
           },
+          "timeZone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "zoneBoundariesPct": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
           "changeSeq": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -4741,6 +5979,8 @@
           "autoPauseEasy",
           "cpMode",
           "manualCpWatts",
+          "timeZone",
+          "zoneBoundariesPct",
           "changeSeq"
         ],
         "additionalProperties": false
@@ -5027,6 +6267,30 @@
               },
               {
                 "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeZone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zoneBoundariesPct": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
               },
               {
                 "type": "null"
@@ -6129,102 +7393,113 @@
         ],
         "additionalProperties": false
       },
-      "PreparedRunSet": {
+      "ScheduledRunBatchResponse": {
         "type": "object",
         "properties": {
           "version": {
             "type": "integer",
             "enum": [
-              2
+              1
             ],
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "generatedAt": {
-            "format": "int64",
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "today": {
-            "type": "string",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-          },
-          "cpWatts": {
-            "type": "number"
-          },
           "runs": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PreparedRunV2"
+              "$ref": "#/components/schemas/ScheduledRun"
             }
           },
-          "routes": {
+          "deletedIds": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/WatchRoute"
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
             }
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "version",
-          "generatedAt",
-          "today",
           "runs",
-          "routes"
-        ]
+          "deletedIds",
+          "changeSeq"
+        ],
+        "additionalProperties": false
       },
-      "WatchRoute": {
+      "ScheduledRun": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
-          },
-          "hash": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{16}$"
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1
-          },
-          "distanceM": {
-            "type": "number"
-          },
-          "polyline": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "hash",
-          "name",
-          "distanceM",
-          "polyline"
-        ]
-      },
-      "PreparedRunV2": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1
-          },
-          "scheduledRunId": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1
           },
           "date": {
             "type": "string",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
-          "family": {
-            "$ref": "#/components/schemas/WorkoutFamily"
+          "source": {
+            "$ref": "#/components/schemas/WorkoutSource"
+          },
+          "workout": {
+            "$ref": "#/components/schemas/Workout"
+          },
+          "workoutRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "routeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScheduledRunStatus"
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           },
           "steps": {
             "type": "array",
@@ -6232,28 +7507,67 @@
               "$ref": "#/components/schemas/PreparedStep"
             }
           },
-          "routeId": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
-          },
-          "routeHash": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{16}$"
-          },
-          "plannedSeconds": {
-            "type": "number"
-          },
-          "plannedDistanceM": {
-            "type": "number"
+          "totals": {
+            "$ref": "#/components/schemas/PlannedTotals"
           }
         },
         "required": [
           "id",
-          "scheduledRunId",
-          "name",
           "date",
-          "steps"
-        ]
+          "source",
+          "workout",
+          "workoutRevision",
+          "routeId",
+          "status",
+          "runId",
+          "revision",
+          "updatedAt",
+          "changeSeq",
+          "steps",
+          "totals"
+        ],
+        "additionalProperties": false
+      },
+      "PlannedTotals": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distanceM": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "load": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "seconds",
+          "distanceM",
+          "load"
+        ],
+        "additionalProperties": false
       },
       "PreparedStep": {
         "type": "object",
@@ -6463,6 +7777,630 @@
           "coolDown"
         ]
       },
+      "ScheduledRunBatchRequest": {
+        "type": "object",
+        "properties": {
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduledRunOperation"
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "operations"
+        ],
+        "additionalProperties": false
+      },
+      "ScheduledRunOperation": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PutScheduledRunOperation"
+          },
+          {
+            "$ref": "#/components/schemas/DeleteScheduledRunOperation"
+          }
+        ]
+      },
+      "DeleteScheduledRunOperation": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "delete"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "baseRevision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "baseRevision"
+        ],
+        "additionalProperties": false
+      },
+      "PutScheduledRunOperation": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "put"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "run": {
+            "$ref": "#/components/schemas/PutScheduledRunRequest"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "run"
+        ],
+        "additionalProperties": false
+      },
+      "PutScheduledRunRequest": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "source": {
+            "$ref": "#/components/schemas/WorkoutSource"
+          },
+          "routeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "skipped"
+            ]
+          },
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "date",
+          "source",
+          "routeId",
+          "status",
+          "baseRevision"
+        ],
+        "additionalProperties": false
+      },
+      "DeleteScheduledRunResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "deletedScheduledRunId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "version",
+          "deletedScheduledRunId",
+          "changeSeq"
+        ],
+        "additionalProperties": false
+      },
+      "ScheduledRunResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "run": {
+            "$ref": "#/components/schemas/ScheduledRun"
+          }
+        },
+        "required": [
+          "version",
+          "run"
+        ],
+        "additionalProperties": false
+      },
+      "ScheduledRunListDocument": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "today": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "timeZone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cpWatts": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduledRun"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "today",
+          "timeZone",
+          "cpWatts",
+          "runs"
+        ],
+        "additionalProperties": false
+      },
+      "DeleteWorkoutResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "deletedWorkoutId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "version",
+          "deletedWorkoutId",
+          "changeSeq"
+        ],
+        "additionalProperties": false
+      },
+      "WorkoutResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "workout": {
+            "$ref": "#/components/schemas/SavedWorkout"
+          },
+          "updatedScheduledRunIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "workout",
+          "updatedScheduledRunIds"
+        ],
+        "additionalProperties": false
+      },
+      "PutWorkoutRequest": {
+        "type": "object",
+        "properties": {
+          "workout": {
+            "$ref": "#/components/schemas/Workout"
+          },
+          "templateId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "autoName": {
+            "type": "boolean"
+          },
+          "baseRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "workout",
+          "autoName",
+          "baseRevision"
+        ],
+        "additionalProperties": false
+      },
+      "WorkoutCatalogueDocument": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "cpWatts": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueTemplate"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "cpWatts",
+          "templates"
+        ],
+        "additionalProperties": false
+      },
+      "CatalogueTemplate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "family": {
+            "$ref": "#/components/schemas/WorkoutFamily"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/TemplatePurpose"
+          },
+          "params": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateParam"
+            }
+          },
+          "defaultWorkout": {
+            "$ref": "#/components/schemas/Workout"
+          },
+          "defaultTotals": {
+            "$ref": "#/components/schemas/PlannedTotals"
+          },
+          "defaultSteps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreparedStep"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "family",
+          "purpose",
+          "params",
+          "defaultWorkout",
+          "defaultTotals",
+          "defaultSteps"
+        ],
+        "additionalProperties": false
+      },
+      "TemplateParam": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "count",
+              "min",
+              "s",
+              "km",
+              "m",
+              "pctCp"
+            ]
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number"
+          },
+          "default": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "unit",
+          "min",
+          "max",
+          "step",
+          "default"
+        ],
+        "additionalProperties": false
+      },
+      "TemplatePurpose": {
+        "type": "string",
+        "enum": [
+          "recovery",
+          "endurance",
+          "tempo",
+          "threshold",
+          "vo2",
+          "test"
+        ]
+      },
+      "WorkoutListDocument": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "workouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedWorkout"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "workouts"
+        ],
+        "additionalProperties": false
+      },
+      "PreparedRunSet": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              2
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "generatedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "today": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "cpWatts": {
+            "type": "number"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreparedRunV2"
+            }
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchRoute"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "generatedAt",
+          "today",
+          "runs",
+          "routes"
+        ]
+      },
+      "WatchRoute": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "distanceM": {
+            "type": "number"
+          },
+          "polyline": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "hash",
+          "name",
+          "distanceM",
+          "polyline"
+        ]
+      },
+      "PreparedRunV2": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "scheduledRunId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "family": {
+            "$ref": "#/components/schemas/WorkoutFamily"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreparedStep"
+            }
+          },
+          "routeId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "routeHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "plannedSeconds": {
+            "type": "number"
+          },
+          "plannedDistanceM": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "scheduledRunId",
+          "name",
+          "date",
+          "steps"
+        ]
+      },
       "RunDetailDocument": {
         "type": "object",
         "properties": {
@@ -6505,12 +8443,85 @@
           },
           "canRestore": {
             "type": "boolean"
+          },
+          "planned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannedForRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "version",
           "run",
           "columns"
+        ],
+        "additionalProperties": false
+      },
+      "PlannedForRun": {
+        "type": "object",
+        "properties": {
+          "scheduledRunId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "workout": {
+            "$ref": "#/components/schemas/Workout"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PlannedTotals"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannedRoute"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "scheduledRunId",
+          "date",
+          "workout",
+          "totals",
+          "route"
+        ],
+        "additionalProperties": false
+      },
+      "PlannedRoute": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "distanceM": {
+            "type": "number"
+          },
+          "polyline": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "distanceM",
+          "polyline"
         ],
         "additionalProperties": false
       },
@@ -7301,6 +9312,17 @@
           },
           "activityType": {
             "type": "string"
+          },
+          "timeZone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -7358,6 +9380,17 @@
               {
                 "type": "number",
                 "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeZone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
               },
               {
                 "type": "null"
@@ -7765,6 +9798,12 @@
     },
     {
       "name": "preparedRuns"
+    },
+    {
+      "name": "workouts"
+    },
+    {
+      "name": "scheduledRuns"
     },
     {
       "name": "fitness"

@@ -81,9 +81,26 @@ import {
   UpdateRunRequest,
   UpdateRunResponse,
 } from "./Runs.ts";
+import {
+  DeleteScheduledRunResponse,
+  PutScheduledRunRequest,
+  ScheduledRunBatchRequest,
+  ScheduledRunBatchResponse,
+  ScheduledRunListDocument,
+  ScheduledRunResponse,
+} from "./ScheduledRuns.ts";
 import { SettingsDocument, UpdateSettingsRequest } from "./Settings.ts";
 import { CreateShoeRequest, ShoeListDocument, ShoeResponse, UpdateShoeRequest } from "./Shoes.ts";
 import { CreateStretchRequest, StretchListDocument, StretchResponse } from "./Stretches.ts";
+import {
+  DeleteWorkoutResponse,
+  EntityId,
+  IsoDate,
+  PutWorkoutRequest,
+  WorkoutCatalogueDocument,
+  WorkoutListDocument,
+  WorkoutResponse,
+} from "./Workouts.ts";
 
 /** The answer of the health check. */
 export const Health = Schema.Struct({ status: Schema.Literal("ok") });
@@ -250,6 +267,77 @@ export class PreparedRunsGroup extends HttpApiGroup.make("preparedRuns")
     HttpApiEndpoint.get("list", "/prepared-runs", {
       success: PreparedRunSet,
       error: [InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
+/** Saved workouts and the workout catalogue. */
+export class WorkoutsGroup extends HttpApiGroup.make("workouts")
+  .add(
+    HttpApiEndpoint.get("list", "/workouts", {
+      success: WorkoutListDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("catalogue", "/workouts/catalogue", {
+      success: WorkoutCatalogueDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put("put", "/workouts/:workoutId", {
+      params: { workoutId: EntityId },
+      payload: PutWorkoutRequest,
+      success: WorkoutResponse,
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("remove", "/workouts/:workoutId", {
+      params: { workoutId: EntityId },
+      success: DeleteWorkoutResponse,
+      error: [ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
+/** The revision in a query, as the text of a whole number from 1. */
+const RevisionFromString = Schema.FiniteFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(1),
+);
+
+/** The runs that the runner planned. */
+export class ScheduledRunsGroup extends HttpApiGroup.make("scheduledRuns")
+  .add(
+    HttpApiEndpoint.get("list", "/scheduled-runs", {
+      query: { from: IsoDate, to: IsoDate },
+      success: ScheduledRunListDocument,
+      error: [BadRequestError, ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put("put", "/scheduled-runs/:scheduledRunId", {
+      params: { scheduledRunId: EntityId },
+      payload: PutScheduledRunRequest,
+      success: ScheduledRunResponse,
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("remove", "/scheduled-runs/:scheduledRunId", {
+      params: { scheduledRunId: EntityId },
+      query: { baseRevision: RevisionFromString },
+      success: DeleteScheduledRunResponse,
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("batch", "/scheduled-runs/batch", {
+      payload: ScheduledRunBatchRequest,
+      success: ScheduledRunBatchResponse,
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}
@@ -500,6 +588,8 @@ export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(ImportsGroup)
   .add(RunsGroup)
   .add(PreparedRunsGroup)
+  .add(WorkoutsGroup)
+  .add(ScheduledRunsGroup)
   .add(FitnessGroup)
   .add(RecordsGroup)
   .add(ShoesGroup)
