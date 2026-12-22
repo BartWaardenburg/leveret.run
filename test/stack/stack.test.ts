@@ -1876,11 +1876,11 @@ test(
     );
     const headers = { authorization: `Bearer ${regVerify.data.sessionToken}` };
 
-    // Six run days in each of the last 3 weeks, so the plan has 6 runs in each week.
+    // Three run days in each of the last 3 weeks. The weekday of today is one of them.
     const now = yield* Clock.currentTimeMillis;
     const dayAt = (offset: number) =>
       DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now + offset * 86_400_000));
-    const daysAgo = Arr.filter(Arr.range(1, 21), (day) => day % 7 !== 0);
+    const daysAgo = Arr.filter(Arr.range(1, 21), (day) => [0, 3, 5].includes(day % 7));
     yield* Effect.forEach(
       daysAgo,
       (day) =>
@@ -1888,7 +1888,7 @@ test(
           `${apiUrl}/imports/fit`,
           {
             filename: `${day}.fit`,
-            fitBase64: buildSyntheticFitBase64(`${dayAt(-day)}T07:30:00.000Z`, 1260, () => 200),
+            fitBase64: buildSyntheticFitBase64(`${dayAt(-day)}T07:30:00.000Z`, 900, () => 200),
           },
           ImportFitResponse,
           headers,
@@ -1955,12 +1955,30 @@ test(
     const week = (yield* listed).data.runs;
     expect(week).not.toEqual([]);
     expect(Arr.every(week, (run) => run.origin === "plan" && run.locked === false)).toBe(true);
-    const prepared = yield* sendJson(
+    const readPrepared = sendJson(
       HttpClientRequest.setHeaders(HttpClientRequest.get(`${apiUrl}/prepared-runs`), headers),
       PreparedRunSet,
     );
-    expect(Arr.map(prepared.data.runs, (run) => run.scheduledRunId)).toEqual(
+    expect(Arr.map((yield* readPrepared).data.runs, (run) => run.scheduledRunId)).toEqual(
       Arr.map(week, (run) => run.id),
     );
+
+    // Six days before a race, the plan has a run today on each weekday that this test runs on.
+    yield* putJson(
+      `${apiUrl}/plan`,
+      {
+        goalRace: { ...goalRace, date: dayAt(6), distanceKm: 10 },
+        blockWeeks: [],
+        adaptations: [],
+      },
+      TrainingPlanDocument,
+      headers,
+    );
+    const next = yield* generate({});
+    expect((yield* generate({ applyToken: next.data.applyToken })).data.applied).toBe(true);
+    const ofToday = Arr.filter((yield* listed).data.runs, (run) => run.date === dayAt(0));
+    expect(Arr.map(ofToday, (run) => run.origin)).toEqual(["plan"]);
+    const preparedIds = Arr.map((yield* readPrepared).data.runs, (run) => run.scheduledRunId);
+    expect(preparedIds).toContain(ofToday[0]?.id);
   }),
 );
