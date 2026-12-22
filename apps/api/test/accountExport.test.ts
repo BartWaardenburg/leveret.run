@@ -275,6 +275,8 @@ describe("the parts of the archives", () => {
       startedAt: index,
       originalObjectKey: `u/runs/r-${index}/o.fit`,
       originalSha256: "o",
+      originalBytes: null,
+      sampleBytes: null,
       sampleObjectKey: `u/runs/r-${index}/s.bin`,
       sampleSha256: "s",
     }));
@@ -305,6 +307,8 @@ describe("the parts of the archives", () => {
             startedAt: 0,
             originalObjectKey: "k.fit",
             originalSha256: "o",
+            originalBytes: null,
+            sampleBytes: null,
             sampleObjectKey: "none",
             sampleSha256: "s",
           },
@@ -495,7 +499,13 @@ const USER_TABLES = {
     "workouts",
   ],
   derived: ["fitness_daily", "prediction_state", "race_predictions"],
-  internal: ["account_deletion", "deleted_runs", "deleted_scheduled_runs", "store_meta"],
+  internal: [
+    "account_deletion",
+    "deleted_runs",
+    "deleted_scheduled_runs",
+    "run_files",
+    "store_meta",
+  ],
 };
 
 /** The tables of the accounts database. They hold how a person signs in, and no training data. */

@@ -230,13 +230,15 @@ describe("the store after a delete of a run", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("leaves nothing after the purge", () =>
+  it.effect("leaves only the closed state after the purge", () =>
     Effect.gen(function* () {
       const sql = yield* openMemoryStore;
       yield* recordRun(sql, runInput("run-1", "2026-12-21T07:00:00Z"));
       yield* deleteRun(sql, "run-1");
       yield* purgeUserStoreData(sql);
-      expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([]);
+      expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([
+        { name: "store_meta" },
+      ]);
     }).pipe(Effect.scoped),
   );
 });

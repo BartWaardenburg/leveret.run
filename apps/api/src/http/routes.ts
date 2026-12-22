@@ -131,6 +131,8 @@ import type {
 } from "../userStore/schema.ts";
 import type { StoredRunObjects } from "../userStore/runObjects.ts";
 import type { ZoneFill, ZoneFillPlan } from "../userStore/zoneFill.ts";
+import type { UploadFile } from "../userStore/runFiles.ts";
+import { uploadRun } from "./runUpload.ts";
 import { saveSettings } from "./zoneFillLoads.ts";
 
 /** Cloud-agnostic backend capabilities injected by `worker.ts` or tests. */
@@ -143,6 +145,21 @@ export interface ApiBackend {
   ) => Effect.Effect<void, InternalError>;
   readonly getRunObject: (key: string) => Effect.Effect<Uint8Array | null, InternalError>;
   readonly deleteRunObject: (key: string) => Effect.Effect<void, InternalError>;
+  /** Records the files of an upload, and gives the unused files of earlier ones to remove. */
+  readonly openUpload: (
+    userId: string,
+    files: ReadonlyArray<UploadFile>,
+  ) => Effect.Effect<ReadonlyArray<string>, InternalError>;
+  /** Stops an upload, and gives the files that no run owns. */
+  readonly releaseUpload: (
+    userId: string,
+    keys: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlyArray<string>, InternalError>;
+  /** Forgets files that the object store no longer has. */
+  readonly forgetFiles: (
+    userId: string,
+    keys: ReadonlyArray<string>,
+  ) => Effect.Effect<void, InternalError>;
   /** The identifier for an import. It is never one of a deleted run. */
   readonly getImportRunId: (userId: string, baseId: string) => Effect.Effect<string, InternalError>;
   readonly recordRun: (
@@ -528,27 +545,6 @@ const enrichRunWeather = (
     );
 };
 
-/**
- * Deletes the objects of an upload that the store did not record. An object
- * that a stored run uses stays: two recordings can have the same samples.
- */
-const deleteUnusedObjects = (
-  backend: ApiBackend,
-  userId: string,
-  keys: ReadonlyArray<string>,
-): Effect.Effect<void, InternalError> =>
-  Effect.gen(function* () {
-    const stored = yield* backend.listRunObjects(userId);
-    const used = new Set(
-      Arr.flatMap(stored, (run) => [run.originalObjectKey, run.sampleObjectKey]),
-    );
-    yield* Effect.forEach(
-      Arr.filter(keys, (key) => !used.has(key)),
-      backend.deleteRunObject,
-      { discard: true },
-    );
-  });
-
 /** The number of times that an import asks for another identifier after a delete of its run. */
 const DELETED_RUN_ID_RETRIES = 2;
 
@@ -562,8 +558,7 @@ interface ImportedOriginal {
  * Stores a parsed run: the original file and the column samples in R2, and
  * the summary in the user store, which applies the ADR 0008 duplicate rule.
  * A new run gets its weather. A delete can close the identifier before the
- * store write: the import then removes its objects and takes the next one.
- * A duplicate of a stored run also removes its objects.
+ * store write: the import then takes the next one with a new upload.
  */
 const ingestParsedRun = (
   backend: ApiBackend,
@@ -616,18 +611,6 @@ const ingestParsedRun = (
 
     const attempt = Effect.gen(function* () {
       const runId = yield* backend.getImportRunId(userId, `run_${Str.slice(0, 16)(sourceHash)}`);
-      const originalObjectKey = `${userId}/runs/${runId}/${originalSha256}.${original.extension}`;
-      const sampleObjectKey = `${userId}/runs/${runId}/${encoded.sha256}.bin`;
-      yield* backend.putRunObjectCreateOnly(
-        originalObjectKey,
-        original.bytes,
-        "application/octet-stream",
-      );
-      yield* backend.putRunObjectCreateOnly(
-        sampleObjectKey,
-        encoded.bytes,
-        "application/octet-stream",
-      );
       const bestEfforts = extractRunBestEfforts({
         runId,
         date: DateTime.formatIsoDateUtc(DateTime.makeUnsafe(parsed.startedAtMs)),
@@ -636,26 +619,14 @@ const ingestParsedRun = (
         powerW: parsed.columns.powerW,
         heartRateBpm: parsed.columns.heartRateBpm,
       });
-      return yield* backend
-        .recordRun(userId, {
-          ...summary,
-          id: runId,
-          bestEfforts,
-          sampleObjectKey,
-          originalObjectKey,
-        })
-        .pipe(
-          Effect.tapError((error) =>
-            Schema.is(DeletedRunIdError)(error)
-              ? deleteUnusedObjects(backend, userId, [originalObjectKey, sampleObjectKey])
-              : Effect.void,
-          ),
-          Effect.tap(({ deduplicated }) =>
-            deduplicated
-              ? deleteUnusedObjects(backend, userId, [originalObjectKey, sampleObjectKey])
-              : Effect.void,
-          ),
-        );
+      return yield* uploadRun(
+        backend,
+        userId,
+        runId,
+        { original: { ...original, sha256: originalSha256 }, samples: encoded },
+        (keys) => backend.recordRun(userId, { ...summary, ...keys, id: runId, bestEfforts }),
+        ({ deduplicated }) => !deduplicated,
+      );
     });
     const stored = yield* attempt.pipe(
       Effect.retry({ times: DELETED_RUN_ID_RETRIES, while: Schema.is(DeletedRunIdError) }),
@@ -1023,39 +994,29 @@ export const makeApiRoutes = (
             Effect.mapError((error) => new InternalError({ message: error.message })),
           );
 
-          const originalObjectKey = `${session.userId}/runs/${params.runId}/${computedSha256}.lvrr`;
-          const sampleObjectKey = `${session.userId}/runs/${params.runId}/${encodedSamples.sha256}.bin`;
-
-          yield* backend.putRunObjectCreateOnly(
-            originalObjectKey,
-            recordingBytes,
-            "application/octet-stream",
-          );
-          yield* backend.putRunObjectCreateOnly(
-            sampleObjectKey,
-            encodedSamples.bytes,
-            "application/octet-stream",
-          );
-
-          const recorded = yield* backend.recordWatchRecording(
+          const recorded = yield* uploadRun(
+            backend,
             session.userId,
-            buildWatchRecordInput(
-              params.runId,
-              decoded,
-              summarized,
-              sampleObjectKey,
-              encodedSamples.sha256,
-              originalObjectKey,
-              computedSha256,
-            ),
+            params.runId,
+            {
+              original: { bytes: recordingBytes, sha256: computedSha256, extension: "lvrr" },
+              samples: encodedSamples,
+            },
+            (keys) =>
+              backend.recordWatchRecording(
+                session.userId,
+                buildWatchRecordInput(
+                  params.runId,
+                  decoded,
+                  summarized,
+                  keys.sampleObjectKey,
+                  encodedSamples.sha256,
+                  keys.originalObjectKey,
+                  computedSha256,
+                ),
+              ),
+            ({ status }) => status === "created",
           );
-
-          if (recorded.status !== "created") {
-            yield* deleteUnusedObjects(backend, session.userId, [
-              originalObjectKey,
-              sampleObjectKey,
-            ]);
-          }
           if (recorded.status === "conflict") {
             return yield* new ConflictError({
               message: `Run ${params.runId} already exists with a different recording hash.`,
@@ -1933,6 +1894,12 @@ const unauthenticatedBackend: ApiBackend = {
     Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
   deleteRunObject: () =>
     Effect.fail(new InternalError({ message: "RunSamples backend not configured." })),
+  openUpload: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  releaseUpload: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  forgetFiles: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getImportRunId: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   recordRun: () => Effect.fail(new InternalError({ message: "UserStore backend not configured." })),

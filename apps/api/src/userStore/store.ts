@@ -44,6 +44,7 @@ import {
 } from "./schema.ts";
 import { markPredictionsStale, recordCpSetting } from "./predictionState.ts";
 import { isRaceRun, RaceChoice, type RaceGoal, readRaceGoal } from "./raceMark.ts";
+import { closeUserStore, refuseClosedStore } from "./closed.ts";
 import { linkRecording, releaseRun } from "./runLink.ts";
 import { DEFAULT_TIME_ZONE, isTimeZone, localDateOf } from "../time/localDate.ts";
 
@@ -242,6 +243,7 @@ const readSchemaVersionIfInitialized = <R>(
     if (tables.length === 0) {
       return 0;
     }
+    yield* refuseClosedStore(sql);
     return yield* readMetaInteger(sql, "schema_version");
   });
 
@@ -266,7 +268,7 @@ const validateTargetVersion = (
 /**
  * Upgrades the user store up to `targetVersion` inside a single transaction.
  * Existing rows are preserved and stores already at or above `targetVersion`
- * are left untouched.
+ * are left untouched. It fails for a closed store.
  */
 export const migrateStore = <R>(
   sql: UserStoreSql<R>,
@@ -710,7 +712,7 @@ const findDeletedRun = <R>(
 /**
  * The identifier for an import: `baseId`, or after a delete the first of
  * `<baseId>_2`, `<baseId>_3` and so on without a tombstone. The same store
- * gives the same identifier, so a repeated import meets its own objects.
+ * gives the same identifier.
  */
 export const getImportRunId = <R>(
   sql: UserStoreSql<R>,
@@ -1326,6 +1328,23 @@ const completeVersion11 = <R>(sql: UserStoreSql<R>): Effect.Effect<void, UserSto
     }
   });
 
+/** Marks the files of a deleted run. The next cleanup removes what the delete request leaves. */
+const dropRunFiles = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  nowMs: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.asVoid(
+    sql.exec(
+      `UPDATE run_files SET state = 'dropped', delete_after = ?
+       WHERE key IN (
+         SELECT original_object_key FROM runs WHERE id = ?
+         UNION SELECT sample_object_key FROM runs WHERE id = ?
+       )`,
+      [nowMs, runId, runId],
+    ),
+  );
+
 /**
  * Deletes a run and its derived rows, plans its scheduled run again,
  * recomputes CP, load, and `fitness_daily`, and advances `change_seq`. The
@@ -1349,6 +1368,7 @@ export const deleteRun = <R>(
       const deletedRow = yield* decodeRow(RunDateRow, "deleteRun.existing", existingRows[0]);
       const deletedDate = runDayOf(deletedRow, yield* readTimeZone(sql));
       const changeSeq = yield* incrementChangeSeq(sql);
+      const deletedAtMs = yield* Clock.currentTimeMillis;
       yield* releaseRun(sql, runId, changeSeq);
       yield* sql.exec("DELETE FROM stretch_attempts WHERE run_id = ?", [runId]);
       yield* sql.exec("DELETE FROM best_efforts WHERE run_id = ?", [runId]);
@@ -1361,8 +1381,9 @@ export const deleteRun = <R>(
          )
          SELECT id, original_sha256, original_object_key, sample_object_key, ?, ?
          FROM runs WHERE id = ?`,
-        [yield* Clock.currentTimeMillis, changeSeq, runId],
+        [deletedAtMs, changeSeq, runId],
       );
+      yield* dropRunFiles(sql, runId, deletedAtMs);
       yield* sql.exec("DELETE FROM runs WHERE id = ?", [runId]);
       yield* recomputeCpAndLoadFromDate(sql, deletedDate, changeSeq);
       yield* markPredictionsStale(sql, deletedDate);
@@ -1662,18 +1683,20 @@ const CHILD_TABLES: ReadonlyArray<string> = [
 const TableNameRow = Schema.Struct({ name: Schema.String });
 
 /**
- * Drops every table of the user store, the child tables first, and returns
- * the number of runs that the store held. A purged store is empty: the next
- * call that migrates it creates empty tables again.
+ * Closes the user store, drops its tables, the child tables first, and gives
+ * the number of runs that it held. Only the time of the close stays, in
+ * `store_meta`. A repeated purge finds no other table and does nothing.
  */
 export const purgeUserStoreData = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<{ readonly runs: number }, UserStoreError, R> =>
   sql.transaction(
     Effect.gen(function* () {
+      yield* closeUserStore(sql, yield* Clock.currentTimeMillis);
       const rows = yield* sql.exec(
         `SELECT name FROM sqlite_master
-         WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'`,
+         WHERE type = 'table' AND name <> 'store_meta'
+           AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'`,
       );
       const names = yield* Effect.forEach(rows, (row) =>
         Effect.map(decodeRow(TableNameRow, "purgeUserStoreData.tables", row), (r) => r.name),
@@ -1688,6 +1711,7 @@ export const purgeUserStoreData = <R>(
       for (const name of ordered) {
         yield* sql.exec(`DROP TABLE IF EXISTS "${name}"`);
       }
+      yield* sql.exec("DELETE FROM store_meta WHERE key <> 'closed_at'");
       return { runs };
     }),
   );

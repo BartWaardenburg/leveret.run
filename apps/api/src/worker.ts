@@ -200,6 +200,14 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
+      closeUserStore: (userId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .close(nowMs)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       purgeUserStore: (userId) =>
         userStores
           .getByName(userId)
@@ -349,6 +357,30 @@ export default class Api extends Cloudflare.Worker<Api>()(
           Effect.mapError((error) => new InternalError({ message: String(error) })),
           Effect.provideContext(context),
         ),
+      openUpload: (userId, files) =>
+        userStores
+          .getByName(userId)
+          .openUpload(files)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      releaseUpload: (userId, keys) =>
+        userStores
+          .getByName(userId)
+          .releaseUpload(keys)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      forgetFiles: (userId, keys) =>
+        userStores
+          .getByName(userId)
+          .forgetFiles(keys)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
       getImportRunId: (userId, baseId) =>
         userStores
           .getByName(userId)

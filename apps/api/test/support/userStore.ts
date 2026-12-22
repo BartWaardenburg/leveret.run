@@ -2,6 +2,13 @@
  * A `UserStore` on an in-memory `node:sqlite` database, and an API backend
  * on it for route tests. `TOKENS` holds the bearer tokens of the test users.
  */
+import {
+  commitRun,
+  commitWatchRecording,
+  forgetFiles,
+  openUpload,
+  releaseUpload,
+} from "../../src/userStore/runFiles.ts";
 import { listRunObjects } from "../../src/userStore/runObjects.ts";
 import { InternalError, PlanRefusedError, Unauthorized } from "@leveret/contract/Errors";
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
@@ -63,8 +70,6 @@ import {
   getRecordingHash,
   getRun,
   listRuns,
-  recordRun,
-  recordWatchRecording,
   setRunWeather,
   updateRun,
 } from "../../src/userStore/store.ts";
@@ -315,11 +320,14 @@ export const makeSqliteBackend = (
         objects.delete(key);
         deletedKeys?.push(key);
       }),
+    openUpload: (userId, files) => mapStoreError(openUpload(storeOf(userId), files)),
+    releaseUpload: (userId, keys) => mapStoreError(releaseUpload(storeOf(userId), keys)),
+    forgetFiles: (userId, keys) => mapStoreError(forgetFiles(storeOf(userId), keys)),
     getImportRunId: (userId, baseId) => mapStoreError(getImportRunId(storeOf(userId), baseId)),
     recordRun: (userId, input) =>
-      recordRun(storeOf(userId), input).pipe(Effect.mapError(toRecordFailure)),
+      commitRun(storeOf(userId), input).pipe(Effect.mapError(toRecordFailure)),
     recordWatchRecording: (userId, input) =>
-      mapStoreError(recordWatchRecording(storeOf(userId), input)),
+      mapStoreError(commitWatchRecording(storeOf(userId), input)),
     listRuns: (userId) => mapStoreError(listRuns(storeOf(userId))),
     getRun: (userId, runId) => mapStoreError(getRun(storeOf(userId), runId)),
     updateRun: (userId, runId, patch) => mapStoreError(updateRun(storeOf(userId), runId, patch)),

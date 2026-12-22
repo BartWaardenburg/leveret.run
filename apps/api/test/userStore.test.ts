@@ -47,7 +47,7 @@ describe("user store SQLite migrations and change counter", () => {
         schemaVersion: LATEST_SCHEMA_VERSION,
         changeSeq: 1,
       });
-      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 12, currentVersion: 12 });
+      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 13, currentVersion: 13 });
     }).pipe(Effect.scoped),
   );
 
@@ -88,7 +88,7 @@ describe("user store SQLite migrations and change counter", () => {
       );
       yield* sql.exec("UPDATE store_meta SET value = 4 WHERE key = 'change_seq'");
 
-      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 9, currentVersion: 12 });
+      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 9, currentVersion: 13 });
 
       expect(yield* getRun(sql, "old-run")).toMatchObject({
         id: "old-run",
@@ -129,7 +129,7 @@ describe("user store SQLite migrations and change counter", () => {
   );
 
   it.effect(
-    "purges a store with a workout, a scheduled run and a recording to an empty store",
+    "purges a store with a workout, a scheduled run and a recording to a closed store",
     () =>
       Effect.gen(function* () {
         const sql = yield* openMemoryStore;
@@ -144,7 +144,9 @@ describe("user store SQLite migrations and change counter", () => {
           runInput("run-1", "2026-12-21T08:00:00Z", { preparedRunId: "sr.s-1.1" }),
         );
         expect(yield* purgeUserStoreData(sql)).toEqual({ runs: 1 });
-        expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([]);
+        expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([
+          { name: "store_meta" },
+        ]);
       }).pipe(Effect.scoped),
   );
 

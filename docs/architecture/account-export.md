@@ -36,6 +36,7 @@ A runner can take all data out of Leveret. Three endpoints do this. Each one nee
 | `stretches`, `stretch_attempts` | `stretches` |
 | `fitness_daily`, `race_predictions`, `prediction_state` | No. The server computes them from the runs and the settings. |
 | `deleted_runs`, `deleted_scheduled_runs` | No. They hold only identifiers and hashes, which stop a late upload. |
+| `run_files` | No. It holds the place, the size and the hash of each file, which `runs` names. |
 | `account_deletion`, `store_meta` | No. They hold the state of the server. |
 
 A row that does not read is not in its list. `unreadable` names its table and its identifier, and the export holds each other row. Settings that do not read appear as the default settings.

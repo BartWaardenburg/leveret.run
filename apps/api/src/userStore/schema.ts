@@ -436,7 +436,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 12;
+export const LATEST_SCHEMA_VERSION = 13;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -461,6 +461,7 @@ export const LATEST_SCHEMA_VERSION = 12;
  * code.
  * Version 12 adds the origin, the lock and the plan slot to `scheduled_runs`, and the revision and
  * the last generation to `training_plan`. Two runs never have the same slot. Each run of an older store is a run of the runner.
+ * Version 13 adds `run_files`: the size, the hash and the owner of each file in the object store.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -809,6 +810,21 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         WHERE plan_slot IS NOT NULL`,
       `ALTER TABLE training_plan ADD COLUMN revision INTEGER NOT NULL DEFAULT 1`,
       `ALTER TABLE training_plan ADD COLUMN generation TEXT`,
+    ],
+  },
+  {
+    version: 13,
+    statements: [
+      `CREATE TABLE run_files (
+        key TEXT PRIMARY KEY NOT NULL,
+        bytes INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'kept', 'dropped')),
+        delete_after INTEGER,
+        CHECK ((state = 'kept') = (delete_after IS NULL))
+      ) STRICT`,
+      `CREATE INDEX idx_run_files_delete_after ON run_files (delete_after)
+        WHERE delete_after IS NOT NULL`,
     ],
   },
 ];

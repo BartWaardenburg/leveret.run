@@ -47,7 +47,7 @@ The first path that arrives wins. The second gets the same answer.
 | Step                                                                                                       | Why a second run of the step changes nothing                                                           |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | The Worker checks the hash of the body.                                                                    | A damaged body gets a refusal, and the watch sends again.                                              |
-| The Worker writes the file to R2 at a key with the run identifier and the hash, with `onlyIf` "no object". | The second write does nothing.                                                                         |
+| The Worker writes the file to R2 at a new key of this upload, after the user store recorded the key.       | The upload with the first commit keeps its files. The files of the other uploads go.                                                                         |
 | The Worker inserts the run row in D1 with the run identifier as the key, `ON CONFLICT DO NOTHING`.         | One row per run.                                                                                       |
 | The Worker starts the ingest workflow with the run identifier as the idempotency key.                      | A second start returns the same workflow run. This is the method of the scan workflow in isagentready. |
 | The Worker answers with a receipt: the run identifier and the stored hash.                                 | The same receipt each time.                                                                            |
@@ -66,6 +66,7 @@ A deleted run stays deleted, also when the watch or the phone sends its recordin
 - The identifier of an import is `run_<hash of the source>`. After a delete it is the first of `run_<hash>_2`, `run_<hash>_3` and so on without a tombstone.
 - The Worker asks the store for this identifier before it writes the objects. When a delete closes the identifier before the store write, the store refuses the run. The Worker then removes its objects and asks again, 3 attempts at most.
 - The purge of the account removes the tombstones.
+- Before the purge removes files, it closes the user store for good. A late upload then gets an error, and only the time of the close stays.
 
 The ingest workflow has these steps:
 

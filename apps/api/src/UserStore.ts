@@ -83,11 +83,18 @@ import {
   migrateStore,
   purgeUserStoreData,
   readSnapshot,
-  recordRun,
-  recordWatchRecording,
   setRunWeather,
   updateRun,
 } from "./userStore/store.ts";
+import { closeUserStore } from "./userStore/closed.ts";
+import {
+  commitRun,
+  commitWatchRecording,
+  forgetFiles,
+  openUpload,
+  releaseUpload,
+  type UploadFile,
+} from "./userStore/runFiles.ts";
 import { listRunObjects, type StoredRunObjects } from "./userStore/runObjects.ts";
 import { deleteWorkout, listWorkouts, putWorkout } from "./userStore/workouts.ts";
 import { listZoneFillRuns, type ZoneFill, type ZoneFillPlan } from "./userStore/zoneFill.ts";
@@ -103,6 +110,23 @@ interface UserStoreShape {
   readonly getImportRunId: (
     baseId: string,
   ) => Effect.Effect<string, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  readonly openUpload: (
+    files: ReadonlyArray<UploadFile>,
+  ) => Effect.Effect<
+    ReadonlyArray<string>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly releaseUpload: (
+    keys: ReadonlyArray<string>,
+  ) => Effect.Effect<
+    ReadonlyArray<string>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
+  readonly forgetFiles: (
+    keys: ReadonlyArray<string>,
+  ) => Effect.Effect<void, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly recordRun: (
     input: RecordRunInput,
   ) => Effect.Effect<
@@ -319,6 +343,8 @@ interface UserStoreShape {
   readonly getPreparedSource: (
     nowMs: number,
   ) => Effect.Effect<PreparedSource, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  /** Closes the store for good, and gives the time of the first close. */
+  readonly close: (nowMs: number) => Effect.Effect<number, UserStoreError, RuntimeContext>;
   readonly purgeData: () => Effect.Effect<
     { readonly runs: number },
     UserStoreError,
@@ -379,8 +405,11 @@ export const UserStoreLive = UserStore.make(
         migrate: (targetVersion) => migrateStore(sql, targetVersion),
         snapshot: (targetVersion) => readSnapshot(sql, targetVersion),
         getImportRunId: (baseId) => getImportRunId(sql, baseId),
-        recordRun: (input) => recordRun(sql, input),
-        recordWatchRecording: (input) => recordWatchRecording(sql, input),
+        openUpload: (files) => openUpload(sql, files),
+        releaseUpload: (keys) => releaseUpload(sql, keys),
+        forgetFiles: (keys) => forgetFiles(sql, keys),
+        recordRun: (input) => commitRun(sql, input),
+        recordWatchRecording: (input) => commitWatchRecording(sql, input),
         listRuns: () => listRuns(sql),
         getRun: (runId) => getRun(sql, runId),
         updateRun: (runId, patch) => updateRun(sql, runId, patch),
@@ -420,6 +449,7 @@ export const UserStoreLive = UserStore.make(
         applyScheduledRuns: (operations, nowMs) => applyScheduledRuns(sql, operations, nowMs),
         getPlanContext: (nowMs) => getPlanContext(sql, nowMs),
         getPreparedSource: (nowMs) => getPreparedSource(sql, nowMs),
+        close: (nowMs) => closeUserStore(sql, nowMs),
         purgeData: () => purgeUserStoreData(sql),
       };
     }),

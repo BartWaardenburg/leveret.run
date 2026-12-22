@@ -10,7 +10,7 @@ import * as Latch from "effect/Latch";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { ApiBackend } from "../src/http/routes.ts";
-import { purgeUserStoreData, readSnapshot } from "../src/userStore/store.ts";
+import { readSnapshot } from "../src/userStore/store.ts";
 import { importRequests } from "./support/activities.ts";
 import { openPlanApiWith, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
 
@@ -211,7 +211,7 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
 
     it.effect("never uses an identifier again in three rounds of import and delete", () =>
       Effect.gen(function* () {
-        const { detailStatus, importRun, objects, remove, sql } = yield* open;
+        const { detailStatus, importRun, objects, remove } = yield* open;
         const round = Effect.gen(function* () {
           const { created, runId } = yield* importRun;
           expect(created).toBe(true);
@@ -229,8 +229,6 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
         }
         expect(yield* detailStatus(last.runId)).toBe(200);
         expect(objects.size).toBe(2);
-        yield* purgeUserStoreData(sql);
-        expect((yield* importRun).runId).toBe(ids[0]);
       }).pipe(Effect.scoped),
     );
   });

@@ -11,16 +11,23 @@ const RawRunObjectsRow = Schema.Struct({
   original_sha256: Schema.String,
   sample_object_key: Schema.String,
   sample_sha256: Schema.String,
+  original_bytes: Schema.NullOr(Schema.Finite),
+  sample_bytes: Schema.NullOr(Schema.Finite),
 });
 
-/** The keys and the hashes of the objects of one stored run. */
+/**
+ * The keys, the hashes and the sizes of the objects of one stored run. The
+ * sizes of a run from before version 13 are `null`.
+ */
 export interface StoredRunObjects {
   readonly runId: string;
   readonly startedAt: number;
   readonly originalObjectKey: string;
   readonly originalSha256: string;
+  readonly originalBytes: number | null;
   readonly sampleObjectKey: string;
   readonly sampleSha256: string;
+  readonly sampleBytes: number | null;
 }
 
 /**
@@ -33,8 +40,12 @@ export const listRunObjects = <R>(
   Effect.gen(function* () {
     yield* migrateStore(sql);
     const rows = yield* sql.exec(
-      `SELECT id, started_at, original_object_key, original_sha256, sample_object_key, sample_sha256
-       FROM runs ORDER BY started_at ASC, id ASC`,
+      `SELECT r.id, r.started_at, r.original_object_key, r.original_sha256, r.sample_object_key,
+              r.sample_sha256, o.bytes AS original_bytes, s.bytes AS sample_bytes
+       FROM runs r
+       LEFT JOIN run_files o ON o.key = r.original_object_key
+       LEFT JOIN run_files s ON s.key = r.sample_object_key
+       ORDER BY r.started_at ASC, r.id ASC`,
     );
     return yield* Effect.forEach(rows, (raw) =>
       Effect.map(decodeRow(RawRunObjectsRow, "listRunObjects", raw), (row) => ({
@@ -42,8 +53,10 @@ export const listRunObjects = <R>(
         startedAt: row.started_at,
         originalObjectKey: row.original_object_key,
         originalSha256: row.original_sha256,
+        originalBytes: row.original_bytes,
         sampleObjectKey: row.sample_object_key,
         sampleSha256: row.sample_sha256,
+        sampleBytes: row.sample_bytes,
       })),
     );
   });

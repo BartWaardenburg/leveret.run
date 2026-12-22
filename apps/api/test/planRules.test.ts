@@ -114,7 +114,9 @@ describe("the identifier of a deleted scheduled run", () => {
       expect((yield* getRun(sql, "run-1"))?.scheduledRunId).toBeNull();
       expect(yield* listScheduledRuns(sql, null)).toEqual([]);
       yield* purgeUserStoreData(sql);
-      expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([]);
+      expect(yield* sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")).toEqual([
+        { name: "store_meta" },
+      ]);
     }).pipe(Effect.scoped),
   );
 });

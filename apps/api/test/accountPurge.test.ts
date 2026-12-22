@@ -26,6 +26,7 @@ interface PurgeWorld {
   readonly backend: AccountPurgeBackend;
   readonly objects: Set<string>;
   readonly deletion: Map<string, number | null>;
+  readonly closed: Map<string, number>;
   readonly purgedStores: Array<string>;
   failStorePurges: number;
   /** Runs once after each `getAccountDeletion`, as a request that lands before the claim. */
@@ -37,10 +38,12 @@ interface PurgeWorld {
 const makeWorld = (sql: AccountsSql): PurgeWorld => {
   const objects = new Set<string>();
   const deletion = new Map<string, number | null>();
+  const closed = new Map<string, number>();
   const purgedStores: Array<string> = [];
   const world: PurgeWorld = {
     objects,
     deletion,
+    closed,
     purgedStores,
     failStorePurges: 0,
     afterDeletionRead: () => Effect.void,
@@ -57,6 +60,12 @@ const makeWorld = (sql: AccountsSql): PurgeWorld => {
             .afterDeletionRead(userId)
             .pipe(Effect.mapError((error) => new InternalError({ message: String(error) })));
           return state;
+        }),
+      closeUserStore: (userId, nowMs) =>
+        Effect.sync(() => {
+          const closedAt = closed.get(userId) ?? nowMs;
+          closed.set(userId, closedAt);
+          return closedAt;
         }),
       purgeUserStore: (userId) =>
         Effect.suspend(() => {
