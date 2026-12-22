@@ -35,6 +35,14 @@ public enum RunFormat {
         return "\(minutes):\(pad(secs))"
     }
 
+    /// Returns a total time as hours and minutes, for example `2h 06m`, or minutes alone below one hour, such as `48m`.
+    public static func hoursMinutes(seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "-" }
+        let minutes = Int((seconds / 60).rounded())
+        if minutes < 60 { return "\(minutes)m" }
+        return "\(minutes / 60)h \(pad(minutes % 60))m"
+    }
+
     /// Returns a pace as `m:ss` per unit, for example `4:05`. Returns `-` for a pace that is not positive.
     public static func pace(secondsPerKm: Double, unit: DistanceUnitChoice = .km) -> String {
         guard secondsPerKm.isFinite, secondsPerKm > 0 else { return "-" }

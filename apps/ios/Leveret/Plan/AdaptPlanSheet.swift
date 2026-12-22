@@ -39,8 +39,8 @@ struct AdaptPlanSheet: View {
                         HStack {
                             Text("Capacity")
                             Spacer()
-                            Text("\(Int(capacity)) %")
-                                .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                            Text("\(Int(capacity))%")
+                                .scaledFont(17, weight: .semibold)
                                 .foregroundStyle(Tokens.Colour.ink)
                         }
                         Slider(value: $capacity, in: 0...100, step: 5)
@@ -53,8 +53,8 @@ struct AdaptPlanSheet: View {
                 }
                 if !model.canSavePlan {
                     Section {
-                        Label("The plan did not load from the server. Changes stay off until the plan loads, so the plan on the server stays safe.", systemImage: "exclamationmark.triangle")
-                            .font(.system(size: 15))
+                        Label("Could not load plan. Changes disabled.", systemImage: "exclamationmark.triangle")
+                            .scaledFont(15)
                             .foregroundStyle(Tokens.Colour.deepHeather)
                         Button(isReloading ? "Loading plan" : "Retry", systemImage: "arrow.clockwise") {
                             isReloading = true
@@ -95,7 +95,7 @@ struct AdaptPlanSheet: View {
                     }
                 } label: {
                     Text(isSending ? "Saving" : "Apply changes")
-                        .font(.system(size: 17, weight: .semibold))
+                        .scaledFont(17, weight: .semibold)
                         .foregroundStyle(Tokens.Colour.canvas)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
@@ -144,7 +144,7 @@ private struct WeekChangeTable: View {
             ForEach(changes) { change in
                 Divider()
                 Text("Week \(change.weekNumber), \(DayText.short(change.startDate))")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Tokens.Colour.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 CompareRow(
@@ -176,7 +176,7 @@ private struct WeekChangeTable: View {
 
     private func note(_ text: String, systemImage: String) -> some View {
         Label(text, systemImage: systemImage)
-            .font(.system(size: 15))
+            .scaledFont(15)
             .foregroundStyle(Tokens.Colour.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
     }

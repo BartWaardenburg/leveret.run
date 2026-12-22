@@ -18,10 +18,10 @@ struct CheckInSheet: View {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(run.displayTitle)
-                            .font(Tokens.Font.display(size: 24))
+                            .displayFont(24)
                             .foregroundStyle(Tokens.Colour.ink)
                         FactLine("\(RunFormat.distance(meters: run.distanceM)) km", RunFormat.duration(seconds: Double(run.durationSec)))
-                            .font(.system(size: 15).monospacedDigit())
+                            .scaledFont(15)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
                     VStack(alignment: .leading, spacing: 10) {
@@ -42,7 +42,7 @@ struct CheckInSheet: View {
                                     effort = value
                                 } label: {
                                     Text("\(value)")
-                                        .font(.system(size: 18, weight: .semibold).monospacedDigit())
+                                        .scaledFont(18, weight: .semibold)
                                         .frame(maxWidth: .infinity, minHeight: 48)
                                         .foregroundStyle(effort == value ? Tokens.Colour.surface : Tokens.Colour.ink)
                                         .background(
@@ -72,7 +72,7 @@ struct CheckInSheet: View {
                 .padding(PhoneLayout.gutter)
             }
             .leveretScreen()
-            .navigationTitle("Check in")
+            .navigationTitle("Check-in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -110,20 +110,24 @@ private struct ShoeChoice: View {
     let isSelected: Bool
     let action: () -> Void
 
+    /// The width of a card, scaled with the text so the shoe name keeps its room at each text size.
+    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 132
+
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 ShoeSilhouette(shoe: shoe).frame(width: 96, height: 40)
                 Text(shoe.name)
-                    .font(.system(size: 14, weight: .semibold))
-                    .lineLimit(1)
+                    .scaledFont(14, weight: .semibold)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(Tokens.Colour.ink)
                 Text("\(Int(shoe.totalKm)) km")
-                    .font(.system(size: 12).monospacedDigit())
+                    .scaledFont(12)
                     .foregroundStyle(Tokens.Colour.muted)
             }
             .padding(12)
-            .frame(width: 132, alignment: .leading)
+            .frame(width: width, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Tokens.Colour.surface))
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)

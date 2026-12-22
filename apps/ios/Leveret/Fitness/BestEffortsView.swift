@@ -8,12 +8,13 @@ struct BestEffortsView: View {
     @Environment(LeveretPhoneModel.self) private var model
     @State private var distance = 10000
     @State private var currentYear = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let efforts = model.efforts(distanceM: distance, currentYear: currentYear)
         ScrollView {
             VStack(spacing: PhoneLayout.gutter) {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 3), spacing: 10) {
                     ForEach(BestEfforts.standardDistances, id: \.self) { value in
                         DistanceTile(distanceM: value, efforts: model.efforts(distanceM: value, currentYear: currentYear), isSelected: value == distance) {
                             distance = value
@@ -21,7 +22,7 @@ struct BestEffortsView: View {
                     }
                 }
                 Picker("Period", selection: $currentYear) {
-                    Text("All time").tag(false)
+                    Text("All-time").tag(false)
                     Text(verbatim: model.records.map { String($0.year) } ?? "This year").tag(true)
                 }
                 .pickerStyle(.segmented)
@@ -50,13 +51,12 @@ private struct DistanceTile: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(BestEfforts.label(distanceM: distanceM))
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(14, weight: .semibold)
                     .foregroundStyle(isSelected ? Tokens.Colour.deepOlive : Tokens.Colour.muted)
                 Text(BestEfforts.ranked(efforts, limit: 1).first.map { RunFormat.duration(seconds: $0.record.elapsedSeconds) } ?? "-")
-                    .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                    .scaledFont(17, weight: .semibold)
                     .foregroundStyle(Tokens.Colour.ink)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
                 Sparkline(values: BestEfforts.recordSteps(efforts).map { -$0.bestSoFar }, colour: Tokens.Colour.olive)
                     .frame(height: 18)
             }
@@ -113,7 +113,7 @@ private struct ProgressionCard: View {
                 .frame(height: 180)
                 .accessibilityLabel("Record progression")
             } else {
-                Text("One effort so far").font(.system(size: 15)).foregroundStyle(Tokens.Colour.muted)
+                Text("One effort so far").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
             }
         }
         .leveretCard()
@@ -132,19 +132,18 @@ private struct RankedCard: View {
     var body: some View {
         let ranked = BestEfforts.ranked(efforts)
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "Fastest 5")
+            SectionTitle(title: "Top 5")
             if ranked.isEmpty {
-                Text("No effort yet").font(.system(size: 15)).foregroundStyle(Tokens.Colour.muted)
+                Text("No effort yet").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
             } else {
-                EqualColumns(texts: ["Time", "Gap", "Pace /km", "Date"]) { _, text in ColumnLabel(text: text) }
+                EqualColumnHeaders(labels: Self.labels)
                     .padding(.leading, Self.placeWidth + 8)
-                    .accessibilityHidden(true)
             }
             ForEach(ranked) { row in
                 NavigationLink(value: row.record.runId) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("#\(row.rank)")
-                            .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                            .scaledFont(15, weight: .semibold)
                             .foregroundStyle(row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.muted)
                             .frame(width: Self.placeWidth, alignment: .leading)
                         VStack(alignment: .leading, spacing: 4) {
@@ -153,9 +152,9 @@ private struct RankedCard: View {
                                 row.rank == 1 ? "-" : RunFormat.signedDuration(seconds: row.gapSeconds),
                                 RunFormat.pace(secondsPerKm: row.record.secondsPerKm),
                                 DayText.short(row.record.date),
-                            ]) { index, text in
+                            ], labels: Self.labels) { index, text in
                                 Text(text)
-                                    .font(.system(size: index == 0 ? 17 : 13, weight: index == 0 ? .semibold : .regular).monospacedDigit())
+                                    .scaledFont(index == 0 ? 17 : 13, weight: index == 0 ? .semibold : .regular)
                                     .foregroundStyle(index == 0 ? Tokens.Colour.ink : Tokens.Colour.muted)
                             }
                             HairlineBar(fraction: row.barFraction, colour: row.rank == 1 ? Tokens.Colour.deepOlive : Tokens.Colour.olive.opacity(0.55), height: 5)
@@ -172,6 +171,7 @@ private struct RankedCard: View {
     }
 
     private static let placeWidth: CGFloat = 28
+    private static let labels = ["Time", "Gap", "Pace /km", "Date"]
 
     private func spoken(_ row: RankedEffort) -> String {
         let gap = row.rank == 1 ? "" : ", \(RunFormat.signedDuration(seconds: row.gapSeconds)) to the fastest"

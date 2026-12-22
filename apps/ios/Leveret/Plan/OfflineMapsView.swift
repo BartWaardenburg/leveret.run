@@ -28,14 +28,14 @@ struct OfflineMapsView: View {
                 Text("Tile packs are not yet available. Each size is an estimate for the map tiles around one saved route. No map tiles are on this iPhone.")
             }
             Section {
-                Label("Routes sent to the watch include their own line, so the watch shows the route without iPhone or signal.", systemImage: "applewatch")
-                    .font(.system(size: 15))
+                Label("Routes sent to Watch include the route line. Watch shows the route without iPhone or signal.", systemImage: "applewatch")
+                    .scaledFont(15)
                     .foregroundStyle(Tokens.Colour.ink)
             }
         }
         .scrollContentBackground(.hidden)
         .background(Tokens.Colour.canvas.ignoresSafeArea())
-        .navigationTitle("Offline maps")
+        .navigationTitle("Offline routes")
     }
 
     private func points(_ region: OfflineMapRegion) -> [GeoPoint] {
@@ -52,14 +52,14 @@ private struct StorageHeader: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(OfflineMaps.size(routeBytes))
-                    .font(Tokens.Font.display(size: 34))
+                    .displayFont(34)
                     .foregroundStyle(Tokens.Colour.ink)
                 Text("on this iPhone")
-                    .font(.system(size: 15))
+                    .scaledFont(15)
                     .foregroundStyle(Tokens.Colour.muted)
             }
             Text("\(routeCount) \(routeCount == 1 ? "saved route" : "saved routes")")
-                .font(.system(size: 13).monospacedDigit())
+                .scaledFont(13)
                 .foregroundStyle(Tokens.Colour.muted)
         }
         .accessibilityElement(children: .combine)
@@ -79,15 +79,15 @@ private struct RegionRow: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 3) {
                 Text(region.name)
-                    .font(.system(size: 16, weight: .semibold))
+                    .scaledFont(16, weight: .semibold)
                     .foregroundStyle(Tokens.Colour.ink)
                 Text("Estimated \(OfflineMaps.size(region.estimatedBytes))")
-                    .font(.system(size: 13).monospacedDigit())
+                    .scaledFont(13)
                     .foregroundStyle(Tokens.Colour.muted)
             }
             Spacer()
             Text("Not available")
-                .font(.system(size: 13))
+                .scaledFont(13)
                 .foregroundStyle(Tokens.Colour.muted)
         }
         .padding(.vertical, 2)

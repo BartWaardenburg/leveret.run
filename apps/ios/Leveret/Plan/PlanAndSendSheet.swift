@@ -25,44 +25,25 @@ struct PlanAndSendSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Text(run.name)
-                                .font(Tokens.Font.display(size: 26))
+                                .displayFont(26)
                                 .foregroundStyle(Tokens.Colour.ink)
                             Spacer()
                             FamilyPill(family: run.family)
                         }
                         WorkoutStrip(steps: run.steps, height: 30)
                         Text(WorkoutStripLayout.structureLine(run.steps))
-                            .font(.system(size: 14))
+                            .scaledFont(14)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
                     .leveretCard()
 
-                    VStack(spacing: 0) {
-                        HStack(spacing: 10) {
-                            ColumnLabel(text: "Step").padding(.leading, 14)
-                            Spacer()
-                            ColumnLabel(text: "Target")
-                            ColumnLabel(text: "Length").frame(width: 64, alignment: .trailing)
-                        }
-                        .accessibilityHidden(true)
-                        ForEach(Array(run.steps.enumerated()), id: \.offset) { index, step in
-                            HStack(spacing: 10) {
-                                RoundedRectangle(cornerRadius: 2).fill(step.kind.colour).frame(width: 4, height: 28)
-                                Text(step.name).font(.system(size: 15)).foregroundStyle(Tokens.Colour.ink)
-                                Spacer()
-                                Text(step.target.text ?? "-")
-                                    .font(.system(size: 14).monospacedDigit())
-                                    .foregroundStyle(Tokens.Colour.muted)
-                                Text(endText(step.end))
-                                    .font(.system(size: 15, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(Tokens.Colour.ink)
-                                    .frame(width: 64, alignment: .trailing)
-                            }
-                            .padding(.vertical, 8)
-                            if index < run.steps.count - 1 { Divider().overlay(Tokens.Colour.line) }
+                    CompareGrid {
+                        CompareHeader(name: "Step", columns: ["Target", "Length"])
+                        ForEach(Array(run.steps.enumerated()), id: \.offset) { _, step in
+                            CompareRow(name: step.name, columns: ["Target", "Length"], values: [step.target.text ?? "-", endText(step.end)], strongColumn: 1)
                         }
                     }
-                    .leveretCard(padding: 14)
+                    .leveretCard()
 
                     VStack(alignment: .leading, spacing: 12) {
                         SectionTitle(title: "Day")
@@ -121,8 +102,8 @@ struct PlanAndSendSheet: View {
                 if run.isOnServer {
                     Label("Available for \(watch.deviceLabel)", systemImage: "applewatch")
                         .foregroundStyle(Tokens.Colour.olive)
-                    Text("The watch loads this run on its next sync. The watch shows the run when it has it.")
-                        .font(.system(size: 13))
+                    Text("Watch loads this run on next sync.")
+                        .scaledFont(13)
                         .foregroundStyle(Tokens.Colour.muted)
                     GlassPill(isChecking ? "Checking" : "Check the server", systemImage: "arrow.triangle.2.circlepath", prominent: true) {
                         Task {
@@ -134,15 +115,15 @@ struct PlanAndSendSheet: View {
                     .disabled(isChecking)
                 } else {
                     Label("Saved on iPhone only", systemImage: "iphone").foregroundStyle(Tokens.Colour.muted)
-                    Text("The watch cannot load a workout from the catalogue yet.")
-                        .font(.system(size: 13))
+                    Text("Watch cannot load a catalogue workout yet.")
+                        .scaledFont(13)
                         .foregroundStyle(Tokens.Colour.muted)
                 }
             } else {
                 GlassPill("Pair Watch", systemImage: "applewatch", prominent: true) { showsPairing = true }
             }
         }
-        .font(.system(size: 15, weight: .medium))
+        .scaledFont(15, weight: .medium)
         .leveretCard()
     }
 

@@ -31,11 +31,11 @@ struct TodayView: View {
                 if let last = model.runs.first {
                     LastRunCard(run: last, onCheckIn: { checkInRun = last })
                 }
-                HStack(spacing: 10) {
+                AdaptiveRow(spacing: 10) {
                     GlassPill(model.watch == nil ? "Pair Watch" : "Watch", systemImage: "applewatch") { showsPairing = true }
                     GlassPill("Import FIT", systemImage: "plus") { showsImporter = true }
-                    Spacer()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(PhoneLayout.gutter)
         }
@@ -71,10 +71,10 @@ struct TodayView: View {
     private var restCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Rest day")
-                .font(Tokens.Font.display(size: 24))
+                .displayFont(24)
                 .foregroundStyle(Tokens.Colour.ink)
-            Button("Open the plan") { selectTab(.plan) }
-                .font(.system(size: 15, weight: .semibold))
+            Button("Open plan") { selectTab(.plan) }
+                .scaledFont(15, weight: .semibold)
                 .tint(Tokens.Colour.olive)
         }
         .leveretCard()
@@ -93,43 +93,56 @@ private struct NextRunCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 Text(DayText.relative(run.date, today: model.today))
-                    .font(.system(size: 15, weight: .medium))
+                    .scaledFont(15, weight: .medium)
                     .foregroundStyle(Tokens.Colour.muted)
                 Spacer()
                 FamilyPill(family: run.family)
             }
             Text(run.name)
-                .font(Tokens.Font.display(size: 30))
+                .displayFont(30)
                 .foregroundStyle(Tokens.Colour.ink)
-            Text(WorkoutStripLayout.structureLine(run.steps))
-                .font(.system(size: 15))
-                .foregroundStyle(Tokens.Colour.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if let target = workTarget {
+                Text("Target \(target)")
+                    .scaledFont(14, weight: .medium)
+                    .foregroundStyle(Tokens.Colour.muted)
+            }
             WorkoutStrip(steps: run.steps, height: 34)
-            HStack(spacing: 24) {
+            Text(WorkoutStripLayout.structureLine(run.steps))
+                .scaledFont(14)
+                .foregroundStyle(Tokens.Colour.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            AdaptiveRow {
                 Readout(value: RunFormat.duration(seconds: run.plannedSeconds), label: "Time")
                 Readout(value: RunFormat.fixed(LeveretPhoneModel.estimatedKm(run), digits: 1), unit: "km", label: "Distance")
                 Readout(value: "\(Int(LeveretPhoneModel.estimatedLoad(run)))", label: "Load")
             }
             Divider().overlay(Tokens.Colour.line)
-            HStack {
+            AdaptiveRow(spacing: 12) {
                 watchState
-                Spacer()
+                Spacer(minLength: 0)
                 GlassPill("Plan", systemImage: "slider.horizontal.3", action: onPlan)
             }
         }
         .leveretCard()
     }
 
+    /// The target of the first work step, for example `285-300 W`, or `nil` for a run without a work target.
+    private var workTarget: String? {
+        run.steps.first { $0.kind == .work && $0.target.text != nil }?.target.text
+    }
+
     @ViewBuilder private var watchState: some View {
         if let watch = model.watch, run.isOnServer {
-            Label("Synced to \(watch.deviceLabel)", systemImage: "applewatch.radiowaves.left.and.right")
-                .font(.system(size: 14, weight: .medium))
+            Label("On Watch", systemImage: "checkmark")
+                .accessibilityLabel("On \(watch.deviceLabel)")
+                .scaledFont(14, weight: .medium)
                 .foregroundStyle(Tokens.Colour.olive)
         } else if model.watch == nil {
             GlassPill("Send to Watch", systemImage: "applewatch", prominent: true, action: onPair)
         } else {
             Label("On iPhone only", systemImage: "iphone")
-                .font(.system(size: 14, weight: .medium))
+                .scaledFont(14, weight: .medium)
                 .foregroundStyle(Tokens.Colour.muted)
         }
     }
@@ -139,39 +152,65 @@ private struct NextRunCard: View {
 private struct VolumeCard: View {
     let days: [DayVolume]
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        let totalKm = days.reduce(0) { $0 + $1.km }
-        let totalLoad = days.reduce(0) { $0 + $1.load }
         let maxKm = max(days.map(\.km).max() ?? 1, 1)
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                SectionTitle(title: "Last 7 days")
-                FactLine("\(RunFormat.fixed(totalKm, digits: 1)) km", "Load \(Int(totalLoad))")
-                    .font(.system(size: 14).monospacedDigit())
-                    .foregroundStyle(Tokens.Colour.muted)
-                    .fixedSize()
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                ForEach(days) { day in
-                    VStack(spacing: 4) {
-                        Text(day.load > 0 ? "\(Int(day.load))" : " ")
-                            .font(.system(size: 10).monospacedDigit())
-                            .foregroundStyle(Tokens.Colour.muted)
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
-                            .fill(day.km > 0 ? Tokens.Colour.olive : Tokens.Colour.line.opacity(0.6))
-                            .frame(height: max(3, 64 * day.km / maxKm))
-                        Text(weekday(day.date))
-                            .font(.system(size: 11))
-                            .foregroundStyle(Tokens.Colour.muted)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(weekday(day.date)), \(RunFormat.fixed(day.km, digits: 1)) kilometers, load \(Int(day.load))")
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    SectionTitle(title: "Last 7 days")
+                    totals.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    SectionTitle(title: "Last 7 days")
+                    totals
                 }
             }
-            .frame(height: 96, alignment: .bottom)
+            if typeSize.isAccessibilitySize {
+                CompareGrid {
+                    CompareHeader(name: "Day", columns: ["Km", "Load"])
+                    ForEach(days) { day in
+                        CompareRow(
+                            name: weekday(day.date),
+                            columns: ["Km", "Load"],
+                            values: [RunFormat.fixed(day.km, digits: 1), "\(Int(day.load))"],
+                            strongColumn: 0
+                        )
+                    }
+                }
+            } else {
+                bars(maxKm: maxKm)
+            }
         }
         .leveretCard()
+    }
+
+    private func bars(maxKm: Double) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            ForEach(days) { day in
+                VStack(spacing: 4) {
+                    Text(day.load > 0 ? "\(Int(day.load))" : " ")
+                        .scaledFont(10)
+                        .foregroundStyle(Tokens.Colour.muted)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(day.km > 0 ? Tokens.Colour.olive : Tokens.Colour.line.opacity(0.6))
+                        .frame(height: max(3, 64 * day.km / maxKm))
+                    Text(weekday(day.date))
+                        .scaledFont(11)
+                        .foregroundStyle(Tokens.Colour.muted)
+                }
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(weekday(day.date)), \(RunFormat.fixed(day.km, digits: 1)) kilometers, load \(Int(day.load))")
+            }
+        }
+    }
+
+    private var totals: some View {
+        FactLine("\(RunFormat.fixed(days.reduce(0) { $0 + $1.km }, digits: 1)) km", "Load \(Int(days.reduce(0) { $0 + $1.load }))")
+            .scaledFont(14)
+            .foregroundStyle(Tokens.Colour.ink)
     }
 
     private func weekday(_ date: String) -> String {
@@ -190,40 +229,37 @@ private struct LastRunCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             NavigationLink(value: run.id) {
-                HStack(alignment: .center, spacing: 12) {
+                AdaptiveRow(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(run.displayTitle)
-                            .font(.system(size: 17, weight: .semibold))
+                            .scaledFont(17, weight: .semibold)
                             .foregroundStyle(Tokens.Colour.ink)
                         FactLine(
                             DayText.relative(run.day, today: model.today),
                             "\(RunFormat.distance(meters: run.distanceM, unit: model.settings.distanceUnit)) \(model.settings.distanceUnit.rawValue)",
                             RunFormat.duration(seconds: Double(run.durationSec))
                         )
-                            .font(.system(size: 14).monospacedDigit())
+                            .scaledFont(14)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
-                    Spacer()
+                    Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 0) {
                         if let inTarget {
                             Text("\(Int((inTarget * 100).rounded()))%")
-                                .font(.system(size: 24, weight: .semibold).monospacedDigit())
+                                .scaledFont(24, weight: .semibold)
                                 .foregroundStyle(Tokens.Colour.deepOlive)
                             Text("in target")
-                                .font(.system(size: 12))
+                                .scaledFont(12)
                                 .foregroundStyle(Tokens.Colour.muted)
                         } else if let power = run.averagePowerW {
                             Text("\(Int(power))")
-                                .font(.system(size: 24, weight: .semibold).monospacedDigit())
+                                .scaledFont(24, weight: .semibold)
                                 .foregroundStyle(Tokens.Colour.deepOlive)
                             Text("avg W")
-                                .font(.system(size: 12))
+                                .scaledFont(12)
                                 .foregroundStyle(Tokens.Colour.muted)
                         }
                     }
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Tokens.Colour.line)
                 }
                 .contentShape(Rectangle())
             }
@@ -259,7 +295,7 @@ private struct CpConsentCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("New CP")
-                .font(Tokens.Font.display(size: 24))
+                .displayFont(24)
                 .foregroundStyle(Tokens.Colour.ink)
             CompareGrid {
                 CompareHeader(name: "Measure", columns: Self.columns)
@@ -271,7 +307,7 @@ private struct CpConsentCard: View {
                 )
             }
             FactLine("\(fit.effortCount) efforts", "90 days", "Fit error \(RunFormat.fixed(fit.standardErrorPct, digits: 1))%")
-                .font(.system(size: 14).monospacedDigit())
+                .scaledFont(14)
                 .foregroundStyle(Tokens.Colour.muted)
             HStack(spacing: 10) {
                 GlassPill("Accept") {
@@ -303,10 +339,10 @@ private struct RecoverySummaryCard: View {
                 HStack {
                     SectionTitle(title: "Recovery")
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
+                        .scaledFont(13, weight: .semibold)
                         .foregroundStyle(Tokens.Colour.muted)
                 }
-                HStack(spacing: 24) {
+                AdaptiveRow {
                     Readout(value: contexts.sleep.latest?.value.map(RecoveryContextSheet.sleep) ?? "-", label: "Sleep", size: 20)
                     Readout(value: contexts.restingHeartRate.latest?.value.map { "\(Int($0.rounded()))" } ?? "-", unit: "bpm", label: "Resting HR", size: 20)
                     Readout(value: contexts.hrv.latest?.value.map { "\(Int($0.rounded()))" } ?? "-", unit: "ms", label: "HRV", size: 20)

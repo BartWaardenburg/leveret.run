@@ -21,16 +21,16 @@ struct AccountSecurityView: View {
                     }
                     .swipeActions {
                         if !session.current {
-                            Button("Revoke", role: .destructive) {
+                            Button("End session", role: .destructive) {
                                 Task { await model.revokeSession(id: session.id) }
                             }
                         }
                     }
                 }
             } header: {
-                Text("Sessions and watch credentials")
+                Text("Sessions and Watch")
             } footer: {
-                Text("A revoked session signs out at its next request. The session of this iPhone cannot be revoked here.")
+                Text("Ended sessions sign out on next request.")
             }
 
             Section("Your data") {
@@ -47,7 +47,7 @@ struct AccountSecurityView: View {
 
             Section {
                 if let date = model.deletion?.scheduledDate {
-                    LabeledContent("Deletion on \(date.formatted(date: .abbreviated, time: .omitted))") {
+                    LabeledContent("Deletion on \(DayText.dayMonthYear(date))") {
                         Image(systemName: "clock").foregroundStyle(Tokens.Colour.deepHeather)
                     }
                     Button("Cancel deletion") { confirmsCancel = true }
@@ -58,18 +58,18 @@ struct AccountSecurityView: View {
             } header: {
                 Text("Delete account")
             } footer: {
-                Text("Leveret deletes the account \(AccountDeletionStatus.graceDays) days after you confirm. You can cancel until then.")
+                Text("\(AccountDeletionStatus.graceDays)-day grace period. Cancel any time.")
             }
         }
         .scrollContentBackground(.hidden)
         .background(Tokens.Colour.canvas.ignoresSafeArea())
-        .navigationTitle("Account & Security")
+        .navigationTitle("Account & security")
         .task { await model.loadAccount() }
         .refreshable { await model.loadAccount() }
         .sheet(isPresented: $showsDeletion) {
             DeleteAccountSheet(onExport: export)
         }
-        .confirmationDialog("Cancel the account deletion?", isPresented: $confirmsCancel, titleVisibility: .visible) {
+        .confirmationDialog("Cancel account deletion?", isPresented: $confirmsCancel, titleVisibility: .visible) {
             Button("Cancel deletion") { Task { await model.cancelDeletion() } }
             Button("Keep deletion", role: .cancel) {}
         }
@@ -90,17 +90,17 @@ private struct SessionRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 18))
+                .scaledFont(18)
                 .foregroundStyle(Tokens.Colour.muted)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(session.label)
-                        .font(.system(size: 16, weight: .semibold))
+                        .scaledFont(16, weight: .semibold)
                         .foregroundStyle(Tokens.Colour.ink)
                     if session.current {
                         Text("This device")
-                            .font(.system(size: 12, weight: .semibold))
+                            .scaledFont(12, weight: .semibold)
                             .foregroundStyle(Tokens.Colour.deepOlive)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -108,16 +108,16 @@ private struct SessionRow: View {
                     }
                 }
                 FactLine(session.scope.title, "Last seen \(Self.lastSeen(session.lastSeenAt))")
-                    .font(.system(size: 13))
+                    .scaledFont(13)
                     .foregroundStyle(Tokens.Colour.muted)
             }
             Spacer()
-            Button("Revoke", action: onRevoke)
+            Button("End session", action: onRevoke)
                 .buttonStyle(.borderless)
-                .font(.system(size: 14, weight: .semibold))
+                .scaledFont(14, weight: .semibold)
                 .tint(Tokens.Colour.deepHeather)
                 .disabled(session.current)
-                .accessibilityLabel("Revoke \(session.label)")
+                .accessibilityLabel("End session \(session.label)")
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
@@ -146,11 +146,11 @@ private struct DeleteAccountSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
-                    Text("Delete your account?")
-                        .font(Tokens.Font.display(size: 26))
+                    Text("Delete account?")
+                        .displayFont(26)
                         .foregroundStyle(Tokens.Colour.ink)
-                    Text("In \(AccountDeletionStatus.graceDays) days Leveret removes all data of the account. Until then you can cancel the deletion.")
-                        .font(.system(size: 15))
+                    Text("All data removed in \(AccountDeletionStatus.graceDays) days. Cancel any time.")
+                        .scaledFont(15)
                         .foregroundStyle(Tokens.Colour.muted)
                     if let counts = model.deletion?.counts {
                         VStack(alignment: .leading, spacing: 10) {
@@ -164,7 +164,7 @@ private struct DeleteAccountSheet: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(counts.summary)
                     }
-                    GlassPill("Export first", systemImage: "square.and.arrow.down") {
+                    GlassPill("Export data", systemImage: "square.and.arrow.down") {
                         Task {
                             await onExport()
                             dismiss()
@@ -183,7 +183,7 @@ private struct DeleteAccountSheet: View {
                     }
                 } label: {
                     Text(isSending ? "Scheduling" : "Delete in \(AccountDeletionStatus.graceDays) days")
-                        .font(.system(size: 17, weight: .semibold))
+                        .scaledFont(17, weight: .semibold)
                         .foregroundStyle(Tokens.Colour.canvas)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
@@ -203,9 +203,9 @@ private struct DeleteAccountSheet: View {
             Text(label).foregroundStyle(Tokens.Colour.muted)
             Spacer()
             Text("\(value)")
-                .font(.system(size: 17, weight: .semibold).monospacedDigit())
+                .scaledFont(17, weight: .semibold)
                 .foregroundStyle(Tokens.Colour.ink)
         }
-        .font(.system(size: 15))
+        .scaledFont(15)
     }
 }
