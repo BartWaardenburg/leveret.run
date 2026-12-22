@@ -462,6 +462,7 @@ final class LeveretPhoneModel {
         storageFailures["credentials"] = nil
         moveWifiChoice(from: current, to: identified)
         session = identified
+        movePacks(to: identified)
         removeOtherCaches()
         bridges?.sessionChanged()
         // The watch can report before the phone knows its account. That receipt counts now.
@@ -1629,7 +1630,7 @@ final class LeveretPhoneModel {
         if mode == .live, generation != nil { packs = await tileStore.packs(keeping: Set(keep)) }
         let bytes = await tileStore.totalBytes()
         guard epoch == sessionEpoch else { return }
-        // The file system can refuse the removal of the packs of another account. No route of this account has them.
+        // A pack can be left from a route that another device deleted. The next good refresh removes it.
         storedPacks = packs.filter { pack in routes.contains { $0.id == pack.routeId } }
         offlinePackBytes = bytes
         freeDeviceBytes = Self.freeBytes()
@@ -1779,7 +1780,7 @@ final class LeveretPhoneModel {
     /// The values that choose the map source of `points`. A change of one of them loads the map again.
     func mapSourceKey(for points: [GeoPoint]) -> MapSourceKey {
         MapSourceKey(
-            first: points.first, last: points.last, count: points.count, pack: pack(covering: points)?.regionId,
+            first: points.first, last: points.last, count: points.count, pack: pack(covering: points)?.regionId, owner: session?.ownerScope,
             online: mode == .live && mapNetwork.isConnected && mapManifest?.available == true
         )
     }
@@ -1787,6 +1788,7 @@ final class LeveretPhoneModel {
     /// The map style of `points`: a covering pack, else the tiles of the server, else `nil` for the drawn route.
     func mapStyle(for points: [GeoPoint]) async -> ResolvedMapStyle? {
         if let pack = pack(covering: points) {
+            _ = await packSession?.value
             return await MapStyleLoader.style(for: .pack(pack), store: tileStore)
         }
         guard mode == .live, mapNetwork.isConnected, let manifest = mapManifest, manifest.available, let base = api?.baseURL else { return nil }
@@ -1826,16 +1828,27 @@ final class LeveretPhoneModel {
         offlinePackBytes = 0
     }
 
-    /// Resets the tile store for the session of `owner`, after the reset of the session before it.
+    /// Resets the tile store for `session`, after the reset of the session before it.
     ///
-    /// Without an owner the store removes every pack. A download of an earlier session writes no byte,
+    /// Without a session the store removes every pack. A download of an earlier session writes no byte,
     /// because the store refuses each write of an earlier generation.
-    private func startPackSession(owner: String?) {
+    private func startPackSession(_ session: StoredSession?) {
         let previous = packSession
         let store = tileStore
         packSession = Task {
             _ = await previous?.value
-            return await store.resetForSession(ownerId: owner)
+            return await store.resetForSession(ownerId: session?.ownerScope, sessionOwnerId: session?.sessionScope)
+        }
+    }
+
+    /// Gives the packs of the session to the account that the server named. The downloads of the session go on.
+    private func movePacks(to identified: StoredSession) {
+        guard let previous = packSession else { return }
+        let store = tileStore
+        packSession = Task {
+            let generation = await previous.value
+            await store.identify(ownerId: identified.ownerScope, sessionOwnerId: identified.sessionScope, generation: generation)
+            return generation
         }
     }
 
@@ -2081,7 +2094,7 @@ final class LeveretPhoneModel {
         watchLink.status = nil
         watchLink.message = nil
         mode = api == nil ? .demo : .live
-        startPackSession(owner: api == nil ? nil : session.map { OfflineTileStore.owner(token: $0.token) })
+        startPackSession(api == nil ? nil : session)
         bridges?.sessionChanged()
     }
 

@@ -3,28 +3,30 @@ import LeveretCore
 
 /// The offline map packs on this iPhone.
 ///
-/// The root is `Application Support/OfflineTiles/`, and the device backup excludes it. A pack is the folder
-/// `<regionId>/` with `manifest.json` and one file per tile at `<z>/<x>/<y>.mvt`. A download writes to
+/// The root is `Application Support/OfflineTiles/`, and the device backup excludes it. Each account has its own
+/// folder `accounts/<ownerId>/`, so a pack that the file system refuses to remove never shows for another account.
+/// In that folder, a pack is the folder `<regionId>/` with `manifest.json` and one file per tile at `<z>/<x>/<y>.mvt`. A download writes to
 /// `<regionId>.partial/`, writes the manifest there after the last tile, and then moves the folder into
 /// place in one step. So a pack folder always has its manifest and all of its tiles, and a failed save keeps
 /// the earlier pack. The glyph files of the labels are shared by all packs in
 /// `_shared/fonts/<fontstack>/<range>.pbf`.
 ///
-/// The packs belong to one session. ``resetForSession(ownerId:)`` starts a new generation and removes the
-/// packs of another session. Each write gives the generation of its session, and the store refuses a write
+/// ``resetForSession(ownerId:sessionOwnerId:)`` starts a new generation and removes the packs of the other
+/// accounts. Each write gives the generation of its session, and the store refuses a write
 /// of an earlier generation, so a download of an earlier session writes no byte.
 public actor OfflineTileStore {
     private static let partialSuffix = ".partial"
     private static let manifestName = "manifest.json"
     private static let sharedName = "_shared"
-    /// The file in the root with the owner of the packs.
-    private static let ownerName = ".owner"
+    private static let accountsName = "accounts"
+    /// The file in the root with the owner of the packs that an earlier build stored directly in the root.
+    private static let rootOwnerName = ".owner"
     /// The file in a `.partial` folder with the tileset of the tiles in it.
     private static let tilesetName = ".tileset"
 
     /// The root folder, or `nil` when no folder that the backup excludes is usable.
     public nonisolated let root: URL?
-    /// The generation of the session. Each ``resetForSession(ownerId:)`` adds one.
+    /// The generation of the session. Each ``resetForSession(ownerId:sessionOwnerId:)`` adds one.
     public private(set) var generation = 0
     /// The owner of the packs, or `nil` in the demo, after a sign-out and before the first session.
     private var ownerId: String?
@@ -50,33 +52,92 @@ public actor OfflineTileStore {
         }
     }
 
-    /// The owner identifier of a session token. The store keeps the hash, never the token.
-    public static func owner(token: String) -> String {
-        "session-" + String(SHA256.hex(Data(token.utf8)).prefix(32))
-    }
-
     // MARK: Session
 
     /// Starts a new generation for the session of `ownerId`, and returns the generation.
     ///
-    /// Without an owner (the demo, or after a sign-out) the store removes every pack and every unfinished
-    /// download. With an owner, the store removes them when the packs on disk belong to another owner or to
-    /// no known owner. The shared glyph files hold no account data and stay.
+    /// The store removes the packs and the unfinished downloads of each other owner. Without an owner (the demo, or
+    /// after a sign-out) it removes all of them. A pack that the file system refuses to remove stays in the folder of
+    /// its owner, and the next call tries again. The shared glyph files hold no account data and stay.
+    ///
+    /// `sessionOwnerId` names the same session before the server named its account. Its packs move to `ownerId`.
     @discardableResult
-    public func resetForSession(ownerId: String?) -> Int {
+    public func resetForSession(ownerId: String?, sessionOwnerId: String? = nil) -> Int {
         generation += 1
+        self.ownerId = ownerId.flatMap { Self.isSafe($0) ? $0 : nil }
+        if let sessionOwnerId { takePacks(of: sessionOwnerId) }
+        removeOtherOwners(than: sessionOwnerId)
+        return generation
+    }
+
+    /// Gives the packs of the session to its account, after the server named the account.
+    ///
+    /// The generation stays, so a running download goes on in the folder of the account.
+    public func identify(ownerId: String, sessionOwnerId: String, generation: Int) {
+        guard isCurrent(generation), Self.isSafe(ownerId) else { return }
         self.ownerId = ownerId
-        guard let root else { return generation }
-        let ownerFile = root.appendingPathComponent(Self.ownerName)
-        let stored = (try? Data(contentsOf: ownerFile)).flatMap { String(data: $0, encoding: .utf8) }
-        if ownerId == nil || stored != ownerId {
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-            for name in names where name != Self.sharedName {
-                try? FileManager.default.removeItem(at: root.appendingPathComponent(name))
+        takePacks(of: sessionOwnerId)
+    }
+
+    /// Moves the packs of the session from its own folder, and from the root where an earlier build stored them.
+    ///
+    /// Each pack moves in one step. A pack that the file system refuses to move stays in its place, and the next start
+    /// tries again. The owner file goes last, so an interrupted move also goes on at the next start.
+    private func takePacks(of sessionOwnerId: String) {
+        guard let root, let target = ownerFolder else { return }
+        if let source = Self.folder(of: sessionOwnerId, in: root), source != target, Self.movePacks(from: source, to: target) {
+            try? FileManager.default.removeItem(at: source)
+        }
+        guard Self.rootOwner(root) == sessionOwnerId, Self.movePacks(from: root, to: target) else { return }
+        try? FileManager.default.removeItem(at: root.appendingPathComponent(Self.rootOwnerName))
+    }
+
+    /// Moves each pack and each unfinished download. A pack that `target` already has stays, and the one in `source` goes.
+    ///
+    /// Returns `true` when none of them is left in `source`.
+    private static func movePacks(from source: URL, to target: URL) -> Bool {
+        let manager = FileManager.default
+        var isEmpty = true
+        for name in packNames(in: source) {
+            let old = source.appendingPathComponent(name)
+            let new = target.appendingPathComponent(name)
+            do {
+                if manager.fileExists(atPath: new.path) {
+                    try manager.removeItem(at: old)
+                } else {
+                    try manager.createDirectory(at: target, withIntermediateDirectories: true)
+                    try manager.moveItem(at: old, to: new)
+                }
+            } catch {
+                isEmpty = false
             }
         }
-        if let ownerId { try? Data(ownerId.utf8).write(to: ownerFile, options: .atomic) }
-        return generation
+        return isEmpty
+    }
+
+    /// Removes each folder of another owner, and the packs in the root that are not of `sessionOwnerId`.
+    private func removeOtherOwners(than sessionOwnerId: String?) {
+        guard let root else { return }
+        let manager = FileManager.default
+        let accounts = root.appendingPathComponent(Self.accountsName, isDirectory: true)
+        let kept = ownerId.map { Set([$0, sessionOwnerId ?? $0]) } ?? []
+        for name in (try? manager.contentsOfDirectory(atPath: accounts.path)) ?? [] where !kept.contains(name) {
+            try? manager.removeItem(at: accounts.appendingPathComponent(name))
+        }
+        if let owner = Self.rootOwner(root), kept.contains(owner) { return }
+        for name in Self.packNames(in: root) + [Self.rootOwnerName] {
+            try? manager.removeItem(at: root.appendingPathComponent(name))
+        }
+    }
+
+    /// The names of the packs and the unfinished downloads in `folder`.
+    private static func packNames(in folder: URL) -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.filter { ![sharedName, accountsName, rootOwnerName].contains($0) }
+    }
+
+    private static func rootOwner(_ root: URL) -> String? {
+        (try? Data(contentsOf: root.appendingPathComponent(rootOwnerName))).flatMap { String(data: $0, encoding: .utf8) }
     }
 
     /// `true` when `generation` is the generation of the current session, and that session has an owner.
@@ -86,16 +147,27 @@ public actor OfflineTileStore {
 
     // MARK: Paths
 
-    /// The folder of a finished pack.
-    public nonisolated func packFolder(_ regionId: String) -> URL? {
-        guard let root, Self.isSafe(regionId) else { return nil }
-        return root.appendingPathComponent(regionId, isDirectory: true)
+    /// The folder of the packs of the session, or `nil` without an owner.
+    private var ownerFolder: URL? {
+        guard let root, let ownerId else { return nil }
+        return Self.folder(of: ownerId, in: root)
     }
 
-    /// The folder of a running or a failed download.
-    public nonisolated func partialFolder(_ regionId: String) -> URL? {
-        guard let root, Self.isSafe(regionId) else { return nil }
-        return root.appendingPathComponent(regionId + Self.partialSuffix, isDirectory: true)
+    private static func folder(of ownerId: String, in root: URL) -> URL? {
+        guard isSafe(ownerId) else { return nil }
+        return root.appendingPathComponent(accountsName, isDirectory: true).appendingPathComponent(ownerId, isDirectory: true)
+    }
+
+    /// The folder of a finished pack of the session, or `nil` without an owner.
+    public func packFolder(_ regionId: String) -> URL? {
+        guard let ownerFolder, Self.isSafe(regionId) else { return nil }
+        return ownerFolder.appendingPathComponent(regionId, isDirectory: true)
+    }
+
+    /// The folder of a running or a failed download of the session, or `nil` without an owner.
+    public func partialFolder(_ regionId: String) -> URL? {
+        guard let ownerFolder, Self.isSafe(regionId) else { return nil }
+        return ownerFolder.appendingPathComponent(regionId + Self.partialSuffix, isDirectory: true)
     }
 
     /// The shared folder of the glyph files.
@@ -106,7 +178,7 @@ public actor OfflineTileStore {
     /// The `file://` tile URL template of a finished pack.
     ///
     /// MapLibre decodes the percent escapes of a `file://` URL, so the folder path stays escaped and the tokens do not.
-    public nonisolated func tileTemplate(_ regionId: String) -> String? {
+    public func tileTemplate(_ regionId: String) -> String? {
         packFolder(regionId).map { Self.trimmed($0.absoluteString) + "/{z}/{x}/{y}.mvt" }
     }
 
@@ -123,29 +195,30 @@ public actor OfflineTileStore {
     /// Each `.partial` folder whose region is not in `keeping` is a download that ended with the process,
     /// and the store removes it. The caller keeps the folders of running, waiting and failed downloads.
     public func packs(keeping: Set<String>) -> [OfflinePackManifest] {
-        guard ownerId != nil, let root, let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return [] }
+        guard let folder = ownerFolder else { return [] }
+        let names = Self.packNames(in: folder)
         for name in names where name.hasSuffix(Self.partialSuffix) {
             let regionId = String(name.dropLast(Self.partialSuffix.count))
-            if !keeping.contains(regionId) { try? FileManager.default.removeItem(at: root.appendingPathComponent(name)) }
+            if !keeping.contains(regionId) { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
         }
         let packs = names.compactMap { name -> OfflinePackManifest? in
-            guard !name.hasSuffix(Self.partialSuffix), name != Self.sharedName, let manifest = manifest(name) else { return nil }
-            return manifest.measured(byteCount: Self.allocatedBytes(root.appendingPathComponent(name, isDirectory: true)))
+            guard !name.hasSuffix(Self.partialSuffix), let manifest = manifest(name) else { return nil }
+            return manifest.measured(byteCount: Self.allocatedBytes(folder.appendingPathComponent(name, isDirectory: true)))
         }
         return packs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     /// The manifest of a finished pack of the session, or `nil`.
     public func manifest(_ regionId: String) -> OfflinePackManifest? {
-        guard ownerId != nil, let folder = packFolder(regionId),
+        guard let folder = packFolder(regionId),
               let data = try? Data(contentsOf: folder.appendingPathComponent(Self.manifestName))
         else { return nil }
         return OfflinePackManifest.decode(data)
     }
 
-    /// The bytes of all packs and the shared glyph files on disk.
+    /// The bytes on disk of the packs of the session and of the shared glyph files.
     public func totalBytes() -> Int {
-        root.map(Self.allocatedBytes) ?? 0
+        [ownerFolder, fontsFolder].compactMap(\.self).reduce(0) { $0 + Self.allocatedBytes($1) }
     }
 
     /// Removes a pack and its unfinished download, and returns the freed bytes.
@@ -295,7 +368,7 @@ public actor OfflineTileStore {
         return total
     }
 
-    /// `true` for a region identifier that is one safe folder name.
+    /// `true` for a region or an owner identifier that is one safe folder name.
     private static func isSafe(_ regionId: String) -> Bool {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
         return !regionId.isEmpty && regionId != sharedName && regionId.unicodeScalars.allSatisfy { allowed.contains($0) }

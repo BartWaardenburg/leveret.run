@@ -35,7 +35,7 @@ enum MapStyleLoader {
             glyphs = onlineGlyphs
             bounds = nil
         case let .pack(manifest):
-            guard let template = store.tileTemplate(manifest.regionId) else { return nil }
+            guard let template = await store.tileTemplate(manifest.regionId) else { return nil }
             tiles = template
             let hasGlyphs = await store.hasAllGlyphs()
             glyphs = manifest.labels && hasGlyphs ? store.glyphTemplate : nil
