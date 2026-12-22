@@ -163,7 +163,7 @@ describe("the local date of a stored run", () => {
         yield* setTimeZone(sql, "Europe/Amsterdam");
         yield* setTimeZone(sql, "Asia/Tokyo");
         expect((yield* listRuns(sql)).items).toEqual(runs);
-        expect(yield* getFitnessReport(sql)).toEqual(report);
+        expect(yield* getFitnessReport(sql)).toEqual({ ...report, changeSeq: expect.any(Number) });
       }).pipe(Effect.scoped),
   );
 

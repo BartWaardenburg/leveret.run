@@ -34,6 +34,8 @@ export interface LaneInput {
   readonly values: ReadonlyArray<number | null>;
   readonly sampleSeconds?: number | undefined;
   readonly durationSeconds?: number | undefined;
+  /** The range that the axis of a flat series also shows, such as the targets of the lane. */
+  readonly reach?: Domain | null | undefined;
 }
 
 /** The box of the lane and the number of ticks that the axes aim for. */
@@ -151,6 +153,20 @@ const extent = (values: ReadonlyArray<number | null>): Domain | null =>
 
 /** The span around a flat series: a tenth of its value, at least 1. */
 const flatSpan = (value: number): number => Math.max(1, Math.abs(value) / 10);
+
+/** The space above and below the reach of a flat series, as a share of the range. */
+const REACH_PAD = 0.1;
+
+/** The range of the axis: the data, and for a flat series also its reach with space around it. */
+const axisRange = (data: Domain, reach: Domain | null): Domain => {
+  if (reach === null || data.max > data.min) {
+    return data;
+  }
+  const min = Math.min(data.min, reach.min);
+  const max = Math.max(data.max, reach.max);
+  const pad = (max - min) * REACH_PAD;
+  return { min: min - pad, max: max + pad };
+};
 
 const MAX_TICKS = 24;
 
@@ -313,7 +329,11 @@ export const timeSeriesLane = (
       xTicks,
     };
   }
-  const { domain, step } = niceDomain(input.kind, data, frame.yTickCount);
+  const { domain, step } = niceDomain(
+    input.kind,
+    axisRange(data, input.reach ?? null),
+    frame.yTickCount,
+  );
   const segments = segmentsOf(values, (index, value) => ({
     x: coordinate(durationSeconds === 0 ? 0 : ((index * sampleSeconds) / durationSeconds) * width),
     y: coordinate(yPosition(input.kind, domain, height, value)),

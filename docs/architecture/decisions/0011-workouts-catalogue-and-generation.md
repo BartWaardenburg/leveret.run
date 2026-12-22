@@ -88,7 +88,9 @@ The rules have the version `rules-v2`. A change of a rule or of a number changes
 - The first week starts from the mean load of the last 4 full weeks, or of the 2 or 3 full weeks that exist. With fewer it starts from 7 times the fitness. It is at least 80.
 - The load of a normal week stops at a value for the race distance: 350 (5 km), 400 (10 km), 500 (half marathon) or 600 (longer). A runner who starts above it can rise by 10 percent.
 - The taper weeks have 75 and 55 percent of the highest load. The race week has 40 percent, without the race.
+- The difference of a generation shows the budget of each week. The race week shows the load of its runs, because its runs do not fill the budget.
 - The fitness limits come after these numbers and can only lower a week. The calculation treats added load as load on the last day of the week, which is the strictest case.
+- The target time of the race is not an input of the rules. So a change of only the target time changes no run, and `stale` stays `false`.
 - A plan for the same race keeps its first Monday, so a new generation does not move the phases and the deload weeks.
 - A week that already started gets the part of its load for the run days that are left. When the week still asks for the same load, it keeps the runs that it still has. A run that the runner missed then does not make the other days longer.
 

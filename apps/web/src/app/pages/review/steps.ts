@@ -121,28 +121,51 @@ export const targetShares = (
       };
 };
 
-/** Share of finite power samples in `[from, to]` that fall inside `range`, in percent. */
+/** The target of a step with the value of each row that it compares, or `null` without a target. */
+const targetSeries = (
+  { heartRateBpm, powerW, speedMps }: RunDetailDocument["columns"],
+  step: RunStepResult,
+): {
+  readonly min: number;
+  readonly max: number;
+  readonly values: ReadonlyArray<number | null>;
+} | null => {
+  const power = stepRange(step);
+  if (power !== null) {
+    return { ...power, values: powerW };
+  }
+  const { plannedMinHeartRateBpm: minBpm, plannedMaxHeartRateBpm: maxBpm } = step;
+  if (minBpm !== undefined && maxBpm !== undefined) {
+    return { min: minBpm, max: maxBpm, values: heartRateBpm };
+  }
+  const { plannedMinPaceSecPerKm: minPace, plannedMaxPaceSecPerKm: maxPace } = step;
+  return minPace === undefined || maxPace === undefined
+    ? null
+    : {
+        min: minPace,
+        max: maxPace,
+        // The server counts each speed above zero, so a walk also counts here.
+        values: Arr.map(speedMps, (speed) => (speed !== null && speed > 0 ? 1000 / speed : null)),
+      };
+};
+
+/** Share of the finite values in `[from, to]` that are inside the target of the step, in percent. */
 const clippedInTargetPct = (
-  powerW: ReadonlyArray<number | null>,
+  columns: RunDetailDocument["columns"],
+  step: RunStepResult,
   from: number,
   to: number,
-  range: { readonly min: number; readonly max: number } | null,
 ): number | null => {
-  if (range === null || from > to) {
+  const target = targetSeries(columns, step);
+  if (target === null || from > to) {
     return null;
   }
-  let valid = 0;
-  let inside = 0;
-  for (let index = from; index <= to; index += 1) {
-    const watts = finite(powerW[index] ?? null);
-    if (watts !== null) {
-      valid += 1;
-      if (watts >= range.min && watts <= range.max) {
-        inside += 1;
-      }
-    }
-  }
-  return valid === 0 ? null : Math.round((inside / valid) * 100);
+  const valid = Arr.filter(
+    Arr.map(target.values.slice(from, to + 1), finite),
+    (value): value is number => value !== null,
+  );
+  const inside = Arr.filter(valid, (value) => value >= target.min && value <= target.max);
+  return valid.length === 0 ? null : Math.round((inside.length / valid.length) * 100);
 };
 
 /** Recomputes metrics for a step that was cut to `[startSec, endSec]` on the trimmed timeline. */
@@ -178,12 +201,7 @@ const clippedStepMetrics = (
     averagePowerW: summary.averagePowerW,
     averageHeartRateBpm: summary.averageHeartRateBpm,
     averageSpeedMps: distanceM > 0 && durationSec > 0 ? distanceM / durationSec : null,
-    inTargetPct: clippedInTargetPct(
-      detail.columns.powerW,
-      summary.from,
-      summary.to,
-      stepRange(step),
-    ),
+    inTargetPct: clippedInTargetPct(detail.columns, step, summary.from, summary.to),
   };
 };
 

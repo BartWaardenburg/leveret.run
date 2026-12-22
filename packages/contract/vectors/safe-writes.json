@@ -128,6 +128,76 @@
       "message": "Shoe shoe-of-client exists with other content, or it is deleted."
     }
   },
+  "createStretch": {
+    "request": {
+      "id": "stretch-of-client",
+      "name": "Hill",
+      "distanceM": 650,
+      "elevationGainM": 18,
+      "avgGradePct": 2.8
+    },
+    "status": 200,
+    "response": {
+      "version": 1,
+      "stretch": {
+        "id": "stretch-of-client",
+        "name": "Hill",
+        "routeId": null,
+        "distanceM": 650,
+        "elevationGainM": 18,
+        "avgGradePct": 2.8,
+        "attempts": [],
+        "changeSeq": 5
+      }
+    }
+  },
+  "createOtherStretch": {
+    "request": {
+      "id": "stretch-of-client",
+      "name": "Other",
+      "distanceM": 650,
+      "elevationGainM": 18,
+      "avgGradePct": 2.8
+    },
+    "status": 409,
+    "response": {
+      "_tag": "@leveret/contract/ConflictError",
+      "message": "Stretch stretch-of-client exists with other content, or it is deleted."
+    }
+  },
+  "editSettings": {
+    "request": {
+      "distanceUnit": "mi",
+      "baseChangeSeq": 0
+    },
+    "status": 200,
+    "response": {
+      "version": 1,
+      "settings": {
+        "distanceUnit": "mi",
+        "powerDisplay": "watts",
+        "tempUnit": "c",
+        "powerSmoothingSec": 3,
+        "autoPauseEasy": true,
+        "cpMode": "auto",
+        "manualCpWatts": null,
+        "timeZone": "UTC",
+        "zoneBoundariesPct": [75, 85, 93, 100],
+        "changeSeq": 6
+      }
+    }
+  },
+  "editSettingsFromOldNumber": {
+    "request": {
+      "distanceUnit": "km",
+      "baseChangeSeq": 0
+    },
+    "status": 409,
+    "response": {
+      "_tag": "@leveret/contract/ConflictError",
+      "message": "The settings changed since this client read them. Read them again."
+    }
+  },
   "editRun": {
     "request": {
       "isRace": true,
@@ -153,6 +223,7 @@
         "strydCpWatts": null,
         "load": 50,
         "isRace": true,
+        "raceMark": "chosen",
         "localDate": "2026-12-21",
         "timeZone": "UTC",
         "signature64": {
@@ -177,7 +248,7 @@
             "watts": 286.6666666666667
           }
         ],
-        "changeSeq": 5
+        "changeSeq": 7
       }
     }
   },
@@ -190,6 +261,59 @@
     "response": {
       "_tag": "@leveret/contract/ConflictError",
       "message": "Run run-1 changed since this client read it. Read it again."
+    }
+  },
+  "automaticRaceMark": {
+    "request": {
+      "raceMark": "automatic"
+    },
+    "status": 200,
+    "response": {
+      "version": 1,
+      "run": {
+        "id": "run-1",
+        "sourceId": "test:run-1",
+        "filename": "run-1.fit",
+        "startedAt": 1797836400000,
+        "durationSec": 1800,
+        "distanceM": 6000,
+        "averagePowerW": 270,
+        "maxPowerW": 320,
+        "averageHeartRateBpm": 152,
+        "maxHeartRateBpm": 171,
+        "averageSpeedMps": 3.33,
+        "averageCadenceSpm": 176,
+        "elevationGainM": 10,
+        "strydCpWatts": null,
+        "load": 50,
+        "isRace": false,
+        "raceMark": "automatic",
+        "localDate": "2026-12-21",
+        "timeZone": "UTC",
+        "signature64": {
+          "paceSecPerKm": [300],
+          "heartRateBpm": [152]
+        },
+        "bestPowers": [
+          {
+            "durationSec": 120,
+            "watts": 395
+          },
+          {
+            "durationSec": 300,
+            "watts": 320
+          },
+          {
+            "durationSec": 600,
+            "watts": 295
+          },
+          {
+            "durationSec": 900,
+            "watts": 286.6666666666667
+          }
+        ],
+        "changeSeq": 8
+      }
     }
   }
 }

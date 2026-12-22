@@ -11,7 +11,15 @@ import { clockText, numberText } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import { LeveretClient, StretchesTag } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
-import { NO_ANSWER, send, writerOf } from "../../write.ts";
+import {
+  attemptAfter,
+  attemptOf,
+  isRepeat,
+  MakeId,
+  NO_ANSWER,
+  send,
+  writerOf,
+} from "../../write.ts";
 import { stretchDraft, stretchFromRange } from "../../rangeInspector.ts";
 import { AppRoute } from "../../routes.ts";
 
@@ -36,6 +44,7 @@ const SheetState = UiSchema.TaggedEnum({
 const SheetMessage = UiSchema.TaggedEnum({
   UpdatedField: { field: DraftField, text: Schema.String },
   Submitted: {},
+  NamedStretch: { id: Schema.String, content: CreateStretchRequest },
   SavedStretch: { name: Schema.String },
   FailedStretch: { reason: Schema.String },
   Closed: {},
@@ -63,17 +72,20 @@ const fieldValidation = (
 /** The id of the validation error linked to the failing field. */
 const SHEET_ERROR_ID = "stretch-sheet-error";
 
+/** A new stretch that the runner sent. */
+const StretchCreate = attemptOf(CreateStretchRequest);
+
 /** Saves a Personal Stretch with `POST /stretches`. */
 class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRangeStretch", {
-  args: { writer: Writer, payload: CreateStretchRequest },
+  args: { writer: Writer, attempt: StretchCreate },
   success: SheetMessage,
   invalidates: () => [StretchesTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, payload }) =>
-        send(writer, client.stretches.create({ payload }), {
+      return ({ writer, attempt: { id, content } }) =>
+        send(writer, client.stretches.create({ payload: { ...content, id } }), {
           stored: ({ stretch }) => SheetMessage.SavedStretch({ name: stretch.name }),
           refused: (reason) => SheetMessage.FailedStretch({ reason }),
         });
@@ -138,20 +150,27 @@ const savedView = (h: Html.H<SheetMessage>, name: string) =>
 export const SaveStretchSheet = Html.component({
   name: "SaveStretchSheet",
   props: SheetProps,
-  model: Schema.Struct({ draft: Draft, state: SheetState }),
+  model: Schema.Struct({
+    draft: Draft,
+    state: SheetState,
+    /** The last stretch that the sheet sent. */
+    attempt: Schema.NullOr(StretchCreate),
+  }),
   message: SheetMessage,
   // After Back or Forward, no command waits for the answer of a save.
-  restore: ({ draft, state }) => ({
-    draft,
+  restore: ({ state, ...model }) => ({
+    ...model,
     state: state._tag === "Saving" ? SheetState.Failed({ field: null, reason: NO_ANSWER }) : state,
   }),
   events: SheetEvents,
 })
   .make({
     init: ($) =>
-      $.set({ draft: stretchDraft($.props, $.props.unit), state: SheetState.Open() }).run(
-        HtmlCommand.focus(NAME_FIELD, () => Component.noop),
-      ),
+      $.set({
+        draft: stretchDraft($.props, $.props.unit),
+        state: SheetState.Open(),
+        attempt: null,
+      }).run(HtmlCommand.focus(NAME_FIELD, () => Component.noop)),
     update: {
       UpdatedField: ($, { field, text }) =>
         $.evolve({ draft: (draft) => ({ ...draft, [field]: text }) }),
@@ -163,17 +182,31 @@ export const SaveStretchSheet = Html.component({
           id: $.props.runId,
           startedAt: $.props.startedAt,
         });
-        return checked.ok
-          ? $.evolve({ state: SheetState.Saving() }).run(
-              CreateStretch.make({ writer: writerOf($.props.userId), payload: checked.request }),
-            )
-          : $.evolve({
-              state: SheetState.Failed({ field: checked.field, reason: checked.reason }),
-            }).run(HtmlCommand.focus(fieldRef(checked.field), () => Component.noop));
+        if (!checked.ok) {
+          return $.evolve({
+            state: SheetState.Failed({ field: checked.field, reason: checked.reason }),
+          }).run(HtmlCommand.focus(fieldRef(checked.field), () => Component.noop));
+        }
+        const content = checked.request;
+        const next = $.evolve({ state: SheetState.Saving() });
+        const { attempt } = $.model;
+        return isRepeat(attempt, content)
+          ? next.run(CreateStretch.make({ writer: writerOf($.props.userId), attempt }))
+          : next.run(
+              MakeId.make().pipe(Command.map((id) => SheetMessage.NamedStretch({ id, content }))),
+            );
       },
-      SavedStretch: ($, { name }) => $.evolve({ state: SheetState.Saved({ name }) }),
+      NamedStretch: ($, { id, content }) =>
+        $.evolve({ attempt: () => ({ id, content }) }).run(
+          CreateStretch.make({ writer: writerOf($.props.userId), attempt: { id, content } }),
+        ),
+      SavedStretch: ($, { name }) =>
+        $.evolve({ state: SheetState.Saved({ name }), attempt: () => null }),
       FailedStretch: ($, { reason }) =>
-        $.evolve({ state: SheetState.Failed({ field: null, reason }) }),
+        $.evolve({
+          state: SheetState.Failed({ field: null, reason }),
+          attempt: (attempt) => attemptAfter(attempt, reason),
+        }),
       Closed: ($) => $.evolve({}).emit(SheetEvents.Closed()),
     },
     view: (h, model) =>

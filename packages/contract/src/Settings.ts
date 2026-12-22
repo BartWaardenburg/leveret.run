@@ -74,6 +74,7 @@ export const UserSettings = Schema.Struct({
   timeZone: Schema.NonEmptyString,
   /** The four boundaries between the five power zones in percent of CP, in rising order. */
   zoneBoundariesPct: Schema.Array(Schema.Finite),
+  /** The number of the last change by the runner. A change of only the time zone keeps it. */
   changeSeq: Schema.Int,
 }).annotate({ identifier: "UserSettings" });
 
@@ -101,6 +102,12 @@ export const UpdateSettingsRequest = Schema.Struct({
   timeZone: Schema.optional(Schema.NonEmptyString),
   /** Four values from `MIN_ZONE_BOUNDARY_PCT` to `MAX_ZONE_BOUNDARY_PCT` in rising order, else 400. */
   zoneBoundariesPct: Schema.optional(Schema.Array(Schema.Finite)),
+  /**
+   * The `changeSeq` of the settings that the change starts from. Another stored
+   * number conflicts, unless the settings already hold the values. Absent: the
+   * write always replaces.
+   */
+  baseChangeSeq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 }).annotate({ identifier: "UpdateSettingsRequest" });
 
 export type UpdateSettingsRequest = typeof UpdateSettingsRequest.Type;

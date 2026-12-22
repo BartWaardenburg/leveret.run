@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { PlanRefusedError } from "@leveret/contract/Errors";
+import type { GeneratePlanResponse } from "@leveret/contract/Generation";
 import type { PlanAdaptation } from "@leveret/contract/Plan";
 import type { PutScheduledRunRequest, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
 import { plannedTotals } from "@leveret/workouts/Totals";
@@ -7,6 +8,7 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { addDays } from "../src/time/localDate.ts";
@@ -16,6 +18,7 @@ import { getPlan, putPlan, readPlan } from "../src/userStore/plan.ts";
 import { preparedRunIdOf } from "../src/userStore/runLink.ts";
 import {
   applyScheduledRuns,
+  getPlanContext,
   getPlannedForRun,
   getPreparedSource,
 } from "../src/userStore/scheduledRuns.ts";
@@ -787,6 +790,38 @@ describe("the history before a plan", () => {
   );
 });
 
+describe("the race week in the difference", () => {
+  const raceWeekOf = ({ weeks }: GeneratePlanResponse) =>
+    Option.getOrThrow(Arr.findFirst(weeks, ({ phase }) => phase === "race"));
+
+  it.effect("shows the load of the runs that exist", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      const first = raceWeekOf(yield* generate(sql));
+      const runs = Arr.filter(yield* allRuns(sql), ({ date }) => date >= first.weekStart);
+      const { cpWatts, speedMps } = yield* getPlanContext(sql, NOW);
+      const load = Arr.reduce(
+        runs,
+        0,
+        (sum, { workout }) => sum + (plannedTotals(workout, cpWatts, speedMps).load ?? 0),
+      );
+      expect(load).toBeGreaterThan(0);
+      expect(first).toMatchObject({ loadBefore: 0, runsAfter: runs.length });
+      expect(first.loadAfter).toBeCloseTo(load, 6);
+      expect(raceWeekOf(yield* dryRun(sql)).loadBefore).toBeCloseTo(load, 6);
+    }).pipe(at),
+  );
+
+  it.effect("shows no load without a run", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      yield* setPlan(sql, { ...HALF_MARATHON, date: addDays(TODAY, 1) });
+      const week = raceWeekOf(yield* dryRun(sql));
+      expect(week).toMatchObject({ runsBefore: 0, runsAfter: 0, loadBefore: 0, loadAfter: 0 });
+    }).pipe(at),
+  );
+});
+
 describe("a stale plan", () => {
   const staleOf = (sql: UserStoreSql, nowMs = NOW) =>
     Effect.map(
@@ -807,6 +842,26 @@ describe("a stale plan", () => {
       expect(yield* staleOf(sql)).toBe(true);
       yield* generate(sql);
       expect(yield* staleOf(sql)).toBe(false);
+    }).pipe(at),
+  );
+
+  it.effect("does not follow the target time, which changes no generated run", () =>
+    Effect.gen(function* () {
+      const sql = yield* openTrainedStore;
+      yield* generate(sql);
+      yield* setPlan(sql, { ...HALF_MARATHON, targetMinSec: 4500, targetMaxSec: 4800 });
+      const plan = yield* getPlan(sql);
+      yield* putPlan(
+        sql,
+        { goalRace: plan?.goalRace ?? null, blockWeeks: plan?.blockWeeks ?? [], adaptations: [] },
+        NOW,
+      );
+      expect(yield* staleOf(sql)).toBe(false);
+      const next = yield* dryRun(sql);
+      expect(sizeOf(next)).toEqual([0, 0, 0]);
+      const kept = yield* openTrainedStore;
+      yield* generate(kept);
+      expect(next.plan.blockWeeks).toEqual((yield* dryRun(kept)).plan.blockWeeks);
     }).pipe(at),
   );
 

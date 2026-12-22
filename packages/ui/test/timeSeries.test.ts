@@ -60,6 +60,17 @@ describe("timeSeriesLane", () => {
     expect(badNumbers(lane)).toStrictEqual([]);
   });
 
+  it("shows the whole target of a flat series with space around it", () => {
+    const reach = { min: 200, max: 300 };
+    const flat = timeSeriesLane({ kind: "power", values: [250, 250], reach }, frame);
+    expect(flat.domain?.min).toBeLessThan(200);
+    expect(flat.domain?.max).toBeGreaterThan(300);
+    const values = [240, 260];
+    expect(timeSeriesLane({ kind: "power", values, reach }, frame).domain).toStrictEqual(
+      timeSeriesLane({ kind: "power", values }, frame).domain,
+    );
+  });
+
   it("gives a flat series of zeros a span of at least 1", () => {
     const lane = timeSeriesLane({ kind: "power", values: [0, 0, 0] }, frame);
     expect(lane.domain).toStrictEqual({ min: -0.5, max: 0.5 });

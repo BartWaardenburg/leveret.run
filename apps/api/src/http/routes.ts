@@ -18,6 +18,7 @@ import { RECORDING_FORMAT_VERSION } from "@leveret/contract/Recording";
 import {
   RUN_DOCUMENT_VERSION,
   type RunSampleColumnsDocument,
+  type RunStepResult,
   RunSummary,
   type RunWeather,
   type StravaActivityUpload,
@@ -39,6 +40,7 @@ import { isDuplicateRun } from "@leveret/ingest/Duplicate";
 import { parseFitBuffer, type ParsedRun } from "@leveret/ingest/FitParser";
 import { parseStravaActivityFile, StravaNotRunError } from "@leveret/ingest/StravaActivity";
 import { isStravaRunType } from "@leveret/ingest/StravaArchive";
+import { lackTargets, withRecordedTargets } from "@leveret/ingest/StepTargets";
 import { decodeRecording, summarizeWatchRecording } from "@leveret/ingest/RecordingCodec";
 import { extractRunBestEfforts } from "@leveret/models/bestEfforts";
 import { computeSteadyEfficiency } from "@leveret/models/efficiency";
@@ -88,6 +90,7 @@ import { type AccountsSql, AccountsStoreError } from "../auth/store.ts";
 import { noMapTiles } from "../maps/backend.ts";
 import { makeRouteService, type RouteService } from "../routing/service.ts";
 import type { McpTokenService } from "../mcp/tokens.ts";
+import { refusedStart } from "../time/localDate.ts";
 import { preparedRunSet, preparedRunsV1 } from "../plan/prepared.ts";
 import {
   applyBatch,
@@ -252,7 +255,7 @@ export interface ApiBackend {
     userId: string,
     id: string,
     input: StoredCreateStretchInput,
-  ) => Effect.Effect<StoredStretch, InternalError>;
+  ) => Effect.Effect<StoredStretch, PlanWriteError | InternalError>;
   readonly getSettings: (userId: string) => Effect.Effect<StoredSettings, InternalError>;
   /** The runs whose load changes when the runs without a zone get `timeZone`. */
   readonly listZoneFillRuns: (
@@ -263,7 +266,7 @@ export interface ApiBackend {
     userId: string,
     patch: StoredUpdateSettingsInput,
     fill: ZoneFill | null,
-  ) => Effect.Effect<StoredSettings, StaleZoneFillError | InternalError>;
+  ) => Effect.Effect<StoredSettings, PlanWriteError | StaleZoneFillError | InternalError>;
   readonly updateRunMetrics: (
     userId: string,
     runId: string,
@@ -401,6 +404,31 @@ const requireRunDocument = (
     const document = yield* backend.getRunDocument(userId, runId, yield* Clock.currentTimeMillis);
     return document ?? (yield* new NotFoundError({ message: `Run ${runId} not found.` }));
   });
+
+/**
+ * The steps of a run detail. A step on heart rate or pace gets its target from
+ * the original recording. Without a readable recording the steps go without it.
+ */
+const detailSteps = (
+  backend: ApiBackend,
+  { id, originalObjectKey, stepResults }: StoredRun,
+): Effect.Effect<Array<RunStepResult>> =>
+  Str.endsWith(".lvrr")(originalObjectKey) && lackTargets(stepResults)
+    ? backend.getRunObject(originalObjectKey).pipe(
+        Effect.flatMap((bytes) =>
+          bytes === null
+            ? Effect.succeed([])
+            : Effect.map(decodeRecording(bytes), ({ header }) => header.stepEvents),
+        ),
+        Effect.catch((error) =>
+          Effect.as(
+            Effect.logWarning("A recording gives no step targets", { runId: id, error }),
+            [],
+          ),
+        ),
+        Effect.map((events) => Arr.fromIterable(withRecordedTargets(stepResults, events))),
+      )
+    : Effect.succeed(Arr.fromIterable(stepResults));
 
 /** The HTTP error of a plan read. A read has no revision, so it cannot conflict. */
 const planReadFailure = (error: PlanWriteError | InternalError): BadRequestError | InternalError =>
@@ -706,6 +734,12 @@ const readStravaActivity = (
           status: Schema.is(StravaNotRunError)(error) ? "skipped" : "failed",
           reason: error.message,
         })),
+        Effect.tap(({ parsed }) => {
+          const reason = refusedStart(parsed.startedAtMs);
+          return reason === null
+            ? Effect.void
+            : Effect.fail<StravaReadProblem>({ status: "failed", reason });
+        }),
       ),
     ),
   );
@@ -925,6 +959,11 @@ export const makeApiRoutes = (
             ),
           );
 
+          const refused = refusedStart(parsed.startedAtMs);
+          if (refused !== null) {
+            return yield* new BadRequestError({ message: refused });
+          }
+
           const stored = yield* ingestParsedRun(
             backend,
             session.userId,
@@ -984,6 +1023,10 @@ export const makeApiRoutes = (
             return yield* new BadRequestError({
               message: "Recording header runId does not match the URL runId.",
             });
+          }
+          const refused = refusedStart(decoded.header.startedAt);
+          if (refused !== null) {
+            return yield* new BadRequestError({ message: refused });
           }
 
           const knownSha256 = yield* backend.getRecordingHash(session.userId, params.runId);
@@ -1095,7 +1138,7 @@ export const makeApiRoutes = (
             version: RUN_DOCUMENT_VERSION,
             run: toRunSummary(run),
             columns: displayColumns,
-            stepResults: Arr.fromIterable(run.stepResults),
+            stepResults: yield* detailSteps(backend, run),
             trim: hasTrim ? { startSec: run.trimStartSec, endSec: run.trimEndSec } : null,
             canRestore: hasTrim,
             ...contextKeys(source),
@@ -1105,6 +1148,11 @@ export const makeApiRoutes = (
       .handle("update", ({ params, payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
+          if (payload.isRace !== undefined && payload.raceMark !== undefined) {
+            return yield* new BadRequestError({
+              message: "Send isRace or raceMark, not both.",
+            });
+          }
           if (payload.shoeId !== undefined && payload.shoeId !== null) {
             const { items: shoes } = yield* backend.listShoes(session.userId);
             if (!Arr.some(shoes, (s) => s.id === payload.shoeId)) {
@@ -1221,7 +1269,7 @@ export const makeApiRoutes = (
             version: RUN_DOCUMENT_VERSION,
             run: toRunSummary(updated.run),
             columns: toContractColumns(trimmed.columns),
-            stepResults: Arr.fromIterable(updated.run.stepResults),
+            stepResults: yield* detailSteps(backend, updated.run),
             trim: { startSec: validation.startSec, endSec: validation.endSec },
             canRestore: true,
             ...contextKeys(updated),
@@ -1247,7 +1295,7 @@ export const makeApiRoutes = (
               version: RUN_DOCUMENT_VERSION,
               run: toRunSummary(existing),
               columns: originalColumns,
-              stepResults: Arr.fromIterable(existing.stepResults),
+              stepResults: yield* detailSteps(backend, existing),
               trim: null,
               canRestore: false,
               ...contextKeys(source),
@@ -1308,7 +1356,7 @@ export const makeApiRoutes = (
             version: RUN_DOCUMENT_VERSION,
             run: toRunSummary(updated.run),
             columns: originalColumns,
-            stepResults: Arr.fromIterable(updated.run.stepResults),
+            stepResults: yield* detailSteps(backend, updated.run),
             trim: null,
             canRestore: false,
             ...contextKeys(updated),
@@ -1443,6 +1491,7 @@ export const makeApiRoutes = (
             : { latestWPrimeJoules: report.latestWPrimeJoules }),
           series: Arr.fromIterable(report.series),
           cpHistory: Arr.fromIterable(report.cpHistory),
+          changeSeq: report.changeSeq,
         };
       }),
     ),
@@ -1468,6 +1517,7 @@ export const makeApiRoutes = (
           version: RUN_DOCUMENT_VERSION,
           year: report.year,
           distances: Arr.fromIterable(report.distances),
+          changeSeq: report.changeSeq,
         };
       }),
     ),
@@ -1584,27 +1634,10 @@ export const makeApiRoutes = (
       .handle("create", ({ payload }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          if (payload.routeId !== undefined && payload.routeId !== null) {
-            const { items: routes } = yield* backend.listRoutes(session.userId);
-            if (!Arr.some(routes, (r) => r.id === payload.routeId)) {
-              return yield* new BadRequestError({
-                message: `Route ${payload.routeId} does not exist.`,
-              });
-            }
-          }
-          if (payload.attempts !== undefined && payload.attempts.length > 0) {
-            const { items: runs } = yield* backend.listRuns(session.userId);
-            const runIds = new Set(Arr.map(runs, (r) => r.id));
-            for (const attempt of payload.attempts) {
-              if (!runIds.has(attempt.runId)) {
-                return yield* new BadRequestError({
-                  message: `Run ${attempt.runId} does not exist.`,
-                });
-              }
-            }
-          }
-          const id = yield* Effect.sync(() => `stretch_${randomToken(12)}`);
-          const stretch = yield* backend.createStretch(session.userId, id, payload);
+          const { id = yield* Effect.sync(() => `stretch_${randomToken(12)}`), ...input } = payload;
+          const stretch = yield* backend
+            .createStretch(session.userId, id, input)
+            .pipe(Effect.mapError(planWriteFailure));
           return {
             version: RUN_DOCUMENT_VERSION,
             stretch,
@@ -1632,7 +1665,9 @@ export const makeApiRoutes = (
           if (problem !== null) {
             return yield* new BadRequestError({ message: problem });
           }
-          const settings = yield* saveSettings(backend, session.userId, payload);
+          const settings = yield* saveSettings(backend, session.userId, payload).pipe(
+            Effect.catchTag("@leveret/api/PlanWriteError", planConflict),
+          );
           return {
             version: RUN_DOCUMENT_VERSION,
             settings,
@@ -1821,6 +1856,7 @@ export const makeApiRoutes = (
             session.userId,
             label,
             payload.scopes ?? DEFAULT_MCP_SCOPES,
+            payload.id,
           );
           return {
             version: MCP_DOCUMENT_VERSION,

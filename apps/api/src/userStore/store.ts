@@ -49,10 +49,16 @@ import {
   type UserStoreSql,
 } from "./schema.ts";
 import { FIRST_PREDICTION_DAY, markPredictionsStale, recordCpSetting } from "./predictionState.ts";
-import { isRaceRun, RaceChoice, type RaceGoal, readRaceGoal } from "./raceMark.ts";
+import { isRaceRun, RaceChoice, type RaceGoal, raceMarkOf, readRaceGoal } from "./raceMark.ts";
 import { closeUserStore } from "./closed.ts";
 import { linkRecording, releaseRun } from "./runLink.ts";
-import { DEFAULT_TIME_ZONE, isTimeZone, localDateOf, StoredMoment } from "../time/localDate.ts";
+import {
+  DEFAULT_TIME_ZONE,
+  isRecordingDay,
+  isTimeZone,
+  localDateOf,
+  StoredMoment,
+} from "../time/localDate.ts";
 
 const MetaValueRow = Schema.Struct({ value: Schema.Finite });
 
@@ -157,6 +163,7 @@ const RawCpHistoryRow = Schema.Struct({
   run_id: Schema.String,
   leveret_cp_watts: NullableFinite,
   stryd_cp_watts: NullableFinite,
+  w_prime_joules: NullableFinite,
 });
 
 const SignatureJsonSchema = Schema.fromJsonString(RunSignature64);
@@ -529,7 +536,11 @@ const computeStoredRunLoad = (
   return { base, load: storedRunLoad({ ...input, loadBase: base }, leveretCpWatts) };
 };
 
-/** Computes the daily load, fitness, fatigue and form again, from the runs that read. */
+/**
+ * Computes the daily load, fitness, fatigue and form again, from the runs that
+ * read. The series has a row for each day, so a run with an impossible day
+ * does not count.
+ */
 export const recomputeFitnessDaily = <R>(
   sql: UserStoreSql<R>,
   changeSeq: number,
@@ -542,10 +553,10 @@ export const recomputeFitnessDaily = <R>(
     const loads = yield* readableRows(runRows, (raw) =>
       decodeRow(RunStoredLoadRow, "recomputeFitnessDaily", raw),
     );
-    const dailyLoads: ReadonlyArray<DailyLoadInput> = Arr.map(loads, (row) => ({
-      date: runDayOf(row, settingsZone),
-      load: row.load,
-    }));
+    const dailyLoads: ReadonlyArray<DailyLoadInput> = Arr.filter(
+      Arr.map(loads, (row) => ({ date: runDayOf(row, settingsZone), load: row.load })),
+      ({ date }) => isRecordingDay(date),
+    );
 
     yield* sql.exec("DELETE FROM fitness_daily");
     const series = computeFitnessSeries(dailyLoads);
@@ -999,6 +1010,7 @@ const hydrateRun = (
         { choice: raw.race_choice, date: localDate, distanceM: raw.distance_m },
         goal,
       ),
+      raceMark: raceMarkOf(raw.race_choice),
       scheduledRunId: raw.scheduled_run_id,
       timeZone: raw.time_zone ?? settingsZone,
       localDate,
@@ -1117,12 +1129,25 @@ const assertShoeExists = <R>(
         }
       });
 
-/** The race choice of a patch, or `null` for a patch that keeps the stored choice. */
-const raceChoiceOf = ({ isRace }: StoredRunPatch): "yes" | "no" | null =>
-  isRace === undefined ? null : isRace ? "yes" : "no";
+/** The race choice after a patch: a new one, none for the automatic mark, or the stored one. */
+const raceChoiceOf = (
+  { isRace, raceMark }: StoredRunPatch,
+  existing: StoredRun,
+): "yes" | "no" | null => {
+  if (isRace !== undefined) {
+    return isRace ? "yes" : "no";
+  }
+  if (raceMark === "automatic" || existing.raceMark === "automatic") {
+    return null;
+  }
+  return existing.isRace ? "yes" : "no";
+};
 
 /** The run with the values of the patch. An absent key keeps the stored value. */
-const patchedRun = (existing: StoredRun, patch: StoredRunPatch): StoredRun => ({
+const patchedRun = (
+  existing: StoredRun,
+  patch: StoredRunPatch,
+): Omit<StoredRun, "isRace" | "raceMark" | "changeSeq"> => ({
   ...existing,
   title: patch.title !== undefined ? patch.title : existing.title,
   family: patch.family !== undefined ? patch.family : existing.family,
@@ -1130,7 +1155,6 @@ const patchedRun = (existing: StoredRun, patch: StoredRunPatch): StoredRun => ({
   effort: patch.effort !== undefined ? patch.effort : existing.effort,
   note: patch.note !== undefined ? patch.note : existing.note,
   surface: patch.surface !== undefined ? patch.surface : existing.surface,
-  isRace: patch.isRace ?? existing.isRace,
 });
 
 /**
@@ -1155,13 +1179,22 @@ export const updateRun = <R>(
         });
       }
       const changeSeq = yield* incrementChangeSeq(sql);
-      const next: StoredRun = { ...patchedRun(existing, patch), changeSeq };
+      const choice = raceChoiceOf(patch, existing);
+      const next: StoredRun = {
+        ...patchedRun(existing, patch),
+        isRace: isRaceRun(
+          { choice, date: existing.localDate, distanceM: existing.distanceM },
+          yield* readRaceGoal(sql),
+        ),
+        raceMark: raceMarkOf(choice),
+        changeSeq,
+      };
       yield* assertShoeExists(sql, next.shoeId);
 
       yield* sql.exec(
         `UPDATE runs
          SET title = ?, family = ?, shoe_id = ?, effort = ?, note = ?, surface = ?,
-             race_choice = COALESCE(?, race_choice), change_seq = ?
+             race_choice = ?, change_seq = ?
          WHERE id = ?`,
         [
           next.title,
@@ -1170,7 +1203,7 @@ export const updateRun = <R>(
           next.effort,
           next.note,
           next.surface,
-          raceChoiceOf(patch),
+          choice,
           changeSeq,
           runId,
         ],
@@ -1645,42 +1678,42 @@ export const latestFittedCpWatts = (history: ReadonlyArray<StoredCpHistory>): nu
     { onNone: () => null, onSome: (entry) => entry.leveretCpWatts },
   );
 
+/** The entries of `cp_history` that read, by date. */
+const readCpRows = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<ReadonlyArray<typeof RawCpHistoryRow.Type>, UserStoreError, R> =>
+  Effect.flatMap(
+    sql.exec(
+      `SELECT date, run_id, leveret_cp_watts, stryd_cp_watts, w_prime_joules FROM cp_history
+       ORDER BY date ASC, change_seq ASC, rowid ASC`,
+    ),
+    (rows) => readableRows(rows, (raw) => decodeRow(RawCpHistoryRow, "readCpHistory", raw)),
+  );
+
 /** The critical power of each run, by date. */
 export const readCpHistory = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<ReadonlyArray<StoredCpHistory>, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const rows = yield* sql.exec(
-      "SELECT date, run_id, leveret_cp_watts, stryd_cp_watts FROM cp_history ORDER BY date ASC, change_seq ASC, rowid ASC",
-    );
-    return yield* Effect.forEach(rows, (raw) =>
-      Effect.map(decodeRow(RawCpHistoryRow, "readCpHistory", raw), (row) => ({
-        date: row.date,
-        runId: row.run_id,
-        leveretCpWatts: row.leveret_cp_watts,
-        strydCpWatts: row.stryd_cp_watts,
-      })),
-    );
-  });
-
-const LatestFitRow = Schema.Struct({ w_prime_joules: NullableFinite });
+  Effect.map(
+    readCpRows(sql),
+    Arr.map((row) => ({
+      date: row.date,
+      runId: row.run_id,
+      leveretCpWatts: row.leveret_cp_watts,
+      strydCpWatts: row.stryd_cp_watts,
+    })),
+  );
 
 /** The W' of the entry that gives the latest critical power. */
 export const readLatestWPrime = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<number | null, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const [raw] = yield* sql.exec(
-      `SELECT w_prime_joules FROM cp_history
-       WHERE leveret_cp_watts IS NOT NULL
-       ORDER BY date DESC, change_seq DESC, rowid DESC LIMIT 1`,
-    );
-    if (raw === undefined) {
-      return null;
-    }
-    const row = yield* decodeRow(LatestFitRow, "readLatestWPrime", raw);
-    return row.w_prime_joules;
-  });
+  Effect.map(readCpRows(sql), (rows) =>
+    Option.match(
+      Arr.findLast(rows, (row) => row.leveret_cp_watts !== null),
+      { onNone: () => null, onSome: (row) => row.w_prime_joules },
+    ),
+  );
 
 const readFitnessReport = <R>(
   sql: UserStoreSql<R>,
@@ -1690,7 +1723,7 @@ const readFitnessReport = <R>(
     const dailyRows = yield* sql.exec(
       "SELECT date, load, fitness, fatigue, form FROM fitness_daily ORDER BY date ASC",
     );
-    const series: ReadonlyArray<StoredFitnessDaily> = yield* Effect.forEach(dailyRows, (raw) =>
+    const series: ReadonlyArray<StoredFitnessDaily> = yield* readableRows(dailyRows, (raw) =>
       decodeRow(RawFitnessDailyRow, "getFitnessReport.daily", raw),
     );
 
@@ -1701,6 +1734,7 @@ const readFitnessReport = <R>(
       latestWPrimeJoules: yield* readLatestWPrime(sql),
       series,
       cpHistory,
+      changeSeq: yield* readMetaInteger(sql, "change_seq"),
     };
   });
 

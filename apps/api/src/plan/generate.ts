@@ -4,6 +4,7 @@
  * (docs/architecture/decisions/0011-workouts-catalogue-and-generation.md).
  */
 import type { PlanRun } from "@leveret/contract/Generation";
+import type { PlanBlockWeek } from "@leveret/contract/Plan";
 import type { StoredScheduledRun, WorkoutSource } from "@leveret/contract/ScheduledRuns";
 import type { WorkoutFamily } from "@leveret/contract/Workout";
 import { computeFitnessSeries, type DailyFitnessPoint } from "@leveret/models/Fitness";
@@ -12,6 +13,7 @@ import { DAYS_PER_WEEK, hasShortHistory, MIN_START_LOAD } from "@leveret/models/
 import {
   distanceKmOf,
   type GeneratedRun,
+  type GeneratedWeek,
   type GenerationRunner,
   type KeptRun,
   LEVEL_WEEKS,
@@ -525,6 +527,38 @@ export const differenceOf = (
     ),
   };
 };
+
+/** The planned load of the runs that the runner did not skip. */
+const scheduledLoad = (
+  { context: { cpWatts, speedMps } }: TrainingState,
+  runs: ReadonlyArray<SlottedRun>,
+): number =>
+  Arr.reduce(runs, 0, (sum, { run }) =>
+    run.status === "skipped"
+      ? sum
+      : sum + (plannedTotals(run.workout, cpWatts, speedMps).load ?? 0),
+  );
+
+/**
+ * The load of a week before and after a generation: the budget of the week.
+ * The rules fill no budget in the race week, so that week has the load of its
+ * runs. `kept` are the stored runs that the generation does not change.
+ */
+export const weekLoads = (
+  state: TrainingState,
+  { before, week }: { readonly before: PlanBlockWeek | undefined; readonly week: GeneratedWeek },
+  runs: { readonly stored: ReadonlyArray<SlottedRun>; readonly kept: ReadonlyArray<SlottedRun> },
+): { readonly before: number; readonly after: number } => ({
+  before: before?.phase === "race" ? scheduledLoad(state, runs.stored) : (before?.loadBudget ?? 0),
+  after:
+    week.phase === "race"
+      ? Arr.reduce(
+          week.runs,
+          scheduledLoad(state, runs.kept),
+          (sum, { totals }) => sum + (totals.load ?? 0),
+        )
+      : week.loadBudget,
+});
 
 /** A generated run in the answer. */
 export const toPlanRun = (id: string, { date, made }: SlottedPlanRun): PlanRun => ({

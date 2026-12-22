@@ -47,9 +47,10 @@ import {
   toPlanRun,
   type TrainingRun,
   type TrainingState,
+  weekLoads,
 } from "../plan/generate.ts";
 import { stepsOf } from "../plan/present.ts";
-import { addDays, isCalendarDate } from "../time/localDate.ts";
+import { addDays, isCalendarDate, StoredMoment } from "../time/localDate.ts";
 import { encodeJsonField } from "./entities.ts";
 import { type PlanRecord, presentPlan, readPlan, writePlan } from "./plan.ts";
 import { getPlanContext, listScheduledRuns } from "./scheduledRuns.ts";
@@ -62,6 +63,7 @@ import {
 import {
   decodeRow,
   incrementChangeSeq,
+  readableRows,
   readLatestWPrime,
   readTimeZone,
   runDayOf,
@@ -79,7 +81,7 @@ const JsonText = Schema.fromJsonString(Schema.Unknown);
 const RawDailyRow = Schema.Struct({ date: Schema.String, load: Schema.Finite });
 
 const RawTrainingRunRow = Schema.Struct({
-  started_at: Schema.Finite,
+  started_at: StoredMoment,
   local_date: Schema.NullOr(Schema.String),
   duration_sec: Schema.Finite,
   distance_m: Schema.Finite,
@@ -113,13 +115,14 @@ const readTrainingRuns = <R>(
     const settingsZone = yield* readTimeZone(sql);
     const rows = yield* sql.exec(
       `SELECT runs.started_at, runs.local_date, runs.duration_sec, runs.distance_m, runs.load,
-         COALESCE(runs.family, json_extract(planned.workout_json, '$.family')) AS family,
+         COALESCE(runs.family, CASE WHEN json_valid(planned.workout_json)
+           THEN json_extract(planned.workout_json, '$.family') END) AS family,
          planned.plan_slot
        FROM runs LEFT JOIN scheduled_runs AS planned ON planned.run_id = runs.id
        WHERE runs.started_at >= ? ORDER BY runs.started_at ASC, runs.id ASC`,
       [fromMs],
     );
-    return yield* Effect.forEach(rows, (raw) =>
+    return yield* readableRows(rows, (raw) =>
       Effect.map(decodeRow(RawTrainingRunRow, "generation.run", raw), (row) => ({
         day: epochDayOf(runDayOf(row, settingsZone)),
         load: row.load,
@@ -148,7 +151,7 @@ const readTemplateRuns = <R>(
        GROUP BY planned.id ORDER BY planned.date ASC, planned.id ASC`,
       [from],
     );
-    const runs = yield* Effect.forEach(rows, (raw) =>
+    const runs = yield* readableRows(rows, (raw) =>
       decodeRow(RawTemplateRunRow, "generation.templateRun", raw),
     );
     return Arr.flatMap(runs, ({ date, in_target_pct: pct, source_json: source }) =>
@@ -212,7 +215,7 @@ const readTraining = <R>(
       today,
       plan,
       wPrimeJoules: yield* readLatestWPrime(sql),
-      dailyLoads: yield* Effect.forEach(loadRows, (raw) =>
+      dailyLoads: yield* readableRows(loadRows, (raw) =>
         decodeRow(RawDailyRow, "generation.load", raw),
       ),
       runs: yield* readTrainingRuns(sql, nowMs - (Math.max(HISTORY_DAYS, daysOfPlan) + 1) * DAY_MS),
@@ -273,17 +276,18 @@ const toWeekDiff = (state: TrainingState, week: GeneratedWeek): PlanWeekDiff => 
     state.scheduled,
     ({ run }) => run.date >= weekStart && run.date < nextWeek,
   );
-  const kept = Arr.filter(stored, ({ run }) => !isReplaceable(state, run)).length;
+  const kept = Arr.filter(stored, ({ run }) => !isReplaceable(state, run));
+  const load = weekLoads(state, { before, week }, { stored, kept });
   return {
     weekStart,
     phase: week.phase,
-    loadBefore: before?.loadBudget ?? 0,
-    loadAfter: week.loadBudget,
+    loadBefore: load.before,
+    loadAfter: load.after,
     longKmBefore: before?.longRunKm ?? 0,
     longKmAfter: week.longRunKm,
     runsBefore: stored.length,
-    runsAfter: kept + week.runs.length,
-    kept,
+    runsAfter: kept.length + week.runs.length,
+    kept: kept.length,
     fitnessRise: round(week.fitnessRise, 10),
   };
 };

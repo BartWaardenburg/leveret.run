@@ -33,27 +33,24 @@ private func request<Value: Codable>(_ type: Value.Type, of name: String) throws
 
 private typealias Schemas = Components.Schemas
 
-/// The value of `key` in an encoded request and in the vector request of `name`.
-private func expectSends(_ key: String, _ value: some Encodable, asRequestOf name: String) throws {
-    let sent = try dictionary(JSONEncoder().encode(value))[key] as? NSNumber
-    let expected = try dictionary(vectorPart("request", of: name))[key] as? NSNumber
-    #expect(sent != nil && sent == expected, "\(name) \(key)")
-}
-
 @Test func theCreateRequestsKeepTheirIdentifier() throws {
     #expect(try request(Schemas.CreateRouteRequest.self, of: "createRoute").id == "route-of-client")
     #expect(try request(Schemas.CreateShoeRequest.self, of: "createShoe").id == "shoe-of-client")
+    #expect(try request(Schemas.CreateStretchRequest.self, of: "createStretch").id == "stretch-of-client")
 }
 
-/// The generated types leave out the nullable fields, so these vector requests do not decode as a whole.
 @Test func theChangesSendTheirBase() throws {
-    let plan = Schemas.PutTrainingPlanRequest(blockWeeks: [], adaptations: [], baseRevision: 0)
-    try expectSends("baseRevision", plan, asRequestOf: "createPlan")
-    try expectSends("baseChangeSeq", Schemas.UpdateRunRequest(baseChangeSeq: 1), asRequestOf: "editRun")
+    #expect(try request(Schemas.PutTrainingPlanRequest.self, of: "createPlan").baseRevision == 0)
+    #expect(try request(Schemas.UpdateRunRequest.self, of: "editRun").baseChangeSeq == 1)
+    #expect(try request(Schemas.UpdateSettingsRequest.self, of: "editSettings").baseChangeSeq == 0)
 }
 
 @Test func aRefusedRepeatIsAConflict() throws {
-    for name in ["createPlanAgain", "createOtherRoute", "createOtherShoe", "editRunFromOldNumber"] {
+    let refused = [
+        "createPlanAgain", "createOtherRoute", "createOtherShoe", "createOtherStretch",
+        "editRunFromOldNumber", "editSettingsFromOldNumber",
+    ]
+    for name in refused {
         let conflict = try JSONDecoder().decode(Schemas.ConflictErrorEncoded.self, from: vectorPart("response", of: name))
         #expect(!conflict.message.isEmpty, "\(name)")
     }

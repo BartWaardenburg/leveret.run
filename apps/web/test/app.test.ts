@@ -48,6 +48,31 @@ describe("the app on the test host", () => {
     );
   });
 
+  const incomplete = apiRoutes({
+    ...signedInRoutes,
+    "/runs": {
+      status: 200,
+      body: {
+        version: 1,
+        runs: [sampleRun, { ...sampleRun, id: "run-whole", title: "Whole" }],
+        incompleteIds: [sampleRun.id],
+      },
+    },
+  });
+
+  layer(appTest("/", incomplete.layer), { buildPerTest: true })(
+    "the runs page with a run that the server reads in part",
+    (it) => {
+      it.effect("labels only that run", () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          const names = Arr.map(play.root.all(Locator.attr("data-col", "run")), Locator.textOf);
+          expect(names).toStrictEqual(["Run", "TempoIncomplete", "Whole"]);
+        }),
+      );
+    },
+  );
+
   layer(appTest("/", apiRoutes(signedOutRoutes).layer), { buildPerTest: true })(
     "the runs page without a session",
     (it) => {

@@ -262,7 +262,7 @@ describe("a bad stored row", () => {
         const body = workoutRequest(repeatWorkout(id, 2), null);
         expect((yield* call(FULL, "PUT", `/workouts/${id}`, body)).status).toBe(200);
       }
-      for (const id of ["good", "huge", "text", "date", "route"]) {
+      for (const id of ["good", "huge", "many", "text", "date", "route"]) {
         const body = runRequest(today, null, id === "route" ? { routeId: stored.id } : {});
         expect((yield* call(FULL, "PUT", `/scheduled-runs/${id}`, body)).status).toBe(200);
       }
@@ -271,11 +271,19 @@ describe("a bad stored row", () => {
           steps(2, step(seconds(1e308), none), "w-huge"),
         ),
       );
+      const long = repeatWorkout("w-1", 60);
+      const many = yield* Effect.orDie(
+        Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))({
+          ...long,
+          elements: [...long.elements, ...long.elements],
+        }),
+      );
       yield* Effect.orDie(
         Effect.all([
           sql.exec("UPDATE workouts SET document = ? WHERE id = 'w-huge'", [huge]),
           sql.exec("UPDATE workouts SET document = '{' WHERE id = 'w-text'"),
           sql.exec("UPDATE scheduled_runs SET workout_json = ? WHERE id = 'huge'", [huge]),
+          sql.exec("UPDATE scheduled_runs SET workout_json = ? WHERE id = 'many'", [many]),
           sql.exec("UPDATE scheduled_runs SET workout_json = '{' WHERE id = 'text'"),
           sql.exec("UPDATE scheduled_runs SET source_json = '{}' WHERE id = 'date'"),
           sql.exec("UPDATE routes SET name = ''"),
@@ -293,17 +301,31 @@ describe("a bad stored row", () => {
           path: `/scheduled-runs?from=${today}&to=${today}`,
           part: {
             runs: [{ id: "good" }, { id: "route" }],
-            unreadableIds: expect.toSatisfy(sameIds(["date", "huge", "text"])),
+            unreadableIds: expect.toSatisfy(sameIds(["date", "huge", "many", "text"])),
           },
         },
-        { token: WATCH, path: "/runs/next", part: {} },
-        { token: WATCH, path: "/prepared-runs", part: { routes: [] } },
+        {
+          token: WATCH,
+          path: "/runs/next",
+          part: { runs: [{ id: "sr.good.1" }, { id: "sr.route.1" }] },
+        },
+        {
+          token: WATCH,
+          path: "/prepared-runs",
+          part: {
+            routes: [],
+            unreadableIds: expect.toSatisfy(sameIds(["date", "huge", "many", "text"])),
+          },
+        },
       ];
       for (const { part, path, token } of reads) {
         const reply = yield* call(token, "GET", path);
         expect(reply.status, path).toBe(200);
         expect(reply.body, path).toMatchObject(part);
       }
+      // An installed client refuses version 1 with a key that it does not know.
+      const first = yield* call(WATCH, "GET", "/runs/next");
+      expect(first.body).toEqual({ version: 1, runs: expect.any(Array) });
       const { body } = yield* call(FULL, "GET", "/workouts");
       expect(body).toMatchObject({
         workouts: expect.arrayContaining([expect.objectContaining({ id: "w-1" })]),

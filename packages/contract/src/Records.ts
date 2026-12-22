@@ -34,6 +34,8 @@ export const RecordsDocument = Schema.Struct({
   version: Version,
   year: Schema.Int,
   distances: Schema.Array(DistanceRecords),
+  /** The change number of the store at this read, as in `FitnessReportDocument`. */
+  changeSeq: Schema.optionalKey(Schema.Int),
 }).annotate({ identifier: "RecordsDocument" });
 
 export type RecordsDocument = typeof RecordsDocument.Type;

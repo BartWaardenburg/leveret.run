@@ -63,7 +63,10 @@ const compileRuns = (source: PreparedSource): Effect.Effect<ReadonlyArray<Compil
     (compiled) => Arr.filter(compiled, (item) => item !== null),
   );
 
-/** The answer of `GET /runs/next`. */
+/**
+ * The answer of `GET /runs/next`. It does not name the runs that the server
+ * could not read: an installed client refuses this document with a new key.
+ */
 export const preparedRunsV1 = (source: PreparedSource): Effect.Effect<PreparedRuns> =>
   Effect.map(compileRuns(source), (compiled) => ({
     version: PREPARED_RUN_VERSION,
@@ -146,5 +149,6 @@ export const preparedRunSet = (
         toRunV2(item, routeById.get(item.stored.routeId ?? ""), context),
       ),
       routes,
+      ...(source.unreadableIds.length === 0 ? {} : { unreadableIds: source.unreadableIds }),
     };
   });

@@ -102,9 +102,16 @@ describe("the elevation profile of a run", () => {
     const profile = elevationProfile([0, 500, 1000], [4, 4, 4], FRAME, "km");
     expect(profile?.minM).toBe(4);
     expect(profile?.maxM).toBe(4);
+    expect([profile?.axisMinM, profile?.axisMaxM]).toStrictEqual([-1, 9]);
     expect(profile?.total).toBe(1);
     expect(profile?.line).toBe("M10 50L100 50L190 50");
     expect(elevationProfile([0, 500, 1000], [4, 4, 4], FRAME, "mi")?.total).toBe(0.62);
+  });
+
+  it("puts the lowest and the highest altitude of a hilly run on the axis lines", () => {
+    const profile = elevationProfile([0, 500, 1000], [4, 44, 24], FRAME, "km");
+    expect([profile?.minM, profile?.maxM]).toStrictEqual([4, 44]);
+    expect([profile?.axisMinM, profile?.axisMaxM]).toStrictEqual([4, 44]);
   });
 });
 

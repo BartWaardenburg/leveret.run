@@ -333,7 +333,7 @@ export const elevationChart = <M>(
           ),
         );
       }),
-      micro(ELEVATION_PLOT.left - 6, ELEVATION_PLOT.top + 3, "end", `${profile.maxM} m`, "max"),
-      micro(ELEVATION_PLOT.left - 6, bottom + 3, "end", `${profile.minM} m`, "min"),
+      micro(ELEVATION_PLOT.left - 6, ELEVATION_PLOT.top + 3, "end", `${profile.axisMaxM} m`, "max"),
+      micro(ELEVATION_PLOT.left - 6, bottom + 3, "end", `${profile.axisMinM} m`, "min"),
     );
 };

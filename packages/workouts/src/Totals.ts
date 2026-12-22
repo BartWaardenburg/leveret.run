@@ -3,19 +3,27 @@
  */
 import type { Workout, WorkoutStep } from "@leveret/contract/Workout";
 import type { PlannedTotals } from "@leveret/contract/Workouts";
+import { TARGET_LIMITS } from "@leveret/contract/Workouts";
 import { DEFAULT_LOAD_CURVE_EXPONENT } from "@leveret/models/Load";
 import { flattenSteps } from "./Steps.ts";
 
 /** The intensity of a step without a power target, as a share of critical power. */
 const UNTARGETED_INTENSITY = 0.7;
 
-/** The middle of a power target as a share of critical power. */
+/** The middle of a power target as a share of critical power, inside the watts that a watch can use. */
+const middleOf = (low: number, high: number, cpWatts: number): number => {
+  const inside = (share: number): number =>
+    Math.min(TARGET_LIMITS.watts.max / cpWatts, Math.max(TARGET_LIMITS.watts.min / cpWatts, share));
+  return (inside(low) + inside(high)) / 2;
+};
+
+/** The intensity of a step as a share of critical power. */
 const intensityOf = (step: WorkoutStep, cpWatts: number): number => {
   switch (step.target.type) {
     case "percentCp":
-      return (step.target.lowPct + step.target.highPct) / 200;
+      return middleOf(step.target.lowPct / 100, step.target.highPct / 100, cpWatts);
     case "watts":
-      return (step.target.minWatts + step.target.maxWatts) / 2 / cpWatts;
+      return middleOf(step.target.minWatts / cpWatts, step.target.maxWatts / cpWatts, cpWatts);
     case "paceSecPerKm":
     case "heartRateBpm":
     case "none":

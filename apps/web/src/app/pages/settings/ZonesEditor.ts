@@ -16,7 +16,8 @@ import { numberText } from "../../format.ts";
 import { unsavedChanges } from "../../leaveGuard.ts";
 import { GetSettings, LeveretClient, SettingsTag } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
-import { send, writerOf } from "../../write.ts";
+import { CHANGED_ELSEWHERE, send, writerOf } from "../../write.ts";
+import { saveSettings, SettingsChange } from "../../settingsWrite.ts";
 import { ariaFlag } from "../../view.ts";
 import {
   type BoundaryUnit,
@@ -72,7 +73,7 @@ type ZonesMessage = typeof ZonesMessage.Type;
 
 /** Saves the CP mode or the manual CP with `PATCH /settings` and writes the answer into the cache. */
 class UpdateCp extends Command.Service<UpdateCp>()("leveret/UpdateCp", {
-  args: { writer: Writer, patch: UpdateSettingsRequest },
+  args: { writer: Writer, change: SettingsChange },
   success: ZonesMessage,
   mode: "queue",
   invalidates: () => [SettingsTag],
@@ -82,8 +83,8 @@ class UpdateCp extends Command.Service<UpdateCp>()("leveret/UpdateCp", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, patch }) =>
-        send(writer, client.settings.update({ payload: patch }), {
+      return ({ writer, change }) =>
+        saveSettings(writer, client, change, {
           stored: (document) => ZonesMessage.SavedCp({ document }),
           refused: (reason) => ZonesMessage.FailedCp({ reason }),
         });
@@ -94,10 +95,12 @@ class UpdateCp extends Command.Service<UpdateCp>()("leveret/UpdateCp", {
 /**
  * Saves the typed boundaries. The API stores all boundaries at once, so the
  * command reads the settings first and keeps each boundary that the runner
- * did not change. A change between that read and the write is lost.
+ * did not change. A change between that read and the write conflicts, and the
+ * command then reads again. A typed boundary that another device changed after
+ * the runner saw it stays as the other device stored it.
  */
 class SaveZones extends Command.Service<SaveZones>()("leveret/SaveZones", {
-  args: { writer: Writer, draft: ZoneDraft },
+  args: { writer: Writer, draft: ZoneDraft, seen: Boundaries },
   success: ZonesMessage,
   mode: "queue",
   invalidates: () => [SettingsTag],
@@ -109,28 +112,32 @@ class SaveZones extends Command.Service<SaveZones>()("leveret/SaveZones", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, draft }) =>
-        send(
+      return ({ writer, draft, seen }) => {
+        const save = Effect.gen(function* () {
+          const fresh = yield* client.settings.get();
+          const { changeSeq, zoneBoundariesPct } = fresh.settings;
+          if (isContested(draft, seen, zoneBoundariesPct)) {
+            return ZonesMessage.FailedZones({ reason: CHANGED_ELSEWHERE });
+          }
+          const boundaries = validBoundaries(draftBoundaries(draft, zoneBoundariesPct));
+          return boundaries === null
+            ? ZonesMessage.StoppedZones({ document: fresh })
+            : ZonesMessage.SavedZones({
+                sent: draft,
+                document: yield* client.settings.update({
+                  payload: { zoneBoundariesPct: boundaries, baseChangeSeq: changeSeq },
+                }),
+              });
+        });
+        return send(
           writer,
-          Effect.gen(function* () {
-            const fresh = yield* client.settings.get();
-            const boundaries = validBoundaries(
-              draftBoundaries(draft, fresh.settings.zoneBoundariesPct),
-            );
-            return boundaries === null
-              ? ZonesMessage.StoppedZones({ document: fresh })
-              : ZonesMessage.SavedZones({
-                  sent: draft,
-                  document: yield* client.settings.update({
-                    payload: { zoneBoundariesPct: boundaries },
-                  }),
-                });
-          }),
+          Effect.catchTag(save, "@leveret/contract/ConflictError", () => save),
           {
             stored: (message) => message,
             refused: (reason) => ZonesMessage.FailedZones({ reason }),
           },
         );
+      };
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -171,6 +178,17 @@ const draftBoundaries = (
     const typed = draft[index] ?? null;
     return typed === null ? value : typed.pct;
   });
+
+/** Tells if another device gave a typed boundary a third value after the runner saw it. */
+const isContested = (
+  draft: ZoneDraft,
+  seen: ReadonlyArray<number>,
+  newer: ReadonlyArray<number>,
+): boolean =>
+  Arr.some(
+    draft,
+    (typed, index) => typed !== null && newer[index] !== seen[index] && newer[index] !== typed.pct,
+  );
 
 /** The boundaries when all are valid, else `null`. */
 const validBoundaries = (values: ReadonlyArray<number | null>): ReadonlyArray<number> | null =>
@@ -433,6 +451,23 @@ interface CpProps {
   readonly fittedCp: number | null;
 }
 
+/** A change of the CP from the shown values and the ones that are still on their way to the API. */
+const cpChangeOf = (
+  {
+    pendingMode,
+    pendingCp,
+  }: { readonly pendingMode: CpMode | null; readonly pendingCp: number | null },
+  props: CpProps & { readonly changeSeq: number },
+  patch: UpdateSettingsRequest,
+): typeof SettingsChange.Type => ({
+  base: props.changeSeq,
+  seen: {
+    cpMode: pendingMode ?? props.cpMode,
+    manualCpWatts: pendingCp ?? props.manualCpWatts,
+  },
+  patch,
+});
+
 /** The CP that the zones use, with a CP mode that is still on its way to the API. */
 const currentCp = (pendingMode: CpMode | null, props: CpProps): number | null =>
   effectiveCp(
@@ -617,6 +652,8 @@ export const ZonesEditor = Html.component({
     manualCpWatts: Schema.NullOr(Schema.Finite),
     fittedCp: Schema.NullOr(Schema.Finite),
     boundaries: Boundaries,
+    /** The number of the settings that hold these values. */
+    changeSeq: Schema.Int,
     old: Schema.Boolean,
     shown: Schema.Boolean,
   }),
@@ -627,6 +664,8 @@ export const ZonesEditor = Html.component({
     unit: Unit,
     zoneSave: ZoneSave,
     pendingMode: Schema.NullOr(CpMode),
+    /** The manual CP that is still on its way to the API. */
+    pendingCp: Schema.NullOr(Schema.Finite),
     manualCp: Schema.NullOr(Schema.String),
     cpFailure: Schema.NullOr(Schema.String),
     cpSaving: Schema.Int,
@@ -637,6 +676,7 @@ export const ZonesEditor = Html.component({
     ...model,
     zoneSave: model.zoneSave._tag === "Saving" ? IDLE : model.zoneSave,
     pendingMode: null,
+    pendingCp: null,
     cpSaving: 0,
   }),
 })
@@ -648,6 +688,7 @@ export const ZonesEditor = Html.component({
       unit: "pct",
       zoneSave: IDLE,
       pendingMode: null,
+      pendingCp: null,
       manualCp: null,
       cpFailure: null,
       cpSaving: 0,
@@ -688,7 +729,11 @@ export const ZonesEditor = Html.component({
         const boundaries = validBoundaries(draftBoundaries($.model.draft, $.props.boundaries));
         return canSave(boundaries, $.model.zoneSave, $.props.old)
           ? $.evolve({ zoneSave: { _tag: "Saving" as const } }).run(
-              SaveZones.make({ writer: writerOf($.props.userId), draft: $.model.draft }),
+              SaveZones.make({
+                writer: writerOf($.props.userId),
+                draft: $.model.draft,
+                seen: $.props.boundaries,
+              }),
             )
           : $.evolve({});
       },
@@ -704,7 +749,10 @@ export const ZonesEditor = Html.component({
       FailedZones: ($, { reason }) => $.evolve({ zoneSave: { _tag: "Failed" as const, reason } }),
       ChoseCpMode: ($, { mode }) =>
         $.evolve({ pendingMode: mode, cpFailure: null, cpSaving: $.model.cpSaving + 1 }).run(
-          UpdateCp.make({ writer: writerOf($.props.userId), patch: { cpMode: mode } }),
+          UpdateCp.make({
+            writer: writerOf($.props.userId),
+            change: cpChangeOf($.model, $.props, { cpMode: mode }),
+          }),
         ),
       UpdatedManualCp: ($, { text }) => $.evolve({ manualCp: text }),
       SubmittedManualCp: ($) => {
@@ -714,8 +762,15 @@ export const ZonesEditor = Html.component({
         const patch = manualCpPatch($.model.manualCp);
         return patch === null
           ? $.evolve({ cpFailure: "Manual CP must be a positive number of watts." })
-          : $.evolve({ cpFailure: null, cpSaving: $.model.cpSaving + 1 }).run(
-              UpdateCp.make({ writer: writerOf($.props.userId), patch }),
+          : $.evolve({
+              cpFailure: null,
+              cpSaving: $.model.cpSaving + 1,
+              pendingCp: patch.manualCpWatts ?? null,
+            }).run(
+              UpdateCp.make({
+                writer: writerOf($.props.userId),
+                change: cpChangeOf($.model, $.props, patch),
+              }),
             );
       },
       SavedCp: ($, { document }) => {
@@ -724,6 +779,7 @@ export const ZonesEditor = Html.component({
           cpFailure: null,
           cpSaving: saving,
           pendingMode: saving === 0 ? null : $.model.pendingMode,
+          pendingCp: saving === 0 ? null : $.model.pendingCp,
           manualCp: draftSaved($.model.manualCp, document.settings.manualCpWatts)
             ? null
             : $.model.manualCp,
@@ -735,6 +791,7 @@ export const ZonesEditor = Html.component({
           cpFailure: reason,
           cpSaving: saving,
           pendingMode: saving === 0 ? null : $.model.pendingMode,
+          pendingCp: saving === 0 ? null : $.model.pendingCp,
         });
       },
     },

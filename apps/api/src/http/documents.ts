@@ -46,6 +46,7 @@ export const toRunSummary = (run: StoredRun): RunSummary => ({
   ...(run.efficiencyWPerBpm === null ? {} : { efficiencyWPerBpm: run.efficiencyWPerBpm }),
   ...(run.weather === null ? {} : { weather: run.weather }),
   isRace: run.isRace,
+  raceMark: run.raceMark,
   ...(run.scheduledRunId === null ? {} : { scheduledRunId: run.scheduledRunId }),
   localDate: run.localDate,
   timeZone: run.timeZone,

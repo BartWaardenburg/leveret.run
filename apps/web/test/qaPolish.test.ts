@@ -1,6 +1,6 @@
 import { describe, expect, it, layer } from "@effect/vitest";
 import type { TrainingPlan } from "@leveret/contract/Plan";
-import type { RunDetailDocument } from "@leveret/contract/Runs";
+import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -128,6 +128,47 @@ describe("trimmed run steps", () => {
       { startedAtSec: 100, endedAtSec: 300, actualDurationSec: 200, actualDistanceM: 680 },
       { startedAtSec: 300, endedAtSec: 400, actualDurationSec: 100, actualDistanceM: 400 },
     ]);
+  });
+
+  it("recomputes the time in a heart rate and a pace target of a cut step", () => {
+    const [first] = workoutDetail.stepResults ?? [];
+    if (first === undefined) {
+      return expect.fail("The workout has no step.");
+    }
+    const shareOf = (target: Partial<RunStepResult>): number | null | undefined => {
+      const rows = Arr.makeBy(101, (index) => index);
+      const [step] = reviewSteps({
+        ...workoutDetail,
+        trim: { startSec: 100, endSec: 200 },
+        stepResults: [
+          {
+            ...first,
+            startedAtSec: 0,
+            endedAtSec: 300,
+            plannedMinPowerW: null,
+            plannedMaxPowerW: null,
+            inTargetPct: 40,
+            ...target,
+          },
+        ],
+        columns: {
+          ...workoutDetail.columns,
+          elapsedSec: rows,
+          distanceM: Arr.map(rows, (row) => row * 4),
+          powerW: Arr.map(rows, () => null),
+          heartRateBpm: Arr.map(rows, (row) => (row <= 50 ? 150 : 170)),
+          speedMps: Arr.map(rows, (row) => (row <= 25 ? 4 : row === 26 ? 0 : 3)),
+          cadenceSpm: Arr.map(rows, () => null),
+          altitudeM: Arr.map(rows, () => null),
+          lat: Arr.map(rows, () => null),
+          lon: Arr.map(rows, () => null),
+        },
+      });
+      return step?.inTargetPct;
+    };
+    expect(shareOf({ plannedMinHeartRateBpm: 140, plannedMaxHeartRateBpm: 160 })).toBe(50);
+    expect(shareOf({ plannedMinPaceSecPerKm: 240, plannedMaxPaceSecPerKm: 260 })).toBe(26);
+    expect(shareOf({})).toBeNull();
   });
 });
 

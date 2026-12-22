@@ -2,6 +2,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import { importRequests } from "./support/activities.ts";
 import { openPlanApi, openPlanApiWith } from "./support/plan.ts";
 import { recordAll, seasonRun } from "./support/prediction.ts";
 import { recordingUpload } from "./support/runs.ts";
@@ -220,4 +221,105 @@ describe("the prediction with stored rows that do not read", () => {
       }).pipe(Effect.scoped),
     );
   }
+});
+
+for (const { body, name, path } of importRequests(Date.parse("2026-12-21T07:00:00Z"))) {
+  describe(`a second import of ${name}`, () => {
+    for (const statement of [
+      "UPDATE runs SET effort = 99",
+      "UPDATE runs SET started_at = 9000000000000000, local_date = NULL",
+      "UPDATE runs SET signature_64 = '{'",
+    ]) {
+      it.effect(`finds the stored run that does not read: ${statement}`, () =>
+        Effect.gen(function* () {
+          const { call, sql } = yield* openPlanApiWith({ objects: new Map() });
+          const send = Effect.flatMap(body, (request) => call(FULL, "POST", path, request));
+          expect((yield* send).status).toBe(200);
+          const { body: list } = yield* call(FULL, "GET", "/runs");
+          const runId: string = Object(list).runs[0].id;
+          yield* Effect.orDie(sql.exec(statement));
+
+          const repeat = yield* send;
+          expect(repeat.status).toBe(200);
+          expect(repeat.body).toMatchObject(
+            path === "/imports/fit"
+              ? { runId: runId, deduplicated: true }
+              : { results: [{ status: "duplicate", runId }] },
+          );
+          expect(yield* Effect.orDie(sql.exec("SELECT id FROM runs"))).toHaveLength(1);
+
+          expect((yield* call(FULL, "DELETE", `/runs/${runId}`)).status).toBe(200);
+          expect(yield* send).toMatchObject({
+            status: 200,
+            body:
+              path === "/imports/fit"
+                ? { deduplicated: false }
+                : { results: [{ status: "imported" }] },
+          });
+          expect((yield* call(FULL, "GET", "/fitness")).status).toBe(200);
+        }).pipe(Effect.scoped),
+      );
+    }
+  });
+}
+
+describe("a run with a day that no recording can have", () => {
+  for (const [day, name] of [
+    ["1990-02-01", "a FIT file"],
+    ["1990-02-01", "a FIT file of a Strava export"],
+    ["0050-02-01", "a GPX file of a Strava export"],
+    ["9998-02-01", "a GPX file of a Strava export"],
+  ] as const) {
+    it.effect(`is refused: ${name} of ${day}`, () =>
+      Effect.gen(function* () {
+        const { call } = yield* openPlanApi;
+        for (const request of importRequests(Date.parse(`${day}T07:00:00Z`))) {
+          if (request.name === name) {
+            const answer = yield* call(FULL, "POST", request.path, yield* request.body);
+            expect(answer).toMatchObject(
+              request.path === "/imports/fit"
+                ? { status: 400, body: { message: expect.stringContaining("2000-01-01") } }
+                : {
+                    status: 200,
+                    body: {
+                      results: [
+                        { status: "failed", reason: expect.stringContaining("2000-01-01") },
+                      ],
+                    },
+                  },
+            );
+          }
+        }
+        expect(yield* call(FULL, "GET", "/runs")).toMatchObject({
+          status: 200,
+          body: { runs: [] },
+        });
+      }).pipe(Effect.scoped),
+    );
+  }
+
+  it.effect("is refused: a watch recording", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApi;
+      const body = yield* recordingUpload("run-1", "sr.none.1", Date.parse("1990-02-01T07:00:00Z"));
+      const answer = yield* call("watch-token", "PUT", "/runs/run-1/recording", body);
+      expect(answer).toMatchObject({
+        status: 400,
+        body: { message: expect.stringContaining("2000-01-01") },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("stays in the list and out of the daily series when it is stored", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openPlanApi;
+      yield* recordAll(sql, [
+        { ...seasonRun(100), startedAt: Date.parse("0150-02-01T07:00:00Z") },
+        seasonRun(101),
+      ]);
+      const { body } = yield* call(FULL, "GET", "/fitness");
+      expect(Object(body).series).toHaveLength(1);
+      expect(Object((yield* call(FULL, "GET", "/runs")).body).runs).toHaveLength(2);
+    }).pipe(Effect.scoped),
+  );
 });

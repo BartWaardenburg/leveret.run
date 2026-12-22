@@ -1,13 +1,16 @@
 /**
  * The writes that a client can repeat without a second item or a lost change:
- * the first plan, a route and a shoe with an identifier of the client, and the
- * edit of a run from a known change number.
+ * the first plan, a route, a shoe and a stretch with an identifier of the
+ * client, and the edit of a run or of the settings from a known change number.
  */
 import { TrainingPlanDocument } from "@leveret/contract/Plan";
 import { RouteListDocument, RouteResponse } from "@leveret/contract/Routes";
 import { UpdateRunResponse } from "@leveret/contract/Runs";
+import { SettingsDocument } from "@leveret/contract/Settings";
 import { ShoeListDocument, ShoeResponse } from "@leveret/contract/Shoes";
+import { StretchListDocument, StretchResponse } from "@leveret/contract/Stretches";
 import { describe, expect, it } from "@effect/vitest";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { recordRun } from "../src/userStore/store.ts";
@@ -191,6 +194,161 @@ describe("the edit of a run from a change number", () => {
         title: "B",
         note: "No number",
       });
+    }).pipe(Effect.scoped),
+  );
+});
+
+const STRETCH = {
+  id: "client-stretch",
+  name: "Hill",
+  distanceM: 650,
+  elevationGainM: 18,
+  avgGradePct: 2.8,
+};
+
+const FIRST_ATTEMPT = {
+  runId: "run-1",
+  date: "2026-12-21",
+  elapsedSeconds: 168,
+  averagePowerW: 290,
+  averageHeartRateBpm: 160,
+};
+
+describe("the race mark of a run", () => {
+  it.effect("goes back to automatic, and not together with a choice", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openPlanApi;
+      yield* recordRun(sql, runInput("run-1", "2026-12-21T07:00:00Z"));
+      yield* call(FULL, "PATCH", "/runs/run-1", { isRace: true });
+      const automatic = yield* call(FULL, "PATCH", "/runs/run-1", { raceMark: "automatic" });
+      expect((yield* decode(UpdateRunResponse, automatic.body)).run).toMatchObject({
+        isRace: false,
+        raceMark: "automatic",
+      });
+      const both = yield* call(FULL, "PATCH", "/runs/run-1", {
+        isRace: true,
+        raceMark: "automatic",
+      });
+      expect(both.status).toBe(400);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("a stretch with an identifier of the client", () => {
+  it.effect("is stored one time, and conflicts with other content", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openPlanApi;
+      yield* recordRun(sql, runInput("run-1", "2026-12-21T07:00:00Z"));
+      yield* call(FULL, "POST", "/routes", ROUTE);
+      const body = { ...STRETCH, routeId: ROUTE.id, attempts: [FIRST_ATTEMPT] };
+      const first = yield* call(FULL, "POST", "/stretches", body);
+      const repeat = yield* call(FULL, "POST", "/stretches", body);
+      const renamed = yield* call(FULL, "POST", "/stretches", { ...body, name: "Other" });
+      const slower = yield* call(FULL, "POST", "/stretches", {
+        ...body,
+        attempts: [{ ...FIRST_ATTEMPT, elapsedSeconds: 200 }],
+      });
+      expect([first.status, repeat.status, renamed.status, slower.status]).toEqual([
+        200, 200, 409, 409,
+      ]);
+      expect(repeat.body).toEqual(first.body);
+      const { stretches } = yield* decode(
+        StretchListDocument,
+        (yield* call(FULL, "GET", "/stretches")).body,
+      );
+      expect(Arr.map(stretches, ({ id }) => id)).toEqual(["client-stretch"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("gives the stored stretch after its route and its run are deleted", () =>
+    Effect.gen(function* () {
+      const { call, sql } = yield* openPlanApi;
+      yield* recordRun(sql, runInput("run-1", "2026-12-21T07:00:00Z"));
+      yield* call(FULL, "POST", "/routes", ROUTE);
+      const body = { ...STRETCH, routeId: ROUTE.id, attempts: [FIRST_ATTEMPT] };
+      yield* call(FULL, "POST", "/stretches", body);
+      yield* call(FULL, "DELETE", `/routes/${ROUTE.id}`);
+      yield* call(FULL, "DELETE", "/runs/run-1");
+      const repeat = yield* call(FULL, "POST", "/stretches", body);
+      expect(repeat.status).toBe(200);
+      expect((yield* decode(StretchResponse, repeat.body)).stretch).toMatchObject({
+        routeId: null,
+        attempts: [],
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("needs a route and a run that exist", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApi;
+      const noRoute = yield* call(FULL, "POST", "/stretches", { ...STRETCH, routeId: "none" });
+      const noRun = yield* call(FULL, "POST", "/stretches", {
+        ...STRETCH,
+        attempts: [FIRST_ATTEMPT],
+      });
+      expect([noRoute.status, noRun.status]).toEqual([400, 400]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("the settings from a change number", () => {
+  const settingsOf = (body: unknown) =>
+    Effect.map(decode(SettingsDocument, body), ({ settings }) => settings);
+
+  it.effect("conflict when another client changed them, and write nothing", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApi;
+      const first = yield* call(FULL, "PATCH", "/settings", { tempUnit: "f", baseChangeSeq: 0 });
+      expect(first.status).toBe(200);
+      const late = yield* call(FULL, "PATCH", "/settings", {
+        distanceUnit: "mi",
+        baseChangeSeq: 0,
+      });
+      expect(late.status).toBe(409);
+      const stored = yield* settingsOf((yield* call(FULL, "GET", "/settings")).body);
+      expect(stored).toMatchObject({ tempUnit: "f", distanceUnit: "km" });
+      const next = yield* call(FULL, "PATCH", "/settings", {
+        distanceUnit: "mi",
+        baseChangeSeq: stored.changeSeq,
+      });
+      expect(next.status).toBe(200);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("answer a repeat without a new number", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApi;
+      const patch = { cpMode: "manual", manualCpWatts: 260, baseChangeSeq: 0 };
+      const first = yield* call(FULL, "PATCH", "/settings", patch);
+      const repeat = yield* call(FULL, "PATCH", "/settings", patch);
+      expect(repeat).toEqual(first);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("do not conflict after a new time zone", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApi;
+      const { changeSeq } = yield* settingsOf(
+        (yield* call(FULL, "PATCH", "/settings", { tempUnit: "f" })).body,
+      );
+      yield* call(FULL, "PATCH", "/settings", { timeZone: "Europe/Amsterdam" });
+      const next = yield* call(FULL, "PATCH", "/settings", {
+        distanceUnit: "mi",
+        baseChangeSeq: changeSeq,
+      });
+      expect(next.status).toBe(200);
+      expect(yield* settingsOf(next.body)).toMatchObject({
+        timeZone: "Europe/Amsterdam",
+        distanceUnit: "mi",
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("still save without a number", () =>
+    Effect.gen(function* () {
+      const { call } = yield* openPlanApi;
+      yield* call(FULL, "PATCH", "/settings", { tempUnit: "f" });
+      expect((yield* call(FULL, "PATCH", "/settings", { tempUnit: "c" })).status).toBe(200);
     }).pipe(Effect.scoped),
   );
 });

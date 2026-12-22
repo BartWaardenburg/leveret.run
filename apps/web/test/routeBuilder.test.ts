@@ -16,6 +16,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
 import { gpxFromRoute } from "../src/app/gpx.ts";
 import { LeveretMapMount } from "../src/app/map/MapCanvas.ts";
+import { builderStyle } from "../src/app/pages/prepare/builderStyle.ts";
 import { AppRoute } from "../src/app/routes.ts";
 import { apiRoutes, bodiesOf, prepareRoutes, sampleRoute, sent } from "./apiFake.ts";
 
@@ -283,6 +284,23 @@ describe("the route builder without a route service", () => {
         yield* play.expect(Locator.text("+12 m climb, -4 m descent")).toBeAbsent();
         yield* play.expect(Locator.text("No terrain data")).toExist();
         yield* play.expect(HtmlLocator.role("button", { name: "Retry" })).toExist();
+      }),
+    );
+  });
+});
+
+describe("the panels over the route map", () => {
+  const api = apiRoutes(prepareRoutes);
+
+  layer(appTest("/prepare/routes/new", api.layer), { buildPerTest: true })("builder", (it) => {
+    it.effect("share one row that wraps, so the legend never covers the toolbar", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const row = Locator.className("rr-builder-panels");
+        const toolbar = HtmlLocator.role("toolbar", { name: "Map tools" });
+        yield* play.expect(Locator.inside(row, toolbar)).toExist();
+        yield* play.expect(Locator.inside(row, Locator.className("rr-builder-legend"))).toExist();
+        expect(builderStyle).toMatch(/\.rr-builder-panels \{[^}]*flex-wrap: wrap/u);
       }),
     );
   });

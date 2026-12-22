@@ -19,6 +19,10 @@ const RaceGoal = Schema.Struct({ date: Schema.String, distanceKm: Schema.Finite 
 /** The day and the distance of the goal race. */
 export type RaceGoal = typeof RaceGoal.Type;
 
+/** Where the mark of a run comes from: the runner, or the goal race. */
+export const raceMarkOf = (choice: RaceChoice | null): "automatic" | "chosen" =>
+  choice === null ? "automatic" : "chosen";
+
 /** The largest difference between a run and the goal distance, as a share of the goal distance. */
 const GOAL_DISTANCE_TOLERANCE = 0.03;
 

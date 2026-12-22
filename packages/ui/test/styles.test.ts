@@ -32,6 +32,21 @@ const declarations = (selector: string): string => {
   return rule?.[1] ?? "";
 };
 
+describe("the runs list with a large text size", () => {
+  it("gives the text of a run card a height that grows with its size", () => {
+    for (const selector of [".rr-run-row", ".rr-run-name", ".rr-cell", ".rr-week-sum"]) {
+      expect(declarations(selector)).not.toMatch(/line-height: [\d.]+px/u);
+    }
+    expect(declarations(".rr-run-row")).toContain("line-height: 1.231");
+    expect(declarations(".rr-week-sum")).not.toMatch(/grid-template-columns: [^;]*px/u);
+  });
+
+  it("measures the width of the list in the text size", () => {
+    expect(declarations(".rr-runs-table")).toContain("container-type: inline-size");
+    expect(reedRhythmStyle).toMatch(/@container \(max-width: [\d.]+em\) \{\s*\.rr-runs-head/u);
+  });
+});
+
 /**
  * The opaque `#RRGGBB` colour of a CSS colour value: a hex value or a
  * palette variable such as `var(--color-muted)`. `null` for any other

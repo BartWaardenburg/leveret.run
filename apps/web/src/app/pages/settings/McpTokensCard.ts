@@ -25,7 +25,7 @@ import {
   userQueryArgs,
 } from "../../leveret.ts";
 import { Writer } from "../../pageUser.ts";
-import { NO_ANSWER, send, writerOf } from "../../write.ts";
+import { attemptOf, isRepeat, MakeId, NO_ANSWER, send, writerOf } from "../../write.ts";
 import { headCell, loading, oldBanner, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
@@ -52,11 +52,20 @@ const Busy = Schema.Union([
   Schema.TaggedStruct("Revoking", { tokenId: Schema.String }),
 ]);
 
+/** The name and the scopes of a new token. */
+const TokenContent = Schema.Struct({ label: Schema.String, scopes: Schema.Array(McpScope) });
+
+/** A new token that the runner sent. */
+const TokenAttempt = attemptOf(TokenContent);
+
 const McpMessage = UiSchema.TaggedEnum({
   UpdatedLabel: { text: Schema.String },
   ToggledScope: { scope: McpScope, on: Schema.Boolean },
   SubmittedToken: {},
+  NamedToken: { id: Schema.String, content: TokenContent },
   CreatedToken: { label: Schema.String, plaintext: Schema.String },
+  /** The API stored the token before, and it cannot give the text again. */
+  LostToken: { label: Schema.String },
   ClickedRevoke: { tokenId: Schema.String },
   RevokedToken: {},
   ClickedCopy: {},
@@ -69,17 +78,18 @@ type McpMessage = typeof McpMessage.Type;
 
 /** Creates a token with `POST /account/mcp-tokens`. */
 class CreateMcpToken extends Command.Service<CreateMcpToken>()("leveret/CreateMcpToken", {
-  args: { writer: Writer, label: Schema.String, scopes: Schema.Array(McpScope) },
+  args: { writer: Writer, attempt: TokenAttempt },
   success: McpMessage,
   invalidates: () => [AccountTag],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, label, scopes }) =>
-        send(writer, client.account.createMcpToken({ payload: { label, scopes } }), {
+      return ({ writer, attempt: { id, content } }) =>
+        send(writer, client.account.createMcpToken({ payload: { ...content, id } }), {
           stored: (created) =>
             McpMessage.CreatedToken({ label: created.token.label, plaintext: created.plaintext }),
+          conflicted: () => McpMessage.LostToken({ label: content.label }),
           refused: (reason) => McpMessage.Failed({ reason }),
         });
     }),
@@ -277,6 +287,8 @@ export const McpTokensCard = Html.component({
     secret: Schema.NullOr(Schema.Struct({ label: Schema.String, plaintext: Schema.String })),
     copied: Schema.Boolean,
     failure: Schema.NullOr(Schema.String),
+    /** The last token that the form sent. */
+    attempt: Schema.NullOr(TokenAttempt),
   }),
   message: McpMessage,
   // The browser keeps this state in its history, which must never hold the
@@ -298,6 +310,7 @@ export const McpTokensCard = Html.component({
       secret: null,
       copied: false,
       failure: null,
+      attempt: null,
     }),
     update: {
       UpdatedLabel: ($, { text }) => $.evolve({ label: text }),
@@ -322,10 +335,25 @@ export const McpTokensCard = Html.component({
         if ($.model.scopes.length === 0) {
           return $.evolve({ failure: "Choose at least one permission." });
         }
-        return $.evolve({ busy: { _tag: "Creating" }, failure: null, secret: null }).run(
-          CreateMcpToken.make({ writer: writerOf($.props.userId), label, scopes: $.model.scopes }),
-        );
+        const content = { label, scopes: $.model.scopes };
+        const next = $.evolve({ busy: { _tag: "Creating" }, failure: null, secret: null });
+        const { attempt } = $.model;
+        return isRepeat(attempt, content)
+          ? next.run(CreateMcpToken.make({ writer: writerOf($.props.userId), attempt }))
+          : next.run(
+              MakeId.make().pipe(Command.map((id) => McpMessage.NamedToken({ id, content }))),
+            );
       },
+      NamedToken: ($, { id, content }) =>
+        $.evolve({ attempt: () => ({ id, content }) }).run(
+          CreateMcpToken.make({ writer: writerOf($.props.userId), attempt: { id, content } }),
+        ),
+      LostToken: ($, { label }) =>
+        $.evolve({
+          busy: { _tag: "Idle" },
+          failure: `Token ${label} exists, its text is lost.`,
+          attempt: () => null,
+        }),
       CreatedToken: ($, { label, plaintext }) =>
         $.evolve({
           busy: { _tag: "Idle" },
@@ -333,6 +361,7 @@ export const McpTokensCard = Html.component({
           copied: false,
           label: "",
           scopes: INITIAL_SCOPES,
+          attempt: () => null,
         }),
       ClickedRevoke: ($, { tokenId }) =>
         $.model.busy._tag === "Idle"

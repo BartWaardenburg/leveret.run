@@ -686,7 +686,12 @@ export const getPreparedSource = <R>(
         ),
       );
       const routes = yield* Effect.forEach(routeIds, (routeId) => readRouteLine(sql, routeId));
-      return { context, runs, routes: Arr.filter(routes, (route) => route !== null) };
+      return {
+        context,
+        runs,
+        unreadableIds: listed.unreadableIds,
+        routes: Arr.filter(routes, (route) => route !== null),
+      };
     }),
   );
 

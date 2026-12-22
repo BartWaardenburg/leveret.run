@@ -239,7 +239,11 @@ interface UserStoreShape {
   readonly createStretch: (
     id: string,
     input: StoredCreateStretchInput,
-  ) => Effect.Effect<StoredStretch, UserStoreError | UserStoreMigrationError, RuntimeContext>;
+  ) => Effect.Effect<
+    StoredStretch,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly getSettings: () => Effect.Effect<
     StoredSettings,
     UserStoreError | UserStoreMigrationError,
@@ -253,7 +257,7 @@ interface UserStoreShape {
     fill: ZoneFill | null,
   ) => Effect.Effect<
     StoredSettings,
-    StaleZoneFillError | UserStoreError | UserStoreMigrationError,
+    PlanWriteError | StaleZoneFillError | UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
   readonly updateRunMetrics: (

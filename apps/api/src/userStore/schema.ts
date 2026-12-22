@@ -222,6 +222,7 @@ export interface StoredRun {
   readonly originalSummary: OriginalRunSummary | null;
   readonly weather: RunWeather | null;
   readonly isRace: boolean;
+  readonly raceMark: "automatic" | "chosen";
   readonly scheduledRunId: string | null;
   readonly timeZone: string;
   /** The calendar day of the start in `timeZone`. */
@@ -281,6 +282,8 @@ export interface DeletedRun extends DeleteEntityResult {
 export interface StoredRecordsReport {
   readonly year: number;
   readonly distances: ReadonlyArray<DistanceRecords>;
+  /** The change number of the store at the read. */
+  readonly changeSeq: number;
 }
 
 export type StoredRunPatch = UpdateRunRequest;
@@ -315,6 +318,8 @@ export interface StoredFitnessReport {
   readonly latestWPrimeJoules: number | null;
   readonly series: ReadonlyArray<StoredFitnessDaily>;
   readonly cpHistory: ReadonlyArray<StoredCpHistory>;
+  /** The change number of the store at the read. */
+  readonly changeSeq: number;
 }
 
 /** The result of a workout write. */
@@ -372,6 +377,8 @@ export interface PlannedRouteLine {
 export interface PreparedSource {
   readonly context: PlanContext;
   readonly runs: ReadonlyArray<StoredScheduledRun>;
+  /** The scheduled runs of these days whose rows do not decode. */
+  readonly unreadableIds: ReadonlyArray<string>;
   readonly routes: ReadonlyArray<PlannedRouteLine>;
 }
 

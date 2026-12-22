@@ -1,0 +1,3131 @@
+{
+  "health.health": [
+    {
+      "status": "ok"
+    }
+  ],
+  "auth.registerOptions": [
+    {
+      "challengeId": "challenge-id",
+      "options": {}
+    }
+  ],
+  "auth.registerVerify": [
+    {
+      "userId": "user-id",
+      "deviceId": "device-id",
+      "sessionToken": "session-token",
+      "expiresAt": 1797843600000
+    }
+  ],
+  "auth.loginOptions": [
+    {
+      "challengeId": "challenge-id",
+      "options": {}
+    }
+  ],
+  "auth.loginVerify": [
+    {
+      "userId": "user-id",
+      "deviceId": "device-id",
+      "sessionToken": "session-token",
+      "expiresAt": 1797843600000
+    }
+  ],
+  "auth.session": [
+    {
+      "userId": "user-id",
+      "deviceId": "device-id",
+      "expiresAt": 1797843600000
+    }
+  ],
+  "auth.logout": [
+    {
+      "ok": true
+    }
+  ],
+  "auth.watchCode": [
+    {
+      "code": "code",
+      "pollSecret": "poll-secret",
+      "expiresAt": 1797843600000
+    }
+  ],
+  "auth.watchClaim": [
+    {
+      "ok": true,
+      "deviceId": "device-id",
+      "deviceLabel": "Phone",
+      "expiresAt": 1797843600000
+    }
+  ],
+  "auth.watchPoll": [
+    {
+      "status": "pending"
+    },
+    {
+      "status": "claimed",
+      "sessionToken": "session-token",
+      "userId": "user-id"
+    }
+  ],
+  "imports.importFit": [
+    {
+      "version": 1,
+      "runId": "run-id",
+      "deduplicated": true,
+      "changeSeq": 1
+    },
+    {
+      "version": 1,
+      "runId": "run-id",
+      "deduplicated": false,
+      "changeSeq": 1
+    }
+  ],
+  "imports.importStrava": [
+    {
+      "version": 1,
+      "imported": 1,
+      "skipped": 1,
+      "failed": 1,
+      "results": [
+        {
+          "path": "path",
+          "status": "imported",
+          "runId": "run-id",
+          "reason": "reason"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "imported": 1,
+      "skipped": 1,
+      "failed": 1,
+      "results": []
+    }
+  ],
+  "runs.next": [
+    {
+      "version": 1,
+      "runs": [
+        {
+          "version": 1,
+          "id": "item-1",
+          "name": "Park loop",
+          "date": "2026-12-21",
+          "family": "easy",
+          "steps": [
+            {
+              "name": "Park loop",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 1.5,
+                "maxWatts": 1.5
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "runs": []
+    }
+  ],
+  "runs.uploadRecording": [
+    {
+      "version": 1,
+      "runId": "run-id",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "deduplicated": true
+    },
+    {
+      "version": 1,
+      "runId": "run-id",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "deduplicated": false
+    }
+  ],
+  "runs.list": [
+    {
+      "version": 1,
+      "runs": [
+        {
+          "id": "item-1",
+          "sourceId": "source-id",
+          "filename": "filename",
+          "startedAt": 1797843600000,
+          "durationSec": 1,
+          "distanceM": 1.5,
+          "averagePowerW": 1.5,
+          "maxPowerW": 1.5,
+          "averageHeartRateBpm": 1.5,
+          "maxHeartRateBpm": 1.5,
+          "averageSpeedMps": 1.5,
+          "averageCadenceSpm": 1.5,
+          "elevationGainM": 1.5,
+          "strydCpWatts": 1.5,
+          "load": 1.5,
+          "family": "easy",
+          "title": "Morning run",
+          "shoeId": "shoe-id",
+          "effort": 1,
+          "note": "note",
+          "surface": "road",
+          "decouplingPct": 1.5,
+          "efficiencyWPerBpm": 1.5,
+          "weather": {
+            "tempC": 1.5,
+            "apparentTempC": 1.5,
+            "humidity": 1.5,
+            "windKph": 1.5,
+            "condition": "condition",
+            "fetchedAt": 1797843600000
+          },
+          "isRace": true,
+          "raceMark": "automatic",
+          "scheduledRunId": "scheduled-run-id",
+          "localDate": "2026-12-21",
+          "timeZone": "Europe/Amsterdam",
+          "signature64": {
+            "paceSecPerKm": [1.5, null],
+            "heartRateBpm": [1.5, null]
+          },
+          "bestPowers": [
+            {
+              "durationSec": 1,
+              "watts": 1.5
+            }
+          ],
+          "changeSeq": 1
+        }
+      ],
+      "unreadableIds": ["unreadable-ids"],
+      "incompleteIds": ["incomplete-ids"]
+    },
+    {
+      "version": 1,
+      "runs": []
+    }
+  ],
+  "runs.detail": [
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "sourceId": "source-id",
+        "filename": "filename",
+        "startedAt": 1797843600000,
+        "durationSec": 1,
+        "distanceM": 1.5,
+        "averagePowerW": 1.5,
+        "maxPowerW": 1.5,
+        "averageHeartRateBpm": 1.5,
+        "maxHeartRateBpm": 1.5,
+        "averageSpeedMps": 1.5,
+        "averageCadenceSpm": 1.5,
+        "elevationGainM": 1.5,
+        "strydCpWatts": 1.5,
+        "load": 1.5,
+        "family": "easy",
+        "title": "Morning run",
+        "shoeId": "shoe-id",
+        "effort": 1,
+        "note": "note",
+        "surface": "road",
+        "decouplingPct": 1.5,
+        "efficiencyWPerBpm": 1.5,
+        "weather": {
+          "tempC": 1.5,
+          "apparentTempC": 1.5,
+          "humidity": 1.5,
+          "windKph": 1.5,
+          "condition": "condition",
+          "fetchedAt": 1797843600000
+        },
+        "isRace": true,
+        "raceMark": "automatic",
+        "scheduledRunId": "scheduled-run-id",
+        "localDate": "2026-12-21",
+        "timeZone": "Europe/Amsterdam",
+        "signature64": {
+          "paceSecPerKm": [1.5, null],
+          "heartRateBpm": [1.5, null]
+        },
+        "bestPowers": [
+          {
+            "durationSec": 1,
+            "watts": 1.5
+          }
+        ],
+        "changeSeq": 1
+      },
+      "columns": {
+        "elapsedSec": [1],
+        "powerW": [1.5, null],
+        "heartRateBpm": [1.5, null],
+        "speedMps": [1.5, null],
+        "cadenceSpm": [1.5, null],
+        "altitudeM": [1.5, null],
+        "distanceM": [1.5, null],
+        "lat": [1.5, null],
+        "lon": [1.5, null],
+        "formPowerW": [1.5, null],
+        "legSpringStiffness": [1.5, null],
+        "airPowerW": [1.5, null],
+        "temperatureC": [1.5, null]
+      },
+      "stepResults": [
+        {
+          "stepIndex": 1,
+          "name": "Park loop",
+          "kind": "warmUp",
+          "startedAtSec": 1,
+          "endedAtSec": 1,
+          "actualDurationSec": 1,
+          "actualDistanceM": 1.5,
+          "averagePowerW": 1.5,
+          "averageHeartRateBpm": 1.5,
+          "averageSpeedMps": 1.5,
+          "plannedDurationSec": 1.5,
+          "plannedDistanceM": 1.5,
+          "plannedMinPowerW": 1.5,
+          "plannedMaxPowerW": 1.5,
+          "inTargetPct": 1.5,
+          "plannedMinHeartRateBpm": 1.5,
+          "plannedMaxHeartRateBpm": 1.5,
+          "plannedMinPaceSecPerKm": 1.5,
+          "plannedMaxPaceSecPerKm": 1.5
+        }
+      ],
+      "trim": {
+        "startSec": 1,
+        "endSec": 1
+      },
+      "canRestore": true,
+      "planned": {
+        "scheduledRunId": "scheduled-run-id",
+        "date": "2026-12-21",
+        "workout": {
+          "version": 1,
+          "id": "item-1",
+          "name": "Park loop",
+          "family": "easy",
+          "elements": [
+            {
+              "type": "step",
+              "kind": "warm-up",
+              "name": "Park loop",
+              "end": {
+                "type": "seconds",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "percentCp",
+                "lowPct": 1.5,
+                "highPct": 1.5
+              }
+            },
+            {
+              "type": "repeat",
+              "count": 1,
+              "steps": [
+                {
+                  "type": "step",
+                  "kind": "warm-up",
+                  "name": "Park loop",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 1.5
+                  },
+                  "target": {
+                    "type": "percentCp",
+                    "lowPct": 1.5,
+                    "highPct": 1.5
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "totals": {
+          "seconds": 1.5,
+          "distanceM": 1.5,
+          "load": 1.5
+        },
+        "route": {
+          "id": "item-1",
+          "name": "Park loop",
+          "distanceM": 1.5,
+          "polyline": "_p~iF~ps|U_ulLnnqC"
+        }
+      },
+      "predictionEffect": {
+        "distanceM": 1.5,
+        "beforeSeconds": 1.5,
+        "afterSeconds": 1.5
+      }
+    },
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "sourceId": "source-id",
+        "filename": "filename",
+        "startedAt": 1797843600000,
+        "durationSec": 1,
+        "distanceM": 1.5,
+        "averagePowerW": null,
+        "maxPowerW": null,
+        "averageHeartRateBpm": null,
+        "maxHeartRateBpm": null,
+        "averageSpeedMps": null,
+        "averageCadenceSpm": null,
+        "elevationGainM": null,
+        "strydCpWatts": null,
+        "signature64": {
+          "paceSecPerKm": [],
+          "heartRateBpm": []
+        },
+        "bestPowers": [],
+        "changeSeq": 1
+      },
+      "columns": {
+        "elapsedSec": [],
+        "powerW": [],
+        "heartRateBpm": [],
+        "speedMps": [],
+        "cadenceSpm": [],
+        "altitudeM": [],
+        "distanceM": [],
+        "lat": [],
+        "lon": []
+      }
+    }
+  ],
+  "runs.update": [
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "sourceId": "source-id",
+        "filename": "filename",
+        "startedAt": 1797843600000,
+        "durationSec": 1,
+        "distanceM": 1.5,
+        "averagePowerW": 1.5,
+        "maxPowerW": 1.5,
+        "averageHeartRateBpm": 1.5,
+        "maxHeartRateBpm": 1.5,
+        "averageSpeedMps": 1.5,
+        "averageCadenceSpm": 1.5,
+        "elevationGainM": 1.5,
+        "strydCpWatts": 1.5,
+        "load": 1.5,
+        "family": "easy",
+        "title": "Morning run",
+        "shoeId": "shoe-id",
+        "effort": 1,
+        "note": "note",
+        "surface": "road",
+        "decouplingPct": 1.5,
+        "efficiencyWPerBpm": 1.5,
+        "weather": {
+          "tempC": 1.5,
+          "apparentTempC": 1.5,
+          "humidity": 1.5,
+          "windKph": 1.5,
+          "condition": "condition",
+          "fetchedAt": 1797843600000
+        },
+        "isRace": true,
+        "raceMark": "automatic",
+        "scheduledRunId": "scheduled-run-id",
+        "localDate": "2026-12-21",
+        "timeZone": "Europe/Amsterdam",
+        "signature64": {
+          "paceSecPerKm": [1.5, null],
+          "heartRateBpm": [1.5, null]
+        },
+        "bestPowers": [
+          {
+            "durationSec": 1,
+            "watts": 1.5
+          }
+        ],
+        "changeSeq": 1
+      }
+    },
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "sourceId": "source-id",
+        "filename": "filename",
+        "startedAt": 1797843600000,
+        "durationSec": 1,
+        "distanceM": 1.5,
+        "averagePowerW": null,
+        "maxPowerW": null,
+        "averageHeartRateBpm": null,
+        "maxHeartRateBpm": null,
+        "averageSpeedMps": null,
+        "averageCadenceSpm": null,
+        "elevationGainM": null,
+        "strydCpWatts": null,
+        "signature64": {
+          "paceSecPerKm": [],
+          "heartRateBpm": []
+        },
+        "bestPowers": [],
+        "changeSeq": 1
+      }
+    }
+  ],
+  "runs.remove": [
+    {
+      "version": 1,
+      "deletedRunId": "deleted-run-id",
+      "changeSeq": 1
+    }
+  ],
+  "runs.trim": [
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "sourceId": "source-id",
+        "filename": "filename",
+        "startedAt": 1797843600000,
+        "durationSec": 1,
+        "distanceM": 1.5,
+        "averagePowerW": 1.5,
+        "maxPowerW": 1.5,
+        "averageHeartRateBpm": 1.5,
+        "maxHeartRateBpm": 1.5,
+        "averageSpeedMps": 1.5,
+        "averageCadenceSpm": 1.5,
+        "elevationGainM": 1.5,
+        "strydCpWatts": 1.5,
+        "load": 1.5,
+        "family": "easy",
+        "title": "Morning run",
+        "shoeId": "shoe-id",
+        "effort": 1,
+        "note": "note",
+        "surface": "road",
+        "decouplingPct": 1.5,
+        "efficiencyWPerBpm": 1.5,
+        "weather": {
+          "tempC": 1.5,
+          "apparentTempC": 1.5,
+          "humidity": 1.5,
+          "windKph": 1.5,
+          "condition": "condition",
+          "fetchedAt": 1797843600000
+        },
+        "isRace": true,
+        "raceMark": "automatic",
+        "scheduledRunId": "scheduled-run-id",
+        "localDate": "2026-12-21",
+        "timeZone": "Europe/Amsterdam",
+        "signature64": {
+          "paceSecPerKm": [1.5, null],
+          "heartRateBpm": [1.5, null]
+        },
+        "bestPowers": [
+          {
+            "durationSec": 1,
+            "watts": 1.5
+          }
+        ],
+        "changeSeq": 1
+      },
+      "columns": {
+        "elapsedSec": [1],
+        "powerW": [1.5, null],
+        "heartRateBpm": [1.5, null],
+        "speedMps": [1.5, null],
+        "cadenceSpm": [1.5, null],
+        "altitudeM": [1.5, null],
+        "distanceM": [1.5, null],
+        "lat": [1.5, null],
+        "lon": [1.5, null],
+        "formPowerW": [1.5, null],
+        "legSpringStiffness": [1.5, null],
+        "airPowerW": [1.5, null],
+        "temperatureC": [1.5, null]
+      },
+      "stepResults": [
+        {
+          "stepIndex": 1,
+          "name": "Park loop",
+          "kind": "warmUp",
+          "startedAtSec": 1,
+          "endedAtSec": 1,
+          "actualDurationSec": 1,
+          "actualDistanceM": 1.5,
+          "averagePowerW": 1.5,
+          "averageHeartRateBpm": 1.5,
+          "averageSpeedMps": 1.5,
+          "plannedDurationSec": 1.5,
+          "plannedDistanceM": 1.5,
+          "plannedMinPowerW": 1.5,
+          "plannedMaxPowerW": 1.5,
+          "inTargetPct": 1.5,
+          "plannedMinHeartRateBpm": 1.5,
+          "plannedMaxHeartRateBpm": 1.5,
+          "plannedMinPaceSecPerKm": 1.5,
+          "plannedMaxPaceSecPerKm": 1.5
+        }
+      ],
+      "trim": {
+        "startSec": 1,
+        "endSec": 1
+      },
+      "canRestore": true,
+      "planned": {
+        "scheduledRunId": "scheduled-run-id",
+        "date": "2026-12-21",
+        "workout": {
+          "version": 1,
+          "id": "item-1",
+          "name": "Park loop",
+          "family": "easy",
+          "elements": [
+            {
+              "type": "step",
+              "kind": "warm-up",
+              "name": "Park loop",
+              "end": {
+                "type": "seconds",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "percentCp",
+                "lowPct": 1.5,
+                "highPct": 1.5
+              }
+            },
+            {
+              "type": "repeat",
+              "count": 1,
+              "steps": [
+                {
+                  "type": "step",
+                  "kind": "warm-up",
+                  "name": "Park loop",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 1.5
+                  },
+                  "target": {
+                    "type": "percentCp",
+                    "lowPct": 1.5,
+                    "highPct": 1.5
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "totals": {
+          "seconds": 1.5,
+          "distanceM": 1.5,
+          "load": 1.5
+        },
+        "route": {
+          "id": "item-1",
+          "name": "Park loop",
+          "distanceM": 1.5,
+          "polyline": "_p~iF~ps|U_ulLnnqC"
+        }
+      },
+      "predictionEffect": {
+        "distanceM": 1.5,
+        "beforeSeconds": 1.5,
+        "afterSeconds": 1.5
+      }
+    },
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "sourceId": "source-id",
+        "filename": "filename",
+        "startedAt": 1797843600000,
+        "durationSec": 1,
+        "distanceM": 1.5,
+        "averagePowerW": null,
+        "maxPowerW": null,
+        "averageHeartRateBpm": null,
+        "maxHeartRateBpm": null,
+        "averageSpeedMps": null,
+        "averageCadenceSpm": null,
+        "elevationGainM": null,
+        "strydCpWatts": null,
+        "signature64": {
+          "paceSecPerKm": [],
+          "heartRateBpm": []
+        },
+        "bestPowers": [],
+        "changeSeq": 1
+      },
+      "columns": {
+        "elapsedSec": [],
+        "powerW": [],
+        "heartRateBpm": [],
+        "speedMps": [],
+        "cadenceSpm": [],
+        "altitudeM": [],
+        "distanceM": [],
+        "lat": [],
+        "lon": []
+      }
+    }
+  ],
+  "runs.restore": [
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "sourceId": "source-id",
+        "filename": "filename",
+        "startedAt": 1797843600000,
+        "durationSec": 1,
+        "distanceM": 1.5,
+        "averagePowerW": 1.5,
+        "maxPowerW": 1.5,
+        "averageHeartRateBpm": 1.5,
+        "maxHeartRateBpm": 1.5,
+        "averageSpeedMps": 1.5,
+        "averageCadenceSpm": 1.5,
+        "elevationGainM": 1.5,
+        "strydCpWatts": 1.5,
+        "load": 1.5,
+        "family": "easy",
+        "title": "Morning run",
+        "shoeId": "shoe-id",
+        "effort": 1,
+        "note": "note",
+        "surface": "road",
+        "decouplingPct": 1.5,
+        "efficiencyWPerBpm": 1.5,
+        "weather": {
+          "tempC": 1.5,
+          "apparentTempC": 1.5,
+          "humidity": 1.5,
+          "windKph": 1.5,
+          "condition": "condition",
+          "fetchedAt": 1797843600000
+        },
+        "isRace": true,
+        "raceMark": "automatic",
+        "scheduledRunId": "scheduled-run-id",
+        "localDate": "2026-12-21",
+        "timeZone": "Europe/Amsterdam",
+        "signature64": {
+          "paceSecPerKm": [1.5, null],
+          "heartRateBpm": [1.5, null]
+        },
+        "bestPowers": [
+          {
+            "durationSec": 1,
+            "watts": 1.5
+          }
+        ],
+        "changeSeq": 1
+      },
+      "columns": {
+        "elapsedSec": [1],
+        "powerW": [1.5, null],
+        "heartRateBpm": [1.5, null],
+        "speedMps": [1.5, null],
+        "cadenceSpm": [1.5, null],
+        "altitudeM": [1.5, null],
+        "distanceM": [1.5, null],
+        "lat": [1.5, null],
+        "lon": [1.5, null],
+        "formPowerW": [1.5, null],
+        "legSpringStiffness": [1.5, null],
+        "airPowerW": [1.5, null],
+        "temperatureC": [1.5, null]
+      },
+      "stepResults": [
+        {
+          "stepIndex": 1,
+          "name": "Park loop",
+          "kind": "warmUp",
+          "startedAtSec": 1,
+          "endedAtSec": 1,
+          "actualDurationSec": 1,
+          "actualDistanceM": 1.5,
+          "averagePowerW": 1.5,
+          "averageHeartRateBpm": 1.5,
+          "averageSpeedMps": 1.5,
+          "plannedDurationSec": 1.5,
+          "plannedDistanceM": 1.5,
+          "plannedMinPowerW": 1.5,
+          "plannedMaxPowerW": 1.5,
+          "inTargetPct": 1.5,
+          "plannedMinHeartRateBpm": 1.5,
+          "plannedMaxHeartRateBpm": 1.5,
+          "plannedMinPaceSecPerKm": 1.5,
+          "plannedMaxPaceSecPerKm": 1.5
+        }
+      ],
+      "trim": {
+        "startSec": 1,
+        "endSec": 1
+      },
+      "canRestore": true,
+      "planned": {
+        "scheduledRunId": "scheduled-run-id",
+        "date": "2026-12-21",
+        "workout": {
+          "version": 1,
+          "id": "item-1",
+          "name": "Park loop",
+          "family": "easy",
+          "elements": [
+            {
+              "type": "step",
+              "kind": "warm-up",
+              "name": "Park loop",
+              "end": {
+                "type": "seconds",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "percentCp",
+                "lowPct": 1.5,
+                "highPct": 1.5
+              }
+            },
+            {
+              "type": "repeat",
+              "count": 1,
+              "steps": [
+                {
+                  "type": "step",
+                  "kind": "warm-up",
+                  "name": "Park loop",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 1.5
+                  },
+                  "target": {
+                    "type": "percentCp",
+                    "lowPct": 1.5,
+                    "highPct": 1.5
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "totals": {
+          "seconds": 1.5,
+          "distanceM": 1.5,
+          "load": 1.5
+        },
+        "route": {
+          "id": "item-1",
+          "name": "Park loop",
+          "distanceM": 1.5,
+          "polyline": "_p~iF~ps|U_ulLnnqC"
+        }
+      },
+      "predictionEffect": {
+        "distanceM": 1.5,
+        "beforeSeconds": 1.5,
+        "afterSeconds": 1.5
+      }
+    },
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "sourceId": "source-id",
+        "filename": "filename",
+        "startedAt": 1797843600000,
+        "durationSec": 1,
+        "distanceM": 1.5,
+        "averagePowerW": null,
+        "maxPowerW": null,
+        "averageHeartRateBpm": null,
+        "maxHeartRateBpm": null,
+        "averageSpeedMps": null,
+        "averageCadenceSpm": null,
+        "elevationGainM": null,
+        "strydCpWatts": null,
+        "signature64": {
+          "paceSecPerKm": [],
+          "heartRateBpm": []
+        },
+        "bestPowers": [],
+        "changeSeq": 1
+      },
+      "columns": {
+        "elapsedSec": [],
+        "powerW": [],
+        "heartRateBpm": [],
+        "speedMps": [],
+        "cadenceSpm": [],
+        "altitudeM": [],
+        "distanceM": [],
+        "lat": [],
+        "lon": []
+      }
+    }
+  ],
+  "preparedRuns.list": [
+    {
+      "version": 2,
+      "generatedAt": 1797843600000,
+      "today": "2026-12-21",
+      "cpWatts": 1.5,
+      "runs": [
+        {
+          "id": "item-1",
+          "scheduledRunId": "scheduled-run-id",
+          "name": "Park loop",
+          "date": "2026-12-21",
+          "family": "easy",
+          "steps": [
+            {
+              "name": "Park loop",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 1.5,
+                "maxWatts": 1.5
+              }
+            }
+          ],
+          "routeId": "route-id",
+          "routeHash": "0000000000000000",
+          "plannedSeconds": 1.5,
+          "plannedDistanceM": 1.5
+        }
+      ],
+      "routes": [
+        {
+          "id": "item-1",
+          "hash": "0000000000000000",
+          "name": "Park loop",
+          "distanceM": 1.5,
+          "polyline": "_p~iF~ps|U_ulLnnqC"
+        }
+      ],
+      "unreadableIds": ["unreadable-id"]
+    },
+    {
+      "version": 2,
+      "generatedAt": 1797843600000,
+      "today": "2026-12-21",
+      "runs": [],
+      "routes": []
+    }
+  ],
+  "workouts.list": [
+    {
+      "version": 1,
+      "workouts": [
+        {
+          "id": "item-1",
+          "workout": {
+            "version": 1,
+            "id": "item-1",
+            "name": "Park loop",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Park loop",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1.5
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 1.5,
+                  "highPct": 1.5
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 1,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "warm-up",
+                    "name": "Park loop",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 1.5
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 1.5,
+                      "highPct": 1.5
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "templateId": "template-id",
+          "autoName": true,
+          "revision": 1,
+          "updatedAt": 1797843600000,
+          "deleted": true,
+          "changeSeq": 1
+        }
+      ],
+      "unreadableIds": ["unreadable-ids"]
+    },
+    {
+      "version": 1,
+      "workouts": []
+    }
+  ],
+  "workouts.catalogue": [
+    {
+      "version": 1,
+      "cpWatts": 1.5,
+      "templates": [
+        {
+          "id": "item-1",
+          "name": "Park loop",
+          "family": "easy",
+          "purpose": "recovery",
+          "params": [
+            {
+              "key": "key",
+              "label": "Desk",
+              "unit": "count",
+              "min": 1.5,
+              "max": 1.5,
+              "step": 1.5,
+              "default": 1.5
+            }
+          ],
+          "defaultWorkout": {
+            "version": 1,
+            "id": "item-1",
+            "name": "Park loop",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Park loop",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1.5
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 1.5,
+                  "highPct": 1.5
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 1,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "warm-up",
+                    "name": "Park loop",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 1.5
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 1.5,
+                      "highPct": 1.5
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "defaultTotals": {
+            "seconds": 1.5,
+            "distanceM": 1.5,
+            "load": 1.5
+          },
+          "defaultSteps": [
+            {
+              "name": "Park loop",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 1.5,
+                "maxWatts": 1.5
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "templates": []
+    }
+  ],
+  "workouts.today": [
+    {
+      "version": 1,
+      "date": "2026-12-21",
+      "rulesVersion": "rules-version",
+      "form": 1.5,
+      "weekLoadLeft": 1.5,
+      "candidates": [
+        {
+          "source": {
+            "type": "template",
+            "templateId": "template-id",
+            "values": {
+              "key": 1.5
+            }
+          },
+          "workout": {
+            "version": 1,
+            "id": "item-1",
+            "name": "Park loop",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Park loop",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1.5
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 1.5,
+                  "highPct": 1.5
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 1,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "warm-up",
+                    "name": "Park loop",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 1.5
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 1.5,
+                      "highPct": 1.5
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "steps": [
+            {
+              "name": "Park loop",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 1.5,
+                "maxWatts": 1.5
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 1.5,
+            "distanceM": 1.5,
+            "load": 1.5
+          },
+          "rule": "rule"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "date": "2026-12-21",
+      "rulesVersion": "rules-version",
+      "candidates": []
+    }
+  ],
+  "workouts.put": [
+    {
+      "version": 1,
+      "workout": {
+        "id": "item-1",
+        "workout": {
+          "version": 1,
+          "id": "item-1",
+          "name": "Park loop",
+          "family": "easy",
+          "elements": [
+            {
+              "type": "step",
+              "kind": "warm-up",
+              "name": "Park loop",
+              "end": {
+                "type": "seconds",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "percentCp",
+                "lowPct": 1.5,
+                "highPct": 1.5
+              }
+            },
+            {
+              "type": "repeat",
+              "count": 1,
+              "steps": [
+                {
+                  "type": "step",
+                  "kind": "warm-up",
+                  "name": "Park loop",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 1.5
+                  },
+                  "target": {
+                    "type": "percentCp",
+                    "lowPct": 1.5,
+                    "highPct": 1.5
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "templateId": "template-id",
+        "autoName": true,
+        "revision": 1,
+        "updatedAt": 1797843600000,
+        "deleted": true,
+        "changeSeq": 1
+      },
+      "updatedScheduledRunIds": ["updated-scheduled-run-ids"]
+    },
+    {
+      "version": 1,
+      "workout": {
+        "id": "item-1",
+        "workout": {
+          "version": 1,
+          "id": "item-1",
+          "name": "Park loop",
+          "family": "test",
+          "elements": []
+        },
+        "autoName": false,
+        "revision": 1,
+        "updatedAt": 1797843600000,
+        "deleted": false,
+        "changeSeq": 1
+      },
+      "updatedScheduledRunIds": []
+    }
+  ],
+  "workouts.remove": [
+    {
+      "version": 1,
+      "deletedWorkoutId": "deleted-workout-id",
+      "changeSeq": 1
+    }
+  ],
+  "scheduledRuns.list": [
+    {
+      "version": 1,
+      "today": "2026-12-21",
+      "timeZone": "Europe/Amsterdam",
+      "cpWatts": 1.5,
+      "runs": [
+        {
+          "id": "item-1",
+          "date": "2026-12-21",
+          "source": {
+            "type": "saved",
+            "workoutId": "workout-id"
+          },
+          "workout": {
+            "version": 1,
+            "id": "item-1",
+            "name": "Park loop",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Park loop",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1.5
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 1.5,
+                  "highPct": 1.5
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 1,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "warm-up",
+                    "name": "Park loop",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 1.5
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 1.5,
+                      "highPct": 1.5
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "workoutRevision": 1,
+          "routeId": "route-id",
+          "status": "planned",
+          "runId": "run-id",
+          "origin": "user",
+          "locked": true,
+          "revision": 1,
+          "updatedAt": 1797843600000,
+          "changeSeq": 1,
+          "steps": [
+            {
+              "name": "Park loop",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 1.5,
+                "maxWatts": 1.5
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 1.5,
+            "distanceM": 1.5,
+            "load": 1.5
+          }
+        }
+      ],
+      "unreadableIds": ["unreadable-ids"]
+    },
+    {
+      "version": 1,
+      "today": "2026-12-21",
+      "timeZone": "Europe/Amsterdam",
+      "runs": []
+    }
+  ],
+  "scheduledRuns.put": [
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "date": "2026-12-21",
+        "source": {
+          "type": "saved",
+          "workoutId": "workout-id"
+        },
+        "workout": {
+          "version": 1,
+          "id": "item-1",
+          "name": "Park loop",
+          "family": "easy",
+          "elements": [
+            {
+              "type": "step",
+              "kind": "warm-up",
+              "name": "Park loop",
+              "end": {
+                "type": "seconds",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "percentCp",
+                "lowPct": 1.5,
+                "highPct": 1.5
+              }
+            },
+            {
+              "type": "repeat",
+              "count": 1,
+              "steps": [
+                {
+                  "type": "step",
+                  "kind": "warm-up",
+                  "name": "Park loop",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 1.5
+                  },
+                  "target": {
+                    "type": "percentCp",
+                    "lowPct": 1.5,
+                    "highPct": 1.5
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "workoutRevision": 1,
+        "routeId": "route-id",
+        "status": "planned",
+        "runId": "run-id",
+        "origin": "user",
+        "locked": true,
+        "revision": 1,
+        "updatedAt": 1797843600000,
+        "changeSeq": 1,
+        "steps": [
+          {
+            "name": "Park loop",
+            "kind": "warmUp",
+            "end": {
+              "type": "time",
+              "seconds": 1.5
+            },
+            "target": {
+              "type": "power",
+              "minWatts": 1.5,
+              "maxWatts": 1.5
+            }
+          }
+        ],
+        "totals": {
+          "seconds": 1.5,
+          "distanceM": 1.5,
+          "load": 1.5
+        }
+      }
+    },
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "date": "2026-12-21",
+        "source": {
+          "type": "template",
+          "templateId": "template-id",
+          "values": {}
+        },
+        "workout": {
+          "version": 1,
+          "id": "item-1",
+          "name": "Park loop",
+          "family": "test",
+          "elements": []
+        },
+        "status": "done",
+        "revision": 1,
+        "updatedAt": 1797843600000,
+        "changeSeq": 1,
+        "steps": [],
+        "totals": {}
+      }
+    }
+  ],
+  "scheduledRuns.remove": [
+    {
+      "version": 1,
+      "deletedScheduledRunId": "deleted-scheduled-run-id",
+      "changeSeq": 1
+    }
+  ],
+  "scheduledRuns.batch": [
+    {
+      "version": 1,
+      "runs": [
+        {
+          "id": "item-1",
+          "date": "2026-12-21",
+          "source": {
+            "type": "saved",
+            "workoutId": "workout-id"
+          },
+          "workout": {
+            "version": 1,
+            "id": "item-1",
+            "name": "Park loop",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Park loop",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1.5
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 1.5,
+                  "highPct": 1.5
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 1,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "warm-up",
+                    "name": "Park loop",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 1.5
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 1.5,
+                      "highPct": 1.5
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "workoutRevision": 1,
+          "routeId": "route-id",
+          "status": "planned",
+          "runId": "run-id",
+          "origin": "user",
+          "locked": true,
+          "revision": 1,
+          "updatedAt": 1797843600000,
+          "changeSeq": 1,
+          "steps": [
+            {
+              "name": "Park loop",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 1.5
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 1.5,
+                "maxWatts": 1.5
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 1.5,
+            "distanceM": 1.5,
+            "load": 1.5
+          }
+        }
+      ],
+      "deletedIds": ["deleted-ids"],
+      "changeSeq": 1
+    },
+    {
+      "version": 1,
+      "runs": [],
+      "deletedIds": [],
+      "changeSeq": 1
+    }
+  ],
+  "fitness.report": [
+    {
+      "version": 1,
+      "latestCpWatts": 1.5,
+      "latestWPrimeJoules": 1.5,
+      "series": [
+        {
+          "date": "2026-12-21",
+          "load": 1.5,
+          "fitness": 1.5,
+          "fatigue": 1.5,
+          "form": 1.5
+        }
+      ],
+      "cpHistory": [
+        {
+          "date": "2026-12-21",
+          "leveretCpWatts": 1.5,
+          "strydCpWatts": 1.5,
+          "runId": "run-id"
+        }
+      ],
+      "changeSeq": 1
+    },
+    {
+      "version": 1,
+      "latestCpWatts": null,
+      "series": [],
+      "cpHistory": []
+    }
+  ],
+  "prediction.get": [
+    {
+      "version": 1,
+      "modelVersion": "model-version",
+      "computedAt": 1797843600000,
+      "cpWatts": 1.5,
+      "cpSource": "manual",
+      "refusal": "no-cp",
+      "goalRace": {
+        "name": "Park loop",
+        "date": "2026-12-21",
+        "distanceKm": 1.5,
+        "targetMinSec": 1,
+        "targetMaxSec": 1
+      },
+      "goal": {
+        "distanceM": 1.5,
+        "seconds": 1.5,
+        "lowSeconds": 1.5,
+        "highSeconds": 1.5,
+        "powerWatts": 1.5,
+        "rangeSource": "own-races",
+        "riegelSeconds": 1.5,
+        "danielsSeconds": 1.5
+      },
+      "target": {
+        "targetSeconds": 1.5,
+        "requiredCpWatts": 1.5,
+        "gapWatts": 1.5,
+        "insideRange": true
+      },
+      "standard": [
+        {
+          "distanceM": 1.5,
+          "seconds": 1.5,
+          "lowSeconds": 1.5,
+          "highSeconds": 1.5,
+          "powerWatts": 1.5,
+          "rangeSource": "own-races",
+          "riegelSeconds": 1.5,
+          "danielsSeconds": 1.5
+        }
+      ],
+      "history": [
+        {
+          "date": "2026-12-21",
+          "distanceM": 1.5,
+          "seconds": 1.5,
+          "lowSeconds": 1.5,
+          "highSeconds": 1.5,
+          "runId": "run-id"
+        }
+      ],
+      "backtest": {
+        "raceCount": 1,
+        "heldCount": 1,
+        "medianAbsErrorPct": 1.5,
+        "riegelMedianAbsErrorPct": 1.5,
+        "danielsMedianAbsErrorPct": 1.5,
+        "rows": [
+          {
+            "date": "2026-12-21",
+            "runId": "run-id",
+            "distanceM": 1.5,
+            "actualSeconds": 1.5,
+            "predictedSeconds": 1.5,
+            "lowSeconds": 1.5,
+            "highSeconds": 1.5,
+            "errorPct": 1.5,
+            "held": true
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "modelVersion": "model-version",
+      "computedAt": 1797843600000,
+      "standard": [],
+      "history": [],
+      "backtest": {
+        "raceCount": 1,
+        "heldCount": 1,
+        "rows": []
+      }
+    }
+  ],
+  "records.list": [
+    {
+      "version": 1,
+      "year": 1,
+      "distances": [
+        {
+          "distanceM": 1,
+          "allTime": [
+            {
+              "distanceM": 1,
+              "runId": "run-id",
+              "elapsedSeconds": 1.5,
+              "date": "2026-12-21",
+              "avgPower": 1.5,
+              "avgHr": 1.5
+            }
+          ],
+          "currentYear": [
+            {
+              "distanceM": 1,
+              "runId": "run-id",
+              "elapsedSeconds": 1.5,
+              "date": "2026-12-21",
+              "avgPower": 1.5,
+              "avgHr": 1.5
+            }
+          ]
+        }
+      ],
+      "changeSeq": 1
+    },
+    {
+      "version": 1,
+      "year": 1,
+      "distances": []
+    }
+  ],
+  "shoes.list": [
+    {
+      "version": 1,
+      "shoes": [
+        {
+          "id": "item-1",
+          "brand": "Example",
+          "model": "Runner",
+          "customName": "custom-name",
+          "startingKm": 1.5,
+          "limitKm": 1.5,
+          "loggedKm": 1.5,
+          "defaultFamilies": ["easy"],
+          "retiredAt": 1797843600000,
+          "changeSeq": 1
+        }
+      ],
+      "unreadableIds": ["unreadable-ids"]
+    },
+    {
+      "version": 1,
+      "shoes": []
+    }
+  ],
+  "shoes.create": [
+    {
+      "version": 1,
+      "shoe": {
+        "id": "item-1",
+        "brand": "Example",
+        "model": "Runner",
+        "customName": "custom-name",
+        "startingKm": 1.5,
+        "limitKm": 1.5,
+        "loggedKm": 1.5,
+        "defaultFamilies": ["easy"],
+        "retiredAt": 1797843600000,
+        "changeSeq": 1
+      }
+    },
+    {
+      "version": 1,
+      "shoe": {
+        "id": "item-1",
+        "brand": "Example",
+        "model": "Runner",
+        "customName": null,
+        "startingKm": 1.5,
+        "limitKm": null,
+        "loggedKm": 1.5,
+        "defaultFamilies": [],
+        "retiredAt": null,
+        "changeSeq": 1
+      }
+    }
+  ],
+  "shoes.update": [
+    {
+      "version": 1,
+      "shoe": {
+        "id": "item-1",
+        "brand": "Example",
+        "model": "Runner",
+        "customName": "custom-name",
+        "startingKm": 1.5,
+        "limitKm": 1.5,
+        "loggedKm": 1.5,
+        "defaultFamilies": ["easy"],
+        "retiredAt": 1797843600000,
+        "changeSeq": 1
+      }
+    },
+    {
+      "version": 1,
+      "shoe": {
+        "id": "item-1",
+        "brand": "Example",
+        "model": "Runner",
+        "customName": null,
+        "startingKm": 1.5,
+        "limitKm": null,
+        "loggedKm": 1.5,
+        "defaultFamilies": [],
+        "retiredAt": null,
+        "changeSeq": 1
+      }
+    }
+  ],
+  "routes.list": [
+    {
+      "version": 1,
+      "routes": [
+        {
+          "id": "item-1",
+          "name": "Park loop",
+          "distanceM": 1.5,
+          "elevationGainM": 1.5,
+          "shape": "loop",
+          "surfaceBreakdown": [
+            {
+              "label": "Desk",
+              "pct": 1.5
+            }
+          ],
+          "waytypeBreakdown": [
+            {
+              "label": "Desk",
+              "pct": 1.5
+            }
+          ],
+          "polyline": "_p~iF~ps|U_ulLnnqC",
+          "controlPoints": [
+            {
+              "lat": 1.5,
+              "lon": 1.5
+            }
+          ],
+          "watchPolyline": "watch-polyline",
+          "elevation": {
+            "source": "terrain",
+            "distanceM": [1.5],
+            "elevationM": [1.5]
+          },
+          "changeSeq": 1
+        }
+      ],
+      "unreadableIds": ["unreadable-ids"]
+    },
+    {
+      "version": 1,
+      "routes": []
+    }
+  ],
+  "routes.create": [
+    {
+      "version": 1,
+      "route": {
+        "id": "item-1",
+        "name": "Park loop",
+        "distanceM": 1.5,
+        "elevationGainM": 1.5,
+        "shape": "loop",
+        "surfaceBreakdown": [
+          {
+            "label": "Desk",
+            "pct": 1.5
+          }
+        ],
+        "waytypeBreakdown": [
+          {
+            "label": "Desk",
+            "pct": 1.5
+          }
+        ],
+        "polyline": "_p~iF~ps|U_ulLnnqC",
+        "controlPoints": [
+          {
+            "lat": 1.5,
+            "lon": 1.5
+          }
+        ],
+        "watchPolyline": "watch-polyline",
+        "elevation": {
+          "source": "terrain",
+          "distanceM": [1.5],
+          "elevationM": [1.5]
+        },
+        "changeSeq": 1
+      }
+    },
+    {
+      "version": 1,
+      "route": {
+        "id": "item-1",
+        "name": "Park loop",
+        "distanceM": 1.5,
+        "elevationGainM": 1.5,
+        "shape": "point_to_point",
+        "surfaceBreakdown": [],
+        "waytypeBreakdown": [],
+        "polyline": "_p~iF~ps|U_ulLnnqC",
+        "controlPoints": [],
+        "watchPolyline": "watch-polyline",
+        "elevation": null,
+        "changeSeq": 1
+      }
+    }
+  ],
+  "routes.snap": [
+    {
+      "version": 1,
+      "routingSource": "valhalla",
+      "fallbackReason": "unconfigured",
+      "waypoints": [
+        {
+          "lat": 1.5,
+          "lon": 1.5
+        }
+      ],
+      "polyline": "_p~iF~ps|U_ulLnnqC",
+      "watchPolyline": "watch-polyline",
+      "legs": [
+        {
+          "distanceM": 1.5,
+          "startIndex": 1,
+          "endIndex": 1,
+          "snapped": true
+        }
+      ],
+      "distanceM": 1.5,
+      "elevationGainM": 1.5,
+      "elevationLossM": 1.5,
+      "elevation": {
+        "source": "terrain",
+        "distanceM": [1.5],
+        "elevationM": [1.5]
+      }
+    },
+    {
+      "version": 1,
+      "routingSource": "direct",
+      "fallbackReason": null,
+      "waypoints": [],
+      "polyline": "_p~iF~ps|U_ulLnnqC",
+      "watchPolyline": "watch-polyline",
+      "legs": [],
+      "distanceM": 1.5,
+      "elevationGainM": 1.5,
+      "elevationLossM": 1.5,
+      "elevation": {
+        "source": "file",
+        "distanceM": [],
+        "elevationM": []
+      }
+    }
+  ],
+  "routes.elevation": [
+    {
+      "version": 1,
+      "routingSource": "valhalla",
+      "fallbackReason": "unconfigured",
+      "elevationGainM": 1.5,
+      "elevationLossM": 1.5,
+      "elevation": {
+        "source": "terrain",
+        "distanceM": [1.5],
+        "elevationM": [1.5]
+      }
+    },
+    {
+      "version": 1,
+      "routingSource": "direct",
+      "fallbackReason": null,
+      "elevationGainM": 1.5,
+      "elevationLossM": 1.5,
+      "elevation": {
+        "source": "file",
+        "distanceM": [],
+        "elevationM": []
+      }
+    }
+  ],
+  "routes.router": [
+    {
+      "version": 1,
+      "configured": true,
+      "state": "ready"
+    },
+    {
+      "version": 1,
+      "configured": false,
+      "state": "unconfigured"
+    }
+  ],
+  "routes.remove": [
+    {
+      "version": 1,
+      "deletedRouteId": "deleted-route-id",
+      "changeSeq": 1
+    }
+  ],
+  "map.manifest": [
+    {
+      "version": 1,
+      "available": true,
+      "labels": true,
+      "tileUrlTemplate": "tile-url-template",
+      "minZoom": 1,
+      "maxZoom": 1,
+      "bounds": {
+        "west": 1.5,
+        "south": 1.5,
+        "east": 1.5,
+        "north": 1.5
+      },
+      "tilesetId": "tileset-id"
+    },
+    {
+      "version": 1,
+      "available": false,
+      "labels": false,
+      "tileUrlTemplate": null,
+      "minZoom": 1,
+      "maxZoom": 1,
+      "bounds": null,
+      "tilesetId": "tileset-id"
+    }
+  ],
+  "stretches.list": [
+    {
+      "version": 1,
+      "stretches": [
+        {
+          "id": "item-1",
+          "name": "Park loop",
+          "routeId": "route-id",
+          "distanceM": 1.5,
+          "elevationGainM": 1.5,
+          "avgGradePct": 1.5,
+          "attempts": [
+            {
+              "id": "item-1",
+              "stretchId": "stretch-id",
+              "runId": "run-id",
+              "date": "2026-12-21",
+              "elapsedSeconds": 1.5,
+              "averagePowerW": 1.5,
+              "averageHeartRateBpm": 1.5,
+              "efficiencyWPerBpm": 1.5
+            }
+          ],
+          "changeSeq": 1
+        }
+      ],
+      "unreadableIds": ["unreadable-ids"]
+    },
+    {
+      "version": 1,
+      "stretches": []
+    }
+  ],
+  "stretches.create": [
+    {
+      "version": 1,
+      "stretch": {
+        "id": "item-1",
+        "name": "Park loop",
+        "routeId": "route-id",
+        "distanceM": 1.5,
+        "elevationGainM": 1.5,
+        "avgGradePct": 1.5,
+        "attempts": [
+          {
+            "id": "item-1",
+            "stretchId": "stretch-id",
+            "runId": "run-id",
+            "date": "2026-12-21",
+            "elapsedSeconds": 1.5,
+            "averagePowerW": 1.5,
+            "averageHeartRateBpm": 1.5,
+            "efficiencyWPerBpm": 1.5
+          }
+        ],
+        "changeSeq": 1
+      }
+    },
+    {
+      "version": 1,
+      "stretch": {
+        "id": "item-1",
+        "name": "Park loop",
+        "routeId": null,
+        "distanceM": 1.5,
+        "elevationGainM": 1.5,
+        "avgGradePct": 1.5,
+        "attempts": [],
+        "changeSeq": 1
+      }
+    }
+  ],
+  "settings.get": [
+    {
+      "version": 1,
+      "settings": {
+        "distanceUnit": "km",
+        "powerDisplay": "watts",
+        "tempUnit": "c",
+        "powerSmoothingSec": 3,
+        "autoPauseEasy": true,
+        "cpMode": "auto",
+        "manualCpWatts": 1.5,
+        "timeZone": "Europe/Amsterdam",
+        "zoneBoundariesPct": [1.5],
+        "changeSeq": 1
+      }
+    },
+    {
+      "version": 1,
+      "settings": {
+        "distanceUnit": "mi",
+        "powerDisplay": "percent_cp",
+        "tempUnit": "f",
+        "powerSmoothingSec": 30,
+        "autoPauseEasy": false,
+        "cpMode": "manual",
+        "manualCpWatts": null,
+        "timeZone": "Europe/Amsterdam",
+        "zoneBoundariesPct": [],
+        "changeSeq": 1
+      }
+    }
+  ],
+  "settings.update": [
+    {
+      "version": 1,
+      "settings": {
+        "distanceUnit": "km",
+        "powerDisplay": "watts",
+        "tempUnit": "c",
+        "powerSmoothingSec": 3,
+        "autoPauseEasy": true,
+        "cpMode": "auto",
+        "manualCpWatts": 1.5,
+        "timeZone": "Europe/Amsterdam",
+        "zoneBoundariesPct": [1.5],
+        "changeSeq": 1
+      }
+    },
+    {
+      "version": 1,
+      "settings": {
+        "distanceUnit": "mi",
+        "powerDisplay": "percent_cp",
+        "tempUnit": "f",
+        "powerSmoothingSec": 30,
+        "autoPauseEasy": false,
+        "cpMode": "manual",
+        "manualCpWatts": null,
+        "timeZone": "Europe/Amsterdam",
+        "zoneBoundariesPct": [],
+        "changeSeq": 1
+      }
+    }
+  ],
+  "plan.get": [
+    {
+      "version": 1,
+      "plan": {
+        "goalRace": {
+          "name": "Park loop",
+          "date": "2026-12-21",
+          "distanceKm": 1.5,
+          "targetMinSec": 1,
+          "targetMaxSec": 1
+        },
+        "blockWeeks": [
+          {
+            "weekNumber": 1,
+            "startDate": "2026-12-21",
+            "phase": "base",
+            "loadBudget": 1.5,
+            "longRunKm": 1.5,
+            "isDeload": true,
+            "isBRace": true
+          }
+        ],
+        "adaptations": [
+          {
+            "id": "item-1",
+            "kind": "vacation",
+            "startDate": "2026-12-21",
+            "endDate": "2026-12-21",
+            "capacityPct": 1.5,
+            "note": "note"
+          }
+        ],
+        "updatedAt": 1797843600000,
+        "changeSeq": 1,
+        "revision": 1,
+        "generation": {
+          "generatedAt": 1797843600000,
+          "rulesVersion": "rules-version",
+          "revision": 1,
+          "stale": true
+        }
+      }
+    },
+    {
+      "version": 1,
+      "plan": null
+    }
+  ],
+  "plan.put": [
+    {
+      "version": 1,
+      "plan": {
+        "goalRace": {
+          "name": "Park loop",
+          "date": "2026-12-21",
+          "distanceKm": 1.5,
+          "targetMinSec": 1,
+          "targetMaxSec": 1
+        },
+        "blockWeeks": [
+          {
+            "weekNumber": 1,
+            "startDate": "2026-12-21",
+            "phase": "base",
+            "loadBudget": 1.5,
+            "longRunKm": 1.5,
+            "isDeload": true,
+            "isBRace": true
+          }
+        ],
+        "adaptations": [
+          {
+            "id": "item-1",
+            "kind": "vacation",
+            "startDate": "2026-12-21",
+            "endDate": "2026-12-21",
+            "capacityPct": 1.5,
+            "note": "note"
+          }
+        ],
+        "updatedAt": 1797843600000,
+        "changeSeq": 1,
+        "revision": 1,
+        "generation": {
+          "generatedAt": 1797843600000,
+          "rulesVersion": "rules-version",
+          "revision": 1,
+          "stale": true
+        }
+      }
+    },
+    {
+      "version": 1,
+      "plan": null
+    }
+  ],
+  "plan.generate": [
+    {
+      "version": 1,
+      "rulesVersion": "rules-version",
+      "applied": true,
+      "applyToken": "apply-token",
+      "weeks": [
+        {
+          "weekStart": "2026-12-21",
+          "phase": "base",
+          "loadBefore": 1.5,
+          "loadAfter": 1.5,
+          "longKmBefore": 1.5,
+          "longKmAfter": 1.5,
+          "runsBefore": 1,
+          "runsAfter": 1,
+          "kept": 1,
+          "fitnessRise": 1.5
+        }
+      ],
+      "added": [
+        {
+          "id": "item-1",
+          "date": "2026-12-21",
+          "source": {
+            "type": "saved",
+            "workoutId": "workout-id"
+          },
+          "name": "Park loop",
+          "family": "easy",
+          "totals": {
+            "seconds": 1.5,
+            "distanceM": 1.5,
+            "load": 1.5
+          }
+        }
+      ],
+      "changed": [
+        {
+          "before": {
+            "id": "item-1",
+            "date": "2026-12-21",
+            "source": {
+              "type": "saved",
+              "workoutId": "workout-id"
+            },
+            "name": "Park loop",
+            "family": "easy",
+            "totals": {
+              "seconds": 1.5,
+              "distanceM": 1.5,
+              "load": 1.5
+            }
+          },
+          "after": {
+            "id": "item-1",
+            "date": "2026-12-21",
+            "source": {
+              "type": "saved",
+              "workoutId": "workout-id"
+            },
+            "name": "Park loop",
+            "family": "easy",
+            "totals": {
+              "seconds": 1.5,
+              "distanceM": 1.5,
+              "load": 1.5
+            }
+          }
+        }
+      ],
+      "removed": [
+        {
+          "id": "item-1",
+          "date": "2026-12-21",
+          "source": {
+            "type": "saved",
+            "workoutId": "workout-id"
+          },
+          "name": "Park loop",
+          "family": "easy",
+          "totals": {
+            "seconds": 1.5,
+            "distanceM": 1.5,
+            "load": 1.5
+          }
+        }
+      ],
+      "plan": {
+        "goalRace": {
+          "name": "Park loop",
+          "date": "2026-12-21",
+          "distanceKm": 1.5,
+          "targetMinSec": 1,
+          "targetMaxSec": 1
+        },
+        "blockWeeks": [
+          {
+            "weekNumber": 1,
+            "startDate": "2026-12-21",
+            "phase": "base",
+            "loadBudget": 1.5,
+            "longRunKm": 1.5,
+            "isDeload": true,
+            "isBRace": true
+          }
+        ],
+        "adaptations": [
+          {
+            "id": "item-1",
+            "kind": "vacation",
+            "startDate": "2026-12-21",
+            "endDate": "2026-12-21",
+            "capacityPct": 1.5,
+            "note": "note"
+          }
+        ],
+        "updatedAt": 1797843600000,
+        "changeSeq": 1,
+        "revision": 1,
+        "generation": {
+          "generatedAt": 1797843600000,
+          "rulesVersion": "rules-version",
+          "revision": 1,
+          "stale": true
+        }
+      }
+    },
+    {
+      "version": 1,
+      "rulesVersion": "rules-version",
+      "applied": false,
+      "applyToken": "apply-token",
+      "weeks": [],
+      "added": [],
+      "changed": [],
+      "removed": [],
+      "plan": {
+        "goalRace": {
+          "name": "Park loop",
+          "date": "2026-12-21",
+          "distanceKm": 1.5,
+          "targetMinSec": 1,
+          "targetMaxSec": 1
+        },
+        "blockWeeks": [],
+        "adaptations": [],
+        "updatedAt": 1797843600000,
+        "changeSeq": 1
+      }
+    }
+  ],
+  "account.sessions": [
+    {
+      "version": 1,
+      "sessions": [
+        {
+          "id": "item-1",
+          "label": "Desk",
+          "scope": "full",
+          "createdAt": 1797843600000,
+          "lastSeenAt": 1797843600000,
+          "current": true
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "sessions": []
+    }
+  ],
+  "account.revokeSession": [
+    {
+      "version": 1,
+      "revokedSessionId": "revoked-session-id"
+    }
+  ],
+  "account.exportData": [
+    {
+      "version": 1,
+      "exportedAt": "2026-12-21T09:00:00.000Z",
+      "settings": {
+        "distanceUnit": "km",
+        "powerDisplay": "watts",
+        "tempUnit": "c",
+        "powerSmoothingSec": 3,
+        "autoPauseEasy": true,
+        "cpMode": "auto",
+        "manualCpWatts": 1.5,
+        "timeZone": "Europe/Amsterdam",
+        "zoneBoundariesPct": [1.5],
+        "changeSeq": 1
+      },
+      "shoes": [
+        {
+          "id": "item-1",
+          "brand": "Example",
+          "model": "Runner",
+          "customName": "custom-name",
+          "startingKm": 1.5,
+          "limitKm": 1.5,
+          "loggedKm": 1.5,
+          "defaultFamilies": ["easy"],
+          "retiredAt": 1797843600000,
+          "changeSeq": 1
+        }
+      ],
+      "routes": [
+        {
+          "id": "item-1",
+          "name": "Park loop",
+          "distanceM": 1.5,
+          "elevationGainM": 1.5,
+          "shape": "loop",
+          "surfaceBreakdown": [
+            {
+              "label": "Desk",
+              "pct": 1.5
+            }
+          ],
+          "waytypeBreakdown": [
+            {
+              "label": "Desk",
+              "pct": 1.5
+            }
+          ],
+          "polyline": "_p~iF~ps|U_ulLnnqC",
+          "controlPoints": [
+            {
+              "lat": 1.5,
+              "lon": 1.5
+            }
+          ],
+          "watchPolyline": "watch-polyline",
+          "elevation": {
+            "source": "terrain",
+            "distanceM": [1.5],
+            "elevationM": [1.5]
+          },
+          "changeSeq": 1,
+          "preference": "pedestrian"
+        }
+      ],
+      "stretches": [
+        {
+          "id": "item-1",
+          "name": "Park loop",
+          "routeId": "route-id",
+          "distanceM": 1.5,
+          "elevationGainM": 1.5,
+          "avgGradePct": 1.5,
+          "attempts": [
+            {
+              "id": "item-1",
+              "stretchId": "stretch-id",
+              "runId": "run-id",
+              "date": "2026-12-21",
+              "elapsedSeconds": 1.5,
+              "averagePowerW": 1.5,
+              "averageHeartRateBpm": 1.5,
+              "efficiencyWPerBpm": 1.5
+            }
+          ],
+          "changeSeq": 1
+        }
+      ],
+      "plan": {
+        "goalRace": {
+          "name": "Park loop",
+          "date": "2026-12-21",
+          "distanceKm": 1.5,
+          "targetMinSec": 1,
+          "targetMaxSec": 1
+        },
+        "blockWeeks": [
+          {
+            "weekNumber": 1,
+            "startDate": "2026-12-21",
+            "phase": "base",
+            "loadBudget": 1.5,
+            "longRunKm": 1.5,
+            "isDeload": true,
+            "isBRace": true
+          }
+        ],
+        "adaptations": [
+          {
+            "id": "item-1",
+            "kind": "vacation",
+            "startDate": "2026-12-21",
+            "endDate": "2026-12-21",
+            "capacityPct": 1.5,
+            "note": "note"
+          }
+        ],
+        "updatedAt": 1797843600000,
+        "changeSeq": 1,
+        "revision": 1,
+        "generation": {
+          "generatedAt": 1797843600000,
+          "rulesVersion": "rules-version",
+          "revision": 1,
+          "stale": true,
+          "day": "2026-12-21",
+          "firstMonday": "2026-12-21",
+          "raceDate": "race-date",
+          "raceDistanceKm": 1.5,
+          "adaptations": [
+            {
+              "id": "item-1",
+              "kind": "vacation",
+              "startDate": "2026-12-21",
+              "endDate": "2026-12-21",
+              "capacityPct": 1.5,
+              "note": "note"
+            }
+          ],
+          "course": {
+            "startMonday": 1.5,
+            "historyFrom": 1.5,
+            "firstRunDay": 1.5,
+            "recentRuns": 1.5,
+            "runDays": {
+              "weekdays": [1.5],
+              "longDay": 1.5
+            },
+            "weeks": [
+              {
+                "start": 1.5,
+                "factor": 1.5,
+                "budget": 1.5,
+                "longKm": 1.5,
+                "planned": 1.5,
+                "runs": [
+                  {
+                    "slot": "slot",
+                    "day": 1.5,
+                    "load": 1.5
+                  }
+                ],
+                "kept": 1.5,
+                "asked": 1.5,
+                "longestKm": 1.5
+              }
+            ],
+            "startDay": 1.5,
+            "startLoad": 1.5,
+            "fitness": 1.5,
+            "level": 1.5,
+            "longestKm": 1.5,
+            "full": [
+              {
+                "start": 1.5,
+                "load": 1.5,
+                "planned": 1.5,
+                "longKm": 1.5
+              }
+            ]
+          }
+        }
+      },
+      "runs": [
+        {
+          "id": "item-1",
+          "sourceId": "source-id",
+          "filename": "filename",
+          "startedAt": 1797843600000,
+          "durationSec": 1,
+          "distanceM": 1.5,
+          "averagePowerW": 1.5,
+          "maxPowerW": 1.5,
+          "averageHeartRateBpm": 1.5,
+          "maxHeartRateBpm": 1.5,
+          "averageSpeedMps": 1.5,
+          "averageCadenceSpm": 1.5,
+          "elevationGainM": 1.5,
+          "strydCpWatts": 1.5,
+          "load": 1.5,
+          "family": "easy",
+          "title": "Morning run",
+          "shoeId": "shoe-id",
+          "effort": 1,
+          "note": "note",
+          "surface": "road",
+          "decouplingPct": 1.5,
+          "efficiencyWPerBpm": 1.5,
+          "weather": {
+            "tempC": 1.5,
+            "apparentTempC": 1.5,
+            "humidity": 1.5,
+            "windKph": 1.5,
+            "condition": "condition",
+            "fetchedAt": 1797843600000
+          },
+          "isRace": true,
+          "raceMark": "automatic",
+          "scheduledRunId": "scheduled-run-id",
+          "localDate": "2026-12-21",
+          "timeZone": "Europe/Amsterdam",
+          "signature64": {
+            "paceSecPerKm": [1.5, null],
+            "heartRateBpm": [1.5, null]
+          },
+          "bestPowers": [
+            {
+              "durationSec": 1,
+              "watts": 1.5
+            }
+          ],
+          "changeSeq": 1,
+          "files": [
+            {
+              "kind": "original",
+              "name": "Park loop",
+              "sha256": "sha256",
+              "bytes": 1,
+              "format": "leveret-recording-1"
+            }
+          ],
+          "stepResults": [
+            {
+              "stepIndex": 1,
+              "name": "Park loop",
+              "kind": "warmUp",
+              "startedAtSec": 1,
+              "endedAtSec": 1,
+              "actualDurationSec": 1,
+              "actualDistanceM": 1.5,
+              "averagePowerW": 1.5,
+              "averageHeartRateBpm": 1.5,
+              "averageSpeedMps": 1.5,
+              "plannedDurationSec": 1.5,
+              "plannedDistanceM": 1.5,
+              "plannedMinPowerW": 1.5,
+              "plannedMaxPowerW": 1.5,
+              "inTargetPct": 1.5,
+              "plannedMinHeartRateBpm": 1.5,
+              "plannedMaxHeartRateBpm": 1.5,
+              "plannedMinPaceSecPerKm": 1.5,
+              "plannedMaxPaceSecPerKm": 1.5
+            }
+          ],
+          "bestEfforts": [
+            {
+              "distanceM": 1,
+              "runId": "run-id",
+              "elapsedSeconds": 1.5,
+              "date": "2026-12-21",
+              "avgPower": 1.5,
+              "avgHr": 1.5
+            }
+          ],
+          "trim": {
+            "startSec": 1,
+            "endSec": 1
+          },
+          "untrimmed": {
+            "durationSec": 1.5,
+            "distanceM": 1.5,
+            "averagePowerW": 1.5,
+            "maxPowerW": 1.5,
+            "averageHeartRateBpm": 1.5,
+            "maxHeartRateBpm": 1.5,
+            "averageSpeedMps": 1.5,
+            "averageCadenceSpm": 1.5,
+            "elevationGainM": 1.5,
+            "decouplingPct": 1.5,
+            "efficiencyWPerBpm": 1.5
+          },
+          "raceChoice": true,
+          "loadBase": 1.5
+        }
+      ],
+      "workouts": [
+        {
+          "id": "item-1",
+          "workout": {
+            "version": 1,
+            "id": "item-1",
+            "name": "Park loop",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Park loop",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1.5
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 1.5,
+                  "highPct": 1.5
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 1,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "warm-up",
+                    "name": "Park loop",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 1.5
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 1.5,
+                      "highPct": 1.5
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "templateId": "template-id",
+          "autoName": true,
+          "revision": 1,
+          "updatedAt": 1797843600000,
+          "deleted": true,
+          "changeSeq": 1,
+          "createdAt": 1797843600000,
+          "deletedAt": 1797843600000
+        }
+      ],
+      "scheduledRuns": [
+        {
+          "id": "item-1",
+          "date": "2026-12-21",
+          "source": {
+            "type": "saved",
+            "workoutId": "workout-id"
+          },
+          "workout": {
+            "version": 1,
+            "id": "item-1",
+            "name": "Park loop",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Park loop",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1.5
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 1.5,
+                  "highPct": 1.5
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 1,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "warm-up",
+                    "name": "Park loop",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 1.5
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 1.5,
+                      "highPct": 1.5
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "workoutRevision": 1,
+          "routeId": "route-id",
+          "status": "planned",
+          "runId": "run-id",
+          "origin": "user",
+          "locked": true,
+          "revision": 1,
+          "updatedAt": 1797843600000,
+          "changeSeq": 1,
+          "createdAt": 1797843600000,
+          "planSlot": "plan-slot"
+        }
+      ],
+      "predictions": [
+        {
+          "date": "2026-12-21",
+          "distanceM": 1.5,
+          "seconds": 1.5,
+          "lowSeconds": 1.5,
+          "highSeconds": 1.5,
+          "runId": "run-id",
+          "powerWatts": 1.5,
+          "rangeSource": "own-races",
+          "riegelSeconds": 1.5,
+          "danielsSeconds": 1.5,
+          "startedAt": 1797843600000,
+          "cpWatts": 1.5,
+          "cpSource": "manual",
+          "modelVersion": "model-version"
+        }
+      ],
+      "criticalPowerHistory": [
+        {
+          "date": "2026-12-21",
+          "runId": "run-id",
+          "leveretCpWatts": 1.5,
+          "wPrimeJoules": 1.5,
+          "strydCpWatts": 1.5
+        }
+      ],
+      "criticalPowerSettings": [
+        {
+          "date": "2026-12-21",
+          "cpMode": "auto",
+          "manualCpWatts": 1.5
+        }
+      ],
+      "archives": [
+        {
+          "index": 1,
+          "runCount": 1,
+          "bytes": 1,
+          "href": "href"
+        }
+      ],
+      "oversizedRuns": [
+        {
+          "runId": "run-id",
+          "bytes": 1
+        }
+      ],
+      "unreadable": [
+        {
+          "table": "table",
+          "id": "item-1"
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "exportedAt": "2026-12-21T09:00:00.000Z",
+      "settings": {
+        "distanceUnit": "mi",
+        "powerDisplay": "percent_cp",
+        "tempUnit": "f",
+        "powerSmoothingSec": 30,
+        "autoPauseEasy": false,
+        "cpMode": "manual",
+        "manualCpWatts": null,
+        "timeZone": "Europe/Amsterdam",
+        "zoneBoundariesPct": [],
+        "changeSeq": 1
+      },
+      "shoes": [],
+      "routes": [],
+      "stretches": [],
+      "plan": null,
+      "runs": [],
+      "workouts": [],
+      "scheduledRuns": []
+    }
+  ],
+  "account.exportArchives": [
+    {
+      "version": 1,
+      "archives": [
+        {
+          "index": 1,
+          "runCount": 1,
+          "bytes": 1,
+          "href": "href"
+        }
+      ],
+      "oversizedRuns": [
+        {
+          "runId": "run-id",
+          "bytes": 1
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "archives": []
+    }
+  ],
+  "account.getDeletion": [
+    {
+      "version": 1,
+      "scheduledFor": "2026-12-21T09:00:00.000Z",
+      "counts": {
+        "runs": 1,
+        "routes": 1,
+        "stretches": 1,
+        "shoes": 1,
+        "workouts": 1,
+        "scheduledRuns": 1,
+        "sessions": 1
+      }
+    },
+    {
+      "version": 1,
+      "scheduledFor": null,
+      "counts": {
+        "runs": 1,
+        "routes": 1,
+        "stretches": 1,
+        "shoes": 1,
+        "workouts": 1,
+        "scheduledRuns": 1,
+        "sessions": 1
+      }
+    }
+  ],
+  "account.scheduleDeletion": [
+    {
+      "version": 1,
+      "scheduledFor": "2026-12-21T09:00:00.000Z",
+      "counts": {
+        "runs": 1,
+        "routes": 1,
+        "stretches": 1,
+        "shoes": 1,
+        "workouts": 1,
+        "scheduledRuns": 1,
+        "sessions": 1
+      }
+    },
+    {
+      "version": 1,
+      "scheduledFor": null,
+      "counts": {
+        "runs": 1,
+        "routes": 1,
+        "stretches": 1,
+        "shoes": 1,
+        "workouts": 1,
+        "scheduledRuns": 1,
+        "sessions": 1
+      }
+    }
+  ],
+  "account.cancelDeletion": [
+    {
+      "version": 1,
+      "scheduledFor": "2026-12-21T09:00:00.000Z",
+      "counts": {
+        "runs": 1,
+        "routes": 1,
+        "stretches": 1,
+        "shoes": 1,
+        "workouts": 1,
+        "scheduledRuns": 1,
+        "sessions": 1
+      }
+    },
+    {
+      "version": 1,
+      "scheduledFor": null,
+      "counts": {
+        "runs": 1,
+        "routes": 1,
+        "stretches": 1,
+        "shoes": 1,
+        "workouts": 1,
+        "scheduledRuns": 1,
+        "sessions": 1
+      }
+    }
+  ],
+  "account.listMcpTokens": [
+    {
+      "version": 1,
+      "tokens": [
+        {
+          "id": "item-1",
+          "label": "Desk",
+          "prefix": "prefix",
+          "scopes": ["read_runs"],
+          "createdAt": 1797843600000,
+          "lastUsedAt": 1797843600000,
+          "revokedAt": 1797843600000
+        }
+      ],
+      "audit": [
+        {
+          "id": "item-1",
+          "tokenId": "token-id",
+          "tokenLabel": "token-label",
+          "tool": "tool",
+          "outcome": "ok",
+          "createdAt": 1797843600000
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "tokens": [],
+      "audit": []
+    }
+  ],
+  "account.createMcpToken": [
+    {
+      "version": 1,
+      "token": {
+        "id": "item-1",
+        "label": "Desk",
+        "prefix": "prefix",
+        "scopes": ["read_runs"],
+        "createdAt": 1797843600000,
+        "lastUsedAt": 1797843600000,
+        "revokedAt": 1797843600000
+      },
+      "plaintext": "lvr_mcp_00000000000000000000000000000000"
+    },
+    {
+      "version": 1,
+      "token": {
+        "id": "item-1",
+        "label": "Desk",
+        "prefix": "prefix",
+        "scopes": [],
+        "createdAt": 1797843600000,
+        "lastUsedAt": null,
+        "revokedAt": null
+      },
+      "plaintext": "lvr_mcp_00000000000000000000000000000000"
+    }
+  ],
+  "account.revokeMcpToken": [
+    {
+      "version": 1,
+      "token": {
+        "id": "item-1",
+        "label": "Desk",
+        "prefix": "prefix",
+        "scopes": ["read_runs"],
+        "createdAt": 1797843600000,
+        "lastUsedAt": 1797843600000,
+        "revokedAt": 1797843600000
+      }
+    },
+    {
+      "version": 1,
+      "token": {
+        "id": "item-1",
+        "label": "Desk",
+        "prefix": "prefix",
+        "scopes": [],
+        "createdAt": 1797843600000,
+        "lastUsedAt": null,
+        "revokedAt": null
+      }
+    }
+  ]
+}

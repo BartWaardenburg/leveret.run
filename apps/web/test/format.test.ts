@@ -20,6 +20,9 @@ describe("the view formats", () => {
   it("prints numbers, clocks and starts, and `-` for missing values", () => {
     expect(numberText(281.4)).toBe("281");
     expect(numberText(null)).toBe("-");
+    expect(numberText(-0.04, 1)).toBe("0.0");
+    expect(numberText(-0.05, 1)).toBe("-0.1");
+    expect(numberText(-0.4)).toBe("0");
     expect(numberText(Number.NaN)).toBe("-");
     expect(clockText(3725)).toBe("1:02:05");
     expect(clockText(75)).toBe("1:15");

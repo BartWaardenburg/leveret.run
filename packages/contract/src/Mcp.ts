@@ -5,6 +5,7 @@
  */
 import * as Schema from "effect/Schema";
 import { EpochMillis } from "./Time.ts";
+import { EntityId } from "./Workouts.ts";
 
 /** Version of the MCP token documents. */
 export const MCP_DOCUMENT_VERSION = 1;
@@ -75,6 +76,12 @@ export type McpTokensDocument = typeof McpTokensDocument.Type;
 
 /** Request body of `POST /account/mcp-tokens`. Without `scopes`, the token gets `DEFAULT_MCP_SCOPES`. */
 export const CreateMcpTokenRequest = Schema.Struct({
+  /**
+   * The identifier that the client makes. A repeat conflicts, because the API
+   * holds only the hash and cannot give the text again. Absent: the server
+   * makes one.
+   */
+  id: Schema.optionalKey(EntityId),
   label: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
   scopes: Schema.optionalKey(Schema.Array(McpScope).check(Schema.isMinLength(1))),
 }).annotate({ identifier: "CreateMcpTokenRequest" });

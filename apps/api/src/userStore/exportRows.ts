@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+import { usableCpWatts } from "../plan/effectiveCp.ts";
 import { decodeBestEffort, decodeStretchAttempt } from "./entities.ts";
 import type { SqlRow, StoredList, UserStoreError, UserStoreSql } from "./schema.ts";
 import { decodeRow, decodeStepResult, readableList } from "./store.ts";
@@ -83,18 +84,23 @@ const decodeCriticalPower = (row: SqlRow): Effect.Effect<ExportedCriticalPower, 
     }),
   );
 
+/** A manual value outside the limits of a write counts as none, as in the settings. */
 const decodeCriticalPowerSetting = (
   row: SqlRow,
-): Effect.Effect<ExportedCriticalPowerSetting, UserStoreError> =>
-  decodeRow(
+): Effect.Effect<ExportedCriticalPowerSetting, UserStoreError> => {
+  const manualCpWatts = row["manual_cp_watts"];
+  return decodeRow(
     Schema.toType(ExportedCriticalPowerSetting),
     "export.criticalPowerSettings",
     presentKeys({
       date: row["date"],
       cpMode: row["cp_mode"],
-      manualCpWatts: row["manual_cp_watts"],
+      manualCpWatts: Predicate.isNumber(manualCpWatts)
+        ? usableCpWatts(manualCpWatts)
+        : manualCpWatts,
     }),
   );
+};
 
 const decodePrediction = (row: SqlRow): Effect.Effect<ExportedPrediction, UserStoreError> =>
   decodeRow(

@@ -1,13 +1,16 @@
 /**
- * An API that keeps routes, shoes and one run, with the write rules of the
- * server: a repeat of a create with the same identifier gives the stored
- * item, other content under that identifier gives 409, and an edit of a run
- * from an old change number gives 409. A test changes the items as another
- * device does.
+ * An API that keeps routes, shoes, stretches, tokens, the settings and one
+ * run, with the write rules of the server: a repeat of a create with the same
+ * identifier gives the stored item, other content under that identifier gives
+ * 409, a repeat of a token gives 409, and an edit from an old change number
+ * gives 409. A test changes the items as another device does.
  */
+import { CreateMcpTokenRequest, type McpToken } from "@leveret/contract/Mcp";
 import { CreateRouteRequest, type SavedRoute } from "@leveret/contract/Routes";
 import { type RunSummary, UpdateRunRequest } from "@leveret/contract/Runs";
+import { UpdateSettingsRequest, UserSettings } from "@leveret/contract/Settings";
 import { CreateShoeRequest, type Shoe } from "@leveret/contract/Shoes";
+import { CreateStretchRequest, type PersonalStretch } from "@leveret/contract/Stretches";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -22,6 +25,7 @@ import {
   runDetail,
   sampleRoute,
   sampleRun,
+  sampleSettings,
   sampleShoe,
 } from "./apiFake.ts";
 
@@ -29,6 +33,9 @@ import {
 export interface LibraryServer {
   routes: ReadonlyArray<SavedRoute>;
   shoes: ReadonlyArray<Shoe>;
+  stretches: ReadonlyArray<PersonalStretch>;
+  tokens: ReadonlyArray<McpToken>;
+  settings: UserSettings;
   run: RunSummary;
   /** Tells if the lists give what the server holds, or what it held at the start. */
   fresh: boolean;
@@ -88,6 +95,9 @@ export const libraryServer = (): LibraryServer => {
   const server: LibraryServer = {
     routes: [],
     shoes: [],
+    stretches: [],
+    tokens: [],
+    settings: sampleSettings,
     run: { ...sampleRun, title: "Morning run" },
     fresh: true,
     next: "answers",
@@ -143,6 +153,67 @@ export const libraryServer = (): LibraryServer => {
           server.shoes = next.items;
           return ok({ shoe: next.item });
         }),
+      "GET /stretches": () => ok({ stretches: server.fresh ? server.stretches : [] }),
+      "POST /stretches": ({ body }) =>
+        write(() => {
+          const request = decode(CreateStretchRequest, body);
+          const { attempts: _attempts, ...values } = request;
+          const next = created(
+            server.stretches,
+            {
+              ...values,
+              id: request.id ?? `server-${(made += 1)}`,
+              routeId: request.routeId ?? null,
+              attempts: [],
+              changeSeq: 1,
+            },
+            values,
+          );
+          if (next === null) {
+            return conflict;
+          }
+          server.stretches = next.items;
+          return ok({ stretch: next.item });
+        }),
+      "GET /account/mcp-tokens": () => ok({ tokens: server.tokens, audit: [] }),
+      "POST /account/mcp-tokens": ({ body }) =>
+        write(() => {
+          const {
+            id = `server-${(made += 1)}`,
+            label,
+            scopes,
+          } = decode(CreateMcpTokenRequest, body);
+          if (Arr.some(server.tokens, (token) => token.id === id)) {
+            return conflict;
+          }
+          const token: McpToken = {
+            id,
+            label,
+            prefix: "lvr_mcp_0123",
+            scopes: scopes ?? ["read_runs"],
+            createdAt: 1,
+            lastUsedAt: null,
+            revokedAt: null,
+          };
+          server.tokens = [...server.tokens, token];
+          return ok({ token, plaintext: "lvr_mcp_0123456789abcdef0123456789abcdef" });
+        }),
+      "GET /settings": () => ok({ settings: server.settings }),
+      "PATCH /settings": ({ body }) =>
+        write(() => {
+          const { baseChangeSeq, ...patch } = decode(UpdateSettingsRequest, body);
+          if (holds(server.settings, patch)) {
+            return ok({ settings: server.settings });
+          }
+          if (baseChangeSeq !== undefined && baseChangeSeq !== server.settings.changeSeq) {
+            return conflict;
+          }
+          const next = { ...server.settings, ...patch, changeSeq: server.settings.changeSeq + 1 };
+          server.settings = Effect.runSync(
+            Effect.orDie(Schema.decodeUnknownEffect(UserSettings)(next)),
+          );
+          return ok({ settings: server.settings });
+        }),
       "GET /runs": () => ok({ runs: [server.run] }),
       [`GET /runs/${sampleRun.id}`]: () => ({
         status: 200,
@@ -150,14 +221,15 @@ export const libraryServer = (): LibraryServer => {
       }),
       [`PATCH /runs/${sampleRun.id}`]: ({ body }) =>
         write(() => {
-          const { baseChangeSeq, title, isRace } = decode(UpdateRunRequest, body);
+          const { baseChangeSeq, title, isRace, raceMark } = decode(UpdateRunRequest, body);
           if (baseChangeSeq !== undefined && baseChangeSeq !== server.run.changeSeq) {
             return conflict;
           }
           server.run = {
             ...server.run,
             ...(title === undefined || title === null ? {} : { title }),
-            ...(isRace === undefined ? {} : { isRace }),
+            ...(isRace === undefined ? {} : { isRace, raceMark: "chosen" as const }),
+            ...(raceMark === undefined ? {} : { isRace: false, raceMark }),
             changeSeq: server.run.changeSeq + 1,
           };
           return ok({ run: server.run });

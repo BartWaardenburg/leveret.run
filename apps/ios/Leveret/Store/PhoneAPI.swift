@@ -44,11 +44,9 @@ struct ScheduledRunChange: Decodable, Sendable {
 
 /// The requests of the phone application.
 ///
-/// The generated client of `LeveretAPI` sends the requests whose documents it decodes in full:
-/// prepared runs, run and route removal, and the watch claim. The other requests use
-/// the Codable copies in `PhoneModels.swift` and `LeveretCore`, because the generated types leave out the
-/// nullable fields and refuse the documents of the server. For example, the generated records type
-/// refuses a best effort with `avgHr` and a `null` `avgPower`.
+/// The generated client of `LeveretAPI` sends the requests for prepared runs, run and route removal,
+/// and the watch claim. The other requests use the Codable copies in `PhoneModels.swift` and
+/// `LeveretCore`. These copies ignore an unknown key, and the generated types refuse it.
 struct PhoneAPI: Sendable {
     let baseURL: URL
     private let token: String
@@ -92,8 +90,6 @@ struct PhoneAPI: Sendable {
     }
 
     /// `GET /routes`.
-    ///
-    /// The generated `SavedRoute` leaves out the nullable `elevation` and refuses the document of the server.
     func routes() async throws(PhoneAPIError) -> [RouteRecord] {
         let body: RoutesBody = try await request("GET", "/routes")
         return body.routes
@@ -125,8 +121,7 @@ struct PhoneAPI: Sendable {
 
     /// `GET /map/manifest`: the tiles and the labels of the server.
     ///
-    /// The generated `MapManifest` leaves out the nullable `tileUrlTemplate` and `bounds` and refuses the
-    /// document of the server, so the phone decodes the copy in `LeveretCore`.
+    /// The phone decodes the copy in `LeveretCore`, because that copy ignores an unknown key.
     func mapManifest() async throws(PhoneAPIError) -> MapTileManifest {
         try await request("GET", "/map/manifest")
     }

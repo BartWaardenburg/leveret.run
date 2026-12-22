@@ -85,7 +85,9 @@ Each row of an exported table is in the document or in `unreadable`, which gives
 
 The lists of runs, routes, stretches, shoes, workouts and scheduled runs do the same for a client. They leave out a row that does not read and name it in `unreadableIds`. A run whose start is no date does not read. The row is not deleted, so a client keeps what it has for that identifier. The web does this. The phone does not read `unreadableIds` yet.
 
-A run stays in the list when only one of its best powers or steps does not read. The run then has no such part, and `incompleteIds` names it. An upload, a trim or a delete of a run leaves out each value that does not read, so one bad value never stops a write of another run.
+A run stays in the list when only one of its best powers or steps does not read. The run then has no such part, and `incompleteIds` names it. An upload, a trim or a delete of a run leaves out each value that does not read, so one bad value never stops a write of another run. The web shows `Incomplete` under the name of such a run.
+
+The plan generation, the fitness history and the prediction also leave out a row that does not read. The latest critical power and its W' come from the last entry that reads.
 
 ## Tables of the accounts database
 

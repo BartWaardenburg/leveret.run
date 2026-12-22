@@ -1,6 +1,6 @@
 /**
- * The limits of the time, the distance and the targets of a workout that a
- * runner saves. The sums of a workout inside them are always finite.
+ * The limits of the steps, the time, the distance and the targets of a workout
+ * that a runner saves. The sums of a workout inside them are always finite.
  */
 import type { Workout, WorkoutStep, WorkoutStepTarget } from "@leveret/contract/Workout";
 import {
@@ -8,10 +8,11 @@ import {
   MAX_STEP_SECONDS,
   MAX_WORKOUT_METERS,
   MAX_WORKOUT_SECONDS,
+  MAX_WORKOUT_STEPS,
   TARGET_LIMITS,
 } from "@leveret/contract/Workouts";
 import * as Arr from "effect/Array";
-import { flattenSteps } from "./Steps.ts";
+import { countSteps, flattenSteps } from "./Steps.ts";
 
 const SECONDS_PER_HOUR = 3600;
 const METERS_PER_KM = 1000;
@@ -61,8 +62,11 @@ const stepProblem = (step: WorkoutStep): string | null => {
     : targetProblem(step);
 };
 
-/** The first limit of time, distance or target that a workout breaks, or `null`. */
+/** The first limit of steps, time, distance or target that a workout breaks, or `null`. */
 export const extentProblem = (workout: Workout): string | null => {
+  if (countSteps(workout.elements) > MAX_WORKOUT_STEPS) {
+    return `A workout has at most ${MAX_WORKOUT_STEPS} steps after the repeats.`;
+  }
   const steps = flattenSteps(workout.elements);
   for (const step of steps) {
     const problem = stepProblem(step);
