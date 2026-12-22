@@ -65,18 +65,30 @@ The map style is `Leveret/Resources/leveret-map-style.json`. `pnpm tokens:write`
 2. The tiles of the server, when the iPhone has a connection and `GET /map/manifest` reports `available: true`.
 3. The drawn route without map tiles.
 
-The demo has no server, so it draws the route without tiles unless a pack covers the route.
+The demo has no server and no packs, so it draws the route without tiles.
 
-An offline pack holds the tiles of a corridor along one saved route, at zoom 8 to 15. `OfflineTileStore` keeps the packs in `Application Support/OfflineTiles/`, and the device backup excludes this folder:
+An offline pack holds the tiles of a corridor along one saved route, at zoom 8 to 15. `OfflineTileStore` in `swift/LeveretDevice` keeps the packs in `Application Support/OfflineTiles/`, and the device backup excludes this folder:
 
 | Path | Content |
 | --- | --- |
 | `<regionId>/manifest.json` | The `OfflinePackManifest` of a finished pack |
 | `<regionId>/<z>/<x>/<y>.mvt` | One tile. An empty file is a tile without data. |
-| `<regionId>.partial/` | The tiles of a running or a failed download |
+| `<regionId>.partial/` | The tiles of a running, a waiting or a failed download |
+| `<regionId>.partial/.tileset` | The tileset of the tiles in the `.partial` folder |
+| `.owner` | The hash of the session token that owns the packs |
 | `_shared/fonts/<fontstack>/<range>.pbf` | The glyph files of the labels, for all packs |
 
-A pack draws with zero network: the style, the tiles and the glyphs are local `file://` URLs. A sign-out removes the packs, because a pack holds the name and the area of a route.
+A pack draws with zero network: the style, the tiles and the glyphs are local `file://` URLs.
+
+A pack holds the name and the area of a route, so the packs belong to one session:
+
+- Each session start resets the store and starts a new generation. The store refuses each write of an earlier generation.
+- The demo and a sign-out remove all packs. A session of another token removes the packs of the earlier token.
+- A download of a new tileset removes a `.partial` folder of another tileset. A retry of the same tileset skips the tiles on disk.
+- The store writes `manifest.json` in the `.partial` folder first. Then it puts the folder in the place of the pack in one step, so a failed save keeps the earlier pack.
+- A deleted route loses its pack. After each good refresh, the phone removes the pack of each route that is not on the server.
+
+With "Download on Wi-Fi only" on, the downloader uses a session that refuses an expensive or a constrained network. When the path turns expensive, or the runner turns the rule on during a download, the download stops, keeps its tiles, and waits for Wi-Fi.
 
 ## Build
 

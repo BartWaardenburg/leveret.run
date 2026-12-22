@@ -25,9 +25,10 @@ extension GeoBounds {
     /// The centre of the box.
     public var centre: GeoPoint { GeoPoint(lat: (south + north) / 2, lon: (west + east) / 2) }
 
-    /// `true` when `point` is inside the box or on its edge.
+    /// `true` when `point` is inside the box or on its edge. A box with its south past its north, or its west
+    /// past its east, contains no point.
     public func contains(_ point: GeoPoint) -> Bool {
-        (south...north).contains(point.lat) && (west...east).contains(point.lon)
+        south <= north && west <= east && (south...north).contains(point.lat) && (west...east).contains(point.lon)
     }
 }
 
@@ -62,13 +63,17 @@ public enum OfflinePackPlan {
         let buffer = max(0, bufferMetres)
         var tiles = Set<TileCoordinate>()
         for zoom in zoomLevels {
+            let columnCount = 1 << zoom
             for point in samples {
                 let box = self.box(around: point, metres: buffer)
-                let west = OfflineMaps.tileX(box.west, zoom: zoom)
-                let east = OfflineMaps.tileX(box.east, zoom: zoom)
+                // A box over the antimeridian has its east column past the last column, so the column wraps.
+                let west = OfflineMaps.tileColumn(box.west, zoom: zoom)
+                let east = OfflineMaps.tileColumn(box.east, zoom: zoom)
+                let columns = east - west + 1 >= columnCount ? 0...(columnCount - 1) : west...east
                 let north = OfflineMaps.tileY(box.north, zoom: zoom)
                 let south = OfflineMaps.tileY(box.south, zoom: zoom)
-                for x in west...east {
+                for column in columns {
+                    let x = OfflineMaps.wrappedColumn(column, zoom: zoom)
                     for y in north...south {
                         tiles.insert(TileCoordinate(z: zoom, x: x, y: y))
                     }
@@ -77,6 +82,11 @@ public enum OfflinePackPlan {
             }
         }
         return .success(tiles.sorted())
+    }
+
+    /// The packs whose route is not in `routeIds`: the runner deleted the route on this iPhone or on another device.
+    public static func orphans(_ packs: [OfflinePackManifest], routeIds: Set<String>) -> [OfflinePackManifest] {
+        packs.filter { !routeIds.contains($0.routeId) }
     }
 
     /// The folder name of the pack of a route. A hash keeps any route identifier a safe folder name.
@@ -89,33 +99,44 @@ public enum OfflinePackPlan {
         guard let route = GeoBounds.around(points, paddingDegrees: 0) else { return nil }
         let south = box(around: GeoPoint(lat: route.south, lon: route.west), metres: bufferMetres)
         let north = box(around: GeoPoint(lat: route.north, lon: route.east), metres: bufferMetres)
-        return GeoBounds(south: south.south, west: min(south.west, north.west), north: north.north, east: max(south.east, north.east))
+        return GeoBounds(
+            south: south.south, west: max(-180, min(south.west, north.west)),
+            north: north.north, east: min(180, max(south.east, north.east))
+        )
     }
 
     /// The route with extra points, so that no two points are more than 100 m apart.
+    ///
+    /// A leg takes the short way round the globe: a leg over the antimeridian does not cross the whole map.
     static func sampled(_ points: [GeoPoint]) -> [GeoPoint] {
         guard let first = points.first else { return [] }
         var result = [first]
         for (from, to) in zip(points, points.dropFirst()) {
             let distance = RoutePolyline.distanceM(from, to)
             let steps = max(1, Int((distance / sampleSpacingMetres).rounded(.up)))
+            let dLon = OfflineMaps.wrappedLongitude(to.lon - from.lon)
             for step in 1...steps {
                 let share = Double(step) / Double(steps)
-                result.append(GeoPoint(lat: from.lat + (to.lat - from.lat) * share, lon: from.lon + (to.lon - from.lon) * share))
+                let lon = OfflineMaps.wrappedLongitude(from.lon + dLon * share)
+                result.append(GeoPoint(lat: from.lat + (to.lat - from.lat) * share, lon: lon))
             }
         }
         return result
     }
 
-    /// The box of `metres` on each side of `point`, inside the Web Mercator range.
+    /// The box of `metres` on each side of `point`.
+    ///
+    /// The latitudes stay inside the Web Mercator limits, so the south is never past the north.
+    /// The longitudes can pass 180 degrees, so a box over the antimeridian keeps its width.
     private static func box(around point: GeoPoint, metres: Double) -> GeoBounds {
+        let lat = OfflineMaps.clampedLatitude(point.lat)
         let dLat = metres / metresPerDegree
-        let dLon = metres / (metresPerDegree * max(cos(point.lat * .pi / 180), 0.01))
+        let dLon = metres / (metresPerDegree * max(cos(lat * .pi / 180), 0.01))
         return GeoBounds(
-            south: max(-85.0511, point.lat - dLat),
-            west: max(-180, point.lon - dLon),
-            north: min(85.0511, point.lat + dLat),
-            east: min(180, point.lon + dLon)
+            south: OfflineMaps.clampedLatitude(lat - dLat),
+            west: point.lon - dLon,
+            north: OfflineMaps.clampedLatitude(lat + dLat),
+            east: point.lon + dLon
         )
     }
 }
@@ -407,6 +428,11 @@ public enum OfflineTileFetch {
     public static let retryDelaysMs = [500, 1000, 2000]
     /// The requests that run at the same time.
     public static let concurrentRequests = 6
+
+    /// `true` when a download must wait: the Wi-Fi rule is on, and the path is expensive or not connected.
+    public static func waitsForWiFi(wifiOnly: Bool, isConnected: Bool, isExpensive: Bool) -> Bool {
+        wifiOnly && (isExpensive || !isConnected)
+    }
 
     /// The outcome of an HTTP status. A transport error is a retry.
     public static func outcome(status: Int) -> OfflineTileOutcome {

@@ -1,5 +1,6 @@
 import Foundation
 import LeveretCore
+import LeveretDevice
 
 /// Where the map reads its tiles.
 enum MapTileSource: Hashable, Sendable {

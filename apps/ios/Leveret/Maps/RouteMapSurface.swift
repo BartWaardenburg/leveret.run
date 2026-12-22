@@ -44,6 +44,8 @@ final class MapNetwork {
     private(set) var isConnected = true
     /// `true` on a cellular path, a personal hotspot, or Low Data Mode.
     private(set) var isExpensive = false
+    /// Runs after each change of the path, so a Wi-Fi-only download stops at once on an expensive path.
+    @ObservationIgnored var onChange: (@MainActor () -> Void)?
     @ObservationIgnored private let monitor = NWPathMonitor()
 
     init() {
@@ -60,7 +62,9 @@ final class MapNetwork {
     }
 
     private func update(connected: Bool, expensive: Bool) {
+        guard isConnected != connected || isExpensive != expensive else { return }
         if isConnected != connected { isConnected = connected }
         if isExpensive != expensive { isExpensive = expensive }
+        onChange?()
     }
 }

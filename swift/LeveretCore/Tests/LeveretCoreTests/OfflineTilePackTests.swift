@@ -61,6 +61,47 @@ private let diagonal: [GeoPoint] = [GeoPoint(lat: 52.09, lon: 5.12), GeoPoint(la
     #expect(columns == Set(west...east))
 }
 
+@Test(arguments: [86.0, -86.0, 90.0, -90.0])
+func aRoutePastTheMercatorLimitPlansEdgeTilesWithoutACrash(latitude: Double) throws {
+    let route = [GeoPoint(lat: latitude, lon: 10), GeoPoint(lat: latitude, lon: 10.01)]
+    let tiles = try OfflinePackPlan.tiles(for: route).get()
+    #expect(!tiles.isEmpty)
+    for tile in tiles {
+        let count = 1 << tile.z
+        #expect((0..<count).contains(tile.x))
+        #expect((0..<count).contains(tile.y))
+        // The 1 km buffer stays far inside the rows of 84.9 degrees, about 17 km from the edge.
+        #expect(latitude > 0 ? tile.y <= OfflineMaps.tileY(84.9, zoom: tile.z) : tile.y >= OfflineMaps.tileY(-84.9, zoom: tile.z))
+    }
+    let bounds = try #require(OfflinePackPlan.bounds(for: route))
+    #expect(bounds.south <= bounds.north)
+    #expect(bounds.contains(bounds.centre))
+    for zoom in [0, 8, 15] {
+        let count = 1 << zoom
+        #expect((0..<count).contains(OfflineMaps.tileY(latitude, zoom: zoom)))
+    }
+}
+
+@Test func aRouteOverTheAntimeridianPlansOnlyTheLocalTiles() throws {
+    // About 222 m across the 180th meridian on the equator.
+    let route = [GeoPoint(lat: 0, lon: 179.999), GeoPoint(lat: 0, lon: -179.999)]
+    #expect(RoutePolyline.lengthM(route) < 250)
+    let tiles = try OfflinePackPlan.tiles(for: route).get()
+    // A 1 km buffer at zoom 15 is about one tile of 1.2 km on each side, so each zoom has a few tiles at each edge.
+    #expect(tiles.count < 120)
+    #expect(Set(tiles).count == tiles.count)
+    for tile in tiles {
+        let count = 1 << tile.z
+        let nearEdge = tile.x <= 1 || tile.x >= count - 2
+        #expect(nearEdge, "tile \(tile.path) is far from the antimeridian")
+    }
+    for zoom in OfflineMaps.zoomLevels {
+        let columns = Set(tiles.filter { $0.z == zoom }.map(\.x))
+        #expect(columns.contains(0))
+        #expect(columns.contains((1 << zoom) - 1))
+    }
+}
+
 @Test func theCorridorPlanRefusesARouteWithoutPointsAndATooLargePlan() {
     #expect(OfflinePackPlan.tiles(for: []) == .failure(.noPoints))
     // Amsterdam to Maastricht at street zoom with a 5 km buffer needs far more than 6000 tiles.
@@ -68,6 +109,20 @@ private let diagonal: [GeoPoint] = [GeoPoint(lat: 52.09, lon: 5.12), GeoPoint(la
     #expect(OfflinePackPlan.tiles(for: long, zoomLevels: 8...15, bufferMetres: 5000) == .failure(.tooManyTiles))
     let single = OfflinePackPlan.tiles(for: [GeoPoint(lat: 52.37, lon: 4.89)], zoomLevels: 8...8, bufferMetres: 10)
     #expect(single == .success([TileCoordinate(z: 8, x: 131, y: 84)]))
+}
+
+@Test func aPackWithoutItsRouteIsAnOrphan() {
+    let pack = { (routeId: String) in
+        OfflinePackManifest(
+            regionId: OfflinePackPlan.regionId(routeId: routeId), routeId: routeId, name: routeId, routeChangeSeq: 1,
+            tilesetId: "tiles-1", bounds: GeoBounds(south: 52, west: 4, north: 53, east: 5), zoomLevels: 8...15,
+            tileCount: 1, emptyTileCount: 0, byteCount: 1, labels: false, downloadedAt: Date(timeIntervalSince1970: 0)
+        )
+    }
+    let packs = [pack("kept"), pack("deleted"), pack("deleted-elsewhere")]
+    #expect(OfflinePackPlan.orphans(packs, routeIds: ["kept", "new"]).map(\.routeId) == ["deleted", "deleted-elsewhere"])
+    #expect(OfflinePackPlan.orphans(packs, routeIds: []).count == 3)
+    #expect(OfflinePackPlan.orphans([], routeIds: ["kept"]).isEmpty)
 }
 
 @Test func theRegionIdIsASafeStableFolderName() {
@@ -182,6 +237,13 @@ private func manifest(seq: Int, tileset: String) -> OfflinePackManifest {
     let clamped = OfflinePackProgress(totalTiles: 2, storedTiles: 5, emptyTiles: 5, bytes: -1)
     #expect(clamped.completedTiles == 2 && clamped.bytes == 0 && clamped.isComplete)
     #expect(OfflinePackProgress(totalTiles: 0).isComplete)
+}
+
+@Test func aWiFiOnlyDownloadWaitsOnAnExpensiveOrAMissingPath() {
+    #expect(OfflineTileFetch.waitsForWiFi(wifiOnly: true, isConnected: true, isExpensive: true))
+    #expect(OfflineTileFetch.waitsForWiFi(wifiOnly: true, isConnected: false, isExpensive: false))
+    #expect(!OfflineTileFetch.waitsForWiFi(wifiOnly: true, isConnected: true, isExpensive: false))
+    #expect(!OfflineTileFetch.waitsForWiFi(wifiOnly: false, isConnected: true, isExpensive: true))
 }
 
 @Test func theTileOutcomeFollowsTheStatus() {
