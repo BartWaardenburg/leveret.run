@@ -133,7 +133,7 @@ final class WatchModel {
             } else {
                 // No run records at the launch, so the model can read the files here.
                 let held = library.held()
-                runs = WatchPlanDocuments.runs(held)
+                runs = WatchPreparedRunFiles.runs(held)
                 routes = held.routes
                 planAcceptedAtMs = held.acceptedAtMs
             }
@@ -189,7 +189,7 @@ final class WatchModel {
             guard self.owner == owner else { return }
             fetch = .idle
             guard epoch == planEpoch else { return }
-            show(await WatchPlanDocuments.accept(answer: document, request: request, epoch: epoch, kept: keptRoutes, in: library), epoch: epoch)
+            show(await WatchPreparedRunFiles.accept(answer: document, request: request, epoch: epoch, kept: keptRoutes, in: library), epoch: epoch)
         } catch .unauthorized {
             if self.owner == owner { unpair() }
         } catch {
@@ -401,7 +401,7 @@ final class WatchModel {
     func applyPreparedRuns(_ json: Data, generatedAtMs: Int64) async {
         guard pairing == .paired, owner != nil, !phoneAccount.hidesPlan else { return }
         let epoch = planEpoch
-        show(await WatchPlanDocuments.accept(context: json, contextMs: generatedAtMs, epoch: epoch, kept: keptRoutes, in: library), epoch: epoch)
+        show(await WatchPreparedRunFiles.accept(context: json, contextMs: generatedAtMs, epoch: epoch, kept: keptRoutes, in: library), epoch: epoch)
     }
 
     /// Takes the account of a context of the iPhone, and removes the plan when the iPhone left the account of the watch.
@@ -559,7 +559,7 @@ final class WatchModel {
     private var keptRoutes: Set<WatchRouteFile> { Set([routeInUse, interrupted?.route].compactMap(\.self)) }
 
     /// Shows new prepared runs, unless the plan went away or a later change is on the screen.
-    private func show(_ update: WatchPlanDocuments.Update?, epoch: Int) {
+    private func show(_ update: WatchPreparedRunFiles.Update?, epoch: Int) {
         guard let update, epoch == planEpoch else { return }
         if update.change.revision > shownRunsRevision {
             shownRunsRevision = update.change.revision

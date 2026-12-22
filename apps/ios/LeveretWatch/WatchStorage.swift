@@ -152,7 +152,7 @@ enum WatchFiles {
 /// The conversion between the prepared runs of the API and the files of ``WatchPlanLibrary``.
 ///
 /// Each function with a document runs away from the main actor, because the main actor records the run.
-enum WatchPlanDocuments {
+enum WatchPreparedRunFiles {
     private typealias RunSet = Components.Schemas.PreparedRunSet
 
     /// The new prepared runs with the state of the files.
