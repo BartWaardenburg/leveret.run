@@ -1,6 +1,7 @@
 import Foundation
 import LeveretCore
 import LeveretDevice
+import Synchronization
 import Testing
 @testable import Leveret
 
@@ -34,10 +35,23 @@ final class MemoryKeychain: SessionKeychain {
     }
 }
 
-/// The time that the exports of a test phone see.
-@MainActor
-final class TestClock {
-    var now = Date()
+/// The time of a test phone: the clock that the runner can set, and the seconds since the start of the device.
+final class TestClock: Sendable {
+    private let state = Mutex((now: Sample.now, uptime: 0.0))
+
+    var now: Date { state.withLock { $0.now } }
+    var uptime: TimeInterval { state.withLock { $0.uptime } }
+
+    /// Lets `seconds` go by.
+    func advance(_ seconds: TimeInterval) {
+        state.withLock {
+            $0.now += seconds
+            $0.uptime += seconds
+        }
+    }
+
+    /// Sets the clock `seconds` later, or earlier for a negative value. No time goes by.
+    func set(_ seconds: TimeInterval) { state.withLock { $0.now += seconds } }
 }
 
 /// One iPhone with its own folder, Keychain, defaults and network, and the store with the widget wiring of the app.
@@ -113,14 +127,14 @@ final class TestPhone {
         let passkey = PasskeyAssertion(credentialId: Data([1]), clientDataJSON: Data(), authenticatorData: Data(), signature: Data(), userId: nil)
         return LeveretPhoneModel(
             cacheDirectory: folder.appendingPathComponent("cache", isDirectory: true),
-            now: { Sample.now },
+            now: { clock.now },
             passkeys: FakePasskeyAuthorizer(assertion: .success(passkey)),
             transport: PhoneTransport(session: FakeServer.session(), authSender: server),
             credentials: PhoneCredentials(defaults: defaults, keychain: keychain, defaultServerURL: server.baseURL),
             defaults: defaults,
             network: network,
             tileRoot: folder.appendingPathComponent("tiles", isDirectory: true),
-            exports: ExportFiles(temporaryFolder: folder.appendingPathComponent("tmp"), now: { clock.now })
+            exports: ExportFiles(temporaryFolder: folder.appendingPathComponent("tmp"), now: { clock.now }, uptime: { clock.uptime })
         )
     }
 }

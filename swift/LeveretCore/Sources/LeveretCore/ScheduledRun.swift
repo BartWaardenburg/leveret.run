@@ -159,6 +159,12 @@ public struct ScheduledRunWrite: Hashable, Sendable {
         self.isSkipped = isSkipped
         self.baseRevision = baseRevision
     }
+
+    /// Gives the run another workout. The run is planned again when it was skipped.
+    public mutating func take(_ source: WorkoutSource) {
+        self.source = source
+        isSkipped = false
+    }
 }
 
 extension ScheduledRunWrite: Encodable {

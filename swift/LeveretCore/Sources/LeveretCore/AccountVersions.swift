@@ -46,9 +46,6 @@ public struct AccountVersions: Equatable, Sendable {
         min(version(of: .fitness), version(of: .records)) >= runsMeasuredAt
     }
 
-    /// `true` when no run changed its measured values after the request of the prediction.
-    public var predictionIsCurrent: Bool { version(of: .prediction) >= runsMeasuredAt }
-
     /// Numbers a refresh of every document. Call it before the requests start.
     public mutating func beginRefresh() -> Int {
         lastRefresh = beginRequest()

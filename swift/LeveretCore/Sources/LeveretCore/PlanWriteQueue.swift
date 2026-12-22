@@ -30,8 +30,8 @@ public struct PlanWrite: Hashable, Sendable {
 
 /// A workout that the runner picks for a day in one open sheet.
 ///
-/// The identifier of the new run follows from the pick. A second Add of the same pick then writes the same run,
-/// also when the answer to the first Add was lost.
+/// The identifier of the new run follows from the sheet and the day. A second Add of the sheet then writes the same
+/// run, also with another workout and also when the answer to the first Add was lost.
 public struct PlanPick: Hashable, Sendable {
     public let sheet: UUID
     public let date: String
@@ -44,10 +44,7 @@ public struct PlanPick: Hashable, Sendable {
     }
 
     public var runId: String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let choice = (try? encoder.encode(source)) ?? Data()
-        return String(SHA256.hex(Data("\(sheet.uuidString) \(date) ".utf8) + choice).prefix(32))
+        String(SHA256.hex(Data("\(sheet.uuidString) \(date)".utf8)).prefix(32))
     }
 }
 
@@ -78,6 +75,14 @@ public struct PlanWriteQueue: Hashable, Sendable {
 
     /// `true` while a write that puts a run on `day` waits for the server.
     public func isWriting(on day: String) -> Bool { inFlight.contains { $0.write.changes(day: day) } }
+
+    /// The identifier of the new run that a failed write puts on `day`, or `nil`. The server can have this run.
+    public func unconfirmedRun(on day: String) -> String? {
+        failed.lazy.flatMap(\.operations).compactMap { operation -> String? in
+            guard case let .put(id, write) = operation, write.baseRevision == nil, write.date == day else { return nil }
+            return id
+        }.first
+    }
 
     /// Starts a write. Returns `false` when a write of one of its runs already waits for the server.
     public mutating func start(_ write: PlanWrite) -> Bool {

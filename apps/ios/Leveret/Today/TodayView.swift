@@ -101,8 +101,6 @@ private struct TodayWorkoutCard: View {
     let onOpenPlan: () -> Void
 
     @Environment(LeveretPhoneModel.self) private var model
-    /// Names the next pick, so a second tap on `Add` writes the same run.
-    @State private var pick = UUID()
 
     private static let columns = ["Time min", "Load"]
 
@@ -124,7 +122,7 @@ private struct TodayWorkoutCard: View {
                     GlassPill("Retry", systemImage: "arrow.clockwise") { Task { await model.loadSuggestions() } }
                 }
             case let .loaded(answer):
-                if answer.candidates.isEmpty { RestDayCard(onOpenPlan: onOpenPlan) } else { card { table(answer.candidates) } }
+                if answer.candidates.isEmpty { RestDayCard(onOpenPlan: onOpenPlan) } else { card { table(answer) } }
             }
         }
     }
@@ -139,10 +137,10 @@ private struct TodayWorkoutCard: View {
         .leveretCard()
     }
 
-    private func table(_ candidates: [WorkoutCandidate]) -> some View {
+    private func table(_ answer: TodaySuggestions) -> some View {
         CompareGrid {
             CompareHeader(name: "Workout", columns: Self.columns)
-            ForEach(candidates) { candidate in
+            ForEach(answer.candidates) { candidate in
                 Divider().overlay(Tokens.Colour.line)
                 CompareRow(
                     name: candidate.workout.name,
@@ -158,11 +156,11 @@ private struct TodayWorkoutCard: View {
                     HStack(spacing: 8) {
                         FamilyPill(family: candidate.workout.family)
                         Spacer(minLength: 0)
-                        addButton(candidate)
+                        addButton(candidate, on: answer.date)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         FamilyPill(family: candidate.workout.family)
-                        addButton(candidate)
+                        addButton(candidate, on: answer.date)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -171,19 +169,13 @@ private struct TodayWorkoutCard: View {
     }
 
     @ViewBuilder
-    private func addButton(_ candidate: WorkoutCandidate) -> some View {
-        if model.isWriting(on: model.today) {
+    private func addButton(_ candidate: WorkoutCandidate, on date: String) -> some View {
+        if model.isWriting(on: date) {
             ProgressView().frame(minHeight: PhoneLayout.touchTarget)
         } else {
-            Button("Add") { add(candidate) }
+            Button("Add") { Task { await model.addSuggestion(candidate, for: date) } }
                 .buttonStyle(CompactCapsuleStyle())
                 .accessibilityLabel("Add \(candidate.workout.name)")
-        }
-    }
-
-    private func add(_ candidate: WorkoutCandidate) {
-        Task {
-            if await model.plan(PlanPick(sheet: pick, date: model.today, source: candidate.source)) { pick = UUID() }
         }
     }
 }

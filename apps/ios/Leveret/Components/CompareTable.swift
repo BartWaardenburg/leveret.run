@@ -186,7 +186,7 @@ struct LabelledValue<Value: View>: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(label).foregroundStyle(Tokens.Colour.muted).fixedSize(horizontal: false, vertical: true)
-                value.lineLimit(1).minimumScaleFactor(0.5)
+                value.lineLimit(1).minimumScaleFactor(0.5).frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
     }

@@ -67,15 +67,27 @@ private struct FitnessValuesView: View {
                 .fill(Tokens.Colour.line)
                 .frame(height: 1)
                 .padding(.bottom, 6)
-            Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
-                row(content.wPrime, colour: Tokens.Colour.deepHeather)
-                row(content.form, colour: Tokens.Colour.ink)
-                if let goal = content.goal { row(goal, colour: Tokens.Colour.olive) }
+            // All rows have one text size: the largest one at which the longest row fits.
+            ViewThatFits(in: .horizontal) {
+                rows(size: 12)
+                rows(size: 11)
+                rows(size: 10)
+                rows(size: 9).minimumScaleFactor(0.7)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.accessibilityLabel)
+    }
+
+    private func rows(size: CGFloat) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
+            row(content.wPrime, colour: Tokens.Colour.deepHeather)
+            row(content.form, colour: Tokens.Colour.ink)
+            if let goal = content.goal { row(goal, colour: Tokens.Colour.olive) }
+        }
+        .scaledFont(size)
+        .lineLimit(1)
     }
 
     private func row(_ row: WidgetContent.Row, colour: Color) -> some View {
@@ -88,9 +100,6 @@ private struct FitnessValuesView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .gridColumnAlignment(.trailing)
         }
-        .scaledFont(12)
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
     }
 }
 

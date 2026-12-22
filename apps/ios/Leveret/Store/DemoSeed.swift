@@ -22,7 +22,9 @@ enum DemoSeed {
         var watch: WatchLink
         var recovery: [RecoveryDay]
         var plan: TrainingPlan
-        var prediction: PredictionDocument
+        var cpWatts: Double
+        /// The critical power after each run, oldest first.
+        var cpPoints: [(date: String, runId: String, cp: Double)]
     }
 
     /// The meters per second for one watt, for a runner of about 70 kg.
@@ -107,7 +109,8 @@ enum DemoSeed {
                 )
             },
             plan: plan,
-            prediction: DemoPlan.prediction(cp: currentCp, goalRace: plan.goalRace, history: points)
+            cpWatts: currentCp,
+            cpPoints: points
         )
     }
 

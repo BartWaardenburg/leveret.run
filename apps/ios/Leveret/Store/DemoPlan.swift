@@ -10,20 +10,23 @@ enum DemoPlan {
     /// The workouts of a full week, by the day of the week from Monday.
     private static let pattern: [(day: Int, template: String)] = [(1, "reps-5x3"), (2, "easy-45"), (3, "steady-3x10"), (5, "easy-60"), (6, "long-18")]
 
-    /// The prediction for `cp` with one point for each entry of `history`, oldest first.
-    static func prediction(cp: Double, goalRace: GoalRace?, history: [(date: String, runId: String, cp: Double)]) -> PredictionDocument {
+    /// The prediction with one point for each entry of `history`, oldest first. A manual critical power goes before the fitted one.
+    static func prediction(
+        cp fittedCp: Double, manualCp: Double?, goalRace: GoalRace?, history: [(date: String, runId: String, cp: Double)]
+    ) -> PredictionDocument {
+        let cp = manualCp ?? fittedCp
         let goalM = goalRace.map { $0.distanceKm * 1000 }
         let goal = goalM.flatMap { race(meters: $0, cp: cp) }
         let target = goalRace.flatMap { race -> PredictionTarget? in
             guard let goal else { return nil }
-            let seconds = Double(race.targetMinSec + race.targetMaxSec) / 2
+            let seconds = race.targetSeconds
             let required = cp * goal.seconds / seconds
             return PredictionTarget(
                 targetSeconds: seconds, requiredCpWatts: required, gapWatts: required - cp, insideRange: (goal.lowSeconds...goal.highSeconds).contains(seconds)
             )
         }
         return PredictionDocument(
-            cpWatts: cp, goalRace: goalRace, goal: goal, target: target, standard: shares.compactMap { race(meters: $0.meters, cp: cp) },
+            cpWatts: cp, cpSource: manualCp == nil ? .fitted : .manual, goalRace: goalRace, goal: goal, target: target, standard: shares.compactMap { race(meters: $0.meters, cp: cp) },
             history: history.compactMap { entry in
                 race(meters: goalM ?? RaceGoal.halfMarathonMeters, cp: entry.cp).map {
                     PredictionPoint(date: entry.date, distanceM: $0.distanceM, seconds: $0.seconds, lowSeconds: $0.lowSeconds, highSeconds: $0.highSeconds, runId: entry.runId)

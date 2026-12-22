@@ -5,7 +5,7 @@ import Observation
 ///
 /// Each session of an account has its own folder with a random name under the temporary folder. A sign-out, a change of
 /// account and a new start of the app end the folder, and the next account writes to another one. An ended folder
-/// goes after ``lifetime``. The share sheet and AirDrop can read a file after the runner left the account, and the
+/// goes after ``lifetime``, also when the runner sets the clock of the iPhone. The share sheet and AirDrop can read a file after the runner left the account, and the
 /// app cannot see the end of a transfer.
 @MainActor
 @Observable
@@ -19,6 +19,10 @@ final class ExportFiles {
     @ObservationIgnored private let temporaryFolder: URL
     @ObservationIgnored private let lifetime: TimeInterval
     @ObservationIgnored private let now: () -> Date
+    /// The seconds on a clock that nobody can set.
+    @ObservationIgnored private let uptime: () -> TimeInterval
+    /// The uptime at which each ended folder goes.
+    @ObservationIgnored private var removalTimes: [String: TimeInterval] = [:]
     private var accountFolder = UUID().uuidString
     @ObservationIgnored private var removal: Task<Void, Never>?
 
@@ -26,12 +30,18 @@ final class ExportFiles {
 
     init(
         temporaryFolder: URL = FileManager.default.temporaryDirectory, lifetime: TimeInterval = ExportFiles.lifetime,
-        now: @escaping () -> Date = { Date() }
+        now: @escaping () -> Date = { Date() }, uptime: @escaping () -> TimeInterval = ExportFiles.continuousUptime
     ) {
         self.temporaryFolder = temporaryFolder
         self.lifetime = lifetime
         self.now = now
+        self.uptime = uptime
     }
+
+    private nonisolated static let started = ContinuousClock.now
+
+    /// The seconds since the first call. The clock also counts while the iPhone sleeps.
+    nonisolated static func continuousUptime() -> TimeInterval { (ContinuousClock.now - started) / .seconds(1) }
 
     /// Writes one export of the present account and returns its URL.
     func write(_ data: Data, name: String) throws -> URL {
@@ -61,10 +71,12 @@ final class ExportFiles {
         var nextWait: TimeInterval?
         for name in Self.names(in: root) where name != accountFolder {
             let folder = root.appendingPathComponent(name)
-            let left = lifetime - now().timeIntervalSince(end(of: folder))
-            // A clock that went back gives a longer rest than the lifetime.
-            if left <= 0 || left > lifetime + 1 {
+            let removalTime = removalTimes[name] ?? uptime() + timeLeft(folder)
+            removalTimes[name] = removalTime
+            let left = removalTime - uptime()
+            if left <= 0 {
                 try? manager.removeItem(at: folder)
+                removalTimes[name] = nil
             } else {
                 nextWait = min(nextWait ?? left, left)
             }
@@ -80,15 +92,17 @@ final class ExportFiles {
         }
     }
 
-    /// The end of a folder. A folder without a mark ends now.
-    private func end(of folder: URL) -> Date {
+    /// The seconds that a folder stays from now. A folder without a mark ends now, and so does a folder with a mark
+    /// after now: the runner then set the clock back, and the real end is not known.
+    private func timeLeft(_ folder: URL) -> TimeInterval {
         let mark = folder.appendingPathComponent(Self.endMark).path
         let manager = FileManager.default
-        if let date = try? manager.attributesOfItem(atPath: mark)[.modificationDate] as? Date { return date }
-        let date = now()
+        // The disk can round the date of the mark up.
+        if let end = try? manager.attributesOfItem(atPath: mark)[.modificationDate] as? Date, end <= now() + 1 {
+            return lifetime - now().timeIntervalSince(end)
+        }
         // Without a mark on disk, the next start has no end for the folder, so the folder goes now.
-        guard manager.createFile(atPath: mark, contents: nil, attributes: [.modificationDate: date]) else { return .distantPast }
-        return date
+        return manager.createFile(atPath: mark, contents: nil, attributes: [.modificationDate: now()]) ? lifetime : 0
     }
 
     private static func names(in folder: URL) -> [String] {

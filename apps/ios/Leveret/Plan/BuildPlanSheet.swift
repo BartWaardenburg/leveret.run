@@ -5,13 +5,13 @@ import SwiftUI
 struct BuildPlanSheet: View {
     @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var showsGoal = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
                     if !model.canReachPlan { status("Offline", symbol: "wifi.slash") }
-                    if model.planBuild?.changedElsewhere == true { status("Plan changed", symbol: "arrow.triangle.2.circlepath") }
                     content
                 }
                 .padding(PhoneLayout.gutter)
@@ -25,6 +25,7 @@ struct BuildPlanSheet: View {
             }
         }
         .interactiveDismissDisabled(isApplying)
+        .sheet(isPresented: $showsGoal, onDismiss: build) { GoalSheet() }
         // The build sends waiting edits, so it does not stop with the view.
         .onAppear { build() }
         .onDisappear(perform: model.closePlanBuild)
@@ -40,9 +41,13 @@ struct BuildPlanSheet: View {
         case let .ready(plan), let .applying(plan):
             GeneratedPlanView(plan: plan)
         case let .refused(reason):
-            status(reason.title, symbol: "exclamationmark.triangle")
+            refusal(reason)
         case .editsNotSent:
             failure("Changes not sent")
+        case .changedElsewhere:
+            failure(PhoneAPIError.conflict.message)
+        case .notConfirmed:
+            failure("Plan not confirmed")
         case .failed:
             failure("Not loaded")
         }
@@ -84,19 +89,35 @@ struct BuildPlanSheet: View {
             .leveretCard()
     }
 
+    @ViewBuilder
+    private func refusal(_ reason: PlanRefusal) -> some View {
+        switch reason {
+        case .noGoal, .raceInPast, .raceTooFar:
+            problem(reason.title) {
+                GlassPill(reason == .noGoal ? "Add goal" : "Edit goal", systemImage: "flag") { showsGoal = true }.disabled(!model.canSavePlan)
+            }
+        case .noCp, .invalidDate:
+            status(reason.title, symbol: "exclamationmark.triangle")
+        }
+    }
+
     private func failure(_ title: String) -> some View {
+        problem(title) { GlassPill("Retry", systemImage: "arrow.clockwise", action: build).disabled(!model.canReachPlan) }
+    }
+
+    private func problem(_ title: String, @ViewBuilder action: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(title, systemImage: "exclamationmark.triangle")
                 .scaledFont(16)
                 .foregroundStyle(Tokens.Colour.deepHeather)
-            GlassPill("Retry", systemImage: "arrow.clockwise", action: build).disabled(!model.canReachPlan)
+            action()
         }
         .leveretCard()
     }
 }
 
 /// The runs that the plan adds, changes and removes, and the values of each week before and after.
-private struct GeneratedPlanView: View {
+struct GeneratedPlanView: View {
     let plan: GeneratedPlan
 
     @Environment(LeveretPhoneModel.self) private var model
@@ -144,7 +165,7 @@ private struct GeneratedPlanView: View {
             CompareHeader(name: "Week", columns: Self.columns)
             ForEach(plan.weeks) { week in
                 Divider().overlay(Tokens.Colour.line)
-                Text(title(week))
+                Text(Self.title(week))
                     .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Tokens.Colour.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -160,10 +181,8 @@ private struct GeneratedPlanView: View {
         .leveretCard()
     }
 
-    private func title(_ week: PlanWeekDiff) -> String {
-        let name = IsoDay.epochDay(week.weekStart).map { WeekLabel.full(weekStart: $0) } ?? week.weekStart
-        return "\(name), \(week.phase.title)"
-    }
+    /// The date of the Monday and the phase, for example `14 Dec, Build`.
+    static func title(_ week: PlanWeekDiff) -> String { "\(DayText.dayMonth(week.weekStart)), \(week.phase.title)" }
 
     private func row(_ name: String, _ before: Double, _ after: Double, digits: Int = 0) -> CompareRow {
         CompareRow(

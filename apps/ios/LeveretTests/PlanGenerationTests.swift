@@ -1,5 +1,7 @@
 import Foundation
 import LeveretCore
+import Observation
+import Synchronization
 import Testing
 @testable import Leveret
 
@@ -100,17 +102,173 @@ import Testing
         }
     }
 
-    @Test func aChangeAfterTheDryRunGivesANewDryRun() async throws {
+    @Test func aConflictOfAWaitingEditStopsTheBuild() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            server.failures["PUT /scheduled-runs/"] = .status(503)
+            let run = try #require(model.scheduledRun(id: "alpha-wed"))
+            #expect(await model.setSkipped(true, run) == false)
+            server.failures = [:]
+            server.accounts["a"]?.scheduled[0].revision += 1
+            await model.startPlanBuild()
+            #expect(model.planBuild?.phase == .changedElsewhere)
+            #expect(server.count("POST /plan/generate") == 0)
+            await model.startPlanBuild()
+            #expect(preview(model) != nil)
+        }
+    }
+
+    @Test func anEditThatFailsWhileTheSheetIsOpenGoesBeforeTheApply() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            await model.startPlanBuild()
+            server.failures["PUT /scheduled-runs/"] = .status(503)
+            let run = try #require(model.scheduledRun(id: "alpha-wed"))
+            #expect(await model.setSkipped(true, run) == false)
+            await model.applyPlanBuild()
+            #expect(model.planBuild?.phase == .editsNotSent)
+            #expect(server.accounts["a"]?.plan?.generation == nil)
+            server.failures = [:]
+            await model.startPlanBuild()
+            await model.applyPlanBuild()
+            #expect(model.planBuild?.phase == .applied && model.scheduledRun(id: "alpha-wed")?.status == .skipped)
+        }
+    }
+
+    @Test func noEditAndNoOtherBuildStartsDuringTheApply() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            await model.startPlanBuild()
+            let run = try #require(model.scheduledRun(id: "alpha-wed"))
+            let race = try #require(model.trainingPlan?.goalRace)
+            server.hold("POST /plan/generate")
+            let apply = Task { await model.applyPlanBuild() }
+            try await server.holding("POST /plan/generate")
+            #expect(!model.canEdit(run) && !model.canEditPlan && !model.canSavePlan)
+            #expect(await model.setSkipped(true, run) == false)
+            #expect(await model.saveGoal(race) != .saved)
+            await model.startPlanBuild()
+            model.closePlanBuild()
+            #expect(server.count("POST /plan/generate") == 2)
+            #expect(server.count("PUT /scheduled-runs/") == 0 && server.count("PUT /plan") == 0)
+            server.release("POST /plan/generate")
+            await apply.value
+            #expect(model.planBuild?.phase == .applied && model.canEdit(run))
+        }
+    }
+
+    @Test func anOlderAnswerToAnApplyDoesNotReplaceANewerPlan() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            await model.startPlanBuild()
+            server.hold("POST /plan/generate")
+            let apply = Task { await model.applyPlanBuild() }
+            try await server.holding("POST /plan/generate")
+            server.accounts["a"]?.plan?.revision = 3
+            server.accounts["a"]?.plan?.goalRace?.name = "New goal"
+            await model.reloadPlan()
+            server.release("POST /plan/generate")
+            await apply.value
+            #expect(model.trainingPlan?.revision == 3 && model.trainingPlan?.goalRace?.name == "New goal")
+        }
+    }
+
+    /// The first generation gives a run on 23 December, and the rules then move one run and drop it.
+    private func withChangingRules(_ body: @MainActor (TestPhone, FakeServer) async throws -> Void) async throws {
+        try await withRacer { phone, server in
+            server.accounts["a"]?.scheduled = []
+            await phone.model.refresh()
+            await phone.model.startPlanBuild()
+            await phone.model.applyPlanBuild()
+            #expect(phone.model.schedule?.runs.map(\.id) == ["plan-2026-12-26", "plan-2026-12-28"])
+            server.accounts["a"]?.generated.removeFirst()
+            server.accounts["a"]?.generated[0].date = "2026-12-29"
+            try await body(phone, server)
+        }
+    }
+
+    private func watchRuns(_ model: LeveretPhoneModel) throws -> String {
+        String(decoding: try #require(model.watchPlan.outgoing?.runSetJSON), as: UTF8.self)
+    }
+
+    @Test func anApplyRemovesAndMovesRunsAlsoOnTheWatch() async throws {
+        try await withChangingRules { phone, server in
+            let model = phone.model
+            let first = try #require(model.watchPlan.outgoing)
+            await model.startPlanBuild()
+            #expect(preview(model)?.removed.map(\.id) == ["plan-2026-12-26"])
+            #expect(preview(model)?.changed.map(\.after.date) == ["2026-12-29"])
+            await model.applyPlanBuild()
+            #expect(model.schedule?.runs.map(\.date) == ["2026-12-29"])
+            let runs = try watchRuns(model)
+            #expect(!runs.contains("plan-2026-12-26") && runs.contains("sr.plan-2026-12-28.2") && runs.contains("2026-12-29"))
+            // The watch takes the documents only when they are later than the ones that it has.
+            struct Stamp: Decodable { let generatedAt: Int64 }
+            var order = WatchPlanOrder()
+            for documents in [first, try #require(model.watchPlan.outgoing)] {
+                let stamp = try JSONDecoder().decode(Stamp.self, from: try #require(documents.runSetJSON))
+                let isTaken = order.acceptContext(contextMs: documents.readAtMs, serverMs: stamp.generatedAt)
+                #expect(isTaken)
+            }
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func theWatchGetsThePlanAfterAFailedRead(closesSheet: Bool) async throws {
+        try await withChangingRules { phone, server in
+            let model = phone.model
+            await model.startPlanBuild()
+            server.failures = ["GET /runs/next": .status(503), "GET /prepared-runs": .status(503)]
+            await model.applyPlanBuild()
+            #expect(model.planBuild?.phase == .applied)
+            let old = try watchRuns(model)
+            #expect(old.contains("plan-2026-12-26"))
+            server.failures = [:]
+            if closesSheet {
+                model.closePlanBuild()
+            } else {
+                phone.network.update(connected: false, expensive: false)
+                phone.network.update(connected: true, expensive: false)
+            }
+            try await eventually("the new runs for the watch") { (try? watchRuns(model).contains("plan-2026-12-26")) == false }
+        }
+    }
+
+    @Test func aLateReadOfTheAccountDoesNotReachTheDemo() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            await model.startPlanBuild()
+            server.failures["POST /plan/generate"] = .answerLost
+            await model.applyPlanBuild()
+            model.closePlanBuild()
+            model.disconnect()
+            let (plan, runs) = (model.trainingPlan, model.schedule)
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(model.mode == .demo && model.trainingPlan == plan && model.schedule == runs)
+            #expect(phone.files(containing: "City Half").isEmpty)
+        }
+    }
+
+    @Test func aWeekHasTheDateOfItsMonday() {
+        let week = PlanWeekDiff(
+            weekStart: "2026-12-14", phase: .build, loadBefore: 0, loadAfter: 0, longKmBefore: 0, longKmAfter: 0, runsBefore: 0, runsAfter: 0,
+            kept: 0, fitnessRise: 0
+        )
+        #expect(GeneratedPlanView.title(week) == "14 Dec, Build")
+    }
+
+    @Test func aChangeAfterTheDryRunStopsTheApply() async throws {
         try await withRacer { phone, server in
             let model = phone.model
             await model.startPlanBuild()
             server.accounts["a"]?.scheduled.append(Sample.planned("other", on: "2026-12-26", name: "Alpha other"))
             await model.applyPlanBuild()
-            #expect(model.planBuild?.changedElsewhere == true)
-            #expect(preview(model)?.added.map(\.date) == ["2026-12-28"])
+            #expect(model.planBuild?.phase == .changedElsewhere)
             #expect(server.accounts["a"]?.plan?.generation == nil)
             // The week behind the sheet has the run of the other device.
             #expect(model.scheduledRun(id: "other") != nil)
+            await model.startPlanBuild()
+            #expect(preview(model)?.added.map(\.date) == ["2026-12-28"])
             await model.applyPlanBuild()
             #expect(model.planBuild?.phase == .applied)
         }
@@ -131,7 +289,7 @@ import Testing
             await model.startPlanBuild()
             server.failures["POST /plan/generate"] = .answerLost
             await model.applyPlanBuild()
-            #expect(model.planBuild?.phase == .failed)
+            #expect(model.planBuild?.phase == .notConfirmed)
             server.failures = [:]
             await model.startPlanBuild()
             #expect(preview(model)?.changesNoRun == true)
@@ -243,9 +401,122 @@ import Testing
             #expect(model.isTodayOpen)
             await model.loadSuggestions()
             #expect(model.suggestions == .loaded(TodaySuggestions(date: Sample.today, candidates: [candidate])))
-            #expect(await model.plan(PlanPick(sheet: UUID(), date: model.today, source: candidate.source)))
+            #expect(await model.addSuggestion(candidate, for: Sample.today))
             #expect(!model.isTodayOpen && model.suggestionRequest == nil)
             #expect(server.accounts["a"]?.scheduled.filter { $0.date == Sample.today }.map(\.source) == [Sample.easy])
+        }
+    }
+
+    private func todaySources(_ server: FakeServer) -> [WorkoutSource]? {
+        server.accounts["a"]?.scheduled.filter { $0.date == Sample.today }.map(\.source)
+    }
+
+    /// With `isStored`, the server has the first workout and only its answer is lost.
+    @Test(arguments: [true, false])
+    func aSecondPickTakesThePlaceOfAnUnconfirmedOne(isStored: Bool) async throws {
+        try await withCandidates { phone, server in
+            let model = phone.model
+            let other = WorkoutCandidate(source: Sample.long, workout: WorkoutTitle(name: "18 km long", family: .long))
+            server.failures["PUT /scheduled-runs/"] = isStored ? .answerLost : .status(503)
+            #expect(await model.addSuggestion(candidate, for: Sample.today) == false)
+            #expect(model.isTodayOpen)
+            server.failures = [:]
+            #expect(await model.addSuggestion(other, for: Sample.today))
+            #expect(todaySources(server) == [Sample.long] && model.planBanner == nil)
+            // No waiting edit is left that a build would send.
+            await model.startPlanBuild()
+            #expect(todaySources(server) == [Sample.long])
+            #expect(model.schedule?.runs.filter { $0.date == Sample.today }.count == 1)
+        }
+    }
+
+    @Test func aSecondPickNeedsAReadOfTheSchedule() async throws {
+        try await withCandidates { phone, server in
+            let model = phone.model
+            server.failures = ["PUT /scheduled-runs/": .answerLost, "GET /scheduled-runs": .status(503)]
+            #expect(await model.addSuggestion(candidate, for: Sample.today) == false)
+            #expect(await model.addSuggestion(candidate, for: Sample.today) == false)
+            #expect(server.count("PUT /scheduled-runs/") == 1)
+        }
+    }
+
+    @Test func aPickAfterAClosedBannerSeesTheStoredRun() async throws {
+        try await withCandidates { phone, server in
+            let model = phone.model
+            server.failures["PUT /scheduled-runs/"] = .answerLost
+            #expect(await model.addSuggestion(candidate, for: Sample.today) == false)
+            server.failures = [:]
+            model.dismissPlanBanner()
+            #expect(await model.addSuggestion(candidate, for: Sample.today) == false)
+            try await eventually("the run of today") { !model.isTodayOpen }
+            #expect(todaySources(server) == [Sample.easy])
+        }
+    }
+
+    @Test func aNewDayNeedsNewWorkouts() async throws {
+        try await withCandidates { phone, server in
+            let model = phone.model
+            server.accounts["a"]?.scheduled = []
+            await model.refresh()
+            await model.loadSuggestions()
+            phone.clock.advance(86_400)
+            #expect(model.suggestions == .idle)
+            #expect(await model.addSuggestion(candidate, for: Sample.today) == false)
+            #expect(server.accounts["a"]?.scheduled.isEmpty == true)
+            await model.loadSuggestions()
+            #expect(model.suggestions == .loaded(TodaySuggestions(date: "2026-12-23", candidates: [candidate])))
+        }
+    }
+
+    @Test func aNewDayRedrawsTheScreens() async throws {
+        try await withCandidates { phone, _ in
+            let model = phone.model
+            let isRedrawn = Mutex(false)
+            withObservationTracking { _ = model.today } onChange: { isRedrawn.withLock { $0 = true } }
+            model.dayMayHaveChanged()
+            #expect(isRedrawn.withLock { $0 })
+        }
+    }
+
+    @Test func otherSettingsAndAnotherPlanNeedNewWorkouts() async throws {
+        try await withCandidates { phone, server in
+            let model = phone.model
+            await model.loadSuggestions()
+            await model.refresh()
+            // A refresh without a change keeps the answer.
+            #expect(model.suggestions == .loaded(TodaySuggestions(date: Sample.today, candidates: [candidate])))
+            var settings = model.settings
+            settings.cpMode = .manual
+            settings.manualCpWatts = 330
+            #expect(await model.saveSettings(settings))
+            #expect(model.suggestions == .idle)
+            await model.loadSuggestions()
+            #expect(server.count("POST /workouts/today") == 2)
+            #expect(await model.saveGoal(Sample.race) == .saved)
+            #expect(model.suggestions == .idle)
+        }
+    }
+
+    @Test func anOlderAnswerDoesNotReplaceANewerOne() async throws {
+        try await withCandidates { phone, server in
+            let model = phone.model
+            server.hold("POST /workouts/today")
+            let first = Task { await model.loadSuggestions() }
+            try await server.holding("POST /workouts/today")
+            server.accounts["a"]?.candidates = []
+            await model.loadSuggestions()
+            server.release("POST /workouts/today")
+            await first.value
+            #expect(model.suggestions == .loaded(TodaySuggestions(date: Sample.today, candidates: [])))
+        }
+    }
+
+    @Test func aDayWithARecordedRunGetsNoWorkout() async throws {
+        try await withCandidates { phone, server in
+            #expect(phone.model.isTodayOpen)
+            server.accounts["a"]?.runs[0].localDate = Sample.today
+            await phone.model.refresh()
+            #expect(!phone.model.isTodayOpen && phone.model.suggestionRequest == nil)
         }
     }
 

@@ -47,6 +47,15 @@ public struct GoalRace: Codable, Hashable, Sendable {
         self.targetMinSec = targetMinSec
         self.targetMaxSec = targetMaxSec
     }
+
+    /// The middle of the goal range in seconds, as the server reads the goal.
+    public var targetSeconds: Double { Double(targetMinSec + targetMaxSec) / 2 }
+
+    /// The title of a card about the goal race: `Goal` and the name, or `Goal` alone for a race without a name of its own.
+    public var title: String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || name.lowercased() == "goal" ? "Goal" : "Goal: \(name)"
+    }
 }
 
 /// One week of the training block, from `PlanBlockWeek`.
@@ -137,6 +146,12 @@ public struct TrainingPlan: Codable, Hashable, Sendable {
         self.generation = generation
     }
 
+    /// `true` when this plan of the server can take the place of `stored`: no older revision replaces a newer one.
+    public func replaces(_ stored: TrainingPlan?) -> Bool {
+        guard let revision, let held = stored?.revision else { return true }
+        return revision > held
+    }
+
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         goalRace = try container.decodeIfPresent(GoalRace.self, forKey: .goalRace)
@@ -162,6 +177,15 @@ public struct TrainingPlanUpdate: Encodable, Hashable, Sendable {
         self.blockWeeks = blockWeeks
         self.adaptations = adaptations
         self.baseRevision = baseRevision
+    }
+
+    /// The update that starts from `plan` with another goal race, or with other weeks and adaptations.
+    ///
+    /// Each write of the plan takes its base revision here. Without a stored plan, the update has none.
+    public init(changing plan: TrainingPlan?) {
+        self.init(
+            goalRace: plan?.goalRace, blockWeeks: plan?.blockWeeks ?? [], adaptations: plan?.adaptations ?? [], baseRevision: plan?.revision
+        )
     }
 
     public func encode(to encoder: any Encoder) throws {

@@ -4,6 +4,7 @@ import SwiftUI
 /// The predicted time of the goal race against its target, or the predicted times of the standard distances.
 struct PredictionCard: View {
     @Environment(LeveretPhoneModel.self) private var model
+    @State private var showsGoal = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -17,6 +18,9 @@ struct PredictionCard: View {
                     SectionTitle(title: "Predictions")
                     if let race = document.goalRace { GoalRaceFacts(race: race) }
                     StandardPredictions(predictions: document.standard)
+                    if document.goalRace == nil {
+                        GlassPill("Add goal", systemImage: "flag") { showsGoal = true }.disabled(!model.canSavePlan)
+                    }
                 }
             } else {
                 SectionTitle(title: "Prediction")
@@ -31,6 +35,7 @@ struct PredictionCard: View {
             }
         }
         .leveretCard()
+        .sheet(isPresented: $showsGoal) { GoalSheet() }
     }
 }
 
@@ -55,7 +60,7 @@ private struct PredictionRefusalView: View {
 }
 
 /// The day of the goal race, the days until it, and its distance.
-private struct GoalRaceFacts: View {
+struct GoalRaceFacts: View {
     let race: GoalRace
 
     @Environment(LeveretPhoneModel.self) private var model
@@ -95,7 +100,7 @@ private struct GoalPredictionView: View {
     private static let needColumns = ["Now", "Target", "Gap"]
 
     var body: some View {
-        SectionTitle(title: "Goal: \(race.name)")
+        SectionTitle(title: race.title)
         GoalRaceFacts(race: race)
         AdaptiveRow {
             Readout(value: RunFormat.duration(seconds: goal.seconds), label: "Predicted", size: 28)
@@ -149,8 +154,8 @@ private struct GoalPredictionView: View {
 
     private var rangeSource: String {
         switch goal.rangeSource {
-        case .ownRaces: "Range from \(raceCount) races"
-        case .published: "Range from published error"
+        case .ownRaces: "Range from \(raceCount) \(raceCount == 1 ? "race" : "races")"
+        case .published: "Range from published studies"
         }
     }
 }

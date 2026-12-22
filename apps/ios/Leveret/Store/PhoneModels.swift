@@ -86,6 +86,15 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
         return run
     }
 
+    /// One text for the values of `runs` that a prediction follows from: the measured values and the race marks.
+    static func predictionDigest(_ runs: [RunRecord]) -> String {
+        PredictionFacts.digest(ofRuns: runs.map { run in
+            let powers = run.bestPowers.map { "\($0.durationSec):\($0.watts)" }.joined(separator: ",")
+            let values = [run.averagePowerW, run.maxPowerW, run.averageSpeedMps, run.elevationGainM].map { $0.map { "\($0)" } ?? "-" }
+            return "\(run.id) \(run.startedAt) \(run.day) \(run.durationSec) \(run.distanceM) \(values.joined(separator: " ")) \(powers) \(run.isRace == true)"
+        })
+    }
+
     /// The title for a person, with the rule of `runTitle` in `apps/web/src/app/format.ts`.
     ///
     /// A title that the runner set wins. A file name that a person chose stays without its extension.

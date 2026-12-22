@@ -104,8 +104,14 @@ public struct PredictionDocument: Codable, Hashable, Sendable {
         public init(raceCount: Int) { self.raceCount = raceCount }
     }
 
+    /// Where the critical power comes from.
+    public enum CpSource: String, Codable, Hashable, Sendable {
+        case manual, fitted
+    }
+
     public var version: Int
     public var cpWatts: Double?
+    public var cpSource: CpSource?
     public var refusal: PredictionRefusal?
     public var goalRace: GoalRace?
     /// The prediction for the goal race. Absent for a distance outside the model.
@@ -118,11 +124,12 @@ public struct PredictionDocument: Codable, Hashable, Sendable {
     public var backtest: Backtest
 
     public init(
-        version: Int = 1, cpWatts: Double? = nil, refusal: PredictionRefusal? = nil, goalRace: GoalRace? = nil, goal: RacePrediction? = nil,
-        target: PredictionTarget? = nil, standard: [RacePrediction] = [], history: [PredictionPoint] = [], backtest: Backtest = Backtest(raceCount: 0)
+        version: Int = 1, cpWatts: Double? = nil, cpSource: CpSource? = nil, refusal: PredictionRefusal? = nil, goalRace: GoalRace? = nil,
+        goal: RacePrediction? = nil, target: PredictionTarget? = nil, standard: [RacePrediction] = [], history: [PredictionPoint] = [], backtest: Backtest = Backtest(raceCount: 0)
     ) {
         self.version = version
         self.cpWatts = cpWatts
+        self.cpSource = cpSource
         self.refusal = refusal
         self.goalRace = goalRace
         self.goal = goal
@@ -143,6 +150,43 @@ public struct PredictionDocument: Codable, Hashable, Sendable {
         guard index > 0 else { return stored }
         return PredictionEffect(distanceM: history[index].distanceM, beforeSeconds: history[index - 1].seconds, afterSeconds: history[index].seconds)
     }
+}
+
+/// The facts that a prediction follows from: the goal race, a manual critical power, and the runs with their race marks.
+///
+/// A fitted critical power follows from the runs, so it is no fact of its own.
+public struct PredictionFacts: Codable, Hashable, Sendable {
+    public var goalRace: GoalRace?
+    public var manualCpWatts: Double?
+    /// The digest of the runs, from ``digest(ofRuns:)``.
+    public var runs: String
+
+    public init(goalRace: GoalRace?, manualCpWatts: Double?, runs: String) {
+        self.goalRace = goalRace
+        self.manualCpWatts = manualCpWatts
+        self.runs = runs
+    }
+
+    /// One text for the measured values and the race marks of all runs. The order of `runs` does not count.
+    public static func digest(ofRuns runs: [String]) -> String {
+        SHA256.hex(Data(runs.sorted().joined(separator: "\n").utf8))
+    }
+}
+
+/// A prediction with the facts that it belongs to. The phone stores both together.
+public struct StoredPrediction: Codable, Hashable, Sendable {
+    public let document: PredictionDocument
+    public let facts: PredictionFacts
+
+    /// Takes the goal race and the critical power from the answer of the server. `runs` is the digest of the runs
+    /// that the phone had when it sent the request.
+    public init(_ document: PredictionDocument, runs: String) {
+        self.document = document
+        facts = PredictionFacts(goalRace: document.goalRace, manualCpWatts: document.cpSource == .manual ? document.cpWatts : nil, runs: runs)
+    }
+
+    /// The prediction, or `nil` when it belongs to other facts than `present`.
+    public func document(for present: PredictionFacts) -> PredictionDocument? { facts == present ? document : nil }
 }
 
 /// The names of race distances.

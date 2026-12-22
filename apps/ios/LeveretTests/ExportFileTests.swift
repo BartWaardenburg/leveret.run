@@ -20,11 +20,44 @@ import Testing
             // No screen offers the file of the earlier account.
             #expect(!model.exports.isPresent(shared))
 
-            phone.clock.now += ExportFiles.lifetime - 60
+            phone.clock.advance(ExportFiles.lifetime - 60)
             model.exports.removeEarlier()
             #expect(exists(shared))
-            phone.clock.now += 61
+            phone.clock.advance(61)
             model.exports.removeEarlier()
+            #expect(!exists(shared))
+        }
+    }
+
+    /// The seconds that the runner sets the clock back or forward.
+    @Test(arguments: [-120.0, 3700, 90_000])
+    func aNewClockTimeRemovesNoFileInUse(seconds: Double) async throws {
+        try await withPhone { phone, _ in
+            await phone.signIn(as: "a")
+            let shared = try #require(await phone.model.exportAccount())
+            phone.model.signOut()
+            phone.clock.set(seconds)
+            phone.model.exports.removeEarlier()
+            #expect(exists(shared))
+            phone.clock.advance(ExportFiles.lifetime - 60)
+            phone.model.exports.removeEarlier()
+            #expect(exists(shared))
+            phone.clock.advance(61)
+            phone.model.exports.removeEarlier()
+            #expect(!exists(shared))
+        }
+    }
+
+    @Test func aStartWithAnEarlierClockKeepsAFileForOneMoreHour() async throws {
+        try await withPhone { phone, _ in
+            await phone.signIn(as: "a")
+            let shared = try #require(await phone.model.exportAccount())
+            phone.model.signOut()
+            phone.clock.set(-7200)
+            await phone.relaunch()
+            #expect(exists(shared))
+            phone.clock.advance(ExportFiles.lifetime + 1)
+            await phone.relaunch()
             #expect(!exists(shared))
         }
     }
@@ -65,7 +98,7 @@ import Testing
             await phone.relaunch()
             #expect(!phone.model.exports.isPresent(archive))
             #expect(!earlier.contains(where: exists))
-            phone.clock.now += ExportFiles.lifetime + 1
+            phone.clock.advance(ExportFiles.lifetime + 1)
             await phone.relaunch()
             #expect(!exists(archive))
             #expect(exists(other))

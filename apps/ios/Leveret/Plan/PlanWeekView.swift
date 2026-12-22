@@ -10,6 +10,7 @@ struct PlanWeekView: View {
         case plan(ScheduledRun)
         case adapt
         case build
+        case goal
 
         var id: String {
             switch self {
@@ -18,6 +19,7 @@ struct PlanWeekView: View {
             case let .plan(run): "plan-\(run.id)"
             case .adapt: "adapt"
             case .build: "build"
+            case .goal: "goal"
             }
         }
     }
@@ -37,6 +39,9 @@ struct PlanWeekView: View {
                 }
                 if let week = model.blockWeek(containing: monday) {
                     BlockWeekCard(week: week, total: model.trainingPlan?.blockWeeks.count ?? 0, onAdapt: { sheet = .adapt })
+                }
+                if model.trainingPlan != nil || model.planLoadState == .loaded {
+                    GoalCard(race: model.trainingPlan?.goalRace) { sheet = .goal }
                 }
                 if model.hasShownWeek {
                     days(model.planWeek(containing: monday))
@@ -82,6 +87,7 @@ struct PlanWeekView: View {
             case let .plan(run): PlanAndSendSheet(run: run)
             case .adapt: AdaptPlanSheet()
             case .build: BuildPlanSheet()
+            case .goal: GoalSheet()
             }
         }
         .removeDialog($removing)

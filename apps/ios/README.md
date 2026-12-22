@@ -105,14 +105,24 @@ The server holds the plan. The phone keeps the last answer in its cache, and it 
 - A write and a read can overlap. The phone keeps the highest revision of each run, and it reads the week again when the two answers do not agree.
 - `PlanEditsMigration` in `swift/LeveretCore` sends the plan edits of an earlier app version to the server one time. The edits stay on the phone when the server refuses one of them.
 
+### Goal race
+
+The Plan tab shows the goal race and opens `GoalSheet`. The prediction card and the build sheet open the same sheet when no goal race exists.
+
+- `GoalEntry` in `swift/LeveretCore` holds the rules of the form. It has the same distances and time formats as the web app.
+- `PUT /plan` sends the revision that the phone knows. After a conflict, the sheet keeps the typed values and shows them next to the newer goal.
+- The phone refuses a race date in the past before it sends a request.
+
 ### Build a plan
 
-`Build plan` asks the server for the plan to the goal race with `POST /plan/generate`. The web app sets the goal race.
+`Build plan` asks the server for the plan to the goal race with `POST /plan/generate`. `PlanBuild.Phase` holds the step of the build.
 
 1. The phone sends each waiting edit. When the server does not take one, the phone asks for no plan.
 2. The phone asks for a dry run and shows each week before and after. The server stores nothing.
-3. `Apply` sends the token of that dry run. When the plan changed, the server refuses the token, and the phone shows a new dry run.
+3. `Apply` sends the token of that dry run. During the write, the phone starts no other edit of the plan.
 4. After the write, the phone reads the week and the prepared runs again. The watch then gets the new runs.
+
+A conflict in step 1 or 3 stops the build and shows `Changed on another device`. `Retry` asks for a new dry run. The phone accepts a plan only when its revision is higher than the stored one.
 
 An edit of a run from the plan locks the run, so a new plan leaves it as it is. `Unlock` gives the run back to the plan.
 
@@ -120,15 +130,21 @@ An edit of a run from the plan locks the run, so a new plan leaves it as it is. 
 
 When today has no run, the Today tab shows the workouts of `POST /workouts/today`. Without a connection, it shows a rest day.
 
+- An answer belongs to one day, one plan and one set of settings. The phone hides it when one of them changes.
+- `Add` makes the identifier of the run from the day and the Today screen, not from the workout. Two picks then never add two runs.
+- After a lost answer, the phone reads the schedule before the next `Add`. The second workout replaces the first one.
+
 ## Prediction
 
-The phone does not calculate a prediction. It reads `GET /prediction` after the runs and keeps the answer in the cache of the account. The Fitness tab, the run review and the Fitness widget use this one document. The phone hides the document after a change of the runs or of the critical power setting, until it has a new one.
+The phone does not calculate a prediction. It reads `GET /prediction` after the runs and keeps the answer in the cache of the account. The Fitness tab, the run review and the Fitness widget use this one document.
+
+The cache stores the document with its `PredictionFacts`: the goal race, the manual critical power, and the runs. The phone shows the document only when these facts are equal to the present facts. This rule also applies after a start without a connection.
 
 ## Exports
 
 `ExportFiles` writes the GPX, CSV and account files in `tmp/exports/`, in one folder with a random name for each account session.
 
-A sign-out, a change of account and a new start end the folder. No screen offers a file from an ended folder. The phone removes the folder 1 hour after its end, or at the next start after that hour. The app cannot see the end of an AirDrop transfer, so a removal at the sign-out could break one.
+A sign-out, a change of account and a new start end the folder. No screen offers a file from an ended folder. The phone removes the folder 1 hour after its end, or at the next start after that hour. A change of the clock does not remove a folder early. The app cannot see the end of an AirDrop transfer, so a removal at the sign-out could break one.
 
 ## Watch link
 

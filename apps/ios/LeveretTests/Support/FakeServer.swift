@@ -21,8 +21,26 @@ struct FakeAccount {
     var prediction = PredictionDocument(refusal: .noCp)
     var candidates: [WorkoutCandidate] = []
 
-    /// The runs of the rules on the days without a run.
-    var addedByPlan: [ScheduledRun] { generated.filter { run in !scheduled.contains { $0.date == run.date } } }
+    /// The difference between the scheduled runs and the runs of the rules. A generation touches only its own runs without a lock.
+    var planChange: (added: [ScheduledRun], changed: [(before: ScheduledRun, after: ScheduledRun)], removed: [ScheduledRun]) {
+        let own = scheduled.filter { $0.origin == .plan && !$0.isLocked }
+        let removed = own.filter { run in !generated.contains { $0.id == run.id } }
+        let changed = own.compactMap { before in
+            generated.first { $0.id == before.id && ($0.date != before.date || $0.workout != before.workout) }.map { (before: before, after: $0) }
+        }
+        let taken = Set(scheduled.filter { run in !removed.contains { $0.id == run.id } }.map(\.date))
+        let added = generated.filter { run in !taken.contains(run.date) && !scheduled.contains { $0.id == run.id } }
+        return (added, changed, removed)
+    }
+
+    /// The prediction for the present goal race and critical power.
+    var servedPrediction: PredictionDocument {
+        var document = prediction
+        document.goalRace = plan?.goalRace
+        if plan?.goalRace == nil { (document.goal, document.target) = (nil, nil) }
+        if settings.cpMode == .manual { (document.cpWatts, document.cpSource) = (settings.manualCpWatts, .manual) }
+        return document
+    }
 
     /// The token of the present difference. A change of the plan or of a run gives another one.
     var planToken: String {
@@ -62,6 +80,8 @@ final class FakeServer: HTTPSending {
     var failures: [String: Failure] = [:]
     private(set) var requests: [FakeRequest] = []
     private var signIns = 0
+    /// The number of answers with the prepared runs. A later answer has a later time, as on the real server.
+    private var preparedAnswers = 0
     /// The keys whose next answer waits. The server computes the answer before it waits.
     private var holds: Set<String> = []
     private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
@@ -153,11 +173,14 @@ final class FakeServer: HTTPSending {
         case "GET /runs": return try json(["runs": account.runs])
         case "GET /runs/next": return (Data(#"{"version":1,"runs":[]}"#.utf8), 200)
         case "GET /prepared-runs":
-            return try json(PreparedAnswer(today: Sample.today, runs: account.scheduled.filter { $0.status == .planned }.map {
+            preparedAnswers += 1
+            return try json(PreparedAnswer(generatedAt: 1_797_930_000_000 + preparedAnswers, today: Sample.today, runs: account.scheduled.filter { $0.status == .planned }.map {
                 .init(id: "sr.\($0.id).\($0.revision)", scheduledRunId: $0.id, name: $0.name, date: $0.date, family: "easy")
             }))
-        case "GET /prediction": return try json(account.prediction)
-        case "POST /workouts/today": return try json(TodaySuggestions(date: Sample.today, candidates: account.candidates))
+        case "GET /prediction": return try json(account.servedPrediction)
+        case "POST /workouts/today":
+            let date = try JSONDecoder().decode(DayBody.self, from: request.body).date
+            return try json(TodaySuggestions(date: date, candidates: account.candidates))
         case "POST /plan/generate": return try generatePlan(request, account: &account)
         case "GET /fitness":
             let load = account.runs.reduce(0) { $0 + Double($1.durationSec) / 60 }
@@ -170,9 +193,20 @@ final class FakeServer: HTTPSending {
         case "GET /routes": return try json(["routes": account.routes])
         case "GET /settings": return try json(["settings": account.settings])
         case "PATCH /settings":
+            let patch = try JSONDecoder().decode(SettingsBody.self, from: request.body)
             account.settings.timeZone = TimeZone.current.identifier
+            if let mode = patch.cpMode { account.settings.cpMode = mode }
+            if let watts = patch.manualCpWatts { account.settings.manualCpWatts = watts }
             return try json(["settings": account.settings])
         case "GET /plan": return try json(TrainingPlanDocument(plan: account.plan))
+        case "PUT /plan":
+            let body = try JSONDecoder().decode(PlanBody.self, from: request.body)
+            guard body.baseRevision == nil || body.baseRevision == account.plan?.revision else { return (Data("{}".utf8), 409) }
+            account.plan = TrainingPlan(
+                goalRace: body.goalRace, blockWeeks: body.blockWeeks, adaptations: body.adaptations, updatedAt: 2, changeSeq: 2,
+                revision: (account.plan?.revision ?? 0) + 1, generation: account.plan?.generation.map { _ in PlanGeneration(stale: true) }
+            )
+            return try json(TrainingPlanDocument(plan: account.plan))
         case "GET /workouts": return (Data(#"{"workouts":[]}"#.utf8), 200)
         case "GET /workouts/catalogue": return (Data(#"{"templates":[]}"#.utf8), 200)
         case "GET /account/export": return (Data(#"{"version":1,"exportedAt":"2026-12-22T09:00:00.000Z","secret":"\#(user)"}"#.utf8), 200)
@@ -241,17 +275,34 @@ final class FakeServer: HTTPSending {
         guard var plan = account.plan else { return (Data(#"{"reason":"no-goal"}"#.utf8), 400) }
         let token = try JSONDecoder().decode(GenerateBody.self, from: request.body).applyToken
         guard token == nil || token == account.planToken else { return (Data("{}".utf8), 409) }
-        let added = account.addedByPlan
+        let change = account.planChange
         let present = account.planToken
         plan.generation = PlanGeneration(stale: false)
         if token != nil {
             plan.revision = (plan.revision ?? 0) + 1
             account.plan = plan
-            account.scheduled += added
+            account.scheduled.removeAll { run in change.removed.contains { $0.id == run.id } }
+            for (before, after) in change.changed {
+                guard let index = account.scheduled.firstIndex(where: { $0.id == before.id }) else { continue }
+                account.scheduled[index] = after
+                account.scheduled[index].revision = before.revision + 1
+            }
+            account.scheduled += change.added
         }
+        let line = { (run: ScheduledRun) in PlanRun(id: run.id, date: run.date, name: run.name) }
         return try json(GeneratedPlan(
-            applied: token != nil, applyToken: present, weeks: [], added: added.map { PlanRun(id: $0.id, date: $0.date, name: $0.name) }, plan: plan
+            applied: token != nil, applyToken: present, weeks: [], added: change.added.map(line),
+            changed: change.changed.map { PlanRunChange(before: line($0.before), after: line($0.after)) }, removed: change.removed.map(line), plan: plan
         ))
+    }
+
+    private struct DayBody: Decodable { let date: String }
+    private struct SettingsBody: Decodable { let cpMode: SettingsRecord.CpMode?; let manualCpWatts: Double? }
+    private struct PlanBody: Decodable {
+        let goalRace: GoalRace?
+        let blockWeeks: [PlanBlockWeek]
+        let adaptations: [PlanAdaptation]
+        let baseRevision: Int?
     }
 
     private struct GenerateBody: Decodable { let applyToken: String? }
@@ -261,7 +312,7 @@ final class FakeServer: HTTPSending {
         struct Run: Encodable { let id, scheduledRunId, name, date, family: String; let steps: [String] = [] }
 
         let version = 2
-        let generatedAt = 1_797_930_000_000
+        let generatedAt: Int
         let today: String
         let runs: [Run]
         let routes: [String] = []
