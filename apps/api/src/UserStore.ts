@@ -12,17 +12,16 @@ import {
   createStretch,
   deleteRoute,
   getAccountDeletion,
-  getPlan,
   getRecords,
   getSettings,
   listRoutes,
   listShoes,
   listStretches,
-  putPlan,
   setAccountDeletion,
   updateSettings,
   updateShoe,
 } from "./userStore/entities.ts";
+import { getPlan, putPlan } from "./userStore/plan.ts";
 import { getPrediction } from "./userStore/predictions.ts";
 import {
   applyScheduledRuns,

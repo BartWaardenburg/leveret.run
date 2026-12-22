@@ -5,7 +5,7 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { putPlan } from "../../src/userStore/entities.ts";
+import { putPlan } from "../../src/userStore/plan.ts";
 import type {
   RecordRunInput,
   SqlRow,
