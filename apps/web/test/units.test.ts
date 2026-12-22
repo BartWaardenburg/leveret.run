@@ -1,4 +1,5 @@
 import { describe, expect, it, layer } from "@effect/vitest";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpEffect from "effect/http/HttpEffect";
@@ -22,9 +23,11 @@ import {
   sampleRun,
   sampleSettings,
   sampleShoe,
+  sampleStretch,
   workoutRoutes,
   workoutRun,
 } from "./apiFake.ts";
+import { chartHost, dragSlots } from "./chartInput.ts";
 
 /** The answers of the API for a runner who chose miles. */
 const mileRoutes = {
@@ -117,6 +120,7 @@ describe("the pages of a runner who chose miles", () => {
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api).pipe(
+    Layer.provideMerge(chartHost),
     Layer.provideMerge(TestHost.layer()),
   );
 
@@ -130,6 +134,93 @@ describe("the stretches of a runner who chose miles", () => {
         const text = Locator.textOf(play.root.get(HtmlLocator.role("main")));
         expect(text).toContain(" mi, +");
         expect(text).not.toMatch(/\bkm\b/iu);
+      }),
+    );
+  });
+});
+
+describe("a new stretch of a runner who chose miles", () => {
+  const api = apiRoutes({
+    ...mileRoutes,
+    "POST /stretches": { status: 200, body: { version: 1, stretch: sampleStretch } },
+  });
+  const save = HtmlLocator.role("button", { name: "Save stretch" });
+  const distance = HtmlLocator.label("Distance (mi)");
+  const stretchPosts = () =>
+    bodiesOf(Arr.filter(posted(api), ({ url }) => Str.endsWith("/stretches")(url)));
+
+  layer(appTest("/prepare", api.layer), { buildPerTest: true })("/prepare", (it) => {
+    it.effect("takes the distance in miles and stores it in metres", () =>
+      Effect.gen(function* () {
+        const before = (yield* stretchPosts()).length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("tab", { name: "Stretches" }));
+        yield* play.click(HtmlLocator.role("button", { name: "New stretch" }));
+        yield* play.type(HtmlLocator.label("Name"), "Dike sprint");
+        yield* play.type(distance, "0");
+        yield* play.click(save);
+        yield* play
+          .expect(HtmlLocator.role("alert"))
+          .toHaveText("Distance must be a positive number of mi.");
+        yield* play.type(distance, "0.5");
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toExist();
+        expect(Arr.drop(yield* stretchPosts(), before)).toMatchObject([{ distanceM: 805 }]);
+      }),
+    );
+  });
+
+  layer(appTest(`/runs/${gpsRun.id}`, api.layer), { buildPerTest: true })("/runs/:runId", (it) => {
+    /** Saves a range of 250 m as a stretch, after a change of the distance when `typed` is a text. */
+    const saveRange = (typed: string | null) =>
+      Effect.gen(function* () {
+        const before = (yield* stretchPosts()).length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* dragSlots(play, 10, 50);
+        yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
+        yield* play.expect(distance).toHaveValue("0.16");
+        yield* play.type(HtmlLocator.label("Name"), "Dike climb");
+        if (typed !== null) {
+          yield* play.type(distance, typed);
+        }
+        yield* play.click(save);
+        yield* play.expect(HtmlLocator.role("status")).toExist();
+        return Arr.drop(yield* stretchPosts(), before);
+      });
+
+    it.effect("stores the metres of the range when the distance is unchanged", () =>
+      Effect.gen(function* () {
+        expect(yield* saveRange(null)).toMatchObject([{ distanceM: 250 }]);
+      }),
+    );
+
+    it.effect("stores a changed distance of a range in metres", () =>
+      Effect.gen(function* () {
+        expect(yield* saveRange("0.2")).toMatchObject([{ distanceM: 322 }]);
+      }),
+    );
+  });
+});
+
+describe("a shoe near its limit", () => {
+  const worn = {
+    ...sampleShoe,
+    startingKm: 0,
+    loggedKm: 399.6 * 1.609344,
+    limitKm: 400.4 * 1.609344,
+    retiredAt: null,
+  };
+  const api = apiRoutes({
+    ...mileRoutes,
+    "/shoes": { status: 200, body: { version: 1, shoes: [worn] } },
+  });
+
+  layer(appTest("/settings", api.layer))("/settings", (it) => {
+    it.effect("shows the same distance that is left in the table and in the foot", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const foot = Locator.textOf(play.root.get(Locator.className("rr-set-shoes-foot")));
+        expect(foot).toContain(": 0 mi to retirement");
       }),
     );
   });

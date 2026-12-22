@@ -41,6 +41,7 @@ import {
 } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
 import { ariaFlag, loading, readFailure } from "../../view.ts";
+import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 
 /** The box of a route map: a `div` around the map drawing. */
@@ -114,6 +115,9 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
           const parsed = routeFromGpx(text, file.name);
           if (!parsed.ok) {
             return RoutesMessage.FailedRoute({ reason: parsed.reason });
+          }
+          if (hasNoDistance(parsed.route)) {
+            return RoutesMessage.FailedRoute({ reason: NO_DISTANCE });
           }
           const payload = yield* withProfile(parsed.route);
           const { route } = yield* client.routes.create({ payload });

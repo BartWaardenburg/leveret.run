@@ -983,6 +983,7 @@ const inspectorSlot = (
             key: `sheet-${userId}-${summary.range.startSec}-${summary.range.endSec}`,
             props: {
               userId,
+              unit,
               runId: run.id,
               startedAt: run.startedAt,
               durationSec: summary.durationSec,

@@ -7,12 +7,14 @@
 import type { RunDetailDocument } from "@leveret/contract/Runs";
 import type { CreateStretchRequest } from "@leveret/contract/Stretches";
 import { elevationGainM } from "@leveret/models/Route";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { finite } from "./format.ts";
 import { typedNumber } from "./forms.ts";
 import { isoDate } from "./runStats.ts";
+import { distanceInput, typedMetres } from "./units.ts";
 
 /** A time range of a run, in whole seconds from the start. */
 export interface TimeRange {
@@ -136,19 +138,22 @@ export const rangeSummary = (detail: RunDetailDocument, range: TimeRange): Range
   };
 };
 
-/** The text fields of the Save as Stretch sheet. */
+/** The text fields of the Save as Stretch sheet, and the unit of the distance. */
 interface StretchDraft {
+  readonly unit: DistanceUnit;
   readonly name: string;
-  readonly distanceM: string;
+  readonly distance: string;
   readonly elevationGainM: string;
 }
 
 /** The draft of a new stretch from a range: no name, and the distance and gain of the range. */
 export const stretchDraft = (
   summary: Pick<RangeSummary, "distanceM" | "elevationGainM">,
+  unit: DistanceUnit,
 ): StretchDraft => ({
+  unit,
   name: "",
-  distanceM: summary.distanceM === null ? "" : String(Math.round(summary.distanceM)),
+  distance: distanceInput(summary.distanceM, unit),
   elevationGainM:
     summary.elevationGainM === null ? "0" : String(Math.round(summary.elevationGainM)),
 });
@@ -156,7 +161,16 @@ export const stretchDraft = (
 /** A value rounded to one decimal. */
 const tenths = (value: number): number => Math.round(value * 10) / 10;
 
-type StretchDraftField = "name" | "distanceM" | "elevationGainM";
+type StretchDraftField = "name" | "distance" | "elevationGainM";
+
+/**
+ * The metres of a draft. The input shows a rounded distance, so an unchanged
+ * input stores the whole metres of the range and not the shown number.
+ */
+const draftMetres = (draft: StretchDraft, rangeM: number | null): number | null =>
+  rangeM !== null && Str.trim(draft.distance) === distanceInput(rangeM, draft.unit)
+    ? Math.round(rangeM)
+    : typedMetres(draft.distance, draft.unit);
 
 /**
  * The `POST /stretches` request of a draft, with the range as the first
@@ -166,7 +180,7 @@ export const stretchFromRange = (
   draft: StretchDraft,
   summary: Pick<
     RangeSummary,
-    "durationSec" | "averagePowerW" | "averageHeartRateBpm" | "avgGradePct"
+    "distanceM" | "durationSec" | "averagePowerW" | "averageHeartRateBpm" | "avgGradePct"
   >,
   run: { readonly id: string; readonly startedAt: number },
 ):
@@ -176,12 +190,12 @@ export const stretchFromRange = (
   if (name === "") {
     return { ok: false, field: "name", reason: "Enter a name." };
   }
-  const distanceM = typedNumber(draft.distanceM);
+  const distanceM = draftMetres(draft, summary.distanceM);
   if (distanceM === null || distanceM <= 0) {
     return {
       ok: false,
-      field: "distanceM",
-      reason: "Distance must be a positive number of metres.",
+      field: "distance",
+      reason: `Distance must be a positive number of ${draft.unit}.`,
     };
   }
   const gain = typedNumber(draft.elevationGainM) ?? 0;
@@ -195,7 +209,7 @@ export const stretchFromRange = (
     ok: true,
     request: {
       name,
-      distanceM: Math.round(distanceM),
+      distanceM,
       elevationGainM: Math.round(gain),
       avgGradePct: summary.avgGradePct === null ? 0 : tenths(summary.avgGradePct),
       ...(date === null || summary.durationSec <= 0

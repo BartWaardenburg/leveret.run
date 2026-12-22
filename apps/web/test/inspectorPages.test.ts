@@ -167,7 +167,7 @@ describe("the range inspector of a run review", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Save as stretch" }));
         const sheet = HtmlLocator.role("region", { name: "Save as stretch" });
         yield* play.expect(sheet).toExist();
-        expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Distance (m)")))).toBe("250");
+        expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Distance (km)")))).toBe("0.25");
         expect(HtmlLocator.value(play.root.get(HtmlLocator.label("Gain (m)")))).toBe("6");
 
         yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));

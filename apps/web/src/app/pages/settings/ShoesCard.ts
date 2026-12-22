@@ -15,7 +15,7 @@ import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { type Checked, FormState, submitForm, typedNumber } from "../../forms.ts";
+import { type Checked, FormState, submitForm } from "../../forms.ts";
 import { compareTable } from "../../compareTable.ts";
 import { numberText, signedWhole } from "../../format.ts";
 import {
@@ -30,7 +30,7 @@ import {
 } from "../../leveret.ts";
 import { asUser } from "../../pageUser.ts";
 import { FAMILY_NAMES } from "../../runStats.ts";
-import { distanceNumber, UNIT_HEADS, unitOf } from "../../units.ts";
+import { distanceNumber, UNIT_HEADS, unitOf, typedMetres } from "../../units.ts";
 import { ariaFlag, loading, readFailure } from "../../view.ts";
 import { settingsTitle } from "./settingsView.ts";
 
@@ -149,8 +149,8 @@ const shoeProblem = (request: CreateShoeRequest, unit: DistanceUnit): string | n
 
 /** A typed distance in kilometres to the metre, as the API stores it, or `null` without a number. */
 const typedKm = (text: string, unit: DistanceUnit): number | null => {
-  const value = typedNumber(text);
-  return value === null ? null : Math.round(value * METRES_PER_UNIT[unit]) / METRES_PER_UNIT.km;
+  const metres = typedMetres(text, unit);
+  return metres === null ? null : metres / METRES_PER_UNIT.km;
 };
 
 /** The request of a filled form, or the reason that the form is not complete. */
@@ -251,7 +251,11 @@ const mileage = <M>(h: Html.H<M>, shoe: Shoe, unit: DistanceUnit) => {
   ];
 };
 
-/** The distance that is left as the runner reads it, with a true minus sign for a shoe over its limit. */
+/**
+ * The distance that is left as the runner reads it: the difference between
+ * the shown limit and the shown distance, so the three numbers agree. It has
+ * a true minus sign for a shoe over its limit.
+ */
 const leftText = (limit: number, total: number, unit: DistanceUnit): string => {
   const left = Number(shoeDistance(limit, unit)) - Number(shoeDistance(total, unit));
   return left < 0 ? signedWhole(left) : numberText(left);
@@ -510,9 +514,10 @@ const ordered = (shoes: ReadonlyArray<Shoe>): ReadonlyArray<Shoe> => [
   ...Arr.filter(shoes, (shoe) => shoe.retiredAt !== null),
 ];
 
-/** A shoe in use near its limit, with the km that are left. */
+/** A shoe in use near its limit, with its limit and the km that are left. */
 interface NearLimit {
   readonly shoe: Shoe;
+  readonly limit: number;
   readonly left: number;
 }
 
@@ -522,7 +527,7 @@ const nearestLimit = (shoes: ReadonlyArray<Shoe>): NearLimit | null => {
     shoe.retiredAt === null &&
     shoe.limitKm !== null &&
     mileageTone(totalKm(shoe) / shoe.limitKm) === "near"
-      ? Result.succeed({ shoe, left: shoe.limitKm - totalKm(shoe) })
+      ? Result.succeed({ shoe, limit: shoe.limitKm, left: shoe.limitKm - totalKm(shoe) })
       : Result.failVoid,
   );
   return Arr.reduce(near, null, (best: NearLimit | null, entry: NearLimit) =>
@@ -540,7 +545,9 @@ const shoesFoot = <M>(h: Html.H<M>, shoes: ReadonlyArray<Shoe>, unit: DistanceUn
       h.span(h.span(`${active} active`), " ", h.span(`${shoes.length - active} retired`)),
       near === null
         ? null
-        : h.b(`${shoeName(near.shoe)}: ${shoeDistance(near.left, unit)} ${unit} to retirement`),
+        : h.b(
+            `${shoeName(near.shoe)}: ${leftText(near.limit, totalKm(near.shoe), unit)} ${unit} to retirement`,
+          ),
     );
 };
 

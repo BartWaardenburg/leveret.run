@@ -70,6 +70,7 @@ import {
 } from "./builderState.ts";
 import { elevationStrip } from "./ElevationStrip.ts";
 import { builderRibbon } from "./PrepareRibbon.ts";
+import { hasNoDistance, NO_DISTANCE } from "./routeDistance.ts";
 import { exportDialog, type RouteExport, routeGpxFile } from "./routeExport.ts";
 import { routeMap, SHAPE_NAMES } from "./RoutesLibrary.ts";
 
@@ -160,12 +161,6 @@ class SaveDrawnRoute extends Command.Service<SaveDrawnRoute>()("leveret/SaveDraw
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
-
-/** The shortest route that saves, in metres. Waypoints on one point give a shorter one. */
-const MIN_ROUTE_M = 10;
-
-/** Tells if a route is too short to run, such as the line between waypoints on one point. */
-const hasNoDistance = (route: SnapRouteResponse): boolean => route.distanceM < MIN_ROUTE_M;
 
 /**
  * The answer for the current draft, or `null`. Each change of the draft
@@ -375,9 +370,6 @@ const mapMessage = (event: MapEvent): BuilderMessage => {
       return BuilderMessage.ChoseWaypoint({ id: event.id });
   }
 };
-
-/** The label of a draft whose route has no distance. */
-const NO_DISTANCE = "Route has no distance";
 
 /** The text of the status region: the state of the route update. */
 const statusText = (model: BuilderModel, unit: DistanceUnit): string => {

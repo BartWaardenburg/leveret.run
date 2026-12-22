@@ -1,3 +1,4 @@
+import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
 import { CreateStretchRequest } from "@leveret/contract/Stretches";
 import type { SavedRoute } from "@leveret/contract/Routes";
 import type { PersonalStretch, StretchAttempt } from "@leveret/contract/Stretches";
@@ -25,7 +26,14 @@ import {
   typedNumber,
 } from "../../forms.ts";
 import { clockText, numberText, signedWhole } from "../../format.ts";
-import { distanceNumber, distanceText, paceNumber, UNIT_HEADS, unitOf } from "../../units.ts";
+import {
+  distanceNumber,
+  distanceText,
+  paceNumber,
+  typedMetres,
+  UNIT_HEADS,
+  unitOf,
+} from "../../units.ts";
 import {
   GetSettings,
   LeveretClient,
@@ -40,10 +48,11 @@ import { asUser } from "../../pageUser.ts";
 import { ariaFlag, loading, readFailure } from "../../view.ts";
 import { routeMap } from "./RoutesLibrary.ts";
 
-/** The text fields of the new stretch form. */
+/** The text fields of the new stretch form, and the unit of the distance. */
 const StretchForm = Schema.Struct({
+  unit: DistanceUnitSchema,
   name: Schema.String,
-  distanceM: Schema.String,
+  distance: Schema.String,
   elevationGainM: Schema.String,
   avgGradePct: Schema.String,
 });
@@ -51,9 +60,16 @@ const StretchForm = Schema.Struct({
 type StretchForm = typeof StretchForm.Type;
 
 /** The field names of the form. */
-const FormField = Schema.Literals(["name", "distanceM", "elevationGainM", "avgGradePct"]);
+const FormField = Schema.Literals(["name", "distance", "elevationGainM", "avgGradePct"]);
 
-const EMPTY_FORM: StretchForm = { name: "", distanceM: "", elevationGainM: "", avgGradePct: "" };
+/** An empty form. It keeps its unit, so a change of the settings does not change a typed distance. */
+const emptyForm = (unit: DistanceUnit): StretchForm => ({
+  unit,
+  name: "",
+  distance: "",
+  elevationGainM: "",
+  avgGradePct: "",
+});
 
 const StretchesMessage = UiSchema.TaggedEnum({
   OpenedForm: {},
@@ -92,14 +108,14 @@ class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateStre
 /** The request of a filled form, or the reason that the form is not complete. */
 export const stretchRequest = (form: StretchForm): Checked<CreateStretchRequest> => {
   const name = Str.trim(form.name);
-  const distanceM = typedNumber(form.distanceM);
+  const distanceM = typedMetres(form.distance, form.unit);
   const elevationGainM = typedNumber(form.elevationGainM) ?? 0;
   const avgGradePct = typedNumber(form.avgGradePct) ?? 0;
   if (name === "") {
     return { ok: false, reason: "Enter a name." };
   }
   if (distanceM === null || distanceM <= 0) {
-    return { ok: false, reason: "Distance must be a positive number of metres." };
+    return { ok: false, reason: `Distance must be a positive number of ${form.unit}.` };
   }
   if (elevationGainM < 0) {
     return { ok: false, reason: "Gain cannot be negative." };
@@ -327,9 +343,9 @@ const stretchForm = (h: Html.H<StretchesMessage>, form: StretchForm, state: Form
       ),
       formInput(
         h,
-        { name: "distanceM", label: "Distance (m)", numeric: true },
-        form.distanceM,
-        (text) => StretchesMessage.UpdatedField({ field: "distanceM", text }),
+        { name: "distance", label: `Distance (${form.unit})`, numeric: true },
+        form.distance,
+        (text) => StretchesMessage.UpdatedField({ field: "distance", text }),
       ),
       formInput(
         h,
@@ -933,12 +949,17 @@ export const StretchesLibrary = Html.component({
   },
 })
   .make({
-    init: () => ({ form: EMPTY_FORM, state: FormState.Closed(), saved: null, chosen: null }),
+    init: () => ({ form: emptyForm("km"), state: FormState.Closed(), saved: null, chosen: null }),
     update: {
-      OpenedForm: ($) => $.evolve({ state: FormState.Open(), saved: null }),
+      OpenedForm: ($) =>
+        $.evolve({
+          state: FormState.Open(),
+          form: emptyForm(unitOf($.queries.settings)),
+          saved: null,
+        }),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
-      ClosedForm: ($) => $.evolve({ state: FormState.Closed(), form: EMPTY_FORM }),
+      ClosedForm: ($) => $.evolve({ state: FormState.Closed() }),
       SubmittedForm: ($) =>
         submitForm($.model.state, stretchRequest($.model.form), {
           ignore: () => $.evolve({}),
@@ -948,8 +969,7 @@ export const StretchesLibrary = Html.component({
             ),
           fail: (reason) => $.evolve({ state: FormState.Failed({ reason }) }),
         }),
-      SavedStretch: ($, { name }) =>
-        $.evolve({ state: FormState.Closed(), form: EMPTY_FORM, saved: name }),
+      SavedStretch: ($, { name }) => $.evolve({ state: FormState.Closed(), saved: name }),
       FailedStretch: ($, { reason }) => $.evolve({ state: FormState.Failed({ reason }) }),
       ChoseStretch: ($, { stretchId }) => $.evolve({ chosen: stretchId }),
     },

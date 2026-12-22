@@ -1,3 +1,4 @@
+import { DistanceUnit as DistanceUnitSchema } from "@leveret/contract/Settings";
 import { CreateStretchRequest } from "@leveret/contract/Stretches";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -11,14 +12,15 @@ import { asUser } from "../../pageUser.ts";
 import { stretchDraft, stretchFromRange } from "../../rangeInspector.ts";
 import { AppRoute } from "../../routes.ts";
 
-/** The text fields of the sheet. */
+/** The text fields of the sheet, and the unit of the distance. */
 const Draft = Schema.Struct({
+  unit: DistanceUnitSchema,
   name: Schema.String,
-  distanceM: Schema.String,
+  distance: Schema.String,
   elevationGainM: Schema.String,
 });
 
-const DraftField = Schema.Literals(["name", "distanceM", "elevationGainM"]);
+const DraftField = Schema.Literals(["name", "distance", "elevationGainM"]);
 
 /** The sheet state: open, saving, open with the reason of a failure, or saved with the name. */
 const SheetState = UiSchema.TaggedEnum({
@@ -47,7 +49,7 @@ const DISTANCE_FIELD = Html.ref("StretchSheetDistance", "input");
 const GAIN_FIELD = Html.ref("StretchSheetGain", "input");
 
 const fieldRef = (field: typeof DraftField.Type) =>
-  field === "name" ? NAME_FIELD : field === "distanceM" ? DISTANCE_FIELD : GAIN_FIELD;
+  field === "name" ? NAME_FIELD : field === "distance" ? DISTANCE_FIELD : GAIN_FIELD;
 
 const fieldValidation = (
   state: typeof SheetState.Type,
@@ -79,9 +81,10 @@ class CreateStretch extends Command.Service<CreateStretch>()("leveret/CreateRang
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** The props of the sheet: the run and the numbers of the selected range. */
+/** The props of the sheet: the run and the numbers of the selected range, and the unit of the settings. */
 const SheetProps = Schema.Struct({
   userId: Schema.String,
+  unit: DistanceUnitSchema,
   runId: Schema.String,
   startedAt: Schema.Finite,
   durationSec: Schema.Finite,
@@ -138,7 +141,7 @@ export const SaveStretchSheet = Html.component({
 })
   .make({
     init: ($) =>
-      $.set({ draft: stretchDraft($.props), state: SheetState.Open() }).run(
+      $.set({ draft: stretchDraft($.props, $.props.unit), state: SheetState.Open() }).run(
         HtmlCommand.focus(NAME_FIELD, () => Component.noop),
       ),
     update: {
@@ -190,11 +193,11 @@ export const SaveStretchSheet = Html.component({
                   ),
                   formInput(
                     h,
-                    { name: "distanceM", label: "Distance (m)", numeric: true },
-                    model.draft.distanceM,
-                    (text) => SheetMessage.UpdatedField({ field: "distanceM", text }),
+                    { name: "distance", label: `Distance (${model.draft.unit})`, numeric: true },
+                    model.draft.distance,
+                    (text) => SheetMessage.UpdatedField({ field: "distance", text }),
                     DISTANCE_FIELD,
-                    fieldValidation(model.state, "distanceM"),
+                    fieldValidation(model.state, "distance"),
                   ),
                   formInput(
                     h,

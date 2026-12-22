@@ -42,6 +42,13 @@ const LOOP_GPX = `<?xml version="1.0"?>
 <trkpt lat="52.0000" lon="5.0000"><ele>10</ele></trkpt>
 </trkseg></trk></gpx>`;
 
+/** A GPX track without elevations whose points are on one place. */
+const STILL_GPX = `<?xml version="1.0"?>
+<gpx version="1.1"><trk><name>Still</name><trkseg>
+<trkpt lat="52.0000" lon="5.0000"></trkpt>
+<trkpt lat="52.0000" lon="5.0000"></trkpt>
+</trkseg></trk></gpx>`;
+
 describe("the prepare page", () => {
   const api = apiRoutes({
     ...prepareRoutes,
@@ -123,6 +130,18 @@ describe("the prepare page", () => {
       }),
     );
 
+    it.effect("refuses a GPX file whose points are on one place, and sends nothing", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.change(HtmlLocator.label("Drop .gpx file or browse"), {
+          files: [new File([STILL_GPX], "still.gpx", { type: "application/gpx+xml" })],
+        });
+        yield* play.expect(HtmlLocator.role("alert")).toHaveText("Route has no distance");
+        expect(Arr.drop(sent(api, "POST"), before)).toStrictEqual([]);
+      }),
+    );
+
     it.effect("deletes a route only after the confirmation", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
@@ -150,7 +169,7 @@ describe("the prepare page", () => {
         expect(Arr.drop(sent(api, "POST"), before)).toStrictEqual([]);
 
         yield* play.type(HtmlLocator.label("Name"), "Dike sprint");
-        yield* play.type(HtmlLocator.label("Distance (m)"), "800");
+        yield* play.type(HtmlLocator.label("Distance (km)"), "0.8");
         yield* play.type(HtmlLocator.label("Gain (m)"), "6");
         yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved: Water tower climb");
@@ -572,14 +591,20 @@ describe("the form requests", () => {
   });
 
   it("checks a new stretch: a name, a positive distance and a gain of 0 or more", () => {
-    const form = { name: "Bridge", distanceM: "400", elevationGainM: "", avgGradePct: "2.5" };
+    const form = {
+      unit: "km" as const,
+      name: "Bridge",
+      distance: "0.4",
+      elevationGainM: "",
+      avgGradePct: "2.5",
+    };
     expect(stretchRequest(form)).toStrictEqual({
       ok: true,
       request: { name: "Bridge", distanceM: 400, elevationGainM: 0, avgGradePct: 2.5 },
     });
-    expect(stretchRequest({ ...form, distanceM: "0" })).toStrictEqual({
+    expect(stretchRequest({ ...form, distance: "0" })).toStrictEqual({
       ok: false,
-      reason: "Distance must be a positive number of metres.",
+      reason: "Distance must be a positive number of km.",
     });
     expect(stretchRequest({ ...form, elevationGainM: "-3" })).toStrictEqual({
       ok: false,

@@ -10,6 +10,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { clockText, numberText } from "./format.ts";
+import { typedNumber } from "./forms.ts";
 
 /** The unit of a column of distances, as its head shows it. */
 export const UNIT_HEADS: Readonly<Record<DistanceUnit, string>> = { km: "Km", mi: "Mi" };
@@ -46,6 +47,16 @@ export const distanceText = (
 /** A distance without a trailing `.0`, such as `5` or `3.1`. */
 export const shortDistance = (metres: number, unit: DistanceUnit): string =>
   String(Number(distanceNumber(metres, unit, 1)));
+
+/** A distance as the text of an input in the unit, such as `0.16`, or an empty text without one. */
+export const distanceInput = (metres: number | null, unit: DistanceUnit): string =>
+  metres === null ? "" : String(Number(distanceNumber(metres, unit)));
+
+/** A typed distance in the unit as whole metres, as the API stores it, or `null` without a number. */
+export const typedMetres = (text: string, unit: DistanceUnit): number | null => {
+  const value = typedNumber(text);
+  return value === null ? null : Math.round(value * METRES_PER_UNIT[unit]);
+};
 
 /** A pace in seconds per kilometre as seconds per unit, or `null` for a missing pace. */
 export const paceIn = (secPerKm: number | null, unit: DistanceUnit): number | null =>
