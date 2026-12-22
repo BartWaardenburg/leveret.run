@@ -590,8 +590,7 @@ final class WatchModel {
     private static let phoneAccountKey = "run.leveret.watch.phoneAccount"
 
     private static func loadPhoneAccount() -> WatchPhoneAccount {
-        UserDefaults.standard.data(forKey: phoneAccountKey)
-            .flatMap { try? JSONDecoder().decode(WatchPhoneAccount.self, from: $0) } ?? WatchPhoneAccount()
+        WatchPhoneAccount(stored: UserDefaults.standard.data(forKey: phoneAccountKey))
     }
 
     private static func storePhoneAccount(_ account: WatchPhoneAccount) {

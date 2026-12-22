@@ -193,3 +193,25 @@ import Testing
         #expect(copy.acceptedAtMs == 501)
     }
 }
+
+/// A record that does not decode must not show the plan of an account that left the phone.
+@Test(arguments: [#"{"hidesPlan":true}"#, #"{"linked":"a","hidesPlan":true}"#, #"{"linked":"a","presence":"new"}"#, "{", "[]"])
+func anOldOrDamagedPhoneAccountKeepsThePlanHidden(text: String) {
+    var account = WatchPhoneAccount(stored: Data(text.utf8))
+    account.link(owner: "a")
+    #expect(account.hidesPlan)
+    var other = account
+    #expect(other.receive(contextAccount: "b", owner: "a") == .removePlan)
+    #expect(other.presence == .other)
+    #expect(account.receive(contextAccount: "a", owner: "a") == .apply)
+    #expect(account.hidesPlan == false)
+}
+
+@Test func aStoredPhoneAccountKeepsItsState() throws {
+    #expect(WatchPhoneAccount(stored: nil).hidesPlan == false)
+    #expect(WatchPhoneAccount(stored: Data(#"{"linked":"a","hidesPlan":false}"#.utf8)).hidesPlan == false)
+    var account = WatchPhoneAccount()
+    _ = account.receive(contextAccount: "a", owner: "a")
+    _ = account.receive(contextAccount: "b", owner: "a")
+    #expect(try WatchPhoneAccount(stored: JSONEncoder().encode(account)) == account)
+}

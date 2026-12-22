@@ -159,6 +159,38 @@ public struct WatchPhoneAccount: Codable, Hashable, Sendable {
 
     public init() {}
 
+    private enum CodingKeys: String, CodingKey {
+        case linked
+        case presence
+    }
+
+    private enum OldKeys: String, CodingKey {
+        case hidesPlan
+    }
+
+    /// The stored account, or a new one when `data` is `nil`. Data that does not decode hides the plan until the
+    /// next context, because the plan can belong to an account that left the phone.
+    public init(stored data: Data?) {
+        guard let data else { return }
+        if let account = try? JSONDecoder().decode(Self.self, from: data) {
+            self = account
+        } else {
+            presence = .signedOut
+        }
+    }
+
+    /// Reads also a record with `hidesPlan` in place of `presence`.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        linked = try container.decodeIfPresent(String.self, forKey: .linked)
+        if container.contains(.presence) {
+            presence = try container.decode(Presence.self, forKey: .presence)
+        } else {
+            let hidesPlan = try decoder.container(keyedBy: OldKeys.self).decode(Bool.self, forKey: .hidesPlan)
+            presence = hidesPlan ? .signedOut : .owner
+        }
+    }
+
     /// `true` after the phone left the account of the watch.
     public var hidesPlan: Bool { presence != .owner }
 
@@ -172,7 +204,8 @@ public struct WatchPhoneAccount: Codable, Hashable, Sendable {
             presence = .owner
             return .apply
         }
-        guard linked == owner else { return .ignore }
+        // A hidden plan shows that the two had one account, also when the record lost its name.
+        guard linked == owner || hidesPlan else { return .ignore }
         let next: Presence = contextAccount.isEmpty ? .signedOut : .other
         guard next != presence else { return .ignore }
         presence = next
@@ -185,8 +218,9 @@ public struct WatchPhoneAccount: Codable, Hashable, Sendable {
     /// account, so only a context shows the plan again.
     public mutating func link(owner: String) {
         guard linked != owner else { return }
+        // A hidden plan without a name comes from an old or damaged record. It stays hidden.
+        if linked != nil { presence = .owner }
         linked = owner
-        presence = .owner
     }
 }
 
