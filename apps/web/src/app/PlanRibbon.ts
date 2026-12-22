@@ -11,7 +11,16 @@ import { Html } from "effect/ui/html";
 import { clockSubscription } from "./clock.ts";
 import { effectiveCp } from "./criticalPower.ts";
 import { clockText, numberText } from "./format.ts";
-import { GetFitness, GetPlan, GetSettings, ListRuns, userQueryArgs } from "./leveret.ts";
+import {
+  GetFitness,
+  GetPlan,
+  GetSettings,
+  ListRuns,
+  shownRuns,
+  shownSettings,
+  shownValue,
+  userQueryArgs,
+} from "./leveret.ts";
 import { daysBetween, isoDateOf, predictRace, RACE_NAMES, raceDistanceOf } from "./plan.ts";
 import { PlanSave, type PlanSaveState } from "./planSave.ts";
 
@@ -144,12 +153,10 @@ export const PlanRibbon = Html.component({
     },
     subscriptions: () => [clockSubscription((now) => PlanRibbonMessage.ReadClock({ now }))],
     view: (h, model) => {
-      const plan = AsyncResult.isSuccess(h.queries.plan) ? h.queries.plan.value.plan : null;
-      const runs = AsyncResult.isSuccess(h.queries.runs) ? h.queries.runs.value.runs : null;
-      const fitness = AsyncResult.isSuccess(h.queries.fitness) ? h.queries.fitness.value : null;
-      const settings = AsyncResult.isSuccess(h.queries.settings)
-        ? h.queries.settings.value.settings
-        : null;
+      const plan = shownValue(h.queries.plan)?.plan ?? null;
+      const runs = shownRuns(h.queries.runs);
+      const fitness = shownValue(h.queries.fitness);
+      const settings = shownSettings(h.queries.settings);
       const values = planReadouts(
         shownPlan(plan, h.reads.save),
         runs,

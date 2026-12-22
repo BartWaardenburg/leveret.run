@@ -13,19 +13,24 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { effectiveCp } from "../criticalPower.ts";
-import { finite, numberText, unitsSample } from "../format.ts";
+import { finite, numberText } from "../format.ts";
+import { unitsSample } from "../units.ts";
 import {
   GetFitness,
   GetSettings,
+  isOld,
+  keptResult,
   LeveretClient,
   ListRuns,
-  writeFailureText,
-  userQueryArgs,
   SettingsTag,
+  shownValue,
+  userQueryArgs,
+  writeFailureText,
 } from "../leveret.ts";
+import { asUser } from "../pageUser.ts";
 import { AppRoute } from "../routes.ts";
 import { criticalPowerFit } from "../runStats.ts";
-import { ariaFlag, loading, readFailure } from "../view.ts";
+import { ariaFlag, loading, oldBanner, readFailure } from "../view.ts";
 import { AccountCard } from "./settings/AccountCard.ts";
 import { McpTokensCard } from "./settings/McpTokensCard.ts";
 import { segmented, settingsTitle } from "./settings/settingsView.ts";
@@ -80,13 +85,14 @@ class UpdateSettings extends Command.Service<UpdateSettings>()("leveret/UpdateSe
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ patch }) =>
+      return ({ userId, patch }) =>
         client.settings.update({ payload: patch }).pipe(
           Effect.match({
             onSuccess: (document) => SettingsMessage.SavedSettings({ document }),
             onFailure: (error) =>
               SettingsMessage.FailedSettings({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -340,8 +346,10 @@ const fittedWPrimeKj = (
   fittedCp: number | null,
   runs: AsyncResult.AsyncResult<RunListDocument, unknown>,
 ): number | null => {
-  if (finite(fittedCp) === null || !AsyncResult.isSuccess(runs)) return null;
-  return criticalPowerFit(runs.value.runs)?.wPrimeKj ?? null;
+  const loaded = shownValue(runs);
+  return finite(fittedCp) === null || loaded === null
+    ? null
+    : (criticalPowerFit(loaded.runs)?.wPrimeKj ?? null);
 };
 
 /** The CP of the header, with the W′ of the fit when there is one. */
@@ -398,12 +406,9 @@ export const SettingsPage = Html.component({
     },
     head: () => [Head.title("Settings")],
     view: (h, model) => {
-      const fittedCp = AsyncResult.isSuccess(h.queries.fitness)
-        ? h.queries.fitness.value.latestCpWatts
-        : null;
-      const settingsValue = AsyncResult.isSuccess(h.queries.settings)
-        ? withPending(h.queries.settings.value.settings, model.pending)
-        : null;
+      const fittedCp = shownValue(h.queries.fitness)?.latestCpWatts ?? null;
+      const saved = shownValue(h.queries.settings);
+      const settingsValue = saved === null ? null : withPending(saved.settings, model.pending);
       const cpWatts =
         settingsValue === null ? null : (effectiveCp(settingsValue, fittedCp)?.watts ?? null);
       const wPrimeKj = fittedWPrimeKj(fittedCp, h.queries.runs);
@@ -433,7 +438,8 @@ export const SettingsPage = Html.component({
                   .children(h.span.attr("aria-hidden", "true"), cpStatusText(cpWatts, wPrimeKj)),
           ),
         tabList(h, model.tab),
-        AsyncResult.match(h.queries.settings, {
+        oldBanner(h, [h.queries.settings, h.queries.fitness, h.queries.runs]),
+        AsyncResult.match(keptResult(h.queries.settings), {
           onInitial: () => loading(h),
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) => {
@@ -456,6 +462,7 @@ export const SettingsPage = Html.component({
                       cpMode: value.settings.cpMode,
                       manualCpWatts: value.settings.manualCpWatts,
                       fittedCp,
+                      old: isOld(h.queries.settings) || isOld(h.queries.fitness),
                     },
                   }),
                 ),

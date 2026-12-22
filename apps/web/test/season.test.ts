@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -38,7 +39,7 @@ const CP_TABLE = HtmlLocator.role("table", { name: "Critical power" });
 
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api).pipe(
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api).pipe(
     Layer.provideMerge(TestHost.layer()),
   );
 
@@ -308,7 +309,12 @@ describe("the season on the test host", () => {
         yield* play.expect(HtmlLocator.role("heading", { name: "No runs yet" })).toExist();
         yield* play.expect(HtmlLocator.role("link", { name: "Import FIT files" })).toExist();
         yield* play.expect(HtmlLocator.role("link", { name: "Pair Watch" })).toExist();
-        yield* play.expect(HtmlLocator.role("list", { name: "Getting started" })).toExist();
+        const steps = play.root.get(HtmlLocator.role("list", { name: "Getting started" }));
+        expect(
+          Arr.map(Locator.all(steps, Locator.tag("li")), (step) => Locator.textOf(step)),
+        ).toStrictEqual(["1Import your runs", "2Pair your Watch", "3Run your first workout"]);
+        const empty = play.root.get(Locator.attr("data-state", "empty"));
+        expect(Locator.all(empty, Locator.tag("p"))).toStrictEqual([]);
         yield* play.expect(HtmlLocator.role("search", { name: "Filter runs" })).toBeAbsent();
       }),
     );

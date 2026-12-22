@@ -15,6 +15,9 @@ const FIELD_FOCUS = "0 0 0 1.5px var(--color-olive), 0 0 0 4px #56633F24";
 const MICRO =
   "font-size: 10px; font-weight: 500; letter-spacing: 0.08em; line-height: 12px; text-transform: uppercase;";
 
+/** The smallest width of the streams chart, in pixels. A narrower card scrolls the chart sideways. */
+const STREAMS_MIN_WIDTH = 720;
+
 export const reviewStyle = `
 .rr-review { gap: 12px; }
 .rr-review .rr-rv-micro { color: var(--color-label); ${MICRO} }
@@ -86,6 +89,8 @@ export const reviewStyle = `
 .rr-rv-compare-head .rr-card-title { color: var(--color-ink); font-size: 10px; font-weight: 600; }
 .rr-rv-compare-head .rr-card-title a { color: inherit; }
 .rr-rv-compare-unit { color: var(--color-label); ${MICRO} }
+.rr-rv-compare tr[data-tone="good"] td:last-child { color: var(--color-olive); font-weight: 600; }
+.rr-rv-compare tr[data-tone="bad"] td:last-child { color: var(--color-deep-heather); font-weight: 600; }
 .rr-rv-compare-rows { width: 100%; border-collapse: collapse; }
 .rr-rv-compare-rows tr { height: 24px; }
 .rr-rv-compare-rows tbody tr { border-top: 1px solid var(--color-hairline); }
@@ -123,8 +128,16 @@ export const reviewStyle = `
 .rr-rv-route-side svg[data-elevation] { display: block; width: 100%; max-width: 360px; height: auto; }
 .rr-rv-elevation { display: flex; flex-direction: column; gap: 6px; }
 
-.rr-rv-streams { padding: 13px 16px 12px; }
-.rr-rv-streams-body { min-width: 720px; }
+.rr-rv-streams { padding: 13px 16px 12px; container: streams / inline-size; }
+.rr-rv-streams-body { min-width: ${STREAMS_MIN_WIDTH}px; }
+.rr-rv-touch { display: none; }
+/* The chart is wider than its viewport here: a finger pans it, until the toggle gives the horizontal drag to the chart. */
+@container streams (width < ${STREAMS_MIN_WIDTH}px) {
+  .rr-rv-streams-body[data-touch="pan"] .rr-chart-select { touch-action: pan-x pan-y pinch-zoom; }
+  @media (any-pointer: coarse) {
+    .rr-rv-touch { display: inline-flex; align-items: center; }
+  }
+}
 .rr-rv-streams .rr-aligned { margin-bottom: 0; }
 .rr-rv-streams .rr-chart { position: relative; margin: 0; }
 .rr-rv-streams .rr-chart svg { display: block; width: 100%; height: auto; }

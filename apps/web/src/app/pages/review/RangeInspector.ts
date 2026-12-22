@@ -1,16 +1,18 @@
 /**
  * The range inspector of a run review: the messages of the selection and
- * the sticky strip with the numbers of the selected range and the trim
+ * the strip with the numbers of the selected range and the trim
  * confirmation.
  */
 import { RunDetailDocument } from "@leveret/contract/Runs";
 import { MIN_TRIM_DURATION_SEC } from "@leveret/models/Trim";
 import { icon } from "@leveret/ui/components/icons";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Schema from "effect/Schema";
 import { UiSchema } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { compareTable } from "../../compareTable.ts";
-import { clockText, kilometres, numberText } from "../../format.ts";
+import { clockText, numberText } from "../../format.ts";
+import { distanceNumber, paceNumber } from "../../units.ts";
 import type { RangeSummary } from "../../rangeInspector.ts";
 
 /**
@@ -20,6 +22,8 @@ import type { RangeSummary } from "../../rangeInspector.ts";
 export const ReviewMessage = UiSchema.TaggedEnum({
   SelectedRange: { startSeconds: Schema.Finite, endSeconds: Schema.Finite },
   ClearedRange: {},
+  FinishedRange: {},
+  ToggledTouch: {},
   OpenedSheet: {},
   ClosedSheet: {},
   ExportedGpx: {},
@@ -78,7 +82,12 @@ const cutText = (seconds: number): string =>
  * The trim confirmation: the duration before and after, the note that the
  * API keeps the original recording, and the Apply trim and Cancel actions.
  */
-const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim: TrimView) => {
+const trimConfirmation = (
+  h: Html.H<ReviewMessage>,
+  summary: RangeSummary,
+  trim: TrimView,
+  old: boolean,
+) => {
   const applying = trim.state === "applying";
   return h.div
     .class("rr-confirm", "rr-trim-confirm")
@@ -105,7 +114,7 @@ const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim:
         h.button
           .attr("type", "button")
           .class("rr-button", "rr-button-sm")
-          .disabled(applying)
+          .disabled(old || applying)
           .on("click", ReviewMessage.ConfirmedTrim())
           .children(applying ? "Trimming" : "Apply trim"),
         h.button
@@ -119,20 +128,25 @@ const trimConfirmation = (h: Html.H<ReviewMessage>, summary: RangeSummary, trim:
 };
 
 /**
- * The sticky strip of a selected range, as the Paper range inspector draws
+ * The strip of a selected range, as the Paper range inspector draws
  * it: the distance, time, pace, power, heart rate, efficiency and cadence
  * on a paper strip, then the span with the Clear, Trim to selection and
  * Save as Stretch actions. Trim to selection opens a confirmation with
- * the new duration. A range under 10 seconds cannot be a trim. Escape in the strip clears the range. A range without a distance
- * at its first or last sample has no distance, no pace and no stretch, and
- * the strip says so. The strip stays in the page flow while the stretch
- * sheet below it is open, so the sheet is not hidden behind the strip.
+ * the new duration. A range under 10 seconds cannot be a trim. Escape in the
+ * strip clears the range. A range without a distance at its first or last
+ * sample has no distance, no pace and no stretch, and the strip says so. A
+ * range of an `old` run starts no trim and no stretch, because the last read
+ * failed and the run can have another timeline now. `data-sheet` keeps the
+ * strip in the page flow while the stretch sheet below it is open, so the
+ * sheet is not behind the strip.
  */
 export const selectionStrip = (
   h: Html.H<ReviewMessage>,
   summary: RangeSummary,
   sheetOpen: boolean,
   trim: TrimView,
+  unit: DistanceUnit,
+  old: boolean,
 ): Section => {
   const hasDistance = summary.distanceM !== null && summary.distanceM > 0;
   return h.section
@@ -147,9 +161,9 @@ export const selectionStrip = (
       h.dl
         .class("rr-selection-cells")
         .children(
-          readout(h, "Selected", numberText(kilometres(summary.distanceM), 2), "km"),
+          readout(h, "Selected", distanceNumber(summary.distanceM, unit), unit),
           readout(h, "Time", clockText(summary.durationSec), ""),
-          readout(h, "Pace", clockText(summary.paceSecPerKm), "/km"),
+          readout(h, "Pace", paceNumber(summary.paceSecPerKm, unit), `/${unit}`),
           readout(h, "Power", numberText(summary.averagePowerW), "W"),
           readout(h, "HR", numberText(summary.averageHeartRateBpm), "bpm"),
           readout(h, "Efficiency", numberText(efficiencyOf(summary), 2), "W/bpm"),
@@ -171,7 +185,7 @@ export const selectionStrip = (
               "aria-expanded": trim.state === "idle" ? "false" : "true",
             })
             .class("rr-button", "rr-button-quiet", "rr-button-sm")
-            .disabled(!canTrim(summary) || trim.state === "applying")
+            .disabled(old || !canTrim(summary) || trim.state === "applying")
             .on(
               "click",
               trim.state === "idle" ? ReviewMessage.AskedTrim() : ReviewMessage.CancelledTrim(),
@@ -180,12 +194,12 @@ export const selectionStrip = (
           h.button
             .attrs({ type: "button", "aria-expanded": sheetOpen ? "true" : "false" })
             .class("rr-button", "rr-button-sm")
-            .disabled(!hasDistance)
+            .disabled(!hasDistance || (old && !sheetOpen))
             .on("click", sheetOpen ? ReviewMessage.ClosedSheet() : ReviewMessage.OpenedSheet())
             .children(icon(h, "plus", 14), "Save as stretch"),
         ),
       ),
-      trim.state === "idle" ? null : trimConfirmation(h, summary, trim),
+      trim.state === "idle" ? null : trimConfirmation(h, summary, trim, old),
       trim.failure === null
         ? null
         : h.p.attr("role", "alert").class("rr-alert", "rr-selection-note").children(trim.failure),

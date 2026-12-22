@@ -9,6 +9,7 @@ import { Html } from "effect/ui/html";
 import { type EffectiveCp, effectiveCp } from "../../criticalPower.ts";
 import { numberText } from "../../format.ts";
 import { GetSettings, LeveretClient, SettingsTag, writeFailureText } from "../../leveret.ts";
+import { asUser } from "../../pageUser.ts";
 import { SavedZones } from "../../savedZones.ts";
 import { ariaFlag } from "../../view.ts";
 import {
@@ -50,12 +51,13 @@ class UpdateCpSettings extends Command.Service<UpdateCpSettings>()("leveret/Upda
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ patch }) =>
+      return ({ userId, patch }) =>
         client.settings.update({ payload: patch }).pipe(
           Effect.match({
             onSuccess: (document) => ZonesMessage.SavedCp({ document }),
             onFailure: (error) => ZonesMessage.FailedCp({ reason: writeFailureText(error) }),
           }),
+          asUser(userId),
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -211,7 +213,7 @@ const zoneTable = (
 ) =>
   h.div
     .class("rr-table-wrap")
-    .attrs({ tabindex: "0", role: "region", "aria-label": "Power zones" })
+    .attrs({ tabindex: "0", role: "region", "aria-label": "Zone limits" })
     .children(
       h.table
         .class("rr-set-zone-table")
@@ -469,7 +471,8 @@ const zoneActions = (h: Html.H<ZonesMessage>, changed: boolean, valid: boolean) 
  * wide. The draft keeps each boundary in percent of CP, so a change of the
  * unit changes no boundary. The API stores no custom zones, so a save keeps
  * the boundaries for the browser session. The CP mode and the manual CP
- * save at once with `PATCH /settings`.
+ * save at once with `PATCH /settings`. `old` tells that the CP is older than
+ * its last read. A boundary in watts depends on the CP, so no save runs then.
  */
 export const ZonesEditor = Html.component({
   name: "ZonesEditor",
@@ -478,6 +481,7 @@ export const ZonesEditor = Html.component({
     cpMode: CpMode,
     manualCpWatts: Schema.NullOr(Schema.Finite),
     fittedCp: Schema.NullOr(Schema.Finite),
+    old: Schema.Boolean,
   }),
   model: Schema.Struct({
     draft: Schema.NullOr(Schema.Array(Schema.NullOr(Schema.Finite))),
@@ -625,7 +629,7 @@ export const ZonesEditor = Html.component({
                   "Applies to this session only. Past reviews keep their zones.",
                 ),
               notice(h, "status", model.status),
-              zoneActions(h, draftChanged(model.draft, saved), valid !== null),
+              zoneActions(h, draftChanged(model.draft, saved), valid !== null && !h.props.old),
             ),
         );
     },

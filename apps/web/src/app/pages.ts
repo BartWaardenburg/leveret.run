@@ -2,7 +2,8 @@ import { cssText } from "@leveret/tokens/render";
 import { reedRhythmStyle } from "@leveret/ui/styles";
 import type * as HttpClient from "effect/http/HttpClient";
 import type * as HttpRouter from "effect/http/HttpRouter";
-import type * as Layer from "effect/Layer";
+import * as Layer from "effect/Layer";
+import { AtomRegistry } from "effect/reactivity";
 import { HtmlServer } from "effect/ui/html";
 import { layerHttp } from "effect/ui/html/HtmlServerHttp";
 import { App } from "./App.ts";
@@ -53,7 +54,11 @@ const pageDocument = (page: HtmlServer.Rendered<unknown>): string => `<!doctype 
 
 /**
  * The pages of the web application, rendered on the server. One render may
- * take 300 ms. A query that misses it renders its loading state.
+ * take 300 ms. A query that misses it renders its loading state. The Atom
+ * registry holds state of one user, so `handleWebRequest` builds this Layer
+ * again for each request.
  */
 export const pages: Layer.Layer<never, never, HttpRouter.HttpRouter | HttpClient.HttpClient> =
-  layerHttp(App, { routes: AppRoute, budget: "300 millis", document: pageDocument });
+  layerHttp(App, { routes: AppRoute, budget: "300 millis", document: pageDocument }).pipe(
+    Layer.provide(AtomRegistry.layer),
+  );

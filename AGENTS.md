@@ -70,7 +70,7 @@ Core invariants:
 - Alchemy imports are allowed only in `alchemy.run.ts` and top-level modules of `apps/*/src`.
 - `packages/contract` and `packages/models` perform zero I/O. `packages/models` imports no packages.
 - Any change to `LeveretApi` updates `packages/contract/openapi.json` (`pnpm api:contract:write`) in the same commit.
-- An Effect UI component provides its own domain layers. An entry module provides only platform layers: the Router and `HttpClient`.
+- An Effect UI component provides its own domain layers. An entry module provides only platform layers: the Router, `HttpClient`, and the Atom registry.
 - Declare every new environment variable in `.env.schema`: `tooling/env/test/contract.test.ts` fails otherwise.
 - `swift/LeveretCore` imports Foundation only so `swift test` runs on Linux.
 

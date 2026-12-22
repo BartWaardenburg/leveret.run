@@ -30,16 +30,25 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 import { HtmlFiles } from "effect/ui/html";
+import { asUser, EndedInRender, pageClient, SessionReplies } from "./pageUser.ts";
+import { readMarker } from "./sessionMarker.ts";
 
 /** The typed client of `LeveretApi`. */
 export class LeveretClient extends Context.Service<
   LeveretClient,
   HttpApiClient.ForApi<typeof LeveretApi>
 >()("@leveret/web/LeveretClient") {
-  static readonly layer = Layer.effect(LeveretClient, HttpApiClient.make(LeveretApi));
+  static readonly layer = Layer.effect(
+    LeveretClient,
+    Effect.flatMap(SessionReplies, (replies) =>
+      HttpApiClient.make(LeveretApi, { transformClient: pageClient(replies) }),
+    ),
+  ).pipe(Layer.provide(SessionReplies.layer));
 }
 
 /** The API answered 401: the browser has no valid session. */
@@ -62,6 +71,41 @@ const ReadError = Schema.Union([SignedOut, ApiUnavailable]);
 /** Maps an error of the API client to the error that a page shows. */
 const readError = (error: unknown): SignedOut | ApiUnavailable =>
   Schema.is(Unauthorized)(error) ? new SignedOut() : new ApiUnavailable();
+
+/** Tells if a read failed for want of a session or of an answer, and not because of the data. */
+const isTemporary = Schema.is(ReadError);
+
+/**
+ * The result that a page shows and that its handlers use. A read without a
+ * session or without an answer keeps the last value, so the forms below it
+ * keep their unsaved changes.
+ */
+export const keptResult = <A, E>(
+  result: AsyncResult.AsyncResult<A, E>,
+): AsyncResult.AsyncResult<A, E> =>
+  AsyncResult.isFailure(result) && Option.exists(AsyncResult.error(result), isTemporary)
+    ? Option.getOrElse(result.previousSuccess, () => result)
+    : result;
+
+/** The value that a page shows and that its handlers use, or `null` without one. */
+export const shownValue = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null => {
+  const kept = keptResult(result);
+  return AsyncResult.isSuccess(kept) ? kept.value : null;
+};
+
+/** The shown runs of a run list, or `null` without one. */
+export const shownRuns = (
+  result: AsyncResult.AsyncResult<Pick<RunListDocument, "runs">, unknown>,
+): RunListDocument["runs"] | null => shownValue(result)?.runs ?? null;
+
+/** The shown settings, or `null` without them. */
+export const shownSettings = (
+  result: AsyncResult.AsyncResult<Pick<SettingsDocument, "settings">, unknown>,
+): SettingsDocument["settings"] | null => shownValue(result)?.settings ?? null;
+
+/** Tells if the shown value is older than the last read, because that read failed. */
+export const isOld = (result: AsyncResult.AsyncResult<unknown, unknown>): boolean =>
+  AsyncResult.isFailure(result) && shownValue(result) !== null;
 
 /** The queries that show the session of the user. */
 export const SessionTag = Query.Tag("leveret/session");
@@ -116,9 +160,54 @@ export class GetMapManifest extends Query.Service<GetMapManifest>()("leveret/Get
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
-/** The session of the browser, or `null` when the user is signed out. */
+/** The answer of a session check whose session ended during the server render. */
+const ENDED = "ended";
+
+/**
+ * The answer of a session check: the session, `null` without one, or `ENDED`,
+ * and the session marker that the answer belongs to. A server render has no
+ * marker.
+ */
+export const SessionAnswer = Schema.Struct({
+  session: Schema.NullOr(Schema.Union([SessionInfoResponse, Schema.Literal(ENDED)])),
+  marker: Schema.NullOr(Schema.String),
+});
+
+export type SessionAnswer = typeof SessionAnswer.Type;
+
+/** The answer of a browser whose user signed out. */
+export const noSession = (): SessionAnswer => ({ session: null, marker: readMarker() });
+
+/** The user of a session check, or `null` when it found no active session. */
+export const sessionUserId = ({ session }: SessionAnswer): string | null =>
+  session === null || session === ENDED ? null : session.userId;
+
+/** Tells if the session ended during the server render of the page. */
+export const endedInRender = ({ session }: SessionAnswer): boolean => session === ENDED;
+
+/**
+ * Asks the API for the session. A tab that writes a new marker during the
+ * request can change the session after the API read it, so the request then
+ * runs again.
+ */
+export const askSession = (
+  client: LeveretClient["Service"],
+): Effect.Effect<SessionAnswer, ApiUnavailable> =>
+  Effect.gen(function* () {
+    const marker = readMarker();
+    const session = yield* client.auth
+      .session()
+      .pipe(
+        Effect.catch((error) =>
+          Schema.is(Unauthorized)(error) ? Effect.succeed(null) : Effect.fail(new ApiUnavailable()),
+        ),
+      );
+    return readMarker() === marker ? { session, marker } : yield* askSession(client);
+  });
+
+/** The session of the browser. */
 export class GetSession extends Query.Service<GetSession>()("leveret/GetSession", {
-  success: Schema.NullOr(SessionInfoResponse),
+  success: SessionAnswer,
   error: ApiUnavailable,
   staleTime: "1 minute",
   tags: [SessionTag],
@@ -127,23 +216,19 @@ export class GetSession extends Query.Service<GetSession>()("leveret/GetSession"
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       return () =>
-        client.auth
-          .session()
-          .pipe(
-            Effect.catch((error) =>
-              Schema.is(Unauthorized)(error)
-                ? Effect.succeed(null)
-                : Effect.fail(new ApiUnavailable()),
-            ),
-          );
+        Effect.gen(function* () {
+          return (yield* EndedInRender)
+            ? { session: ENDED, marker: null }
+            : yield* askSession(client);
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
 
 /**
- * The arguments of a protected read. The API reads the user from the session,
- * so the fetchers ignore `userId`. It gives each user a separate cache entry:
- * a page never shows the data of the previous user of the browser.
+ * The arguments of a protected read. `userId` gives each user a separate
+ * cache entry, and it names the user of the read, so the `/api` proxy refuses
+ * a read when the session belongs to another user.
  */
 const UserArgs = { userId: Schema.String };
 
@@ -165,7 +250,7 @@ export class ListRuns extends Query.Service<ListRuns>()("leveret/ListRuns", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.runs.list().pipe(Effect.mapError(readError));
+      return ({ userId }) => client.runs.list().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -181,14 +266,13 @@ export class GetRun extends Query.Service<GetRun>()("leveret/GetRun", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ runId }) =>
-        client.runs
-          .detail({ params: { runId } })
-          .pipe(
-            Effect.mapError((error) =>
-              Schema.is(NotFoundError)(error) ? new RunMissing({ runId }) : readError(error),
-            ),
-          );
+      return ({ userId, runId }) =>
+        client.runs.detail({ params: { runId } }).pipe(
+          Effect.mapError((error) =>
+            Schema.is(NotFoundError)(error) ? new RunMissing({ runId }) : readError(error),
+          ),
+          asUser(userId),
+        );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -204,7 +288,8 @@ export class GetFitness extends Query.Service<GetFitness>()("leveret/GetFitness"
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.fitness.report().pipe(Effect.mapError(readError));
+      return ({ userId }) =>
+        client.fitness.report().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -220,7 +305,7 @@ export class GetRecords extends Query.Service<GetRecords>()("leveret/GetRecords"
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.records.list().pipe(Effect.mapError(readError));
+      return ({ userId }) => client.records.list().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -236,7 +321,7 @@ export class ListShoes extends Query.Service<ListShoes>()("leveret/ListShoes", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.shoes.list().pipe(Effect.mapError(readError));
+      return ({ userId }) => client.shoes.list().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -252,7 +337,7 @@ export class ListRoutes extends Query.Service<ListRoutes>()("leveret/ListRoutes"
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.routes.list().pipe(Effect.mapError(readError));
+      return ({ userId }) => client.routes.list().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -271,7 +356,8 @@ export class GetRouterStatus extends Query.Service<GetRouterStatus>()("leveret/G
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.routes.router().pipe(Effect.mapError(readError));
+      return ({ userId }) =>
+        client.routes.router().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -287,7 +373,8 @@ export class ListStretches extends Query.Service<ListStretches>()("leveret/ListS
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.stretches.list().pipe(Effect.mapError(readError));
+      return ({ userId }) =>
+        client.stretches.list().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -303,7 +390,7 @@ export class GetSettings extends Query.Service<GetSettings>()("leveret/GetSettin
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.settings.get().pipe(Effect.mapError(readError));
+      return ({ userId }) => client.settings.get().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -319,7 +406,7 @@ export class GetPlan extends Query.Service<GetPlan>()("leveret/GetPlan", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.plan.get().pipe(Effect.mapError(readError));
+      return ({ userId }) => client.plan.get().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -338,7 +425,8 @@ export class ListAccountSessions extends Query.Service<ListAccountSessions>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.account.sessions().pipe(Effect.mapError(readError));
+      return ({ userId }) =>
+        client.account.sessions().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -354,7 +442,8 @@ export class ListMcpTokens extends Query.Service<ListMcpTokens>()("leveret/ListM
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.account.listMcpTokens().pipe(Effect.mapError(readError));
+      return ({ userId }) =>
+        client.account.listMcpTokens().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -373,7 +462,8 @@ export class GetAccountDeletion extends Query.Service<GetAccountDeletion>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return () => client.account.getDeletion().pipe(Effect.mapError(readError));
+      return ({ userId }) =>
+        client.account.getDeletion().pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }

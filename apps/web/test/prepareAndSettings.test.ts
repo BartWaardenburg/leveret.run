@@ -3,6 +3,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import { AtomRegistry } from "effect/reactivity";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -28,7 +29,7 @@ import {
 
 /** What the entry module provides: the Router at `url` and the API client. */
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
-  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), api).pipe(
+  Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api).pipe(
     Layer.provideMerge(TestHost.layer()),
   );
 
@@ -39,6 +40,13 @@ const LOOP_GPX = `<?xml version="1.0"?>
 <trkpt lat="52.0100" lon="5.0000"><ele>22</ele></trkpt>
 <trkpt lat="52.0100" lon="5.0100"><ele>16</ele></trkpt>
 <trkpt lat="52.0000" lon="5.0000"><ele>10</ele></trkpt>
+</trkseg></trk></gpx>`;
+
+/** A GPX track without elevations whose points are on one place. */
+const STILL_GPX = `<?xml version="1.0"?>
+<gpx version="1.1"><trk><name>Still</name><trkseg>
+<trkpt lat="52.0000" lon="5.0000"></trkpt>
+<trkpt lat="52.0000" lon="5.0000"></trkpt>
 </trkseg></trk></gpx>`;
 
 describe("the prepare page", () => {
@@ -122,6 +130,18 @@ describe("the prepare page", () => {
       }),
     );
 
+    it.effect("refuses a GPX file whose points are on one place, and sends nothing", () =>
+      Effect.gen(function* () {
+        const before = sent(api, "POST").length;
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.change(HtmlLocator.label("Drop .gpx file or browse"), {
+          files: [new File([STILL_GPX], "still.gpx", { type: "application/gpx+xml" })],
+        });
+        yield* play.expect(HtmlLocator.role("alert")).toHaveText("Route has no distance");
+        expect(Arr.drop(sent(api, "POST"), before)).toStrictEqual([]);
+      }),
+    );
+
     it.effect("deletes a route only after the confirmation", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
@@ -149,7 +169,7 @@ describe("the prepare page", () => {
         expect(Arr.drop(sent(api, "POST"), before)).toStrictEqual([]);
 
         yield* play.type(HtmlLocator.label("Name"), "Dike sprint");
-        yield* play.type(HtmlLocator.label("Distance (m)"), "800");
+        yield* play.type(HtmlLocator.label("Distance (km)"), "0.8");
         yield* play.type(HtmlLocator.label("Gain (m)"), "6");
         yield* play.click(HtmlLocator.role("button", { name: "Save stretch" }));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved: Water tower climb");
@@ -458,11 +478,9 @@ describe("the run controls of a run review", () => {
           expect(yield* bodiesOf(patches)).toStrictEqual([
             {
               title: "Hill reps",
-              family: null,
               shoeId: sampleShoe.id,
               effort: 4,
               surface: "trail",
-              note: null,
             },
           ]);
         }),
@@ -494,17 +512,34 @@ describe("the run controls of a run review", () => {
 });
 
 describe("the form requests", () => {
+  /** The edit form of a run without metadata. */
+  const emptyRunForm = {
+    title: "",
+    family: "",
+    shoeId: "",
+    effort: "",
+    surface: "",
+    note: "",
+  };
+  const fullRunForm = {
+    title: "Tempo",
+    family: "steady_hard",
+    shoeId: "s1",
+    effort: "3",
+    surface: "road",
+    note: "Calm.",
+  };
+
   it("turns empty run fields into null and drops values outside the contract", () => {
-    expect(
-      runPatch({
-        title: "  ",
-        family: "sprint-ish",
-        shoeId: "",
-        effort: "9",
-        surface: "sand",
-        note: " Windy. ",
-      }),
-    ).toStrictEqual({
+    const form = {
+      title: "  ",
+      family: "sprint-ish",
+      shoeId: "",
+      effort: "9",
+      surface: "sand",
+      note: " Windy. ",
+    };
+    expect(runPatch(form, fullRunForm)).toStrictEqual({
       title: null,
       family: null,
       shoeId: null,
@@ -512,23 +547,22 @@ describe("the form requests", () => {
       surface: null,
       note: "Windy.",
     });
-    expect(
-      runPatch({
-        title: "Tempo",
-        family: "steady_hard",
-        shoeId: "s1",
-        effort: "3",
-        surface: "road",
-        note: "",
-      }),
-    ).toStrictEqual({
+    expect(runPatch(fullRunForm, emptyRunForm)).toStrictEqual({
       title: "Tempo",
       family: "steady_hard",
       shoeId: "s1",
       effort: 3,
       surface: "road",
-      note: null,
+      note: "Calm.",
     });
+  });
+
+  it("sends only the run fields that the runner changed", () => {
+    expect(runPatch({ ...fullRunForm, title: "Hills" }, fullRunForm)).toStrictEqual({
+      title: "Hills",
+    });
+    expect(runPatch({ ...fullRunForm, note: "" }, fullRunForm)).toStrictEqual({ note: null });
+    expect(runPatch({ ...emptyRunForm, title: "  " }, emptyRunForm)).toStrictEqual({});
   });
 
   it("checks a new shoe: brand and model, a starting km of 0 or more, and a positive limit", () => {
@@ -536,8 +570,9 @@ describe("the form requests", () => {
       brand: "Hoka",
       model: "Mach 6",
       customName: "",
-      startingKm: "",
-      limitKm: "",
+      starting: "",
+      limit: "",
+      unit: "km" as const,
       families: [],
     };
     expect(shoeRequest(form)).toStrictEqual({
@@ -559,25 +594,31 @@ describe("the form requests", () => {
       ok: false,
       reason: "Enter a brand and a model.",
     });
-    expect(shoeRequest({ ...form, startingKm: "-1" })).toStrictEqual({
+    expect(shoeRequest({ ...form, starting: "-1" })).toStrictEqual({
       ok: false,
       reason: "Starting km cannot be negative.",
     });
-    expect(shoeRequest({ ...form, limitKm: "0" })).toStrictEqual({
+    expect(shoeRequest({ ...form, limit: "0" })).toStrictEqual({
       ok: false,
       reason: "Limit must be a positive number of km.",
     });
   });
 
   it("checks a new stretch: a name, a positive distance and a gain of 0 or more", () => {
-    const form = { name: "Bridge", distanceM: "400", elevationGainM: "", avgGradePct: "2.5" };
+    const form = {
+      unit: "km" as const,
+      name: "Bridge",
+      distance: "0.4",
+      elevationGainM: "",
+      avgGradePct: "2.5",
+    };
     expect(stretchRequest(form)).toStrictEqual({
       ok: true,
       request: { name: "Bridge", distanceM: 400, elevationGainM: 0, avgGradePct: 2.5 },
     });
-    expect(stretchRequest({ ...form, distanceM: "0" })).toStrictEqual({
+    expect(stretchRequest({ ...form, distance: "0" })).toStrictEqual({
       ok: false,
-      reason: "Distance must be a positive number of metres.",
+      reason: "Distance must be a positive number of km.",
     });
     expect(stretchRequest({ ...form, elevationGainM: "-3" })).toStrictEqual({
       ok: false,
