@@ -151,24 +151,31 @@ export type ExportedScheduledRun = typeof ExportedScheduledRun.Type;
 const PlanCourseWeek = Schema.Struct({
   start: Schema.Finite,
   factor: Schema.Finite,
+  asked: Schema.Finite,
   budget: Schema.Finite,
   longKm: Schema.Finite,
   planned: Schema.Finite,
+  longestKm: Schema.Finite,
   runs: Schema.Array(
     Schema.Struct({ slot: Schema.String, day: Schema.Finite, load: Schema.Finite }).annotate({
       identifier: "PlanCourseRun",
     }),
   ),
   kept: Schema.Finite,
-  normalLoad: Schema.Finite,
-  highestLoad: Schema.Finite,
-  lastKm: Schema.Finite,
-  highestKm: Schema.Finite,
 }).annotate({ identifier: "PlanCourseWeek" });
+
+/** One week of the full plan, for a runner who did each week before it. */
+const PlanCourseFullWeek = Schema.Struct({
+  start: Schema.Finite,
+  load: Schema.Finite,
+  planned: Schema.Finite,
+  longKm: Schema.Finite,
+}).annotate({ identifier: "PlanCourseFullWeek" });
 
 /** The course of a generated plan. Each day is a number of days since 1970-01-01. */
 export const PlanCourse = Schema.Struct({
   startMonday: Schema.Finite,
+  startDay: Schema.Finite,
   historyFrom: Schema.Finite,
   firstRunDay: Schema.optionalKey(Schema.Finite),
   recentRuns: Schema.Finite,
@@ -176,12 +183,11 @@ export const PlanCourse = Schema.Struct({
     weekdays: Schema.Array(Schema.Finite),
     longDay: Schema.Finite,
   }).annotate({ identifier: "PlanCourseRunDays" }),
-  ceiling: Schema.Finite,
-  cut: Schema.optionalKey(
-    Schema.Struct({ share: Schema.Finite, from: Schema.Finite }).annotate({
-      identifier: "PlanCourseCut",
-    }),
-  ),
+  startLoad: Schema.Finite,
+  fitness: Schema.Finite,
+  level: Schema.Finite,
+  longestKm: Schema.Finite,
+  full: Schema.Array(PlanCourseFullWeek),
   weeks: Schema.Array(PlanCourseWeek),
 }).annotate({ identifier: "PlanCourse" });
 

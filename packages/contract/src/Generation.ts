@@ -12,7 +12,7 @@ import { Workout, WorkoutFamily } from "./Workout.ts";
 import { EntityId, IsoDate, PLAN_ITEMS_VERSION, PlannedTotals } from "./Workouts.ts";
 
 /** The version of the generation rules. A change of a rule or of a number changes it. */
-export const GENERATION_RULES_VERSION = "rules-v1";
+export const GENERATION_RULES_VERSION = "rules-v2";
 
 const Version = Schema.Literal(PLAN_ITEMS_VERSION).check(Schema.isInt());
 

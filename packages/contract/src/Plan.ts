@@ -75,8 +75,8 @@ export const PlanGeneration = Schema.Struct({
   /** The number of the generation, from 1. */
   revision: Revision,
   /**
-   * The goal race or an adaptation changed, or the done load of a week left
-   * its budget. A new generation then fits better.
+   * The goal race, an adaptation or the rules changed, or the done load of a
+   * week left its budget. A new generation then fits better.
    */
   stale: Schema.Boolean,
 }).annotate({ identifier: "PlanGeneration" });

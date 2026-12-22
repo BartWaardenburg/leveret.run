@@ -4,7 +4,7 @@
     "response": {
       "version": 1,
       "date": "2026-12-23",
-      "rulesVersion": "rules-v1",
+      "rulesVersion": "rules-v2",
       "candidates": [
         {
           "source": {
@@ -84,7 +84,7 @@
     "response": {
       "version": 1,
       "date": "2026-12-23",
-      "rulesVersion": "rules-v1",
+      "rulesVersion": "rules-v2",
       "form": -2.9,
       "weekLoadLeft": 212.3,
       "candidates": [
@@ -283,15 +283,15 @@
     "request": {},
     "response": {
       "version": 1,
-      "rulesVersion": "rules-v1",
+      "rulesVersion": "rules-v2",
       "applied": false,
-      "applyToken": "b0db2cd4b74b3ef11f84d469ab14b61302cddad2362ca6b6cf9a101a53f2a733",
+      "applyToken": "e3d42f3d82c4063a1e20b227da0d9e250fee78a6f72200276028475ad2779213",
       "weeks": [
         {
           "weekStart": "2026-12-21",
           "phase": "taper",
           "loadBefore": 0,
-          "loadAfter": 159,
+          "loadAfter": 141,
           "longKmBefore": 0,
           "longKmAfter": 7,
           "runsBefore": 0,
@@ -420,7 +420,7 @@
             "weekNumber": 1,
             "startDate": "2026-12-21",
             "phase": "taper",
-            "loadBudget": 159,
+            "loadBudget": 141,
             "longRunKm": 7,
             "isDeload": false,
             "isBRace": false
@@ -441,7 +441,7 @@
         "revision": 2,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v1",
+          "rulesVersion": "rules-v2",
           "revision": 1,
           "stale": false
         }
@@ -450,19 +450,19 @@
   },
   "applyPlan": {
     "request": {
-      "applyToken": "b0db2cd4b74b3ef11f84d469ab14b61302cddad2362ca6b6cf9a101a53f2a733"
+      "applyToken": "e3d42f3d82c4063a1e20b227da0d9e250fee78a6f72200276028475ad2779213"
     },
     "response": {
       "version": 1,
-      "rulesVersion": "rules-v1",
+      "rulesVersion": "rules-v2",
       "applied": true,
-      "applyToken": "b0db2cd4b74b3ef11f84d469ab14b61302cddad2362ca6b6cf9a101a53f2a733",
+      "applyToken": "e3d42f3d82c4063a1e20b227da0d9e250fee78a6f72200276028475ad2779213",
       "weeks": [
         {
           "weekStart": "2026-12-21",
           "phase": "taper",
           "loadBefore": 0,
-          "loadAfter": 159,
+          "loadAfter": 141,
           "longKmBefore": 0,
           "longKmAfter": 7,
           "runsBefore": 0,
@@ -591,7 +591,7 @@
             "weekNumber": 1,
             "startDate": "2026-12-21",
             "phase": "taper",
-            "loadBudget": 159,
+            "loadBudget": 141,
             "longRunKm": 7,
             "isDeload": false,
             "isBRace": false
@@ -612,7 +612,7 @@
         "revision": 2,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v1",
+          "rulesVersion": "rules-v2",
           "revision": 1,
           "stale": false
         }
@@ -633,7 +633,7 @@
           "weekNumber": 1,
           "startDate": "2026-12-21",
           "phase": "taper",
-          "loadBudget": 159,
+          "loadBudget": 141,
           "longRunKm": 7,
           "isDeload": false,
           "isBRace": false
@@ -648,7 +648,15 @@
           "isBRace": false
         }
       ],
-      "adaptations": [],
+      "adaptations": [
+        {
+          "id": "trip",
+          "kind": "vacation",
+          "startDate": "2026-12-24",
+          "endDate": "2026-12-27",
+          "capacityPct": 70
+        }
+      ],
       "baseRevision": 2
     },
     "response": {
@@ -666,7 +674,7 @@
             "weekNumber": 1,
             "startDate": "2026-12-21",
             "phase": "taper",
-            "loadBudget": 159,
+            "loadBudget": 141,
             "longRunKm": 7,
             "isDeload": false,
             "isBRace": false
@@ -681,13 +689,21 @@
             "isBRace": false
           }
         ],
-        "adaptations": [],
+        "adaptations": [
+          {
+            "id": "trip",
+            "kind": "vacation",
+            "startDate": "2026-12-24",
+            "endDate": "2026-12-27",
+            "capacityPct": 70
+          }
+        ],
         "updatedAt": 1798027200000,
         "changeSeq": 39,
         "revision": 3,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v1",
+          "rulesVersion": "rules-v2",
           "revision": 1,
           "stale": true
         }
@@ -775,36 +791,55 @@
     "request": {},
     "response": {
       "version": 1,
-      "rulesVersion": "rules-v1",
+      "rulesVersion": "rules-v2",
       "applied": false,
-      "applyToken": "750747d7d94b177aeee46fc3a595f46135b9854ba1966de0b25b43c589633211",
+      "applyToken": "4acca5c149f8fbb98a6568eaae5c568940539b662de6c41597505745d670a873",
       "weeks": [
         {
           "weekStart": "2026-12-21",
           "phase": "taper",
-          "loadBefore": 159,
-          "loadAfter": 159,
+          "loadBefore": 141,
+          "loadAfter": 116,
           "longKmBefore": 7,
-          "longKmAfter": 8,
+          "longKmAfter": 6,
           "runsBefore": 3,
           "runsAfter": 3,
           "kept": 1,
-          "fitnessRise": -1.1
+          "fitnessRise": -1.7
         },
         {
           "weekStart": "2026-12-28",
           "phase": "race",
           "loadBefore": 54,
-          "loadAfter": 54,
+          "loadAfter": 45,
           "longKmBefore": 0,
           "longKmAfter": 0,
           "runsBefore": 2,
-          "runsAfter": 2,
+          "runsAfter": 1,
           "kept": 0,
-          "fitnessRise": -2.4
+          "fitnessRise": -2.9
         }
       ],
-      "added": [],
+      "added": [
+        {
+          "id": "plan.2.2026-12-21.e2",
+          "date": "2026-12-26",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 30
+            }
+          },
+          "name": "30 min easy",
+          "family": "easy",
+          "totals": {
+            "seconds": 1800,
+            "distanceM": 5400,
+            "load": 26.6
+          }
+        }
+      ],
       "changed": [
         {
           "before": {
@@ -827,25 +862,63 @@
           },
           "after": {
             "id": "plan.1.2026-12-21.e1",
-            "date": "2026-12-26",
+            "date": "2026-12-24",
             "source": {
               "type": "template",
               "templateId": "easy",
               "values": {
-                "minutes": 50
+                "minutes": 30
               }
             },
-            "name": "50 min easy",
+            "name": "30 min easy",
             "family": "easy",
             "totals": {
-              "seconds": 3000,
-              "distanceM": 9000,
-              "load": 44.4
+              "seconds": 1800,
+              "distanceM": 5400,
+              "load": 26.6
             }
           }
         }
       ],
-      "removed": [],
+      "removed": [
+        {
+          "id": "plan.1.2026-12-21.q1",
+          "date": "2026-12-24",
+          "source": {
+            "type": "template",
+            "templateId": "reps-threshold",
+            "values": {
+              "count": 2,
+              "workMinutes": 4
+            }
+          },
+          "name": "2 x 4 min threshold",
+          "family": "reps",
+          "totals": {
+            "seconds": 1920,
+            "distanceM": 5760,
+            "load": 34.1
+          }
+        },
+        {
+          "id": "plan.1.2026-12-28.e2",
+          "date": "2026-12-31",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 30
+            }
+          },
+          "name": "30 min easy",
+          "family": "easy",
+          "totals": {
+            "seconds": 1800,
+            "distanceM": 5400,
+            "load": 26.6
+          }
+        }
+      ],
       "plan": {
         "goalRace": {
           "name": "City 10",
@@ -859,8 +932,8 @@
             "weekNumber": 1,
             "startDate": "2026-12-21",
             "phase": "taper",
-            "loadBudget": 159,
-            "longRunKm": 8,
+            "loadBudget": 116,
+            "longRunKm": 6,
             "isDeload": false,
             "isBRace": false
           },
@@ -868,19 +941,27 @@
             "weekNumber": 2,
             "startDate": "2026-12-28",
             "phase": "race",
-            "loadBudget": 54,
+            "loadBudget": 45,
             "longRunKm": 0,
             "isDeload": false,
             "isBRace": false
           }
         ],
-        "adaptations": [],
+        "adaptations": [
+          {
+            "id": "trip",
+            "kind": "vacation",
+            "startDate": "2026-12-24",
+            "endDate": "2026-12-27",
+            "capacityPct": 70
+          }
+        ],
         "updatedAt": 1798027200000,
         "changeSeq": 39,
         "revision": 4,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v1",
+          "rulesVersion": "rules-v2",
           "revision": 2,
           "stale": false
         }
@@ -903,7 +984,7 @@
             "weekNumber": 1,
             "startDate": "2026-12-21",
             "phase": "taper",
-            "loadBudget": 159,
+            "loadBudget": 141,
             "longRunKm": 7,
             "isDeload": false,
             "isBRace": false
@@ -918,13 +999,21 @@
             "isBRace": false
           }
         ],
-        "adaptations": [],
+        "adaptations": [
+          {
+            "id": "trip",
+            "kind": "vacation",
+            "startDate": "2026-12-24",
+            "endDate": "2026-12-27",
+            "capacityPct": 70
+          }
+        ],
         "updatedAt": 1798027200000,
         "changeSeq": 39,
         "revision": 3,
         "generation": {
           "generatedAt": 1798027200000,
-          "rulesVersion": "rules-v1",
+          "rulesVersion": "rules-v2",
           "revision": 1,
           "stale": true
         }

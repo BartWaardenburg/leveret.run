@@ -111,6 +111,16 @@ describe("the vector of the generation endpoints", () => {
         {
           ...PLAN_REQUEST,
           goalRace: { ...PLAN_REQUEST.goalRace, distanceKm: 5 },
+          // A vacation gives the next answer an added, a changed and a removed run.
+          adaptations: [
+            {
+              id: "trip",
+              kind: "vacation",
+              startDate: "2026-12-24",
+              endDate: "2026-12-27",
+              capacityPct: 70,
+            },
+          ],
           blockWeeks: plan.blockWeeks,
           baseRevision: plan.revision,
         },

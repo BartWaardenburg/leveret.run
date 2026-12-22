@@ -66,11 +66,12 @@ private func json(_ value: some Encodable) throws -> String {
 @Test func theGeneratedPlansOfTheServerDecode() throws {
     let preview = try decode(GeneratedPlan.self, part("previewPlan", "response", of: "generation-api"))
     #expect(!preview.applied && preview.added.count == 5 && !preview.changesNoRun)
-    #expect(preview.weeks.map(\.phase) == [.taper, .race] && preview.weeks[0].loadAfter == 159 && preview.weeks[0].fitnessRise == -1.3)
+    #expect(preview.weeks.map(\.phase) == [.taper, .race] && preview.weeks[0].loadAfter == 141 && preview.weeks[0].fitnessRise == -1.3)
     #expect(preview.plan.generation == PlanGeneration(stale: false) && preview.plan.revision == 2)
     #expect(try decode(GeneratedPlan.self, part("applyPlan", "response", of: "generation-api")).applied)
     let next = try decode(GeneratedPlan.self, part("previewNextPlan", "response", of: "generation-api"))
-    #expect(next.changed.first?.after.name == "50 min easy" && next.weeks[0].kept == 1)
+    #expect(next.changed.first?.after.name == "30 min easy" && next.weeks[0].kept == 1)
+    #expect(next.added.count == 1 && next.removed.count == 2)
 }
 
 @Test func aPlanKeepsItsRevisionAndItsGeneration() throws {

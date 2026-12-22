@@ -1,4 +1,5 @@
 /** The account export: its JSON document, its archives, and what it leaves out. */
+import { GENERATION_RULES_VERSION } from "@leveret/contract/Generation";
 import { AccountExportDocument } from "@leveret/contract/Account";
 import { ExportArchivesDocument } from "@leveret/contract/AccountExport";
 import { InternalError } from "@leveret/contract/Errors";
@@ -461,10 +462,11 @@ const insertRun = (sql: UserStoreSql, input: ReturnType<typeof runInput>) =>
   );
 
 const GENERATION = `{
-  "generatedAt": 1, "rulesVersion": "1", "revision": 1, "day": "2026-12-20",
+  "generatedAt": 1, "rulesVersion": "${GENERATION_RULES_VERSION}", "revision": 1, "day": "2026-12-20",
   "firstMonday": "2026-12-21", "raceDate": "2027-04-11", "raceDistanceKm": 21.0975,
   "adaptations": [], "course": {
-    "startMonday": 1, "historyFrom": 1, "recentRuns": 3, "ceiling": 50, "weeks": [],
+    "startMonday": 1, "startDay": 1, "historyFrom": 1, "recentRuns": 3, "startLoad": 50,
+    "fitness": 7, "level": 50, "longestKm": 10, "full": [], "weeks": [],
     "runDays": { "weekdays": [1, 3], "longDay": 6 }
   }
 }`;
