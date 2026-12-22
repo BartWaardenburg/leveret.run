@@ -50,6 +50,7 @@ export const planInput = (
     usedSlots: Arr.flatMap(changes.kept ?? [], ({ slot }) => (slot === undefined ? [] : [slot])),
     open: [],
     course: null,
+    isSameRace: true,
     ...changes,
   };
 };
@@ -163,6 +164,7 @@ export const randomPlanInput = (seed: number): PlanInput => {
     usedSlots: [],
     open: [],
     course: null,
+    isSameRace: true,
   };
 };
 

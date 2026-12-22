@@ -284,9 +284,8 @@ export const firstMondayOf = (state: TrainingState): number => {
   return generation === null ? mondayOf(state.today) : epochDayOf(generation.firstMonday);
 };
 
-/** What the last generation for the same race left for the next one. */
-const courseOf = (state: TrainingState): PlanCourse | null =>
-  sameRaceGeneration(state)?.course ?? null;
+/** What the last generation left for the next one. */
+const courseOf = ({ plan }: TrainingState): PlanCourse | null => plan?.generation?.course ?? null;
 
 /** What the runner did in each week of the plan and of the 4 weeks before it. */
 const pastWeeksOf = (state: TrainingState): ReadonlyArray<PastWeek> => {
@@ -385,6 +384,7 @@ export const planInputOf = (
     usedSlots: usedSlotsOf(state),
     open: openRunsOf(state),
     course: courseOf(state),
+    isSameRace: sameRaceGeneration(state) !== null,
   };
 };
 

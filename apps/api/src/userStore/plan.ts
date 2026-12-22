@@ -62,6 +62,9 @@ const CourseRecord = Schema.Struct({
   runDays: Schema.Struct({ weekdays: Schema.Array(Schema.Finite), longDay: Schema.Finite }),
   ceiling: Schema.Finite,
   cut: Schema.optionalKey(Schema.Struct({ share: Schema.Finite, from: Schema.Finite })),
+  earlier: Schema.optionalKey(
+    Schema.Struct({ normalLoad: Schema.Finite, longKm: Schema.Finite, seen: Schema.Finite }),
+  ),
   weeks: Schema.Array(CourseWeekRecord),
 });
 
@@ -77,7 +80,7 @@ const GenerationRecord = Schema.Struct({
   raceDate: Schema.String,
   raceDistanceKm: Schema.Finite,
   adaptations: Schema.Array(PlanAdaptation),
-  /** What the next generation for the same race goes on from. */
+  /** What the next generation for the same race goes on from. Another race reads only its level. */
   course: Schema.optionalKey(CourseRecord),
 });
 

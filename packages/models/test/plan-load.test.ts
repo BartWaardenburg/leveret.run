@@ -8,6 +8,7 @@ import {
   askedLoad,
   fitnessAfter,
   hasShortHistory,
+  returnTo,
   settledAverage,
   startLoadPath,
 } from "../src/PlanLoad.ts";
@@ -74,6 +75,21 @@ describe("the load that a week asks for", () => {
   it("rises by 6 % in a normal week, and holds above 24 weeks before the race", () => {
     expect(askedLoad(path, { kind: "normal", weeksToRace: 24 })).toBeCloseTo(212, 9);
     expect(askedLoad(path, { kind: "normal", weeksToRace: 25 })).toBe(200);
+  });
+
+  it("rises back to the load before a break at any time, and then holds", () => {
+    const early = { kind: "normal", weeksToRace: 40 } as const;
+    const back = returnTo(path, 220);
+    expect(askedLoad(back, early)).toBeCloseTo(212, 9);
+    expect(askedLoad({ ...back, normalLoad: 212 }, early)).toBe(220);
+    expect(askedLoad({ ...back, normalLoad: 230 }, early)).toBe(230);
+    expect(askedLoad({ ...back, normalLoad: 220 }, { ...early, weeksToRace: 24 })).toBeCloseTo(
+      233.2,
+      9,
+    );
+    // The way back does not stop at the highest load of the distance.
+    expect(returnTo(path, 500).ceiling).toBeCloseTo(550, 9);
+    expect(returnTo(path, 0)).toEqual(path);
   });
 
   it("falls to the shares of the deload, taper and race weeks", () => {

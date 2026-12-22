@@ -31,6 +31,8 @@ interface ReplayOptions {
   readonly shareOf: (run: GeneratedRun) => number;
   /** The adaptations that the runner entered up to a day. */
   readonly adaptationsOn?: (today: number) => ReadonlyArray<Adaptation>;
+  /** Changes to the input of a later day, for example another race or older runs. */
+  readonly changesOn?: (today: number) => Partial<PlanInput>;
 }
 
 export interface Rebuild {
@@ -120,7 +122,7 @@ const laterInput = (
 /** Builds a plan, lets the runner do each run on its day, and builds it again on the chosen days. */
 export const replay = (
   first: PlanInput,
-  { adaptationsOn = () => [], rebuildOn, shareOf }: ReplayOptions,
+  { adaptationsOn = () => [], changesOn = () => ({}), rebuildOn, shareOf }: ReplayOptions,
 ): Arr.NonEmptyReadonlyArray<Rebuild> => {
   let plan = Effect.runSync(buildPlan(first));
   const rebuilds: Arr.NonEmptyArray<Rebuild> = [{ today: first.today, plan }];
@@ -129,7 +131,9 @@ export const replay = (
   for (const today of Arr.range(first.today, first.raceDay)) {
     if (today > first.today && Arr.contains(rebuildOn, (today - mondayOf(today)) % DAYS_PER_WEEK)) {
       const input = laterInput(first, today, done, plan, missed);
-      plan = Effect.runSync(buildPlan({ ...input, adaptations: adaptationsOn(today) }));
+      plan = Effect.runSync(
+        buildPlan({ ...input, adaptations: adaptationsOn(today), ...changesOn(today) }),
+      );
       rebuilds.push({ today, plan });
     }
     for (const run of Arr.flatMap(plan.weeks, (week) => week.runs)) {

@@ -22,6 +22,9 @@ const AS_PLANNED_FROM_SHARE = 0.9;
 /** The part of the planned load below which the plan starts again from the real training. */
 const RESTART_BELOW_SHARE = 0.5;
 
+/** The weeks for which the training before a break counts as the level of the runner. */
+const LEVEL_WEEKS = 26;
+
 /** The loads and the lengths that the next week starts from. */
 export interface CourseState {
   readonly normalLoad: number;
@@ -58,6 +61,14 @@ interface CourseCut {
   readonly from: number;
 }
 
+/** The training of a runner before a break. A plan that starts again goes back to it. */
+interface EarlierLevel {
+  readonly normalLoad: number;
+  readonly longKm: number;
+  /** The Monday of the last week at this load. */
+  readonly seen: number;
+}
+
 /** What a plan started from, and each of its weeks since then. */
 export interface PlanCourse {
   /** The Monday from which the plan counts its own weeks. */
@@ -72,6 +83,8 @@ export interface PlanCourse {
   readonly ceiling: number;
   /** The part of the first plan that is left, and the Monday that lowered it. Absent for all of it. */
   readonly cut?: CourseCut;
+  /** The training before a break, without the cut. Absent for a runner who does not come back from one. */
+  readonly earlier?: EarlierLevel;
   readonly weeks: ReadonlyArray<CourseWeek>;
 }
 
@@ -191,6 +204,8 @@ const nextCut = (
 /** What decides between the stored course and a new one. */
 export interface CourseInput {
   readonly stored: PlanCourse | null;
+  /** Tells if the stored course is for the race of now. Only then can it go on. */
+  readonly isSameRace: boolean;
   /** The course from the real training, without weeks, and its state. */
   readonly fresh: { readonly course: PlanCourse; readonly state: CourseState };
   readonly past: ReadonlyArray<PastWeek>;
@@ -208,42 +223,139 @@ const startsTheSame = (
 ): boolean => {
   const { highestKm, highestLoad, lastKm, normalLoad } = current;
   return (
-    Equal.equals({ ...stored, historyFrom: 0, weeks: [] }, { ...course, historyFrom: 0 }) &&
-    Equal.equals({ highestKm, highestLoad, lastKm, normalLoad }, state)
+    Equal.equals(
+      { ...stored, earlier: undefined, historyFrom: 0, weeks: [] },
+      { ...course, earlier: undefined, historyFrom: 0 },
+    ) && Equal.equals({ highestKm, highestLoad, lastKm, normalLoad }, state)
   );
 };
 
+const isBreak = (done: DoneShare | null): boolean =>
+  done !== null && done.share < RESTART_BELOW_SHARE;
+
 /** The comparison to go on with, or `null` for a new course. */
 const continuation = (
-  { adaptations, fresh, past }: CourseInput,
+  { fresh, isSameRace }: CourseInput,
   stored: PlanCourse,
   current: CourseWeek,
+  done: DoneShare | null,
 ): DoneShare | null => {
-  if (fresh.course.historyFrom < stored.historyFrom) {
+  if (!isSameRace || fresh.course.historyFrom < stored.historyFrom || isBreak(done)) {
     return null;
   }
-  const ended = Arr.filter(stored.weeks, ({ start }) => start < current.start);
-  const done = doneShare(ended, past, adaptations);
-  if (done === null) {
-    return startsTheSame(stored, current, fresh) ? { share: 1, weeks: [] } : null;
-  }
-  return done.share < RESTART_BELOW_SHARE ? null : done;
+  return done === null && startsTheSame(stored, current, fresh) ? { share: 1, weeks: [] } : done;
+};
+
+/** The normal load that fits what the runner did in a week. More than planned counts as planned. */
+const trainedLoad = (
+  { factor, normalLoad, planned }: CourseWeek,
+  done: PastWeek | undefined,
+): number =>
+  planned === 0 ? 0 : normalLoad * Math.min(factor, ((done?.load ?? 0) * factor) / planned);
+
+/**
+ * The levels that a course shows: its start, which comes from real training,
+ * and each 4 weeks in a row. One good week is not a level.
+ */
+const levelsOf = (
+  weeks: ReadonlyArray<CourseWeek>,
+  past: ReadonlyArray<PastWeek>,
+): ReadonlyArray<EarlierLevel> => {
+  const doneIn = new Map(Arr.map(past, (week) => [week.start, week]));
+  const start = Arr.map(Arr.take(weeks, 1), ({ lastKm, normalLoad, start: seen }) => ({
+    normalLoad,
+    longKm: lastKm,
+    seen,
+  }));
+  const trained = Arr.map(weeks, (week) => {
+    const done = doneIn.get(week.start);
+    return {
+      normalLoad: trainedLoad(week, done),
+      longKm: Math.min(week.longKm, Math.round(done?.longestKm ?? 0)),
+      seen: week.start,
+    };
+  });
+  const rows = Arr.map(trained.slice(COMPARED_WEEKS - 1), ({ seen }, index) => {
+    const row = trained.slice(index, index + COMPARED_WEEKS);
+    return {
+      normalLoad: Arr.reduce(row, 0, (sum, week) => sum + week.normalLoad) / COMPARED_WEEKS,
+      longKm: Math.max(...Arr.map(row, (week) => week.longKm)),
+      seen,
+    };
+  });
+  return [...start, ...rows];
 };
 
 /**
- * Goes on with the stored course, or starts a new one from the real training.
- * A new one is necessary when the runner did less than half of the plan, or
- * when the store got runs from before the known history.
+ * The level that a new course goes back to. After a break it is the highest
+ * load and the longest long run of the last 26 weeks. Without a break only a
+ * return that was not over stays. `undefined` when the runner is at the level.
  */
-export const openCourse = (input: CourseInput): OpenCourse => {
-  const { fresh, stored } = input;
-  const thisMonday = fresh.course.startMonday;
-  const current = stored === null ? null : weekAt(stored.weeks, thisMonday);
-  const done = stored === null || current === null ? null : continuation(input, stored, current);
-  if (stored === null || current === null || done === null) {
-    return { ...fresh, current: null, next: null, isContinued: false, isScaled: false };
+const earlierLevel = (
+  { fresh: { course, state }, past }: CourseInput,
+  stored: PlanCourse,
+  ended: ReadonlyArray<CourseWeek>,
+  afterBreak: boolean,
+): EarlierLevel | undefined => {
+  const levels = Arr.filter(
+    [
+      ...(stored.earlier === undefined ? [] : [stored.earlier]),
+      ...(afterBreak ? levelsOf(ended, past) : []),
+    ],
+    ({ seen }) => seen >= course.startMonday - LEVEL_WEEKS * DAYS_PER_WEEK,
+  );
+  const normalLoad = Math.max(0, ...Arr.map(levels, (level) => level.normalLoad));
+  const longKm = Math.max(0, ...Arr.map(levels, (level) => level.longKm));
+  if (normalLoad <= state.normalLoad && longKm <= state.lastKm) {
+    return undefined;
   }
-  const { cut: before, ...kept } = stored;
+  const last = Arr.findLast(levels, (level) => level.normalLoad === normalLoad);
+  return Option.getOrUndefined(Option.map(last, ({ seen }) => ({ normalLoad, longKm, seen })));
+};
+
+const newCourse = (
+  { course, state }: CourseInput["fresh"],
+  earlier: EarlierLevel | undefined,
+): OpenCourse => ({
+  course: { ...course, ...(earlier === undefined ? {} : { earlier }) },
+  state,
+  current: null,
+  next: null,
+  isContinued: false,
+  isScaled: false,
+});
+
+const scaledLevel = (level: EarlierLevel, share: number): EarlierLevel => ({
+  ...level,
+  normalLoad: level.normalLoad * share,
+  longKm: scaledKm(level.longKm, share),
+});
+
+/** The load and the long run that a course goes back to, with its cut. 0 for a course without a break. */
+export const returnLevelOf = ({
+  cut,
+  earlier,
+}: PlanCourse): Pick<EarlierLevel, "longKm" | "normalLoad"> =>
+  earlier === undefined
+    ? { longKm: 0, normalLoad: 0 }
+    : scaledLevel(earlier, cut === undefined ? 1 : cut.share);
+
+/** The level of a course that goes on. `share` is the part that is left after a cut that ended. */
+const levelAfter = (
+  earlier: EarlierLevel | undefined,
+  share: number,
+): Pick<PlanCourse, "earlier"> =>
+  earlier === undefined ? {} : { earlier: scaledLevel(earlier, share) };
+
+/** Goes on with a stored course, with the part of it that the comparison leaves. */
+const goOn = (
+  input: CourseInput,
+  stored: PlanCourse,
+  current: CourseWeek,
+  done: DoneShare,
+): OpenCourse => {
+  const thisMonday = current.start;
+  const { cut: before, earlier, ...kept } = stored;
   const valid = validCut(stored, input);
   const cut = nextCut(valid, done, thisMonday);
   // A cut that ends after weeks as planned leaves the lower plan. One without its reason goes back.
@@ -255,6 +367,7 @@ export const openCourse = (input: CourseInput): OpenCourse => {
     course: {
       ...kept,
       ...(cut === undefined ? {} : { cut }),
+      ...levelAfter(earlier, cut === undefined ? held : 1),
       weeks: Arr.filter(stored.weeks, ({ start }) => start < thisMonday),
     },
     state: { highestKm, highestLoad, lastKm, normalLoad },
@@ -263,4 +376,24 @@ export const openCourse = (input: CourseInput): OpenCourse => {
     isContinued: true,
     isScaled: share !== 1,
   };
+};
+
+/**
+ * Goes on with the stored course, or starts a new one from the real training.
+ * A new one is necessary for another race, when the runner did less than half
+ * of the plan, or when the store got runs from before the known history.
+ */
+export const openCourse = (input: CourseInput): OpenCourse => {
+  const { adaptations, fresh, past, stored } = input;
+  if (stored === null) {
+    return newCourse(fresh, undefined);
+  }
+  const thisMonday = fresh.course.startMonday;
+  const ended = Arr.filter(stored.weeks, ({ start }) => start < thisMonday);
+  const compared = doneShare(ended, past, adaptations);
+  const current = weekAt(stored.weeks, thisMonday);
+  const done = current === null ? null : continuation(input, stored, current, compared);
+  return current === null || done === null
+    ? newCourse(fresh, earlierLevel(input, stored, ended, isBreak(compared)))
+    : goOn(input, stored, current, done);
 };

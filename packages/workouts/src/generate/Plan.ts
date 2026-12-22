@@ -18,6 +18,7 @@ import {
   fitnessAfter,
   hasShortHistory,
   type LoadPath,
+  returnTo,
   startLoadPath,
 } from "@leveret/models/PlanLoad";
 import * as Arr from "effect/Array";
@@ -34,6 +35,7 @@ import {
   openCourse,
   type PastWeek,
   type PlanCourse,
+  returnLevelOf,
   stateOf,
 } from "./Course.ts";
 import {
@@ -141,8 +143,10 @@ export interface PlanInput {
   readonly usedSlots: ReadonlyArray<string>;
   /** The runs of the stored plan that are still to come and that the generation can change. */
   readonly open: ReadonlyArray<OpenRun>;
-  /** What the last generation for the same race left. */
+  /** What the last generation left. */
   readonly course: PlanCourse | null;
+  /** Tells if that generation was for the race of now. */
+  readonly isSameRace: boolean;
 }
 
 /** One generated run. */
@@ -826,6 +830,7 @@ const basisOf = (input: PlanInput, weeks: ReadonlyArray<WeekPlan>): OpenCourse =
   const long = startLongRuns(longestBefore(input.past, startMonday), input.raceDistanceM, weeks);
   return openCourse({
     stored: input.course,
+    isSameRace: input.isSameRace,
     past: input.past,
     adaptations: input.adaptations,
     fresh: {
@@ -901,9 +906,15 @@ export const buildPlan = (input: PlanInput): Effect.Effect<BuiltPlan> =>
     const basis = basisOf(input, weeks);
     const { ceiling } = basis.course;
     const { highestKm, highestLoad, lastKm, normalLoad } = basis.state;
+    const earlier = returnLevelOf(basis.course);
     const state: PlanState = {
-      path: { ceiling, highestLoad, normalLoad },
-      long: { ...startLongRuns(0, input.raceDistanceM, weeks), highestKm, lastKm },
+      path: returnTo({ ceiling, earlierLoad: 0, highestLoad, normalLoad }, earlier.normalLoad),
+      long: {
+        ...startLongRuns(0, input.raceDistanceM, weeks),
+        earlierKm: Math.floor(earlier.longKm),
+        highestKm,
+        lastKm,
+      },
       weekEnds: [...input.weekEndFitness],
       steps: startSteps(input, basis, before.concat(weeks.slice(0, 1))),
       lastDays: new Map(lastDaysOf(input.history)),

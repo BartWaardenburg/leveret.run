@@ -49,6 +49,8 @@ export interface LongRunPath {
   readonly lastKm: number;
   readonly highestKm: number;
   readonly capKm: number;
+  /** The long run before a break. Below it, each full week takes the largest step. 0 without a break. */
+  readonly earlierKm: number;
   /** The Mondays of the weeks with a full long run. */
   readonly fullWeeks: ReadonlyArray<number>;
 }
@@ -81,18 +83,23 @@ export const startLongRuns = (
     lastKm: Math.min(longest, Math.floor(capKm * HOLD_SHARE)),
     highestKm: Math.max(FIRST_LONG_KM, longest),
     capKm,
+    earlierKm: 0,
     fullWeeks: Arr.map(Arr.filter(weeks, isFullWeek), (week) => week.start),
   };
 };
 
 /**
  * The length of a full week. The way to the cap is spread over the full weeks
- * that are left, so the step grows after a week that was cut.
+ * that are left, so the step grows after a week that was cut. The way back to
+ * the length before a break takes the largest step.
  */
-const fullKm = ({ capKm, fullWeeks, lastKm }: LongRunPath, weekStart: number): number => {
+const fullKm = (
+  { capKm, earlierKm, fullWeeks, lastKm }: LongRunPath,
+  weekStart: number,
+): number => {
   const weeksLeft = Math.max(1, Arr.filter(fullWeeks, (start) => start >= weekStart).length);
   const step = Math.min(MAX_STEP_KM, Math.max(0, Math.round((capKm - lastKm) / weeksLeft)));
-  return lastKm + step;
+  return Math.max(lastKm + step, Math.min(capKm, earlierKm, lastKm + MAX_STEP_KM));
 };
 
 /**

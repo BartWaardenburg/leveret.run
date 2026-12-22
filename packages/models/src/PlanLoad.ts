@@ -29,7 +29,7 @@ export const MIN_START_LOAD = 80;
 /** The load of a normal week over the normal week before it. A choice. */
 const NORMAL_WEEK_GROWTH = 1.06;
 
-/** The weeks before the race in which the load rises. Earlier weeks hold their load. A choice. */
+/** The weeks before the race in which the load rises. Earlier weeks hold their load, or rise back to the load before a break. A choice. */
 export const BUILD_UP_WEEKS = 24;
 
 /** The part of the normal load in a deload week. A choice. */
@@ -64,6 +64,8 @@ export interface LoadPath {
   /** The load of the highest week. */
   readonly highestLoad: number;
   readonly ceiling: number;
+  /** The normal load before a break. Below it, a normal week rises at any time. 0 without a break. */
+  readonly earlierLoad: number;
 }
 
 /** The start of a load path: the mean weekly load, or the load that keeps the fitness. */
@@ -80,16 +82,35 @@ export const startLoadPath = (
     normalLoad: start,
     highestLoad: start,
     ceiling: Math.max(peak, start * HIGH_START_GROWTH),
+    earlierLoad: 0,
   };
+};
+
+/** A path back to the load before a break. Its ceiling is the one of a start at that load. */
+export const returnTo = (path: LoadPath, earlierLoad: number): LoadPath => ({
+  ...path,
+  ceiling: Math.max(path.ceiling, earlierLoad * HIGH_START_GROWTH),
+  earlierLoad,
+});
+
+/** The load of the next normal week. */
+const normalWeekLoad = (
+  { ceiling, earlierLoad, normalLoad }: LoadPath,
+  weeksToRace: number,
+): number => {
+  const raised = normalLoad * NORMAL_WEEK_GROWTH;
+  const isBuildUp = weeksToRace <= BUILD_UP_WEEKS;
+  return Math.min(
+    ceiling,
+    isBuildUp ? raised : Math.max(normalLoad, Math.min(earlierLoad, raised)),
+  );
 };
 
 /** The load that a week asks for before its limit. */
 export const askedLoad = (path: LoadPath, role: WeekRole): number => {
   switch (role.kind) {
-    case "normal": {
-      const growth = role.weeksToRace > BUILD_UP_WEEKS ? 1 : NORMAL_WEEK_GROWTH;
-      return Math.min(path.ceiling, path.normalLoad * growth);
-    }
+    case "normal":
+      return normalWeekLoad(path, role.weeksToRace);
     case "deload":
       return path.normalLoad * DELOAD_SHARE;
     case "taper":
