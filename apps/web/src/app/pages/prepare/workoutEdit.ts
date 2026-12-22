@@ -9,6 +9,7 @@ import { MAX_WORKOUT_NAME_LENGTH, type SavedWorkout } from "@leveret/contract/Wo
 import { instantiate, structureName, TEMPLATES } from "@leveret/workouts";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -42,17 +43,34 @@ export const BuilderField = Schema.Literals(["reps", "workLength", "workLowPct",
 
 export type BuilderField = typeof BuilderField.Type;
 
+/** One write of the workout as the runner sent it. A retry sends the same one again. */
+export const WorkoutSubmission = UiSchema.TaggedEnum({
+  Save: {
+    /** The number of the submission. Only the answer with this number settles it. */
+    id: Schema.Int,
+    workoutId: Schema.String,
+    workout: Workout,
+    templateId: Schema.NullOr(Schema.String),
+    autoName: Schema.Boolean,
+    /** The revision that the runner edited, or `null` for a new workout. */
+    revision: Schema.NullOr(Schema.Int),
+  },
+  Delete: { id: Schema.Int, workoutId: Schema.String, revision: Schema.Int },
+});
+
+export type WorkoutSubmission = typeof WorkoutSubmission.Type;
+
 /** The state of the last write of the workout. */
 export const WorkoutWrite = UiSchema.TaggedEnum({
   Idle: {},
-  Saving: {},
+  Saving: { submission: WorkoutSubmission },
   /** The API stored the workout and changed this number of planned runs. */
   Saved: { updatedRuns: Schema.Int },
   /** The week has the workout. */
   Planned: {},
-  /** Another device changed the workout first. */
+  /** Another device changed or deleted the workout first. */
   Conflicted: {},
-  Failed: { action: Schema.Literals(["save", "delete"]), reason: Schema.String },
+  Failed: { submission: WorkoutSubmission, reason: Schema.String },
 });
 
 /** The workout that the builder holds. */
@@ -153,7 +171,7 @@ export const builtWorkout = (edit: WorkoutEdit): Workout => {
 };
 
 /** `true` when the name of the workout follows its structure. */
-export const hasAutoName = (edit: WorkoutEdit): boolean => typedName(edit) === null;
+const hasAutoName = (edit: WorkoutEdit): boolean => typedName(edit) === null;
 
 /** `true` when the edit differs from the document that the runner opened. */
 export const isEdited = (edit: WorkoutEdit): boolean => {
@@ -246,11 +264,37 @@ export const committed = (edit: WorkoutEdit, field: BuilderField, text: string):
     : changed(edit, { ...fieldChange(edit.base, field, value), draft });
 };
 
-/** The edit after a reset: the document as the runner opened it. */
-export const reset = (edit: WorkoutEdit): WorkoutEdit => ({
+/** The edit after a reset: the document as the runner opened it. A write on its way refuses it. */
+export const reset = (edit: WorkoutEdit): WorkoutEdit =>
+  edit.write._tag === "Saving" ? edit : { ...edit, ...unedited(edit.base, edit.baseName) };
+
+/** The save of an edit under an identifier. */
+export const saveOf = (edit: WorkoutEdit, id: number, workoutId: string): WorkoutSubmission =>
+  WorkoutSubmission.Save({
+    id,
+    workoutId,
+    workout: { ...builtWorkout(edit), id: workoutId },
+    templateId: edit.templateId,
+    autoName: hasAutoName(edit),
+    revision: edit.revision,
+  });
+
+/** The edit while a submission is on its way. */
+export const sending = (edit: WorkoutEdit, submission: WorkoutSubmission): WorkoutEdit => ({
   ...edit,
-  ...unedited(edit.base, edit.baseName),
+  workoutId: submission.workoutId,
+  write: WorkoutWrite.Saving({ submission }),
 });
+
+/** Tells if the edit waits for the answer of a submission. */
+export const waitsFor = ({ write }: WorkoutEdit, submissionId: number): boolean =>
+  write._tag === "Saving" && write.submission.id === submissionId;
+
+/** The edit after an answer that did not store its submission. */
+export const notStored = (edit: WorkoutEdit, reason: string): WorkoutEdit =>
+  edit.write._tag === "Saving"
+    ? { ...edit, write: WorkoutWrite.Failed({ submission: edit.write.submission, reason }) }
+    : edit;
 
 /** The edit after the API stored it. A change of the runner during the save stays. */
 export const stored = (
@@ -278,3 +322,59 @@ export const sourceOf = (edit: WorkoutEdit): WorkoutSource | null => {
     ? null
     : { type: "template", templateId: edit.templateId, values: {} };
 };
+
+/** Tells if a saved workout is the result of a save: then only the answer of the save was lost. */
+const isResultOf = (submission: WorkoutSubmission, saved: SavedWorkout): boolean =>
+  submission._tag === "Save" &&
+  saved.revision !== submission.revision &&
+  saved.autoName === submission.autoName &&
+  Equal.equals(saved.workout, submission.workout);
+
+/** The edit that says that the workout changed elsewhere. */
+const conflicted = (edit: WorkoutEdit): WorkoutEdit =>
+  edit.write._tag === "Conflicted" ? edit : { ...edit, write: WorkoutWrite.Conflicted() };
+
+/** The edit after a list without its saved workout. */
+const withoutSaved = (edit: WorkoutEdit): WorkoutEdit => {
+  if (edit.revision === null) {
+    return edit;
+  }
+  return edit.write._tag === "Failed" && edit.write.submission._tag === "Delete"
+    ? openFirst(edit.visit + 1)
+    : conflicted(edit);
+};
+
+/**
+ * The edit after a fresh list of the saved workouts, or the same edit when
+ * the list changes nothing. A builder without edits takes the fresh version.
+ * Edits stay, and the builder says that the workout changed elsewhere.
+ */
+export const refreshed = (
+  edit: WorkoutEdit,
+  workouts: ReadonlyArray<SavedWorkout>,
+): WorkoutEdit => {
+  const { write } = edit;
+  if (write._tag === "Saving" || edit.workoutId === null) {
+    return edit;
+  }
+  const saved = Option.getOrNull(Arr.findFirst(workouts, ({ id }) => id === edit.workoutId));
+  if (saved === null) {
+    return withoutSaved(edit);
+  }
+  if (write._tag === "Failed" && isResultOf(write.submission, saved)) {
+    return stored(edit, saved, 0);
+  }
+  if (saved.revision <= (edit.revision ?? 0)) {
+    return edit;
+  }
+  return isEdited(edit) || write._tag === "Failed" || write._tag === "Conflicted"
+    ? conflicted(edit)
+    : openSaved(saved, edit.visit);
+};
+
+/** Tells if a list of the saved workouts holds the stored version of an edit. A template needs none. */
+export const isCurrent = (edit: WorkoutEdit, workouts: ReadonlyArray<SavedWorkout>): boolean =>
+  edit.write._tag !== "Saving" &&
+  edit.write._tag !== "Conflicted" &&
+  (edit.revision === null ||
+    Arr.some(workouts, ({ id, revision }) => id === edit.workoutId && revision === edit.revision));

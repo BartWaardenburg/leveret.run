@@ -61,6 +61,7 @@ import { changesSession, isNewerThanPage, onMarkerEvent, readMarker } from "./se
 import { PlanRibbon } from "./PlanRibbon.ts";
 import { SignInAgain } from "./SignInAgain.ts";
 import { TelemetryRibbon } from "./TelemetryRibbon.ts";
+import { TimeZoneSync } from "./TimeZoneSync.ts";
 import { apiAlert, loading, pageHeading, signInPrompt } from "./view.ts";
 
 const AppNavigation = Router.navigable(AppRoute);
@@ -323,6 +324,12 @@ const ribbonFor = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) => {
       return TelemetryRibbon(h, { key: `ribbon-${userId}`, props: { userId } });
   }
 };
+
+/** The time zone of the browser goes to the settings of the user whose pages show. */
+const timeZoneSync = <M>(h: Html.H<M>, userId: string | null, route: AppRoute) =>
+  userId !== null && isProtected(route)
+    ? TimeZoneSync(h, { key: `time-zone-${userId}`, props: { userId } })
+    : null;
 
 /** The session of the browser as the `session` query holds it. */
 type SessionResult = AsyncResult.AsyncResult<
@@ -678,6 +685,7 @@ export const App = Html.component({
               )
           : null,
         LeaveGuard(h, { key: "leave-guard" }),
+        timeZoneSync(h, shown, route),
         signingIn && keptPages(owner).length === 0
           ? null
           : h.div

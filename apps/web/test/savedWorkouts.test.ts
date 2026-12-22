@@ -34,6 +34,7 @@ import {
   sent,
   urlsOf,
 } from "./apiFake.ts";
+import { planServer } from "./planFake.ts";
 
 const appTest = (url: string, api: Layer.Layer<HttpClient.HttpClient>) =>
   Layer.mergeAll(Router.memory({ routes: AppRoute, url }), AtomRegistry.layer, api).pipe(
@@ -183,60 +184,34 @@ describe("the builder with an old list", () => {
 });
 
 describe("a template that becomes a planned run", () => {
-  const five: SavedWorkout = {
-    ...savedReps,
-    workout: {
-      ...Effect.runSync(Effect.orDie(instantiate("reps-threshold", {}))),
-      id: "workout-6",
-    },
-    revision: 1,
-  };
-  const planned = {
-    id: "plan-1",
-    date: "2026-12-24",
-    source: { type: "saved", workoutId: five.id },
-    workout: five.workout,
-    status: "planned",
-    revision: 1,
-    updatedAt: 1_797_000_000_000,
-    changeSeq: 12,
-    steps: [],
-    totals: { seconds: 3000, distanceM: 9_440, load: 68.2 },
-  };
-  const api = apiRoutes({
-    ...prepareRoutes,
-    "/workouts": [listOf(), listOf(five)],
-    "PUT /workouts/*": storedAs(five),
-    "POST /scheduled-runs/batch": {
-      status: 200,
-      body: { version: 1, runs: [planned], deletedIds: [], changeSeq: 12 },
-    },
-    "/scheduled-runs": {
-      status: 200,
-      body: { version: 1, today: "2026-12-22", timeZone: "UTC", cpWatts: 288, runs: [planned] },
-    },
-  });
+  const server = planServer([]);
+  const api = apiRoutes({ ...prepareRoutes, ...server.routes });
   layer(appTest("/prepare", api.layer), { buildPerTest: true })("save, schedule, week", (it) => {
-    it.effect("shows its kilometres and its load in the numeric cells of its day", () =>
+    it.effect("shows the workout that was saved in the numeric cells of its day", () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.UTC(2026, 11, 22, 10));
         const play = yield* openWorkouts;
+        yield* play.change(repeats, "7");
+        yield* play.type(name, "Track night");
         yield* play.click(button("Save"));
         yield* play.expect(status).toHaveText("Saved");
+        yield* play.expect(savedCard).toHaveText(/Track night/u);
+        const [stored] = server.workouts;
+        expect(stored?.workout.name).toBe("Track night");
         yield* play.click(button("Schedule"));
-        yield* play.change(HtmlLocator.label("Date"), planned.date);
+        yield* play.change(HtmlLocator.label("Date"), "2026-12-24");
         yield* play.click(button("Add to week"));
         yield* play.expect(status).toHaveText("Planned");
-        expect((yield* bodiesOf(posted(api)))[0]).toMatchObject({
-          operations: [{ type: "put", run: { date: planned.date, source: planned.source } }],
-        });
+        expect(server.runs).toMatchObject([
+          { date: "2026-12-24", source: { type: "saved", workoutId: stored?.id } },
+        ]);
 
         const router = yield* Router.Router;
         yield* router.navigate(AppRoute.Plan.href());
-        const day = Locator.attr("data-date", planned.date);
-        yield* play.expect(Locator.inside(day, button(five.workout.name))).toExist();
+        const day = Locator.attr("data-date", "2026-12-24");
+        yield* play.expect(Locator.inside(day, button("Track night"))).toExist();
         const cells = play.root.all(Locator.inside(day, Locator.className("rr-num")));
-        expect(Arr.map(cells, Locator.textOf)).toStrictEqual(["km", "Load", "9.4", "68"]);
+        expect(Arr.map(cells, Locator.textOf)).toStrictEqual(["km", "Load", "10.0", "50"]);
       }),
     );
   });
@@ -380,7 +355,7 @@ describe("the plan of a workout from the builder", () => {
         yield* play.change(HtmlLocator.label("Route"), sampleRoute.id);
         yield* play.click(button("Add to week"));
         yield* play.expect(HtmlLocator.role("alert")).toHaveText("The API does not answer.");
-        yield* play.click(button("Add to week"));
+        yield* play.click(button("Retry"));
         yield* play.expect(status).toHaveText("Planned");
         const [first, second] = yield* bodiesOf(posted(planning));
         expect(second).toStrictEqual(first);

@@ -391,7 +391,7 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-dialog-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px; }
 .rr-dialog h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
 .rr-dialog .rr-alert { margin: 0; }
-.rr-dialog-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.rr-dialog-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .rr-dialog-fields .rr-input, .rr-dialog-fields .rr-select { width: 100%; min-width: 0; min-height: 36px; }
 .rr-dialog-subject { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .rr-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

@@ -6,6 +6,8 @@ export const weekStyle = `
 .rr-cal-head h2 { margin: 0; color: var(--color-ink); font-weight: 600; }
 .rr-cal-head h2 span { margin-left: 10px; color: var(--color-muted); font-weight: 500; }
 .rr-cal-changed { color: var(--color-deep-heather); font-size: 12px; font-weight: 600; }
+.rr-cal-failed { display: inline-flex; align-items: center; gap: 8px; color: var(--color-deep-heather); font-size: 12px; font-weight: 600; }
+.rr-cal-link { align-self: start; }
 .rr-cal-pager { display: flex; gap: 6px; margin-left: auto; }
 .rr-cal-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .rr-cal-body { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 12px 20px; align-items: start; }

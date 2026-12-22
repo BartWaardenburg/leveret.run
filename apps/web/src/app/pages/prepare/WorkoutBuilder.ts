@@ -1,4 +1,4 @@
-import type { SavedRoute } from "@leveret/contract/Routes";
+import type { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
 import type { Workout, WorkoutStep } from "@leveret/contract/Workout";
 import { MAX_WORKOUT_NAME_LENGTH, type WorkoutListDocument } from "@leveret/contract/Workouts";
 import { palette } from "@leveret/tokens/tokens";
@@ -7,12 +7,13 @@ import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component } from "effect/ui";
+import { Command, Component, Subscription } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { clockSubscription } from "../../clock.ts";
 import type { CpSource } from "../../criticalPower.ts";
-import { dayIn, timeZoneOf } from "../../days.ts";
 import { clockText, numberText } from "../../format.ts";
 import { leaveDialog, unsavedChanges } from "../../leaveGuard.ts";
 import {
@@ -20,14 +21,24 @@ import {
   GetSettings,
   ListRoutes,
   ListRuns,
+  ListScheduledRuns,
   ListWorkouts,
-  shownSettings,
   shownValue,
   userQueryArgs,
 } from "../../leveret.ts";
 import { blockColor, blockMiddle } from "../../miniStrip.ts";
-import { addDays } from "../../plan.ts";
-import { addRun, NameNewRun, WriteSchedule } from "../../scheduled.ts";
+import {
+  afterAnswer,
+  isStored,
+  MakeId,
+  REFETCH_BUDGET,
+  type ScheduleAnswer,
+  ScheduleWrite,
+  sendSubmission,
+  type Submission,
+  todayOf,
+  WriteSchedule,
+} from "../../scheduled.ts";
 import { oldBanner } from "../../view.ts";
 import {
   type BalancePoint,
@@ -52,40 +63,40 @@ import {
   workoutVerdict,
   wPrimeTrace,
 } from "../../workoutCatalogue.ts";
-import {
-  cancelButton,
-  dateField,
-  type DayRange,
-  isDayIn,
-  routeField,
-  sheet,
-} from "../plan/scheduleFields.ts";
+import { cancelButton, sheet } from "../plan/scheduleFields.ts";
 import { type RunnerPhysiology, runnerPhysiology } from "./physiology.ts";
 import { catalogueColumn, type SavedList } from "./SavedWorkouts.ts";
 import {
-  BuilderMessage,
-  CatalogueRow,
-  DeleteWorkout,
-  ReloadWorkout,
-  SaveWorkout,
-} from "./workoutCommands.ts";
+  isSheetChanged,
+  plannedDay,
+  planSubmission,
+  scheduleSheet,
+  ScheduleSheet,
+} from "./scheduleSheet.ts";
+import { BuilderMessage, CatalogueRow, WriteWorkout } from "./workoutCommands.ts";
 import {
   type BuilderField,
   builtWorkout,
   committed,
-  hasAutoName,
+  isCurrent,
   isEdited,
   limitOf,
+  notStored,
   openFirst,
   openSaved,
   openTemplate,
+  refreshed,
   reset,
+  saveOf,
+  sending,
   sourceOf,
   stored,
+  waitsFor,
   withDraft,
   withName,
   withoutEmptyName,
   WorkoutEdit,
+  WorkoutSubmission,
   WorkoutWrite,
 } from "./workoutEdit.ts";
 
@@ -853,36 +864,22 @@ const balanceCard = <M>(
     );
 };
 
-/** The sheet that adds the workout to the week. */
-const ScheduleSheet = Schema.Struct({
-  /** The identifier of the new run, or `null` until the click gives one. */
-  id: Schema.NullOr(Schema.String),
-  /** The day of the click in the time zone of the settings. */
-  today: Schema.String,
-  date: Schema.String,
-  routeId: Schema.String,
-  sending: Schema.Boolean,
-  failure: Schema.NullOr(Schema.String),
-});
-
 const BuilderModel = Schema.Struct({
+  now: Schema.NullOr(Schema.Finite),
   edit: WorkoutEdit,
   /** The row that the runner chose while the workout has unsaved changes. */
   next: Schema.NullOr(CatalogueRow),
   deleting: Schema.Boolean,
   schedule: Schema.NullOr(ScheduleSheet),
+  /** The write of the plan. It goes on when the runner closes the sheet. */
+  plan: ScheduleWrite,
+  /** The number of the last submission, of the workout or of the plan. */
+  submissions: Schema.Int,
+  /** The number of the last visit to the Schedule sheet. */
+  visits: Schema.Int,
 });
 
 type BuilderModel = typeof BuilderModel.Type;
-
-/** The number of days after today that the builder can plan. */
-const PLAN_AHEAD_DAYS = 365;
-
-/** The days that the sheet accepts: today and later. */
-const plannableDays = (today: string): DayRange => ({
-  from: today,
-  to: today === "" ? "" : addDays(today, PLAN_AHEAD_DAYS),
-});
 
 /** The status text of a stored workout, with the planned runs that got the change. */
 const storedText = (updatedRuns: number): string =>
@@ -902,7 +899,7 @@ const STATUS_TEXTS = {
 const statusText = (edit: WorkoutEdit): string | null => {
   const { write } = edit;
   if (write._tag === "Failed") {
-    return write.action === "save" ? "Not saved" : "Not deleted";
+    return write.submission._tag === "Save" ? "Not saved" : "Not deleted";
   }
   if (write._tag === "Saved") {
     return isEdited(edit) ? null : storedText(write.updatedRuns);
@@ -927,14 +924,7 @@ const writeStatus = (h: Html.H<BuilderMessage>, edit: WorkoutEdit, blocked: bool
       h.span.attr("role", "status").children(statusText(edit)),
       write._tag === "Failed" ? h.span.class("rr-muted").children(write.reason) : null,
       write._tag === "Conflicted" ? again("Reload", BuilderMessage.ClickedReload()) : null,
-      write._tag === "Failed"
-        ? again(
-            "Retry",
-            write.action === "save"
-              ? BuilderMessage.ClickedSave()
-              : BuilderMessage.ConfirmedDelete(),
-          )
-        : null,
+      write._tag === "Failed" ? again("Retry", BuilderMessage.RetriedWrite()) : null,
     );
 };
 
@@ -944,8 +934,18 @@ const canSave = (edit: WorkoutEdit): boolean =>
   edit.write._tag !== "Conflicted" &&
   (edit.revision === null || isEdited(edit));
 
+/** The writes that are not possible now. */
+interface BuilderBlocks {
+  readonly blocked: boolean;
+  readonly planBlocked: boolean;
+}
+
 /** The actions of the builder: save, plan, delete and reset. */
-const builderActions = (h: Html.H<BuilderMessage>, edit: WorkoutEdit, blocked: boolean) => {
+const builderActions = (
+  h: Html.H<BuilderMessage>,
+  edit: WorkoutEdit,
+  { blocked, planBlocked }: BuilderBlocks,
+) => {
   const quiet = (text: string, message: BuilderMessage, disabled: boolean) =>
     h.button
       .key(text)
@@ -963,11 +963,11 @@ const builderActions = (h: Html.H<BuilderMessage>, edit: WorkoutEdit, blocked: b
       .disabled(blocked || !canSave(edit))
       .on("click", BuilderMessage.ClickedSave())
       .children("Save"),
-    quiet("Schedule", BuilderMessage.ClickedSchedule(), blocked || busy || sourceOf(edit) === null),
+    quiet("Schedule", BuilderMessage.ClickedSchedule(), planBlocked),
     edit.revision === null
       ? null
       : quiet("Delete", BuilderMessage.ClickedDelete(), blocked || busy),
-    quiet("Reset", BuilderMessage.ResetWorkout(), !isEdited(edit)),
+    quiet("Reset", BuilderMessage.ResetWorkout(), busy || !isEdited(edit)),
   );
 };
 
@@ -992,7 +992,7 @@ const builderCard = (
   h: Html.H<BuilderMessage>,
   edit: WorkoutEdit,
   physiology: Physiology,
-  blocked: boolean,
+  blocks: BuilderBlocks,
 ) => {
   const built = builtWorkout(edit);
   return h.section
@@ -1007,9 +1007,9 @@ const builderCard = (
               .class("rr-muted")
               .children(clockText(workoutSeconds(built)))
           : null,
-        writeStatus(h, edit, blocked),
+        writeStatus(h, edit, blocks.blocked),
         h.span.class("rr-prep-grow"),
-        builderActions(h, edit, blocked),
+        builderActions(h, edit, blocks),
       ),
       h.div
         .class("rr-prep-steps-wrap")
@@ -1052,40 +1052,6 @@ const builderBalance = <M>(h: Html.H<M>, built: Workout, runner: BuilderRunner) 
     ? balanceCard(h, built, runner.physiology, runner.cpSource, runner.wPrimeSource)
     : null;
 
-/** The sheet that plans the workout on a day with a route. */
-const scheduleSheet = (
-  h: Html.H<BuilderMessage>,
-  view: BuilderModel["schedule"],
-  routes: ReadonlyArray<SavedRoute>,
-) =>
-  sheet(
-    h,
-    view === null || view.id === null
-      ? null
-      : {
-          title: "Schedule",
-          body: h.div.class("rr-dialog-fields").children(
-            dateField(h, view.date, plannableDays(view.today), (date) =>
-              BuilderMessage.ChoseDate({ date }),
-            ),
-            routeField(h, routes, view.routeId, (routeId) =>
-              BuilderMessage.ChoseRoute({ routeId }),
-            ),
-          ),
-          failure: view.failure,
-          actions: [
-            cancelButton(h, BuilderMessage.ClosedSchedule()),
-            h.button
-              .attr("type", "button")
-              .class("rr-button")
-              .disabled(view.sending || !isDayIn(view.date, plannableDays(view.today)))
-              .on("click", BuilderMessage.ConfirmedSchedule())
-              .children("Add to week"),
-          ],
-        },
-    BuilderMessage.ClosedSchedule(),
-  );
-
 /** The question before a delete. */
 const deleteSheet = (h: Html.H<BuilderMessage>, open: boolean, name: string) =>
   sheet(
@@ -1093,7 +1059,8 @@ const deleteSheet = (h: Html.H<BuilderMessage>, open: boolean, name: string) =>
     open
       ? {
           title: "Delete workout",
-          body: h.div.class("rr-dialog-subject").children(name),
+          isSending: false,
+          body: [h.div.class("rr-dialog-subject").children(name)],
           failure: null,
           actions: [
             cancelButton(h, BuilderMessage.CancelledDelete()),
@@ -1123,12 +1090,19 @@ const chosenRow = (edit: WorkoutEdit): CatalogueRow =>
     ? { kind: "saved", id: edit.workoutId }
     : { kind: "template", id: edit.templateId ?? "" };
 
-/** The model that shows one workout, with each sheet closed. */
-const showing = (edit: WorkoutEdit): BuilderModel => ({
+/** The model that shows one workout, with each sheet closed. A plan on its way goes on. */
+const showing = (model: BuilderModel, edit: WorkoutEdit): BuilderModel => ({
+  ...withoutSchedule(model),
   edit,
   next: null,
   deleting: false,
+});
+
+/** The model with a closed Schedule sheet. */
+const withoutSchedule = (model: BuilderModel): BuilderModel => ({
+  ...model,
   schedule: null,
+  plan: model.plan._tag === "Sending" ? model.plan : ScheduleWrite.Idle(),
 });
 
 /** The edit of a row of the catalogue, or `null` for a row that does not exist any more. */
@@ -1151,23 +1125,82 @@ const opened = (
   list: WorkoutListDocument | null,
 ): BuilderModel => {
   const edit = editOfRow(row, list, model.edit.visit + 1);
-  return edit === null ? { ...model, next: null } : showing(edit);
+  return edit === null ? { ...model, next: null } : showing(model, edit);
 };
 
 /** Tells if a write still has an answer to come, or an edit is not stored. */
 const isUnsaved = (edit: WorkoutEdit): boolean => isEdited(edit) || edit.write._tag === "Saving";
 
-/** The save of an edit. */
-const saveCommand = (userId: string, edit: WorkoutEdit) =>
-  SaveWorkout.make({
-    userId,
-    visit: edit.visit,
-    workoutId: edit.workoutId,
-    workout: builtWorkout(edit),
-    templateId: edit.templateId,
-    autoName: hasAutoName(edit),
-    revision: edit.revision,
-  });
+/** Tells if the Schedule sheet holds something that is not stored. */
+const isUnplanned = ({ schedule, plan }: BuilderModel): boolean =>
+  plan._tag === "Sending" ||
+  (schedule !== null && (plan._tag === "Failed" || isSheetChanged(schedule)));
+
+type ListResult = AsyncResult.AsyncResult<WorkoutListDocument, unknown>;
+
+/** The edit after the last read of the saved workouts, or the same edit when that read changes nothing. */
+const editAfterRead = (edit: WorkoutEdit, list: ListResult): WorkoutEdit =>
+  AsyncResult.isSuccess(list) && !list.waiting ? refreshed(edit, list.value.workouts) : edit;
+
+/** The workout that the Schedule sheet plans, or `null` while the builder holds no current workout. */
+const planSource = (edit: WorkoutEdit, list: ListResult) =>
+  AsyncResult.isSuccess(list) && isCurrent(edit, list.value.workouts) ? sourceOf(edit) : null;
+
+/** The model after the answer of a plan. The answer of a sheet that the runner closed changes no other sheet. */
+const planAnswered = (
+  model: BuilderModel,
+  submissionId: number,
+  answer: typeof ScheduleAnswer.Type,
+): BuilderModel => {
+  const plan = afterAnswer(model.plan, submissionId, answer);
+  if (plan === model.plan || model.plan._tag !== "Sending") {
+    return model;
+  }
+  if (model.schedule?.visit !== model.plan.submission.visit) {
+    return { ...model, plan: ScheduleWrite.Idle() };
+  }
+  return plan._tag === "Idle" ? planned(model) : { ...model, plan };
+};
+
+/** The model after the week has the workout. */
+const planned = (model: BuilderModel): BuilderModel => ({
+  ...model,
+  schedule: null,
+  plan: ScheduleWrite.Idle(),
+  edit: { ...model.edit, write: WorkoutWrite.Planned() },
+});
+
+/** The model after a change of the Schedule sheet. A write on its way holds the sheet. */
+const withSchedule = (model: BuilderModel, change: Partial<ScheduleSheet>): BuilderModel =>
+  model.schedule === null || model.plan._tag === "Sending"
+    ? model
+    : { ...model, schedule: { ...model.schedule, ...change }, plan: ScheduleWrite.Idle() };
+
+/** Tells if a read of the day holds the plan whose answer was lost. */
+const isPlanStored = (
+  { plan }: BuilderModel,
+  day: AsyncResult.AsyncResult<ScheduledRunListDocument, unknown>,
+): boolean => AsyncResult.isSuccess(day) && isStored(plan, day.value.runs);
+
+/** The writes that are not possible now. A plan on its way without its sheet blocks the next plan. */
+const builderBlocks = (
+  { schedule, plan }: BuilderModel,
+  source: ReturnType<typeof planSource>,
+  list: ListResult,
+): BuilderBlocks => ({
+  blocked: AsyncResult.isFailure(list) || shownValue(list) === null,
+  planBlocked: source === null || (schedule === null && plan._tag === "Sending"),
+});
+
+/** Sends a write of the workout. */
+const sendWorkout = (userId: string, submission: WorkoutSubmission) =>
+  WriteWorkout.make({ userId, submission }).pipe(Command.afterRefetch(REFETCH_BUDGET));
+
+/** Sends a plan. */
+const sendPlan = (userId: string, submission: typeof Submission.Type) =>
+  sendSubmission(userId, submission, (submissionId, answer) =>
+    BuilderMessage.AnsweredSchedule({ submissionId, answer }),
+  );
 
 /**
  * The workout catalogue and the builder: the saved workouts and the
@@ -1190,10 +1223,30 @@ export const WorkoutBuilder = Html.component({
     settings: { query: GetSettings, args: userQueryArgs },
     workouts: { query: ListWorkouts, args: userQueryArgs },
     routes: { query: ListRoutes, args: userQueryArgs },
+    /** The runs of the day of the open Schedule sheet. */
+    day: {
+      query: ListScheduledRuns,
+      args: ({ props, model, queries }) => {
+        const date = plannedDay(model.schedule, todayOf(model.now, queries.settings));
+        return date === null || !props.shown
+          ? undefined
+          : { userId: props.userId, from: date, to: date };
+      },
+      dropPrevious: true,
+    },
   },
 })
   .make({
-    init: () => showing(openFirst(0)),
+    init: () => ({
+      now: null,
+      edit: openFirst(0),
+      next: null,
+      deleting: false,
+      schedule: null,
+      plan: ScheduleWrite.Idle(),
+      submissions: 0,
+      visits: 0,
+    }),
     update: {
       ChoseWorkout: ($, { row }) =>
         isUnsaved($.model.edit)
@@ -1217,114 +1270,142 @@ export const WorkoutBuilder = Html.component({
         }),
       ResetWorkout: ($) => $.evolve({ edit: reset }),
       ClickedSave: ($) =>
-        $.model.edit.write._tag === "Saving"
-          ? $.evolve({})
-          : $.evolve({ edit: (edit) => ({ ...edit, write: WorkoutWrite.Saving() }) }).run(
-              saveCommand($.props.userId, $.model.edit),
-            ),
-      StoredWorkout: ($, { visit, saved, updatedRuns }) =>
-        $.evolve({
-          edit: (edit) => (edit.visit === visit ? stored(edit, saved, updatedRuns) : edit),
-        }),
-      ConflictedWorkout: ($, { visit, workoutId }) =>
-        $.evolve({
-          edit: (edit) =>
-            edit.visit === visit ? { ...edit, workoutId, write: WorkoutWrite.Conflicted() } : edit,
-        }),
-      FailedWorkout: ($, { visit, workoutId, action, reason }) =>
-        $.evolve({
-          edit: (edit) =>
-            edit.visit === visit
-              ? { ...edit, workoutId, write: WorkoutWrite.Failed({ action, reason }) }
-              : edit,
-        }),
-      ClickedReload: ($) => {
-        const { visit, workoutId } = $.model.edit;
-        return workoutId === null
-          ? $.evolve({})
-          : $.evolve({}).run(ReloadWorkout.make({ userId: $.props.userId, visit, workoutId }));
-      },
-      ReloadedWorkout: ($, { visit, saved }) =>
-        $.model.edit.visit === visit
-          ? $.set(showing(saved === null ? openFirst(visit + 1) : openSaved(saved, visit + 1)))
-          : $.evolve({}),
-      ClickedDelete: ($) => $.evolve({ deleting: true }),
-      CancelledDelete: ($) => $.evolve({ deleting: false }),
-      ConfirmedDelete: ($) => {
-        const { visit, workoutId, revision } = $.model.edit;
-        return workoutId === null || revision === null
-          ? $.evolve({ deleting: false })
-          : $.evolve({
-              deleting: false,
-              edit: (edit) => ({ ...edit, write: WorkoutWrite.Saving() }),
-            }).run(DeleteWorkout.make({ userId: $.props.userId, visit, workoutId, revision }));
-      },
-      DeletedWorkout: ($, { visit }) =>
-        $.model.edit.visit === visit ? $.set(showing(openFirst(visit + 1))) : $.evolve({}),
-      ClickedSchedule: ($) =>
-        $.evolve({
-          schedule: () => ({
-            id: null,
-            today: "",
-            date: "",
-            routeId: "",
-            sending: false,
-            failure: null,
-          }),
-        }).run(NameNewRun.make().pipe(Command.map((run) => BuilderMessage.NamedRun(run)))),
-      NamedRun: ($, { id, now }) => {
-        const today = dayIn(now, timeZoneOf(shownSettings($.queries.settings))) ?? "";
-        return $.evolve({
-          schedule: (view) => (view === null ? null : { ...view, id, today, date: today }),
-        });
-      },
-      ChoseDate: ($, { date }) =>
-        $.evolve({ schedule: (view) => (view === null ? null : { ...view, date }) }),
-      ChoseRoute: ($, { routeId }) =>
-        $.evolve({ schedule: (view) => (view === null ? null : { ...view, routeId }) }),
-      ConfirmedSchedule: ($) => {
-        const { edit, schedule } = $.model;
-        const source = sourceOf(edit);
-        if (schedule === null || schedule.id === null || schedule.sending || source === null) {
+        $.evolve({}).run(
+          MakeId.make().pipe(
+            Command.map((id) => BuilderMessage.NamedWorkout({ visit: $.model.edit.visit, id })),
+          ),
+        ),
+      NamedWorkout: ($, { visit, id }) => {
+        const { edit } = $.model;
+        if (edit.visit !== visit || !canSave(edit)) {
           return $.evolve({});
         }
-        const routeId = schedule.routeId === "" ? null : schedule.routeId;
-        return $.evolve({ schedule: () => ({ ...schedule, sending: true, failure: null }) }).run(
-          WriteSchedule.make({
-            userId: $.props.userId,
-            operations: [addRun(schedule.id, schedule.date, source, routeId)],
-          }).pipe(
-            Command.map((answer) => BuilderMessage.AnsweredSchedule({ visit: edit.visit, answer })),
+        const submission = saveOf(edit, $.model.submissions + 1, edit.workoutId ?? id);
+        return $.evolve({
+          submissions: submission.id,
+          edit: () => sending(edit, submission),
+        }).run(sendWorkout($.props.userId, submission));
+      },
+      RetriedWrite: ($) => {
+        const { write } = $.model.edit;
+        return write._tag === "Failed"
+          ? $.evolve({ edit: (edit) => sending(edit, write.submission) }).run(
+              sendWorkout($.props.userId, write.submission),
+            )
+          : $.evolve({});
+      },
+      StoredWorkout: ($, { submissionId, saved, updatedRuns }) =>
+        $.evolve({
+          edit: (edit) => (waitsFor(edit, submissionId) ? stored(edit, saved, updatedRuns) : edit),
+        }),
+      ConflictedWorkout: ($, { submissionId }) =>
+        $.evolve({
+          edit: (edit) =>
+            waitsFor(edit, submissionId) ? { ...edit, write: WorkoutWrite.Conflicted() } : edit,
+        }),
+      FailedWorkout: ($, { submissionId, reason }) =>
+        $.evolve({
+          edit: (edit) => (waitsFor(edit, submissionId) ? notStored(edit, reason) : edit),
+        }),
+      ClickedReload: ($) => {
+        const { edit } = $.model;
+        const row: CatalogueRow = { kind: "saved", id: edit.workoutId ?? "" };
+        return $.set(
+          showing(
+            $.model,
+            editOfRow(row, shownValue($.queries.workouts), edit.visit + 1) ??
+              openFirst(edit.visit + 1),
           ),
         );
       },
-      AnsweredSchedule: ($, { visit, answer }) => {
-        if ($.model.edit.visit !== visit) {
-          return $.evolve({});
+      ReadList: ($) => {
+        const edit = editAfterRead($.model.edit, $.queries.workouts);
+        return $.evolve({ edit: () => edit, deleting: $.model.deleting && edit === $.model.edit });
+      },
+      ClickedDelete: ($) => $.evolve({ deleting: true }),
+      CancelledDelete: ($) => $.evolve({ deleting: false }),
+      ConfirmedDelete: ($) => {
+        const { edit } = $.model;
+        const { workoutId, revision, write } = edit;
+        if (workoutId === null || revision === null || write._tag === "Saving") {
+          return $.evolve({ deleting: false });
         }
-        return answer._tag === "Written"
-          ? $.evolve({
-              schedule: () => null,
-              edit: (edit) => ({ ...edit, write: WorkoutWrite.Planned() }),
-            })
-          : $.evolve({
-              schedule: (view) =>
-                view === null
-                  ? null
-                  : {
-                      ...view,
-                      sending: false,
-                      failure: answer._tag === "Refused" ? answer.reason : "Changed elsewhere",
-                    },
+        const submission = WorkoutSubmission.Delete({
+          id: $.model.submissions + 1,
+          workoutId,
+          revision,
+        });
+        return $.evolve({
+          deleting: false,
+          submissions: submission.id,
+          edit: () => sending(edit, submission),
+        }).run(sendWorkout($.props.userId, submission));
+      },
+      DeletedWorkout: ($, { submissionId }) =>
+        waitsFor($.model.edit, submissionId)
+          ? $.set(showing($.model, openFirst($.model.edit.visit + 1)))
+          : $.evolve({}),
+      ReadClock: ($, { now }) => $.evolve({ now: () => now }),
+      ClickedSchedule: ($) =>
+        $.evolve({}).run(MakeId.make().pipe(Command.map((id) => BuilderMessage.NamedRun({ id })))),
+      NamedRun: ($, { id }) => {
+        const visit = $.model.visits + 1;
+        return $.model.plan._tag === "Sending" ||
+          planSource($.model.edit, $.queries.workouts) === null
+          ? $.evolve({})
+          : $.set({
+              ...withoutSchedule($.model),
+              visits: visit,
+              schedule: { visit, id, date: null, routeId: "" },
             });
       },
-      ClosedSchedule: ($) => $.evolve({ schedule: () => null }),
+      ChoseDate: ($, { date }) => $.set(withSchedule($.model, { date })),
+      ChoseRoute: ($, { routeId }) => $.set(withSchedule($.model, { routeId })),
+      ConfirmedSchedule: ($) => {
+        const { edit, schedule, plan, submissions, now } = $.model;
+        const submission =
+          schedule === null
+            ? null
+            : planSubmission(
+                schedule,
+                {
+                  today: todayOf(now, $.queries.settings),
+                  day: $.queries.day,
+                  source: planSource(edit, $.queries.workouts),
+                  write: plan,
+                },
+                submissions + 1,
+              );
+        return submission === null
+          ? $.evolve({})
+          : $.evolve({
+              submissions: Math.max(submissions, submission.id),
+              plan: () => ScheduleWrite.Sending({ submission }),
+            }).run(sendPlan($.props.userId, submission));
+      },
+      AnsweredSchedule: ($, { submissionId, answer }) =>
+        $.set(planAnswered($.model, submissionId, answer)),
+      FoundPlan: ($) => $.set(isPlanStored($.model, $.queries.day) ? planned($.model) : $.model),
+      ClosedSchedule: ($) => $.set(withoutSchedule($.model)),
     },
+    subscriptions: ({ model, queries }) => [
+      clockSubscription((now) => BuilderMessage.ReadClock({ now })),
+      editAfterRead(model.edit, queries.workouts) !== model.edit &&
+        Subscription.make(
+          "read-list",
+          Stream.sync(() => BuilderMessage.ReadList()),
+        ),
+      isPlanStored(model, queries.day) &&
+        Subscription.make(
+          "found-plan",
+          Stream.sync(() => BuilderMessage.FoundPlan()),
+        ),
+    ],
     view: (h, model) => {
-      const { runs, fitness, settings, workouts, routes } = h.queries;
+      const { runs, fitness, settings, workouts, routes, day } = h.queries;
       const { edit } = model;
       const runner = builderRunner(runnerPhysiology(runs, fitness, settings));
-      const blocked = AsyncResult.isFailure(workouts) || shownValue(workouts) === null;
+      const source = planSource(edit, workouts);
       return h.section
         .class("rr-prep-workouts")
         .attr("aria-label", "Workouts")
@@ -1334,16 +1415,22 @@ export const WorkoutBuilder = Html.component({
             .class("rr-prep-builder-column")
             .children(
               oldBanner(h, [runs, fitness, settings, workouts]),
-              builderCard(h, edit, runner.physiology, blocked),
+              builderCard(h, edit, runner.physiology, builderBlocks(model, source, workouts)),
               builderBalance(h, builtWorkout(edit), runner),
             ),
-          scheduleSheet(h, h.props.shown ? model.schedule : null, shownValue(routes)?.routes ?? []),
+          scheduleSheet(
+            h,
+            h.props.shown ? model.schedule : null,
+            { today: todayOf(model.now, settings), day, source, write: model.plan },
+            shownValue(routes)?.routes ?? [],
+            edit.write._tag === "Conflicted",
+          ),
           deleteSheet(h, h.props.shown && model.deleting, builtWorkout(edit).name),
           leaveDialog(h, h.props.shown && model.next !== null, {
             stay: BuilderMessage.StayedOnWorkout(),
             leave: BuilderMessage.LeftWorkout(),
           }),
-          unsavedChanges(h, h.props.shown && isUnsaved(edit)),
+          unsavedChanges(h, h.props.shown && (isUnsaved(edit) || isUnplanned(model))),
         );
     },
   })
@@ -1355,9 +1442,8 @@ export const WorkoutBuilder = Html.component({
         GetSettings.layer,
         ListWorkouts.layer,
         ListRoutes.layer,
-        SaveWorkout.layer,
-        DeleteWorkout.layer,
-        ReloadWorkout.layer,
+        ListScheduledRuns.layer,
+        WriteWorkout.layer,
         WriteSchedule.layer,
       ),
     ),

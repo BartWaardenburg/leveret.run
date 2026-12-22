@@ -33,7 +33,7 @@ export const PAGE_READS: Readonly<Record<AppRoute["_tag"], ReadonlyArray<Query.T
   RunReview: [GetRun, ListRuns, GetSettings, ListShoes],
   Import: RIBBON,
   Fitness: [...RIBBON, GetRecords],
-  Prepare: [...RIBBON, ListRoutes, ListStretches, ListWorkouts],
+  Prepare: [...RIBBON, ListRoutes, ListStretches, ListWorkouts, ListScheduledRuns],
   RouteBuilder: [GetRouterStatus, GetSettings],
   Plan: [...RIBBON, GetPlan, ListScheduledRuns, ListWorkouts, ListRoutes],
   Settings: [...RIBBON, ListShoes, ListAccountSessions, GetAccountDeletion, ListMcpTokens],

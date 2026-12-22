@@ -43,6 +43,16 @@ export interface WeekDay {
   readonly date: string;
   readonly isToday: boolean;
   readonly entries: ReadonlyArray<WeekEntry>;
+  /** The sums of the recorded runs of this local date, also of a run whose plan has another day. */
+  readonly done: Volume;
+  /** The recorded run that can become the done run of the one workout of the day, or `null`. */
+  readonly link: PlanLink | null;
+}
+
+/** A recorded run without a plan and the scheduled run of its day. */
+interface PlanLink {
+  readonly scheduled: ScheduledRun;
+  readonly runId: string;
 }
 
 /** What the week plan reads. */
@@ -98,25 +108,42 @@ const recordedEntry = (run: RunSummary, sources: WeekSources): WeekEntry => ({
   scheduled: null,
 });
 
+/** The link of a day with exactly one recorded run without a plan and one scheduled run that is not done. */
+const linkOf = (
+  scheduled: ReadonlyArray<ScheduledRun>,
+  recorded: ReadonlyArray<RunSummary>,
+): PlanLink | null => {
+  const [open, ...others] = Arr.filter(scheduled, ({ status }) => status !== "done");
+  const [run, ...runs] = recorded;
+  return open === undefined || run === undefined || others.length > 0 || runs.length > 0
+    ? null
+    : { scheduled: open, runId: run.id };
+};
+
 /** The seven days from a Monday. A recorded run with a plan shows on the day of its plan only. */
 export const weekDays = (monday: string, sources: WeekSources): ReadonlyArray<WeekDay> => {
   const linked = Arr.map(sources.scheduled, (run) => run.runId);
   const free = Arr.filter(sources.runs, (run) => !Arr.contains(linked, run.id));
   return Arr.map(WEEK, (offset) => {
     const date = addDays(monday, offset);
+    const planned = Arr.filter(sources.scheduled, (run) => run.date === date);
+    const recorded = Arr.filter(free, (run) => runDay(run) === date);
+    const done = Arr.map(
+      Arr.filter(sources.runs, (run) => runDay(run) === date),
+      (run) => doneVolume(run, sources.loads),
+    );
     return {
       date,
       isToday: date === sources.today,
       entries: [
-        ...Arr.map(
-          Arr.filter(sources.scheduled, (run) => run.date === date),
-          (run) => scheduledEntry(run, sources),
-        ),
-        ...Arr.map(
-          Arr.filter(free, (run) => runDay(run) === date),
-          (run) => recordedEntry(run, sources),
-        ),
+        ...Arr.map(planned, (run) => scheduledEntry(run, sources)),
+        ...Arr.map(recorded, (run) => recordedEntry(run, sources)),
       ],
+      done: {
+        metres: sumOf(Arr.map(done, ({ metres }) => metres)),
+        load: sumOf(Arr.map(done, ({ load }) => load)),
+      },
+      link: linkOf(planned, recorded),
     };
   });
 };
@@ -143,11 +170,11 @@ export const weekTotals = (days: ReadonlyArray<WeekDay>, today: string): WeekTot
     Arr.flatMap(days, ({ date, entries }) => Arr.map(entries, (entry) => ({ date, entry }))),
     ({ entry }) => entry.state !== "skipped",
   );
-  const doneLoad = sumOf(Arr.map(kept, ({ entry }) => entry.done?.load));
+  const doneLoad = sumOf(Arr.map(days, ({ done }) => done.load));
   const ahead = Arr.filter(kept, ({ date, entry }) => entry.state === "planned" && date >= today);
   return {
     plannedMetres: sumOf(Arr.map(kept, ({ entry }) => entry.planned?.metres)),
-    doneMetres: sumOf(Arr.map(kept, ({ entry }) => entry.done?.metres)),
+    doneMetres: sumOf(Arr.map(days, ({ done }) => done.metres)),
     plannedLoad: sumOf(Arr.map(kept, ({ entry }) => entry.planned?.load)),
     doneLoad,
     expectedLoad: sumOf([doneLoad, ...Arr.map(ahead, ({ entry }) => entry.planned?.load)]),

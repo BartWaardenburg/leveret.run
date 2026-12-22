@@ -23,5 +23,7 @@ export default defineConfig({
   test: {
     root,
     include: ["test/**/*.test.ts"],
+    // The settings of the fake API are in UTC. The App sends the time zone of another machine to them.
+    env: { TZ: "UTC" },
   },
 });

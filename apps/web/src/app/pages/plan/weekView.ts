@@ -3,7 +3,7 @@
  * and the done values, and the table of the sums of both weeks.
  */
 import type { Workout, WorkoutFamily } from "@leveret/contract/Workout";
-import { palette } from "@leveret/tokens/tokens";
+import { colorValue, runFamilyColors } from "@leveret/tokens/tokens";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
@@ -21,20 +21,14 @@ import { headCell, numberCell } from "../../view.ts";
 import { plannedBlocks } from "../../workoutCatalogue.ts";
 import { rampOf, type WeekDay, type WeekEntry, type WeekTotals } from "./week.ts";
 
-/** The colour of the dot of each family. */
-const FAMILY_DOTS: Readonly<Record<WorkoutFamily, string>> = {
-  easy: palette.olive,
-  reps: palette.deepHeather,
-  steady_hard: palette.deepOlive,
-  long: palette.ochre,
-  test: palette.ink,
-};
-
 /** The families in the order of the legend. */
 const FAMILIES: ReadonlyArray<WorkoutFamily> = ["easy", "reps", "steady_hard", "long", "test"];
 
 const familyDot = <M>(h: Html.H<M>, family: WorkoutFamily) =>
-  h.i.class("rr-cal-dot").attr("aria-hidden", "true").style({ background: FAMILY_DOTS[family] });
+  h.i
+    .class("rr-cal-dot")
+    .attr("aria-hidden", "true")
+    .style({ background: colorValue(runFamilyColors[family].field) });
 
 /** The names of the family colours. */
 export const weekLegend = <M>(h: Html.H<M>): View.Content<M> =>
@@ -50,6 +44,8 @@ export const weekLegend = <M>(h: Html.H<M>): View.Content<M> =>
 interface WeekActions<M> {
   readonly add: (date: string) => M;
   readonly open: (id: string) => M;
+  /** Makes the recorded run of a day the done run of its workout. */
+  readonly link: (date: string) => M;
 }
 
 /** What the cards of the week share. */
@@ -57,6 +53,8 @@ export interface WeekContext<M> {
   readonly unit: DistanceUnit;
   /** `true` while no change is possible. */
   readonly blocked: boolean;
+  /** `true` while a recorded run cannot get its plan. */
+  readonly linkBlocked: boolean;
   readonly actions: WeekActions<M>;
 }
 
@@ -128,7 +126,18 @@ const entryName = <M>(h: Html.H<M>, entry: WeekEntry, context: WeekContext<M>) =
         .children(entry.state === "skipped" ? h.s(entry.name) : entry.name);
 };
 
-const entryCard = <M>(h: Html.H<M>, entry: WeekEntry, context: WeekContext<M>) =>
+/** The button that gives a recorded run to the workout of its day. */
+const linkButton = <M>(h: Html.H<M>, day: WeekDay, entry: WeekEntry, context: WeekContext<M>) =>
+  entry.scheduled !== null || day.link === null || day.link.runId !== entry.runId
+    ? null
+    : h.button
+        .class("rr-button", "rr-button-quiet", "rr-button-sm", "rr-cal-link")
+        .attr("type", "button")
+        .disabled(context.linkBlocked)
+        .on("click", context.actions.link(day.date))
+        .children("Link");
+
+const entryCard = <M>(h: Html.H<M>, day: WeekDay, entry: WeekEntry, context: WeekContext<M>) =>
   h.div
     .key(entry.key)
     .class("rr-cal-entry")
@@ -153,6 +162,7 @@ const entryCard = <M>(h: Html.H<M>, entry: WeekEntry, context: WeekContext<M>) =
           entry.workout === null ? null : stepBar(h, entry.workout),
           volumeTable(h, entry, context.unit),
         ),
+      linkButton(h, day, entry, context),
     );
 
 /** The short name of a day, such as `Mon 21`. */
@@ -197,7 +207,7 @@ const dayCard = <M>(h: Html.H<M>, day: WeekDay, context: WeekContext<M>) =>
               .on("click", context.actions.add(day.date))
               .children("Add"),
           )
-        : Arr.map(day.entries, (entry) => entryCard(h, entry, context)),
+        : Arr.map(day.entries, (entry) => entryCard(h, day, entry, context)),
     );
 
 /** One week: its name, its dates and its seven days. */

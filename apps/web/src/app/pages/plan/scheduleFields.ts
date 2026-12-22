@@ -4,6 +4,7 @@
  */
 import type { SavedRoute } from "@leveret/contract/Routes";
 import * as Arr from "effect/Array";
+import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 /** The first and the last day that a date field accepts. */
@@ -24,7 +25,9 @@ export const sheet = <M>(
   h: Html.H<M>,
   view: {
     readonly title: string;
-    readonly body: Html.Element<M, never, Html.Events, HTMLDivElement, "div">;
+    /** `true` while a write is on its way. The fields then take no change. */
+    readonly isSending: boolean;
+    readonly body: View.Children<M, never>;
     readonly failure: string | null;
     readonly actions: ReadonlyArray<SheetButton<M>>;
   } | null,
@@ -42,7 +45,11 @@ export const sheet = <M>(
             .class("rr-dialog-body")
             .children(
               h.h2(view.title),
-              view.body,
+              h.fieldset
+                .class("rr-dialog-fields")
+                .attr("aria-label", view.title)
+                .disabled(view.isSending)
+                .children(view.body),
               view.failure === null
                 ? null
                 : h.p.attr("role", "alert").class("rr-alert").children(view.failure),

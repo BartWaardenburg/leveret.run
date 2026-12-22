@@ -8,6 +8,8 @@ import * as Schema from "effect/Schema";
 import { UiSchema, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { miniStrip } from "../../miniStrip.ts";
+import { OfflineBanner } from "../../OfflineBanner.ts";
+import { type ScheduleWrite, writeFailure } from "../../scheduled.ts";
 import {
   chosenWorkout,
   isChanged,
@@ -41,8 +43,9 @@ interface SheetContext {
   readonly saved: ReadonlyArray<SavedWorkout>;
   readonly routes: ReadonlyArray<SavedRoute>;
   readonly range: DayRange;
-  /** `true` while no write is possible. */
-  readonly blocked: boolean;
+  readonly write: ScheduleWrite;
+  /** `true` while the last read of the week failed, so no new write is possible. */
+  readonly old: boolean;
 }
 
 /** The unit of a parameter, as its label shows it. */
@@ -60,9 +63,9 @@ const workoutField = <M>(
   h: Html.H<M>,
   form: RunForm,
   context: SheetContext,
-  run: ScheduledRun | null,
   chose: (workout: string) => M,
 ) => {
+  const { run } = form;
   const option = (value: string, name: string) =>
     h.option
       .key(value)
@@ -140,28 +143,35 @@ const runActions = <M>(
     );
 };
 
+/** Tells if the form can go to the API. A retry has the revisions of its first write, so an old week allows it. */
+const canStore = (form: RunForm, { write, old, runs, range }: SheetContext): boolean =>
+  write._tag === "Failed" || (!old && operationsOf(form, runs, range) !== null);
+
 /** The sheet of the open form, or a closed sheet without one. */
 export const runSheet = <M>(
   h: Html.H<M>,
   form: RunForm | null,
-  run: ScheduledRun | null,
   context: SheetContext,
   send: (message: SheetMessage) => M,
 ): View.Content<M> => {
   if (form === null) {
     return sheet(h, null, send(SheetMessage.Closed()));
   }
-  const { fields } = form;
-  const off = form.sending || context.blocked;
-  const workout = chosenWorkout(form, context.saved, run);
+  const { fields, run } = form;
+  const { write } = context;
+  const isRetry = write._tag === "Failed";
+  const isSending = write._tag === "Sending";
+  const workout = chosenWorkout(form, context.saved);
   return sheet(
     h,
     {
-      title: form.isNew ? "Plan a run" : (run?.workout.name ?? "Plan a run"),
-      body: h.div.class("rr-dialog-fields").children(
+      title: run?.workout.name ?? "Plan a run",
+      isSending,
+      body: [
+        context.old ? OfflineBanner(h, { key: "week", props: { loss: "old" } }) : null,
         dateField(h, fields.date, context.range, (date) => send(SheetMessage.ChoseDate({ date }))),
         h.div.class("rr-cal-choice").children(
-          workoutField(h, form, context, run, (choice) =>
+          workoutField(h, form, context, (choice) =>
             send(SheetMessage.ChoseWorkout({ workout: choice })),
           ),
           h.div
@@ -178,17 +188,17 @@ export const runSheet = <M>(
         routeField(h, context.routes, fields.routeId, (routeId) =>
           send(SheetMessage.ChoseRoute({ routeId })),
         ),
-        run === null ? null : runActions(h, run, form, off, send),
-      ),
-      failure: form.failure,
+        run === null ? null : runActions(h, run, form, isRetry || context.old, send),
+      ],
+      failure: writeFailure(write),
       actions: [
         cancelButton(h, send(SheetMessage.Closed())),
         h.button
           .attr("type", "button")
           .class("rr-button")
-          .disabled(off || operationsOf(form, context.runs, context.range) === null)
+          .disabled(isSending || !canStore(form, context))
           .on("click", send(SheetMessage.Stored()))
-          .children(storeText(form, context.runs)),
+          .children(isRetry ? "Retry" : storeText(form, context.runs)),
       ],
     },
     send(SheetMessage.Closed()),
