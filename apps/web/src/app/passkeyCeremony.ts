@@ -22,7 +22,7 @@ const failureMessage = (error: unknown): string => {
   if (Schema.is(Unauthorized)(error)) {
     return "The passkey was not accepted.";
   }
-  return "The API does not answer.";
+  return "Leveret does not answer.";
 };
 
 /** The two passkey ceremonies. */

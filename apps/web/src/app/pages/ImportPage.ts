@@ -11,8 +11,9 @@ import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlFiles } from "effect/ui/html";
 import { bytesToBase64 } from "../base64.ts";
 import { DeviceTimeZone } from "../days.ts";
-import { LeveretClient, RunsTag, writeFailureText } from "../leveret.ts";
-import { asUser } from "../pageUser.ts";
+import { ApiUnavailable, LeveretClient, RunsTag, withAnswerLimit } from "../leveret.ts";
+import { Writer } from "../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { AppRoute } from "../routes.ts";
 import { fileZipSource, importStravaArchive } from "../stravaImport.ts";
 import { headCell, numberCell, pageHeading } from "../view.ts";
@@ -80,10 +81,16 @@ const sizeProblem = (file: File): string | null => {
   return file.size > MAX_FIT_BYTES ? "The file is larger than 12 MB." : null;
 };
 
+/** The time that one upload waits for its answer. A repeat gives the stored run. */
+const UPLOAD_LIMIT = "2 minutes";
+
+/** The time for all batches of a Strava export. Each batch has its own `UPLOAD_LIMIT`. */
+const ARCHIVE_LIMIT = "2 hours";
+
 /** Reads one FIT file in the browser and posts it to the API as base64. */
 class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitFile", {
   args: {
-    userId: Schema.String,
+    writer: Writer,
     key: Schema.String,
     file: Schema.instanceOf(File),
     strydCpWatts: Schema.NullOr(Schema.Finite),
@@ -96,30 +103,25 @@ class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitF
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       const timeZone = yield* DeviceTimeZone;
-      return ({ userId, key, file, strydCpWatts }) =>
-        HtmlFiles.readAsBytes(file).pipe(
-          Effect.map(bytesToBase64),
-          Effect.flatMap((fitBase64) =>
+      return ({ writer, key, file, strydCpWatts }) =>
+        send(
+          writer,
+          Effect.flatMap(HtmlFiles.readAsBytes(file), (bytes) =>
             client.imports.importFit({
               payload: {
                 filename: file.name === "" ? "run.fit" : file.name,
-                fitBase64,
+                fitBase64: bytesToBase64(bytes),
                 timeZone,
                 ...(strydCpWatts === null ? {} : { strydCpWatts }),
               },
             }),
           ),
-          Effect.match({
-            onSuccess: (result) =>
-              ImportMessage.SucceededImportFit({
-                key,
-                runId: result.runId,
-                deduplicated: result.deduplicated,
-              }),
-            onFailure: (error) =>
-              ImportMessage.FailedImportFit({ key, reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
+          {
+            stored: ({ runId, deduplicated }) =>
+              ImportMessage.SucceededImportFit({ key, runId, deduplicated }),
+            refused: (reason) => ImportMessage.FailedImportFit({ key, reason }),
+          },
+          UPLOAD_LIMIT,
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -127,7 +129,7 @@ class ImportFitFile extends Command.Service<ImportFitFile>()("leveret/ImportFitF
 
 /** Reads a Strava export ZIP in the browser and imports its runs in batches. */
 class ImportStravaFile extends Command.Service<ImportStravaFile>()("leveret/ImportStravaFile", {
-  args: { userId: Schema.String, file: Schema.instanceOf(File) },
+  args: { writer: Writer, file: Schema.instanceOf(File) },
   success: ImportMessage,
   mode: "queue",
   invalidates: () => [RunsTag],
@@ -136,17 +138,26 @@ class ImportStravaFile extends Command.Service<ImportStravaFile>()("leveret/Impo
     Effect.gen(function* () {
       const client = yield* LeveretClient;
       const timeZone = yield* DeviceTimeZone;
-      return ({ userId, file }) =>
-        importStravaArchive(fileZipSource(file), (activities) =>
-          client.imports.importStrava({
-            payload: { activities: Arr.map(activities, (activity) => ({ ...activity, timeZone })) },
-          }),
-        ).pipe(
-          Effect.match({
-            onSuccess: (totals) => ImportMessage.ImportedStrava(totals),
-            onFailure: (error) => ImportMessage.FailedStrava({ reason: error.message }),
-          }),
-          asUser(userId),
+      return ({ writer, file }) =>
+        send(
+          writer,
+          importStravaArchive(fileZipSource(file), (activities) =>
+            client.imports
+              .importStrava({
+                payload: {
+                  activities: Arr.map(activities, (activity) => ({ ...activity, timeZone })),
+                },
+              })
+              .pipe(withAnswerLimit(UPLOAD_LIMIT)),
+          ),
+          {
+            stored: (totals) => ImportMessage.ImportedStrava(totals),
+            refused: (reason, error) =>
+              ImportMessage.FailedStrava({
+                reason: Schema.is(ApiUnavailable)(error) ? reason : error.message,
+              }),
+          },
+          ARCHIVE_LIMIT,
         );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
@@ -225,6 +236,17 @@ export const ImportPage = Html.component({
     strava: Schema.NullOr(StravaState),
   }),
   message: ImportMessage,
+  // After Back or Forward, no command waits for the answer of an import.
+  restore: (model) => ({
+    ...model,
+    rows: Arr.map(model.rows, (row) =>
+      row.status === "importing" ? { ...row, status: "failed" as const, reason: NO_ANSWER } : row,
+    ),
+    strava:
+      model.strava?._tag === "Importing"
+        ? { _tag: "Stopped" as const, name: model.strava.name, reason: NO_ANSWER }
+        : model.strava,
+  }),
 })
   .make({
     init: () => ({ cp: "", nextKey: 0, rows: [], strava: null }),
@@ -253,7 +275,12 @@ export const ImportPage = Html.component({
           ...Arr.filterMap(chosen, ({ file, key, reason }) =>
             reason === null
               ? Result.succeed(
-                  ImportFitFile.make({ userId: $.props.userId, key, file, strydCpWatts: watts }),
+                  ImportFitFile.make({
+                    writer: writerOf($.props.userId),
+                    key,
+                    file,
+                    strydCpWatts: watts,
+                  }),
                 )
               : Result.failVoid,
           ),
@@ -272,7 +299,7 @@ export const ImportPage = Html.component({
           return $;
         }
         return $.evolve({ strava: { _tag: "Importing", name: file.name } }).run(
-          ImportStravaFile.make({ userId: $.props.userId, file }),
+          ImportStravaFile.make({ writer: writerOf($.props.userId), file }),
         );
       },
       ImportedStrava: ($, { imported, skipped, failed }) =>

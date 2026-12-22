@@ -1,3 +1,4 @@
+import type { PredictionEffect } from "@leveret/contract/Prediction";
 import type { RunDetailDocument, RunStepResult, RunSummary } from "@leveret/contract/Runs";
 import { colorValue, palette, stepKindColors } from "@leveret/tokens/tokens";
 import {
@@ -44,7 +45,10 @@ import {
   runTitle,
   shortDayText,
   timeText,
+  signedClock,
 } from "../format.ts";
+import { compareTable } from "../compareTable.ts";
+import { raceName } from "../prediction.ts";
 import { runClock } from "../days.ts";
 import { DownloadGpx, gpxFilename, gpxFromRun, hasGpsTrack } from "../gpx.ts";
 import {
@@ -59,9 +63,9 @@ import {
   shownRuns,
   shownValue,
   userQueryArgs,
-  writeFailureText,
 } from "../leveret.ts";
-import { asUser } from "../pageUser.ts";
+import { Writer } from "../pageUser.ts";
+import { NO_ANSWER, send, writerOf } from "../write.ts";
 import { distanceNumber, distanceText, paceIn, paceNumber, UNIT_HEADS, unitOf } from "../units.ts";
 import { plannedCard, plannedLine } from "./review/PlannedCard.ts";
 import { MapCanvas } from "../map/MapCanvas.ts";
@@ -1089,6 +1093,30 @@ const reviewTitle = <M>(
     );
 };
 
+/** The predicted time before and after the run. */
+const effectRow = (h: Html.H<ReviewMessage>, effect: PredictionEffect, unit: DistanceUnit) =>
+  h.section
+    .class("rr-card", "rr-rv-effect")
+    .attr("aria-label", "Prediction")
+    .children(
+      compareTable(h, {
+        label: "Prediction",
+        columns: ["Prediction", "Before", "After", "Change"],
+        strong: [1],
+        rows: [
+          {
+            key: "effect",
+            name: raceName(effect.distanceM, unit),
+            cells: [
+              clockText(effect.beforeSeconds),
+              clockText(effect.afterSeconds),
+              signedClock(Math.round(effect.afterSeconds) - Math.round(effect.beforeSeconds)),
+            ],
+          },
+        ],
+      }),
+    );
+
 const review = (
   h: Html.H<ReviewMessage>,
   userId: string,
@@ -1140,6 +1168,7 @@ const review = (
             key: `readouts-${run.id}-${previous.id}`,
             props: { userId, earlierRunId: previous.id, readouts },
           }),
+    detail.predictionEffect === undefined ? null : effectRow(h, detail.predictionEffect, unit),
     routeCard(h, detail, steps, summary, unit),
     streamsCard(h, detail, steps, model.selection, model.touch, unit),
     inspectorSlot(h, userId, run, summary, model, unit, page),
@@ -1154,23 +1183,20 @@ const review = (
  * API keeps the original recording, so a restore can undo the trim.
  */
 class TrimRun extends Command.Service<TrimRun>()("leveret/TrimRun", {
-  args: { userId: Schema.String, runId: Schema.String, startSec: Schema.Int, endSec: Schema.Int },
+  args: { writer: Writer, runId: Schema.String, startSec: Schema.Int, endSec: Schema.Int },
   success: ReviewMessage,
   invalidates: () => [RunsTag, ShoesTag],
-  writes: (message, { userId, runId }) =>
+  writes: (message, { writer: { userId }, runId }) =>
     message._tag === "TrimmedRun" ? [GetRun.set({ userId, runId }, message.document)] : [],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ userId, runId, startSec, endSec }) =>
-        client.runs.trim({ params: { runId }, payload: { startSec, endSec } }).pipe(
-          Effect.match({
-            onSuccess: (document) => ReviewMessage.TrimmedRun({ document }),
-            onFailure: (error) => ReviewMessage.FailedTrim({ reason: writeFailureText(error) }),
-          }),
-          asUser(userId),
-        );
+      return ({ writer, runId, startSec, endSec }) =>
+        send(writer, client.runs.trim({ params: { runId }, payload: { startSec, endSec } }), {
+          stored: (document) => ReviewMessage.TrimmedRun({ document }),
+          refused: (reason) => ReviewMessage.FailedTrim({ reason }),
+        });
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -1208,6 +1234,11 @@ export const RunReviewPage = Html.component({
   props: Schema.Struct({ userId: Schema.String, runId: Schema.String, shown: Schema.Boolean }),
   model: ReviewModel,
   message: ReviewMessage,
+  // After Back or Forward, no command waits for the answer of a trim.
+  restore: (model) =>
+    model.trim === "applying"
+      ? { ...model, trim: "confirming" as const, trimFailure: NO_ANSWER }
+      : model,
   queries: {
     run: {
       query: GetRun,
@@ -1261,7 +1292,7 @@ export const RunReviewPage = Html.component({
         }
         return $.evolve({ trim: "applying", trimFailure: null }).run(
           TrimRun.make({
-            userId: $.props.userId,
+            writer: writerOf($.props.userId),
             runId: detail.run.id,
             ...trimRequest(detail, $.model.selection),
           }),

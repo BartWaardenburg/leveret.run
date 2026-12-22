@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import { updateRunMetrics } from "../src/userStore/documents.ts";
 import { getPrediction } from "../src/userStore/predictions.ts";
 import type {
+  PlanWriteError,
   StaleZoneFillError,
   UserStoreError,
   UserStoreMigrationError,
@@ -82,7 +83,10 @@ const markAfter = (
   writes: ReadonlyArray<
     (
       sql: UserStoreSql,
-    ) => Effect.Effect<unknown, StaleZoneFillError | UserStoreError | UserStoreMigrationError>
+    ) => Effect.Effect<
+      unknown,
+      PlanWriteError | StaleZoneFillError | UserStoreError | UserStoreMigrationError
+    >
   >,
 ) =>
   Effect.gen(function* () {

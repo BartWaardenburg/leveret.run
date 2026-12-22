@@ -14,6 +14,7 @@ import { runDay } from "../../days.ts";
 import { finite, runTitle } from "../../format.ts";
 import { addDays, dateMillis, mondayOf } from "../../plan.ts";
 import type { RunLoad } from "../../runStats.ts";
+import type { DayRange } from "./scheduleFields.ts";
 
 /** A distance in metres and a load. A missing value is `null`. */
 interface Volume {
@@ -119,6 +120,15 @@ const linkOf = (
     ? null
     : { scheduled: open, runId: run.id };
 };
+
+/** The days that the week plan reads: the week before, the two shown weeks and three more to move to. */
+export const readRange = (monday: string): DayRange => ({
+  from: addDays(monday, -7),
+  to: addDays(monday, 34),
+});
+
+/** The days that the week plan reads while it shows this week. The cards share this one read. */
+export const thisWeekRange = (today: string): DayRange => readRange(mondayOfDay(today));
 
 /** The seven days from a Monday. A recorded run with a plan shows on the day of its plan only. */
 export const weekDays = (monday: string, sources: WeekSources): ReadonlyArray<WeekDay> => {

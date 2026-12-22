@@ -3,6 +3,7 @@
  * undo and redo history, and the state of the snap request. The functions
  * are pure, so a test drives them without a view.
  */
+import { CreateRouteRequest } from "@leveret/contract/Routes";
 import {
   MAX_ROUTE_WAYPOINTS,
   type RouteCoordinate,
@@ -310,6 +311,8 @@ export const BuilderMessage = UiSchema.TaggedEnum({
   ClickedSave: {},
   Saved: { name: Schema.String },
   Finished: { name: Schema.String },
+  /** The identifier is for a route that the page did not send before. */
+  NamedRoute: { id: Schema.String, content: CreateRouteRequest },
   SaveFailed: { reason: Schema.String },
   OpenedExport: { opener: ExportOpener },
   ClosedExport: {},

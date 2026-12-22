@@ -160,12 +160,11 @@ describe("the other pages with unsaved changes", () => {
     it.effect("asks for a goal time that is not stored, and not for the stored one", () =>
       Effect.gen(function* () {
         const play = yield* open;
-        const goal = HtmlLocator.label("Goal time");
+        const goal = HtmlLocator.label("Target time");
         yield* play.expect(HtmlLocator.role("heading", { name: "Training plan" })).toExist();
         yield* play.click(button("Edit goal"));
         const router = yield* Router.Router;
         yield* play.type(goal, "1:29:00");
-        yield* play.change(goal, "1:29:00");
         yield* router.navigate(AppRoute.Fitness.href());
         yield* play.click(Locator.inside(question, button("Leave")));
         yield* play.expect(fitness).toExist();

@@ -1,0 +1,195 @@
+{
+  "createPlan": {
+    "request": {
+      "goalRace": {
+        "name": "First",
+        "date": "2027-03-14",
+        "distanceKm": 10,
+        "targetMinSec": 2400,
+        "targetMaxSec": 2400
+      },
+      "blockWeeks": [],
+      "adaptations": [],
+      "baseRevision": 0
+    },
+    "status": 200,
+    "response": {
+      "version": 1,
+      "plan": {
+        "goalRace": {
+          "name": "First",
+          "date": "2027-03-14",
+          "distanceKm": 10,
+          "targetMinSec": 2400,
+          "targetMaxSec": 2400
+        },
+        "blockWeeks": [],
+        "adaptations": [],
+        "updatedAt": 1797843600000,
+        "changeSeq": 2,
+        "revision": 1
+      }
+    }
+  },
+  "createPlanAgain": {
+    "request": {
+      "goalRace": {
+        "name": "Second",
+        "date": "2027-03-14",
+        "distanceKm": 10,
+        "targetMinSec": 2400,
+        "targetMaxSec": 2400
+      },
+      "blockWeeks": [],
+      "adaptations": [],
+      "baseRevision": 0
+    },
+    "status": 409,
+    "response": {
+      "_tag": "@leveret/contract/ConflictError",
+      "message": "The plan changed since this client read it. Read it again."
+    }
+  },
+  "createRoute": {
+    "request": {
+      "id": "route-of-client",
+      "name": "Loop",
+      "distanceM": 5000,
+      "elevationGainM": 10,
+      "shape": "loop",
+      "polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"
+    },
+    "status": 200,
+    "response": {
+      "version": 1,
+      "route": {
+        "id": "route-of-client",
+        "name": "Loop",
+        "distanceM": 5000,
+        "elevationGainM": 10,
+        "shape": "loop",
+        "surfaceBreakdown": [],
+        "waytypeBreakdown": [],
+        "polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+        "controlPoints": [],
+        "watchPolyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+        "elevation": null,
+        "changeSeq": 3
+      }
+    }
+  },
+  "createOtherRoute": {
+    "request": {
+      "id": "route-of-client",
+      "name": "Other",
+      "distanceM": 5000,
+      "elevationGainM": 10,
+      "shape": "loop",
+      "polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"
+    },
+    "status": 409,
+    "response": {
+      "_tag": "@leveret/contract/ConflictError",
+      "message": "Route route-of-client exists with other content, or it is deleted."
+    }
+  },
+  "createShoe": {
+    "request": {
+      "id": "shoe-of-client",
+      "brand": "Brand",
+      "model": "Model"
+    },
+    "status": 200,
+    "response": {
+      "version": 1,
+      "shoe": {
+        "id": "shoe-of-client",
+        "brand": "Brand",
+        "model": "Model",
+        "customName": null,
+        "startingKm": 0,
+        "limitKm": null,
+        "loggedKm": 0,
+        "defaultFamilies": [],
+        "retiredAt": null,
+        "changeSeq": 4
+      }
+    }
+  },
+  "createOtherShoe": {
+    "request": {
+      "id": "shoe-of-client",
+      "brand": "Brand",
+      "model": "Other"
+    },
+    "status": 409,
+    "response": {
+      "_tag": "@leveret/contract/ConflictError",
+      "message": "Shoe shoe-of-client exists with other content, or it is deleted."
+    }
+  },
+  "editRun": {
+    "request": {
+      "isRace": true,
+      "baseChangeSeq": 1
+    },
+    "status": 200,
+    "response": {
+      "version": 1,
+      "run": {
+        "id": "run-1",
+        "sourceId": "test:run-1",
+        "filename": "run-1.fit",
+        "startedAt": 1797836400000,
+        "durationSec": 1800,
+        "distanceM": 6000,
+        "averagePowerW": 270,
+        "maxPowerW": 320,
+        "averageHeartRateBpm": 152,
+        "maxHeartRateBpm": 171,
+        "averageSpeedMps": 3.33,
+        "averageCadenceSpm": 176,
+        "elevationGainM": 10,
+        "strydCpWatts": null,
+        "load": 50,
+        "isRace": true,
+        "localDate": "2026-12-21",
+        "timeZone": "UTC",
+        "signature64": {
+          "paceSecPerKm": [300],
+          "heartRateBpm": [152]
+        },
+        "bestPowers": [
+          {
+            "durationSec": 120,
+            "watts": 395
+          },
+          {
+            "durationSec": 300,
+            "watts": 320
+          },
+          {
+            "durationSec": 600,
+            "watts": 295
+          },
+          {
+            "durationSec": 900,
+            "watts": 286.6666666666667
+          }
+        ],
+        "changeSeq": 5
+      }
+    }
+  },
+  "editRunFromOldNumber": {
+    "request": {
+      "isRace": false,
+      "baseChangeSeq": 1
+    },
+    "status": 409,
+    "response": {
+      "_tag": "@leveret/contract/ConflictError",
+      "message": "Run run-1 changed since this client read it. Read it again."
+    }
+  }
+}

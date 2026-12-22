@@ -77,7 +77,36 @@ const mcpApi = apiRoutes({
   },
 });
 
+const leaveApi = apiRoutes({
+  ...prepareRoutes,
+  "GET /account/mcp-tokens": { status: 200, body: withDesk },
+  "POST /account/mcp-tokens": {
+    status: 200,
+    body: { version: 1, token: desk, plaintext: PLAINTEXT },
+  },
+});
+
 describe("the MCP server card", () => {
+  layer(appTest("/settings", leaveApi.layer), { buildPerTest: true })("/settings", (it) => {
+    it.effect("does not show a new token again after Back", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
+        yield* play.type(HtmlLocator.label("Token name"), "Desk");
+        yield* play.click(HtmlLocator.role("button", { name: "Create token" }));
+        yield* play.expect(Locator.text(PLAINTEXT)).toExist();
+
+        const router = yield* Router.Router;
+        yield* router.navigate(AppRoute.Fitness.href());
+        yield* play.expect(Locator.text(PLAINTEXT)).toBeAbsent();
+        yield* router.back;
+
+        yield* play.expect(Locator.text("lvr_mcp_0123********")).toExist();
+        yield* play.expect(Locator.text(PLAINTEXT)).toBeAbsent();
+      }),
+    );
+  });
+
   layer(appTest("/settings", mcpApi.layer), { buildPerTest: true })("/settings", (it) => {
     it.effect("creates a token with chosen scopes, shows it once, and revokes it", () =>
       Effect.gen(function* () {

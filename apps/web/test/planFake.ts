@@ -1,9 +1,17 @@
 /**
- * An API that keeps saved workouts and scheduled runs, with the write rules
- * of the server: a write with an old revision gives 409, a repeat of a stored
- * write gives the stored state, and a batch is stored in full or not at all.
- * A test changes `runs` and `workouts` as another device does.
+ * An API that keeps a training plan, saved workouts and scheduled runs, with
+ * the write rules of the server: a write with an old revision gives 409, a
+ * repeat of a stored write gives the stored state, and a batch is stored in
+ * full or not at all. A test changes `plan`, `runs` and `workouts` as another
+ * device does.
  */
+import type { PlanRefusedError } from "@leveret/contract/Errors";
+import {
+  GeneratePlanRequest,
+  type GeneratePlanResponse,
+  type TodaySuggestionDocument,
+} from "@leveret/contract/Generation";
+import { PutTrainingPlanRequest, type TrainingPlan } from "@leveret/contract/Plan";
 import {
   type ScheduledRun,
   ScheduledRunBatchRequest,
@@ -18,18 +26,38 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { type Answer, pending, type Received } from "./apiFake.ts";
+import { type Answer, pending, type Received, samplePlan } from "./apiFake.ts";
 
-/** What happens to the next write: an answer, a failure, a stored write without an answer, a slow answer, or nothing. */
-type NextWrite = "answers" | "fails" | "loses the answer" | "waits" | "never arrives";
+/**
+ * What happens to the next write: an answer, a failure, a stored write with a
+ * failure or without an answer, a slow answer, or nothing.
+ */
+type NextWrite =
+  | "answers"
+  | "fails"
+  | "loses the answer"
+  | "stores in silence"
+  | "waits"
+  | "never arrives";
 
 export interface PlanServer {
+  plan: TrainingPlan | null;
+  /** The difference of the next generation. A change of its token is a change of the difference. */
+  generation: GeneratePlanResponse;
+  /** Why the server cannot make a plan, or `null` when it can. */
+  refusal: PlanRefusedError["reason"] | null;
+  /** The workouts for today. */
+  candidates: TodaySuggestionDocument["candidates"];
   today: string;
   runs: ReadonlyArray<ScheduledRun>;
   workouts: ReadonlyArray<SavedWorkout>;
   next: NextWrite;
   /** Tells if a read of the list gets an answer. */
   reads: boolean;
+  /** Runs before the server handles a write, as a write of another tab that arrives first. */
+  beforeWrite: () => void;
+  /** Tells if a read of the scheduled runs gets no answer at all. */
+  weekHangs: boolean;
   readonly routes: Readonly<Record<string, (request: Received) => Answer>>;
 }
 
@@ -86,6 +114,18 @@ const snapshotOf = (server: PlanServer, { run: { source } }: PutRun): Workout =>
     ? workoutOf(source.templateId, source.values)
     : (withId(server.workouts, source.workoutId)?.workout ?? workoutOf("easy"));
 
+/** The origin and the lock after a put. A put without `locked` locks a run of the plan. */
+const originAfter = (
+  { run: { locked } }: PutRun,
+  stored: ScheduledRun | null,
+): Pick<ScheduledRun, "origin" | "locked"> => {
+  const isLocked = stored?.origin === "plan" ? (locked ?? true) : locked;
+  return {
+    ...(stored?.origin === undefined ? {} : { origin: stored.origin }),
+    ...(isLocked === true ? { locked: true } : {}),
+  };
+};
+
 /** The stored run after a put. */
 const runAfter = (server: PlanServer, put: PutRun, stored: ScheduledRun | null): ScheduledRun => {
   const { date, source, routeId, status, link } = put.run;
@@ -95,6 +135,7 @@ const runAfter = (server: PlanServer, put: PutRun, stored: ScheduledRun | null):
     workout: snapshotOf(server, put),
     status: link?.type === "run" ? "done" : status,
     revision: (stored?.revision ?? 0) + 1,
+    ...originAfter(put, stored),
     ...(routeId === undefined ? {} : { routeId }),
     ...(link?.type === "run" ? { runId: link.runId } : {}),
   };
@@ -105,6 +146,7 @@ const sameRun = (left: ScheduledRun, right: ScheduledRun): boolean =>
   left.status === right.status &&
   left.routeId === right.routeId &&
   left.runId === right.runId &&
+  (left.locked ?? false) === (right.locked ?? false) &&
   Equal.equals(left.source, right.source);
 
 /** The runs after one operation, or `null` for a write with an old revision. */
@@ -127,17 +169,23 @@ const applied = (
 
 /** Gives the answer of a write that `store` keeps, as `next` tells. */
 const write = (server: PlanServer, store: () => Answer): Answer => {
+  server.beforeWrite();
   const { next } = server;
   server.next = "answers";
   if (next === "fails" || next === "never arrives") {
     return next === "fails" ? down : pending;
   }
   const answer = store();
-  return next === "loses the answer"
-    ? down
-    : next === "waits"
-      ? { ...answer, delay: WAIT_MS }
-      : answer;
+  switch (next) {
+    case "loses the answer":
+      return down;
+    case "stores in silence":
+      return pending;
+    case "waits":
+      return { ...answer, delay: WAIT_MS };
+    default:
+      return answer;
+  }
 };
 
 const batch = (server: PlanServer, body: string): Answer => {
@@ -175,6 +223,148 @@ const putWorkout = (server: PlanServer, id: string, body: string): Answer => {
   return { status: 200, body: { version: 1, workout: saved, updatedScheduledRunIds: [] } };
 };
 
+/** The answer of a read or a write of the plan. */
+const planAnswer = (plan: TrainingPlan | null): Answer => ({
+  status: 200,
+  body: { version: 1, plan },
+});
+
+const hasContent = (
+  stored: TrainingPlan,
+  next: Pick<TrainingPlan, "goalRace" | "blockWeeks" | "adaptations">,
+): boolean =>
+  Equal.equals(stored.goalRace, next.goalRace) &&
+  Equal.equals(stored.blockWeeks, next.blockWeeks) &&
+  Equal.equals(stored.adaptations, next.adaptations);
+
+const putPlan = (server: PlanServer, body: string): Answer => {
+  const { baseRevision, ...next } = Effect.runSync(
+    Effect.orDie(Schema.decodeEffect(Schema.fromJsonString(PutTrainingPlanRequest))(body)),
+  );
+  const stored = server.plan;
+  if (stored !== null && hasContent(stored, next)) {
+    return planAnswer(stored);
+  }
+  if (baseRevision !== undefined && baseRevision !== (stored?.revision ?? 0)) {
+    return conflict;
+  }
+  server.plan = {
+    ...stored,
+    ...next,
+    updatedAt: UPDATED_AT,
+    changeSeq: 9,
+    revision: (stored?.revision ?? 0) + 1,
+  };
+  return planAnswer(server.plan);
+};
+
+/** The difference of a plan that the server stored: nothing is left to change, and the token is new. */
+export const withoutDifference = (
+  generation: GeneratePlanResponse,
+  plan: TrainingPlan,
+): GeneratePlanResponse => ({
+  ...generation,
+  applyToken: `${generation.applyToken}-next`,
+  weeks: Arr.map(generation.weeks, (week) => ({
+    ...week,
+    loadBefore: week.loadAfter,
+    longKmBefore: week.longKmAfter,
+    runsBefore: week.runsAfter,
+  })),
+  added: [],
+  changed: [],
+  removed: [],
+  plan: { ...plan, goalRace: generation.plan.goalRace },
+});
+
+/**
+ * A dry run without a token. With the token of the difference, the server
+ * stores its plan. A token works one time, because the stored plan gives
+ * another difference.
+ */
+const generate = (server: PlanServer, body: string): Answer => {
+  const { applyToken } = Effect.runSync(
+    Effect.orDie(Schema.decodeEffect(Schema.fromJsonString(GeneratePlanRequest))(body)),
+  );
+  if (server.refusal !== null) {
+    return {
+      status: 400,
+      body: {
+        _tag: "@leveret/contract/PlanRefusedError",
+        reason: server.refusal,
+        message: "The server cannot make a plan.",
+      },
+    };
+  }
+  if (applyToken === undefined) {
+    return { status: 200, body: server.generation };
+  }
+  if (applyToken !== server.generation.applyToken) {
+    return conflict;
+  }
+  server.plan = {
+    ...server.generation.plan,
+    revision: (server.plan?.revision ?? 0) + 1,
+    generation: {
+      generatedAt: UPDATED_AT,
+      rulesVersion: "rules-v1",
+      revision: (server.plan?.generation?.revision ?? 0) + 1,
+      stale: false,
+    },
+  };
+  const { generation } = server;
+  server.generation = withoutDifference(generation, server.plan);
+  return { status: 200, body: { ...generation, applied: true, plan: server.plan } };
+};
+
+/** A difference that gives the first week of the sample plan more load and one new run. */
+const sampleGeneration: GeneratePlanResponse = {
+  version: 1,
+  rulesVersion: "rules-v1",
+  applied: false,
+  applyToken: "token-1",
+  weeks: [
+    {
+      weekStart: "2026-12-21",
+      phase: "base",
+      loadBefore: 310,
+      loadAfter: 336,
+      longKmBefore: 0,
+      longKmAfter: 14.2,
+      runsBefore: 3,
+      runsAfter: 4,
+      kept: 1,
+      fitnessRise: 1.4,
+    },
+  ],
+  added: [
+    {
+      id: "plan-new",
+      date: "2026-12-27",
+      source: { type: "template", templateId: "long", values: {} },
+      name: "Long run",
+      family: "long",
+      totals: { seconds: 5400, distanceM: 14_200, load: 92 },
+    },
+  ],
+  changed: [],
+  removed: [],
+  plan: {
+    ...samplePlan,
+    revision: (samplePlan.revision ?? 0) + 1,
+    goalRace: samplePlan.goalRace ?? {
+      name: "Race",
+      date: "2027-03-07",
+      distanceKm: 10,
+      targetMinSec: 2400,
+      targetMaxSec: 2400,
+    },
+    blockWeeks: Arr.map(samplePlan.blockWeeks, (week) =>
+      week.weekNumber === 2 ? { ...week, loadBudget: 336, longRunKm: 14.2 } : week,
+    ),
+  },
+};
+
 /** The runs of the range of a request. */
 const listed = (server: PlanServer, query: string): ReadonlyArray<ScheduledRun> => {
   const range = new URLSearchParams(query);
@@ -189,25 +379,48 @@ export const planServer = (
   workouts: ReadonlyArray<SavedWorkout> = [],
 ): PlanServer => {
   const server: PlanServer = {
+    plan: samplePlan,
+    generation: sampleGeneration,
+    refusal: null,
+    candidates: [],
     today: "2026-12-22",
     runs,
     workouts,
     next: "answers",
     reads: true,
+    beforeWrite: () => undefined,
+    weekHangs: false,
     routes: {
-      "/scheduled-runs": ({ query }) =>
+      "GET /plan": () => (server.reads ? planAnswer(server.plan) : down),
+      "PUT /plan": ({ body }) => write(server, () => putPlan(server, body)),
+      "POST /plan/generate": ({ body }) => write(server, () => generate(server, body)),
+      "POST /workouts/today": () =>
         server.reads
           ? {
               status: 200,
               body: {
                 version: 1,
-                today: server.today,
-                timeZone: "UTC",
-                cpWatts: 288,
-                runs: listed(server, query),
+                date: server.today,
+                rulesVersion: "rules-v1",
+                candidates: server.candidates,
               },
             }
           : down,
+      "/scheduled-runs": ({ query }) =>
+        server.weekHangs
+          ? pending
+          : server.reads
+            ? {
+                status: 200,
+                body: {
+                  version: 1,
+                  today: server.today,
+                  timeZone: "UTC",
+                  cpWatts: 288,
+                  runs: listed(server, query),
+                },
+              }
+            : down,
       "/workouts": () =>
         server.reads ? { status: 200, body: { version: 1, workouts: server.workouts } } : down,
       "POST /scheduled-runs/batch": ({ body }) => write(server, () => batch(server, body)),

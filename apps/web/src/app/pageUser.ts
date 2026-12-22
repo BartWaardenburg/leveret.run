@@ -8,11 +8,13 @@ import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { readMarker } from "./sessionMarker.ts";
 
 /**
  * The header that names the user whose page sends a request. The `/api` proxy
@@ -20,20 +22,45 @@ import * as Str from "effect/String";
  */
 export const PAGE_USER_HEADER = "x-leveret-user";
 
+/** The user of a page and the session marker of the browser at the click that started a write. */
+export const Writer = Schema.Struct({
+  userId: Schema.String,
+  session: Schema.NullOr(Schema.String),
+});
+
+export type Writer = typeof Writer.Type;
+
 /** The user of the page that runs the current effect, or `null` outside a page of a user. */
 const PageUser = Context.Reference<string | null>("@leveret/web/PageUser", {
   defaultValue: () => null,
 });
 
-/** Runs the API requests of an effect in the name of the user of the page. */
+/** The writer of the write that runs, or `null` for a read. */
+const PageWriter = Context.Reference<Writer | null>("@leveret/web/PageWriter", {
+  defaultValue: () => null,
+});
+
+/** Tells if the browser still has the session in which a write started. */
+export const isSameSession = ({ session }: Writer): boolean => readMarker() === session;
+
+/** Runs the API requests of a write. Only `send` in `write.ts` uses it. */
+export const asWriter =
+  (writer: Writer) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    effect.pipe(
+      Effect.provideService(PageWriter, writer),
+      Effect.provideService(PageUser, writer.userId),
+    );
+
+/** Runs the API reads of an effect in the name of the user of the page. */
 export const asUser =
   (userId: string) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.provideService(effect, PageUser, userId);
 
-/** A command sent a write without `asUser`. This is a defect of the command. */
-class WriteWithoutUser extends Schema.TaggedError<WriteWithoutUser>()(
-  "@leveret/web/WriteWithoutUser",
+/** A command sent a write without `send`. This is a defect of the command. */
+class WriteOutsideSend extends Schema.TaggedError<WriteOutsideSend>()(
+  "@leveret/web/WriteOutsideSend",
   { url: Schema.String },
 ) {}
 
@@ -65,23 +92,47 @@ export const EndedInRender = Context.Reference<boolean>("@leveret/web/EndedInRen
 /** The paths that open, read or close a session. They work without a session. */
 const SESSION_PATHS: ReadonlyArray<string> = ["/auth/passkey/", "/auth/session", "/auth/logout"];
 
+/** The reads that send a body. */
+const BODY_READS: ReadonlyArray<string> = ["/workouts/today"];
+
+const isRead = (request: HttpClientRequest.HttpClientRequest): boolean =>
+  request.method === "GET" || Arr.some(BODY_READS, (path) => Str.endsWith(path)(request.url));
+
 const needsSession = (request: HttpClientRequest.HttpClientRequest): boolean =>
   !Arr.some(SESSION_PATHS, (path) => Str.includes(path)(request.url));
 
-/** Adds the user of the page to a request. A write without a user never leaves the browser. */
+/** The failure of a request whose session ended before the request started. */
+const staleSession = (request: HttpClientRequest.HttpClientRequest) =>
+  new HttpClientError.HttpClientError({
+    reason: new HttpClientError.TransportError({
+      request,
+      description: "The session changed after the write started.",
+    }),
+  });
+
+/**
+ * Adds the user of the page to a request. A write outside `send` never leaves
+ * the browser, and no request of a write leaves it after the session changed.
+ */
 const withPageUser = (
   request: HttpClientRequest.HttpClientRequest,
-): Effect.Effect<HttpClientRequest.HttpClientRequest> =>
-  needsSession(request)
-    ? Effect.flatMap(PageUser, (userId) => {
-        if (userId !== null) {
-          return Effect.succeed(HttpClientRequest.setHeader(request, PAGE_USER_HEADER, userId));
-        }
-        return request.method === "GET"
-          ? Effect.succeed(request)
-          : Effect.die(new WriteWithoutUser({ url: request.url }));
-      })
-    : Effect.succeed(request);
+): Effect.Effect<HttpClientRequest.HttpClientRequest, HttpClientError.HttpClientError> =>
+  Effect.gen(function* () {
+    const userId = yield* PageUser;
+    const writer = yield* PageWriter;
+    if (!needsSession(request)) {
+      return request;
+    }
+    if (writer === null && !isRead(request)) {
+      return yield* Effect.die(new WriteOutsideSend({ url: request.url }));
+    }
+    if (writer !== null && !isSameSession(writer)) {
+      return yield* staleSession(request);
+    }
+    return userId === null
+      ? request
+      : HttpClientRequest.setHeader(request, PAGE_USER_HEADER, userId);
+  });
 
 /** Runs `announce` for each answer that says that the session of the browser ended. */
 export const onSessionEnd =

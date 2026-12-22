@@ -144,6 +144,11 @@ export const UpdateRunRequest = Schema.Struct({
   surface: Schema.optional(Schema.NullOr(RunSurface)),
   /** The choice of the runner. It holds after each later change of the goal or the run. */
   isRace: Schema.optional(Schema.Boolean),
+  /**
+   * The `changeSeq` of the run that the edit starts from. Another stored
+   * number conflicts. An absent value writes on each stored run.
+   */
+  baseChangeSeq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 }).annotate({ identifier: "UpdateRunRequest" });
 
 export type UpdateRunRequest = typeof UpdateRunRequest.Type;

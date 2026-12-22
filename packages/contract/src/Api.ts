@@ -234,7 +234,7 @@ export class RunsGroup extends HttpApiGroup.make("runs")
       params: { runId: Schema.NonEmptyString },
       payload: UpdateRunRequest,
       success: UpdateRunResponse,
-      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
     }),
   )
   .add(
@@ -401,7 +401,7 @@ export class ShoesGroup extends HttpApiGroup.make("shoes")
     HttpApiEndpoint.post("create", "/shoes", {
       payload: CreateShoeRequest,
       success: ShoeResponse,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .add(
@@ -426,7 +426,7 @@ export class RoutesGroup extends HttpApiGroup.make("routes")
     HttpApiEndpoint.post("create", "/routes", {
       payload: CreateRouteRequest,
       success: RouteResponse,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
     }),
   )
   .add(

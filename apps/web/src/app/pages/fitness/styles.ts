@@ -22,16 +22,16 @@ export const fitnessStyle = `
 .rr-fit-heroes { display: flex; min-height: 116px; }
 .rr-fit-hero { display: flex; flex: 1 1 0; min-width: 0; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 14px 20px; border-right: 1px solid var(--color-hairline); }
 .rr-fit-hero:last-child { border-right: 0; }
-.rr-fit-hero-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rr-fit-hero-main { display: flex; flex: 0 0 auto; flex-direction: column; gap: 8px; max-width: 100%; }
 .rr-fit-hero-label { display: flex; align-items: center; gap: 6px; }
 .rr-fit-hero-number { display: flex; align-items: baseline; gap: 4px; }
 .rr-fit-hero-value { color: var(--color-ink); font-size: 40px; font-weight: 600; letter-spacing: -0.03em; line-height: 40px; font-variant-numeric: var(--font-numeric); }
 .rr-fit-hero-unit { color: var(--color-label); font-size: 13px; font-weight: 500; line-height: 16px; }
-.rr-fit-hero-detail { color: var(--color-label); font-size: 11px; font-weight: 600; line-height: 13px; font-variant-numeric: var(--font-numeric); white-space: nowrap; }
+.rr-fit-hero-detail { color: var(--color-label); font-size: 11px; font-weight: 600; line-height: 1.182; font-variant-numeric: var(--font-numeric); }
 .rr-fit-hero-detail[data-tone="up"] { color: var(--color-olive); }
 .rr-fit-hero-detail[data-tone="load"] { color: var(--color-deep-heather); }
-.rr-fit-hero-spark { flex: none; padding-bottom: 2px; }
-.rr-fit-hero-spark svg { display: block; }
+.rr-fit-hero-spark { flex: 0 1 auto; min-width: 0; padding-bottom: 2px; }
+.rr-fit-hero-spark svg { display: block; max-width: 100%; height: auto; }
 
 .rr-fit-load { padding: 13px 16px 10px; }
 .rr-fit-load-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
@@ -91,7 +91,7 @@ export const fitnessStyle = `
 .rr-fit-check { display: inline-flex; align-items: center; gap: 4px; color: var(--color-ink); font-size: 12px; font-weight: 600; line-height: 14px; font-variant-numeric: var(--font-numeric); }
 .rr-fit-check svg { flex: none; }
 .rr-fit-check[data-ok="false"] { color: var(--color-muted); }
-.rr-fit-note { margin: 0; color: var(--color-muted); font-size: 11px; font-weight: 500; line-height: 14px; }
+.rr-fit-prediction { padding: 12px 18px; border-top: 1px solid var(--color-hairline); }
 
 .rr-fit-pd { display: flex; flex: 1 1 auto; flex-direction: column; gap: 8px; padding: 13px 16px 12px; }
 .rr-fit-pd-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -100,10 +100,9 @@ export const fitnessStyle = `
 .rr-fit-pd-legend i { display: block; width: 14px; height: 2px; background: var(--color-ink); }
 .rr-fit-pd-legend [data-series="previous"] i { background: ${PREVIOUS_CURVE}; }
 .rr-fit-pd-chart { display: block; width: 100%; height: auto; }
-.rr-fit-model { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--color-hairline); }
-.rr-fit-model-line { display: flex; justify-content: space-between; gap: 12px; }
-.rr-fit-model-value { color: var(--color-ink); font-size: 12px; font-weight: 600; line-height: 14px; font-variant-numeric: var(--font-numeric); }
-.rr-fit-model .rr-fit-note { font-size: 11.5px; line-height: 16px; }
+.rr-fit-model { display: flex; flex-direction: column; gap: 6px; margin: auto 0 0; padding-top: 10px; border-top: 1px solid var(--color-hairline); }
+.rr-fit-model-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+.rr-fit-model-value { margin: 0; color: var(--color-ink); font-size: 12px; font-weight: 600; line-height: 14px; font-variant-numeric: var(--font-numeric); }
 .rr-fit-unfitted { display: flex; flex-direction: column; gap: 8px; }
 .rr-fit-unfitted h3 { margin: 6px 0 0; color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 16px; }
 
@@ -145,6 +144,7 @@ a.rr-fit-best-meta:hover { color: var(--color-ink); text-decoration: underline; 
   .rr-fit-hero { padding: 12px 14px; }
   .rr-fit-hero-value { font-size: 32px; line-height: 34px; }
   .rr-fit-best { flex: 1 1 45%; }
+  .rr-fit-best-top { flex-wrap: wrap; row-gap: 0; }
   .rr-fit-bests-list > :nth-child(odd) { padding-left: 0; border-left: 0; }
 }
 `;

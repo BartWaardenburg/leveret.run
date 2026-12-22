@@ -16,20 +16,13 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, TestFiles } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
+import { goalFormOf, goalRaceOf } from "../src/app/pages/plan/goalForm.ts";
 import { trimRequest } from "../src/app/pages/RunReviewPage.ts";
 import { deletionCountsText } from "../src/app/pages/settings/AccountCard.ts";
-import {
-  applyAdaptation,
-  goalRaceWith,
-  mondayOf,
-  newAdaptation,
-  type PlanBlock,
-  planRequest,
-  starterWeeks,
-  withAdaptation,
-  withoutAdaptation,
-} from "../src/app/plan.ts";
+import { mondayOf, type PlanBlock, withAdaptation, withoutAdaptation } from "../src/app/plan.ts";
 import { AppRoute } from "../src/app/routes.ts";
+import { blockWeeks } from "./blockWeeks.ts";
+import { planServer } from "./planFake.ts";
 import { chartHost, dragSlots, pointerAt } from "./chartInput.ts";
 import {
   apiRoutes,
@@ -312,37 +305,11 @@ describe("the trim, restore and export of a run review", () => {
   });
 });
 
-/** The Monday of week 1 of the plans of these tests. */
-const PLAN_START = "2026-12-14";
-
-/** The starter weeks of the plan page for the fitness of the fake API. */
-const starterBlock = starterWeeks(41.5, PLAN_START);
-
-/** The vacation that the plan page adds from week 5 of the starter season. */
-const week5Vacation = newAdaptation("vacation", "2027-01-11", "web-vacation-2027-01-11-1");
-
-/** The saved plan that the API sends back after the vacation in week 5. */
-const savedVacationPlan: TrainingPlan = {
-  ...planRequest(
-    goalRaceWith(null, "half", 6300, PLAN_START),
-    withAdaptation({ weeks: starterBlock, adaptations: [] }, week5Vacation),
-  ),
-  updatedAt: 1_797_000_000_000,
-  changeSeq: 1,
-};
-
 /** The `PUT /plan` bodies that a fake API received, decoded by the contract schema. */
 const putBodies = (api: ReturnType<typeof apiRoutes>) =>
   Effect.flatMap(bodiesOf(sent(api, "PUT")), (bodies) =>
     Effect.forEach(bodies, (body) => Schema.decodeUnknownEffect(PutTrainingPlanRequest)(body)),
   );
-
-/** The epoch milliseconds of a `YYYY-MM-DD` date at 00:00 UTC. */
-const dayMs = (date: string): number => Date.parse(`${date}T00:00:00.000Z`);
-
-/** The days from `from` to each date, or `NaN` without a start. */
-const daysAfter = (from: string | undefined, dates: ReadonlyArray<string>): ReadonlyArray<number> =>
-  Arr.map(dates, (date) => (dayMs(date) - dayMs(from ?? "")) / 86_400_000);
 
 const planOk = (plan: TrainingPlan | null) => ({ status: 200, body: { version: 1, plan } });
 
@@ -359,7 +326,7 @@ const APPLIED_CHANGE = Locator.inside(
 /** The bar of a week in the season strip, by its accessible name. */
 const seasonWeek = (name: string) =>
   Locator.inside(
-    HtmlLocator.role("list", { name: "12-week season" }),
+    HtmlLocator.role("list", { name: /week season$/u }),
     Locator.attr("aria-label", name),
   );
 
@@ -408,91 +375,63 @@ const apiFixturePlan: TrainingPlan = {
   ],
   updatedAt: 1_797_000_000_000,
   changeSeq: 3,
+  revision: 3,
 };
 
 describe("the persisted plan", () => {
-  const starterApi = apiRoutes({
-    ...workoutRoutes,
-    "GET /plan": [planOk(null), planOk(savedVacationPlan)],
-    "PUT /plan": [
-      planOk(savedVacationPlan),
-      planOk({ ...savedVacationPlan, blockWeeks: starterBlock, adaptations: [] }),
-      planOk(savedVacationPlan),
-    ],
-  });
+  const weeks = blockWeeks("2026-12-14");
+  const server = planServer([]);
+  server.plan = { ...samplePlan, blockWeeks: weeks, adaptations: [] };
+  const changedApi = apiRoutes({ ...workoutRoutes, ...server.routes });
 
-  layer(appTest("/plan", starterApi.layer), { buildPerTest: true })("/plan", (it) => {
-    it.effect(
-      "applies a change once to the starter weeks, undoes it, and shows the saved weeks as they are",
-      () =>
-        Effect.gen(function* () {
-          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-          const status = HtmlLocator.role("status");
-          yield* play.expect(status).toHaveText("Starter plan");
-          yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
-          yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
-          yield* play.expect(status).toHaveText("Saved");
+  layer(appTest("/plan", changedApi.layer), { buildPerTest: true })("/plan", (it) => {
+    it.effect("applies a change once, undoes it, and shows the saved weeks as they are", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const status = HtmlLocator.role("status");
+        yield* play.expect(status).toHaveText("Saved");
+        yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
+        yield* play.expect(status).toHaveText("Saved");
 
-          const [first] = yield* putBodies(starterApi);
-          assert.isDefined(first);
-          expect(first.goalRace).toMatchObject({
-            name: "Half marathon",
-            distanceKm: 21.0975,
-            targetMinSec: 6300,
-            targetMaxSec: 6300,
-          });
-          expect(Arr.map(first.blockWeeks, (week) => week.weekNumber)).toStrictEqual(
-            Arr.range(1, 12),
-          );
-          const starts = Arr.map(first.blockWeeks, (week) => week.startDate);
-          expect(Arr.map(starts, (start) => mondayOf(dayMs(start)))).toStrictEqual(starts);
-          expect(daysAfter(starts[0], starts)).toStrictEqual(Arr.makeBy(12, (week) => week * 7));
-          const starter = starterWeeks(41.5, starts[0] ?? "");
-          expect(Arr.map(first.blockWeeks, (week) => week.loadBudget)).toStrictEqual(
-            Arr.map(starter, (week) =>
-              week.weekNumber === 5
-                ? Math.round(week.loadBudget * 0.3)
-                : week.weekNumber === 6
-                  ? Math.round(week.loadBudget * 0.85)
-                  : week.loadBudget,
-            ),
-          );
-          expect(
-            Arr.map(first.adaptations, (change) => [change.kind, change.capacityPct]),
-          ).toStrictEqual([["vacation", 30]]);
-          expect(Arr.map(first.adaptations, (change) => change.startDate)).toStrictEqual([
-            starts[4],
-          ]);
-          expect(
-            Arr.map(first.adaptations, (change) => daysAfter(change.startDate, [change.endDate])),
-          ).toStrictEqual([[6]]);
-          expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 5Remove"]);
+        const [first] = yield* putBodies(changedApi);
+        assert.isDefined(first);
+        expect(first.baseRevision).toBe(4);
+        expect(first.goalRace).toStrictEqual(samplePlan.goalRace);
+        expect(Arr.map(first.blockWeeks, (week) => week.loadBudget)).toStrictEqual([
+          300, 320, 340, 360, 114, 340, 420, 440, 460, 480, 500, 520,
+        ]);
+        expect(first.adaptations).toMatchObject([
+          { kind: "vacation", startDate: "2027-01-11", endDate: "2027-01-17", capacityPct: 30 },
+        ]);
+        expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 5Remove"]);
 
-          yield* play.click(HtmlLocator.role("button", { name: "Undo 1 change" }));
-          yield* play.expect(HtmlLocator.role("list", { name: "Applied changes" })).toBeAbsent();
-          yield* play.expect(status).toHaveText("Saved");
-          const [, second] = yield* putBodies(starterApi);
-          assert.isDefined(second);
-          expect(second.adaptations).toStrictEqual([]);
-          expect(second.blockWeeks).toStrictEqual(starter);
-          expect(second.goalRace).toStrictEqual(first.goalRace);
+        yield* play.click(HtmlLocator.role("button", { name: "Undo 1 change" }));
+        yield* play.expect(HtmlLocator.role("list", { name: "Applied changes" })).toBeAbsent();
+        yield* play.expect(status).toHaveText("Saved");
+        const [, second] = yield* putBodies(changedApi);
+        expect(second).toStrictEqual({
+          goalRace: first.goalRace,
+          blockWeeks: weeks,
+          adaptations: [],
+          baseRevision: 5,
+        });
 
-          yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
-          yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
-          yield* play.expect(status).toHaveText("Saved");
-          const bodies = yield* putBodies(starterApi);
-          expect(bodies).toHaveLength(3);
-          expect(bodies[2]).toStrictEqual(first);
+        yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
+        yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
+        yield* play.expect(status).toHaveText("Saved");
+        const bodies = yield* putBodies(changedApi);
+        expect(bodies).toHaveLength(3);
+        expect(bodies[2]).toStrictEqual({ ...first, baseRevision: 6 });
 
-          const router = yield* Router.Router;
-          yield* router.navigate(AppRoute.Runs.href());
-          yield* play.expect(HtmlLocator.role("list", { name: "12-week season" })).toBeAbsent();
-          yield* router.navigate(AppRoute.Plan.href());
-          yield* play.expect(status).toHaveText("Saved");
-          expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 5"]);
-          const week5 = savedVacationPlan.blockWeeks[4]?.loadBudget;
-          yield* play.expect(seasonWeek(`Week 5, Build, load ${week5}`)).toExist();
-        }),
+        const router = yield* Router.Router;
+        yield* router.navigate(AppRoute.Runs.href());
+        yield* play.expect(HtmlLocator.role("list", { name: "12-week season" })).toBeAbsent();
+        yield* router.navigate(AppRoute.Plan.href());
+        yield* play.expect(status).toHaveText("Saved");
+        expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 5"]);
+        yield* play.expect(seasonWeek("Week 5, Build, load 114")).toExist();
+      }),
     );
   });
 
@@ -506,7 +445,7 @@ describe("the persisted plan", () => {
     it.effect("shows the saved weeks without the adaptations again and saves a new goal", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const goal = HtmlLocator.label("Goal time");
+        const goal = HtmlLocator.label("Target time");
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
         yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
         expect(HtmlLocator.value(play.root.get(goal))).toBe("1:40:00");
@@ -516,25 +455,26 @@ describe("the persisted plan", () => {
           .expect(HtmlLocator.role("button", { name: "Remove Vacation, week 3" }))
           .toBeAbsent();
 
-        yield* play.change(HtmlLocator.role("combobox", { name: "Distance" }), "10k");
+        yield* play.click(HtmlLocator.role("button", { name: "10 km" }));
         yield* play.type(goal, "45:00");
-        yield* play.change(goal, "45:00");
+        yield* play.click(HtmlLocator.role("button", { name: "Save goal" }));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
 
         const bodies = yield* putBodies(savedApi);
-        expect(bodies).toHaveLength(2);
-        expect(bodies[0]?.goalRace).toStrictEqual({
-          name: "10 km",
-          date: "2027-03-07",
-          distanceKm: 10,
-          targetMinSec: 2760,
-          targetMaxSec: 2760,
-        });
-        expect(bodies[1]?.goalRace?.targetMinSec).toBe(2700);
-        for (const body of bodies) {
-          expect(body.blockWeeks).toStrictEqual(samplePlan.blockWeeks);
-          expect(body.adaptations).toStrictEqual(samplePlan.adaptations);
-        }
+        expect(bodies).toStrictEqual([
+          {
+            goalRace: {
+              name: "Half marathon",
+              date: "2027-03-07",
+              distanceKm: 10,
+              targetMinSec: 2700,
+              targetMaxSec: 2700,
+            },
+            blockWeeks: samplePlan.blockWeeks,
+            adaptations: samplePlan.adaptations,
+            baseRevision: 4,
+          },
+        ]);
       }),
     );
   });
@@ -551,16 +491,16 @@ describe("the persisted plan", () => {
       () =>
         Effect.gen(function* () {
           const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-          const goal = HtmlLocator.label("Goal time");
+          const goal = HtmlLocator.label("Target time");
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
           yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
-          expect(HtmlLocator.value(play.root.get(goal))).toBe("2:50:00");
+          expect(HtmlLocator.value(play.root.get(goal))).toBe("2:52:30");
           yield* play.expect(seasonWeek("Week 1, Base, load 320")).toExist();
           yield* play.expect(seasonWeek("Week 12, Race, load 180")).toExist();
           expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual(["Vacation, week 3"]);
 
           yield* play.type(goal, "2:48:00");
-          yield* play.change(goal, "2:48:00");
+          yield* play.click(HtmlLocator.role("button", { name: "Save goal" }));
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
 
           const bodies = yield* putBodies(fixtureApi);
@@ -570,58 +510,61 @@ describe("the persisted plan", () => {
                 name: "Rotterdam Marathon",
                 date: "2027-04-11",
                 distanceKm: 42.195,
-                targetMinSec: 10_080,
-                targetMaxSec: 10_380,
+                targetMinSec: 9930,
+                targetMaxSec: 10_230,
               },
               blockWeeks: apiFixturePlan.blockWeeks,
               adaptations: apiFixturePlan.adaptations,
+              baseRevision: 3,
             },
           ]);
         }),
     );
   });
 
-  const invalidGoalApi = apiRoutes({
-    ...workoutRoutes,
-    "/plan": planOk(samplePlan),
-    "PUT /plan": planOk(samplePlan),
-  });
+  const invalidGoalApi = apiRoutes({ ...workoutRoutes, ...planServer([]).routes });
 
   layer(appTest("/plan", invalidGoalApi.layer), { buildPerTest: true })("/plan", (it) => {
-    it.effect("keeps the last valid goal in each save while the goal time does not parse", () =>
+    it.effect("sends no goal while the goal time does not parse, and keeps the plan changes", () =>
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        const goal = HtmlLocator.label("Goal time");
+        const goal = HtmlLocator.label("Target time");
         const status = HtmlLocator.role("status");
+        const store = HtmlLocator.role("button", { name: "Save goal" });
         yield* play.expect(status).toHaveText("Saved");
-        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
         yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
         yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
         yield* play.expect(status).toHaveText("Saved");
 
+        yield* play.click(HtmlLocator.role("button", { name: "Edit goal" }));
+        yield* play.expect(store).toHaveAttribute("disabled", "");
         yield* play.type(goal, "xx");
-        yield* play.change(goal, "xx");
-        yield* play.expect(Locator.attr("id", "plan-goal-problem")).toExist();
+        yield* play.expect(Locator.text("Use h:mm:ss")).toExist();
         yield* play.expect(goal).toHaveAttribute("aria-invalid", "true");
-        yield* play.expect(status).toHaveText("Fix goal time to save");
+        yield* play.expect(store).toHaveAttribute("disabled", "");
         expect(yield* putBodies(invalidGoalApi)).toHaveLength(1);
+        yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
 
         yield* play.click(HtmlLocator.role("button", { name: "Remove Vacation, week 5" }));
-        yield* play.expect(status).toHaveText("Fix goal time to save");
+        yield* play.expect(status).toHaveText("Saved");
         const bodies = yield* putBodies(invalidGoalApi);
         expect(bodies).toHaveLength(2);
         expect(bodies[1]).toStrictEqual({
           goalRace: samplePlan.goalRace,
           blockWeeks: samplePlan.blockWeeks,
           adaptations: samplePlan.adaptations,
+          baseRevision: 5,
         });
       }),
     );
   });
 
+  /** The save state in the page head after a failure. */
+  const failed = Locator.attr("data-save", "failed");
+
   const failingApi = apiRoutes({
     ...workoutRoutes,
-    "GET /plan": [planOk(samplePlan), serverError],
+    "GET /plan": [planOk(samplePlan), serverError, planOk(samplePlan)],
     "PUT /plan": [serverError, planOk(samplePlan)],
   });
 
@@ -635,15 +578,15 @@ describe("the persisted plan", () => {
           yield* play.click(HtmlLocator.role("button", { name: "Preview change" }));
           yield* play.click(HtmlLocator.role("button", { name: "Apply plan change" }));
           yield* play
-            .expect(HtmlLocator.role("alert"))
-            .toHaveText("Plan not saved. The API does not answer.");
+            .expect(Locator.inside(failed, HtmlLocator.role("alert")))
+            .toHaveText("Plan not saved. Leveret does not answer.");
           yield* play.expect(HtmlLocator.role("list", { name: "12-week season" })).toExist();
           expect(textsOf(play.root.all(APPLIED_CHANGE))).toStrictEqual([
             "Vacation, week 3",
             "Vacation, week 5Remove",
           ]);
 
-          yield* play.click(HtmlLocator.role("button", { name: "Retry" }));
+          yield* play.click(Locator.inside(failed, HtmlLocator.role("button", { name: "Retry" })));
           yield* play.expect(HtmlLocator.role("status")).toHaveText("Saved");
           yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
           const bodies = yield* putBodies(failingApi);
@@ -681,23 +624,27 @@ describe("the persisted plan", () => {
     capacityPct: number,
   ): PlanAdaptation => ({ id: kind, kind, startDate, endDate, capacityPct });
 
+  /** The weeks of the block after one adaptation. */
+  const applied = (change: PlanAdaptation): ReadonlyArray<PlanBlockWeek> =>
+    withAdaptation({ weeks: block, adaptations: [] }, change).weeks;
+
   it("applies an adaptation as the iPhone does", () => {
-    const vacation = applyAdaptation(adaptation("vacation", "2026-12-21", "2026-12-27", 30), block);
+    const vacation = applied(adaptation("vacation", "2026-12-21", "2026-12-27", 30));
     expect(vacation[0]).toStrictEqual(block[0]);
     expect(vacation[1]).toMatchObject({ loadBudget: 120, longRunKm: 6 });
     expect(vacation[2]).toMatchObject({ loadBudget: 340, longRunKm: 17 });
     expect(vacation[3]).toStrictEqual(block[3]);
 
-    const illness = applyAdaptation(adaptation("illness", "2026-12-14", "2026-12-17", 30), block);
+    const illness = applied(adaptation("illness", "2026-12-14", "2026-12-17", 30));
     expect(Arr.map(illness, (week) => week.loadBudget)).toStrictEqual([240, 280, 360, 400]);
 
-    const race = applyAdaptation(adaptation("b_race", "2026-12-30", "2026-12-30", 85), block);
+    const race = applied(adaptation("b_race", "2026-12-30", "2026-12-30", 85));
     expect(Arr.map(race, (week) => week.isBRace)).toStrictEqual([false, false, true, false]);
 
     const later = adaptation("missed_week", "2027-06-01", "2027-06-07", 0);
-    expect(applyAdaptation(later, block)).toBe(block);
+    expect(applied(later)).toStrictEqual(block);
     const reversed = adaptation("vacation", "2026-12-27", "2026-12-21", 0);
-    expect(applyAdaptation(reversed, block)).toBe(block);
+    expect(applied(reversed)).toStrictEqual(block);
   });
 
   it("removes an adaptation of this visit and applies the later ones again", () => {
@@ -718,21 +665,25 @@ describe("the persisted plan", () => {
   });
 
   it("keeps the race, the date and the target width of a goal race for a new goal time", () => {
-    const goal = apiFixturePlan.goalRace;
-    expect(goalRaceWith(goal, "marathon", 10_200, PLAN_START)).toBe(goal);
-    expect(goalRaceWith(goal, "marathon", 9900, PLAN_START)).toStrictEqual({
-      ...goal,
-      targetMinSec: 9900,
-      targetMaxSec: 10_200,
+    const race = apiFixturePlan.goalRace;
+    const form = goalFormOf(race, "km");
+    expect(goalRaceOf(form, race, null, "km")).toStrictEqual(race);
+    expect(goalRaceOf({ ...form, time: "2:45:00" }, race, null, "km")).toStrictEqual({
+      ...race,
+      targetMinSec: 9750,
+      targetMaxSec: 10_050,
     });
-    expect(goalRaceWith(goal, "half", 5400, PLAN_START)).toStrictEqual({
-      name: "Half marathon",
+    expect(
+      goalRaceOf({ ...form, distance: "half", time: "1:30:00" }, race, null, "km"),
+    ).toStrictEqual({
+      name: "Rotterdam Marathon",
       date: "2027-04-11",
       distanceKm: 21.0975,
       targetMinSec: 5400,
       targetMaxSec: 5400,
     });
-    expect(goalRaceWith(null, "marathon", 13_500, PLAN_START).date).toBe("2027-03-07");
+    expect(goalRaceOf(form, race, "2027-04-12", "km")).toBeNull();
+    expect(goalRaceOf({ ...form, distance: "other", length: "x" }, race, null, "km")).toBeNull();
   });
 });
 

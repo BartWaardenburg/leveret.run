@@ -4,15 +4,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { Command, UiSchema } from "effect/ui";
-import {
-  isConflict,
-  isMissing,
-  LeveretClient,
-  ScheduleTag,
-  WorkoutsTag,
-  writeFailureText,
-} from "../../leveret.ts";
-import { asUser } from "../../pageUser.ts";
+import { LeveretClient, ScheduleTag, WorkoutsTag } from "../../leveret.ts";
+import { Writer } from "../../pageUser.ts";
+import { send } from "../../write.ts";
 import { ScheduleAnswer } from "../../scheduled.ts";
 import { BuilderField, WorkoutSubmission } from "./workoutEdit.ts";
 
@@ -65,14 +59,11 @@ export type BuilderMessage = typeof BuilderMessage.Type;
 type Save = Extract<WorkoutSubmission, { readonly _tag: "Save" }>;
 type Delete = Extract<WorkoutSubmission, { readonly _tag: "Delete" }>;
 
-/** The message of a write that the API did not store. */
-const refusal = (
-  submissionId: number,
-  error: Parameters<typeof writeFailureText>[0],
-): BuilderMessage =>
-  isConflict(error)
-    ? BuilderMessage.ConflictedWorkout({ submissionId })
-    : BuilderMessage.FailedWorkout({ submissionId, reason: writeFailureText(error) });
+/** The message of each write that the API did not store. */
+const refusals = (submissionId: number) => ({
+  conflicted: () => BuilderMessage.ConflictedWorkout({ submissionId }),
+  refused: (reason: string) => BuilderMessage.FailedWorkout({ submissionId, reason }),
+});
 
 /**
  * Sends a write of a workout: `PUT` or `DELETE /workouts/:workoutId`. A
@@ -80,7 +71,7 @@ const refusal = (
  * after the list of the saved workouts is fresh again.
  */
 export class WriteWorkout extends Command.Service<WriteWorkout>()("leveret/WriteWorkout", {
-  args: { userId: Schema.String, submission: WorkoutSubmission },
+  args: { writer: Writer, submission: WorkoutSubmission },
   success: BuilderMessage,
   mode: "queue",
   invalidates: () => [WorkoutsTag, ScheduleTag],
@@ -88,9 +79,10 @@ export class WriteWorkout extends Command.Service<WriteWorkout>()("leveret/Write
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      const save = ({ id, workoutId, workout, ...submission }: Save) =>
-        client.workouts
-          .put({
+      const save = (writer: Writer, { id, workoutId, workout, ...submission }: Save) =>
+        send(
+          writer,
+          client.workouts.put({
             params: { workoutId },
             payload: {
               workout,
@@ -98,29 +90,27 @@ export class WriteWorkout extends Command.Service<WriteWorkout>()("leveret/Write
               ...(submission.templateId === null ? {} : { templateId: submission.templateId }),
               ...(submission.revision === null ? {} : { baseRevision: submission.revision }),
             },
-          })
-          .pipe(
-            Effect.map(({ workout: saved, updatedScheduledRunIds }) =>
+          }),
+          {
+            ...refusals(id),
+            stored: ({ workout: saved, updatedScheduledRunIds }) =>
               BuilderMessage.StoredWorkout({
                 submissionId: id,
                 saved,
                 updatedRuns: updatedScheduledRunIds.length,
               }),
-            ),
-            Effect.catch((error) => Effect.succeed(refusal(id, error))),
-          );
-      const remove = ({ id, workoutId, revision }: Delete) =>
-        client.workouts.remove({ params: { workoutId }, query: { baseRevision: revision } }).pipe(
-          Effect.match({
-            onSuccess: () => BuilderMessage.DeletedWorkout({ submissionId: id }),
-            onFailure: (error) =>
-              isMissing(error)
-                ? BuilderMessage.DeletedWorkout({ submissionId: id })
-                : refusal(id, error),
-          }),
+          },
         );
-      return ({ userId, submission }) =>
-        (submission._tag === "Save" ? save(submission) : remove(submission)).pipe(asUser(userId));
+      const remove = (writer: Writer, { id, workoutId, revision }: Delete) => {
+        const deleted = () => BuilderMessage.DeletedWorkout({ submissionId: id });
+        return send(
+          writer,
+          client.workouts.remove({ params: { workoutId }, query: { baseRevision: revision } }),
+          { ...refusals(id), stored: deleted, missing: deleted },
+        );
+      };
+      return ({ writer, submission }) =>
+        submission._tag === "Save" ? save(writer, submission) : remove(writer, submission);
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
