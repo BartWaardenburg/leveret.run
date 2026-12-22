@@ -18,6 +18,7 @@ const FORWARDED_HEADERS: ReadonlyArray<string> = [
   "content-type",
   "cookie",
   "authorization",
+  "if-none-match",
 ];
 
 /** The methods that the proxy forwards. */
@@ -127,7 +128,8 @@ const pathOf = (url: string): string => new URL(url, "http://proxy.invalid").pat
  * Forwards the browser requests under `/api` to the API. The browser has no
  * service binding, so it calls the API through the web Worker. The route
  * keeps the path after the prefix, the query, the body of a write, and the
- * `accept`, `content-type`, `cookie` and `authorization` headers. The writes
+ * `accept`, `content-type`, `cookie`, `authorization` and `if-none-match`
+ * headers, so a map tile answers 304 when the browser has it. The writes
  * are `POST`, `PUT`, `PATCH` and `DELETE`. The answer keeps its status, its
  * body and its `set-cookie` headers, except that a session check loses its
  * `sessionToken` field. A write from a page on another origin answers 403

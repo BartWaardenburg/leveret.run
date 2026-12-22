@@ -96,6 +96,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /routes/{routeId}`.
     /// - Remark: Generated from `#/paths//routes/{routeId}/delete(routes.remove)`.
     func routes_remove(_ input: Operations.Routes_remove.Input) async throws -> Operations.Routes_remove.Output
+    /// - Remark: HTTP `GET /map/manifest`.
+    /// - Remark: Generated from `#/paths//map/manifest/get(map.manifest)`.
+    func map_manifest(_ input: Operations.Map_manifest.Input) async throws -> Operations.Map_manifest.Output
     /// - Remark: HTTP `GET /stretches`.
     /// - Remark: Generated from `#/paths//stretches/get(stretches.list)`.
     func stretches_list(_ input: Operations.Stretches_list.Input) async throws -> Operations.Stretches_list.Output
@@ -411,6 +414,11 @@ extension APIProtocol {
             path: path,
             headers: headers
         ))
+    }
+    /// - Remark: HTTP `GET /map/manifest`.
+    /// - Remark: Generated from `#/paths//map/manifest/get(map.manifest)`.
+    public func map_manifest(headers: Operations.Map_manifest.Input.Headers = .init()) async throws -> Operations.Map_manifest.Output {
+        try await map_manifest(Operations.Map_manifest.Input(headers: headers))
     }
     /// - Remark: HTTP `GET /stretches`.
     /// - Remark: Generated from `#/paths//stretches/get(stretches.list)`.

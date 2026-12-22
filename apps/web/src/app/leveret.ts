@@ -12,6 +12,7 @@ import {
   SessionInfoResponse,
 } from "@leveret/contract/Auth";
 import { BadRequestError, NotFoundError, Unauthorized } from "@leveret/contract/Errors";
+import { MapManifest } from "@leveret/contract/Maps";
 import { McpTokensDocument } from "@leveret/contract/Mcp";
 import { TrainingPlanDocument } from "@leveret/contract/Plan";
 import { RecordsDocument } from "@leveret/contract/Records";
@@ -95,6 +96,24 @@ export const runExportHref = (runId: string): string =>
 
 /** The browser path of the JSON archive of all data of the user. */
 export const ACCOUNT_EXPORT_HREF = "/api/account/export";
+
+/**
+ * The map tiles that the API serves. The manifest is public, so a page reads
+ * it without a session, and it changes only when an operator uploads a new
+ * archive.
+ */
+export class GetMapManifest extends Query.Service<GetMapManifest>()("leveret/GetMapManifest", {
+  success: MapManifest,
+  error: ApiUnavailable,
+  staleTime: "5 minutes",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return () => client.map.manifest().pipe(Effect.mapError(() => new ApiUnavailable()));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
 
 /** The session of the browser, or `null` when the user is signed out. */
 export class GetSession extends Query.Service<GetSession>()("leveret/GetSession", {

@@ -34,6 +34,25 @@ Facts that limit the design:
 - Leveret owns the map style, so the map has the heath colours of the design system.
 - Attribution: "OpenStreetMap" with a link, in a map corner on the web and the phone, and on the About screen of the watch (verified rule, <https://osmfoundation.org/wiki/Licence/Attribution_Guidelines>).
 
+#### Tile endpoint and archive format (slice 7)
+
+- The API Worker serves the tiles itself. It reads the archive from the `MapTiles` R2 bucket with range reads, through the `pmtiles` library. No separate tile Worker exists.
+- The archive is one PMTiles v3 file under the key `leveret.pmtiles` (the `PMTILES_KEY` variable). It holds the Protomaps basemap layers of the Netherlands box `3.2,50.7,7.3,53.6`, zoom 0 to 15. `tooling/maps/` builds and uploads it.
+- The glyph files of the labels are in the same bucket under `fonts/<fontstack>/<range>.pbf`.
+- The routes are public and need no session. The tiles hold public OpenStreetMap data and no user data.
+
+| Route | Answer |
+| --- | --- |
+| `GET /map/manifest` | The `MapManifest`: `available`, `labels`, `tileUrlTemplate`, the zooms, the bounds and the `tilesetId` (the R2 `etag` of the archive). `cache-control: public, max-age=300`. |
+| `GET /tiles/:z/:x/:y.mvt` | 200 with the tile and an `etag` of the archive and the tile. 304 on a matching `if-none-match`. 204 for a tile that the archive does not hold, above the highest zoom, or without an archive. 400 for a bad coordinate. |
+| `GET /tiles/fonts/:fontstack/:range.pbf` | 200 with the glyph file. 404 when the file is absent. 400 for a font stack outside `MAP_FONTS` or a bad range. |
+
+- A tile that does not exist answers 204, not 404. MapLibre GL JS and MapLibre Native read 204 as an empty tile (inferred from their source).
+- The tile reader keeps the header and the directories of the archive in the isolate. A new R2 `etag` drops them, so an upload of a new archive needs no deploy.
+- With `MAP_TILES_URL`, the manifest points the clients at another tile host, and the tile route answers 204.
+- The style of the web and the phone comes from one generator, `leveretMapStyle` in `packages/tokens/src/mapStyle.ts`. `pnpm tokens:write` writes the phone file `apps/ios/Leveret/Resources/leveret-map-style.json`.
+- The web loads MapLibre only on a page with a map, and only when the manifest says `available: true`. The client bundle holds no MapLibre code (`apps/web/test/clientBundle.test.ts`). Without tiles, each map shows its SVG fallback.
+
 Rejected: MapTiler, Stadia and Thunderforest. Their free tiers forbid commercial use or offline download, and their styles are not ours. Rejected: PDOK. It covers the Netherlands only and has no service level.
 
 ### Map rendering

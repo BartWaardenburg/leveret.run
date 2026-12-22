@@ -3,6 +3,7 @@
  * the workout steps, and the elevation profile over the distance. The
  * geometry comes from `../geometry/route.ts`.
  */
+import { routeToneColors } from "@leveret/tokens/mapStyle";
 import { fontStack, palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -11,16 +12,10 @@ import type { ElevationProfile, RouteFrame, RouteGeometry, RouteTone } from "../
 import type { Svg } from "./icons.ts";
 
 /**
- * The stroke colour of each tone of the trace. The easy grey and the
- * darkened ochre keep a 3:1 contrast on the well of the map.
+ * The stroke colour of each tone of the trace. The map style of
+ * `@leveret/tokens/mapStyle` draws the same tones from the same table.
  */
-export const ROUTE_TONE_COLORS: Readonly<Record<RouteTone, string>> = {
-  easy: "#8C8273",
-  in: palette.olive,
-  over: palette.deepHeather,
-  under: "#8A6C30",
-  run: palette.olive,
-};
+export const ROUTE_TONE_COLORS: Readonly<Record<RouteTone, string>> = routeToneColors;
 
 /** The stroke width of the trace, in pixels: an easy part is thinner. */
 const TRACE_WIDTH = { easy: 3, step: 3.6 } as const;

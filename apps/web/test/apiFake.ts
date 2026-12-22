@@ -39,15 +39,35 @@ export interface ApiFake {
 const bodyText = (request: HttpClientRequest.HttpClientRequest): string =>
   request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
 
+/** The map manifest of an API without a tile archive: each map shows its fallback SVG. */
+const noMapTiles: Answer = {
+  status: 200,
+  body: {
+    version: 1,
+    available: false,
+    labels: false,
+    tileUrlTemplate: null,
+    minZoom: 0,
+    maxZoom: 15,
+    bounds: null,
+    tilesetId: "",
+  },
+};
+
 /**
  * A fake of the API Worker. It answers each request by its method and path,
  * as `PATCH /runs/x`, or else by its path, as `/runs`. It gives 404 for a
  * request that it does not know. A list of answers gives them in order,
- * then repeats the last one.
+ * then repeats the last one. `/map/manifest` answers `noMapTiles` unless
+ * `routes` holds another answer.
  */
 export const apiRoutes = (
-  routes: Readonly<Record<string, Answer | ReadonlyArray<Answer>>>,
+  given: Readonly<Record<string, Answer | ReadonlyArray<Answer>>>,
 ): ApiFake => {
+  const routes: Readonly<Record<string, Answer | ReadonlyArray<Answer>>> = {
+    "/map/manifest": noMapTiles,
+    ...given,
+  };
   const requests: Array<Received> = [];
   const counts = new Map<string, number>();
   const layer = Layer.succeed(

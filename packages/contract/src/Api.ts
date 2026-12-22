@@ -47,6 +47,7 @@ import {
   McpTokensDocument,
   RevokeMcpTokenResponse,
 } from "./Mcp.ts";
+import { MapManifest } from "./Maps.ts";
 import { PutTrainingPlanRequest, TrainingPlanDocument } from "./Plan.ts";
 import { PreparedRuns } from "./PreparedRun.ts";
 import { UploadRecordingReceipt, UploadRecordingRequest } from "./Recording.ts";
@@ -302,6 +303,17 @@ export class RoutesGroup extends HttpApiGroup.make("routes")
   )
   .middleware(SessionAuth) {}
 
+/**
+ * The base map manifest. It needs no session: the tiles hold public
+ * OpenStreetMap data and no user data.
+ */
+export class MapGroup extends HttpApiGroup.make("map").add(
+  HttpApiEndpoint.get("manifest", "/map/manifest", {
+    success: MapManifest,
+    error: [InternalError],
+  }),
+) {}
+
 /** Personal Stretches endpoints. */
 export class StretchesGroup extends HttpApiGroup.make("stretches")
   .add(
@@ -426,6 +438,7 @@ export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(RecordsGroup)
   .add(ShoesGroup)
   .add(RoutesGroup)
+  .add(MapGroup)
   .add(StretchesGroup)
   .add(SettingsGroup)
   .add(PlanGroup)

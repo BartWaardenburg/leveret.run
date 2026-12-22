@@ -1,7 +1,8 @@
 /**
  * `pnpm tokens:check`: fails when a written token file differs from
  * `packages/tokens/src/tokens.ts`.
- * `pnpm tokens:write`: writes the CSS file and the Swift file from the tokens.
+ * `pnpm tokens:write`: writes the CSS file, the Swift file and the phone map
+ * style from the tokens.
  */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -11,7 +12,14 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { CSS_FILE, cssText, SWIFT_FILE, swiftText } from "../src/render.ts";
+import {
+  CSS_FILE,
+  cssText,
+  MAP_STYLE_FILE,
+  mapStyleText,
+  SWIFT_FILE,
+  swiftText,
+} from "../src/render.ts";
 
 class TokensDrift extends Schema.TaggedError<TokensDrift>()("@leveret/tokens/TokensDrift", {
   files: Schema.Array(Schema.String),
@@ -19,12 +27,12 @@ class TokensDrift extends Schema.TaggedError<TokensDrift>()("@leveret/tokens/Tok
 
 const write = process.argv.includes("--write");
 
-const outputs: ReadonlyArray<{ readonly file: string; readonly text: string }> = [
-  { file: CSS_FILE, text: cssText() },
-  { file: SWIFT_FILE, text: swiftText() },
-];
-
 const program = Effect.gen(function* () {
+  const outputs: ReadonlyArray<{ readonly file: string; readonly text: string }> = [
+    { file: CSS_FILE, text: cssText() },
+    { file: SWIFT_FILE, text: swiftText() },
+    { file: MAP_STYLE_FILE, text: yield* mapStyleText },
+  ];
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const root = path.join(import.meta.dirname, "..", "..", "..");

@@ -4,7 +4,9 @@
  * The Swift file imports nothing, so `swift test` of `LeveretCore` runs on Linux.
  */
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import {
   type ColorName,
@@ -27,12 +29,22 @@ import {
   watchPalette,
   watchStepColors,
 } from "./tokens.ts";
+import { leveretMapStyle } from "./mapStyle.ts";
 
 /** The CSS file, relative to the repository root. */
 export const CSS_FILE = "packages/tokens/generated/tokens.css";
 
 /** The Swift file, relative to the repository root. */
 export const SWIFT_FILE = "swift/LeveretCore/Sources/LeveretCore/DesignTokens.swift";
+
+/** The map style of the phone, relative to the repository root. */
+export const MAP_STYLE_FILE = "apps/ios/Leveret/Resources/leveret-map-style.json";
+
+/** The placeholder of the tile URL template in the phone map style. */
+export const MAP_STYLE_TILES = "__TILES__";
+
+/** The placeholder of the glyph URL template in the phone map style. */
+export const MAP_STYLE_GLYPHS = "__GLYPHS__";
 
 const lines = (parts: ReadonlyArray<string>): string => Arr.join(parts, "\n");
 
@@ -183,3 +195,14 @@ export const swiftText = (): string =>
     "}",
     "",
   ]);
+
+const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
+
+/**
+ * The text of the phone map style: the full phone style with the two URL
+ * placeholders that the phone replaces at run time.
+ */
+export const mapStyleText: Effect.Effect<string, Schema.SchemaError> = Effect.map(
+  encodeJson(leveretMapStyle({ theme: "phone", tiles: MAP_STYLE_TILES, glyphs: MAP_STYLE_GLYPHS })),
+  (text) => `${text}\n`,
+);

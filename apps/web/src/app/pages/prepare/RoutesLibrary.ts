@@ -18,6 +18,8 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import { numberText } from "../../format.ts";
 import { decodePolyline, routeFromGpx } from "../../gpx.ts";
+import { MapCanvas } from "../../map/MapCanvas.ts";
+import { routeMapData } from "../../map/mapData.ts";
 import {
   LeveretClient,
   ListRoutes,
@@ -565,7 +567,16 @@ const routeCard = (
     .class("rr-card", "rr-prep-route")
     .attr("aria-label", route.name)
     .children(
-      routeMap(h, route),
+      MapCanvas(h, {
+        key: `map-${route.id}`,
+        props: {
+          data: routeMapData(decodePolyline(route.polyline)),
+          interactive: "none",
+          label: `${route.name} map`,
+          frame: "card",
+        },
+        slots: { fallback: routeMap(h, route) },
+      }),
       h.div
         .class("rr-prep-route-body")
         .children(

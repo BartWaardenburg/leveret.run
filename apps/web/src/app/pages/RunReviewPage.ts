@@ -49,6 +49,8 @@ import {
   userQueryArgs,
   writeFailureText,
 } from "../leveret.ts";
+import { MapCanvas } from "../map/MapCanvas.ts";
+import { runMapData } from "../map/mapData.ts";
 import { clampRange, type RangeSummary, rangeSummary, type TimeRange } from "../rangeInspector.ts";
 import { RunControls } from "./RunControls.ts";
 import { canTrim, ReviewMessage, selectionStrip, TrimState } from "./review/RangeInspector.ts";
@@ -813,13 +815,18 @@ const routeCard = <M>(
       routeHead(h, detail, geometry),
       geometry === null
         ? side
-        : h.div
-            .class("rr-rv-route-body")
-            .children(
-              h.div
-                .class("rr-rv-route-map")
-                .children(
-                  routeMap(
+        : h.div.class("rr-rv-route-body").children(
+            h.div.class("rr-rv-route-map").children(
+              MapCanvas(h, {
+                key: `map-${detail.run.id}`,
+                props: {
+                  data: runMapData(detail.columns, tones, summary),
+                  interactive: "view",
+                  label: distance,
+                  frame: "review",
+                },
+                slots: {
+                  fallback: routeMap(
                     h,
                     geometry,
                     MAP_FRAME,
@@ -828,9 +835,11 @@ const routeCard = <M>(
                       ? null
                       : routePart(detail.columns, MAP_FRAME, summary.from, summary.to),
                   ),
-                ),
-              side,
+                },
+              }),
             ),
+            side,
+          ),
     );
 };
 

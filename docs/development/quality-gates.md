@@ -23,7 +23,7 @@ pnpm verify:full
 
 1. `pnpm check` (`vp check --deny-warnings`: format, oxlint with Effect and Leveret rules, and `tsrs` type check)
 2. `pnpm api:contract` (verifies `packages/contract/openapi.json` matches `LeveretApi`)
-3. `pnpm tokens:check` (verifies the written token files match `packages/tokens/src/tokens.ts`)
+3. `pnpm tokens:check` (verifies the written token files and the phone map style match `packages/tokens/src`)
 4. `pnpm check:agent-adapters` (verifies `.claude/` and `.codex/` match `.agents/`)
 5. `pnpm check:knowledge-architecture` (verifies root routers, `docs/README.md`, `.agents/`, and fresh-clone rules)
 6. `pnpm check:comment-quality` (scans tracked source files for narration, edit history, and em-dashes)
@@ -40,7 +40,7 @@ pnpm verify:full
 
 - `pnpm api:contract:write`: regenerate `packages/contract/openapi.json` after changing `LeveretApi`.
 - `pnpm generate:agent-adapters`: regenerate `.claude/` and `.codex/` after changing `.agents/`.
-- `pnpm tokens:write`: write the CSS and Swift token files after a change to `packages/tokens/src/tokens.ts`. Commit them with the change.
+- `pnpm tokens:write`: write the CSS and Swift token files and `apps/ios/Leveret/Resources/leveret-map-style.json` after a change to `packages/tokens/src/tokens.ts` or `packages/tokens/src/mapStyle.ts`. Commit them with the change.
 - `pnpm ui:vectors:write`: write the shared geometry vectors in `packages/ui/vectors/` after a deliberate change to the chart geometry. The Swift charts read the same files.
 - `pnpm env:scan`: run `varlock scan` against `.env.schema`.
 - `pnpm stack:dev`: start `alchemy dev` through Varlock with local state.
@@ -50,6 +50,8 @@ pnpm verify:full
 - `swift test --package-path swift/LeveretAPI`: decode the shared vectors in `packages/contract/vectors` with the generated Swift types (Linux and macOS).
 - `swift/LeveretAPI/scripts/generate.sh`: regenerate the Swift types and client after `pnpm api:contract:write`. Commit the result with `openapi.json`.
 - `swift/LeveretAPI/scripts/generate.sh --check`: fail when the generated Swift code is older than `openapi.json`.
+- `pnpm --filter @leveret/web exec vp test run test/clientBundle.test.ts`: build the browser bundles in memory and check the split: `client.js`, `map.js` and `maplibre-gl-worker.mjs`, with no MapLibre code in `client.js`.
+- `tooling/maps/build-netherlands.sh <build-date> <out-dir>`: build the map archive and the glyph files by hand (`tooling/maps/README.md`). CI never runs it.
 
 The `Swift` CI job runs the `LeveretCore` and `LeveretAPI` tests and the generator check in a pinned Linux Swift image.
 

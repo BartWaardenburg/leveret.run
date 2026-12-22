@@ -60,6 +60,32 @@ In the review, the strip sits above the charts. The step boundaries go through a
 - A route is one smooth line with a start mark, a finish mark and kilometre marks.
 - Every mark shows data. No decorative images, no textures.
 
+## Maps
+
+The map style "Leveret Heath" comes from `leveretMapStyle` in `packages/tokens/src/mapStyle.ts`. The web and the phone use the same generator, so the two clients look the same.
+
+- The base map is quiet. It has fills and thin lines in warm paper tones, and it has no icons, no buildings in 3D and no hill shade.
+- The route is the strongest mark on the map. It is a line on a white edge, in the tone of the workout step, as on the SVG map. A selected range is a deep heather edge with a paper core.
+- The start mark is a white disc with an ink ring and an olive dot. The finish mark is a white disc with an ink ring. A kilometre pin is an ink disc with the number in paper text.
+- Labels are small and muted. Roads use the label colour, water and green areas use their own grey-green.
+- The attribution "© OpenStreetMap contributors" sits in the bottom right corner of each live map.
+- Without tiles, without WebGL, or before the map is ready, the page shows the SVG map.
+
+| Role | Web | Phone |
+| --- | --- | --- |
+| Ground | `#FAF6EE` | `#ECE7DA` |
+| Built area | `#F3ECDF` | `#E6E0D2` |
+| Green area | `#E6ECD8` | `#D8DEC4` |
+| Water | `#DDE5E8` | `#C6D4D6` |
+| Road edge | `#E9DFCF` | `#DDD5C4` |
+| Road | `#FFFFFF` | `#FFFFFF` |
+| Boundary | `#CFC3AE` | `#CFC3AE` |
+| Water label | `#7E8C88` | `#7E8C88` |
+| Place label | `#7F8A6B` | `#7F8A6B` |
+| Road label | label (`#7A7165`) | label (`#7A7165`) |
+
+The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 for the phone. Paper has no phone colour for the built area and the road edge, so the generator uses the web colour one step darker.
+
 ## Comparison
 
 - Compare like with like. The run families are: Easy, Reps, Long, Steady hard and Test. Each family has its own view and its own main comparison.
@@ -89,6 +115,8 @@ In the review, the strip sits above the charts. The step boundaries go through a
 ## Open points
 
 - The finish time prediction uses a formula that is not calibrated.
-- The map, the routing, the wind forecast and the transfer to the watch are mock-ups.
+- The routing, the wind forecast and the transfer to the watch are mock-ups.
+- The map needs a tile archive in the `MapTiles` bucket (`tooling/maps/README.md`). Until an operator uploads it, every map shows the SVG map.
+- The phone colours of the built area and the road edge need a block in Paper.
 - A long steps table needs groups. A run that left its plan needs two strips: planned and done.
 - The 16 px logo reads as an arch, not as a hare.
