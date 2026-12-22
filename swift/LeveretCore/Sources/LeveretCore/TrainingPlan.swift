@@ -103,6 +103,14 @@ public struct PlanAdaptation: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// The generation that made the plan, from `PlanGeneration`.
+public struct PlanGeneration: Codable, Hashable, Sendable {
+    /// `true` when a new generation fits the runner better, for example after a change of the goal race.
+    public var stale: Bool
+
+    public init(stale: Bool) { self.stale = stale }
+}
+
 /// The training plan of the runner, from `TrainingPlan`.
 public struct TrainingPlan: Codable, Hashable, Sendable {
     public var goalRace: GoalRace?
@@ -111,13 +119,22 @@ public struct TrainingPlan: Codable, Hashable, Sendable {
     /// The last change in milliseconds since 1970.
     public var updatedAt: Int64
     public var changeSeq: Int
+    /// The number of the last change of the plan. A plan from an older cache has none.
+    public var revision: Int?
+    /// The last generation, or `nil` for a plan that no generation made.
+    public var generation: PlanGeneration?
 
-    public init(goalRace: GoalRace?, blockWeeks: [PlanBlockWeek], adaptations: [PlanAdaptation], updatedAt: Int64, changeSeq: Int) {
+    public init(
+        goalRace: GoalRace?, blockWeeks: [PlanBlockWeek], adaptations: [PlanAdaptation], updatedAt: Int64, changeSeq: Int,
+        revision: Int? = nil, generation: PlanGeneration? = nil
+    ) {
         self.goalRace = goalRace
         self.blockWeeks = blockWeeks
         self.adaptations = adaptations
         self.updatedAt = updatedAt
         self.changeSeq = changeSeq
+        self.revision = revision
+        self.generation = generation
     }
 
     public init(from decoder: any Decoder) throws {
@@ -127,6 +144,8 @@ public struct TrainingPlan: Codable, Hashable, Sendable {
         adaptations = try container.decode([PlanAdaptation].self, forKey: .adaptations)
         updatedAt = try container.decode(Int64.self, forKey: .updatedAt)
         changeSeq = try container.decode(Int.self, forKey: .changeSeq)
+        revision = try container.decodeIfPresent(Int.self, forKey: .revision)
+        generation = try container.decodeIfPresent(PlanGeneration.self, forKey: .generation)
     }
 }
 
@@ -135,11 +154,14 @@ public struct TrainingPlanUpdate: Encodable, Hashable, Sendable {
     public var goalRace: GoalRace?
     public var blockWeeks: [PlanBlockWeek]
     public var adaptations: [PlanAdaptation]
+    /// The revision that the change starts from, or `nil` without a stored plan.
+    public var baseRevision: Int?
 
-    public init(goalRace: GoalRace?, blockWeeks: [PlanBlockWeek], adaptations: [PlanAdaptation]) {
+    public init(goalRace: GoalRace?, blockWeeks: [PlanBlockWeek], adaptations: [PlanAdaptation], baseRevision: Int? = nil) {
         self.goalRace = goalRace
         self.blockWeeks = blockWeeks
         self.adaptations = adaptations
+        self.baseRevision = baseRevision
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -151,10 +173,11 @@ public struct TrainingPlanUpdate: Encodable, Hashable, Sendable {
         }
         try container.encode(blockWeeks, forKey: .blockWeeks)
         try container.encode(adaptations, forKey: .adaptations)
+        try container.encodeIfPresent(baseRevision, forKey: .baseRevision)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case goalRace, blockWeeks, adaptations
+        case goalRace, blockWeeks, adaptations, baseRevision
     }
 }
 

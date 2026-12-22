@@ -171,6 +171,30 @@ enum Sample {
         )
     }
 
+    static let race = GoalRace(name: "City Half", date: "2027-02-14", distanceKm: 21.0975, targetMinSec: 6200, targetMaxSec: 6400)
+
+    /// An account with a goal race, a prediction for it, and two runs that the rules add.
+    static func racer(_ name: String) -> FakeAccount {
+        var account = account(name)
+        account.plan = TrainingPlan(goalRace: race, blockWeeks: [], adaptations: [], updatedAt: 1, changeSeq: 1, revision: 1)
+        account.prediction = prediction(seconds: 6432)
+        account.generated = ["2026-12-26", "2026-12-28"].map { date in
+            var run = planned("plan-\(date)", on: date, name: "\(name) plan")
+            run.origin = .plan
+            run.locked = false
+            return run
+        }
+        return account
+    }
+
+    static func prediction(seconds: Double, history: [PredictionPoint] = []) -> PredictionDocument {
+        let goal = RacePrediction(distanceM: 21097.5, seconds: seconds, lowSeconds: seconds - 300, highSeconds: seconds + 300, powerWatts: 261)
+        return PredictionDocument(
+            cpWatts: 280, goalRace: race, goal: goal, target: PredictionTarget(targetSeconds: 6300, requiredCpWatts: 286, gapWatts: 6, insideRange: true),
+            standard: [goal], history: history
+        )
+    }
+
     static func planned(_ id: String, on date: String, name: String, routeId: String? = nil) -> ScheduledRun {
         ScheduledRun(id: id, date: date, source: easy, workout: WorkoutTitle(name: name, family: .easy), routeId: routeId)
     }

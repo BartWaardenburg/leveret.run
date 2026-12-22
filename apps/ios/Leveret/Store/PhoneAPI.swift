@@ -10,6 +10,8 @@ enum PhoneAPIError: Error, Equatable, Sendable {
     case notFound
     /// The server refused the request as invalid. A retry does not help.
     case rejected(String)
+    /// The server makes no plan for this reason.
+    case refused(PlanRefusal)
     /// The server has another version of the item than the request started from, or it deleted the item.
     case conflict
     /// The server allows no more requests for now.
@@ -23,6 +25,7 @@ enum PhoneAPIError: Error, Equatable, Sendable {
         case .unauthorized: "Session expired"
         case .notFound: "Not found"
         case let .rejected(text): text
+        case let .refused(reason): reason.title
         case .conflict: "Changed on another device"
         case .rateLimited: "Too many requests"
         case let .unavailable(text): text
@@ -175,6 +178,17 @@ struct PhoneAPI: Sendable {
         }
     }
 
+    /// `POST /workouts/today`: the workouts that fit `date`.
+    func todaySuggestions(date: String) async throws(PhoneAPIError) -> TodaySuggestions {
+        try await request("POST", "/workouts/today", body: SuggestionBody(date: date))
+    }
+
+    /// `POST /plan/generate`. Without a token it is a dry run, which writes nothing. With the token of a dry run, the
+    /// server stores that difference, or it answers with a conflict when the difference changed.
+    func generatePlan(applyToken: String? = nil) async throws(PhoneAPIError) -> GeneratedPlan {
+        try await request("POST", "/plan/generate", body: GenerateBody(applyToken: applyToken))
+    }
+
     /// `GET /workouts/catalogue` and `GET /workouts`.
     func workoutLibrary() async throws(PhoneAPIError) -> WorkoutLibrary {
         let catalogue: CatalogueBody = try await request("GET", "/workouts/catalogue")
@@ -216,6 +230,11 @@ struct PhoneAPI: Sendable {
     /// `GET /fitness`.
     func fitness() async throws(PhoneAPIError) -> FitnessReport {
         try await request("GET", "/fitness")
+    }
+
+    /// `GET /prediction`.
+    func prediction() async throws(PhoneAPIError) -> PredictionDocument {
+        try await request("GET", "/prediction")
     }
 
     /// `GET /shoes`.
@@ -348,6 +367,9 @@ struct PhoneAPI: Sendable {
     private struct ScheduledRunBody: Decodable { var run: ScheduledRun }
     private struct DeletedBody: Decodable { var deletedScheduledRunId: String }
     private struct BatchBody: Encodable { var operations: [ScheduledRunOperation] }
+    private struct SuggestionBody: Encodable { var date: String }
+    /// Synthesized encoding leaves out a `nil` token.
+    private struct GenerateBody: Encodable { var applyToken: String? }
     private struct CatalogueBody: Decodable { var templates: [WorkoutTemplate] }
     private struct SavedWorkoutsBody: Decodable { var workouts: [SavedWorkout] }
     private struct RunsBody: Decodable { var runs: [RunRecord] }
@@ -358,7 +380,7 @@ struct PhoneAPI: Sendable {
     private struct RoutesBody: Decodable { var routes: [RouteRecord] }
     private struct StretchesBody: Decodable { var stretches: [StretchRecord] }
     private struct SettingsBody: Decodable { var settings: SettingsRecord }
-    private struct ErrorBody: Decodable { var message: String? }
+    private struct ErrorBody: Decodable { var message: String?; var reason: String? }
     private struct NoBody: Encodable {}
 
     private func request<Response: Decodable>(_ method: String, _ path: String) async throws(PhoneAPIError) -> Response {
@@ -399,7 +421,9 @@ struct PhoneAPI: Sendable {
         case 200..<300:
             return data
         case 400:
-            throw .rejected((try? JSONDecoder().decode(ErrorBody.self, from: data))?.message ?? "Request refused")
+            let body = try? JSONDecoder().decode(ErrorBody.self, from: data)
+            if let refusal = body?.reason.flatMap(PlanRefusal.init(rawValue:)) { throw .refused(refusal) }
+            throw .rejected(body?.message ?? "Request refused")
         case 401, 403: throw .unauthorized
         case 404: throw .notFound
         case 409: throw .conflict

@@ -105,6 +105,25 @@ The server holds the plan. The phone keeps the last answer in its cache, and it 
 - A write and a read can overlap. The phone keeps the highest revision of each run, and it reads the week again when the two answers do not agree.
 - `PlanEditsMigration` in `swift/LeveretCore` sends the plan edits of an earlier app version to the server one time. The edits stay on the phone when the server refuses one of them.
 
+### Build a plan
+
+`Build plan` asks the server for the plan to the goal race with `POST /plan/generate`. The web app sets the goal race.
+
+1. The phone sends each waiting edit. When the server does not take one, the phone asks for no plan.
+2. The phone asks for a dry run and shows each week before and after. The server stores nothing.
+3. `Apply` sends the token of that dry run. When the plan changed, the server refuses the token, and the phone shows a new dry run.
+4. After the write, the phone reads the week and the prepared runs again. The watch then gets the new runs.
+
+An edit of a run from the plan locks the run, so a new plan leaves it as it is. `Unlock` gives the run back to the plan.
+
+### Workout for today
+
+When today has no run, the Today tab shows the workouts of `POST /workouts/today`. Without a connection, it shows a rest day.
+
+## Prediction
+
+The phone does not calculate a prediction. It reads `GET /prediction` after the runs and keeps the answer in the cache of the account. The Fitness tab, the run review and the Fitness widget use this one document. The phone hides the document after a change of the runs or of the critical power setting, until it has a new one.
+
 ## Exports
 
 `ExportFiles` writes the GPX, CSV and account files in `tmp/exports/`, in one folder with a random name for each account session.

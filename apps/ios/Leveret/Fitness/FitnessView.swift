@@ -8,7 +8,7 @@ enum FitnessScreen: Hashable {
     case settings
 }
 
-/// The Fitness tab: the critical power curve, the half marathon range, and the recovery values.
+/// The Fitness tab: the critical power curve, the race prediction, and the recovery values.
 struct FitnessView: View {
     @Environment(LeveretPhoneModel.self) private var model
 
@@ -20,7 +20,7 @@ struct FitnessView: View {
                     FormCard(series: series)
                     WeeklyLoadCard(series: series, today: model.today)
                 }
-                HalfMarathonCard()
+                PredictionCard()
                 RecoveryCard()
                 NavigationLink(value: FitnessScreen.bestEfforts) {
                     AdaptiveRow(spacing: 8) {
@@ -286,121 +286,6 @@ private struct WeeklyLoadCard: View {
             let start = current - offset * 7
             return WeekLoad(id: start, load: series.isEmpty ? nil : sums[start] ?? 0)
         }
-    }
-}
-
-/// The predicted half marathon range as a hairline with an olive band and the goal as an ink needle.
-private struct HalfMarathonCard: View {
-    @Environment(LeveretPhoneModel.self) private var model
-    @State private var editsGoal = false
-
-    private static let columns = ["Fastest", "Estimate", "Slowest"]
-
-    /// The goal pace for the 21.1 km of a half marathon, for example `Target 4:02 /km`, in the unit of the runner.
-    private var targetPace: String {
-        "Target \(model.units.paceText(secondsPerKm: model.halfGoalSec / 21.0975))"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionTitle(title: "Goal: Half marathon", trailing: targetPace)
-            if let range = model.halfRange {
-                let goal = model.halfGoalSec
-                let low = min(range.fastestSec, goal) - 180
-                let high = max(range.slowestSec, goal) + 180
-                AdaptiveRow {
-                    Readout(value: RunFormat.duration(seconds: range.likelySec), label: "Estimate", size: 28)
-                    Spacer(minLength: 0)
-                    Button {
-                        editsGoal = true
-                    } label: {
-                        Readout(value: RunFormat.duration(seconds: goal), label: "Target", size: 28)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Edit goal")
-                }
-                GeometryReader { proxy in
-                    rangeBar(range: range, goal: goal, low: low, high: high, width: proxy.size.width)
-                }
-                .frame(height: 28)
-                .accessibilityElement()
-                .accessibilityLabel("Estimate \(RunFormat.duration(seconds: range.likelySec)), target \(RunFormat.duration(seconds: goal))")
-                CompareGrid {
-                    CompareHeader(name: "Measure", columns: Self.columns)
-                    CompareRow(
-                        name: "Time",
-                        columns: Self.columns,
-                        values: [range.fastestSec, range.likelySec, range.slowestSec].map { RunFormat.duration(seconds: $0) },
-                        strongColumn: 1
-                    )
-                    CompareRow(
-                        name: "Gap",
-                        columns: Self.columns,
-                        values: [range.fastestSec, range.likelySec, range.slowestSec].map { RunFormat.signedDuration(seconds: $0.rounded() - goal.rounded()) },
-                        strongColumn: 1
-                    )
-                }
-            } else if model.totalsAreOutOfDate {
-                AdaptiveRow {
-                    Readout(value: "-", label: "Estimate", size: 28)
-                    Spacer(minLength: 0)
-                    Readout(value: RunFormat.duration(seconds: model.halfGoalSec), label: "Target", size: 28)
-                }
-            } else {
-                Text("No best effort from \(model.units.stepLength(meters: 3000)) yet")
-                    .scaledFont(15)
-                    .foregroundStyle(Tokens.Colour.muted)
-            }
-        }
-        .leveretCard()
-        .sheet(isPresented: $editsGoal) { GoalSheet() }
-    }
-
-    private func rangeBar(range: RaceTimeRange, goal: Double, low: Double, high: Double, width: CGFloat) -> some View {
-        func x(_ seconds: Double) -> CGFloat { width * (seconds - low) / (high - low) }
-        return ZStack(alignment: .leading) {
-            Rectangle().fill(Tokens.Colour.line).frame(height: 1)
-            RoundedRectangle(cornerRadius: 3)
-                .fill(Tokens.Colour.olive.opacity(0.35))
-                .frame(width: max(2, x(range.slowestSec) - x(range.fastestSec)), height: 10)
-                .offset(x: x(range.fastestSec))
-            Rectangle().fill(Tokens.Colour.deepOlive).frame(width: 2, height: 14).offset(x: x(range.likelySec) - 1)
-            Rectangle().fill(Tokens.Colour.ink).frame(width: 2, height: 28).offset(x: x(goal) - 1)
-        }
-        .frame(height: 28)
-    }
-}
-
-/// Sets the goal time of the half marathon.
-private struct GoalSheet: View {
-    @Environment(LeveretPhoneModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var hours = 1
-    @State private var minutes = 30
-
-    var body: some View {
-        NavigationStack {
-            HStack {
-                Picker("Hours", selection: $hours) { ForEach(1...2, id: \.self) { Text("\($0) h").tag($0) } }
-                Picker("Minutes", selection: $minutes) { ForEach(0..<60, id: \.self) { Text("\($0) min").tag($0) } }
-            }
-            .pickerStyle(.wheel)
-            .navigationTitle("Goal")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        model.halfGoalSec = Double(hours * 3600 + minutes * 60)
-                        dismiss()
-                    }
-                }
-            }
-            .onAppear {
-                hours = Int(model.halfGoalSec) / 3600
-                minutes = (Int(model.halfGoalSec) % 3600) / 60
-            }
-        }
-        .presentationDetents([.height(300)])
     }
 }
 

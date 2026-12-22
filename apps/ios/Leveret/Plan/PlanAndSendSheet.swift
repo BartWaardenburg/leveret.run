@@ -63,6 +63,7 @@ struct PlanAndSendSheet: View {
             Menu {
                 Button("Pick workout", systemImage: "square.grid.2x2") { showsCatalogue = true }
                 SkipButton(run: current)
+                UnlockButton(run: current)
                 Button("Remove", systemImage: "trash", role: .destructive) { removing = current }
             } label: {
                 Image(systemName: "ellipsis")

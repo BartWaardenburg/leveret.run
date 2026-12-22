@@ -70,6 +70,12 @@ public struct PlanWriteQueue: Hashable, Sendable {
     /// The runs of the writes that wait for the server.
     public var runIds: Set<String> { Set(inFlight.flatMap(\.write.runIds)) }
 
+    /// `true` while a write waits for the server.
+    public var isSending: Bool { !inFlight.isEmpty }
+
+    /// `true` when the server has each edit of this phone.
+    public var isEmpty: Bool { inFlight.isEmpty && failed.isEmpty }
+
     /// `true` while a write that puts a run on `day` waits for the server.
     public func isWriting(on day: String) -> Bool { inFlight.contains { $0.write.changes(day: day) } }
 

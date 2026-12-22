@@ -13,6 +13,21 @@ struct FakeAccount {
     var routes: [RouteRecord] = []
     var settings: SettingsRecord = .defaults
     var cpWatts: Double = 280
+    var plan: TrainingPlan?
+    /// The runs that the rules of the server give for the goal race.
+    var generated: [ScheduledRun] = []
+    /// The reason that the server makes no plan.
+    var planRefusal: PlanRefusal?
+    var prediction = PredictionDocument(refusal: .noCp)
+    var candidates: [WorkoutCandidate] = []
+
+    /// The runs of the rules on the days without a run.
+    var addedByPlan: [ScheduledRun] { generated.filter { run in !scheduled.contains { $0.date == run.date } } }
+
+    /// The token of the present difference. A change of the plan or of a run gives another one.
+    var planToken: String {
+        "plan-\(plan?.revision ?? 0)-" + scheduled.map { "\($0.id).\($0.revision)" }.joined(separator: "-")
+    }
 }
 
 /// A request as the fake server received it.
@@ -137,7 +152,13 @@ final class FakeServer: HTTPSending {
         case "GET /auth/session": return try json(SessionInfo(userId: user, deviceId: "phone", expiresAt: 1_900_000_000_000))
         case "GET /runs": return try json(["runs": account.runs])
         case "GET /runs/next": return (Data(#"{"version":1,"runs":[]}"#.utf8), 200)
-        case "GET /prepared-runs": return (Data(#"{"version":2,"runs":[],"routes":[]}"#.utf8), 200)
+        case "GET /prepared-runs":
+            return try json(PreparedAnswer(today: Sample.today, runs: account.scheduled.filter { $0.status == .planned }.map {
+                .init(id: "sr.\($0.id).\($0.revision)", scheduledRunId: $0.id, name: $0.name, date: $0.date, family: "easy")
+            }))
+        case "GET /prediction": return try json(account.prediction)
+        case "POST /workouts/today": return try json(TodaySuggestions(date: Sample.today, candidates: account.candidates))
+        case "POST /plan/generate": return try generatePlan(request, account: &account)
         case "GET /fitness":
             let load = account.runs.reduce(0) { $0 + Double($1.durationSec) / 60 }
             return try json(FitnessReport(
@@ -151,7 +172,7 @@ final class FakeServer: HTTPSending {
         case "PATCH /settings":
             account.settings.timeZone = TimeZone.current.identifier
             return try json(["settings": account.settings])
-        case "GET /plan": return try json(TrainingPlanDocument(plan: nil))
+        case "GET /plan": return try json(TrainingPlanDocument(plan: account.plan))
         case "GET /workouts": return (Data(#"{"workouts":[]}"#.utf8), 200)
         case "GET /workouts/catalogue": return (Data(#"{"templates":[]}"#.utf8), 200)
         case "GET /account/export": return (Data(#"{"version":1,"exportedAt":"2026-12-22T09:00:00.000Z","secret":"\#(user)"}"#.utf8), 200)
@@ -179,6 +200,15 @@ final class FakeServer: HTTPSending {
         case ("GET", "runs"):
             guard let detail = account.details[id] else { return (Data("{}".utf8), 404) }
             return try json(detail)
+        case ("PATCH", "runs"):
+            guard let index = account.runs.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
+            if let isRace = try JSONDecoder().decode(RaceBody.self, from: request.body).isRace {
+                account.runs[index].isRace = isRace
+                account.prediction.goal?.rangeSource = isRace ? .ownRaces : .published
+            }
+            account.runs[index].changeSeq += 1
+            account.details[id]?.run = account.runs[index]
+            return try json(["run": account.runs[index]])
         case ("POST", "runs") where request.path.hasSuffix("/trim"):
             guard var detail = account.details[id], let index = account.runs.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
             let range = try JSONDecoder().decode(RunTrimRange.self, from: request.body)
@@ -205,6 +235,38 @@ final class FakeServer: HTTPSending {
         }
     }
 
+    /// The dry run and the write of a plan. The server stores a difference only with the token of that difference.
+    private func generatePlan(_ request: FakeRequest, account: inout FakeAccount) throws -> (Data, Int) {
+        if let reason = account.planRefusal { return (Data(#"{"reason":"\#(reason.rawValue)"}"#.utf8), 400) }
+        guard var plan = account.plan else { return (Data(#"{"reason":"no-goal"}"#.utf8), 400) }
+        let token = try JSONDecoder().decode(GenerateBody.self, from: request.body).applyToken
+        guard token == nil || token == account.planToken else { return (Data("{}".utf8), 409) }
+        let added = account.addedByPlan
+        let present = account.planToken
+        plan.generation = PlanGeneration(stale: false)
+        if token != nil {
+            plan.revision = (plan.revision ?? 0) + 1
+            account.plan = plan
+            account.scheduled += added
+        }
+        return try json(GeneratedPlan(
+            applied: token != nil, applyToken: present, weeks: [], added: added.map { PlanRun(id: $0.id, date: $0.date, name: $0.name) }, plan: plan
+        ))
+    }
+
+    private struct GenerateBody: Decodable { let applyToken: String? }
+    private struct RaceBody: Decodable { let isRace: Bool? }
+
+    private struct PreparedAnswer: Encodable {
+        struct Run: Encodable { let id, scheduledRunId, name, date, family: String; let steps: [String] = [] }
+
+        let version = 2
+        let generatedAt = 1_797_930_000_000
+        let today: String
+        let runs: [Run]
+        let routes: [String] = []
+    }
+
     private func json(_ value: some Encodable) throws -> (Data, Int) { (try JSONEncoder().encode(value), 200) }
 
     // MARK: Scheduled runs
@@ -220,6 +282,7 @@ final class FakeServer: HTTPSending {
             let status: ScheduledRunStatus
             let link: Link?
             let baseRevision: Int?
+            let locked: Bool?
         }
         struct Operation: Decodable {
             let type: String
@@ -248,12 +311,17 @@ final class FakeServer: HTTPSending {
         )
         guard let index else {
             guard write.baseRevision == nil else { return .conflict }
+            next.origin = .user
+            next.locked = false
             account.scheduled.append(next)
             return .stored(next)
         }
         let present = account.scheduled[index]
         next.workout = present.workout
         next.revision = present.revision
+        next.origin = present.origin
+        // An edit of a run of the plan locks it.
+        next.locked = present.origin == .plan ? write.locked ?? true : present.locked
         // A repeat of a stored write changes nothing.
         if next == present { return .stored(present) }
         guard write.baseRevision == present.revision else { return .conflict }

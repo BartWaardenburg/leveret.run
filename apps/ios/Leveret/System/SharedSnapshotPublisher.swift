@@ -108,7 +108,8 @@ final class SharedSnapshotPublisher {
                 cpWatts: model.shownCp,
                 wPrimeJoules: model.cpFit?.wPrimeJoules,
                 form: lastDay?.form,
-                formDate: lastDay?.date
+                formDate: lastDay?.date,
+                goal: model.prediction?.goal.map { SharedSnapshot.GoalPrediction(distanceM: $0.distanceM, seconds: $0.seconds) }
             ),
             upcoming: upcoming,
             week: week

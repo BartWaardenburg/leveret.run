@@ -76,6 +76,7 @@ struct RunReviewView: View {
                 .leveretCard()
 
                 if let planned = detail?.planned { PlannedAndDone(planned: planned.totals, run: run) }
+                if let effect = detail.flatMap(model.predictionEffect(of:)) { PredictionEffectCard(effect: effect) }
                 if let detail {
                     let route = detail.columns.route
                     if route.count > 1 {
@@ -198,6 +199,7 @@ struct RunReviewView: View {
     private func details(_ run: RunRecord) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "Details")
+            detailRow("Race", run.isRace == true ? "Yes" : nil)
             detailRow("Effort", run.effort.map { "\($0) \(CheckInSheet.effortName($0))" })
             detailRow("Shoe", model.shoe(id: run.shoeId)?.name)
             detailRow("Surface", run.surface?.title)
@@ -307,15 +309,39 @@ private struct PlannedAndDone: View {
 
     private var time: CompareRow {
         let done = Double(run.durationSec)
-        let change = planned.seconds.map { planned -> String in
-            let difference = done - planned.rounded()
-            let sign = difference < 0 ? "\u{2212}" : difference > 0 ? "+" : ""
-            return sign + RunFormat.duration(seconds: abs(difference))
-        }
+        let change = planned.seconds.map { RunFormat.durationChange(from: $0, to: done) }
         return CompareRow(
             name: "Time", columns: Self.columns,
             values: [planned.seconds.map(RunFormat.duration(seconds:)) ?? "", RunFormat.duration(seconds: done), change ?? ""], strongColumn: 1
         )
+    }
+}
+
+/// The predicted time before and after the run.
+private struct PredictionEffectCard: View {
+    let effect: PredictionEffect
+
+    @Environment(LeveretPhoneModel.self) private var model
+
+    private static let columns = ["Before", "After", "Change"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(title: "Prediction")
+            CompareGrid {
+                CompareHeader(name: "Distance", columns: Self.columns)
+                CompareRow(
+                    name: RaceDistance.name(meters: effect.distanceM, unit: model.units),
+                    columns: Self.columns,
+                    values: [
+                        RunFormat.duration(seconds: effect.beforeSeconds), RunFormat.duration(seconds: effect.afterSeconds),
+                        RunFormat.durationChange(from: effect.beforeSeconds, to: effect.afterSeconds),
+                    ],
+                    strongColumn: 1
+                )
+            }
+        }
+        .leveretCard()
     }
 }
 
@@ -554,7 +580,7 @@ struct FlowLegend<Content: View>: View {
     }
 }
 
-/// Edits the title, the family, the surface, the shoe, the effort and the note of a run.
+/// Edits the title, the family, the surface, the shoe, the effort, the race mark and the note of a run.
 struct RunEditSheet: View {
     let run: RunRecord
 
@@ -567,6 +593,7 @@ struct RunEditSheet: View {
     /// The effort from 1 to 5, or `nil` for a run without a rating.
     @State private var effort: Int?
     @State private var note = ""
+    @State private var isRace = false
 
     var body: some View {
         NavigationStack {
@@ -590,6 +617,7 @@ struct RunEditSheet: View {
                         Text("\(value) \(CheckInSheet.effortName(value))").tag(Optional(value))
                     }
                 }
+                Toggle("Race", isOn: $isRace).tint(Tokens.Colour.olive)
                 TextField("Note", text: $note, axis: .vertical).lineLimit(2...5)
             }
             .navigationTitle("Edit run")
@@ -600,7 +628,7 @@ struct RunEditSheet: View {
                     Button("Save") {
                         Task {
                             let patch = RunPatch(
-                                from: run, title: title, family: family, shoeId: shoeId, effort: effort, note: note, surface: surface
+                                from: run, title: title, family: family, shoeId: shoeId, effort: effort, note: note, surface: surface, isRace: isRace
                             )
                             if await model.updateRun(id: run.id, patch: patch) { dismiss() }
                         }
@@ -614,6 +642,7 @@ struct RunEditSheet: View {
                 shoeId = run.shoeId
                 effort = run.effort
                 note = run.note ?? ""
+                isRace = run.isRace ?? false
             }
         }
     }

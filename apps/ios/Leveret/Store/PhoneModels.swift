@@ -46,6 +46,8 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var efficiencyWPerBpm: Double?
     /// The training load, or `nil` from a server that sends only the load of each day.
     var load: Double?
+    /// `true` for a race. `nil` for a run from an older cache.
+    var isRace: Bool?
     /// The scheduled run that this run completed.
     var scheduledRunId: String?
     /// The calendar day of the start in `timeZone` as `yyyy-MM-dd`. A run from an older cache has none.
@@ -70,6 +72,7 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
         run.effort = other.effort
         run.note = other.note
         run.surface = other.surface
+        run.isRace = other.isRace
         return run
     }
 
@@ -77,6 +80,7 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
     var measured: RunRecord {
         var run = self
         (run.title, run.family, run.shoeId, run.effort, run.note, run.surface) = (nil, nil, nil, nil, nil, nil)
+        run.isRace = nil
         run.scheduledRunId = nil
         run.changeSeq = 0
         return run
@@ -197,10 +201,12 @@ struct RunDetail: Codable, Hashable, Sendable, Identifiable {
     var canRestore: Bool
     /// The plan of the run, or `nil` for a run without a plan.
     var planned: PlannedForRun?
+    /// The change of the prediction at the time of the read. Screens use `LeveretPhoneModel.predictionEffect(of:)`.
+    var predictionEffect: PredictionEffect?
 
     init(
         run: RunRecord, columns: RunColumns, stepResults: [RunStepResult] = [], trim: RunTrimRange? = nil, canRestore: Bool = false,
-        planned: PlannedForRun? = nil
+        planned: PlannedForRun? = nil, predictionEffect: PredictionEffect? = nil
     ) {
         self.run = run
         self.columns = columns
@@ -208,6 +214,7 @@ struct RunDetail: Codable, Hashable, Sendable, Identifiable {
         self.trim = trim
         self.canRestore = canRestore
         self.planned = planned
+        self.predictionEffect = predictionEffect
     }
 
     init(from decoder: any Decoder) throws {
@@ -218,6 +225,7 @@ struct RunDetail: Codable, Hashable, Sendable, Identifiable {
         trim = try container.decodeIfPresent(RunTrimRange.self, forKey: .trim)
         canRestore = try container.decodeIfPresent(Bool.self, forKey: .canRestore) ?? false
         planned = try container.decodeIfPresent(PlannedForRun.self, forKey: .planned)
+        predictionEffect = try container.decodeIfPresent(PredictionEffect.self, forKey: .predictionEffect)
     }
 
     var id: String { run.id }
@@ -417,6 +425,8 @@ struct RunPatch: Encodable, Hashable, Sendable {
     var effort: PatchField<Int> = .unchanged
     var note: PatchField<String> = .unchanged
     var surface: PatchField<RunSurfaceChoice> = .unchanged
+    /// The choice of the runner. The server has no value that removes a choice, so this field never clears.
+    var isRace: PatchField<Bool> = .unchanged
 
     /// The patch that changes `run` into the edited values. An empty title or note clears the field.
     init(
@@ -426,7 +436,8 @@ struct RunPatch: Encodable, Hashable, Sendable {
         shoeId: String?,
         effort: Int?,
         note: String?,
-        surface: RunSurfaceChoice?
+        surface: RunSurfaceChoice?,
+        isRace: Bool? = nil
     ) {
         self.title = .change(from: run.title, to: Self.text(title))
         self.family = .change(from: run.family, to: family)
@@ -434,11 +445,13 @@ struct RunPatch: Encodable, Hashable, Sendable {
         self.effort = .change(from: run.effort, to: effort)
         self.note = .change(from: Self.text(run.note), to: Self.text(note))
         self.surface = .change(from: run.surface, to: surface)
+        if let isRace { self.isRace = .change(from: run.isRace ?? false, to: isRace) }
     }
 
     /// `true` when the patch changes no field.
     var isEmpty: Bool {
         title.isUnchanged && family.isUnchanged && shoeId.isUnchanged && effort.isUnchanged && note.isUnchanged && surface.isUnchanged
+            && isRace.isUnchanged
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -449,10 +462,11 @@ struct RunPatch: Encodable, Hashable, Sendable {
         try container.encode(patch: effort, forKey: .effort)
         try container.encode(patch: note, forKey: .note)
         try container.encode(patch: surface, forKey: .surface)
+        try container.encode(patch: isRace, forKey: .isRace)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case title, family, shoeId, effort, note, surface
+        case title, family, shoeId, effort, note, surface, isRace
     }
 
     /// Returns `run` with the changes.
@@ -464,6 +478,7 @@ struct RunPatch: Encodable, Hashable, Sendable {
         copy.effort = effort.applied(to: run.effort)
         copy.note = note.applied(to: run.note)
         copy.surface = surface.applied(to: run.surface)
+        copy.isRace = isRace.applied(to: run.isRace)
         return copy
     }
 

@@ -27,6 +27,22 @@ private func takeAll(_ versions: inout AccountVersions) {
     #expect(late == [true])
 }
 
+@Test func aPredictionFromBeforeAChangeOfTheRunsIsNotCurrent() {
+    var versions = AccountVersions()
+    let refresh = versions.beginRefresh()
+    let first = take(&versions, [.runs, .prediction], from: refresh)
+    #expect(first == [true, true] && versions.predictionIsCurrent)
+    versions.recordWrite(.runs)
+    versions.recordMeasuredChange()
+    #expect(!versions.predictionIsCurrent)
+    let request = versions.beginRequest()
+    let later = take(&versions, [.prediction], from: request)
+    #expect(later == [true] && versions.predictionIsCurrent)
+    // The rule also holds for the numbers of the cache.
+    #expect(!AccountVersions(runsMeasuredAt: 5, fitness: 5, records: 5, prediction: 4).predictionIsCurrent)
+    #expect(AccountVersions(runsMeasuredAt: 5, fitness: 5, records: 5, prediction: 5).predictionIsCurrent)
+}
+
 @Test func aResponseNeverReplacesALaterRefresh() {
     var versions = AccountVersions()
     let first = versions.beginRefresh()

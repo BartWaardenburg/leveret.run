@@ -2,7 +2,7 @@ import LeveretCore
 import SwiftUI
 import WidgetKit
 
-/// The small widget: the critical power, W′ and the form.
+/// The small widget: the critical power, W′, the form and the goal prediction.
 struct FitnessWidget: Widget {
     static let kind = "run.leveret.widget.fitness"
 
@@ -11,7 +11,7 @@ struct FitnessWidget: Widget {
             FitnessWidgetView(entry: entry)
         }
         .configurationDisplayName("Fitness")
-        .description("Your critical power, W\u{2032} and form.")
+        .description("Your critical power, W\u{2032}, form and goal prediction.")
         .supportedFamilies([.systemSmall])
     }
 }
@@ -33,7 +33,7 @@ struct FitnessWidgetView: View {
     }
 }
 
-/// The values of the fitness widget: the label row, the main number, a hairline and a two-row table.
+/// The values of the fitness widget: the label row, the main number, a hairline and a table.
 private struct FitnessValuesView: View {
     let content: WidgetContent.Fitness
 
@@ -70,6 +70,7 @@ private struct FitnessValuesView: View {
             Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
                 row(content.wPrime, colour: Tokens.Colour.deepHeather)
                 row(content.form, colour: Tokens.Colour.ink)
+                if let goal = content.goal { row(goal, colour: Tokens.Colour.olive) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

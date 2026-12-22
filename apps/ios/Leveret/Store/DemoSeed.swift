@@ -22,10 +22,11 @@ enum DemoSeed {
         var watch: WatchLink
         var recovery: [RecoveryDay]
         var plan: TrainingPlan
+        var prediction: PredictionDocument
     }
 
     /// The meters per second for one watt, for a runner of about 70 kg.
-    private static let metersPerSecondPerWatt = 1 / 72.8
+    static let metersPerSecondPerWatt = 1 / 72.8
     private static let wPrime = 18_000.0
     private static let weeks = 12
     private static let effortDurations = [5, 15, 30, 60, 120, 180, 300, 600, 720, 1200, 1800, 3600]
@@ -70,8 +71,12 @@ enum DemoSeed {
             return ScheduledRun(
                 id: "demo-plan-\(day)", date: date, source: workout.source, workout: workout.title, routeId: routes.first?.id,
                 status: isDone ? .done : .planned, runId: isDone ? runId : nil, steps: workout.steps,
-                totals: totals(of: workout.steps, cp: cp)
+                totals: totals(of: workout.steps, cp: cp), origin: .plan, locked: !isDone && workout.family == .long
             )
+        }
+        let plan = makePlan(monday: monday)
+        let points = runs.sorted { $0.startedAt < $1.startedAt }.map { run in
+            (date: run.day, runId: run.id, cp: cpOn(day: IsoDay.epochDay(run.day) ?? todayDay, first: firstDay, last: todayDay))
         }
         let library = WorkoutLibrary(templates: DemoWorkouts.all(cp: currentCp).map { workout in
             WorkoutTemplate(
@@ -101,7 +106,8 @@ enum DemoSeed {
                     hrvMs: (62 + 7 * noise(day, 13)).rounded()
                 )
             },
-            plan: makePlan(monday: monday)
+            plan: plan,
+            prediction: DemoPlan.prediction(cp: currentCp, goalRace: plan.goalRace, history: points)
         )
     }
 
@@ -120,7 +126,7 @@ enum DemoSeed {
             )
         }
         return TrainingPlan(
-            goalRace: GoalRace(name: "Half marathon", date: IsoDay.string(epochDay: first + 12 * 7 - 1), distanceKm: 21.0975, targetMinSec: 6300, targetMaxSec: 6600),
+            goalRace: GoalRace(name: "Half marathon", date: IsoDay.string(epochDay: first + 12 * 7 - 1), distanceKm: 21.0975, targetMinSec: 5520, targetMaxSec: 5640),
             blockWeeks: weeks,
             adaptations: [],
             updatedAt: Int64(first) * 86_400_000,

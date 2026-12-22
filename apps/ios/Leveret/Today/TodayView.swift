@@ -2,7 +2,7 @@ import LeveretCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Today tab: the next run, the load of the last 7 days, the last run, and quick actions.
+/// The Today tab: the workouts for a day without a run, the next run, the load of the last 7 days, the last run, and quick actions.
 struct TodayView: View {
     let selectTab: (PhoneRootView.TabID) -> Void
 
@@ -21,10 +21,11 @@ struct TodayView: View {
                     SessionExpiredCard { showsSignIn = true }
                 }
                 PlanBannerView()
+                if model.isTodayOpen { TodayWorkoutCard { selectTab(.plan) } }
                 if let next = model.nextRun {
                     NextRunCard(run: next, onPlan: { planning = next }, onPair: { showsPairing = true })
-                } else {
-                    restCard
+                } else if !model.isTodayOpen {
+                    RestDayCard { selectTab(.plan) }
                 }
                 if let proposal = model.cpProposal, let fit = model.cpFit {
                     CpConsentCard(proposal: proposal, fit: fit)
@@ -73,18 +74,117 @@ struct TodayView: View {
         }
         .runReviewDestination()
     }
+}
 
-    private var restCard: some View {
+/// A day without a workout, with a link to the plan.
+private struct RestDayCard: View {
+    let onOpenPlan: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Rest day")
                 .displayFont(24)
                 .foregroundStyle(Tokens.Colour.ink)
-            Button("Open plan") { selectTab(.plan) }
+            Button("Open plan", action: onOpenPlan)
                 .scaledFont(15, weight: .semibold)
                 .tint(Tokens.Colour.olive)
                 .frame(minHeight: PhoneLayout.touchTarget)
         }
         .leveretCard()
+    }
+}
+
+/// The workouts that the server suggests for a day without a run, each with `Add`.
+///
+/// A phone that cannot ask the server shows a rest day.
+private struct TodayWorkoutCard: View {
+    let onOpenPlan: () -> Void
+
+    @Environment(LeveretPhoneModel.self) private var model
+    /// Names the next pick, so a second tap on `Add` writes the same run.
+    @State private var pick = UUID()
+
+    private static let columns = ["Time min", "Load"]
+
+    var body: some View {
+        content.task(id: model.suggestionRequest) { await model.loadSuggestions() }
+    }
+
+    @ViewBuilder private var content: some View {
+        if model.suggestionRequest == nil {
+            if model.scheduleState == .unread, model.canReachPlan { card { loading } } else { RestDayCard(onOpenPlan: onOpenPlan) }
+        } else {
+            switch model.suggestions {
+            case .idle, .loading: card { loading }
+            case .failed:
+                card {
+                    Label("Not loaded", systemImage: "exclamationmark.triangle")
+                        .scaledFont(15)
+                        .foregroundStyle(Tokens.Colour.deepHeather)
+                    GlassPill("Retry", systemImage: "arrow.clockwise") { Task { await model.loadSuggestions() } }
+                }
+            case let .loaded(answer):
+                if answer.candidates.isEmpty { RestDayCard(onOpenPlan: onOpenPlan) } else { card { table(answer.candidates) } }
+            }
+        }
+    }
+
+    private var loading: some View { ProgressView().frame(maxWidth: .infinity, minHeight: 80) }
+
+    private func card(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(title: "Workout for today", trailing: DayText.short(model.today))
+            content()
+        }
+        .leveretCard()
+    }
+
+    private func table(_ candidates: [WorkoutCandidate]) -> some View {
+        CompareGrid {
+            CompareHeader(name: "Workout", columns: Self.columns)
+            ForEach(candidates) { candidate in
+                Divider().overlay(Tokens.Colour.line)
+                CompareRow(
+                    name: candidate.workout.name,
+                    columns: Self.columns,
+                    values: [
+                        candidate.totals.seconds.map { RunFormat.fixed($0 / 60, digits: 0) } ?? "-",
+                        candidate.totals.load.map { RunFormat.fixed($0, digits: 0) } ?? "-",
+                    ],
+                    strongColumn: 1
+                )
+                if !candidate.steps.isEmpty { WorkoutStrip(steps: candidate.steps, height: 14) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        FamilyPill(family: candidate.workout.family)
+                        Spacer(minLength: 0)
+                        addButton(candidate)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        FamilyPill(family: candidate.workout.family)
+                        addButton(candidate)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func addButton(_ candidate: WorkoutCandidate) -> some View {
+        if model.isWriting(on: model.today) {
+            ProgressView().frame(minHeight: PhoneLayout.touchTarget)
+        } else {
+            Button("Add") { add(candidate) }
+                .buttonStyle(CompactCapsuleStyle())
+                .accessibilityLabel("Add \(candidate.workout.name)")
+        }
+    }
+
+    private func add(_ candidate: WorkoutCandidate) {
+        Task {
+            if await model.plan(PlanPick(sheet: pick, date: model.today, source: candidate.source)) { pick = UUID() }
+        }
     }
 }
 
