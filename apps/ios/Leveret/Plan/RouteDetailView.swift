@@ -25,7 +25,7 @@ struct RouteDetailView: View {
                 RouteMapSurface(points: route.points).frame(height: 260)
                 AdaptiveRow {
                     Readout(value: RunFormat.distance(meters: route.distanceM, unit: model.units), unit: model.units.symbol, label: "Distance")
-                    Readout(value: "\(Int(route.elevationGainM))", unit: "m", label: "Climb")
+                    Readout(value: RunFormat.whole(route.elevationGainM), unit: "m", label: "Climb")
                     Readout(value: route.shape.title, label: "Shape", size: 17)
                 }
                 .leveretCard()
@@ -144,7 +144,7 @@ struct RouteDetailView: View {
                         .frame(width: 64, height: 20)
                 }
                 EqualColumns(texts: [
-                    "\(Int(stretch.distanceM))",
+                    RunFormat.whole(stretch.distanceM),
                     RunFormat.shown(stretch.avgGradePct, digits: 1),
                     "\(stretch.attempts.count)",
                     stretch.bestSeconds.map { RunFormat.duration(seconds: $0) } ?? "-",
@@ -162,7 +162,7 @@ struct RouteDetailView: View {
     /// The stretch for VoiceOver, with the units that the column headers show.
     private func stretchLabel(_ stretch: StretchRecord) -> String {
         let best = stretch.bestSeconds.map { "PR \(RunFormat.duration(seconds: $0))" } ?? "no PR"
-        return "\(stretch.name), \(Int(stretch.distanceM)) meters, \(RunFormat.shown(stretch.avgGradePct, digits: 1)) percent, \(stretch.attempts.count) runs, \(best)"
+        return "\(stretch.name), \(RunFormat.whole(stretch.distanceM)) meters, \(RunFormat.shown(stretch.avgGradePct, digits: 1)) percent, \(stretch.attempts.count) runs, \(best)"
     }
 
     /// The size of the pack on this iPhone, or the estimate of a download.
@@ -213,7 +213,7 @@ private struct ShareBar: View {
                 ForEach(Array(shares.enumerated()), id: \.offset) { index, share in
                     HStack(spacing: 5) {
                         Circle().fill(palette[index % palette.count]).frame(width: 7, height: 7)
-                        Text("\(share.label) \(Int(share.pct.rounded()))%")
+                        Text("\(share.label) \(RunFormat.fixed(share.pct, digits: 0))%")
                             .scaledFont(13)
                             .foregroundStyle(Tokens.Colour.muted)
                     }

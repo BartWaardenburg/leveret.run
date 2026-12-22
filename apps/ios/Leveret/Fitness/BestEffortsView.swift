@@ -75,6 +75,7 @@ private struct ProgressionCard: View {
     let distanceM: Int
     let efforts: [EffortRecord]
 
+    @Environment(LeveretPhoneModel.self) private var model
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
     @State private var chartWidth: CGFloat = 0
@@ -125,7 +126,7 @@ private struct ProgressionCard: View {
                 .frame(height: typeSize.isAccessibilitySize ? 240 : 180)
                 .accessibilityLabel("Record progression")
             } else {
-                Text(points.isEmpty ? "No effort yet" : "One effort so far").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
+                Text(points.isEmpty ? (model.totalsAreOutOfDate ? "-" : "No effort yet") : "One effort so far").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
             }
         }
         .leveretCard()
@@ -162,7 +163,7 @@ private struct RankedCard: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "Top 5")
             if ranked.isEmpty {
-                Text("No effort yet").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
+                Text(model.totalsAreOutOfDate ? "-" : "No effort yet").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
             } else {
                 ColumnGroup(spacing: 12) {
                     EqualColumnHeaders(labels: labels)

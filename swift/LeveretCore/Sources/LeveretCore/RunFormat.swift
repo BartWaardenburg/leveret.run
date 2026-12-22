@@ -16,6 +16,9 @@ public enum DistanceUnitChoice: String, Codable, Hashable, Sendable, CaseIterabl
 
 /// Text for the numbers of a run. Every function uses tabular-friendly ASCII digits and no locale grouping.
 public enum RunFormat {
+    /// The greatest magnitude that this type formats. A larger number does not fit an integer, and it shows as `-`.
+    static let greatestValue = 1e15
+
     /// Returns the distance in `unit` with `digits` decimals, without the unit, for example `12.4`.
     public static func distance(meters: Double, unit: DistanceUnitChoice = .km, digits: Int = 1) -> String {
         guard meters.isFinite else { return "-" }
@@ -24,7 +27,7 @@ public enum RunFormat {
 
     /// Returns a duration as `m:ss` below one hour and `h:mm:ss` from one hour, for example `38:05` or `1:24:05`.
     public static func duration(seconds: Double) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "-" }
+        guard seconds >= 0, seconds <= greatestValue else { return "-" }
         let total = Int(seconds.rounded())
         let hours = total / 3600
         let minutes = (total % 3600) / 60
@@ -37,7 +40,7 @@ public enum RunFormat {
 
     /// Returns a total time as hours and minutes, for example `2h 06m`, or minutes alone below one hour, such as `48m`.
     public static func hoursMinutes(seconds: Double) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "-" }
+        guard seconds >= 0, seconds <= greatestValue else { return "-" }
         let minutes = Int((seconds / 60).rounded())
         if minutes < 60 { return "\(minutes)m" }
         return "\(minutes / 60)h \(pad(minutes % 60))m"
@@ -62,11 +65,17 @@ public enum RunFormat {
         return sign + duration(seconds: abs(seconds))
     }
 
-    /// Returns `value` with exactly `digits` decimals and a dot as the separator.
+    /// Returns `value` without its decimals, for example `149` for 149.8.
+    public static func whole(_ value: Double) -> String {
+        fixed(value.rounded(.towardZero), digits: 0)
+    }
+
+    /// Returns `value` with exactly `digits` decimals and a dot as the separator, or `-` for a value that is not
+    /// finite or too large to show.
     public static func fixed(_ value: Double, digits: Int) -> String {
-        guard value.isFinite else { return "-" }
         let places = max(0, digits)
         let factor = pow(10, Double(places))
+        guard abs(value) * factor <= greatestValue else { return "-" }
         let scaled = Int64((abs(value) * factor).rounded())
         let sign = value < 0 && scaled != 0 ? "-" : ""
         guard places > 0 else { return sign + String(scaled) }

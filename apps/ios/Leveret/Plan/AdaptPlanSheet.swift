@@ -39,14 +39,14 @@ struct AdaptPlanSheet: View {
                         HStack {
                             Text("Capacity")
                             Spacer()
-                            Text("\(Int(capacity))%")
+                            Text("\(RunFormat.whole(capacity))%")
                                 .scaledFont(17, weight: .semibold)
                                 .foregroundStyle(Tokens.Colour.ink)
                         }
                         Slider(value: $capacity, in: 0...100, step: 5)
                             .tint(Tokens.Colour.olive)
                             .accessibilityLabel("Capacity")
-                            .accessibilityValue("\(Int(capacity)) percent")
+                            .accessibilityValue("\(RunFormat.whole(capacity)) percent")
                     }
                 } footer: {
                     Text("The share of your normal training that stays possible on these days.")

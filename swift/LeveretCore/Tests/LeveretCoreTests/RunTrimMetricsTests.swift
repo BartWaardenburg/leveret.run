@@ -28,8 +28,8 @@ private let plan = [
     #expect(steps[1].averagePowerW == 301 && steps[1].inTargetPct == 93 && steps[1].actualDurationSec == 300)
     // The cut step: 100 s at 300 W and 50 s at 320 W, against a target of 290 to 310 W.
     #expect(steps[2].actualDurationSec == 150)
-    #expect(abs((steps[2].averagePowerW ?? 0) - 306.667) < 0.01)
-    #expect(abs((steps[2].inTargetPct ?? 0) - 66.667) < 0.01)
+    #expect(steps[2].averagePowerW == 306.7)
+    #expect(steps[2].inTargetPct == 66.7)
 }
 
 @Test func aStepOutsideTheTrimIsGone() {

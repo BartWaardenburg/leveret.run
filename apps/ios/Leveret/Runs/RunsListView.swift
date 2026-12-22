@@ -194,7 +194,7 @@ private struct RunRow: View {
         [
             RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2),
             RunFormat.duration(seconds: Double(run.durationSec)),
-            run.averagePowerW.map { "\(Int($0))" } ?? "-",
+            run.averagePowerW.map { RunFormat.whole($0) } ?? "-",
         ]
     }
 
@@ -236,7 +236,7 @@ private struct RunRow: View {
             run.family?.title,
             "\(RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2)) \(unit.spokenName)",
             RunFormat.duration(seconds: Double(run.durationSec)),
-            run.averagePowerW.map { "\(Int($0)) watts" },
+            run.averagePowerW.map { "\(RunFormat.whole($0)) watts" },
         ].compactMap { $0 }.joined(separator: ", ")
     }
 }

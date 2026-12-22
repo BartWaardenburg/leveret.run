@@ -82,3 +82,30 @@ func theLabelsOfThePowerCurveNeverOverlapOrLeaveThePlot(width: Double, character
     #expect(minutes(131, 200, 110) == [0])
     #expect(minutes(131, 0).isEmpty)
 }
+
+/// The distances between the labels of 2 lanes in points, from the bottom to the top.
+private func labelGaps(_ lower: ChartLane, _ upper: ChartLane, plot: Double, label: Double) -> [Double] {
+    let ticks = ChartLane.ticks(lower: lower, upper: upper, plotHeight: plot, labelHeight: label)
+    let places = ticks.lower.map { lower.position($0) * plot } + ticks.upper.map { upper.position($0) * plot }
+    return zip(places, places.dropFirst()).map { $1 - $0 }
+}
+
+@Test func noAxisLabelTouchesAnotherLabelAtAnyTextSize() throws {
+    for hearts in [[118.0, 163], [120, 160], [100, 185], [148, 150], [90, 200]] {
+        let heart = try #require(ChartLane(values: hearts, band: 0...0.34))
+        let power = try #require(ChartLane(values: [0, 340], band: 0.46...0.92, floor: 0))
+        for label in stride(from: 12.0, through: 60, by: 4) {
+            let plot = max(290, label * 8.5)
+            #expect(labelGaps(heart, power, plot: plot, label: label).allSatisfy { $0 >= label - 1e-6 })
+            let ticks = ChartLane.ticks(lower: heart, upper: power, plotHeight: plot, labelHeight: label)
+            #expect(ticks.lower.count >= 2 && ticks.upper.count >= 2, "\(hearts) at \(label)")
+        }
+    }
+}
+
+@Test func aLaneWithoutPlaceForTwoLabelsHasOne() throws {
+    let lane = try #require(ChartLane(values: [120, 160], band: 0...0.34))
+    #expect(lane.ticks(plotHeight: 100, labelHeight: 50).count == 1)
+    #expect(lane.ticks(plotHeight: 0, labelHeight: 50).isEmpty)
+    #expect(lane.ticks(plotHeight: 2000, labelHeight: 10) == lane.ticks)
+}

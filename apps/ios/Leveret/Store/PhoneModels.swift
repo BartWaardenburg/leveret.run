@@ -66,6 +66,14 @@ struct RunRecord: Codable, Hashable, Sendable, Identifiable {
         return run
     }
 
+    /// The run without the values that the runner edits and without the change sequence: only its measured values.
+    var measured: RunRecord {
+        var run = self
+        (run.title, run.family, run.shoeId, run.effort, run.note, run.surface) = (nil, nil, nil, nil, nil, nil)
+        run.changeSeq = 0
+        return run
+    }
+
     /// The title for a person, with the rule of `runTitle` in `apps/web/src/app/format.ts`.
     ///
     /// A title that the runner set wins. A file name that a person chose stays without its extension.
@@ -219,6 +227,11 @@ struct PlannedRun: Codable, Hashable, Sendable, Identifiable {
     var steps: [PreparedStep]
     /// `true` for a prepared run of the server, which the watch reads from `GET /runs/next`.
     var isOnServer: Bool
+    /// The length in meters of a workout whose name is its length, or `nil` for a workout with another name.
+    var lengthM: Double?
+
+    /// The name for a person. A length in the name has the unit of the runner.
+    func title(unit: DistanceUnitChoice) -> String { CatalogueWorkout.title(name: name, lengthM: lengthM, unit: unit) }
 
     var plannedSeconds: Double { WorkoutStripLayout.seconds(steps).reduce(0, +) }
 }

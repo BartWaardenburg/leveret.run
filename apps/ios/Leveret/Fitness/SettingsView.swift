@@ -29,7 +29,7 @@ struct SettingsView: View {
                     Text("Power smoothing")
                     Picker("Power smoothing", selection: $draft.powerSmoothingSec) {
                         ForEach(SettingsRecord.powerSmoothingChoices, id: \.self) { seconds in
-                            Text("\(Int(seconds)) s").tag(seconds)
+                            Text("\(RunFormat.whole(seconds)) s").tag(seconds)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -57,10 +57,10 @@ struct SettingsView: View {
                 Section {
                     Button("Save") {
                         var changed = draft
-                        changed.manualCpWatts = Double(manualCp)
+                        changed.manualCpWatts = ManualCpEntry.watts(manualCp)
                         Task { await model.saveSettings(changed) }
                     }
-                    .disabled(draft.cpMode == .manual && (Double(manualCp) ?? 0) <= 0)
+                    .disabled(draft.cpMode == .manual && ManualCpEntry.watts(manualCp) == nil)
                 }
             }
             Section("Data") {
@@ -98,11 +98,11 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .onAppear {
             draft = model.settings
-            manualCp = model.settings.manualCpWatts.map { "\(Int($0))" } ?? ""
+            manualCp = model.settings.manualCpWatts.map(RunFormat.whole) ?? ""
         }
         .onChange(of: model.settings) { _, saved in
             draft = saved
-            manualCp = saved.manualCpWatts.map { "\(Int($0))" } ?? ""
+            manualCp = saved.manualCpWatts.map(RunFormat.whole) ?? ""
         }
     }
 
@@ -303,21 +303,18 @@ private struct AddShoeSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
                         Task {
-                            if await model.addShoe(brand: brand, model: modelName, limitKm: limitKm) { dismiss() }
+                            if await model.addShoe(brand: brand, model: modelName, limitKm: entry.km) { dismiss() }
                         }
                     }
-                    .disabled(brand.trimmingCharacters(in: .whitespaces).isEmpty || modelName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(brand.trimmingCharacters(in: .whitespaces).isEmpty || modelName.trimmingCharacters(in: .whitespaces).isEmpty || entry == .invalid)
                 }
             }
         }
         .presentationDetents([.medium])
-        .onAppear { limit = model.units.number(km: 600, digits: 0) }
+        .onAppear { limit = ShoeLimitEntry.defaultText(unit: model.units) }
     }
 
-    /// The typed limit in kilometers with one decimal, or `nil` for no limit.
-    private var limitKm: Double? {
-        Double(limit).flatMap { $0 > 0 ? (model.units.kilometers(from: $0) * 10).rounded() / 10 : nil }
-    }
+    private var entry: ShoeLimitEntry { ShoeLimitEntry(text: limit, unit: model.units) }
 }
 
 /// Pairs the watch of this iPhone over WatchConnectivity, or a watch that shows a 6-digit code.
@@ -517,8 +514,8 @@ struct SyncCenterView: View {
         for run in model.runs {
             let title = run.displayTitle.replacingOccurrences(of: "\"", with: "\"\"")
             lines.append([
-                run.day, "\"\(title)\"", run.family?.rawValue ?? "", "\(Int(run.distanceM))", "\(run.durationSec)",
-                run.averagePowerW.map { "\(Int($0))" } ?? "", run.averageHeartRateBpm.map { "\(Int($0))" } ?? "",
+                run.day, "\"\(title)\"", run.family?.rawValue ?? "", RunFormat.whole(run.distanceM), "\(run.durationSec)",
+                run.averagePowerW.map(RunFormat.whole) ?? "", run.averageHeartRateBpm.map(RunFormat.whole) ?? "",
             ].joined(separator: ","))
         }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("leveret-runs.csv")

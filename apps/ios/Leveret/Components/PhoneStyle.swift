@@ -308,9 +308,9 @@ extension PreparedStepTarget {
     /// The target as text, for example `330-350 W` or `4:05-4:15 /km`, or `nil` without a target.
     func text(unit: DistanceUnitChoice) -> String? {
         switch self {
-        case let .power(low, high): "\(Int(low))-\(Int(high)) W"
+        case let .power(low, high): "\(RunFormat.whole(low))-\(RunFormat.whole(high)) W"
         case let .pace(low, high): "\(RunFormat.pace(secondsPerKm: low, unit: unit))-\(unit.paceText(secondsPerKm: high))"
-        case let .heartRate(low, high): "\(Int(low))-\(Int(high)) bpm"
+        case let .heartRate(low, high): "\(RunFormat.whole(low))-\(RunFormat.whole(high)) bpm"
         case .none: nil
         }
     }

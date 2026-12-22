@@ -12,6 +12,8 @@ enum DemoSeed {
         var nextRuns: [PlannedRun]
         var plannedHistory: [PlannedRun]
         var fitness: FitnessReport
+        /// The effort of each run at each standard distance.
+        var efforts: [Int: [EffortRecord]]
         var records: RecordsReport
         var shoes: [ShoeRecord]
         var routes: [RouteRecord]
@@ -55,22 +57,16 @@ enum DemoSeed {
             }
         }
 
-        let year = String(today.prefix(4))
-        let records = RecordsReport(year: Int(year) ?? 2026, distances: BestEfforts.standardDistances.map { distance in
-            let list = BestEfforts.ranked(efforts[distance] ?? [], limit: 10).map(\.record)
-            return DistanceRecordSet(distanceM: distance, allTime: list, currentYear: list.filter { $0.date.hasPrefix(year) })
-        })
-
         let currentCp = cpOn(day: todayDay, first: firstDay, last: todayDay)
         let nextRuns = (0..<7).compactMap { offset -> PlannedRun? in
             let day = todayDay + offset
             guard let workout = workout(on: day, first: firstDay, cp: currentCp) else { return nil }
-            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true)
+            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true, lengthM: workout.lengthM)
         }
         let monday = todayDay - IsoDay.mondayIndex(epochDay: todayDay)
         let history = (monday..<todayDay).compactMap { day -> PlannedRun? in
             guard let workout = workout(on: day, first: firstDay, cp: cpOn(day: day, first: firstDay, last: todayDay)) else { return nil }
-            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true)
+            return PlannedRun(id: "demo-plan-\(day)", name: workout.name, date: IsoDay.string(epochDay: day), family: workout.family, steps: workout.steps, isOnServer: true, lengthM: workout.lengthM)
         }
 
         return Seed(
@@ -79,7 +75,8 @@ enum DemoSeed {
             nextRuns: nextRuns,
             plannedHistory: history,
             fitness: FitnessReport(latestCpWatts: currentCp.rounded(), series: fitnessSeries(loads: loads, from: firstDay, to: todayDay), cpHistory: cpHistory),
-            records: records,
+            efforts: efforts,
+            records: records(efforts, year: Int(today.prefix(4)) ?? 2026),
             shoes: makeShoes(runs: runs),
             routes: routes,
             stretches: makeStretches(runs: runs, routeId: routes.first?.id),
@@ -195,37 +192,46 @@ enum DemoSeed {
         return run
     }
 
-    /// The fitness series and the best efforts of `seed` after the trims, from the original and the trimmed runs.
-    static func totals(of seed: Seed, trims: [(original: RunDetail, trimmed: RunDetail)]) -> (fitness: FitnessReport, records: RecordsReport) {
+    /// The 10 best efforts of each standard distance, and those of `year` among them.
+    private static func records(_ efforts: [Int: [EffortRecord]], year: Int) -> RecordsReport {
+        RecordsReport(year: year, distances: BestEfforts.standardDistances.map { distance in
+            let list = BestEfforts.ranked(efforts[distance] ?? [], limit: 10).map(\.record)
+            return DistanceRecordSet(distanceM: distance, allTime: list, currentYear: list.filter { $0.date.hasPrefix(String(year)) })
+        })
+    }
+
+    /// The fitness series and the best efforts of the runs of `seed` that are still present, after the trims.
+    static func totals(
+        of seed: Seed, presentRunIds: Set<String>, trims: [(original: RunDetail, trimmed: RunDetail)]
+    ) -> (fitness: FitnessReport, records: RecordsReport) {
         var fitness = seed.fitness
-        var records = seed.records
+        let loads = Dictionary(fitness.series.map { ($0.date, $0.load) }, uniquingKeysWith: { first, _ in first })
         var loadChanges: [String: Double] = [:]
-        for trim in trims {
+        for run in seed.runs where !presentRunIds.contains(run.id) {
+            loadChanges[run.day, default: 0] -= loads[run.day] ?? 0
+        }
+        var efforts = seed.efforts.mapValues { $0.filter { presentRunIds.contains($0.runId) } }
+        for trim in trims where presentRunIds.contains(trim.original.run.id) {
             let day = trim.original.run.day
             let cp = trim.original.run.strydCpWatts ?? 280
             let whole = RunTrimMetrics.load(trim.original.columns.samples, cp: cp)
-            if whole > 0, let load = fitness.series.first(where: { $0.date == day })?.load {
+            if whole > 0, let load = loads[day] {
                 let kept = (load * RunTrimMetrics.load(trim.trimmed.columns.samples, cp: cp) / whole).rounded()
                 loadChanges[day, default: 0] += kept - load
             }
-            for index in records.distances.indices {
-                let distance = records.distances[index].distanceM
+            for (distance, list) in efforts {
                 let seconds = RunTrimMetrics.fastestSeconds(trim.trimmed.columns.samples, meters: Double(distance))
-                func retimed(_ list: [EffortRecord]) -> [EffortRecord] {
-                    let changed = list.compactMap { record -> EffortRecord? in
-                        guard record.runId == trim.original.run.id else { return record }
-                        return seconds.map {
-                            EffortRecord(distanceM: distance, elapsedSeconds: max(record.elapsedSeconds, $0.rounded()), date: record.date, runId: record.runId)
-                        }
+                efforts[distance] = list.compactMap { record in
+                    guard record.runId == trim.original.run.id else { return record }
+                    return seconds.map {
+                        EffortRecord(distanceM: distance, elapsedSeconds: max(record.elapsedSeconds, $0.rounded()), date: record.date, runId: record.runId)
                     }
-                    return BestEfforts.ranked(changed, limit: changed.count).map(\.record)
                 }
-                records.distances[index].allTime = retimed(records.distances[index].allTime)
-                records.distances[index].currentYear = retimed(records.distances[index].currentYear)
             }
         }
         fitness.series = FitnessModel.adjusted(fitness.series.map(\.day), loadChanges: loadChanges).map(FitnessPoint.init)
-        return (fitness, records)
+        fitness.cpHistory.removeAll { !presentRunIds.contains($0.runId) }
+        return (fitness, records(efforts, year: seed.records.year))
     }
 
     /// Returns synthetic samples every 5 seconds for a demo run, along `route` when it has points.

@@ -24,7 +24,7 @@ struct PlanAndSendSheet: View {
                 VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
                     VStack(alignment: .leading, spacing: 10) {
                         FamilyLine(family: run.family) {
-                            Text(run.name)
+                            Text(run.title(unit: model.units))
                                 .displayFont(26)
                                 .foregroundStyle(Tokens.Colour.ink)
                         }

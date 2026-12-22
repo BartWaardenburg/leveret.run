@@ -46,7 +46,14 @@ struct PhoneAPI: Sendable {
     private let session: URLSession
     private let client: Client
 
-    init(baseURL: URL, token: String, session: URLSession = .shared) {
+    /// A session without a response cache, so no response of an account stays on disk outside the account cache.
+    private static let uncached: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    init(baseURL: URL, token: String, session: URLSession = Self.uncached) {
         self.baseURL = baseURL
         self.token = token
         self.session = session

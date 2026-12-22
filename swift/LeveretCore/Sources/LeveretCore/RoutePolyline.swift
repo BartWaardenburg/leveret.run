@@ -185,7 +185,7 @@ public enum WorkoutStripLayout {
         switch end {
         case let .time(seconds):
             let minutes = seconds / 60
-            return minutes.rounded() == minutes ? "\(Int(minutes)) min" : "\(Int(seconds)) s"
+            return minutes.rounded() == minutes ? "\(RunFormat.whole(minutes)) min" : "\(RunFormat.whole(seconds)) s"
         case let .distance(meters):
             return unit.stepLength(meters: meters)
         case .button:

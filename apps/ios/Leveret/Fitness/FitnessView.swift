@@ -16,9 +16,9 @@ struct FitnessView: View {
         ScrollView {
             VStack(spacing: PhoneLayout.gutter) {
                 CriticalPowerCard()
-                if let series = fitnessSeries, let last = series.last {
-                    FormCard(series: series, last: last)
-                    WeeklyLoadCard(series: series)
+                if let series = fitnessSeries {
+                    FormCard(series: series)
+                    WeeklyLoadCard(series: series, today: model.today)
                 }
                 HalfMarathonCard()
                 RecoveryCard()
@@ -28,7 +28,7 @@ struct FitnessView: View {
                             .scaledFont(16, weight: .semibold)
                             .foregroundStyle(Tokens.Colour.ink)
                         Spacer(minLength: 0)
-                        Text(model.efforts(distanceM: 10000).first.map { "10K \(RunFormat.duration(seconds: $0.elapsedSeconds))" } ?? "")
+                        Text(model.efforts(distanceM: 10000).first.map { "10K \(RunFormat.duration(seconds: $0.elapsedSeconds))" } ?? (model.totalsAreOutOfDate ? "-" : ""))
                             .scaledFont(15)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
@@ -59,7 +59,9 @@ struct FitnessView: View {
     /// The fitness series of the API, carried to today with a rest day for each day after its newest day.
     ///
     /// Without the rest days, fitness, fatigue and form would show the values of the last day with a run.
+    /// The series is empty while the totals are out of date, and `nil` for an account without a load.
     private var fitnessSeries: [FitnessModel.Day]? {
+        if model.totalsAreOutOfDate { return [] }
         guard let series = model.fitness?.series, !series.isEmpty else { return nil }
         return FitnessModel.extended(series.map(\.day), through: model.today)
     }
@@ -78,7 +80,7 @@ private struct CriticalPowerCard: View {
     var body: some View {
         let envelope = model.powerEnvelope.filter { $0.durationSec >= 5 }
         let fit = model.cpFit
-        let cp = model.currentCp
+        let cp = model.shownCp
         let testRuns = Set(model.runs.filter { $0.family == .test }.map(\.id))
         let tests = model.runs.filter { testRuns.contains($0.id) }.flatMap { run in
             run.bestPowers.filter { $0.durationSec == 180 || $0.durationSec == 720 }
@@ -88,7 +90,7 @@ private struct CriticalPowerCard: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "Critical power", trailing: lastTest.map { "Last test: \(DayText.short($0))" })
             AdaptiveRow {
-                Readout(value: cp.map { "\(Int($0.rounded()))" } ?? "-", unit: "W", label: "CP", size: 28)
+                Readout(value: cp.map { RunFormat.fixed($0, digits: 0) } ?? "-", unit: "W", label: "CP", size: 28)
                 Readout(value: fit.map { RunFormat.fixed($0.wPrimeJoules / 1000, digits: 1) } ?? "-", unit: "kJ", label: "W\u{2032}", size: 28)
                 if let fit {
                     Readout(value: "±\(RunFormat.fixed(fit.standardErrorPct, digits: 1))", unit: "%", label: "Fit error", size: 17)
@@ -120,7 +122,7 @@ private struct CriticalPowerCard: View {
                         .annotation(position: .top, alignment: .trailing) {
                             // The readout above the chart shows the value. Large text has no free place next to the curve.
                             if !typeSize.isAccessibilitySize {
-                                Text("CP \(Int(cp.rounded())) W").scaledFont(11, weight: .medium).foregroundStyle(Tokens.Colour.ink)
+                                Text("CP \(RunFormat.fixed(cp, digits: 0)) W").scaledFont(11, weight: .medium).foregroundStyle(Tokens.Colour.ink)
                             }
                         }
                 }
@@ -140,7 +142,7 @@ private struct CriticalPowerCard: View {
             .chartYAxis {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 3 : 5)) { value in
                     AxisGridLine().foregroundStyle(Tokens.Colour.line.opacity(0.5))
-                    AxisValueLabel { if let watts = value.as(Double.self) { Text("\(Int(watts))").scaledFont(11) } }
+                    AxisValueLabel { if let watts = value.as(Double.self) { Text(RunFormat.whole(watts)).scaledFont(11) } }
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chartWidth = $0 }
@@ -191,23 +193,24 @@ private struct CriticalPowerCard: View {
 
 /// Fitness, fatigue and form of today from the fitness series, with the change of fitness over 6 weeks.
 ///
-/// The change shows only when the series holds the day 6 weeks before today.
+/// The change shows only when the series holds the day 6 weeks before today. An empty series shows `-`.
 private struct FormCard: View {
     let series: [FitnessModel.Day]
-    let last: FitnessModel.Day
 
     var body: some View {
         AdaptiveRow {
-            Readout(value: "\(Int(last.fitness.rounded()))", label: fitnessLabel)
-            Readout(value: "\(Int(last.fatigue.rounded()))", label: "Fatigue, 7-day load")
-            Readout(value: PlanAdaptationModel.signed(last.form.rounded()), label: "Form")
+            Readout(value: last.map { RunFormat.fixed($0.fitness, digits: 0) } ?? "-", label: fitnessLabel)
+            Readout(value: last.map { RunFormat.fixed($0.fatigue, digits: 0) } ?? "-", label: "Fatigue, 7-day load")
+            Readout(value: last.map { PlanAdaptationModel.signed($0.form.rounded()) } ?? "-", label: "Form")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .leveretCard()
     }
 
+    private var last: FitnessModel.Day? { series.last }
+
     private var fitnessLabel: String {
-        guard let change = FitnessModel.fitnessChange(series, overDays: 42) else { return "Fitness" }
+        guard let last, let change = FitnessModel.fitnessChange(series, overDays: 42) else { return "Fitness" }
         return "Fitness, \(PlanAdaptationModel.signed(last.fitness.rounded() - (last.fitness - change).rounded())) in 6 wk"
     }
 }
@@ -215,26 +218,30 @@ private struct FormCard: View {
 /// The load of each of the last 6 weeks as bars, with the ISO week under each bar.
 ///
 /// The last full week is dark. The current week is not over, so its bar has the pale `currentBar` colour.
+/// An empty series shows `-` for each week.
 private struct WeeklyLoadCard: View {
     let series: [FitnessModel.Day]
+    let today: String
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private struct WeekLoad: Identifiable {
         let id: Int
-        let load: Double
+        let load: Double?
+
+        var text: String { load.map { RunFormat.fixed($0, digits: 0) } ?? "-" }
     }
 
     var body: some View {
-        let weeks = Self.weeks(series)
-        let highest = max(weeks.map(\.load).max() ?? 1, 1)
+        let weeks = self.weeks
+        let highest = max(weeks.compactMap(\.load).max() ?? 1, 1)
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "Weekly load")
             if typeSize.isAccessibilitySize {
                 CompareGrid {
                     CompareHeader(name: "Week", columns: ["Load"])
                     ForEach(weeks) { week in
-                        CompareRow(name: "W\(WeekLabel.isoWeekNumber(epochDay: week.id))", columns: ["Load"], values: ["\(Int(week.load.rounded()))"], strongColumn: 0)
+                        CompareRow(name: "W\(WeekLabel.isoWeekNumber(epochDay: week.id))", columns: ["Load"], values: [week.text], strongColumn: 0)
                     }
                 }
             } else {
@@ -249,26 +256,26 @@ private struct WeeklyLoadCard: View {
             ForEach(weeks) { week in
                 let isCurrent = week.id == weeks.last?.id
                 VStack(spacing: 4) {
-                    Text("\(Int(week.load.rounded()))")
+                    Text(week.text)
                         .scaledFont(12, weight: .medium)
                         .foregroundStyle(Tokens.Colour.ink)
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(isCurrent ? Tokens.Colour.currentBar : (week.id == weeks.dropLast().last?.id ? Tokens.Colour.deepOlive : Tokens.Colour.olive.opacity(0.55)))
-                        .frame(height: max(3, 56 * week.load / highest))
+                        .frame(height: max(3, 56 * (week.load ?? 0) / highest))
                     Text("W\(WeekLabel.isoWeekNumber(epochDay: week.id))")
                         .scaledFont(11)
                         .foregroundStyle(Tokens.Colour.muted)
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Week \(WeekLabel.isoWeekNumber(epochDay: week.id)), load \(Int(week.load.rounded()))")
+                .accessibilityLabel("Week \(WeekLabel.isoWeekNumber(epochDay: week.id)), load \(week.text)")
             }
         }
     }
 
-    /// The summed load of the last 6 weeks, oldest first. The newest week holds the newest day of the series, which is today.
-    private static func weeks(_ series: [FitnessModel.Day]) -> [WeekLoad] {
-        guard let lastDay = series.last.flatMap({ IsoDay.epochDay($0.date) }) else { return [] }
+    /// The summed load of the last 6 weeks, oldest first. The newest week holds today.
+    private var weeks: [WeekLoad] {
+        guard let lastDay = IsoDay.epochDay(today) else { return [] }
         let current = WeekLabel.weekStart(epochDay: lastDay)
         var sums: [Int: Double] = [:]
         for point in series {
@@ -277,7 +284,7 @@ private struct WeeklyLoadCard: View {
         }
         return (0..<6).reversed().map { offset in
             let start = current - offset * 7
-            return WeekLoad(id: start, load: sums[start] ?? 0)
+            return WeekLoad(id: start, load: series.isEmpty ? nil : sums[start] ?? 0)
         }
     }
 }
@@ -332,6 +339,12 @@ private struct HalfMarathonCard: View {
                         values: [range.fastestSec, range.likelySec, range.slowestSec].map { RunFormat.signedDuration(seconds: $0.rounded() - goal.rounded()) },
                         strongColumn: 1
                     )
+                }
+            } else if model.totalsAreOutOfDate {
+                AdaptiveRow {
+                    Readout(value: "-", label: "Estimate", size: 28)
+                    Spacer(minLength: 0)
+                    Readout(value: RunFormat.duration(seconds: model.halfGoalSec), label: "Target", size: 28)
                 }
             } else {
                 Text("No best effort from \(model.units.stepLength(meters: 3000)) yet")

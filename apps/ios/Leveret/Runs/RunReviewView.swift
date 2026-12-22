@@ -33,30 +33,41 @@ struct RunReviewView: View {
                 ContentUnavailableView("Run removed", systemImage: "figure.run")
             }
         }
-        .task(id: runId) {
-            detail = await model.detail(for: runId)
+        .task(id: model.run(id: runId)) {
+            isLoading = true
+            let current = await model.detail(for: runId)
+            // A changed run starts this task again, and the new task gives the state.
+            guard !Task.isCancelled else { return }
+            detail = current
             isLoading = false
         }
     }
 
+    /// The samples that belong to the summary `run`. After an edit without a change of the samples, they stay on the
+    /// screen while the phone reads the detail again.
+    private func shownDetail(_ run: RunRecord) -> RunDetail? {
+        detail.flatMap { $0.run.measured == run.measured ? $0 : nil }
+    }
+
     private func content(_ run: RunRecord) -> some View {
+        let detail = shownDetail(run)
         let steps = detail.map(model.stepResults(for:)) ?? []
         let unit = model.units
         return ScrollView {
             VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
-                header(run)
+                header(run, trim: detail?.trim)
                 AdaptiveRow {
                     Readout(value: RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2), unit: unit.symbol, label: "Distance")
                     Spacer(minLength: 0)
                     if let share = workShare(steps) {
-                        Readout(value: "\(Int((share * 100).rounded()))", unit: "%", label: "In target")
+                        Readout(value: RunFormat.fixed(share * 100, digits: 0), unit: "%", label: "In target")
                         Spacer(minLength: 0)
-                        Readout(value: repPower(steps).map { "\(Int($0.rounded()))" } ?? "-", unit: "W", label: "Rep power")
+                        Readout(value: repPower(steps).map { RunFormat.fixed($0, digits: 0) } ?? "-", unit: "W", label: "Rep power")
                     } else {
                         Readout(value: RunFormat.duration(seconds: Double(run.durationSec)), label: "Time")
                         Spacer(minLength: 0)
                         if let power = run.averagePowerW {
-                            Readout(value: "\(Int(power))", unit: "W", label: "Avg power")
+                            Readout(value: RunFormat.whole(power), unit: "W", label: "Avg power")
                         } else {
                             Readout(value: run.paceSecPerKm.map { RunFormat.pace(secondsPerKm: $0, unit: unit) } ?? "-", unit: unit.paceSymbol, label: "Pace")
                         }
@@ -99,7 +110,7 @@ struct RunReviewView: View {
                         GlassPill("Download samples", systemImage: "arrow.down.circle") {
                             isLoading = true
                             Task {
-                                detail = await model.detail(for: runId)
+                                self.detail = await model.detail(for: runId)
                                 isLoading = false
                             }
                         }
@@ -128,7 +139,7 @@ struct RunReviewView: View {
             }
         }
         .sheet(isPresented: $editing) { RunEditSheet(run: run) }
-        .sheet(item: $trimming, onDismiss: reloadDetail) { trimmed in RunTrimSheet(detail: trimmed) }
+        .sheet(item: $trimming) { trimmed in RunTrimSheet(detail: trimmed) }
         .confirmationDialog("Delete \(run.displayTitle)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("Delete run", role: .destructive) {
                 Task { if await model.deleteRun(id: run.id) { dismiss() } }
@@ -136,12 +147,7 @@ struct RunReviewView: View {
         }
     }
 
-    /// Reads the detail again after a trim or a restore.
-    private func reloadDetail() {
-        Task { detail = await model.detail(for: runId) }
-    }
-
-    private func header(_ run: RunRecord) -> some View {
+    private func header(_ run: RunRecord, trim: RunTrimRange?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -158,7 +164,7 @@ struct RunReviewView: View {
                 .foregroundStyle(Tokens.Colour.ink)
                 .fixedSize(horizontal: false, vertical: true)
             RunSignatureView(signature: run.signature64).frame(height: 36)
-            if let trim = detail?.trim {
+            if let trim {
                 Label("Trimmed to \(RunFormat.duration(seconds: Double(trim.startSec))) to \(RunFormat.duration(seconds: Double(trim.endSec)))", systemImage: "timeline.selection")
                     .scaledFont(13)
                     .foregroundStyle(Tokens.Colour.muted)
@@ -192,8 +198,8 @@ struct RunReviewView: View {
             detailRow("Effort", run.effort.map { "\($0) \(CheckInSheet.effortName($0))" })
             detailRow("Shoe", model.shoe(id: run.shoeId)?.name)
             detailRow("Surface", run.surface?.title)
-            detailRow("Heart rate", run.averageHeartRateBpm.map { "\(Int($0)) bpm avg" })
-            detailRow("Climb", run.elevationGainM.map { "\(Int($0)) m" })
+            detailRow("Heart rate", run.averageHeartRateBpm.map { "\(RunFormat.whole($0)) bpm avg" })
+            detailRow("Climb", run.elevationGainM.map { "\(RunFormat.whole($0)) m" })
             detailRow("Decoupling", run.decouplingPct.map { "\(RunFormat.shown($0, digits: 1)) %" })
             detailRow("Efficiency", run.efficiencyWPerBpm.map { "\(RunFormat.fixed($0, digits: 2)) W/bpm" })
             if let note = run.note, !note.isEmpty {
@@ -288,7 +294,11 @@ private struct ReviewChart: View {
             floor: 0, minimumTicks: isLarge ? 2 : 3
         )
         let heart = ChartLane(values: hearts, band: power == nil ? 0...0.92 : 0...0.34)
-        let entries = Self.entries(heart, colour: Tokens.Colour.deepHeather) + Self.entries(power, colour: Tokens.Colour.olive)
+        // The plot grows with the text, so the heart rate lane has place for 2 labels and the lanes stay one label apart.
+        let plotHeight = max(isLarge ? 290 : 214, labelHeight * 8.5)
+        let ticks = ChartLane.ticks(lower: heart, upper: power, plotHeight: plotHeight, labelHeight: labelHeight)
+        let entries = Self.entries(heart, ticks.lower, colour: Tokens.Colour.deepHeather)
+            + Self.entries(power, ticks.upper, colour: Tokens.Colour.olive)
         let end = max(samples.last?.minute ?? 1, 1)
         Chart {
             ForEach(steps) { step in
@@ -350,7 +360,7 @@ private struct ReviewChart: View {
             AxisMarks(values: labels.map(\.minute)) { value in
                 AxisGridLine().foregroundStyle(Tokens.Colour.line.opacity(0.5))
                 AxisValueLabel(anchor: labels[value.index].anchor.unitPoint) {
-                    Text("\(Int(labels[value.index].minute)) min").scaledFont(11).lineLimit(1).fixedSize()
+                    Text("\(RunFormat.whole(labels[value.index].minute)) min").scaledFont(11).lineLimit(1).fixedSize()
                 }
             }
         }
@@ -363,20 +373,23 @@ private struct ReviewChart: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chartWidth = $0 }
-        .frame(height: (isLarge ? 320 : 240) + (steps.isEmpty ? 0 : 26))
+        .frame(height: plotHeight + labelHeight + 12 + (steps.isEmpty ? 0 : 26))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.spoken(power: powers, heart: hearts))
     }
 
-    private static func entries(_ lane: ChartLane?, colour: Color) -> [AxisEntry] {
+    /// The height of one axis label with the space to the next label.
+    private var labelHeight: CGFloat { labelSize * 1.3 }
+
+    private static func entries(_ lane: ChartLane?, _ ticks: [Double], colour: Color) -> [AxisEntry] {
         guard let lane else { return [] }
-        return lane.ticks.map { AxisEntry(position: lane.position($0), text: "\(Int($0))", colour: colour) }
+        return ticks.map { AxisEntry(position: lane.position($0), text: RunFormat.whole($0), colour: colour) }
     }
 
     private static func spoken(power: [Double], heart: [Double]) -> String {
         func range(_ name: String, _ values: [Double], _ unit: String) -> String? {
             guard let low = values.min(), let high = values.max() else { return nil }
-            return "\(name) \(Int(low.rounded())) to \(Int(high.rounded())) \(unit)"
+            return "\(name) \(RunFormat.fixed(low, digits: 0)) to \(RunFormat.fixed(high, digits: 0)) \(unit)"
         }
         return [range("Power", power, "watts"), range("heart rate", heart, "beats per minute")].compactMap { $0 }.joined(separator: ", ")
     }
@@ -394,7 +407,7 @@ private struct ReviewChart: View {
     /// The minutes under the chart: the smallest round step whose labels all fit.
     private func minuteLabels(end: Double, axisWidth: CGFloat) -> [(minute: Double, anchor: AxisLabels.Anchor)] {
         AxisTicks.fitting(in: 0...end, plotWidth: chartWidth - axisWidth - 8) { minute in
-            TextWidth.of("\(Int(minute)) min", size: labelSize)
+            TextWidth.of("\(RunFormat.whole(minute)) min", size: labelSize)
         }.map { ($0.value, $0.anchor) }
     }
 
@@ -449,9 +462,9 @@ private struct RepBreakdown: View {
                         name: "Rep \(index + 1)",
                         columns: Self.columns,
                         values: [
-                            row.averagePowerW.map { "\(Int($0.rounded()))" } ?? "-",
-                            row.inTargetPct.map { "\(Int($0.rounded()))" } ?? "-",
-                            row.averageHeartRateBpm.map { "\(Int($0.rounded()))" } ?? "-",
+                            row.averagePowerW.map { RunFormat.fixed($0, digits: 0) } ?? "-",
+                            row.inTargetPct.map { RunFormat.fixed($0, digits: 0) } ?? "-",
+                            row.averageHeartRateBpm.map { RunFormat.fixed($0, digits: 0) } ?? "-",
                         ],
                         strongColumn: 0
                     )
@@ -463,7 +476,7 @@ private struct RepBreakdown: View {
 
     /// The power target of the work steps, for example `285-300 W`, when every work step has this one target.
     private func target(_ rows: [RunStepResult]) -> String? {
-        RunStepResult.sharedWorkTarget(rows).map { "\(Int($0.lowerBound.rounded()))-\(Int($0.upperBound.rounded())) W" }
+        RunStepResult.sharedWorkTarget(rows).map { "\(RunFormat.fixed($0.lowerBound, digits: 0))-\(RunFormat.fixed($0.upperBound, digits: 0)) W" }
     }
 }
 

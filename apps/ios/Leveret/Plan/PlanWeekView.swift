@@ -120,7 +120,7 @@ private struct BlockWeekCard: View {
                 }
             }
             AdaptiveRow {
-                Readout(value: "\(Int(week.loadBudget))", label: "Load budget")
+                Readout(value: RunFormat.whole(week.loadBudget), label: "Load budget")
                 Readout(value: model.units.number(km: week.longRunKm), unit: model.units.symbol, label: "Long run")
                 Spacer(minLength: 0)
             }
@@ -166,13 +166,14 @@ private struct WeekSummaryCard: View {
     private static let columns = ["Done", "Planned", "Gap"]
 
     /// One measure of the week. The gap is the part of the plan that is left, and it is negative above the plan.
-    private func row(_ name: String, done: Double, planned: Double, digits: Int) -> CompareRow {
-        let gap = PlanAdaptationModel.shownChange(from: done, to: planned, digits: digits)
+    /// A done value of `nil` is not known yet.
+    private func row(_ name: String, done: Double?, planned: Double, digits: Int) -> CompareRow {
+        let gap = done.map { PlanAdaptationModel.shownChange(from: $0, to: planned, digits: digits) } ?? "-"
         return CompareRow(
             name: name,
             columns: Self.columns,
             values: [
-                RunFormat.fixed(done, digits: digits),
+                done.map { RunFormat.fixed($0, digits: digits) } ?? "-",
                 RunFormat.fixed(planned, digits: digits),
                 gap.hasPrefix("+") ? String(gap.dropFirst()) : gap,
             ],
@@ -373,7 +374,7 @@ struct WorkoutCatalogueSheet: View {
                                 } label: {
                                     VStack(alignment: .leading, spacing: 6) {
                                         HStack {
-                                            Text(workout.name)
+                                            Text(workout.title(unit: model.units))
                                                 .scaledFont(16, weight: .semibold)
                                                 .foregroundStyle(Tokens.Colour.ink)
                                             Spacer()

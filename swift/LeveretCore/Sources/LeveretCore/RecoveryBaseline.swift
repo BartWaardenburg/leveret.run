@@ -41,7 +41,7 @@ public enum RecoveryMeasure: Hashable, Sendable {
 
     /// Returns a value as text without its unit: sleep hours as `7h 42m`, the other signals as a whole number.
     public func text(_ value: Double) -> String {
-        guard value.isFinite else { return "-" }
+        guard abs(value) <= RunFormat.greatestValue else { return "-" }
         switch self {
         case .sleep:
             let minutes = Int((value * 60).rounded())

@@ -126,9 +126,16 @@ extension RunStepResult {
     /// Returns the step results of a trimmed run on the timeline of its kept samples.
     ///
     /// `GET /runs/:id` and `POST /runs/:id/trim` return the step results on the original timeline, but the samples
-    /// of a trimmed run start again at zero. A step outside `trim` is left out. A step that `trim` cuts gets its
-    /// values from `samples`, which are the kept samples. A whole step keeps the values of the server.
-    public static func trimmed(_ results: [RunStepResult], to trim: RunTrimRange, samples: RunSampleSet) -> [RunStepResult] {
+    /// of a trimmed run start again at zero. A step outside `trim` is left out. A whole step keeps the values of the
+    /// server. A step that `trim` cuts gets its values from `samples`, which are the kept samples, with the rules of
+    /// `computeStepResults` in `packages/ingest/src/RecordingCodec.ts`: the averages use the rows from the start to
+    /// before the end of the step, and the distance runs to the first row at or after the end.
+    ///
+    /// `targets` holds the target of each step index that the phone knows. The response has only the limits of a power
+    /// target. See `inTargetPct(of:)` for a step with another target.
+    public static func trimmed(
+        _ results: [RunStepResult], to trim: RunTrimRange, samples: RunSampleSet, targets: [Int: PreparedStepTarget] = [:]
+    ) -> [RunStepResult] {
         results.compactMap { step in
             let start = max(step.startedAtSec, trim.startSec)
             let end = min(step.endedAtSec, trim.endSec)
@@ -138,23 +145,67 @@ extension RunStepResult {
             result.endedAtSec = end - trim.startSec
             guard start != step.startedAtSec || end != step.endedAtSec else { return result }
 
-            let kept = samples.elapsedSec.indices.filter {
-                samples.elapsedSec[$0] >= result.startedAtSec && samples.elapsedSec[$0] < result.endedAtSec
-            }
-            func values(_ column: [Double?]) -> [Double] { kept.compactMap { $0 < column.count ? column[$0] : nil } }
-            let powers = values(samples.powerW)
-            let distances = values(samples.distanceM)
+            let rows = samples.elapsedSec
+            let from = rows.firstIndex { $0 >= result.startedAtSec } ?? rows.count
+            let to = max(from, rows.firstIndex { $0 >= result.endedAtSec } ?? rows.count)
+            let cut = StepSamples(samples, rows: from..<to)
+            let distances = StepSamples.values(samples.distanceM, in: from..<min(to + 1, rows.count))
             result.actualDurationSec = end - start
-            result.actualDistanceM = max(0, (distances.last ?? 0) - (distances.first ?? 0))
-            result.averagePowerW = RunTrimMetrics.mean(powers)
-            result.averageHeartRateBpm = RunTrimMetrics.mean(values(samples.heartRateBpm))
-            result.averageSpeedMps = RunTrimMetrics.mean(values(samples.speedMps))
-            if let range = step.plannedPowerRange, !powers.isEmpty {
-                result.inTargetPct = Double(powers.filter { range.contains($0) }.count) / Double(powers.count) * 100
-            } else {
-                result.inTargetPct = nil
-            }
+            result.actualDistanceM = rounded(max(0, (distances.last ?? 0) - (distances.first ?? 0)), 10)
+            result.averagePowerW = RunTrimMetrics.mean(cut.powerW).map { rounded($0, 10) }
+            result.averageHeartRateBpm = RunTrimMetrics.mean(cut.heartRateBpm)?.rounded()
+            result.averageSpeedMps = RunTrimMetrics.mean(cut.speedMps).map { rounded($0, 1000) }
+            let target = step.plannedPowerRange.map { PreparedStepTarget.power(minWatts: $0.lowerBound, maxWatts: $0.upperBound) }
+                ?? targets[step.stepIndex]
+            result.inTargetPct = target.map { cut.inTargetPct($0) } ?? cut.inTargetPct(of: step)
             return result
         }
+    }
+
+    private static func rounded(_ value: Double, _ factor: Double) -> Double { (value * factor).rounded() / factor }
+}
+
+/// The valid samples of the rows of one step.
+private struct StepSamples {
+    let powerW: [Double]
+    let heartRateBpm: [Double]
+    let speedMps: [Double]
+
+    init(_ samples: RunSampleSet, rows: Range<Int>) {
+        powerW = Self.values(samples.powerW, in: rows)
+        heartRateBpm = Self.values(samples.heartRateBpm, in: rows)
+        speedMps = Self.values(samples.speedMps, in: rows)
+    }
+
+    static func values(_ column: [Double?], in rows: Range<Int>) -> [Double] {
+        rows.clamped(to: column.indices).compactMap { column[$0] }.filter(\.isFinite)
+    }
+
+    private var paces: [Double] { speedMps.filter { $0 > 0 }.map { 1000 / $0 } }
+
+    /// The share of the valid samples inside `target` in percent, or `nil` without a target or a sample.
+    func inTargetPct(_ target: PreparedStepTarget) -> Double? {
+        let (values, low, high): ([Double], Double, Double)
+        switch target {
+        case .none: return nil
+        case let .power(minWatts, maxWatts): (values, low, high) = (powerW, minWatts, maxWatts)
+        case let .heartRate(minBeats, maxBeats): (values, low, high) = (heartRateBpm, minBeats, maxBeats)
+        case let .pace(minSeconds, maxSeconds): (values, low, high) = (paces, minSeconds, maxSeconds)
+        }
+        guard !values.isEmpty else { return nil }
+        let inside = values.filter { $0 >= low && $0 <= high }.count
+        return (Double(inside) / Double(values.count) * 1000).rounded() / 10
+    }
+
+    /// The share for a part of `step` whose heart rate or pace target the phone does not know.
+    ///
+    /// When every sample or no sample of the whole step is in the target, the same holds for each part. Another
+    /// share does not tell which samples are in the target, so the part has no value.
+    func inTargetPct(of step: RunStepResult) -> Double? {
+        // The server rounds to 0.1 percent, so in a longer step 0 and 100 can hide a sample.
+        guard let share = step.inTargetPct, share == 0 || share == 100, step.actualDurationSec < 2000,
+              !heartRateBpm.isEmpty, !paces.isEmpty
+        else { return nil }
+        return share
     }
 }

@@ -60,16 +60,48 @@ public struct ChartLane: Hashable, Sendable {
     /// The axis values of the lane, in ascending order. A lane has at least 2, so the runner can read the scale.
     public let ticks: [Double]
 
+    /// The greatest magnitude in a lane. A sample above it is not a real measurement.
+    private static let greatestValue = 1e9
+
     /// Makes a lane that holds `values`, with at least `minimumTicks` round axis values.
     ///
     /// `floor` fixes the bottom of the lane, for example 0 for power. Returns `nil` without a finite value.
     public init?(values: [Double], band: ClosedRange<Double>, floor: Double? = nil, minimumTicks: Int = 2) {
-        let valid = values.filter(\.isFinite)
+        let valid = values.filter { abs($0) <= Self.greatestValue }
         guard let least = valid.min(), let greatest = valid.max() else { return nil }
         let margin = max((greatest - (floor ?? least)) * 0.05, 5)
         self.band = band
         domain = (floor.map { min($0, least) } ?? least - margin)...(greatest + margin)
         ticks = AxisTicks.round(in: domain, minimumCount: max(2, minimumTicks))
+    }
+
+    /// Returns the axis values whose labels of `labelHeight` do not touch in a plot of `plotHeight`.
+    ///
+    /// The values keep one step. When the round values stand too close, the lane takes each second or third value, or a
+    /// smaller step that uses more of the lane. A lane without place for 2 labels has 1.
+    public func ticks(plotHeight: Double, labelHeight: Double) -> [Double] {
+        guard plotHeight > 0 else { return [] }
+        for count in [ticks.count, ticks.count + 1, ticks.count * 2, ticks.count * 4] {
+            let candidates = AxisTicks.round(in: domain, minimumCount: count)
+            guard candidates.count > 1 else { continue }
+            let gap = (position(candidates[1]) - position(candidates[0])) * plotHeight
+            let step = max(1, Int((labelHeight / max(gap, 0.1)).rounded(.up)))
+            let kept = stride(from: 0, to: candidates.count, by: step).map { candidates[$0] }
+            if kept.count > 1 { return kept }
+        }
+        return Array(ticks.prefix(1))
+    }
+
+    /// Returns the axis values of two lanes on one axis, so no label touches another label.
+    public static func ticks(
+        lower: ChartLane?, upper: ChartLane?, plotHeight: Double, labelHeight: Double
+    ) -> (lower: [Double], upper: [Double]) {
+        var low = lower?.ticks(plotHeight: plotHeight, labelHeight: labelHeight) ?? []
+        let high = upper?.ticks(plotHeight: plotHeight, labelHeight: labelHeight) ?? []
+        if let lower, let upper, let first = high.first {
+            while let last = low.last, (upper.position(first) - lower.position(last)) * plotHeight < labelHeight { low.removeLast() }
+        }
+        return (low, high)
     }
 
     /// Returns the place of `value` on the shared axis from 0 to 1.

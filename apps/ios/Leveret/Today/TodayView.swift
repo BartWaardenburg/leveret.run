@@ -102,7 +102,7 @@ private struct NextRunCard: View {
                     .scaledFont(15, weight: .medium)
                     .foregroundStyle(Tokens.Colour.muted)
             }
-            Text(run.name)
+            Text(run.title(unit: model.units))
                 .displayFont(30)
                 .foregroundStyle(Tokens.Colour.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -119,7 +119,7 @@ private struct NextRunCard: View {
             AdaptiveRow {
                 Readout(value: RunFormat.duration(seconds: run.plannedSeconds), label: "Time")
                 Readout(value: model.units.number(km: LeveretPhoneModel.estimatedKm(run)), unit: model.units.symbol, label: "Distance")
-                Readout(value: "\(Int(LeveretPhoneModel.estimatedLoad(run)))", label: "Load")
+                Readout(value: RunFormat.whole(LeveretPhoneModel.estimatedLoad(run)), label: "Load")
             }
             Divider().overlay(Tokens.Colour.line)
             AdaptiveRow(spacing: 12) {
@@ -179,7 +179,7 @@ private struct VolumeCard: View {
                         CompareRow(
                             name: weekday(day.date),
                             columns: [model.units.columnName, "Load"],
-                            values: [model.units.number(km: day.km), "\(Int(day.load))"],
+                            values: [model.units.number(km: day.km), loadText(day.load)],
                             strongColumn: 0
                         )
                     }
@@ -195,7 +195,7 @@ private struct VolumeCard: View {
         HStack(alignment: .bottom, spacing: 8) {
             ForEach(days) { day in
                 VStack(spacing: 4) {
-                    Text(day.load > 0 ? "\(Int(day.load))" : " ")
+                    Text(day.load == 0 ? " " : loadText(day.load))
                         .scaledFont(10)
                         .foregroundStyle(Tokens.Colour.muted)
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -207,16 +207,18 @@ private struct VolumeCard: View {
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(weekday(day.date)), \(model.units.number(km: day.km)) \(model.units.spokenName), load \(Int(day.load))")
+                .accessibilityLabel("\(weekday(day.date)), \(model.units.number(km: day.km)) \(model.units.spokenName), load \(loadText(day.load))")
             }
         }
     }
 
     private var totals: some View {
-        FactLine(model.units.text(meters: days.reduce(0) { $0 + $1.km } * 1000), "Load \(Int(days.reduce(0) { $0 + $1.load }))")
+        FactLine(model.units.text(meters: days.reduce(0) { $0 + $1.km } * 1000), "Load \(loadText(PlanWeek.total(days.map(\.load))))")
             .scaledFont(14)
             .foregroundStyle(Tokens.Colour.ink)
     }
+
+    private func loadText(_ load: Double?) -> String { load.map(RunFormat.whole) ?? "-" }
 
     private func weekday(_ date: String) -> String {
         IsoDay.epochDay(date).map(DayText.weekday) ?? ""
@@ -250,14 +252,14 @@ private struct LastRunCard: View {
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 0) {
                         if let inTarget {
-                            Text("\(Int((inTarget * 100).rounded()))%")
+                            Text("\(RunFormat.fixed(inTarget * 100, digits: 0))%")
                                 .scaledFont(24, weight: .semibold)
                                 .foregroundStyle(Tokens.Colour.deepOlive)
                             Text("in target")
                                 .scaledFont(12)
                                 .foregroundStyle(Tokens.Colour.muted)
                         } else if let power = run.averagePowerW {
-                            Text("\(Int(power))")
+                            Text(RunFormat.whole(power))
                                 .scaledFont(24, weight: .semibold)
                                 .foregroundStyle(Tokens.Colour.deepOlive)
                             Text("avg W")
