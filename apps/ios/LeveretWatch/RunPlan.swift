@@ -23,12 +23,12 @@ struct RunPlan: Identifiable, Hashable, Sendable {
     let steps: [PreparedStep]
 
     /// A run without steps. The recording has no step events.
-    static let unstructured = RunPlan(id: "unstructured", name: "Free Run", kind: .free, preparedRunId: nil, family: nil, steps: [])
+    static let unstructured = RunPlan(id: "unstructured", name: "Open run", kind: .free, preparedRunId: nil, family: nil, steps: [])
 
     /// A half marathon race without steps. The recording has no step events.
     static let halfMarathon = RunPlan(
         id: "half-marathon",
-        name: "Half Marathon",
+        name: "Half marathon",
         kind: .race,
         preparedRunId: nil,
         family: nil,
@@ -47,13 +47,14 @@ struct RunPlan: Identifiable, Hashable, Sendable {
 
     /// The plan of a run that stopped without a finish, from the header of its journal.
     ///
-    /// A journal of an older build has no name. It takes the name of a free run.
+    /// A journal of an older build has no name. It takes the name of an open run. The race name matches
+    /// in any case, because an older build wrote `Half Marathon`.
     init(interrupted run: InterruptedRun) {
         let name = run.name ?? Self.unstructured.name
         let kind: Kind
         if !run.steps.isEmpty || run.identity.preparedRunId != nil {
             kind = .prepared
-        } else if name == Self.halfMarathon.name {
+        } else if name.caseInsensitiveCompare(Self.halfMarathon.name) == .orderedSame {
             kind = .race
         } else {
             kind = .free

@@ -1,0 +1,128 @@
+import LeveretCore
+import SwiftUI
+import WatchKit
+
+/// The type faces of the watch. Every face uses tabular figures, so a changing number never moves sideways.
+enum WatchFace: Hashable {
+    /// The one main number of a screen: heavy system sans.
+    case hero
+    /// The secondary numbers: bold system sans.
+    case number
+    /// The uppercase micro labels, such as `LAP PACE`: semibold monospaced.
+    case micro
+    /// Interface text in system sans with a weight.
+    case text(Font.Weight)
+
+    /// The Dynamic Type curve that the face follows.
+    var textStyle: Font.TextStyle {
+        switch self {
+        case .hero: return .largeTitle
+        case .number: return .title3
+        case .micro: return .caption2
+        case .text: return .body
+        }
+    }
+
+    /// The role of the face when the caller gives none: the hero face is a live hero, the rest is content.
+    var standardRole: WatchTextRole {
+        self == .hero ? .hero : .content
+    }
+
+    func font(size: CGFloat) -> Font {
+        switch self {
+        case .hero: return .system(size: size, weight: .heavy, design: .default).monospacedDigit()
+        case .number: return .system(size: size, weight: .bold, design: .default).monospacedDigit()
+        case .micro: return .system(size: size, weight: .semibold, design: .monospaced)
+        case let .text(weight): return .system(size: size, weight: weight, design: .default).monospacedDigit()
+        }
+    }
+}
+
+/// Sets a watch font that follows the text size of the watch within the limits of its role.
+///
+/// `ScaledMetric` gives the size of the system curve for the text size. ``WatchTypeScale`` keeps that size
+/// in the range of the role, and fits a live role to the width of a smaller case.
+private struct WatchFontModifier: ViewModifier {
+    let face: WatchFace
+    let base: CGFloat
+    let role: WatchTextRole
+    @ScaledMetric private var scaled: CGFloat
+
+    init(face: WatchFace, base: CGFloat, role: WatchTextRole) {
+        self.face = face
+        self.base = base
+        self.role = role
+        _scaled = ScaledMetric(wrappedValue: base, relativeTo: face.textStyle)
+    }
+
+    func body(content: Content) -> some View {
+        let size = WatchTypeScale.pointSize(
+            base: Double(base),
+            scaled: Double(scaled),
+            role: role,
+            screenWidth: Double(WKInterfaceDevice.current().screenBounds.width)
+        )
+        content.font(face.font(size: CGFloat(size)))
+    }
+}
+
+extension View {
+    /// Sets a watch font of `size` points at the default text size.
+    ///
+    /// Without a `role`, the hero face clamps as a live hero and every other face follows the text size as content.
+    /// Pass `.live` for the numbers and labels of a live screen, so they keep their place on the screen.
+    func watchFont(_ face: WatchFace, size: CGFloat, role: WatchTextRole? = nil) -> some View {
+        modifier(WatchFontModifier(face: face, base: size, role: role ?? face.standardRole))
+    }
+}
+
+extension DynamicTypeSize {
+    /// The place of the size in the order of the Dynamic Type sizes, from 0 for `xSmall` to 11 for `accessibility5`.
+    var step: Int {
+        Self.allCases.firstIndex(of: self) ?? WatchTypeScale.defaultStep
+    }
+}
+
+/// Columns of compared values with a hairline between them.
+///
+/// The columns stack with a hairline between the rows at a large text size, or when they do not fit the width.
+struct WatchColumns<Content: View>: View {
+    let count: Int
+    var spacing: CGFloat = 6
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        if WatchTypeScale.stacksColumns(textSizeStep: textSize.step, columnCount: count) {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Group(subviews: content()) { subviews in
+                    HStack(alignment: .top, spacing: spacing) {
+                        ForEach(Array(subviews.enumerated()), id: \.offset) { index, subview in
+                            if index > 0 {
+                                Rectangle().fill(Tokens.Watch.hairline).frame(width: 1)
+                            }
+                            subview
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                stacked
+            }
+        }
+    }
+
+    private var stacked: some View {
+        Group(subviews: content()) { subviews in
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(subviews.enumerated()), id: \.offset) { index, subview in
+                    if index > 0 {
+                        Rectangle().fill(Tokens.Watch.hairline).frame(height: 1)
+                    }
+                    subview
+                }
+            }
+        }
+    }
+}

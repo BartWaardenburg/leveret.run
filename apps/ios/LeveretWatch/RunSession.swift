@@ -821,7 +821,7 @@ final class RunSession {
             case .prepared, .running:
                 heartRateReady = true
             case .ended, .stopped:
-                if phase == .running || pauseReason != nil { fail("The workout session stopped.") }
+                if phase == .running || pauseReason != nil { fail("Workout stopped.") }
             default:
                 break
             }

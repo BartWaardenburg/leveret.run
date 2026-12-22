@@ -1,0 +1,99 @@
+import Foundation
+
+/// The kind of text on a watch screen. The kind sets how far the text follows the text size of the watch.
+public enum WatchTextRole: CaseIterable, Hashable, Sendable {
+    /// The one main number of a live screen, such as the power or the finish estimate.
+    case hero
+    /// The other numbers and labels of a live screen. They keep their place, so they grow only a little.
+    case live
+    /// The text of lists, settings, summaries, alerts and buttons. It follows the text size in full.
+    case content
+
+    /// The largest factor over the base size.
+    public var maximumScale: Double {
+        switch self {
+        case .hero: return 1.12
+        case .live: return 1.25
+        case .content: return 2.2
+        }
+    }
+
+    /// The smallest factor under the base size.
+    public var minimumScale: Double {
+        switch self {
+        case .hero, .live: return 0.9
+        case .content: return 0.8
+        }
+    }
+
+    /// `true` when the size also follows the width of the screen, so a live screen fits on every case size.
+    public var followsScreenWidth: Bool { self != .content }
+}
+
+/// The size rules of watch text: the Dynamic Type clamp per role and the fit to the screen width.
+public enum WatchTypeScale {
+    /// The width in points of the screen that the Paper boards use: Apple Watch Ultra 49 mm, 410 by 502 pixels.
+    public static let referenceWidth = 205.0
+
+    /// The smallest width factor. The 40 mm case is 162 points wide, so its factor is about 0.79.
+    public static let minimumWidthFactor = 0.78
+
+    /// The step of the default text size on the watch, `large`, in the order of the Dynamic Type sizes.
+    public static let defaultStep = 3
+
+    /// The text size step from which two comparison columns stack: `xxxLarge`.
+    public static let twoColumnStackStep = 6
+
+    /// The text size step from which three or more comparison columns stack: `xxLarge`.
+    public static let manyColumnStackStep = 5
+
+    /// The size of `base` for the `scaled` size that Dynamic Type gives, kept in the range of `role`.
+    public static func clamp(scaled: Double, base: Double, role: WatchTextRole) -> Double {
+        guard base > 0, scaled.isFinite else { return max(base, 0) }
+        return min(max(scaled, base * role.minimumScale), base * role.maximumScale)
+    }
+
+    /// The factor for a screen of `width` points: 1 on the reference screen and wider, smaller on a smaller case.
+    public static func widthFactor(screenWidth width: Double) -> Double {
+        guard width.isFinite, width > 0 else { return 1 }
+        return min(max(width / referenceWidth, minimumWidthFactor), 1)
+    }
+
+    /// The final point size of a text with `base` size, for the `scaled` Dynamic Type size and the screen width.
+    public static func pointSize(base: Double, scaled: Double, role: WatchTextRole, screenWidth: Double) -> Double {
+        let clamped = clamp(scaled: scaled, base: base, role: role)
+        return role.followsScreenWidth ? clamped * widthFactor(screenWidth: screenWidth) : clamped
+    }
+
+    /// `true` when `columnCount` columns of compared values stack at the text size `step`.
+    ///
+    /// The steps follow the order of the Dynamic Type sizes, from 0 for `xSmall` to 11 for `accessibility5`.
+    /// A single column never stacks.
+    public static func stacksColumns(textSizeStep step: Int, columnCount: Int) -> Bool {
+        switch columnCount {
+        case ...1: return false
+        case 2: return step >= twoColumnStackStep
+        default: return step >= manyColumnStackStep
+        }
+    }
+}
+
+/// The texts of the pairing code screen on the watch.
+public enum WatchPairingText {
+    /// The code in two groups of three characters, such as `7KQ 4MP`. Another length stays as it is.
+    public static func grouped(_ code: String) -> String {
+        let characters = Array(code.filter { !$0.isWhitespace })
+        guard characters.count == 6 else { return code }
+        return String(characters[0..<3]) + " " + String(characters[3..<6])
+    }
+
+    /// The time left on the code, such as `09:14 left`, or `nil` when the code expired.
+    ///
+    /// The time rounds up to the second, so the screen never shows `00:00 left` before the end.
+    public static func timeLeft(expiresAtMs: Int64, nowMs: Int64) -> String? {
+        let remaining = expiresAtMs - nowMs
+        guard remaining > 0 else { return nil }
+        let seconds = Int((remaining + 999) / 1000)
+        return String(format: "%02d:%02d left", seconds / 60, seconds % 60)
+    }
+}

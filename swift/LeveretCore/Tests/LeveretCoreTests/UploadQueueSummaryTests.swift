@@ -74,3 +74,15 @@ private let utc = TimeZone(identifier: "UTC") ?? .current
     #expect(summary.byteCount == 2_900_000)
     #expect(summary.header(timeZone: utc) == "2 waiting, 2.9 MB")
 }
+
+@Test func theHeaderFieldsStayApartForTheWatchScreen() {
+    let lastTry = Date(timeIntervalSince1970: 14 * 3600 + 5 * 60)
+    let waiting = UploadQueueSummary(waitingCount: 2, byteCount: 1_400_000, lastAttempt: lastTry, otherAccountCount: 0)
+    #expect(waiting.headerFields == ["2 waiting", "1.4 MB"])
+    #expect(waiting.lastTryText(timeZone: utc) == "Last try 14:05")
+    let firstPass = UploadQueueSummary(waitingCount: 1, byteCount: 0, lastAttempt: nil, otherAccountCount: 0)
+    #expect(firstPass.lastTryText(timeZone: utc) == nil)
+    let synced = UploadQueueSummary(waitingCount: 0, byteCount: 0, lastAttempt: lastTry, otherAccountCount: 0)
+    #expect(synced.headerFields == ["All synced"])
+    #expect(synced.lastTryText(timeZone: utc) == nil)
+}

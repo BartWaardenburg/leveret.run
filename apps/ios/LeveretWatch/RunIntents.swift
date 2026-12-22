@@ -3,7 +3,7 @@ import WatchKit
 
 /// The run that the Action button starts on Apple Watch Ultra.
 enum LeveretWorkoutStyle: String, AppEnum {
-    /// The first prepared run, or a free run without a prepared run.
+    /// The first prepared run, or an open run without a prepared run.
     case nextRun
     case freeRun
     case halfMarathon
@@ -11,7 +11,7 @@ enum LeveretWorkoutStyle: String, AppEnum {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Leveret run"
     static let caseDisplayRepresentations: [LeveretWorkoutStyle: DisplayRepresentation] = [
         .nextRun: "Next run",
-        .freeRun: "Free run",
+        .freeRun: "Open run",
         .halfMarathon: "Half marathon",
     ]
 }

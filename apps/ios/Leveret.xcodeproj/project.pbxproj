@@ -28,6 +28,7 @@
 		5086D7F56C5D6C8E53FF58F5 /* PlanWeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5687209977F08AE9ED96DDEA /* PlanWeekView.swift */; };
 		50D41532F5D8D8806C2B3440 /* PhoneCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 435FF634950EEA91A463D717 /* PhoneCredentials.swift */; };
 		510C6455853D434FD34B3DAB /* WatchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB34068B69039C910A128E8E /* WatchModel.swift */; };
+		525877392BC66AC6AD9873BF /* WatchStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9BB1C0682A48EDE115185BE /* WatchStyle.swift */; };
 		56CB98E4B5C521336C7DE948 /* WatchViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8095BE7C093D209CE8790AA9 /* WatchViews.swift */; };
 		596A6871206988B83B66AE48 /* AdaptPlanSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E3559CD18BCC246F59981C5 /* AdaptPlanSheet.swift */; };
 		5C58A955048792B7CA4BB026 /* PhoneModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = E44DAF50231284B0705C13CE /* PhoneModels.swift */; };
@@ -125,6 +126,7 @@
 		BB2DAF97F4D3A8892DCC4E17 /* RunTrimSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunTrimSheet.swift; sourceTree = "<group>"; };
 		BB34068B69039C910A128E8E /* WatchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchModel.swift; sourceTree = "<group>"; };
 		C16187CA4C7C237ADF018E51 /* LeveretWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeveretWatchApp.swift; sourceTree = "<group>"; };
+		C9BB1C0682A48EDE115185BE /* WatchStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchStyle.swift; sourceTree = "<group>"; };
 		CCE9C5869CCA15965CB410AE /* AccountSecurityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSecurityView.swift; sourceTree = "<group>"; };
 		CF351D0D819A751D3AA268FF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		D2DC615A465DE49C7DE0337E /* CheckInSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckInSheet.swift; sourceTree = "<group>"; };
@@ -273,6 +275,7 @@
 				BB34068B69039C910A128E8E /* WatchModel.swift */,
 				1716E7AEA168786C84CCEE1A /* WatchSettingsStore.swift */,
 				60C10E1C2C04271CE7322BF0 /* WatchStorage.swift */,
+				C9BB1C0682A48EDE115185BE /* WatchStyle.swift */,
 				8095BE7C093D209CE8790AA9 /* WatchViews.swift */,
 				E4ABB3CA9848A099588699BF /* WorkoutSessionBridge.swift */,
 			);
@@ -425,6 +428,7 @@
 				510C6455853D434FD34B3DAB /* WatchModel.swift in Sources */,
 				021302C1976863A571F0EDBD /* WatchSettingsStore.swift in Sources */,
 				4C4FB85AC211CFDE728210EB /* WatchStorage.swift in Sources */,
+				525877392BC66AC6AD9873BF /* WatchStyle.swift in Sources */,
 				56CB98E4B5C521336C7DE948 /* WatchViews.swift in Sources */,
 				CE41D866DE7D2A9802022991 /* WorkoutSessionBridge.swift in Sources */,
 			);

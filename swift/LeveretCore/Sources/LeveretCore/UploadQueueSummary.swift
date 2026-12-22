@@ -53,11 +53,24 @@ public struct UploadQueueSummary: Hashable, Sendable {
     /// The last try shows only after the first upload pass. An empty queue gives `All synced`.
     public func header(timeZone: TimeZone = .current) -> String {
         guard !isSynced else { return "All synced" }
-        var parts = ["\(waitingCount) waiting", Self.megabytes(byteCount)]
+        var parts = headerFields
         if let lastAttempt {
             parts.append("last try \(Self.clock(lastAttempt, timeZone: timeZone))")
         }
         return parts.joined(separator: ", ")
+    }
+
+    /// The count and the size of the header as separate fields, such as `3 waiting` and `1.2 MB`.
+    ///
+    /// An empty queue gives the single field `All synced`.
+    public var headerFields: [String] {
+        isSynced ? ["All synced"] : ["\(waitingCount) waiting", Self.megabytes(byteCount)]
+    }
+
+    /// The last upload pass, such as `Last try 14:05`, or `nil` for an empty queue or before the first pass.
+    public func lastTryText(timeZone: TimeZone = .current) -> String? {
+        guard !isSynced, let lastAttempt else { return nil }
+        return "Last try \(Self.clock(lastAttempt, timeZone: timeZone))"
     }
 
     /// The line for the recordings of other accounts, such as `2 runs need account`, or `nil` without them.

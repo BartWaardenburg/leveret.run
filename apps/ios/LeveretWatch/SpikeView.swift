@@ -8,25 +8,25 @@ struct SpikeView: View {
     var body: some View {
         VStack(spacing: 2) {
             Text(statusText)
-                .font(Tokens.Font.interface(size: 14))
+                .watchFont(.text(.regular), size: 14)
                 .foregroundStyle(statusColour)
                 .lineLimit(statusLineLimit)
                 .multilineTextAlignment(.center)
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(spike.podPower.map { String(Int($0.rounded())) } ?? "--")
-                    .font(Tokens.Font.watchNumber(size: 64))
+                    .watchFont(.hero, size: 64)
                     .foregroundStyle(.white)
                     .contentTransition(.identity)
                 Text("W")
-                    .font(Tokens.Font.interface(size: 16))
+                    .watchFont(.text(.regular), size: 16, role: .live)
                     .foregroundStyle(.gray)
             }
             .minimumScaleFactor(0.6)
             Text(Self.clock(spike.elapsed))
-                .font(Tokens.Font.watchNumber(size: 30))
+                .watchFont(.number, size: 30, role: .live)
                 .foregroundStyle(.white)
             Text(gapText)
-                .font(Tokens.Font.interface(size: 14))
+                .watchFont(.text(.regular), size: 14)
                 .foregroundStyle(spike.maximumGap > 3 ? Tokens.Colour.heather : .gray)
             Spacer(minLength: 4)
             actionButton

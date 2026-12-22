@@ -26,7 +26,7 @@ struct InterruptedRunView: View {
                         MicroLabel("Interrupted run found", size: 12, colour: Tokens.Watch.under)
                     }
                     Text(run.name ?? "Run")
-                        .font(.system(size: 16, weight: .semibold))
+                        .watchFont(.text(.semibold), size: 16)
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     ViewThatFits(in: .horizontal) {
@@ -56,17 +56,17 @@ struct InterruptedRunView: View {
                 .buttonStyle(WatchButtonStyle(.secondary, minHeight: Tokens.Watch.primaryTarget))
                 .padding(.top, 6)
                 if saveFailed {
-                    Text("Save failed. Try again.")
-                        .font(.system(size: 13, weight: .semibold))
+                    Text("Save failed")
+                        .watchFont(.text(.semibold), size: 13)
                         .foregroundStyle(Tokens.Watch.under)
                         .frame(maxWidth: .infinity)
                 }
                 if queuedCount > 0 {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 11, weight: .bold))
+                            .watchFont(.text(.bold), size: 11)
                         Text(queuedCount == 1 ? "1 run queued" : "\(queuedCount) runs queued")
-                            .font(.system(size: 13))
+                            .watchFont(.text(.regular), size: 13)
                     }
                     .foregroundStyle(Tokens.Watch.label)
                     .frame(maxWidth: .infinity)
@@ -77,14 +77,14 @@ struct InterruptedRunView: View {
     }
 
     private var time: some View {
-        Text(WatchFormat.clock(run.elapsedSec + 1)).font(Tokens.Font.watchHero(size: 28))
+        Text(WatchFormat.clock(run.elapsedSec + 1)).watchFont(.hero, size: 28)
     }
 
     private var distance: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(WatchFormat.kilometers(run.distanceM, decimals: 1)).font(Tokens.Font.watchHero(size: 28))
+            Text(WatchFormat.kilometers(run.distanceM, decimals: 1)).watchFont(.hero, size: 28)
             Text("km")
-                .font(.system(size: 13, weight: .medium))
+                .watchFont(.text(.medium), size: 13)
                 .foregroundStyle(Tokens.Watch.label)
         }
     }
