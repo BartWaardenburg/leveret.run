@@ -15,6 +15,7 @@ import {
 } from "@leveret/contract/Errors";
 import { PLAN_DOCUMENT_VERSION } from "@leveret/contract/Plan";
 import { PREPARED_RUN_VERSION } from "@leveret/contract/PreparedRun";
+import { PREPARED_RUN_SET_VERSION } from "@leveret/contract/PreparedRunV2";
 import { RECORDING_FORMAT_VERSION } from "@leveret/contract/Recording";
 import {
   RUN_DOCUMENT_VERSION,
@@ -1191,6 +1192,24 @@ export const makeApiRoutes = (
       ),
   );
 
+  const preparedRunsHandlers = HttpApiBuilder.group(LeveretApi, "preparedRuns", (group) =>
+    group.handle("list", () =>
+      Effect.gen(function* () {
+        const session = yield* CurrentSession;
+        const fitness = yield* backend.getFitnessReport(session.userId);
+        const nowMs = yield* Clock.currentTimeMillis;
+        return {
+          version: PREPARED_RUN_SET_VERSION,
+          generatedAt: nowMs,
+          today: DateTime.formatIsoDateUtc(DateTime.makeUnsafe(nowMs)),
+          ...(fitness.latestCpWatts === null ? {} : { cpWatts: fitness.latestCpWatts }),
+          runs: [],
+          routes: [],
+        };
+      }),
+    ),
+  );
+
   const fitnessHandlers = HttpApiBuilder.group(LeveretApi, "fitness", (group) =>
     group.handle("report", () =>
       Effect.gen(function* () {
@@ -1571,6 +1590,7 @@ export const makeApiRoutes = (
       authHandlers,
       importsHandlers,
       runsHandlers,
+      preparedRunsHandlers,
       fitnessHandlers,
       recordsHandlers,
       shoesHandlers,

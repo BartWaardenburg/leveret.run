@@ -1,0 +1,76 @@
+{
+  "version": 2,
+  "generatedAt": 1798012800000,
+  "today": "2026-12-23",
+  "cpWatts": 280,
+  "runs": [
+    {
+      "id": "sr.week-52-wed.3",
+      "scheduledRunId": "week-52-wed",
+      "name": "2 x 3 min rep",
+      "date": "2026-12-23",
+      "family": "reps",
+      "steps": [
+        {
+          "name": "Warm-up",
+          "kind": "warmUp",
+          "end": { "type": "time", "seconds": 900 },
+          "target": { "type": "power", "minWatts": 196, "maxWatts": 224 }
+        },
+        {
+          "name": "Rep 1 of 2",
+          "kind": "work",
+          "end": { "type": "time", "seconds": 180 },
+          "target": { "type": "power", "minWatts": 294, "maxWatts": 311 }
+        },
+        {
+          "name": "Rest 1 of 2",
+          "kind": "recovery",
+          "end": { "type": "time", "seconds": 120 },
+          "target": { "type": "none" }
+        },
+        {
+          "name": "Rep 2 of 2",
+          "kind": "work",
+          "end": { "type": "time", "seconds": 180 },
+          "target": { "type": "power", "minWatts": 294, "maxWatts": 311 }
+        },
+        {
+          "name": "Rest 2 of 2",
+          "kind": "recovery",
+          "end": { "type": "time", "seconds": 120 },
+          "target": { "type": "none" }
+        }
+      ],
+      "routeId": "route_heath",
+      "routeHash": "d1783bdef45cfcee",
+      "plannedSeconds": 1500,
+      "plannedDistanceM": 5200
+    },
+    {
+      "id": "sr.week-52-sun.1",
+      "scheduledRunId": "week-52-sun",
+      "name": "18 km long",
+      "date": "2026-12-27",
+      "family": "long",
+      "steps": [
+        {
+          "name": "Long",
+          "kind": "work",
+          "end": { "type": "distance", "meters": 18000 },
+          "target": { "type": "power", "minWatts": 207, "maxWatts": 230 }
+        }
+      ],
+      "plannedDistanceM": 18000
+    }
+  ],
+  "routes": [
+    {
+      "id": "route_heath",
+      "hash": "d1783bdef45cfcee",
+      "name": "Heath loop",
+      "distanceM": 5230.4,
+      "polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"
+    }
+  ]
+}

@@ -8,6 +8,8 @@ import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
+import * as Predicate from "effect/Predicate";
+import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import {
   AccountDeletionStatus,
@@ -50,6 +52,7 @@ import {
 import { MapManifest } from "./Maps.ts";
 import { PutTrainingPlanRequest, TrainingPlanDocument } from "./Plan.ts";
 import { PreparedRuns } from "./PreparedRun.ts";
+import { OPEN_DOCUMENT_SCHEMAS, PreparedRunSet } from "./PreparedRunV2.ts";
 import { UploadRecordingReceipt, UploadRecordingRequest } from "./Recording.ts";
 import { RecordsDocument } from "./Records.ts";
 import {
@@ -237,6 +240,16 @@ export class RunsGroup extends HttpApiGroup.make("runs")
         HttpApiSchema.asUint8Array({ contentType: "application/octet-stream" }),
       ),
       error: [ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .middleware(SessionAuth) {}
+
+/** The prepared runs of the next days with their routes, for a full session or a watch. */
+export class PreparedRunsGroup extends HttpApiGroup.make("preparedRuns")
+  .add(
+    HttpApiEndpoint.get("list", "/prepared-runs", {
+      success: PreparedRunSet,
+      error: [InternalError],
     }),
   )
   .middleware(SessionAuth) {}
@@ -456,11 +469,37 @@ export class AccountGroup extends HttpApiGroup.make("account")
   )
   .middleware(SessionAuth) {}
 
+const isObjectRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  Predicate.isObject(value);
+
+const openSchema = (name: string, schema: unknown): unknown =>
+  OPEN_DOCUMENT_SCHEMAS.has(name) && isObjectRecord(schema)
+    ? Rec.remove(schema, "additionalProperties")
+    : schema;
+
+/**
+ * Removes `additionalProperties: false` from the schemas of
+ * `OPEN_DOCUMENT_SCHEMAS`. With that keyword the generated Swift types refuse
+ * an unknown field, so one new field breaks each installed watch build.
+ */
+const openDocumentSchemas = (
+  spec: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> => {
+  const components = spec["components"];
+  if (!isObjectRecord(components) || !isObjectRecord(components["schemas"])) {
+    return spec;
+  }
+  const schemas = Rec.map(components["schemas"], (schema, name) => openSchema(name, schema));
+  return { ...spec, components: { ...components, schemas } };
+};
+
+/** The complete API of the Worker. */
 export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(HealthGroup)
   .add(AuthGroup)
   .add(ImportsGroup)
   .add(RunsGroup)
+  .add(PreparedRunsGroup)
   .add(FitnessGroup)
   .add(RecordsGroup)
   .add(ShoesGroup)
@@ -470,4 +509,10 @@ export class LeveretApi extends HttpApi.make("LeveretApi")
   .add(SettingsGroup)
   .add(PlanGroup)
   .add(AccountGroup)
-  .annotateMerge(OpenApi.annotations({ title: "Leveret API", version: "0.1.0" })) {}
+  .annotateMerge(
+    OpenApi.annotations({
+      title: "Leveret API",
+      version: "0.1.0",
+      transform: openDocumentSchemas,
+    }),
+  ) {}

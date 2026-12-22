@@ -72,6 +72,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `GET /runs/{runId}/export`.
     /// - Remark: Generated from `#/paths//runs/{runId}/export/get(runs.export)`.
     func runs_export(_ input: Operations.Runs_export.Input) async throws -> Operations.Runs_export.Output
+    /// - Remark: HTTP `GET /prepared-runs`.
+    /// - Remark: Generated from `#/paths//prepared-runs/get(preparedRuns.list)`.
+    func preparedRuns_list(_ input: Operations.PreparedRuns_list.Input) async throws -> Operations.PreparedRuns_list.Output
     /// - Remark: HTTP `GET /fitness`.
     /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.
     func fitness_report(_ input: Operations.Fitness_report.Input) async throws -> Operations.Fitness_report.Output
@@ -357,6 +360,11 @@ extension APIProtocol {
             path: path,
             headers: headers
         ))
+    }
+    /// - Remark: HTTP `GET /prepared-runs`.
+    /// - Remark: Generated from `#/paths//prepared-runs/get(preparedRuns.list)`.
+    public func preparedRuns_list(headers: Operations.PreparedRuns_list.Input.Headers = .init()) async throws -> Operations.PreparedRuns_list.Output {
+        try await preparedRuns_list(Operations.PreparedRuns_list.Input(headers: headers))
     }
     /// - Remark: HTTP `GET /fitness`.
     /// - Remark: Generated from `#/paths//fitness/get(fitness.report)`.

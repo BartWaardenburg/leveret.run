@@ -84,6 +84,7 @@ const PUBLIC_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
 
 const WATCH_ALLOWED_ENDPOINT_KEYS: ReadonlySet<string> = new Set([
   "GET /runs/next",
+  "GET /prepared-runs",
   "PUT /runs/:runId/recording",
 ]);
 
