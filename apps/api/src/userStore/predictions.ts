@@ -10,6 +10,7 @@
 import { PredictionRefusal } from "@leveret/contract/Prediction";
 import type { GoalRace } from "@leveret/contract/Plan";
 import { CpMode } from "@leveret/contract/Settings";
+import { IsoDate } from "@leveret/contract/Workouts";
 import {
   isPredictedDistance,
   type Prediction,
@@ -30,7 +31,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { effectiveCpWatts } from "../plan/effectiveCp.ts";
-import { addDays, localDateOf } from "../time/localDate.ts";
+import { addDays, localDateOf, StoredMoment } from "../time/localDate.ts";
 import { getPlan } from "./plan.ts";
 import { FIRST_PREDICTION_DAY } from "./predictionState.ts";
 import { isRaceRun, RaceChoice } from "./raceMark.ts";
@@ -44,7 +45,14 @@ import type {
   UserStoreMigrationError,
   UserStoreSql,
 } from "./schema.ts";
-import { decodeRow, migrateStore, readTimeZone, runDayOf } from "./store.ts";
+import {
+  decodeRow,
+  migrateStore,
+  orLogged,
+  readableRows,
+  readTimeZone,
+  runDayOf,
+} from "./store.ts";
 
 /** 5 km, 10 km, the half marathon and the marathon, in meters. */
 const STANDARD_DISTANCES_M: ReadonlyArray<number> = [5000, 10_000, 21_097.5, 42_195];
@@ -57,10 +65,14 @@ const HISTORY_DAYS = 180;
 
 const NullableFinite = Schema.NullOr(Schema.Finite);
 
+const Positive = Schema.Finite.check(Schema.isGreaterThan(0));
+
+const NullablePositive = Schema.NullOr(Positive);
+
 const RunRow = Schema.Struct({
   id: Schema.String,
-  started_at: Schema.Finite,
-  local_date: Schema.NullOr(Schema.String),
+  started_at: StoredMoment,
+  local_date: Schema.NullOr(IsoDate),
   duration_sec: Schema.Finite,
   distance_m: Schema.Finite,
   average_power_w: NullableFinite,
@@ -81,7 +93,7 @@ const EffortRow = Schema.Struct({
 });
 
 const CpSettingRow = Schema.Struct({
-  date: Schema.String,
+  date: IsoDate,
   cp_mode: CpMode,
   manual_cp_watts: NullableFinite,
 });
@@ -92,43 +104,45 @@ const StateRow = Schema.Struct({
   stale_from: Schema.NullOr(Schema.String),
   model_version: Schema.NullOr(Schema.String),
   computed_at: Schema.Finite,
-  cp_watts: NullableFinite,
+  cp_watts: NullablePositive,
   cp_source: Schema.NullOr(CpSource),
   refusal: Schema.NullOr(PredictionRefusal),
 });
 
+/** A row with the limits of the contract, so a document with it always encodes. */
 const PredictionRow = Schema.Struct({
-  date: Schema.String,
-  distance_m: Schema.Finite,
-  run_id: Schema.NullOr(Schema.String),
+  date: IsoDate,
+  distance_m: Positive,
+  run_id: Schema.NullOr(Schema.NonEmptyString),
   started_at: Schema.Finite,
-  seconds: Schema.Finite,
-  low_seconds: Schema.Finite,
-  high_seconds: Schema.Finite,
-  power_watts: Schema.Finite,
+  seconds: Positive,
+  low_seconds: Positive,
+  high_seconds: Positive,
+  power_watts: Positive,
   range_source: Schema.Literals(["own-races", "published"]),
-  riegel_seconds: NullableFinite,
-  daniels_seconds: NullableFinite,
+  riegel_seconds: NullablePositive,
+  daniels_seconds: NullablePositive,
 });
 
 const RaceRow = Schema.Struct({
-  run_id: Schema.String,
-  date: Schema.String,
-  distance_m: Schema.Finite,
-  actual_seconds: Schema.Finite,
-  seconds: Schema.Finite,
-  low_seconds: Schema.Finite,
-  high_seconds: Schema.Finite,
-  riegel_seconds: NullableFinite,
-  daniels_seconds: NullableFinite,
+  run_id: Schema.NonEmptyString,
+  date: IsoDate,
+  distance_m: Positive,
+  actual_seconds: Positive,
+  seconds: Positive,
+  low_seconds: Positive,
+  high_seconds: Positive,
+  riegel_seconds: NullablePositive,
+  daniels_seconds: NullablePositive,
 });
 
+/** The rows that decode. A prediction goes on from the healthy rows. */
 const decodeRows = <S extends Schema.Top>(
   schema: S,
   operation: string,
   rows: ReadonlyArray<SqlRow>,
-): Effect.Effect<ReadonlyArray<S["Type"]>, UserStoreError, S["DecodingServices"]> =>
-  Effect.forEach(rows, (row) => decodeRow(schema, operation, row));
+): Effect.Effect<ReadonlyArray<S["Type"]>, never, S["DecodingServices"]> =>
+  readableRows(rows, (row) => decodeRow(schema, operation, row));
 
 /** The values of each run identifier, in the order of the rows. */
 const groupByRun = <Row extends { readonly run_id: string }, Value>(
@@ -231,10 +245,11 @@ const goalDistanceM = (goalRace: GoalRace | null): number | null => {
   return isPredictedDistance(meters) ? Math.round(meters * 10) / 10 : meters;
 };
 
+/** The goal race, or `null` without a plan that reads. */
 const readGoalRace = <R>(
   sql: UserStoreSql<R>,
-): Effect.Effect<GoalRace | null, UserStoreError | UserStoreMigrationError, R> =>
-  Effect.map(getPlan(sql), (plan) => plan?.goalRace ?? null);
+): Effect.Effect<GoalRace | null, UserStoreMigrationError, R> =>
+  Effect.map(orLogged(getPlan(sql)), (plan) => Option.getOrNull(plan)?.goalRace ?? null);
 
 /** The columns that a point and a race share, in the order of `PREDICTION_COLUMNS`. */
 const predictionValues = (
@@ -302,16 +317,31 @@ const readRaces = <R>(
     (rows) => decodeRows(RaceRow, "predictions.races", rows),
   );
 
+/** A state from which the next read computes each row again. */
+const OLD_STATE: typeof StateRow.Type = {
+  stale_from: FIRST_PREDICTION_DAY,
+  model_version: null,
+  computed_at: 0,
+  cp_watts: null,
+  cp_source: null,
+  refusal: null,
+};
+
+/** The state of the rows. One that does not read counts as old, and the computation replaces it. */
 const readState = <R>(
   sql: UserStoreSql<R>,
 ): Effect.Effect<typeof StateRow.Type, UserStoreError, R> =>
-  Effect.flatMap(
-    sql.exec(
-      `SELECT stale_from, model_version, computed_at, cp_watts, cp_source, refusal
-       FROM prediction_state WHERE id = 1`,
-    ),
-    (rows) => decodeRow(StateRow, "predictions.state", rows[0]),
-  );
+  Effect.gen(function* () {
+    const [state] = yield* decodeRows(
+      StateRow,
+      "predictions.state",
+      yield* sql.exec(
+        `SELECT stale_from, model_version, computed_at, cp_watts, cp_source, refusal
+         FROM prediction_state WHERE id = 1`,
+      ),
+    );
+    return state ?? OLD_STATE;
+  });
 
 /** The first day to compute, or `null` when each row is current. */
 const firstStaleDay = (state: typeof StateRow.Type, version: string): string | null =>
@@ -520,15 +550,14 @@ export const getPredictionEffect = <R>(
     }),
   );
 
-/** Reads each stored prediction for the export, by distance and then oldest first. */
-export const listPredictions = <R>(
+/** Computes the predictions that are old, so the export reads current rows. */
+export const updatePredictions = <R>(
   sql: UserStoreSql<R>,
   model: PredictionModel = PREDICTION_MODEL,
-): Effect.Effect<ReadonlyArray<StoredPrediction>, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<void, UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql);
       yield* refreshPredictions(sql, yield* readGoalRace(sql), model);
-      return yield* selectPredictions(sql, OLDEST_FIRST, []);
     }),
   );

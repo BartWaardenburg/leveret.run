@@ -1,4 +1,5 @@
 import type { AccountDeletionStatus, AccountSession } from "@leveret/contract/Account";
+import type { ExportArchivesDocument } from "@leveret/contract/AccountExport";
 import type { TrainingPlan } from "@leveret/contract/Plan";
 import type { PredictionDocument } from "@leveret/contract/Prediction";
 import type { RecordsDocument } from "@leveret/contract/Records";
@@ -276,6 +277,17 @@ export const sampleSessions: ReadonlyArray<AccountSession> = [
   },
 ];
 
+/** The three archives of the recordings of an account. */
+export const sampleArchives: ExportArchivesDocument = {
+  version: 1,
+  archives: Arr.map([84_200_000, 1_042_000_000, 312_400], (bytes, index) => ({
+    index,
+    runCount: 4,
+    bytes,
+    href: `/account/export/files?archive=${index}`,
+  })),
+};
+
 /** The deletion state of an account without a scheduled deletion. */
 export const sampleDeletion: AccountDeletionStatus = {
   version: 1,
@@ -285,8 +297,8 @@ export const sampleDeletion: AccountDeletionStatus = {
     routes: 1,
     stretches: 1,
     shoes: 2,
-    workouts: 0,
-    scheduledRuns: 0,
+    workouts: 3,
+    scheduledRuns: 1,
     sessions: 3,
   },
 };
@@ -430,6 +442,7 @@ export const signedInRoutes: Readonly<Record<string, Answer>> = {
   "/prediction": { status: 200, body: samplePrediction },
   "/account/sessions": { status: 200, body: { version: 1, sessions: sampleSessions } },
   "/account/deletion": { status: 200, body: sampleDeletion },
+  "/account/export/archives": { status: 200, body: sampleArchives },
 };
 
 /** The answers of the API for a browser without a session. */

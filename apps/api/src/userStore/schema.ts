@@ -2,6 +2,7 @@
  * Domain schemas, errors, and versioned SQLite migrations for the per-user
  * Durable Object store (docs/architecture/decisions/0015-phone-first.md).
  */
+import type { ExportedPlan } from "@leveret/contract/AccountExport";
 import type { GoalRace, PutTrainingPlanRequest, TrainingPlan } from "@leveret/contract/Plan";
 import type {
   PredictionEffect,
@@ -26,6 +27,8 @@ import type { Prediction } from "@leveret/models/Prediction";
 import type { BacktestReport, CpChoice } from "@leveret/models/PredictionHistory";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import type { ExportRows } from "./exportRows.ts";
+import type { StoredRunObjects } from "./runObjects.ts";
 
 /** A single parameter value accepted by SQLite statements. */
 export type SqlParam = string | number | null | ArrayBuffer;
@@ -415,15 +418,29 @@ export interface RunDocumentSource {
 
 /** The data of the account export, read in one transaction. */
 export interface ExportSource {
-  readonly settings: StoredSettings;
-  readonly shoes: ReadonlyArray<StoredShoe>;
-  readonly routes: ReadonlyArray<StoredRoute>;
-  readonly stretches: ReadonlyArray<StoredStretch>;
-  readonly plan: StoredPlan | null;
-  readonly runs: ReadonlyArray<StoredRun>;
-  readonly workouts: ReadonlyArray<SavedWorkout>;
-  readonly scheduledRuns: ReadonlyArray<StoredScheduledRun>;
-  readonly predictions: ReadonlyArray<StoredPrediction>;
+  /** One item, also for a runner who never changed a setting. */
+  readonly settings: StoredList<StoredSettings>;
+  readonly shoes: StoredList<StoredShoe>;
+  readonly routes: StoredList<StoredRoute>;
+  readonly stretches: StoredList<StoredStretch>;
+  /** At most one item. */
+  readonly plan: StoredList<ExportedPlan>;
+  readonly runs: StoredList<StoredRun>;
+  readonly workouts: StoredList<SavedWorkout>;
+  readonly scheduledRuns: StoredList<StoredScheduledRun>;
+  readonly rows: ExportRows;
+  readonly objects: ReadonlyArray<StoredRunObjects>;
+}
+
+/** The rows of a table that read, and the identifiers of the rows that do not. */
+export interface StoredList<A> {
+  readonly items: ReadonlyArray<A>;
+  readonly unreadableIds: ReadonlyArray<string>;
+}
+
+/** The runs that read, and the ones among them that lack a best power or a step. */
+export interface StoredRunList extends StoredList<StoredRun> {
+  readonly incompleteIds: ReadonlyArray<string>;
 }
 
 interface UserStoreMigration {
@@ -431,7 +448,7 @@ interface UserStoreMigration {
   readonly statements: ReadonlyArray<string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 12;
+export const LATEST_SCHEMA_VERSION = 13;
 
 /**
  * Forward-only SQLite migrations for each per-user store.
@@ -456,6 +473,7 @@ export const LATEST_SCHEMA_VERSION = 12;
  * code.
  * Version 12 adds the origin, the lock and the plan slot to `scheduled_runs`, and the revision and
  * the last generation to `training_plan`. Two runs never have the same slot. Each run of an older store is a run of the runner.
+ * Version 13 adds `run_files`: the size, the hash and the owner of each file in the object store.
  */
 export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
   {
@@ -804,6 +822,21 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         WHERE plan_slot IS NOT NULL`,
       `ALTER TABLE training_plan ADD COLUMN revision INTEGER NOT NULL DEFAULT 1`,
       `ALTER TABLE training_plan ADD COLUMN generation TEXT`,
+    ],
+  },
+  {
+    version: 13,
+    statements: [
+      `CREATE TABLE run_files (
+        key TEXT PRIMARY KEY NOT NULL,
+        bytes INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'kept', 'dropped')),
+        delete_after INTEGER,
+        CHECK ((state = 'kept') = (delete_after IS NULL))
+      ) STRICT`,
+      `CREATE INDEX idx_run_files_delete_after ON run_files (delete_after)
+        WHERE delete_after IS NOT NULL`,
     ],
   },
 ];

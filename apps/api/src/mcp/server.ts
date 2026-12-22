@@ -28,6 +28,7 @@ import type {
   StoredFitnessReport,
   StoredPlan,
   StoredPutPlanInput,
+  StoredList,
   StoredRun,
 } from "../userStore/schema.ts";
 import { PLAN_TOOLS, toOutcome } from "./planTools.ts";
@@ -41,7 +42,7 @@ export const MCP_PROTOCOL_VERSION = "2025-06-18";
 interface McpBackend {
   readonly mcpTokens: McpTokenService;
   readonly plan: PlanBackend;
-  readonly listRuns: (userId: string) => Effect.Effect<ReadonlyArray<StoredRun>, InternalError>;
+  readonly listRuns: (userId: string) => Effect.Effect<StoredList<StoredRun>, InternalError>;
   readonly getRun: (
     userId: string,
     runId: string,
@@ -130,7 +131,7 @@ const TOOLS: ReadonlyArray<ToolDefinition<McpBackend>> = [
     },
     run: (backend, userId, args) =>
       decodeArguments(ListRunsArguments, args, ({ limit }) =>
-        Effect.map(backend.listRuns(userId), (runs) => ({
+        Effect.map(backend.listRuns(userId), ({ items: runs }) => ({
           ok: true,
           data: { runs: Arr.map(Arr.take(runs, limit ?? 20), runRow) },
         })),

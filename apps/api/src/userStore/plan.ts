@@ -2,6 +2,7 @@
  * The training plan of the runner: the goal race, the block weeks, the
  * adaptations, and what the last generation started from.
  */
+import { type ExportedPlan, PlanCourse } from "@leveret/contract/AccountExport";
 import {
   GoalRace,
   PlanAdaptation,
@@ -37,34 +38,6 @@ import {
 
 const NullableString = Schema.NullOr(Schema.String);
 
-const CourseWeekRecord = Schema.Struct({
-  start: Schema.Finite,
-  factor: Schema.Finite,
-  budget: Schema.Finite,
-  longKm: Schema.Finite,
-  planned: Schema.Finite,
-  runs: Schema.Array(
-    Schema.Struct({ slot: Schema.String, day: Schema.Finite, load: Schema.Finite }),
-  ),
-  kept: Schema.Finite,
-  normalLoad: Schema.Finite,
-  highestLoad: Schema.Finite,
-  lastKm: Schema.Finite,
-  highestKm: Schema.Finite,
-});
-
-/** The course of a plan (`PlanCourse` in `@leveret/workouts`). Each day is an epoch day. */
-const CourseRecord = Schema.Struct({
-  startMonday: Schema.Finite,
-  historyFrom: Schema.Finite,
-  firstRunDay: Schema.optionalKey(Schema.Finite),
-  recentRuns: Schema.Finite,
-  runDays: Schema.Struct({ weekdays: Schema.Array(Schema.Finite), longDay: Schema.Finite }),
-  ceiling: Schema.Finite,
-  cut: Schema.optionalKey(Schema.Struct({ share: Schema.Finite, from: Schema.Finite })),
-  weeks: Schema.Array(CourseWeekRecord),
-});
-
 /** What the last generation of a plan started from. */
 const GenerationRecord = Schema.Struct({
   generatedAt: Schema.Finite,
@@ -78,7 +51,7 @@ const GenerationRecord = Schema.Struct({
   raceDistanceKm: Schema.Finite,
   adaptations: Schema.Array(PlanAdaptation),
   /** What the next generation for the same race goes on from. */
-  course: Schema.optionalKey(CourseRecord),
+  course: Schema.optionalKey(PlanCourse),
 });
 
 type GenerationRecord = typeof GenerationRecord.Type;
@@ -221,6 +194,27 @@ export const getPlan = <R>(
   Effect.gen(function* () {
     const plan = yield* readPlan(sql);
     return plan === null ? null : yield* presentPlan(sql, plan);
+  });
+
+/** Reads the plan with all that its generation stored, or `null` when none is saved. */
+export const getExportedPlan = <R>(
+  sql: UserStoreSql<R>,
+): Effect.Effect<ExportedPlan | null, UserStoreError | UserStoreMigrationError, R> =>
+  Effect.gen(function* () {
+    const plan = yield* readPlan(sql);
+    if (plan === null) {
+      return null;
+    }
+    const { generation, ...stored } = plan;
+    return generation === null
+      ? stored
+      : {
+          ...stored,
+          generation: {
+            ...generation,
+            ...(yield* presentGeneration(sql, plan, generation)),
+          },
+        };
   });
 
 /** Two goals with the same day and distance. The target time and the name can differ. */

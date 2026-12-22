@@ -29,6 +29,7 @@
       { "path": "docs/development/ai-tooling.md", "section": "development" },
       { "path": "docs/development/knowledge-architecture.md", "section": "development" },
       { "path": "docs/architecture/overview.md", "section": "architecture" },
+      { "path": "docs/architecture/account-export.md", "section": "architecture" },
       { "path": "docs/architecture/plan.md", "section": "architecture" },
       { "path": "docs/architecture/gaps.md", "section": "architecture" },
       { "path": "docs/architecture/open-questions.md", "section": "architecture" },

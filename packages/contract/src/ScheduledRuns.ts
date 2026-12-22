@@ -8,6 +8,7 @@
  * An absent value is an absent key and never `null`, as in `Workouts.ts`.
  */
 import * as Schema from "effect/Schema";
+import { UnreadableIds } from "./Lists.ts";
 import { PreparedStep } from "./PreparedRun.ts";
 import { EpochMillis } from "./Time.ts";
 import { Workout } from "./Workout.ts";
@@ -173,6 +174,7 @@ export const ScheduledRunListDocument = Schema.Struct({
   /** The critical power of the targets. Absent when the runner has none. */
   cpWatts: Schema.optionalKey(Schema.Finite),
   runs: Schema.Array(ScheduledRun),
+  unreadableIds: UnreadableIds,
 }).annotate({ identifier: "ScheduledRunListDocument" });
 
 export type ScheduledRunListDocument = typeof ScheduledRunListDocument.Type;

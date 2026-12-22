@@ -4,20 +4,24 @@
  * document never contradicts itself.
  */
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { getSettings, listRoutes, listShoes, listStretches } from "./entities.ts";
-import { getPlan } from "./plan.ts";
+import { getExportedPlan } from "./plan.ts";
 import { PREDICTION_MODEL, type PredictionModel } from "@leveret/models/Prediction";
-import { getPredictionEffect, listPredictions } from "./predictions.ts";
+import { getPredictionEffect, updatePredictions } from "./predictions.ts";
+import { readExportRows } from "./exportRows.ts";
+import { listRunObjects } from "./runObjects.ts";
 import type {
   ExportSource,
   RunDocumentSource,
+  StoredList,
   StoredRunMetricsUpdate,
   UserStoreError,
   UserStoreMigrationError,
   UserStoreSql,
 } from "./schema.ts";
 import { getPlannedForRun, listScheduledRuns } from "./scheduledRuns.ts";
-import { applyRunMetricsUpdate, getRun, listRuns } from "./store.ts";
+import { applyRunMetricsUpdate, getRun, listRuns, orLogged } from "./store.ts";
 import { listWorkouts } from "./workouts.ts";
 
 /** Reads a run with its scheduled run and its effect on the prediction, or `null` for an unknown run. */
@@ -55,21 +59,40 @@ export const updateRunMetrics = <R>(
     ),
   );
 
-/** Reads the data of the account export. */
+/** A table with one row as a list of at most one item. */
+const singleRow = <A, R>(
+  read: Effect.Effect<A | null, UserStoreError | UserStoreMigrationError, R>,
+): Effect.Effect<StoredList<A>, UserStoreMigrationError, R> =>
+  Effect.map(
+    orLogged(read),
+    Option.match({
+      onNone: () => ({ items: [], unreadableIds: ["1"] }),
+      onSome: (value) => ({ items: value === null ? [] : [value], unreadableIds: [] }),
+    }),
+  );
+
+/**
+ * Reads the data of the account export. A row that does not read is not in
+ * its list, and the list names it.
+ */
 export const getExportSource = <R>(
   sql: UserStoreSql<R>,
   model: PredictionModel = PREDICTION_MODEL,
 ): Effect.Effect<ExportSource, UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
-    Effect.all({
-      settings: getSettings(sql),
-      shoes: listShoes(sql),
-      routes: listRoutes(sql),
-      stretches: listStretches(sql),
-      plan: getPlan(sql),
-      runs: listRuns(sql),
-      workouts: listWorkouts(sql, true),
-      scheduledRuns: listScheduledRuns(sql, null),
-      predictions: listPredictions(sql, model),
+    Effect.gen(function* () {
+      yield* updatePredictions(sql, model);
+      return {
+        rows: yield* readExportRows(sql),
+        plan: yield* singleRow(getExportedPlan(sql)),
+        runs: yield* listRuns(sql),
+        objects: yield* listRunObjects(sql),
+        settings: yield* singleRow(getSettings(sql)),
+        shoes: yield* listShoes(sql),
+        routes: yield* listRoutes(sql),
+        stretches: yield* listStretches(sql),
+        workouts: yield* listWorkouts(sql, true),
+        scheduledRuns: yield* listScheduledRuns(sql, null),
+      };
     }),
   );

@@ -202,6 +202,13 @@ button.rr-set-session-end:hover:not(:disabled) { text-decoration: underline; tex
 .rr-set-export:hover { background: #37342F; text-decoration: none; }
 .rr-set-export-glyph { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: var(--radius-md); background: #FFFFFF1F; }
 .rr-set-export b { font-size: 13px; font-weight: 600; line-height: 16px; }
+.rr-set-archives { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; font-variant-numeric: var(--font-numeric); }
+.rr-set-archives li + li { border-top: 1px solid var(--color-hairline); }
+.rr-set-archives a { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 0; color: var(--color-ink); text-decoration: none; }
+.rr-set-archives svg { flex: none; color: var(--color-muted); }
+.rr-set-archives a:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.rr-set-archives b { font-weight: 600; }
+.rr-set-archives span { margin-left: auto; font-weight: 600; text-align: right; }
 .rr-set-export .rr-set-row-text span { color: #FFFFFFB3; font-size: 12px; font-weight: 500; line-height: 16px; }
 
 .rr-set-danger-card { box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-deep-heather) 28%, transparent), 0 1px 1px #1F1D1A08, 0 3px 6px -2px #1F1D1A0D; }

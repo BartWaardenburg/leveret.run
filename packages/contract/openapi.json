@@ -3922,6 +3922,157 @@
         }
       }
     },
+    "/account/export/archives": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "account.exportArchives",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ExportArchivesDocument",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportArchivesDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/export/files": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "account.exportFiles",
+        "parameters": [
+          {
+            "name": "archive",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                },
+                "x-effect-stream": {
+                  "encoding": "uint8array"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/account/deletion": {
       "get": {
         "tags": [
@@ -4751,6 +4902,86 @@
         "type": "string",
         "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$"
       },
+      "ExportArchivesDocument": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "archives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportArchive"
+            }
+          },
+          "oversizedRuns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OversizedRun"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "archives"
+        ],
+        "additionalProperties": false
+      },
+      "OversizedRun": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "runId",
+          "bytes"
+        ],
+        "additionalProperties": false
+      },
+      "ExportArchive": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "runCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "href": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "index",
+          "runCount",
+          "bytes",
+          "href"
+        ],
+        "additionalProperties": false
+      },
       "AccountExportDocument": {
         "type": "object",
         "properties": {
@@ -4777,7 +5008,7 @@
           "routes": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SavedRoute"
+              "$ref": "#/components/schemas/ExportedRoute"
             }
           },
           "stretches": {
@@ -4789,7 +5020,7 @@
           "plan": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TrainingPlan"
+                "$ref": "#/components/schemas/ExportedPlan"
               },
               {
                 "type": "null"
@@ -4799,25 +5030,55 @@
           "runs": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RunSummary"
+              "$ref": "#/components/schemas/ExportedRun"
             }
           },
           "workouts": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SavedWorkout"
+              "$ref": "#/components/schemas/ExportedWorkout"
             }
           },
           "scheduledRuns": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/StoredScheduledRun"
+              "$ref": "#/components/schemas/ExportedScheduledRun"
             }
           },
           "predictions": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PredictionPoint"
+              "$ref": "#/components/schemas/ExportedPrediction"
+            }
+          },
+          "criticalPowerHistory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportedCriticalPower"
+            }
+          },
+          "criticalPowerSettings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportedCriticalPowerSetting"
+            }
+          },
+          "archives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportArchive"
+            }
+          },
+          "oversizedRuns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OversizedRun"
+            }
+          },
+          "unreadable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnreadableRow"
             }
           }
         },
@@ -4835,7 +5096,78 @@
         ],
         "additionalProperties": false
       },
-      "PredictionPoint": {
+      "UnreadableRow": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "string",
+            "minLength": 1
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "table",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "ExportedCriticalPowerSetting": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "cpMode": {
+            "$ref": "#/components/schemas/CpMode"
+          },
+          "manualCpWatts": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "cpMode"
+        ],
+        "additionalProperties": false
+      },
+      "CpMode": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "manual"
+        ]
+      },
+      "ExportedCriticalPower": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "leveretCpWatts": {
+            "type": "number"
+          },
+          "wPrimeJoules": {
+            "type": "number"
+          },
+          "strydCpWatts": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "runId"
+        ],
+        "additionalProperties": false
+      },
+      "ExportedPrediction": {
         "type": "object",
         "properties": {
           "date": {
@@ -4861,6 +5193,46 @@
           "runId": {
             "type": "string",
             "minLength": 1
+          },
+          "powerWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "rangeSource": {
+            "type": "string",
+            "enum": [
+              "own-races",
+              "published"
+            ]
+          },
+          "riegelSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "danielsSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "startedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "cpWatts": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "cpSource": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "fitted"
+            ]
+          },
+          "modelVersion": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -4868,11 +5240,16 @@
           "distanceM",
           "seconds",
           "lowSeconds",
-          "highSeconds"
+          "highSeconds",
+          "powerWatts",
+          "rangeSource",
+          "cpWatts",
+          "cpSource",
+          "modelVersion"
         ],
         "additionalProperties": false
       },
-      "StoredScheduledRun": {
+      "ExportedScheduledRun": {
         "type": "object",
         "properties": {
           "id": {
@@ -4926,6 +5303,15 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "planSlot": {
+            "type": "string"
           }
         },
         "required": [
@@ -4936,7 +5322,8 @@
           "status",
           "revision",
           "updatedAt",
-          "changeSeq"
+          "changeSeq",
+          "createdAt"
         ],
         "additionalProperties": false
       },
@@ -5341,7 +5728,7 @@
         ],
         "additionalProperties": false
       },
-      "SavedWorkout": {
+      "ExportedWorkout": {
         "type": "object",
         "properties": {
           "id": {
@@ -5375,6 +5762,18 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "createdAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "deletedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -5384,11 +5783,12 @@
           "revision",
           "updatedAt",
           "deleted",
-          "changeSeq"
+          "changeSeq",
+          "createdAt"
         ],
         "additionalProperties": false
       },
-      "RunSummary": {
+      "ExportedRun": {
         "type": "object",
         "properties": {
           "id": {
@@ -5558,6 +5958,36 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportedRunFile"
+            }
+          },
+          "stepResults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunStepResult"
+            }
+          },
+          "bestEfforts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BestEffortRecord"
+            }
+          },
+          "trim": {
+            "$ref": "#/components/schemas/RunTrimRange"
+          },
+          "untrimmed": {
+            "$ref": "#/components/schemas/UntrimmedRunSummary"
+          },
+          "raceChoice": {
+            "type": "boolean"
+          },
+          "loadBase": {
+            "type": "number"
           }
         },
         "required": [
@@ -5580,6 +6010,307 @@
           "changeSeq"
         ],
         "additionalProperties": false
+      },
+      "UntrimmedRunSummary": {
+        "type": "object",
+        "properties": {
+          "durationSec": {
+            "type": "number"
+          },
+          "distanceM": {
+            "type": "number"
+          },
+          "averagePowerW": {
+            "type": "number"
+          },
+          "maxPowerW": {
+            "type": "number"
+          },
+          "averageHeartRateBpm": {
+            "type": "number"
+          },
+          "maxHeartRateBpm": {
+            "type": "number"
+          },
+          "averageSpeedMps": {
+            "type": "number"
+          },
+          "averageCadenceSpm": {
+            "type": "number"
+          },
+          "elevationGainM": {
+            "type": "number"
+          },
+          "decouplingPct": {
+            "type": "number"
+          },
+          "efficiencyWPerBpm": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "durationSec",
+          "distanceM"
+        ],
+        "additionalProperties": false
+      },
+      "RunTrimRange": {
+        "type": "object",
+        "properties": {
+          "startSec": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "endSec": {
+            "type": "integer",
+            "maximum": 9007199254740991,
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "startSec",
+          "endSec"
+        ],
+        "additionalProperties": false
+      },
+      "BestEffortRecord": {
+        "type": "object",
+        "properties": {
+          "distanceM": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "elapsedSeconds": {
+            "type": "number"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "avgPower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "avgHr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "distanceM",
+          "runId",
+          "elapsedSeconds",
+          "date",
+          "avgPower",
+          "avgHr"
+        ],
+        "additionalProperties": false
+      },
+      "RunStepResult": {
+        "type": "object",
+        "properties": {
+          "stepIndex": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StepKind"
+          },
+          "startedAtSec": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "endedAtSec": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "actualDurationSec": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "actualDistanceM": {
+            "type": "number"
+          },
+          "averagePowerW": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "averageHeartRateBpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "averageSpeedMps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plannedDurationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plannedDistanceM": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plannedMinPowerW": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plannedMaxPowerW": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inTargetPct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "stepIndex",
+          "name",
+          "kind",
+          "startedAtSec",
+          "endedAtSec",
+          "actualDurationSec",
+          "actualDistanceM",
+          "averagePowerW",
+          "averageHeartRateBpm",
+          "averageSpeedMps",
+          "plannedDurationSec",
+          "plannedDistanceM",
+          "plannedMinPowerW",
+          "plannedMaxPowerW",
+          "inTargetPct"
+        ],
+        "additionalProperties": false
+      },
+      "StepKind": {
+        "type": "string",
+        "enum": [
+          "warmUp",
+          "work",
+          "recovery",
+          "coolDown"
+        ]
+      },
+      "ExportedRunFile": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "original",
+              "samples"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "format": {
+            "$ref": "#/components/schemas/ExportedFileFormat"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "sha256",
+          "bytes"
+        ],
+        "additionalProperties": false
+      },
+      "ExportedFileFormat": {
+        "type": "string",
+        "enum": [
+          "leveret-recording-1",
+          "leveret-samples-1",
+          "fit",
+          "fit-gzip",
+          "gpx",
+          "gpx-gzip"
+        ]
       },
       "BestPowerEntry": {
         "type": "object",
@@ -5702,7 +6433,7 @@
           "mixed"
         ]
       },
-      "TrainingPlan": {
+      "ExportedPlan": {
         "type": "object",
         "properties": {
           "goalRace": {
@@ -5744,7 +6475,7 @@
             "maximum": 9007199254740991
           },
           "generation": {
-            "$ref": "#/components/schemas/PlanGeneration"
+            "$ref": "#/components/schemas/ExportedPlanGeneration"
           }
         },
         "required": [
@@ -5756,7 +6487,7 @@
         ],
         "additionalProperties": false
       },
-      "PlanGeneration": {
+      "ExportedPlanGeneration": {
         "type": "object",
         "properties": {
           "generatedAt": {
@@ -5776,13 +6507,190 @@
           },
           "stale": {
             "type": "boolean"
+          },
+          "day": {
+            "type": "string"
+          },
+          "firstMonday": {
+            "type": "string"
+          },
+          "raceDate": {
+            "type": "string"
+          },
+          "raceDistanceKm": {
+            "type": "number"
+          },
+          "adaptations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanAdaptation"
+            }
+          },
+          "course": {
+            "$ref": "#/components/schemas/PlanCourse"
           }
         },
         "required": [
           "generatedAt",
           "rulesVersion",
           "revision",
-          "stale"
+          "stale",
+          "day",
+          "firstMonday",
+          "raceDate",
+          "raceDistanceKm",
+          "adaptations"
+        ],
+        "additionalProperties": false
+      },
+      "PlanCourse": {
+        "type": "object",
+        "properties": {
+          "startMonday": {
+            "type": "number"
+          },
+          "historyFrom": {
+            "type": "number"
+          },
+          "firstRunDay": {
+            "type": "number"
+          },
+          "recentRuns": {
+            "type": "number"
+          },
+          "runDays": {
+            "$ref": "#/components/schemas/PlanCourseRunDays"
+          },
+          "ceiling": {
+            "type": "number"
+          },
+          "cut": {
+            "$ref": "#/components/schemas/PlanCourseCut"
+          },
+          "weeks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanCourseWeek"
+            }
+          }
+        },
+        "required": [
+          "startMonday",
+          "historyFrom",
+          "recentRuns",
+          "runDays",
+          "ceiling",
+          "weeks"
+        ],
+        "additionalProperties": false
+      },
+      "PlanCourseWeek": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "number"
+          },
+          "factor": {
+            "type": "number"
+          },
+          "budget": {
+            "type": "number"
+          },
+          "longKm": {
+            "type": "number"
+          },
+          "planned": {
+            "type": "number"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanCourseRun"
+            }
+          },
+          "kept": {
+            "type": "number"
+          },
+          "normalLoad": {
+            "type": "number"
+          },
+          "highestLoad": {
+            "type": "number"
+          },
+          "lastKm": {
+            "type": "number"
+          },
+          "highestKm": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "start",
+          "factor",
+          "budget",
+          "longKm",
+          "planned",
+          "runs",
+          "kept",
+          "normalLoad",
+          "highestLoad",
+          "lastKm",
+          "highestKm"
+        ],
+        "additionalProperties": false
+      },
+      "PlanCourseRun": {
+        "type": "object",
+        "properties": {
+          "slot": {
+            "type": "string"
+          },
+          "day": {
+            "type": "number"
+          },
+          "load": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "slot",
+          "day",
+          "load"
+        ],
+        "additionalProperties": false
+      },
+      "PlanCourseCut": {
+        "type": "object",
+        "properties": {
+          "share": {
+            "type": "number"
+          },
+          "from": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "share",
+          "from"
+        ],
+        "additionalProperties": false
+      },
+      "PlanCourseRunDays": {
+        "type": "object",
+        "properties": {
+          "weekdays": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "longDay": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "weekdays",
+          "longDay"
         ],
         "additionalProperties": false
       },
@@ -6047,7 +6955,7 @@
         ],
         "additionalProperties": false
       },
-      "SavedRoute": {
+      "ExportedRoute": {
         "type": "object",
         "properties": {
           "id": {
@@ -6107,6 +7015,9 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "preference": {
+            "$ref": "#/components/schemas/RoutePreference"
           }
         },
         "required": [
@@ -6124,6 +7035,13 @@
           "changeSeq"
         ],
         "additionalProperties": false
+      },
+      "RoutePreference": {
+        "type": "string",
+        "enum": [
+          "pedestrian",
+          "trail"
+        ]
       },
       "ElevationProfile": {
         "type": "object",
@@ -6351,13 +7269,6 @@
           "changeSeq"
         ],
         "additionalProperties": false
-      },
-      "CpMode": {
-        "type": "string",
-        "enum": [
-          "auto",
-          "manual"
-        ]
       },
       "PowerSmoothingSec": {
         "type": "number",
@@ -6621,6 +7532,36 @@
         ],
         "additionalProperties": false
       },
+      "PlanGeneration": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "rulesVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "generatedAt",
+          "rulesVersion",
+          "revision",
+          "stale"
+        ],
+        "additionalProperties": false
+      },
       "PlanRun": {
         "type": "object",
         "properties": {
@@ -6777,6 +7718,60 @@
         "required": [
           "version",
           "plan"
+        ],
+        "additionalProperties": false
+      },
+      "TrainingPlan": {
+        "type": "object",
+        "properties": {
+          "goalRace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalRace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blockWeeks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanBlockWeek"
+            }
+          },
+          "adaptations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanAdaptation"
+            }
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "generation": {
+            "$ref": "#/components/schemas/PlanGeneration"
+          }
+        },
+        "required": [
+          "goalRace",
+          "blockWeeks",
+          "adaptations",
+          "updatedAt",
+          "changeSeq"
         ],
         "additionalProperties": false
       },
@@ -7078,6 +8073,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PersonalStretch"
+            }
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },
@@ -7453,13 +8454,6 @@
         ],
         "additionalProperties": false
       },
-      "RoutePreference": {
-        "type": "string",
-        "enum": [
-          "pedestrian",
-          "trail"
-        ]
-      },
       "RouteResponse": {
         "type": "object",
         "properties": {
@@ -7478,6 +8472,84 @@
         "required": [
           "version",
           "route"
+        ],
+        "additionalProperties": false
+      },
+      "SavedRoute": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "distanceM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "elevationGainM": {
+            "type": "number",
+            "minimum": 0
+          },
+          "shape": {
+            "$ref": "#/components/schemas/RouteShape"
+          },
+          "surfaceBreakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteBreakdownEntry"
+            }
+          },
+          "waytypeBreakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteBreakdownEntry"
+            }
+          },
+          "polyline": {
+            "type": "string"
+          },
+          "controlPoints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RouteCoordinate"
+            }
+          },
+          "watchPolyline": {
+            "type": "string"
+          },
+          "elevation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElevationProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "distanceM",
+          "elevationGainM",
+          "shape",
+          "surfaceBreakdown",
+          "waytypeBreakdown",
+          "polyline",
+          "controlPoints",
+          "watchPolyline",
+          "elevation",
+          "changeSeq"
         ],
         "additionalProperties": false
       },
@@ -7603,6 +8675,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SavedRoute"
+            }
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },
@@ -7817,6 +8895,12 @@
             "items": {
               "$ref": "#/components/schemas/Shoe"
             }
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -7880,56 +8964,6 @@
           "distanceM",
           "allTime",
           "currentYear"
-        ],
-        "additionalProperties": false
-      },
-      "BestEffortRecord": {
-        "type": "object",
-        "properties": {
-          "distanceM": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "runId": {
-            "type": "string",
-            "minLength": 1
-          },
-          "elapsedSeconds": {
-            "type": "number"
-          },
-          "date": {
-            "type": "string",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-          },
-          "avgPower": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "avgHr": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "distanceM",
-          "runId",
-          "elapsedSeconds",
-          "date",
-          "avgPower",
-          "avgHr"
         ],
         "additionalProperties": false
       },
@@ -8087,6 +9121,43 @@
           "highSeconds",
           "errorPct",
           "held"
+        ],
+        "additionalProperties": false
+      },
+      "PredictionPoint": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "distanceM": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "lowSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "highSeconds": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "date",
+          "distanceM",
+          "seconds",
+          "lowSeconds",
+          "highSeconds"
         ],
         "additionalProperties": false
       },
@@ -8602,15 +9673,6 @@
         ],
         "additionalProperties": false
       },
-      "StepKind": {
-        "type": "string",
-        "enum": [
-          "warmUp",
-          "work",
-          "recovery",
-          "coolDown"
-        ]
-      },
       "ScheduledRunBatchRequest": {
         "type": "object",
         "properties": {
@@ -8849,6 +9911,12 @@
             "items": {
               "$ref": "#/components/schemas/ScheduledRun"
             }
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -8913,6 +9981,53 @@
           "version",
           "workout",
           "updatedScheduledRunIds"
+        ],
+        "additionalProperties": false
+      },
+      "SavedWorkout": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "workout": {
+            "$ref": "#/components/schemas/Workout"
+          },
+          "templateId": {
+            "type": "string"
+          },
+          "autoName": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "updatedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "workout",
+          "autoName",
+          "revision",
+          "updatedAt",
+          "deleted",
+          "changeSeq"
         ],
         "additionalProperties": false
       },
@@ -9169,6 +10284,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SavedWorkout"
+            }
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },
@@ -9439,159 +10560,6 @@
         ],
         "additionalProperties": false
       },
-      "RunTrimRange": {
-        "type": "object",
-        "properties": {
-          "startSec": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "endSec": {
-            "type": "integer",
-            "maximum": 9007199254740991,
-            "exclusiveMinimum": 0
-          }
-        },
-        "required": [
-          "startSec",
-          "endSec"
-        ],
-        "additionalProperties": false
-      },
-      "RunStepResult": {
-        "type": "object",
-        "properties": {
-          "stepIndex": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1
-          },
-          "kind": {
-            "$ref": "#/components/schemas/StepKind"
-          },
-          "startedAtSec": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "endedAtSec": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "actualDurationSec": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "actualDistanceM": {
-            "type": "number"
-          },
-          "averagePowerW": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "averageHeartRateBpm": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "averageSpeedMps": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "plannedDurationSec": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "plannedDistanceM": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "plannedMinPowerW": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "plannedMaxPowerW": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "inTargetPct": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "stepIndex",
-          "name",
-          "kind",
-          "startedAtSec",
-          "endedAtSec",
-          "actualDurationSec",
-          "actualDistanceM",
-          "averagePowerW",
-          "averageHeartRateBpm",
-          "averageSpeedMps",
-          "plannedDurationSec",
-          "plannedDistanceM",
-          "plannedMinPowerW",
-          "plannedMaxPowerW",
-          "inTargetPct"
-        ],
-        "additionalProperties": false
-      },
       "RunSampleColumns": {
         "type": "object",
         "properties": {
@@ -9801,6 +10769,199 @@
         ],
         "additionalProperties": false
       },
+      "RunSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "filename": {
+            "type": "string",
+            "minLength": 1
+          },
+          "startedAt": {
+            "format": "int64",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "durationSec": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "distanceM": {
+            "type": "number"
+          },
+          "averagePowerW": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxPowerW": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "averageHeartRateBpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxHeartRateBpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "averageSpeedMps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "averageCadenceSpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "elevationGainM": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "strydCpWatts": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "load": {
+            "type": "number"
+          },
+          "family": {
+            "$ref": "#/components/schemas/WorkoutFamily"
+          },
+          "title": {
+            "type": "string"
+          },
+          "shoeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "effort": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "note": {
+            "type": "string"
+          },
+          "surface": {
+            "$ref": "#/components/schemas/RunSurface"
+          },
+          "decouplingPct": {
+            "type": "number"
+          },
+          "efficiencyWPerBpm": {
+            "type": "number"
+          },
+          "weather": {
+            "$ref": "#/components/schemas/RunWeather"
+          },
+          "isRace": {
+            "type": "boolean"
+          },
+          "scheduledRunId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
+          },
+          "localDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "timeZone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "signature64": {
+            "$ref": "#/components/schemas/RunSignature64"
+          },
+          "bestPowers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BestPowerEntry"
+            }
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "sourceId",
+          "filename",
+          "startedAt",
+          "durationSec",
+          "distanceM",
+          "averagePowerW",
+          "maxPowerW",
+          "averageHeartRateBpm",
+          "maxHeartRateBpm",
+          "averageSpeedMps",
+          "averageCadenceSpm",
+          "elevationGainM",
+          "strydCpWatts",
+          "signature64",
+          "bestPowers",
+          "changeSeq"
+        ],
+        "additionalProperties": false
+      },
       "TrimRunRequest": {
         "type": "object",
         "properties": {
@@ -9988,6 +11149,18 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RunSummary"
+            }
+          },
+          "unreadableIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "incompleteIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         },

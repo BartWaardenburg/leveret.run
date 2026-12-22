@@ -19,6 +19,7 @@ This file is the entry point for durable knowledge in the Leveret repository. Us
 ## Architecture
 
 - [Architecture overview](architecture/overview.md): system diagram, clients, backend services, data flow, and global rules.
+- [Account export](architecture/account-export.md): endpoints, archives, and the tables that the export holds or leaves out.
 - [Build plan](architecture/plan.md): vertical slices, pre-watch spikes, and risk checks.
 - [Gaps](architecture/gaps.md): parts of Leveret not covered by the shared web stack.
 - [Open questions](architecture/open-questions.md): unresolved decisions before later slices and subscriptions.
