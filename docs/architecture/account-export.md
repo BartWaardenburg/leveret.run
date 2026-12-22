@@ -30,6 +30,9 @@ The Worker reads a whole file and compares its size and its SHA-256 with the sto
 | `damaged` | The bytes as they are, under a name that ends with `.damaged` |
 | `missing` | Nothing. The object store does not have the file. |
 
+- The list names both files of each run, also of a run that lost them all. `runCount` counts that run.
+- A `missing` file has no `bytes` when the user store does not have its size. That is so for a run from before version 13.
+- A run has no `startedAt` in the list when the stored start is no date.
 - The JSON document does not read the files, so it does not know the status. When the size of a file is not known either, the document names the file in `unreadable` with the table `run_files`.
 - When R2 fails during the download, the Worker breaks the connection and the file has no ZIP directory. The browser reports a failed download, and no reader takes the part for a complete archive.
 
@@ -80,7 +83,9 @@ Some columns of an exported table stay out:
 
 Each row of an exported table is in the document or in `unreadable`, which gives its table and its identifier. A row is in `unreadable` when it does not read, or when the run or the stretch that shows it does not read. The export holds each other row. Settings that do not read appear as the default settings.
 
-The lists of runs, routes, stretches, shoes, workouts and scheduled runs do the same for a client. They leave out a row that does not read and name it in `unreadableIds`. The row is not deleted, so a client keeps what it has for that identifier. The web does this. The phone does not read `unreadableIds` yet.
+The lists of runs, routes, stretches, shoes, workouts and scheduled runs do the same for a client. They leave out a row that does not read and name it in `unreadableIds`. A run whose start is no date does not read. The row is not deleted, so a client keeps what it has for that identifier. The web does this. The phone does not read `unreadableIds` yet.
+
+A run stays in the list when only one of its best powers or steps does not read. The run then has no such part, and `incompleteIds` names it. An upload, a trim or a delete of a run leaves out each value that does not read, so one bad value never stops a write of another run.
 
 ## Tables of the accounts database
 

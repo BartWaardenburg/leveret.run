@@ -8,7 +8,6 @@ import type {
   ExportedFileFormat,
   ExportedRunFile,
   OversizedRun,
-  UnreadableRow,
 } from "@leveret/contract/AccountExport";
 import { InternalError, NotFoundError } from "@leveret/contract/Errors";
 import { sha256Hex } from "@leveret/ingest/ColumnCodec";
@@ -86,12 +85,17 @@ const FILE_TYPES: ReadonlyArray<FileType> = [
   { ending: "bin", format: "leveret-samples-1" },
 ];
 
-/** A file of the export with its place in the object store. */
-interface StoredFile extends ExportedRunFile {
+/**
+ * A file that a run has, with its place in the object store. `bytes` is
+ * `null` for a file that is gone and whose size the store does not have.
+ * Nothing reads such a file, and each list still names it.
+ */
+interface StoredFile extends Omit<ExportedRunFile, "bytes"> {
+  readonly bytes: number | null;
   readonly key: string;
 }
 
-/** A run with at least one file. */
+/** A run with its two files, also when one of them or both are gone. */
 interface RunFiles {
   readonly runId: string;
   readonly startedAt: number;
@@ -99,71 +103,17 @@ interface RunFiles {
   readonly files: ReadonlyArray<StoredFile>;
 }
 
-/** The files of all runs, and the ones that the store names and does not have. */
-export interface ExportFiles {
-  readonly runs: ReadonlyArray<RunFiles>;
-  readonly missing: ReadonlyArray<UnreadableRow>;
-}
-
-const toFile = (folder: string, { key, kind, sha256 }: FileSource, bytes: number): StoredFile => {
-  const type = Arr.findFirst(FILE_TYPES, ({ ending }) => Str.endsWith(`.${ending}`)(key));
-  const ending = Option.match(type, { onNone: () => "bin", onSome: (found) => found.ending });
-  return {
-    kind,
-    name: `runs/${folder}/${kind}.${ending}`,
-    sha256,
-    bytes,
-    ...Option.match(type, { onNone: () => ({}), onSome: ({ format }) => ({ format }) }),
-    key,
-  };
-};
-
-/** A file as the row of its run names it. */
-interface FileSource {
-  readonly kind: ExportedRunFile["kind"];
-  readonly key: string;
-  readonly sha256: string;
-  readonly bytes: number | null;
-}
-
-const sourcesOf = (run: StoredRunObjects): ReadonlyArray<FileSource> => [
-  {
-    kind: "original",
-    key: run.originalObjectKey,
-    sha256: run.originalSha256,
-    bytes: run.originalBytes,
-  },
-  { kind: "samples", key: run.sampleObjectKey, sha256: run.sampleSha256, bytes: run.sampleBytes },
-];
-
-const runFilesOf = (
-  run: StoredRunObjects,
-  sizeOf: (source: FileSource) => number | null,
-): Effect.Effect<
-  { readonly run: RunFiles; readonly missing: ExportFiles["missing"] },
-  InternalError
-> =>
-  Effect.map(runFolder(run.runId), (folder) => {
-    const files: Array<StoredFile> = [];
-    const missing: Array<UnreadableRow> = [];
-    for (const source of sourcesOf(run)) {
-      const bytes = sizeOf(source);
-      if (bytes === null) {
-        missing.push({ table: "run_files", id: `${run.runId}/${source.kind}` });
-      } else {
-        files.push(toFile(folder, source, bytes));
-      }
-    }
-    return { run: { runId: run.runId, startedAt: run.startedAt, folder, files }, missing };
-  });
+/** The files of all runs. */
+export type ExportFiles = ReadonlyArray<RunFiles>;
 
 const NO_SIZES: ReadonlyMap<string, number> = new Map();
 
 /**
- * The files of the runs in the order of `objects`. The user store has the
- * size of a file. A run from before version 13 of the store has no sizes, so
- * the object store then lists them. A key outside the folder of the user
- * never gives a file.
+ * The two files of each run, in the order of `objects`. This is the only
+ * place that decides which files the export has, and it gives each file that
+ * a run names. The user store has the size of a file. A run from before
+ * version 13 of the store has no sizes, so the object store then lists them.
+ * A key outside the folder of the user gets no size, so nothing reads it.
  */
 export const resolveRunFiles = (
   backend: Pick<ExportFilesBackend, "listRunObjectSizes">,
@@ -176,16 +126,35 @@ export const resolveRunFiles = (
       ({ originalBytes, sampleBytes }) => originalBytes === null || sampleBytes === null,
     );
     const listed = isListNeeded ? yield* backend.listRunObjectSizes(userId) : NO_SIZES;
-    const sizeOf = ({ bytes, key }: FileSource): number | null =>
-      Str.startsWith(`${userId}/runs/`)(key) ? (bytes ?? listed.get(key) ?? null) : null;
-    const runs = yield* Effect.forEach(objects, (run) => runFilesOf(run, sizeOf));
-    return {
-      runs: Arr.filter(
-        Arr.map(runs, ({ run: found }) => found),
-        ({ files }) => files.length > 0,
-      ),
-      missing: Arr.flatMap(runs, ({ missing }) => missing),
+    const toFile = (
+      folder: string,
+      kind: ExportedRunFile["kind"],
+      key: string,
+      sha256: string,
+      bytes: number | null,
+    ): StoredFile => {
+      const type = Arr.findFirst(FILE_TYPES, ({ ending }) => Str.endsWith(`.${ending}`)(key));
+      const ending = Option.match(type, { onNone: () => "bin", onSome: (found) => found.ending });
+      return {
+        kind,
+        name: `runs/${folder}/${kind}.${ending}`,
+        sha256,
+        bytes: Str.startsWith(`${userId}/runs/`)(key) ? (bytes ?? listed.get(key) ?? null) : null,
+        ...Option.match(type, { onNone: () => ({}), onSome: ({ format }) => ({ format }) }),
+        key,
+      };
     };
+    return yield* Effect.forEach(objects, (run) =>
+      Effect.map(runFolder(run.runId), (folder) => ({
+        runId: run.runId,
+        startedAt: run.startedAt,
+        folder,
+        files: [
+          toFile(folder, "original", run.originalObjectKey, run.originalSha256, run.originalBytes),
+          toFile(folder, "samples", run.sampleObjectKey, run.sampleSha256, run.sampleBytes),
+        ],
+      })),
+    );
   });
 
 /** Reads the files of the runs of a user. */
@@ -210,7 +179,7 @@ const archivedBytes = (run: RunFiles): number =>
   Arr.reduce(
     run.files,
     manifestRunBytes(run),
-    (sum, { bytes, name }) => sum + zipEntryBytes(name, bytes),
+    (sum, { bytes, name }) => sum + (bytes === null ? 0 : zipEntryBytes(name, bytes)),
   );
 
 /** The runs of each archive, and the runs that fit in none. */
@@ -223,7 +192,7 @@ interface ArchivePlan {
  * Splits the runs, in their order, into archives within the limits. A run
  * above the limit of a shared archive gets an archive of its own.
  */
-export const planArchives = (runs: ReadonlyArray<RunFiles>, limits: ArchiveLimits): ArchivePlan => {
+export const planArchives = (runs: ExportFiles, limits: ArchiveLimits): ArchivePlan => {
   const parts: Array<Array<RunFiles>> = [];
   const oversized: Array<OversizedRun> = [];
   let bytes = 0;
@@ -239,7 +208,7 @@ export const planArchives = (runs: ReadonlyArray<RunFiles>, limits: ArchiveLimit
     } else {
       oversized.push({
         runId: run.runId,
-        bytes: Arr.reduce(run.files, 0, (sum, file) => sum + file.bytes),
+        bytes: Arr.reduce(run.files, 0, (sum, file) => sum + (file.bytes ?? 0)),
       });
     }
   }
@@ -259,6 +228,7 @@ const zipOf = (
   part: ReadonlyArray<RunFiles>,
   index: number,
 ): Effect.Effect<ZipArchive<InternalError, never>, InternalError> => {
+  // A file without an entry is missing.
   const statuses = new Map<string, FileStatus>();
   const modifiedAtMs = part.at(-1)?.startedAt ?? 0;
   const readme: ZipFile = {
@@ -267,22 +237,28 @@ const zipOf = (
     modifiedAtMs,
     read: Effect.succeed({ path: README_NAME, bytes: README_BYTES }),
   };
+  const toZipFile = (
+    file: StoredFile,
+    size: number,
+    startedAt: number,
+  ): ZipFile<InternalError> => ({
+    path: file.name,
+    size,
+    modifiedAtMs: startedAt,
+    read: Effect.gen(function* () {
+      const bytes = yield* getRunObject(file.key);
+      if (bytes === null) {
+        return null;
+      }
+      const isIntact = bytes.byteLength === size && (yield* hashOf(bytes)) === file.sha256;
+      statuses.set(file.name, isIntact ? "intact" : "damaged");
+      return { path: isIntact ? file.name : `${file.name}.damaged`, bytes };
+    }),
+  });
   const files = Arr.flatMap(part, (run) =>
-    Arr.map(run.files, (file): ZipFile<InternalError> => ({
-      path: file.name,
-      size: file.bytes,
-      modifiedAtMs: run.startedAt,
-      read: Effect.gen(function* () {
-        const bytes = yield* getRunObject(file.key);
-        if (bytes === null) {
-          statuses.set(file.name, "missing");
-          return null;
-        }
-        const isIntact = bytes.byteLength === file.bytes && (yield* hashOf(bytes)) === file.sha256;
-        statuses.set(file.name, isIntact ? "intact" : "damaged");
-        return { path: isIntact ? file.name : `${file.name}.damaged`, bytes };
-      }),
-    })),
+    Arr.flatMap(run.files, (file) =>
+      file.bytes === null ? [] : [toZipFile(file, file.bytes, run.startedAt)],
+    ),
   );
   const manifest: ZipFile = {
     path: manifestName(index),
@@ -306,7 +282,7 @@ export interface ArchiveList {
 }
 
 /** The list of archives with the size of each one. It reads no object. */
-export const listArchives = ({ runs }: ExportFiles): Effect.Effect<ArchiveList, InternalError> => {
+export const listArchives = (runs: ExportFiles): Effect.Effect<ArchiveList, InternalError> => {
   const { oversized, parts } = planArchives(runs, ARCHIVE_LIMITS);
   return Effect.map(
     Effect.forEach(parts, (part, index) =>
@@ -339,7 +315,7 @@ export const openArchive = (
   index: number,
 ): Effect.Effect<ArchiveDownload, NotFoundError | InternalError> =>
   Effect.gen(function* () {
-    const { parts } = planArchives((yield* readRunFiles(backend, userId)).runs, ARCHIVE_LIMITS);
+    const { parts } = planArchives(yield* readRunFiles(backend, userId), ARCHIVE_LIMITS);
     const part = parts[index];
     if (part === undefined) {
       return yield* new NotFoundError({ message: `Archive ${index} does not exist.` });

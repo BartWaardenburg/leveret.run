@@ -96,19 +96,22 @@ const untrimmed = (summary: OriginalRunSummary): UntrimmedRunSummary => ({
   ...optional("efficiencyWPerBpm", summary.efficiencyWPerBpm),
 });
 
-const toContractFile = ({
-  bytes,
-  format,
-  kind,
-  name,
-  sha256,
-}: ExportedRunFile): ExportedRunFile => ({
-  kind,
-  name,
-  sha256,
-  bytes,
-  ...(format === undefined ? {} : { format }),
-});
+/** The files of a run whose size is known. `lostFiles` names the others. */
+const toContractFiles = ({ files }: ExportFiles[number]): ReadonlyArray<ExportedRunFile> =>
+  Arr.flatMap(files, ({ bytes, format, kind, name, sha256 }) =>
+    bytes === null
+      ? []
+      : [{ kind, name, sha256, bytes, ...(format === undefined ? {} : { format }) }],
+  );
+
+/** The files that are gone and whose size the store does not have. */
+const lostFiles = (runs: ExportFiles): ReadonlyArray<UnreadableRow> =>
+  Arr.flatMap(runs, ({ files, runId }) =>
+    Arr.map(
+      Arr.filter(files, ({ bytes }) => bytes === null),
+      ({ kind }) => ({ table: "run_files", id: `${runId}/${kind}` }),
+    ),
+  );
 
 type RunColumns = ExportRows["runColumns"]["items"][number];
 
@@ -132,11 +135,8 @@ const byId = <A extends { readonly id: string }>({
   items,
 }: StoredList<A>): ReadonlyMap<string, A> => new Map(Arr.map(items, (item) => [item.id, item]));
 
-const checkRuns = (
-  { rows, runs }: ExportSource,
-  { runs: runFiles }: ExportFiles,
-): Checked<ExportedRun> => {
-  const filesOf = new Map(Arr.map(runFiles, (run) => [run.runId, run.files]));
+const checkRuns = ({ rows, runs }: ExportSource, files: ExportFiles): Checked<ExportedRun> => {
+  const filesOf = new Map(Arr.map(files, (run) => [run.runId, toContractFiles(run)]));
   const effortsOf = Arr.groupBy(rows.bestEfforts.items, ({ parentId }) => parentId);
   const stepsOf = Arr.groupBy(rows.stepResults.items, ({ parentId }) => parentId);
   const columnsOf = byId(rows.runColumns);
@@ -146,7 +146,7 @@ const checkRuns = (
       ? null
       : {
           ...toRunSummary(run),
-          files: Arr.map(filesOf.get(run.id) ?? [], toContractFile),
+          files: filesOf.get(run.id) ?? [],
           ...childKey("stepResults", stepsOf[run.id]),
           ...childKey("bestEfforts", effortsOf[run.id]),
           ...ownKeys(run, columns),
@@ -235,7 +235,7 @@ export const toExportDocument = (
       ...childrenOutside("run_step_results", rows.stepResults, runs.values),
       ...childrenOutside("run_best_powers", rows.bestPowers, runs.values),
       ...childrenOutside("best_efforts", rows.bestEfforts, runs.values),
-      ...files.missing,
+      ...lostFiles(files),
       ...shoes.unreadable,
       ...routes.unreadable,
       ...stretches.unreadable,

@@ -65,8 +65,8 @@ describe("the limits of an export archive", () => {
       const objects = Arr.map(Arr.range(1, 3), (index) =>
         storedRun(Str.repeat(index)("r"), 1000, index),
       );
-      const { runs } = yield* filesOf(objects);
-      const { archives } = yield* listArchives({ runs, missing: [] });
+      const runs = yield* filesOf(objects);
+      const { archives } = yield* listArchives(runs);
       const size = archives[0]?.bytes ?? 0;
       expect(size).toBeGreaterThan(3000);
       const parts = (bytes: number) =>
@@ -95,9 +95,7 @@ describe("the limits of an export archive", () => {
 
   it.effect("split by the number of runs, in the order of the runs", () =>
     Effect.gen(function* () {
-      const { runs } = yield* filesOf(
-        Arr.map(Arr.range(1, 5), (index) => storedRun(`r-${index}`, 1)),
-      );
+      const runs = yield* filesOf(Arr.map(Arr.range(1, 5), (index) => storedRun(`r-${index}`, 1)));
       const { parts } = planArchives(runs, { ...NO_LIMIT, runs: 2 });
       expect(Arr.map(parts, (part) => Arr.map(part, ({ runId }) => runId))).toEqual([
         ["r-1", "r-2"],
@@ -109,7 +107,7 @@ describe("the limits of an export archive", () => {
 
   it.effect("give a large run its own archive, and name a run that no ZIP file can hold", () =>
     Effect.gen(function* () {
-      const { runs } = yield* filesOf([
+      const runs = yield* filesOf([
         storedRun("small-1", 10),
         storedRun("large", 5000),
         storedRun("too-large", MAX_ZIP_BYTES),
@@ -122,7 +120,7 @@ describe("the limits of an export archive", () => {
         ["small-2"],
       ]);
       expect(oversized).toEqual([{ runId: "too-large", bytes: MAX_ZIP_BYTES }]);
-      expect(yield* listArchives({ runs, missing: [] })).toMatchObject({
+      expect(yield* listArchives(runs)).toMatchObject({
         oversizedRuns: [{ runId: "too-large", bytes: MAX_ZIP_BYTES }],
       });
     }),
@@ -130,8 +128,8 @@ describe("the limits of an export archive", () => {
 
   it.effect("name no run as too large when each run fits", () =>
     Effect.gen(function* () {
-      const { runs } = yield* filesOf([storedRun("r-1", 10)]);
-      expect(yield* listArchives({ runs, missing: [] })).not.toHaveProperty("oversizedRuns");
+      const runs = yield* filesOf([storedRun("r-1", 10)]);
+      expect(yield* listArchives(runs)).not.toHaveProperty("oversizedRuns");
     }),
   );
 });

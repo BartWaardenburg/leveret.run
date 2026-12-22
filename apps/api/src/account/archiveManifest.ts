@@ -14,18 +14,23 @@ import * as Str from "effect/String";
 /**
  * What the archive holds for a file. `damaged` bytes do not match the stored
  * hash, and their file name ends with `.damaged`. A `missing` file is not in
- * the object store.
+ * the folder of the user in the object store.
  */
 const FileStatus = Schema.Literals(["intact", "damaged", "missing"]);
 
 export type FileStatus = typeof FileStatus.Type;
+
+/** A file in the list. `bytes` is `null` for a missing file whose size the store does not have. */
+interface ManifestFile extends Omit<ExportedRunFile, "bytes"> {
+  readonly bytes: number | null;
+}
 
 /** A run in the list of files. */
 interface ManifestRun {
   readonly runId: string;
   readonly folder: string;
   readonly startedAt: number;
-  readonly files: ReadonlyArray<ExportedRunFile>;
+  readonly files: ReadonlyArray<ManifestFile>;
 }
 
 const MANIFEST_VERSION = 1;
@@ -40,31 +45,36 @@ const ManifestLine = Schema.fromJsonString(
   Schema.Struct({
     runId: Schema.String,
     folder: Schema.String,
-    startedAt: Schema.String,
+    /** Absent when the stored start is no date. */
+    startedAt: Schema.optionalKey(Schema.String),
     files: Schema.Array(
       Schema.Struct({
         name: Schema.String,
         kind: Schema.String,
         format: Schema.optionalKey(Schema.String),
         sha256: Schema.String,
-        bytes: Schema.Finite,
+        /** Absent for a missing file whose size the store does not have. */
+        bytes: Schema.optionalKey(Schema.Finite),
         status: FileStatus,
       }),
     ),
   }),
 );
 
-const runLine = (run: ManifestRun, statusOf: (file: ExportedRunFile) => FileStatus): string =>
+const runLine = (run: ManifestRun, statusOf: (file: ManifestFile) => FileStatus): string =>
   Schema.encodeOption(ManifestLine)({
     runId: run.runId,
     folder: run.folder,
-    startedAt: DateTime.formatIso(DateTime.makeUnsafe(run.startedAt)),
+    ...Option.match(DateTime.make(run.startedAt), {
+      onNone: () => ({}),
+      onSome: (moment) => ({ startedAt: DateTime.formatIso(moment) }),
+    }),
     files: Arr.map(run.files, (file) => ({
       name: file.name,
       kind: file.kind,
       ...(file.format === undefined ? {} : { format: file.format }),
       sha256: file.sha256,
-      bytes: file.bytes,
+      ...(file.bytes === null ? {} : { bytes: file.bytes }),
       status: statusOf(file),
     })),
     // Texts and finite numbers always encode.
@@ -82,7 +92,7 @@ export const manifestRunBytes = (run: ManifestRun): number =>
 /** The list of files. Each line has the length that `manifestRunBytes` tells. */
 export const manifestBytes = (
   runs: ReadonlyArray<ManifestRun>,
-  statusOf: (file: ExportedRunFile) => FileStatus,
+  statusOf: (file: ManifestFile) => FileStatus,
 ): Uint8Array => {
   const lines = Arr.map(runs, (run, index) => {
     const line = `${runLine(run, statusOf)}${index === runs.length - 1 ? "" : ","}`;

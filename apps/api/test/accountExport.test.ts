@@ -114,12 +114,12 @@ const Manifest = Schema.fromJsonString(
       Schema.Struct({
         runId: Schema.String,
         folder: Schema.String,
-        startedAt: Schema.String,
+        startedAt: Schema.optionalKey(Schema.String),
         files: Schema.Array(
           Schema.Struct({
             name: Schema.String,
             sha256: Schema.String,
-            bytes: Schema.Finite,
+            bytes: Schema.optionalKey(Schema.Finite),
             status: Schema.String,
           }),
         ),
@@ -257,6 +257,56 @@ describe("the files of the account export", () => {
     }).pipe(Effect.scoped),
   );
 
+  for (const isListed of [true, false]) {
+    it.effect(`names each lost file of a run, with a stored size: ${isListed}`, () =>
+      Effect.gen(function* () {
+        const { archives, call, download, exported, objects, sql } = yield* openApi();
+        yield* addThreeRuns(call);
+        const { runs } = yield* exported;
+        const lost = Arr.filter(runs, ({ id }) => id !== "run-1");
+        expect(lost).toHaveLength(2);
+        const [one, both] = lost;
+        if (!isListed) {
+          // Runs from before version 13 of the store have no sizes.
+          yield* Effect.orDie(sql.exec("DELETE FROM run_files"));
+        }
+        const keys = [...objects.keys()];
+        const isLost = (key: string): boolean =>
+          Str.includes(`/${both?.id}/`)(key) ||
+          (Str.includes(`/${one?.id}/`)(key) && Str.includes("/original.")(key));
+        const lostKeys = Arr.filter(keys, isLost);
+        expect(lostKeys).toHaveLength(3);
+        for (const key of lostKeys) {
+          objects.delete(key);
+        }
+
+        expect(Arr.map((yield* archives(FULL)).archives, ({ runCount }) => runCount)).toEqual([3]);
+        const { files } = yield* download(FULL, 0);
+        const manifest = yield* manifestOf(files);
+        const statusOf = new Map(
+          Arr.map(manifest.runs, (run) => [run.runId, Arr.map(run.files, ({ status }) => status)]),
+        );
+        expect(statusOf).toEqual(
+          new Map([
+            ["run-1", ["intact", "intact"]],
+            [one?.id, ["missing", "intact"]],
+            [both?.id, ["missing", "missing"]],
+          ]),
+        );
+        // A size stands in the list only when the store has it.
+        const lostSizes = Arr.flatMap(manifest.runs, (run) =>
+          Arr.filter(run.files, ({ status }) => status === "missing"),
+        );
+        expect(Arr.every(lostSizes, ({ bytes }) => (bytes !== undefined) === isListed)).toBe(true);
+        // The document has the file with its size, or names it.
+        const document = yield* exported;
+        const listed = Arr.flatMap(document.runs, (run) => run.files ?? []);
+        expect(listed.length + (document.unreadable?.length ?? 0)).toBe(6);
+        expect(document.unreadable).toHaveLength(isListed ? 0 : 3);
+      }).pipe(Effect.scoped),
+    );
+  }
+
   it.effect("never gives changed bytes under the name of a good file", () =>
     Effect.gen(function* () {
       const { call, download, objects } = yield* openApi();
@@ -361,10 +411,18 @@ describe("the files of the account export", () => {
       });
       objects.set(input.sampleObjectKey, Uint8Array.of(9));
       yield* Effect.orDie(recordRun(otherSql, input));
+      yield* Effect.orDie(
+        otherSql.exec("INSERT INTO run_files VALUES (?, ?, ?, 'kept', NULL)", [
+          stolen,
+          objects.get(stolen)?.byteLength ?? 0,
+          input.originalSha256,
+        ]),
+      );
       expect((yield* archives(OTHER)).archives).toHaveLength(1);
       const { files } = yield* download(OTHER, 0);
       expect([...files.keys()]).toEqual(["README.txt", "runs/run-1/samples.bin", "files-1.json"]);
       expect(files.get("runs/run-1/samples.bin")).toEqual(Uint8Array.of(9));
+      expect((yield* statusesOf(files)).get("runs/run-1/original.lvrr")).toBe("missing");
       expect((yield* exportedBy(OTHER)).unreadable).toEqual([
         { table: "run_files", id: "run-1/original" },
       ]);
@@ -595,6 +653,12 @@ describe("the content of the account export", () => {
     { table: "runs", set: "signature_64 = '{' WHERE id = 'run-1'", id: "run-1" },
     { table: "runs", set: "race_choice = 'maybe' WHERE id = 'run-1'", id: "run-1" },
     { table: "runs", set: "effort = 99 WHERE id = 'run-1'", id: "run-1" },
+    { table: "runs", set: "started_at = 9000000000000000 WHERE id = 'run-1'", id: "run-1" },
+    {
+      table: "runs",
+      set: "started_at = -9000000000000000, local_date = NULL WHERE id = 'run-1'",
+      id: "run-1",
+    },
     { table: "run_step_results", set: "kind = 'jump'", id: "run-1/0" },
     { table: "shoes", set: "default_families = '{'" },
     { table: "routes", set: "control_points = '{'" },
