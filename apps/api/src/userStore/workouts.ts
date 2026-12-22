@@ -10,8 +10,9 @@ import {
   MAX_WORKOUT_NAME_LENGTH,
   MAX_WORKOUT_STEPS,
   type PutWorkoutRequest,
-  type SavedWorkout,
+  SavedWorkout,
 } from "@leveret/contract/Workouts";
+import { extentProblem } from "@leveret/workouts/Limits";
 import { structureName } from "@leveret/workouts/Name";
 import { countSteps } from "@leveret/workouts/Steps";
 import * as Arr from "effect/Array";
@@ -30,7 +31,13 @@ import {
   type UserStoreMigrationError,
   type UserStoreSql,
 } from "./schema.ts";
-import { decodeRow, incrementChangeSeq, migrateStore, readTimeZone } from "./store.ts";
+import {
+  decodeRow,
+  incrementChangeSeq,
+  migrateStore,
+  readableRows,
+  readTimeZone,
+} from "./store.ts";
 
 /** The JSON text of a workout in a column. */
 export const WorkoutJson = Schema.fromJsonString(Workout);
@@ -48,16 +55,19 @@ const RawWorkoutRow = Schema.Struct({
 
 const IdRow = Schema.Struct({ id: Schema.String });
 
-const toSavedWorkout = (row: typeof RawWorkoutRow.Type): SavedWorkout => ({
-  id: row.id,
-  workout: row.document,
-  templateId: row.template_id,
-  autoName: row.auto_name !== 0,
-  revision: row.revision,
-  updatedAt: row.updated_at,
-  deleted: row.deleted_at !== null,
-  changeSeq: row.change_seq,
-});
+const decodeWorkout = (raw: unknown): Effect.Effect<SavedWorkout, UserStoreError> =>
+  Effect.flatMap(decodeRow(RawWorkoutRow, "workouts.row", raw), (row) =>
+    decodeRow(Schema.toType(SavedWorkout), "workouts.document", {
+      id: row.id,
+      workout: row.document,
+      ...(row.template_id === null ? {} : { templateId: row.template_id }),
+      autoName: row.auto_name !== 0,
+      revision: row.revision,
+      updatedAt: row.updated_at,
+      deleted: row.deleted_at !== null,
+      changeSeq: row.change_seq,
+    }),
+  );
 
 /** Reads one saved workout, also a deleted one. */
 export const readWorkout = <R>(
@@ -66,9 +76,7 @@ export const readWorkout = <R>(
 ): Effect.Effect<SavedWorkout | null, UserStoreError, R> =>
   Effect.gen(function* () {
     const first = Arr.head(yield* sql.exec("SELECT * FROM workouts WHERE id = ?", [id]));
-    return Option.isNone(first)
-      ? null
-      : toSavedWorkout(yield* decodeRow(RawWorkoutRow, "readWorkout", first.value));
+    return Option.isNone(first) ? null : yield* decodeWorkout(first.value);
   });
 
 /** Lists the saved workouts, the latest change first. */
@@ -82,9 +90,7 @@ export const listWorkouts = <R>(
       `SELECT * FROM workouts ${includeDeleted ? "" : "WHERE deleted_at IS NULL"}
        ORDER BY updated_at DESC, id ASC`,
     );
-    return yield* Effect.forEach(rows, (raw) =>
-      Effect.map(decodeRow(RawWorkoutRow, "listWorkouts", raw), toSavedWorkout),
-    );
+    return yield* readableRows(rows, decodeWorkout);
   });
 
 const invalid = (message: string): PlanWriteError =>
@@ -109,7 +115,7 @@ const limitProblem = (id: string, workout: Workout): string | null => {
   }
   return countSteps(workout.elements) > MAX_WORKOUT_STEPS
     ? `A workout has at most ${MAX_WORKOUT_STEPS} steps after the repeats.`
-    : null;
+    : extentProblem(workout);
 };
 
 /** Checks a workout and returns its JSON text. */
@@ -172,17 +178,20 @@ const refreshScheduledRuns = <R>(
 /** The content of a workout write after the automatic name and the kept template. */
 interface WorkoutContent {
   readonly workout: Workout;
-  readonly templateId: string | null;
+  readonly templateId?: string;
   readonly autoName: boolean;
 }
 
-const contentOf = (request: PutWorkoutRequest, stored: SavedWorkout | null): WorkoutContent => ({
-  workout: request.autoName
-    ? { ...request.workout, name: structureName(request.workout) }
-    : request.workout,
-  templateId: request.templateId === undefined ? (stored?.templateId ?? null) : request.templateId,
-  autoName: request.autoName,
-});
+const contentOf = (request: PutWorkoutRequest, stored: SavedWorkout | null): WorkoutContent => {
+  const templateId = request.templateId ?? stored?.templateId;
+  return {
+    workout: request.autoName
+      ? { ...request.workout, name: structureName(request.workout) }
+      : request.workout,
+    ...(templateId === undefined ? {} : { templateId }),
+    autoName: request.autoName,
+  };
+};
 
 const isSameContent = (content: WorkoutContent, stored: SavedWorkout): boolean =>
   !stored.deleted &&
@@ -220,7 +229,7 @@ const writeWorkout = <R>(
         content.workout.name,
         content.workout.family,
         json,
-        content.templateId,
+        content.templateId ?? null,
         content.autoName ? 1 : 0,
         revision,
         nowMs,
@@ -228,18 +237,25 @@ const writeWorkout = <R>(
         changeSeq,
       ],
     );
-    return { id, ...content, revision, updatedAt: nowMs, deleted: false, changeSeq };
+    return yield* decodeRow(Schema.toType(SavedWorkout), "putWorkout.answer", {
+      id,
+      ...content,
+      revision,
+      updatedAt: nowMs,
+      deleted: false,
+      changeSeq,
+    });
   });
 
 /** Refuses a write from another revision, and a new workout above the limit. */
 const assertWritable = <R>(
   sql: UserStoreSql<R>,
   id: string,
-  baseRevision: number | null,
+  baseRevision: number | undefined,
   stored: SavedWorkout | null,
 ): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
   Effect.gen(function* () {
-    if (baseRevision !== (stored?.revision ?? null)) {
+    if (baseRevision !== stored?.revision) {
       return yield* conflict(id);
     }
     if (stored === null || stored.deleted) {
@@ -274,19 +290,28 @@ export const putWorkout = <R>(
 
 /**
  * Marks a workout as deleted. A scheduled run keeps its snapshot. A repeat
- * gives the same answer, and a workout that never existed gives `null`.
+ * gives the same answer, and a workout that never existed gives `null`. A
+ * repeat after a restore names an old revision and conflicts.
  */
 export const deleteWorkout = <R>(
   sql: UserStoreSql<R>,
   id: string,
+  baseRevision: number,
   nowMs: number,
-): Effect.Effect<DeleteEntityResult | null, UserStoreError | UserStoreMigrationError, R> =>
+): Effect.Effect<
+  DeleteEntityResult | null,
+  PlanWriteError | UserStoreError | UserStoreMigrationError,
+  R
+> =>
   sql.transaction(
     Effect.gen(function* () {
       yield* migrateStore(sql);
       const stored = yield* readWorkout(sql, id);
       if (stored === null || stored.deleted) {
         return stored === null ? null : { deletedId: id, changeSeq: stored.changeSeq };
+      }
+      if (stored.revision !== baseRevision) {
+        return yield* conflict(id);
       }
       const changeSeq = yield* incrementChangeSeq(sql);
       yield* sql.exec(

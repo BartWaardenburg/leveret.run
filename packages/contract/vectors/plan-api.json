@@ -1,0 +1,3094 @@
+{
+  "createWorkout": {
+    "request": {
+      "workout": {
+        "version": 1,
+        "id": "w-1",
+        "name": "Mine",
+        "family": "reps",
+        "elements": [
+          {
+            "type": "repeat",
+            "count": 2,
+            "steps": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Threshold",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 240
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 100,
+                  "highPct": 100
+                }
+              },
+              {
+                "type": "step",
+                "kind": "recovery",
+                "name": "Recovery",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 120
+                },
+                "target": {
+                  "type": "none"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "autoName": true,
+      "templateId": "reps-threshold"
+    },
+    "response": {
+      "version": 1,
+      "workout": {
+        "id": "w-1",
+        "workout": {
+          "version": 1,
+          "id": "w-1",
+          "name": "2 x 4 min threshold",
+          "family": "reps",
+          "elements": [
+            {
+              "type": "repeat",
+              "count": 2,
+              "steps": [
+                {
+                  "type": "step",
+                  "kind": "work",
+                  "name": "Threshold",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 240
+                  },
+                  "target": {
+                    "type": "percentCp",
+                    "lowPct": 100,
+                    "highPct": 100
+                  }
+                },
+                {
+                  "type": "step",
+                  "kind": "recovery",
+                  "name": "Recovery",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 120
+                  },
+                  "target": {
+                    "type": "none"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "templateId": "reps-threshold",
+        "autoName": true,
+        "revision": 1,
+        "updatedAt": 1797843600000,
+        "deleted": false,
+        "changeSeq": 4
+      },
+      "updatedScheduledRunIds": []
+    }
+  },
+  "createWorkoutWithoutTemplate": {
+    "request": {
+      "workout": {
+        "version": 1,
+        "id": "w-2",
+        "name": "Mine",
+        "family": "reps",
+        "elements": [
+          {
+            "type": "repeat",
+            "count": 1,
+            "steps": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Threshold",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 240
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 100,
+                  "highPct": 100
+                }
+              },
+              {
+                "type": "step",
+                "kind": "recovery",
+                "name": "Recovery",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 120
+                },
+                "target": {
+                  "type": "none"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "autoName": false
+    },
+    "response": {
+      "version": 1,
+      "workout": {
+        "id": "w-2",
+        "workout": {
+          "version": 1,
+          "id": "w-2",
+          "name": "Mine",
+          "family": "reps",
+          "elements": [
+            {
+              "type": "repeat",
+              "count": 1,
+              "steps": [
+                {
+                  "type": "step",
+                  "kind": "work",
+                  "name": "Threshold",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 240
+                  },
+                  "target": {
+                    "type": "percentCp",
+                    "lowPct": 100,
+                    "highPct": 100
+                  }
+                },
+                {
+                  "type": "step",
+                  "kind": "recovery",
+                  "name": "Recovery",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 120
+                  },
+                  "target": {
+                    "type": "none"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "autoName": false,
+        "revision": 1,
+        "updatedAt": 1797843600000,
+        "deleted": false,
+        "changeSeq": 5
+      },
+      "updatedScheduledRunIds": []
+    }
+  },
+  "scheduleRun": {
+    "request": {
+      "date": "2026-12-22",
+      "source": {
+        "type": "saved",
+        "workoutId": "w-1"
+      },
+      "status": "planned",
+      "routeId": "route_1"
+    },
+    "response": {
+      "version": 1,
+      "run": {
+        "id": "s-1",
+        "date": "2026-12-22",
+        "source": {
+          "type": "saved",
+          "workoutId": "w-1"
+        },
+        "workout": {
+          "version": 1,
+          "id": "w-1",
+          "name": "2 x 4 min threshold",
+          "family": "reps",
+          "elements": [
+            {
+              "type": "repeat",
+              "count": 2,
+              "steps": [
+                {
+                  "type": "step",
+                  "kind": "work",
+                  "name": "Threshold",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 240
+                  },
+                  "target": {
+                    "type": "percentCp",
+                    "lowPct": 100,
+                    "highPct": 100
+                  }
+                },
+                {
+                  "type": "step",
+                  "kind": "recovery",
+                  "name": "Recovery",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 120
+                  },
+                  "target": {
+                    "type": "none"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "workoutRevision": 1,
+        "routeId": "route_1",
+        "status": "planned",
+        "revision": 1,
+        "updatedAt": 1797843600000,
+        "changeSeq": 6,
+        "steps": [
+          {
+            "name": "Threshold 1 of 2",
+            "kind": "work",
+            "end": {
+              "type": "time",
+              "seconds": 240
+            },
+            "target": {
+              "type": "power",
+              "minWatts": 300,
+              "maxWatts": 300
+            }
+          },
+          {
+            "name": "Recovery 1 of 2",
+            "kind": "recovery",
+            "end": {
+              "type": "time",
+              "seconds": 120
+            },
+            "target": {
+              "type": "none"
+            }
+          },
+          {
+            "name": "Threshold 2 of 2",
+            "kind": "work",
+            "end": {
+              "type": "time",
+              "seconds": 240
+            },
+            "target": {
+              "type": "power",
+              "minWatts": 300,
+              "maxWatts": 300
+            }
+          },
+          {
+            "name": "Recovery 2 of 2",
+            "kind": "recovery",
+            "end": {
+              "type": "time",
+              "seconds": 120
+            },
+            "target": {
+              "type": "none"
+            }
+          }
+        ],
+        "totals": {
+          "seconds": 720,
+          "distanceM": 2400,
+          "load": 16.6
+        }
+      }
+    }
+  },
+  "scheduleTemplate": {
+    "request": {
+      "date": "2026-12-21",
+      "source": {
+        "type": "template",
+        "templateId": "easy",
+        "values": {
+          "minutes": 40
+        }
+      },
+      "status": "planned"
+    },
+    "response": {
+      "version": 1,
+      "run": {
+        "id": "s-2",
+        "date": "2026-12-21",
+        "source": {
+          "type": "template",
+          "templateId": "easy",
+          "values": {
+            "minutes": 40
+          }
+        },
+        "workout": {
+          "version": 1,
+          "id": "easy~minutes=40",
+          "name": "40 min easy",
+          "family": "easy",
+          "elements": [
+            {
+              "type": "step",
+              "kind": "work",
+              "name": "Easy",
+              "end": {
+                "type": "seconds",
+                "seconds": 2400
+              },
+              "target": {
+                "type": "percentCp",
+                "lowPct": 68,
+                "highPct": 78
+              }
+            }
+          ]
+        },
+        "status": "planned",
+        "revision": 1,
+        "updatedAt": 1797843600000,
+        "changeSeq": 7,
+        "steps": [
+          {
+            "name": "Easy",
+            "kind": "work",
+            "end": {
+              "type": "time",
+              "seconds": 2400
+            },
+            "target": {
+              "type": "power",
+              "minWatts": 204,
+              "maxWatts": 234
+            }
+          }
+        ],
+        "totals": {
+          "seconds": 2400,
+          "distanceM": 8000,
+          "load": 35.5
+        }
+      }
+    }
+  },
+  "changeWorkout": {
+    "request": {
+      "workout": {
+        "version": 1,
+        "id": "w-1",
+        "name": "Mine",
+        "family": "reps",
+        "elements": [
+          {
+            "type": "repeat",
+            "count": 3,
+            "steps": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Threshold",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 240
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 100,
+                  "highPct": 100
+                }
+              },
+              {
+                "type": "step",
+                "kind": "recovery",
+                "name": "Recovery",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 120
+                },
+                "target": {
+                  "type": "none"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "autoName": true,
+      "baseRevision": 1
+    },
+    "response": {
+      "version": 1,
+      "workout": {
+        "id": "w-1",
+        "workout": {
+          "version": 1,
+          "id": "w-1",
+          "name": "3 x 4 min threshold",
+          "family": "reps",
+          "elements": [
+            {
+              "type": "repeat",
+              "count": 3,
+              "steps": [
+                {
+                  "type": "step",
+                  "kind": "work",
+                  "name": "Threshold",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 240
+                  },
+                  "target": {
+                    "type": "percentCp",
+                    "lowPct": 100,
+                    "highPct": 100
+                  }
+                },
+                {
+                  "type": "step",
+                  "kind": "recovery",
+                  "name": "Recovery",
+                  "end": {
+                    "type": "seconds",
+                    "seconds": 120
+                  },
+                  "target": {
+                    "type": "none"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "templateId": "reps-threshold",
+        "autoName": true,
+        "revision": 2,
+        "updatedAt": 1797843600000,
+        "deleted": false,
+        "changeSeq": 8
+      },
+      "updatedScheduledRunIds": ["s-1"]
+    }
+  },
+  "linkRun": {
+    "request": {
+      "date": "2026-12-21",
+      "source": {
+        "type": "template",
+        "templateId": "easy",
+        "values": {
+          "minutes": 40
+        }
+      },
+      "status": "planned",
+      "baseRevision": 1,
+      "link": {
+        "type": "run",
+        "runId": "run-1"
+      }
+    },
+    "response": {
+      "version": 1,
+      "run": {
+        "id": "s-2",
+        "date": "2026-12-21",
+        "source": {
+          "type": "template",
+          "templateId": "easy",
+          "values": {
+            "minutes": 40
+          }
+        },
+        "workout": {
+          "version": 1,
+          "id": "easy~minutes=40",
+          "name": "40 min easy",
+          "family": "easy",
+          "elements": [
+            {
+              "type": "step",
+              "kind": "work",
+              "name": "Easy",
+              "end": {
+                "type": "seconds",
+                "seconds": 2400
+              },
+              "target": {
+                "type": "percentCp",
+                "lowPct": 68,
+                "highPct": 78
+              }
+            }
+          ]
+        },
+        "status": "done",
+        "runId": "run-1",
+        "revision": 2,
+        "updatedAt": 1797843600000,
+        "changeSeq": 9,
+        "steps": [
+          {
+            "name": "Easy",
+            "kind": "work",
+            "end": {
+              "type": "time",
+              "seconds": 2400
+            },
+            "target": {
+              "type": "power",
+              "minWatts": 204,
+              "maxWatts": 234
+            }
+          }
+        ],
+        "totals": {
+          "seconds": 2400,
+          "distanceM": 8000,
+          "load": 35.5
+        }
+      }
+    }
+  },
+  "writeBatch": {
+    "request": {
+      "operations": [
+        {
+          "type": "put",
+          "id": "s-3",
+          "run": {
+            "date": "2026-12-23",
+            "source": {
+              "type": "saved",
+              "workoutId": "w-1"
+            },
+            "status": "planned"
+          }
+        },
+        {
+          "type": "put",
+          "id": "s-1",
+          "run": {
+            "date": "2026-12-24",
+            "source": {
+              "type": "saved",
+              "workoutId": "w-1"
+            },
+            "status": "planned",
+            "baseRevision": 2,
+            "routeId": "route_1",
+            "link": {
+              "type": "none"
+            }
+          }
+        },
+        {
+          "type": "delete",
+          "id": "s-4",
+          "baseRevision": 1
+        }
+      ]
+    },
+    "response": {
+      "version": 1,
+      "runs": [
+        {
+          "id": "s-3",
+          "date": "2026-12-23",
+          "source": {
+            "type": "saved",
+            "workoutId": "w-1"
+          },
+          "workout": {
+            "version": 1,
+            "id": "w-1",
+            "name": "3 x 4 min threshold",
+            "family": "reps",
+            "elements": [
+              {
+                "type": "repeat",
+                "count": 3,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Threshold",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 240
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 100,
+                      "highPct": 100
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Recovery",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 120
+                    },
+                    "target": {
+                      "type": "none"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "workoutRevision": 2,
+          "status": "planned",
+          "revision": 1,
+          "updatedAt": 1797843600000,
+          "changeSeq": 10,
+          "steps": [
+            {
+              "name": "Threshold 1 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 1 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 2 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 2 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 3 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 3 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 1080,
+            "distanceM": 3600,
+            "load": 24.9
+          }
+        },
+        {
+          "id": "s-1",
+          "date": "2026-12-24",
+          "source": {
+            "type": "saved",
+            "workoutId": "w-1"
+          },
+          "workout": {
+            "version": 1,
+            "id": "w-1",
+            "name": "3 x 4 min threshold",
+            "family": "reps",
+            "elements": [
+              {
+                "type": "repeat",
+                "count": 3,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Threshold",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 240
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 100,
+                      "highPct": 100
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Recovery",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 120
+                    },
+                    "target": {
+                      "type": "none"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "workoutRevision": 2,
+          "routeId": "route_1",
+          "status": "planned",
+          "revision": 3,
+          "updatedAt": 1797843600000,
+          "changeSeq": 11,
+          "steps": [
+            {
+              "name": "Threshold 1 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 1 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 2 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 2 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 3 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 3 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 1080,
+            "distanceM": 3600,
+            "load": 24.9
+          }
+        }
+      ],
+      "deletedIds": ["s-4"],
+      "changeSeq": 11
+    }
+  },
+  "listWorkouts": {
+    "response": {
+      "version": 1,
+      "workouts": [
+        {
+          "id": "w-1",
+          "workout": {
+            "version": 1,
+            "id": "w-1",
+            "name": "3 x 4 min threshold",
+            "family": "reps",
+            "elements": [
+              {
+                "type": "repeat",
+                "count": 3,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Threshold",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 240
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 100,
+                      "highPct": 100
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Recovery",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 120
+                    },
+                    "target": {
+                      "type": "none"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "templateId": "reps-threshold",
+          "autoName": true,
+          "revision": 2,
+          "updatedAt": 1797843600000,
+          "deleted": false,
+          "changeSeq": 8
+        },
+        {
+          "id": "w-2",
+          "workout": {
+            "version": 1,
+            "id": "w-2",
+            "name": "Mine",
+            "family": "reps",
+            "elements": [
+              {
+                "type": "repeat",
+                "count": 1,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Threshold",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 240
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 100,
+                      "highPct": 100
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Recovery",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 120
+                    },
+                    "target": {
+                      "type": "none"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "autoName": false,
+          "revision": 1,
+          "updatedAt": 1797843600000,
+          "deleted": false,
+          "changeSeq": 5
+        }
+      ]
+    }
+  },
+  "listCatalogue": {
+    "response": {
+      "version": 1,
+      "cpWatts": 300,
+      "templates": [
+        {
+          "id": "easy",
+          "name": "Easy",
+          "family": "easy",
+          "purpose": "endurance",
+          "params": [
+            {
+              "key": "minutes",
+              "label": "Time",
+              "unit": "min",
+              "min": 20,
+              "max": 120,
+              "step": 5,
+              "default": 45
+            }
+          ],
+          "defaultWorkout": {
+            "version": 1,
+            "id": "easy",
+            "name": "45 min easy",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Easy",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 2700
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 68,
+                  "highPct": 78
+                }
+              }
+            ]
+          },
+          "defaultTotals": {
+            "seconds": 2700,
+            "distanceM": 9000,
+            "load": 40
+          },
+          "defaultSteps": [
+            {
+              "name": "Easy",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 2700
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 204,
+                "maxWatts": 234
+              }
+            }
+          ]
+        },
+        {
+          "id": "recovery",
+          "name": "Recovery",
+          "family": "easy",
+          "purpose": "recovery",
+          "params": [
+            {
+              "key": "minutes",
+              "label": "Time",
+              "unit": "min",
+              "min": 15,
+              "max": 60,
+              "step": 5,
+              "default": 30
+            }
+          ],
+          "defaultWorkout": {
+            "version": 1,
+            "id": "recovery",
+            "name": "30 min recovery",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Recovery",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1800
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 60,
+                  "highPct": 70
+                }
+              }
+            ]
+          },
+          "defaultTotals": {
+            "seconds": 1800,
+            "distanceM": 6000,
+            "load": 21.1
+          },
+          "defaultSteps": [
+            {
+              "name": "Recovery",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 1800
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 180,
+                "maxWatts": 210
+              }
+            }
+          ]
+        },
+        {
+          "id": "long",
+          "name": "Long",
+          "family": "long",
+          "purpose": "endurance",
+          "params": [
+            {
+              "key": "km",
+              "label": "Distance",
+              "unit": "km",
+              "min": 10,
+              "max": 36,
+              "step": 1,
+              "default": 18
+            }
+          ],
+          "defaultWorkout": {
+            "version": 1,
+            "id": "long",
+            "name": "18 km long",
+            "family": "long",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Warm-up",
+                "end": {
+                  "type": "meters",
+                  "meters": 2000
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 65,
+                  "highPct": 75
+                }
+              },
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Long",
+                "end": {
+                  "type": "meters",
+                  "meters": 14000
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 74,
+                  "highPct": 82
+                }
+              },
+              {
+                "type": "step",
+                "kind": "cool-down",
+                "name": "Cool-down",
+                "end": {
+                  "type": "meters",
+                  "meters": 2000
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 60,
+                  "highPct": 72
+                }
+              }
+            ]
+          },
+          "defaultTotals": {
+            "seconds": 5400,
+            "distanceM": 18000,
+            "load": 86.4
+          },
+          "defaultSteps": [
+            {
+              "name": "Warm-up",
+              "kind": "warmUp",
+              "end": {
+                "type": "distance",
+                "meters": 2000
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            },
+            {
+              "name": "Long",
+              "kind": "work",
+              "end": {
+                "type": "distance",
+                "meters": 14000
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 222,
+                "maxWatts": 246
+              }
+            },
+            {
+              "name": "Cool-down",
+              "kind": "coolDown",
+              "end": {
+                "type": "distance",
+                "meters": 2000
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 180,
+                "maxWatts": 216
+              }
+            }
+          ]
+        },
+        {
+          "id": "tempo",
+          "name": "Tempo",
+          "family": "steady_hard",
+          "purpose": "tempo",
+          "params": [
+            {
+              "key": "minutes",
+              "label": "Work",
+              "unit": "min",
+              "min": 10,
+              "max": 60,
+              "step": 5,
+              "default": 20
+            }
+          ],
+          "defaultWorkout": {
+            "version": 1,
+            "id": "tempo",
+            "name": "20 min tempo",
+            "family": "steady_hard",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Warm-up",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 900
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 70,
+                  "highPct": 80
+                }
+              },
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Tempo",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1200
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 88,
+                  "highPct": 92
+                }
+              },
+              {
+                "type": "step",
+                "kind": "cool-down",
+                "name": "Cool-down",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 600
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 65,
+                  "highPct": 75
+                }
+              }
+            ]
+          },
+          "defaultTotals": {
+            "seconds": 2700,
+            "distanceM": 9000,
+            "load": 49.2
+          },
+          "defaultSteps": [
+            {
+              "name": "Warm-up",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 900
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 210,
+                "maxWatts": 240
+              }
+            },
+            {
+              "name": "Tempo",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 1200
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 264,
+                "maxWatts": 276
+              }
+            },
+            {
+              "name": "Cool-down",
+              "kind": "coolDown",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            }
+          ]
+        },
+        {
+          "id": "steady-reps",
+          "name": "Steady reps",
+          "family": "steady_hard",
+          "purpose": "tempo",
+          "params": [
+            {
+              "key": "count",
+              "label": "Reps",
+              "unit": "count",
+              "min": 2,
+              "max": 6,
+              "step": 1,
+              "default": 3
+            },
+            {
+              "key": "workMinutes",
+              "label": "Work",
+              "unit": "min",
+              "min": 5,
+              "max": 20,
+              "step": 1,
+              "default": 10
+            },
+            {
+              "key": "restMinutes",
+              "label": "Rest",
+              "unit": "min",
+              "min": 1,
+              "max": 5,
+              "step": 1,
+              "default": 3
+            }
+          ],
+          "defaultWorkout": {
+            "version": 1,
+            "id": "steady-reps",
+            "name": "3 x 10 min steady",
+            "family": "steady_hard",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Warm-up",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 900
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 70,
+                  "highPct": 80
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 3,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Steady",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 600
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 95,
+                      "highPct": 100
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Recovery",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 180
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 60,
+                      "highPct": 70
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "step",
+                "kind": "cool-down",
+                "name": "Cool-down",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 600
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 65,
+                  "highPct": 75
+                }
+              }
+            ]
+          },
+          "defaultTotals": {
+            "seconds": 3840,
+            "distanceM": 12800,
+            "load": 76.1
+          },
+          "defaultSteps": [
+            {
+              "name": "Warm-up",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 900
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 210,
+                "maxWatts": 240
+              }
+            },
+            {
+              "name": "Steady 1 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 285,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 1 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 180
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 180,
+                "maxWatts": 210
+              }
+            },
+            {
+              "name": "Steady 2 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 285,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 2 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 180
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 180,
+                "maxWatts": 210
+              }
+            },
+            {
+              "name": "Steady 3 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 285,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 3 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 180
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 180,
+                "maxWatts": 210
+              }
+            },
+            {
+              "name": "Cool-down",
+              "kind": "coolDown",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            }
+          ]
+        },
+        {
+          "id": "reps-threshold",
+          "name": "Threshold reps",
+          "family": "reps",
+          "purpose": "threshold",
+          "params": [
+            {
+              "key": "count",
+              "label": "Reps",
+              "unit": "count",
+              "min": 2,
+              "max": 12,
+              "step": 1,
+              "default": 5
+            },
+            {
+              "key": "workMinutes",
+              "label": "Work",
+              "unit": "min",
+              "min": 2,
+              "max": 12,
+              "step": 1,
+              "default": 4
+            },
+            {
+              "key": "restMinutes",
+              "label": "Rest",
+              "unit": "min",
+              "min": 1,
+              "max": 5,
+              "step": 1,
+              "default": 2
+            },
+            {
+              "key": "intensityPct",
+              "label": "Intensity",
+              "unit": "pctCp",
+              "min": 95,
+              "max": 104,
+              "step": 1,
+              "default": 100
+            }
+          ],
+          "defaultWorkout": {
+            "version": 1,
+            "id": "reps-threshold",
+            "name": "5 x 4 min threshold",
+            "family": "reps",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Warm-up",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 600
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 70,
+                  "highPct": 80
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 5,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Threshold",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 240
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 98,
+                      "highPct": 102
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Recovery",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 120
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 65,
+                      "highPct": 75
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "step",
+                "kind": "cool-down",
+                "name": "Cool-down",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 600
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 65,
+                  "highPct": 75
+                }
+              }
+            ]
+          },
+          "defaultTotals": {
+            "seconds": 3000,
+            "distanceM": 10000,
+            "load": 59
+          },
+          "defaultSteps": [
+            {
+              "name": "Warm-up",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 210,
+                "maxWatts": 240
+              }
+            },
+            {
+              "name": "Threshold 1 of 5",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 294,
+                "maxWatts": 306
+              }
+            },
+            {
+              "name": "Recovery 1 of 5",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            },
+            {
+              "name": "Threshold 2 of 5",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 294,
+                "maxWatts": 306
+              }
+            },
+            {
+              "name": "Recovery 2 of 5",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            },
+            {
+              "name": "Threshold 3 of 5",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 294,
+                "maxWatts": 306
+              }
+            },
+            {
+              "name": "Recovery 3 of 5",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            },
+            {
+              "name": "Threshold 4 of 5",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 294,
+                "maxWatts": 306
+              }
+            },
+            {
+              "name": "Recovery 4 of 5",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            },
+            {
+              "name": "Threshold 5 of 5",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 294,
+                "maxWatts": 306
+              }
+            },
+            {
+              "name": "Recovery 5 of 5",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            },
+            {
+              "name": "Cool-down",
+              "kind": "coolDown",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            }
+          ]
+        },
+        {
+          "id": "reps-vo2",
+          "name": "VO2 reps",
+          "family": "reps",
+          "purpose": "vo2",
+          "params": [
+            {
+              "key": "count",
+              "label": "Reps",
+              "unit": "count",
+              "min": 3,
+              "max": 10,
+              "step": 1,
+              "default": 5
+            },
+            {
+              "key": "workSeconds",
+              "label": "Work",
+              "unit": "s",
+              "min": 60,
+              "max": 300,
+              "step": 30,
+              "default": 180
+            },
+            {
+              "key": "restSeconds",
+              "label": "Rest",
+              "unit": "s",
+              "min": 60,
+              "max": 240,
+              "step": 30,
+              "default": 120
+            },
+            {
+              "key": "intensityPct",
+              "label": "Intensity",
+              "unit": "pctCp",
+              "min": 104,
+              "max": 120,
+              "step": 1,
+              "default": 108
+            }
+          ],
+          "defaultWorkout": {
+            "version": 1,
+            "id": "reps-vo2",
+            "name": "5 x 3 min rep",
+            "family": "reps",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Warm-up",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 900
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 70,
+                  "highPct": 80
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 5,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Rep",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 180
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 105,
+                      "highPct": 111
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Rest",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 120
+                    },
+                    "target": {
+                      "type": "none"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "step",
+                "kind": "cool-down",
+                "name": "Cool-down",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 600
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 65,
+                  "highPct": 75
+                }
+              }
+            ]
+          },
+          "defaultTotals": {
+            "seconds": 3000,
+            "distanceM": 10000,
+            "load": 59.6
+          },
+          "defaultSteps": [
+            {
+              "name": "Warm-up",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 900
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 210,
+                "maxWatts": 240
+              }
+            },
+            {
+              "name": "Rep 1 of 5",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 180
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 315,
+                "maxWatts": 333
+              }
+            },
+            {
+              "name": "Rest 1 of 5",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Rep 2 of 5",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 180
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 315,
+                "maxWatts": 333
+              }
+            },
+            {
+              "name": "Rest 2 of 5",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Rep 3 of 5",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 180
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 315,
+                "maxWatts": 333
+              }
+            },
+            {
+              "name": "Rest 3 of 5",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Rep 4 of 5",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 180
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 315,
+                "maxWatts": 333
+              }
+            },
+            {
+              "name": "Rest 4 of 5",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Rep 5 of 5",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 180
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 315,
+                "maxWatts": 333
+              }
+            },
+            {
+              "name": "Rest 5 of 5",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Cool-down",
+              "kind": "coolDown",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            }
+          ]
+        },
+        {
+          "id": "reps-distance",
+          "name": "Distance reps",
+          "family": "reps",
+          "purpose": "vo2",
+          "params": [
+            {
+              "key": "count",
+              "label": "Reps",
+              "unit": "count",
+              "min": 3,
+              "max": 12,
+              "step": 1,
+              "default": 6
+            },
+            {
+              "key": "meters",
+              "label": "Work",
+              "unit": "m",
+              "min": 200,
+              "max": 2000,
+              "step": 100,
+              "default": 800
+            },
+            {
+              "key": "restSeconds",
+              "label": "Rest",
+              "unit": "s",
+              "min": 30,
+              "max": 240,
+              "step": 30,
+              "default": 90
+            }
+          ],
+          "defaultWorkout": {
+            "version": 1,
+            "id": "reps-distance",
+            "name": "6 x 800 m rep",
+            "family": "reps",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Warm-up",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 900
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 70,
+                  "highPct": 80
+                }
+              },
+              {
+                "type": "repeat",
+                "count": 6,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Rep",
+                    "end": {
+                      "type": "meters",
+                      "meters": 800
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 108,
+                      "highPct": 115
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Rest",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 90
+                    },
+                    "target": {
+                      "type": "none"
+                    }
+                  }
+                ]
+              },
+              {
+                "type": "step",
+                "kind": "cool-down",
+                "name": "Cool-down",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 600
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 65,
+                  "highPct": 75
+                }
+              }
+            ]
+          },
+          "defaultTotals": {
+            "seconds": 3480,
+            "distanceM": 11600,
+            "load": 79.3
+          },
+          "defaultSteps": [
+            {
+              "name": "Warm-up",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 900
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 210,
+                "maxWatts": 240
+              }
+            },
+            {
+              "name": "Rep 1 of 6",
+              "kind": "work",
+              "end": {
+                "type": "distance",
+                "meters": 800
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 324,
+                "maxWatts": 345
+              }
+            },
+            {
+              "name": "Rest 1 of 6",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 90
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Rep 2 of 6",
+              "kind": "work",
+              "end": {
+                "type": "distance",
+                "meters": 800
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 324,
+                "maxWatts": 345
+              }
+            },
+            {
+              "name": "Rest 2 of 6",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 90
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Rep 3 of 6",
+              "kind": "work",
+              "end": {
+                "type": "distance",
+                "meters": 800
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 324,
+                "maxWatts": 345
+              }
+            },
+            {
+              "name": "Rest 3 of 6",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 90
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Rep 4 of 6",
+              "kind": "work",
+              "end": {
+                "type": "distance",
+                "meters": 800
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 324,
+                "maxWatts": 345
+              }
+            },
+            {
+              "name": "Rest 4 of 6",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 90
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Rep 5 of 6",
+              "kind": "work",
+              "end": {
+                "type": "distance",
+                "meters": 800
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 324,
+                "maxWatts": 345
+              }
+            },
+            {
+              "name": "Rest 5 of 6",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 90
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Rep 6 of 6",
+              "kind": "work",
+              "end": {
+                "type": "distance",
+                "meters": 800
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 324,
+                "maxWatts": 345
+              }
+            },
+            {
+              "name": "Rest 6 of 6",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 90
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Cool-down",
+              "kind": "coolDown",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            }
+          ]
+        },
+        {
+          "id": "cp-test",
+          "name": "CP test",
+          "family": "test",
+          "purpose": "test",
+          "params": [],
+          "defaultWorkout": {
+            "version": 1,
+            "id": "cp-test",
+            "name": "Test 70 min",
+            "family": "test",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "warm-up",
+                "name": "Warm-up",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 900
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 70,
+                  "highPct": 80
+                }
+              },
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "3 min all out",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 180
+                },
+                "target": {
+                  "type": "none"
+                }
+              },
+              {
+                "type": "step",
+                "kind": "recovery",
+                "name": "Recovery",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 1800
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 55,
+                  "highPct": 65
+                }
+              },
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "12 min all out",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 720
+                },
+                "target": {
+                  "type": "none"
+                }
+              },
+              {
+                "type": "step",
+                "kind": "cool-down",
+                "name": "Cool-down",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 600
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 65,
+                  "highPct": 75
+                }
+              }
+            ]
+          },
+          "defaultTotals": {
+            "seconds": 4200,
+            "distanceM": 14000,
+            "load": 52.5
+          },
+          "defaultSteps": [
+            {
+              "name": "Warm-up",
+              "kind": "warmUp",
+              "end": {
+                "type": "time",
+                "seconds": 900
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 210,
+                "maxWatts": 240
+              }
+            },
+            {
+              "name": "3 min all out",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 180
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Recovery",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 1800
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 165,
+                "maxWatts": 195
+              }
+            },
+            {
+              "name": "12 min all out",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 720
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Cool-down",
+              "kind": "coolDown",
+              "end": {
+                "type": "time",
+                "seconds": 600
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 195,
+                "maxWatts": 225
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "listScheduledRuns": {
+    "response": {
+      "version": 1,
+      "today": "2026-12-21",
+      "timeZone": "Europe/Amsterdam",
+      "cpWatts": 300,
+      "runs": [
+        {
+          "id": "s-2",
+          "date": "2026-12-21",
+          "source": {
+            "type": "template",
+            "templateId": "easy",
+            "values": {
+              "minutes": 40
+            }
+          },
+          "workout": {
+            "version": 1,
+            "id": "easy~minutes=40",
+            "name": "40 min easy",
+            "family": "easy",
+            "elements": [
+              {
+                "type": "step",
+                "kind": "work",
+                "name": "Easy",
+                "end": {
+                  "type": "seconds",
+                  "seconds": 2400
+                },
+                "target": {
+                  "type": "percentCp",
+                  "lowPct": 68,
+                  "highPct": 78
+                }
+              }
+            ]
+          },
+          "status": "done",
+          "runId": "run-1",
+          "revision": 2,
+          "updatedAt": 1797843600000,
+          "changeSeq": 9,
+          "steps": [
+            {
+              "name": "Easy",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 2400
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 204,
+                "maxWatts": 234
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 2400,
+            "distanceM": 8000,
+            "load": 35.5
+          }
+        },
+        {
+          "id": "s-3",
+          "date": "2026-12-23",
+          "source": {
+            "type": "saved",
+            "workoutId": "w-1"
+          },
+          "workout": {
+            "version": 1,
+            "id": "w-1",
+            "name": "3 x 4 min threshold",
+            "family": "reps",
+            "elements": [
+              {
+                "type": "repeat",
+                "count": 3,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Threshold",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 240
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 100,
+                      "highPct": 100
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Recovery",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 120
+                    },
+                    "target": {
+                      "type": "none"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "workoutRevision": 2,
+          "status": "planned",
+          "revision": 1,
+          "updatedAt": 1797843600000,
+          "changeSeq": 10,
+          "steps": [
+            {
+              "name": "Threshold 1 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 1 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 2 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 2 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 3 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 3 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 1080,
+            "distanceM": 3600,
+            "load": 24.9
+          }
+        },
+        {
+          "id": "s-1",
+          "date": "2026-12-24",
+          "source": {
+            "type": "saved",
+            "workoutId": "w-1"
+          },
+          "workout": {
+            "version": 1,
+            "id": "w-1",
+            "name": "3 x 4 min threshold",
+            "family": "reps",
+            "elements": [
+              {
+                "type": "repeat",
+                "count": 3,
+                "steps": [
+                  {
+                    "type": "step",
+                    "kind": "work",
+                    "name": "Threshold",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 240
+                    },
+                    "target": {
+                      "type": "percentCp",
+                      "lowPct": 100,
+                      "highPct": 100
+                    }
+                  },
+                  {
+                    "type": "step",
+                    "kind": "recovery",
+                    "name": "Recovery",
+                    "end": {
+                      "type": "seconds",
+                      "seconds": 120
+                    },
+                    "target": {
+                      "type": "none"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "workoutRevision": 2,
+          "routeId": "route_1",
+          "status": "planned",
+          "revision": 3,
+          "updatedAt": 1797843600000,
+          "changeSeq": 11,
+          "steps": [
+            {
+              "name": "Threshold 1 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 1 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 2 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 2 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 3 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 3 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            }
+          ],
+          "totals": {
+            "seconds": 1080,
+            "distanceM": 3600,
+            "load": 24.9
+          }
+        }
+      ]
+    }
+  },
+  "listPreparedRuns": {
+    "response": {
+      "version": 2,
+      "generatedAt": 1797843600000,
+      "today": "2026-12-21",
+      "cpWatts": 300,
+      "runs": [
+        {
+          "id": "sr.s-3.1",
+          "scheduledRunId": "s-3",
+          "name": "3 x 4 min threshold",
+          "date": "2026-12-23",
+          "family": "reps",
+          "steps": [
+            {
+              "name": "Threshold 1 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 1 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 2 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 2 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 3 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 3 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            }
+          ],
+          "plannedSeconds": 1080,
+          "plannedDistanceM": 3600
+        },
+        {
+          "id": "sr.s-1.3",
+          "scheduledRunId": "s-1",
+          "name": "3 x 4 min threshold",
+          "date": "2026-12-24",
+          "family": "reps",
+          "steps": [
+            {
+              "name": "Threshold 1 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 1 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 2 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 2 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            },
+            {
+              "name": "Threshold 3 of 3",
+              "kind": "work",
+              "end": {
+                "type": "time",
+                "seconds": 240
+              },
+              "target": {
+                "type": "power",
+                "minWatts": 300,
+                "maxWatts": 300
+              }
+            },
+            {
+              "name": "Recovery 3 of 3",
+              "kind": "recovery",
+              "end": {
+                "type": "time",
+                "seconds": 120
+              },
+              "target": {
+                "type": "none"
+              }
+            }
+          ],
+          "routeId": "route_1",
+          "routeHash": "d1783bdef45cfcee",
+          "plannedSeconds": 1080,
+          "plannedDistanceM": 3600
+        }
+      ],
+      "routes": [
+        {
+          "id": "route_1",
+          "hash": "d1783bdef45cfcee",
+          "name": "Loop",
+          "distanceM": 5000,
+          "polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"
+        }
+      ]
+    }
+  },
+  "deleteScheduledRun": {
+    "response": {
+      "version": 1,
+      "deletedScheduledRunId": "s-3",
+      "changeSeq": 12
+    }
+  },
+  "deleteWorkout": {
+    "response": {
+      "version": 1,
+      "deletedWorkoutId": "w-2",
+      "changeSeq": 13
+    }
+  },
+  "plannedForRun": {
+    "response": {
+      "scheduledRunId": "s-2",
+      "date": "2026-12-21",
+      "workout": {
+        "version": 1,
+        "id": "easy~minutes=40",
+        "name": "40 min easy",
+        "family": "easy",
+        "elements": [
+          {
+            "type": "step",
+            "kind": "work",
+            "name": "Easy",
+            "end": {
+              "type": "seconds",
+              "seconds": 2400
+            },
+            "target": {
+              "type": "percentCp",
+              "lowPct": 68,
+              "highPct": 78
+            }
+          }
+        ]
+      },
+      "totals": {
+        "seconds": 2400,
+        "distanceM": 8000,
+        "load": 35.5
+      }
+    }
+  }
+}

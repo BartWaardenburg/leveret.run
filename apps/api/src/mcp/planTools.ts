@@ -25,7 +25,7 @@ const ListScheduledRunsArguments = Schema.Struct({ from: IsoDate, to: IsoDate })
 
 const SaveWorkoutArguments = Schema.Struct({ workoutId: EntityId, ...PutWorkoutRequest.fields });
 
-const DeleteWorkoutArguments = Schema.Struct({ workoutId: EntityId });
+const DeleteWorkoutArguments = Schema.Struct({ workoutId: EntityId, baseRevision: Revision });
 
 const ScheduleRunArguments = Schema.Struct({
   scheduledRunId: EntityId,
@@ -55,7 +55,7 @@ const toOutcome = <A>(
   );
 
 const REVISION_RULE =
-  "Send baseRevision null to create, or the revision that you read to change it.";
+  "Leave baseRevision out to create, or send the revision that you read to change it.";
 
 export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBackend }>> = [
   {
@@ -102,15 +102,18 @@ export const PLAN_TOOLS: ReadonlyArray<ToolDefinition<{ readonly plan: PlanBacke
   {
     name: "delete_workout",
     title: "Delete workout",
-    description: "Deletes a saved workout. Scheduled runs keep their copy of it.",
+    description:
+      "Deletes a saved workout. Send the revision that you read as baseRevision. Scheduled runs keep their copy of it.",
     scope: "write_plan",
     inputSchema: inputSchemaOf(DeleteWorkoutArguments),
     run: ({ plan }, userId, args) =>
-      decodeArguments(DeleteWorkoutArguments, args, ({ workoutId }) =>
-        Effect.map(removeWorkout(plan, userId, workoutId), (deleted) =>
-          deleted === null
-            ? { ok: false, message: `Workout ${workoutId} not found.` }
-            : { ok: true, data: deleted },
+      decodeArguments(DeleteWorkoutArguments, args, ({ baseRevision, workoutId }) =>
+        Effect.map(
+          toOutcome(removeWorkout(plan, userId, workoutId, baseRevision)),
+          (outcome): ToolOutcome =>
+            outcome.ok && outcome.data === null
+              ? { ok: false, message: `Workout ${workoutId} not found.` }
+              : outcome,
         ),
       ),
   },

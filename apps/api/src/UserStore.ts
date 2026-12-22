@@ -80,6 +80,7 @@ import {
   updateRun,
 } from "./userStore/store.ts";
 import { deleteWorkout, listWorkouts, putWorkout } from "./userStore/workouts.ts";
+import { listZoneFillRuns, type ZoneFillLoad, type ZoneFillRun } from "./userStore/zoneFill.ts";
 
 /** RPC interface exposed by one per-user SQLite Durable Object. */
 interface UserStoreShape {
@@ -124,7 +125,7 @@ interface UserStoreShape {
     RuntimeContext
   >;
   readonly getRecords: (
-    year: number,
+    nowMs: number,
   ) => Effect.Effect<StoredRecordsReport, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly listShoes: () => Effect.Effect<
     ReadonlyArray<StoredShoe>,
@@ -169,8 +170,16 @@ interface UserStoreShape {
     UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
+  readonly listZoneFillRuns: (
+    timeZone: string,
+  ) => Effect.Effect<
+    ReadonlyArray<ZoneFillRun>,
+    UserStoreError | UserStoreMigrationError,
+    RuntimeContext
+  >;
   readonly updateSettings: (
     patch: StoredUpdateSettingsInput,
+    loads: ReadonlyArray<ZoneFillLoad>,
   ) => Effect.Effect<StoredSettings, UserStoreError | UserStoreMigrationError, RuntimeContext>;
   readonly applyRunMetricsUpdate: (
     runId: string,
@@ -220,10 +229,11 @@ interface UserStoreShape {
   >;
   readonly deleteWorkout: (
     workoutId: string,
+    baseRevision: number,
     nowMs: number,
   ) => Effect.Effect<
     DeleteEntityResult | null,
-    UserStoreError | UserStoreMigrationError,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
   readonly listScheduledRuns: (
@@ -314,7 +324,7 @@ export const UserStoreLive = UserStore.make(
         updateRun: (runId, patch) => updateRun(sql, runId, patch),
         deleteRun: (runId) => deleteRun(sql, runId),
         getFitnessReport: () => getFitnessReport(sql),
-        getRecords: (year) => getRecords(sql, year),
+        getRecords: (nowMs) => getRecords(sql, nowMs),
         listShoes: () => listShoes(sql),
         createShoe: (id, input) => createShoe(sql, id, input),
         updateShoe: (shoeId, patch) => updateShoe(sql, shoeId, patch),
@@ -324,7 +334,8 @@ export const UserStoreLive = UserStore.make(
         listStretches: () => listStretches(sql),
         createStretch: (id, input) => createStretch(sql, id, input),
         getSettings: () => getSettings(sql),
-        updateSettings: (patch) => updateSettings(sql, patch),
+        listZoneFillRuns: (timeZone) => listZoneFillRuns(sql, timeZone),
+        updateSettings: (patch, loads) => updateSettings(sql, patch, loads),
         applyRunMetricsUpdate: (runId, update) => applyRunMetricsUpdate(sql, runId, update),
         getPlan: () => getPlan(sql),
         putPlan: (input, nowMs) => putPlan(sql, input, nowMs),
@@ -334,7 +345,8 @@ export const UserStoreLive = UserStore.make(
         setRunWeather: (runId, weather) => setRunWeather(sql, runId, weather),
         listWorkouts: (includeDeleted) => listWorkouts(sql, includeDeleted),
         putWorkout: (workoutId, request, nowMs) => putWorkout(sql, workoutId, request, nowMs),
-        deleteWorkout: (workoutId, nowMs) => deleteWorkout(sql, workoutId, nowMs),
+        deleteWorkout: (workoutId, baseRevision, nowMs) =>
+          deleteWorkout(sql, workoutId, baseRevision, nowMs),
         listScheduledRuns: (range) => listScheduledRuns(sql, range),
         applyScheduledRuns: (operations, nowMs) => applyScheduledRuns(sql, operations, nowMs),
         getPlanContext: (nowMs) => getPlanContext(sql, nowMs),

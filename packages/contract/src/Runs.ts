@@ -210,8 +210,8 @@ export const RunDetailDocument = Schema.Struct({
   stepResults: Schema.optional(Schema.Array(RunStepResult)),
   trim: Schema.optionalKey(Schema.NullOr(RunTrimRange)),
   canRestore: Schema.optionalKey(Schema.Boolean),
-  /** The scheduled run that this run completed, or `null` for a run without a plan. */
-  planned: Schema.optionalKey(Schema.NullOr(PlannedForRun)),
+  /** The scheduled run that this run completed. Absent for a run without a plan. */
+  planned: Schema.optionalKey(PlannedForRun),
 }).annotate({ identifier: "RunDetailDocument" });
 
 export type RunDetailDocument = typeof RunDetailDocument.Type;

@@ -20,7 +20,8 @@ const scheduledRunIdOf = (preparedRunId: string): string | null =>
 /**
  * Completes the scheduled run of a new recording. The revision of the
  * identifier does not count: the runner can edit or move the run after the
- * watch started it. The first recording keeps the link.
+ * watch started it. The first recording keeps the link. A deleted scheduled
+ * run has no row, and its identifier never gets a new one.
  */
 export const linkRecording = <R>(
   sql: UserStoreSql<R>,

@@ -12,7 +12,7 @@ import type {
   RunWeather,
   UpdateRunRequest,
 } from "@leveret/contract/Runs";
-import type { StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
+import type { ScheduledRun, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { UpdateSettingsRequest, UserSettings } from "@leveret/contract/Settings";
 import type { CreateShoeRequest, Shoe, UpdateShoeRequest } from "@leveret/contract/Shoes";
 import type { CreateStretchRequest, PersonalStretch } from "@leveret/contract/Stretches";
@@ -310,8 +310,9 @@ export interface DateRange {
 
 /** The result of a batch of scheduled run writes. */
 export interface ApplyScheduledRunsResult {
-  readonly runs: ReadonlyArray<StoredScheduledRun>;
+  readonly runs: ReadonlyArray<ScheduledRun>;
   readonly deletedIds: ReadonlyArray<string>;
+  /** The last change of the named scheduled runs. */
   readonly changeSeq: number;
 }
 
@@ -622,6 +623,11 @@ export const USER_STORE_MIGRATIONS: ReadonlyArray<UserStoreMigration> = [
         revision INTEGER NOT NULL,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
+        change_seq INTEGER NOT NULL
+      ) STRICT`,
+      `CREATE TABLE deleted_scheduled_runs (
+        id TEXT PRIMARY KEY NOT NULL,
+        deleted_at INTEGER NOT NULL,
         change_seq INTEGER NOT NULL
       ) STRICT`,
       `CREATE INDEX idx_scheduled_runs_date ON scheduled_runs (date)`,

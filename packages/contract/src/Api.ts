@@ -271,6 +271,12 @@ export class PreparedRunsGroup extends HttpApiGroup.make("preparedRuns")
   )
   .middleware(SessionAuth) {}
 
+/** The revision in a query, as the text of a whole number from 1. */
+const RevisionFromString = Schema.FiniteFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(1),
+);
+
 /** Saved workouts and the workout catalogue. */
 export class WorkoutsGroup extends HttpApiGroup.make("workouts")
   .add(
@@ -296,17 +302,12 @@ export class WorkoutsGroup extends HttpApiGroup.make("workouts")
   .add(
     HttpApiEndpoint.delete("remove", "/workouts/:workoutId", {
       params: { workoutId: EntityId },
+      query: { baseRevision: RevisionFromString },
       success: DeleteWorkoutResponse,
-      error: [ForbiddenError, NotFoundError, InternalError],
+      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
     }),
   )
   .middleware(SessionAuth) {}
-
-/** The revision in a query, as the text of a whole number from 1. */
-const RevisionFromString = Schema.FiniteFromString.check(
-  Schema.isInt(),
-  Schema.isGreaterThanOrEqualTo(1),
-);
 
 /** The runs that the runner planned. */
 export class ScheduledRunsGroup extends HttpApiGroup.make("scheduledRuns")

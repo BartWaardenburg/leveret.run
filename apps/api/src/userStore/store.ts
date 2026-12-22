@@ -28,6 +28,7 @@ import {
   type StoredRun,
   type StoredRunMetricsUpdate,
   type StoredRunPatch,
+  type SqlRow,
   USER_STORE_MIGRATIONS,
   UserStoreError,
   UserStoreMigrationError,
@@ -170,6 +171,34 @@ export const decodeRow = <S extends Schema.Top>(
     ),
   );
 
+/** The value of a row, or none for a row that does not decode. */
+export const readableRow = <A, R>(
+  row: SqlRow,
+  decode: (row: SqlRow) => Effect.Effect<A, UserStoreError, R>,
+): Effect.Effect<Option.Option<A>, never, R> =>
+  decode(row).pipe(
+    Effect.asSome,
+    Effect.catch(({ operation }) =>
+      Effect.as(
+        Effect.logError("A stored row does not decode", { operation, id: row["id"] }),
+        Option.none(),
+      ),
+    ),
+  );
+
+/**
+ * The rows of a list that decode. A row that does not decode leaves the list
+ * and gives an error in the log, so one bad row never hides the others.
+ */
+export const readableRows = <A, R>(
+  rows: ReadonlyArray<SqlRow>,
+  decode: (row: SqlRow) => Effect.Effect<A, UserStoreError, R>,
+): Effect.Effect<ReadonlyArray<A>, never, R> =>
+  Effect.map(
+    Effect.forEach(rows, (row) => readableRow(row, decode)),
+    Arr.getSomes,
+  );
+
 export const readMetaInteger = <R>(
   sql: UserStoreSql<R>,
   key: "schema_version" | "change_seq",
@@ -286,22 +315,19 @@ interface RunDay {
   readonly local_date: string | null;
 }
 
-/** The day of a run. A row without a stored day gets the day in the zone of the settings. */
+/**
+ * The day of a run. A run from before migration 10 has no stored day until
+ * the first zone of the settings, and gets the day in the current zone.
+ */
 const runDayOf = (row: RunDay, settingsZone: string): string =>
   row.local_date ?? localDateOf(row.started_at, settingsZone);
 
-/**
- * The zone that a new run stores: the zone of the client, else the zone of
- * the settings. The result is `null` while no client sent a zone. Such a run
- * gets its zone with the first zone of the settings.
- */
+/** The zone that a new run stores: the zone of the client, else the zone of the settings. */
 const resolveRunZone = <R>(
   sql: UserStoreSql<R>,
   clientZone: string | null,
-): Effect.Effect<string | null, UserStoreError, R> =>
-  clientZone !== null && isTimeZone(clientZone)
-    ? Effect.succeed(clientZone)
-    : Effect.map(readTimeZone(sql), (zone) => (zone === DEFAULT_TIME_ZONE ? null : zone));
+): Effect.Effect<string, UserStoreError, R> =>
+  clientZone !== null && isTimeZone(clientZone) ? Effect.succeed(clientZone) : readTimeZone(sql);
 
 const RunDateRow = Schema.Struct({
   id: Schema.String,
@@ -366,7 +392,12 @@ const resolveEffectiveCpForLoad = (
   return null;
 };
 
-const computeStoredRunLoad = (
+/** The load of a run without power: one for each minute. */
+const durationLoad = (durationSec: number): number =>
+  durationSec > 0 ? Math.round((durationSec / 60) * 10) / 10 : 0;
+
+/** The load of a run with one decimal, from its power samples or else from its duration. */
+export const computeStoredRunLoad = (
   input: {
     readonly strydCpWatts: number | null;
     readonly averagePowerW: number | null;
@@ -382,10 +413,43 @@ const computeStoredRunLoad = (
       return Math.round(result.load * 10) / 10;
     }
   }
-  return input.durationSec > 0 ? Math.round((input.durationSec / 60) * 10) / 10 : 0;
+  return durationLoad(input.durationSec);
 };
 
-const recomputeFitnessDaily = <R>(
+/** What the store knows of the power of a run without its samples. */
+export interface StoredLoad {
+  readonly load: number;
+  readonly durationSec: number;
+  readonly strydCpWatts: number | null;
+  readonly averagePowerW: number | null;
+}
+
+/**
+ * The stored load of a run for another fitted critical power, without its
+ * samples. The load goes with one over the square of the critical power in
+ * use, which is the Stryd value or the average power without a fitted one.
+ * The error is the rounding of the stored load.
+ */
+export const rescaledLoad = (
+  stored: StoredLoad,
+  fromCpWatts: number | null,
+  toCpWatts: number | null,
+): number => {
+  if (stored.averagePowerW === null) {
+    return stored.load;
+  }
+  const from = resolveEffectiveCpForLoad(fromCpWatts, stored);
+  const to = resolveEffectiveCpForLoad(toCpWatts, stored);
+  if (from === to || from === null) {
+    return stored.load;
+  }
+  return to === null
+    ? durationLoad(stored.durationSec)
+    : Math.round(stored.load * (from / to) ** 2 * 10) / 10;
+};
+
+/** Computes the daily load, fitness, fatigue and form of all runs again. */
+export const recomputeFitnessDaily = <R>(
   sql: UserStoreSql<R>,
   changeSeq: number,
 ): Effect.Effect<void, UserStoreError, R> =>
@@ -478,8 +542,8 @@ const buildRunInsertParams = (
   runLoad: number,
   signatureJson: string,
   changeSeq: number,
-  timeZone: string | null,
-  localDate: string | null,
+  timeZone: string,
+  localDate: string,
 ): ReadonlyArray<string | number | null> => [
   input.id,
   input.sourceId,
@@ -533,7 +597,7 @@ const insertRunAndUpdateFitness = <R>(
     );
 
     const timeZone = yield* resolveRunZone(sql, input.timeZone ?? null);
-    const runDate = localDateOf(input.startedAt, timeZone ?? DEFAULT_TIME_ZONE);
+    const runDate = localDateOf(input.startedAt, timeZone);
     const existingCurves = yield* loadDatedPowerCurves(sql);
     const allCurves: ReadonlyArray<DatedPowerCurve> = [
       ...existingCurves,
@@ -558,14 +622,7 @@ const insertRunAndUpdateFitness = <R>(
         original_sha256, change_seq, family, title, shoe_id, effort, note, surface,
         decoupling_pct, efficiency_w_per_bpm, time_zone, local_date
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      buildRunInsertParams(
-        input,
-        runLoad,
-        signatureJson,
-        changeSeq,
-        timeZone,
-        timeZone === null ? null : runDate,
-      ),
+      buildRunInsertParams(input, runLoad, signatureJson, changeSeq, timeZone, runDate),
     );
 
     yield* insertRunChildren(sql, input, runDate);
@@ -904,7 +961,10 @@ const RunCpRecomputeRow = Schema.Struct({
   started_at: Schema.Finite,
   local_date: Schema.NullOr(Schema.String),
   load: Schema.Finite,
-  leveret_cp_watts: Schema.NullOr(Schema.Finite),
+  duration_sec: Schema.Finite,
+  stryd_cp_watts: NullableFinite,
+  average_power_w: NullableFinite,
+  leveret_cp_watts: NullableFinite,
 });
 
 const recomputeCpAndLoadFromDate = <R>(
@@ -916,7 +976,8 @@ const recomputeCpAndLoadFromDate = <R>(
     const settingsZone = yield* readTimeZone(sql);
     const curves = yield* loadDatedPowerCurves(sql);
     const runRows = yield* sql.exec(
-      `SELECT r.id, r.started_at, r.local_date, r.load, c.leveret_cp_watts
+      `SELECT r.id, r.started_at, r.local_date, r.load, r.duration_sec, r.stryd_cp_watts,
+              r.average_power_w, c.leveret_cp_watts
        FROM runs r
        LEFT JOIN cp_history c ON c.run_id = r.id
        ORDER BY r.started_at ASC`,
@@ -934,15 +995,17 @@ const recomputeCpAndLoadFromDate = <R>(
         "UPDATE cp_history SET leveret_cp_watts = ?, change_seq = ? WHERE run_id = ?",
         [nextCp, changeSeq, row.id],
       );
-      if (
-        row.leveret_cp_watts !== null &&
-        row.leveret_cp_watts > 0 &&
-        nextCp !== null &&
-        nextCp > 0 &&
-        row.leveret_cp_watts !== nextCp
-      ) {
-        const ratio = row.leveret_cp_watts / nextCp;
-        const nextLoad = Math.round(row.load * ratio * ratio * 10) / 10;
+      const nextLoad = rescaledLoad(
+        {
+          load: row.load,
+          durationSec: row.duration_sec,
+          strydCpWatts: row.stryd_cp_watts,
+          averagePowerW: row.average_power_w,
+        },
+        row.leveret_cp_watts,
+        nextCp,
+      );
+      if (nextLoad !== row.load) {
         yield* sql.exec("UPDATE runs SET load = ?, change_seq = ? WHERE id = ?", [
           nextLoad,
           changeSeq,
@@ -982,44 +1045,6 @@ export const deleteRun = <R>(
       return { deletedId: runId, changeSeq };
     }),
   );
-
-/**
- * Gives each run without a time zone the zone of the runner and its local
- * date, and computes the critical power, the load and the daily series of
- * these days again. A store without such a run stays as it is.
- */
-export const fillRunZones = <R>(
-  sql: UserStoreSql<R>,
-  timeZone: string,
-  changeSeq: number,
-): Effect.Effect<void, UserStoreError, R> =>
-  Effect.gen(function* () {
-    const rows = yield* sql.exec(
-      "SELECT id, started_at, local_date FROM runs WHERE time_zone IS NULL ORDER BY started_at ASC",
-    );
-    const days: Array<string> = [];
-    for (const raw of rows) {
-      const row = yield* decodeRow(RunDateRow, "fillRunZones", raw);
-      const localDate = localDateOf(row.started_at, timeZone);
-      yield* sql.exec(
-        "UPDATE runs SET time_zone = ?, local_date = ?, change_seq = ? WHERE id = ?",
-        [timeZone, localDate, changeSeq, row.id],
-      );
-      yield* sql.exec("UPDATE cp_history SET date = ?, change_seq = ? WHERE run_id = ?", [
-        localDate,
-        changeSeq,
-        row.id,
-      ]);
-      yield* sql.exec("UPDATE best_efforts SET date = ? WHERE run_id = ?", [localDate, row.id]);
-      const utcDate = localDateOf(row.started_at, DEFAULT_TIME_ZONE);
-      days.push(utcDate < localDate ? utcDate : localDate);
-    }
-    const firstDay = Arr.head(days);
-    if (Option.isSome(firstDay)) {
-      yield* recomputeCpAndLoadFromDate(sql, firstDay.value, changeSeq);
-      yield* recomputeFitnessDaily(sql, changeSeq);
-    }
-  });
 
 const replaceRunDerivedTables = <R>(
   sql: UserStoreSql<R>,

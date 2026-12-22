@@ -2,6 +2,9 @@
  * Saved workouts and the workout catalogue, and the parts that the plan
  * documents share: identifiers, dates, revisions and planned totals
  * (docs/architecture/decisions/0011-workouts-catalogue-and-generation.md).
+ *
+ * An absent value is an absent key and never `null`: the Swift generator
+ * skips a property with a `null` type, so the phone would never see it.
  */
 import * as Schema from "effect/Schema";
 import { PreparedStep } from "./PreparedRun.ts";
@@ -24,8 +27,8 @@ export const IsoDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$
 /** The revision of a stored document. A write that changes the document adds one. */
 export const Revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
-/** The revision that a write starts from. `null` creates. A number must equal the stored revision. */
-export const BaseRevision = Schema.NullOr(Revision);
+/** The revision that a write starts from. An absent value creates. A number must equal the stored revision. */
+export const BaseRevision = Schema.optionalKey(Revision);
 
 /** The largest number of characters in the name of a saved workout. */
 export const MAX_WORKOUT_NAME_LENGTH = 80;
@@ -41,6 +44,26 @@ export const MAX_WORKOUT_BYTES = 32 * 1024;
 
 /** The largest number of saved workouts of one runner, without the deleted ones. */
 export const MAX_SAVED_WORKOUTS = 500;
+
+/** The longest timed step of a workout: 24 hours. */
+export const MAX_STEP_SECONDS = 24 * 60 * 60;
+
+/** The longest distance step of a workout: 500 km. */
+export const MAX_STEP_METERS = 500_000;
+
+/** The largest sum of the timed steps of a workout after the repeats: 48 hours. */
+export const MAX_WORKOUT_SECONDS = 48 * 60 * 60;
+
+/** The largest sum of the distance steps of a workout after the repeats: 1 000 km. */
+export const MAX_WORKOUT_METERS = 1_000_000;
+
+/** The lowest and the highest value of each kind of target. */
+export const TARGET_LIMITS = {
+  percentCp: { min: 10, max: 500 },
+  watts: { min: 10, max: 3000 },
+  paceSecPerKm: { min: 60, max: 3600 },
+  heartRateBpm: { min: 30, max: 250 },
+} as const;
 
 /** What a catalogue template trains. */
 export const TemplatePurpose = Schema.Literals([
@@ -69,12 +92,12 @@ export type TemplateParam = typeof TemplateParam.Type;
 
 /** The planned time, distance and load of a workout for one runner. */
 export const PlannedTotals = Schema.Struct({
-  /** `null` with a step until the button, or with a distance step and no speed of the runner. */
-  seconds: Schema.NullOr(Schema.Finite),
-  /** `null` with a step until the button, or with a timed step and no speed of the runner. */
-  distanceM: Schema.NullOr(Schema.Finite),
-  /** `null` without a critical power, or without `seconds`. */
-  load: Schema.NullOr(Schema.Finite),
+  /** Absent with a step until the button, or with a distance step and no speed of the runner. */
+  seconds: Schema.optionalKey(Schema.Finite),
+  /** Absent with a step until the button, or with a timed step and no speed of the runner. */
+  distanceM: Schema.optionalKey(Schema.Finite),
+  /** Absent without a critical power, or without `seconds`. */
+  load: Schema.optionalKey(Schema.Finite),
 }).annotate({ identifier: "PlannedTotals" });
 
 export type PlannedTotals = typeof PlannedTotals.Type;
@@ -85,7 +108,7 @@ export const SavedWorkout = Schema.Struct({
   /** The document. `workout.id` equals `id`. */
   workout: Workout,
   /** The catalogue template that the runner started from. */
-  templateId: Schema.NullOr(Schema.String),
+  templateId: Schema.optionalKey(Schema.String),
   /** The server keeps `workout.name` equal to the name of the structure. */
   autoName: Schema.Boolean,
   revision: Revision,
@@ -99,7 +122,8 @@ export type SavedWorkout = typeof SavedWorkout.Type;
 /** Request payload for `PUT /workouts/:workoutId`. */
 export const PutWorkoutRequest = Schema.Struct({
   workout: Workout,
-  templateId: Schema.optional(Schema.NullOr(Schema.String)),
+  /** The catalogue template that the runner started from. An absent value keeps the stored one. */
+  templateId: Schema.optionalKey(Schema.String),
   autoName: Schema.Boolean,
   baseRevision: BaseRevision,
 }).annotate({ identifier: "PutWorkoutRequest" });
@@ -151,7 +175,8 @@ export type CatalogueTemplate = typeof CatalogueTemplate.Type;
 /** The answer of `GET /workouts/catalogue`. */
 export const WorkoutCatalogueDocument = Schema.Struct({
   version: Version,
-  cpWatts: Schema.NullOr(Schema.Finite),
+  /** The critical power of the targets. Absent when the runner has none. */
+  cpWatts: Schema.optionalKey(Schema.Finite),
   templates: Schema.Array(CatalogueTemplate),
 }).annotate({ identifier: "WorkoutCatalogueDocument" });
 

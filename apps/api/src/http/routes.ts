@@ -22,6 +22,7 @@ import {
   type StravaActivityUpload,
   type StravaImportResult,
 } from "@leveret/contract/Runs";
+import type { PlannedForRun } from "@leveret/contract/ScheduledRuns";
 import { DEFAULT_MCP_SCOPES, MCP_DOCUMENT_VERSION } from "@leveret/contract/Mcp";
 import {
   decodeSampleColumns,
@@ -114,6 +115,8 @@ import type {
   StoredUpdateSettingsInput,
   StoredUpdateShoeInput,
 } from "../userStore/schema.ts";
+import type { ZoneFillLoad, ZoneFillRun } from "../userStore/zoneFill.ts";
+import { zoneFillLoads } from "./zoneFillLoads.ts";
 
 /** Cloud-agnostic backend capabilities injected by `worker.ts` or tests. */
 export interface ApiBackend {
@@ -150,7 +153,7 @@ export interface ApiBackend {
   readonly getFitnessReport: (userId: string) => Effect.Effect<StoredFitnessReport, InternalError>;
   readonly getRecords: (
     userId: string,
-    year: number,
+    nowMs: number,
   ) => Effect.Effect<StoredRecordsReport, InternalError>;
   readonly listShoes: (userId: string) => Effect.Effect<ReadonlyArray<StoredShoe>, InternalError>;
   readonly createShoe: (
@@ -182,9 +185,15 @@ export interface ApiBackend {
     input: StoredCreateStretchInput,
   ) => Effect.Effect<StoredStretch, InternalError>;
   readonly getSettings: (userId: string) => Effect.Effect<StoredSettings, InternalError>;
+  /** The runs whose load changes when the runs without a zone get `timeZone`. */
+  readonly listZoneFillRuns: (
+    userId: string,
+    timeZone: string,
+  ) => Effect.Effect<ReadonlyArray<ZoneFillRun>, InternalError>;
   readonly updateSettings: (
     userId: string,
     patch: StoredUpdateSettingsInput,
+    loads: ReadonlyArray<ZoneFillLoad>,
   ) => Effect.Effect<StoredSettings, InternalError>;
   readonly applyRunMetricsUpdate: (
     userId: string,
@@ -299,6 +308,16 @@ const requireFullSession = Effect.filterOrFail(
       message: "Watch-scoped credentials cannot access this endpoint.",
     }),
 );
+
+/** The `planned` key of a run detail. A run without a plan has no key. */
+const plannedKey = (
+  plan: PlanBackend,
+  userId: string,
+  runId: string,
+): Effect.Effect<{ readonly planned?: PlannedForRun }, InternalError> =>
+  Effect.map(plannedForRun(plan, userId, runId), (planned) =>
+    planned === null ? {} : { planned },
+  );
 
 /** The HTTP error of a plan read. A read has no revision, so it cannot conflict. */
 const planReadFailure = (error: PlanWriteError | InternalError): BadRequestError | InternalError =>
@@ -988,7 +1007,7 @@ export const makeApiRoutes = (
             stepResults: Arr.fromIterable(run.stepResults),
             trim: hasTrim ? { startSec: run.trimStartSec, endSec: run.trimEndSec } : null,
             canRestore: hasTrim,
-            planned: yield* plannedForRun(backend.plan, session.userId, params.runId),
+            ...(yield* plannedKey(backend.plan, session.userId, params.runId)),
           };
         }),
       )
@@ -1112,7 +1131,7 @@ export const makeApiRoutes = (
             stepResults: Arr.fromIterable(updated.stepResults),
             trim: { startSec: validation.startSec, endSec: validation.endSec },
             canRestore: true,
-            planned: yield* plannedForRun(backend.plan, session.userId, params.runId),
+            ...(yield* plannedKey(backend.plan, session.userId, params.runId)),
           };
         }),
       )
@@ -1140,7 +1159,7 @@ export const makeApiRoutes = (
               stepResults: Arr.fromIterable(existing.stepResults),
               trim: null,
               canRestore: false,
-              planned: yield* plannedForRun(backend.plan, session.userId, params.runId),
+              ...(yield* plannedKey(backend.plan, session.userId, params.runId)),
             };
           }
           const lastElapsed =
@@ -1195,7 +1214,7 @@ export const makeApiRoutes = (
             stepResults: Arr.fromIterable(updated.stepResults),
             trim: null,
             canRestore: false,
-            planned: yield* plannedForRun(backend.plan, session.userId, params.runId),
+            ...(yield* plannedKey(backend.plan, session.userId, params.runId)),
           };
         }),
       )
@@ -1255,10 +1274,15 @@ export const makeApiRoutes = (
           ),
         ),
       )
-      .handle("remove", ({ params }) =>
+      .handle("remove", ({ params, query }) =>
         Effect.gen(function* () {
           const session = yield* requireFullSession;
-          const deleted = yield* removeWorkout(backend.plan, session.userId, params.workoutId);
+          const deleted = yield* removeWorkout(
+            backend.plan,
+            session.userId,
+            params.workoutId,
+            query.baseRevision,
+          ).pipe(Effect.mapError(planWriteFailure));
           if (deleted === null) {
             return yield* new NotFoundError({ message: `Workout ${params.workoutId} not found.` });
           }
@@ -1322,8 +1346,7 @@ export const makeApiRoutes = (
       Effect.gen(function* () {
         const session = yield* requireFullSession;
         const nowMs = yield* Clock.currentTimeMillis;
-        const year = DateTime.getPartUtc(DateTime.makeUnsafe(nowMs), "year");
-        const report = yield* backend.getRecords(session.userId, year);
+        const report = yield* backend.getRecords(session.userId, nowMs);
         return {
           version: RUN_DOCUMENT_VERSION,
           year: report.year,
@@ -1494,7 +1517,12 @@ export const makeApiRoutes = (
           if (problem !== null) {
             return yield* new BadRequestError({ message: problem });
           }
-          const settings = yield* backend.updateSettings(session.userId, payload);
+          const runs =
+            payload.timeZone === undefined
+              ? []
+              : yield* backend.listZoneFillRuns(session.userId, payload.timeZone);
+          const loads = yield* zoneFillLoads(runs, backend.getRunObject);
+          const settings = yield* backend.updateSettings(session.userId, payload, loads);
           return {
             version: RUN_DOCUMENT_VERSION,
             settings,
@@ -1781,6 +1809,8 @@ const unauthenticatedBackend: ApiBackend = {
   createStretch: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getSettings: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  listZoneFillRuns: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   updateSettings: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),

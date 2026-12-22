@@ -39,9 +39,9 @@ const PLAN_ENDPOINT_KEYS: Array<string> = [
 ];
 
 const WORKOUT_BODY =
-  '{"workout":{"version":1,"id":"test_id","name":"Easy","family":"easy","elements":[{"type":"step","kind":"work","name":"Easy","end":{"type":"seconds","seconds":600},"target":{"type":"none"}}]},"autoName":false,"baseRevision":null}';
+  '{"workout":{"version":1,"id":"test_id","name":"Easy","family":"easy","elements":[{"type":"step","kind":"work","name":"Easy","end":{"type":"seconds","seconds":600},"target":{"type":"none"}}]},"autoName":false}';
 const SCHEDULED_RUN_BODY =
-  '{"date":"2026-12-22","source":{"type":"saved","workoutId":"w-1"},"routeId":null,"status":"planned","baseRevision":null}';
+  '{"date":"2026-12-22","source":{"type":"saved","workoutId":"w-1"},"status":"planned"}';
 
 const materializePath = (path: string): string =>
   Str.replace(/:([A-Za-z0-9_]+)/gu, "test_id")(path);
@@ -140,6 +140,7 @@ describe("ADR 0009 endpoint authentication coverage", () => {
       const sampleQueries: Readonly<Record<string, string>> = {
         "GET /scheduled-runs": "?from=2026-12-21&to=2026-12-27",
         "DELETE /scheduled-runs/:scheduledRunId": "?baseRevision=1",
+        "DELETE /workouts/:workoutId": "?baseRevision=1",
       };
 
       const forbiddenChecked: Array<string> = [];

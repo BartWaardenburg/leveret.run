@@ -97,7 +97,8 @@ Each step writes with a condition, so a replay is safe.
 ### From the phone to the watch
 
 - The application context holds the bodies of both documents. The body of version 2 has an empty `routes` array.
-- A context has at most 60 000 bytes. The phone removes the last runs from both documents in step until the context fits.
+- A context has at most 60 000 bytes. When it is too large, the phone first removes version 1, because no version 1 watch build was shipped.
+- Then the phone removes the last runs of version 2 until the context fits. All 7 days fit with 20 steps per run and names of 80 characters.
 - Each route goes as one file with `transferFile`. Its metadata has the kind `route`, the route identifier and the hash.
 - The watch reports the route hashes that it holds. The phone sends a missing hash one time, and again after 10 minutes without a report.
 - A watch build that reports no route hashes gets no route file.
@@ -110,24 +111,45 @@ Each saved workout and each scheduled run has a revision. The client makes the i
 
 | Stored row       | `baseRevision`           | Content of the request | Result                              |
 | ---------------- | ------------------------ | ---------------------- | ----------------------------------- |
-| None             | `null`                   | Any                    | The server creates revision 1       |
+| None             | Absent                   | Any                    | The server creates revision 1       |
 | None             | A number                 | Any                    | 409                                 |
 | Present          | Any                      | Equal to the row       | 200, and the server writes nothing  |
 | Present          | The stored revision      | Different              | The revision goes up by one         |
-| Present          | `null` or another number | Different              | 409                                 |
+| Present          | Absent or another number | Different              | 409                                 |
+| Deleted run      | Any                      | Any                    | 409                                 |
 
 - The equal content rule makes a retry safe after a lost answer.
 - A batch of scheduled run writes is one transaction. One refused operation refuses the batch.
-- A delete of a scheduled run that does not exist gives 200. A delete with an old revision gives 409.
+- A batch names each scheduled run one time at most. A batch that names one run two times gives 400, because a retry of it is not safe.
+- The server builds the answer inside the transaction of the write. A write whose answer cannot be built changes nothing.
+- A list skips a stored row that does not decode, and the server logs the row. One bad row does not hide the other rows.
+
+The identifier of a scheduled run is never used again:
+
+- A delete leaves a tombstone with the identifier, the time and the `changeSeq` of the delete.
+- A write to a deleted identifier gives 409, also in a batch.
+- A repeated delete gives 200 and the `changeSeq` of the first delete, and writes nothing.
+- A delete of a scheduled run that never existed gives 200. A delete with an old revision gives 409.
+- The lists do not show the tombstones. The purge of the account removes them.
+
+A deleted saved workout keeps its row and its revision. A delete names its `baseRevision`, so a repeated delete cannot remove a workout that the runner restored.
 
 ### The link of a recording to its scheduled run
 
 The recording header names the prepared run. The ingest reads the scheduled run identifier from it and ignores the revision, so an edit after the start of the run does not break the link.
 
 - The first recording links the scheduled run and makes it `done`. Another recording changes nothing.
-- A done run accepts only a change of its link.
+- A done run accepts only a change of its link. The key `link` of the request sets or removes the link, and an absent key keeps it.
+- A recording that names a deleted scheduled run links nothing.
 - A delete of the recording makes the scheduled run `planned` again. A delete of the scheduled run keeps the recording.
 - A delete of a route removes it from the scheduled runs and raises their revisions.
+
+### The day of a run
+
+- The ingest stores the time zone of the settings and the local date with each new run, also for UTC. A later change of the zone does not move the run.
+- Rows from before migration 10 have no zone. The first settings write with a time zone fills them.
+- The fill replays the ingest in its order. The Worker reads the power samples for the exact loads. After the fill, each value equals a direct ingest in that zone.
+- A run without readable samples gets its stored load, scaled to its new critical power.
 
 ## Why
 

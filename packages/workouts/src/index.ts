@@ -19,6 +19,7 @@ export {
   WorkoutValidationError,
   WorkoutValidationErrorCode,
 } from "./Errors.ts";
+export { extentProblem } from "./Limits.ts";
 export { structureName } from "./Name.ts";
 export {
   advanceStepMachine,

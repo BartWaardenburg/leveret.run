@@ -417,10 +417,12 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//workouts/{workoutId}/delete(workouts.remove)`.
     public func workouts_remove(
         path: Operations.Workouts_remove.Input.Path,
+        query: Operations.Workouts_remove.Input.Query,
         headers: Operations.Workouts_remove.Input.Headers = .init()
     ) async throws -> Operations.Workouts_remove.Output {
         try await workouts_remove(Operations.Workouts_remove.Input(
             path: path,
+            query: query,
             headers: headers
         ))
     }

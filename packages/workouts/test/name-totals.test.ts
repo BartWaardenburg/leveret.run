@@ -105,7 +105,6 @@ describe("the planned totals", () => {
   it("counts a step without a power target at 70 percent", () => {
     expect(plannedTotals(workout("easy", step("work", "Easy", seconds(3600))), 250, null)).toEqual({
       seconds: 3600,
-      distanceM: null,
       load: 49,
     });
   });
@@ -115,24 +114,19 @@ describe("the planned totals", () => {
       const long = yield* instantiate("long", {});
       expect(plannedTotals(long, 250, 3)).toMatchObject({ seconds: 6000, distanceM: 18_000 });
       expect(plannedTotals(long, 250, null)).toEqual({
-        seconds: null,
         distanceM: 18_000,
-        load: null,
       });
       expect(plannedTotals(long, null, 3)).toEqual({
         seconds: 6000,
         distanceM: 18_000,
-        load: null,
       });
     }),
   );
 
   it("has no total with a step until the button", () => {
-    expect(plannedTotals(workout("easy", warmUp, step("work", "Easy", button)), 250, 3)).toEqual({
-      seconds: null,
-      distanceM: null,
-      load: null,
-    });
+    expect(plannedTotals(workout("easy", warmUp, step("work", "Easy", button)), 250, 3)).toEqual(
+      {},
+    );
   });
 
   it("counts the steps after the repeats", () => {

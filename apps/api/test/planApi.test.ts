@@ -64,13 +64,13 @@ const openPlannedApi = Effect.gen(function* () {
       });
       return (yield* strict(RouteResponse, reply.body)).route;
     });
-  const schedule = (id: string, date: string, routeId: string | null = null) =>
+  const schedule = (id: string, date: string, routeId?: string) =>
     Effect.gen(function* () {
       const reply = yield* api.call(
         FULL,
         "PUT",
         `/scheduled-runs/${id}`,
-        runRequest(date, null, { routeId }),
+        runRequest(date, null, routeId === undefined ? {} : { routeId }),
       );
       expect(reply.status).toBe(200);
       return (yield* strict(ScheduledRunResponse, reply.body)).run;
@@ -216,7 +216,7 @@ describe("the review of a planned run", () => {
       expect((yield* call(WATCH, "PUT", `/runs/${secondId}/recording`, second)).status).toBe(200);
       const other = yield* call(FULL, "GET", `/runs/${secondId}`);
       const unplanned = yield* strict(RunDetailDocument, other.body);
-      expect(unplanned.planned).toBeNull();
+      expect(unplanned).not.toHaveProperty("planned");
       expect(unplanned.run).not.toHaveProperty("scheduledRunId");
 
       // The done run leaves the watch.
@@ -242,12 +242,12 @@ describe("the shared vector of scheduled runs", () => {
       for (const run of document.runs) {
         const { date, source, steps, totals, workout } = run;
         const compiled = yield* compileForRunner(workout, {
-          cpWatts: document.cpWatts,
+          cpWatts: document.cpWatts ?? null,
           runId: run.id,
           date,
         });
         expect(compiled?.steps).toEqual(steps);
-        expect(plannedTotals(workout, document.cpWatts, 10 / 3)).toEqual(totals);
+        expect(plannedTotals(workout, document.cpWatts ?? null, 10 / 3)).toEqual(totals);
         if (source.type === "template") {
           expect(yield* instantiate(source.templateId, source.values)).toEqual(workout);
         }
@@ -340,6 +340,8 @@ describe("the plan endpoints", () => {
         call(FULL, "GET", "/scheduled-runs?from=2026-03-02&to=2026-03-01"),
         call(FULL, "GET", "/scheduled-runs?from=2026-01-01&to=2027-02-06"),
         call(FULL, "DELETE", "/scheduled-runs/s-1"),
+        call(FULL, "DELETE", "/workouts/w-1"),
+        putRun({ ...runRequest(today, null), baseRevision: null }),
         call(FULL, "DELETE", "/scheduled-runs/s-1?baseRevision=0"),
         call(FULL, "POST", "/scheduled-runs/batch", { operations: [] }),
         call(FULL, "POST", "/scheduled-runs/batch", {
@@ -363,7 +365,7 @@ describe("the plan endpoints", () => {
       for (const [index, refusal] of refusals.entries()) {
         expect((yield* refusal).status, `refusal ${index}`).toBe(400);
       }
-      expect((yield* call(FULL, "DELETE", "/workouts/w-none")).status).toBe(404);
+      expect((yield* call(FULL, "DELETE", "/workouts/w-none?baseRevision=1")).status).toBe(404);
       expect(
         (yield* call(FULL, "GET", "/scheduled-runs?from=2026-01-01&to=2027-02-05")).status,
       ).toBe(200);
@@ -396,7 +398,10 @@ describe("two users", () => {
         { run: runRequest(today, 1, { source }), status: 409 },
         { run: runRequest(today, null), status: 400 },
         { run: runRequest(today, null, { source, routeId: route.id }), status: 400 },
-        { run: runRequest(today, null, { source, runId: "run-1" }), status: 400 },
+        {
+          run: runRequest(today, null, { source, link: { type: "run", runId: "run-1" } }),
+          status: 400,
+        },
       ];
       for (const { run, status } of refusals) {
         expect((yield* call(OTHER, "PUT", "/scheduled-runs/s-1", run)).status).toBe(status);
@@ -405,7 +410,7 @@ describe("two users", () => {
         (yield* call(OTHER, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 9), 1)))
           .status,
       ).toBe(409);
-      expect((yield* call(OTHER, "DELETE", "/workouts/w-1")).status).toBe(404);
+      expect((yield* call(OTHER, "DELETE", "/workouts/w-1?baseRevision=1")).status).toBe(404);
       expect((yield* call(OTHER, "DELETE", "/scheduled-runs/s-1?baseRevision=1")).status).toBe(200);
 
       expect((yield* call(FULL, "GET", range)).body).toEqual(before);
@@ -442,6 +447,7 @@ describe("the settings of the plan", () => {
     Effect.gen(function* () {
       const { call, sql } = yield* openPlannedApi;
       yield* Effect.orDie(recordRun(sql, runInput("run-1", "2026-12-20T23:30:00Z")));
+      yield* Effect.orDie(sql.exec("UPDATE runs SET time_zone = NULL, local_date = NULL"));
       const patch = call(FULL, "PATCH", "/settings", { timeZone: "Europe/Amsterdam" });
       expect((yield* patch).status).toBe(200);
       const filled = (yield* call(FULL, "GET", "/runs")).body;
@@ -465,7 +471,7 @@ describe("the export and the deletion counts", () => {
         workoutRequest(repeatWorkout("w-2", 2), null),
       );
       yield* strict(WorkoutResponse, deleted.body);
-      yield* call(FULL, "DELETE", "/workouts/w-2");
+      yield* call(FULL, "DELETE", "/workouts/w-2?baseRevision=1");
       yield* schedule("s-1", today);
 
       const exported = yield* call(FULL, "GET", "/account/export");

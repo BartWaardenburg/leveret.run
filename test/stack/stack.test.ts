@@ -1053,7 +1053,6 @@ test(
       {
         workout: { ...THRESHOLD_5X4M_WORKOUT, id: "w-threshold", name: "Mine" },
         autoName: true,
-        baseRevision: null,
       },
       WorkoutResponse,
       fullHeaders,
@@ -1088,7 +1087,6 @@ test(
       source: { type: "saved", workoutId: "w-threshold" },
       routeId: route.data.route.id,
       status: "planned",
-      baseRevision: null,
     };
     const scheduled = yield* putJson(
       planItemUrl("/scheduled-runs/s-1"),

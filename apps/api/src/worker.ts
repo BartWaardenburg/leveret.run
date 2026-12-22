@@ -245,14 +245,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
           .getByName(userId)
           .putWorkout(workoutId, request, nowMs)
           .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
-      deleteWorkout: (userId, workoutId, nowMs) =>
+      deleteWorkout: (userId, workoutId, baseRevision, nowMs) =>
         userStores
           .getByName(userId)
-          .deleteWorkout(workoutId, nowMs)
-          .pipe(
-            Effect.mapError((error) => new InternalError({ message: String(error) })),
-            Effect.provideContext(context),
-          ),
+          .deleteWorkout(workoutId, baseRevision, nowMs)
+          .pipe(Effect.mapError(planStoreFailure), Effect.provideContext(context)),
       listScheduledRuns: (userId, range) =>
         userStores
           .getByName(userId)
@@ -386,10 +383,10 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
-      getRecords: (userId, year) =>
+      getRecords: (userId, nowMs) =>
         userStores
           .getByName(userId)
-          .getRecords(year)
+          .getRecords(nowMs)
           .pipe(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
@@ -466,10 +463,18 @@ export default class Api extends Cloudflare.Worker<Api>()(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),
           ),
-      updateSettings: (userId, patch) =>
+      listZoneFillRuns: (userId, timeZone) =>
         userStores
           .getByName(userId)
-          .updateSettings(patch)
+          .listZoneFillRuns(timeZone)
+          .pipe(
+            Effect.mapError((error) => new InternalError({ message: String(error) })),
+            Effect.provideContext(context),
+          ),
+      updateSettings: (userId, patch, loads) =>
+        userStores
+          .getByName(userId)
+          .updateSettings(patch, loads)
           .pipe(
             Effect.mapError((error) => new InternalError({ message: String(error) })),
             Effect.provideContext(context),

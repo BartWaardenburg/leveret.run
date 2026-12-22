@@ -36,8 +36,6 @@
           }
         ]
       },
-      "workoutRevision": null,
-      "routeId": null,
       "status": "done",
       "runId": "0195b6e0-7c00-7000-8000-0000000000b1",
       "revision": 2,
@@ -116,7 +114,6 @@
       "workoutRevision": 3,
       "routeId": "route_0195b6e0",
       "status": "planned",
-      "runId": null,
       "revision": 1,
       "updatedAt": 1797843600000,
       "changeSeq": 15,
@@ -207,9 +204,7 @@
         ]
       },
       "workoutRevision": 1,
-      "routeId": null,
       "status": "skipped",
-      "runId": null,
       "revision": 2,
       "updatedAt": 1797840000000,
       "changeSeq": 16,
@@ -225,11 +220,7 @@
           }
         }
       ],
-      "totals": {
-        "seconds": null,
-        "distanceM": null,
-        "load": null
-      }
+      "totals": {}
     }
   ]
 }

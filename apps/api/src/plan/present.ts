@@ -1,4 +1,8 @@
-/** A scheduled run with its steps and totals for the runner of today. */
+/**
+ * A scheduled run with its steps and totals for the runner of today. The
+ * store builds it inside the transaction of a write, so a write never lands
+ * without its answer.
+ */
 import type { PreparedStep } from "@leveret/contract/PreparedRun";
 import type { ScheduledRun, StoredScheduledRun } from "@leveret/contract/ScheduledRuns";
 import type { Workout } from "@leveret/contract/Workout";

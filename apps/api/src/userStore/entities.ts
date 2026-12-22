@@ -23,6 +23,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import {
   type DeleteEntityResult,
   LATEST_SCHEMA_VERSION,
@@ -44,9 +45,10 @@ import {
   type UserStoreMigrationError,
   type UserStoreSql,
 } from "./schema.ts";
-import { DEFAULT_TIME_ZONE } from "../time/localDate.ts";
+import { DEFAULT_TIME_ZONE, localDateOf } from "../time/localDate.ts";
 import { releaseRoute } from "./runLink.ts";
-import { decodeRow, fillRunZones, incrementChangeSeq, migrateStore } from "./store.ts";
+import { decodeRow, incrementChangeSeq, migrateStore, readTimeZone } from "./store.ts";
+import { fillRunZones, type ZoneFillLoad } from "./zoneFill.ts";
 
 const NullableFinite = Schema.NullOr(Schema.Finite);
 const NullableString = Schema.NullOr(Schema.String);
@@ -181,12 +183,14 @@ export const encodeJsonField = <S extends Schema.Top>(
   );
 
 /** Returns ranked all-time and current-year Best Efforts per standard distance. */
+/** The records of all time and of the current year of the runner. */
 export const getRecords = <R>(
   sql: UserStoreSql<R>,
-  year: number,
+  nowMs: number,
 ): Effect.Effect<StoredRecordsReport, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
+    const yearKey = Str.slice(0, 4)(localDateOf(nowMs, yield* readTimeZone(sql)));
     const rows = yield* sql.exec(
       "SELECT run_id, distance_m, elapsed_seconds, date, avg_power, avg_hr FROM best_efforts",
     );
@@ -202,9 +206,8 @@ export const getRecords = <R>(
     );
 
     const ranked = rankBestEfforts(entries);
-    const yearKey = String(year);
     return {
-      year,
+      year: Number(yearKey),
       distances: Arr.map(ranked.distances, (bucket) => ({
         distanceM: bucket.distanceM,
         allTime: Arr.fromIterable(bucket.allTime),
@@ -744,11 +747,13 @@ const mergeSettings = (
 
 /**
  * Merges partial settings updates into the singleton `user_settings` row. A
- * time zone other than UTC also goes to each run that has no zone.
+ * patch with a time zone also gives that zone to each run without one.
+ * `loads` holds the loads that the caller computed from the samples.
  */
 export const updateSettings = <R>(
   sql: UserStoreSql<R>,
   patch: StoredUpdateSettingsInput,
+  loads: ReadonlyArray<ZoneFillLoad> = [],
 ): Effect.Effect<StoredSettings, UserStoreError | UserStoreMigrationError, R> =>
   sql.transaction(
     Effect.gen(function* () {
@@ -790,8 +795,8 @@ export const updateSettings = <R>(
           changeSeq,
         ],
       );
-      if (next.timeZone !== DEFAULT_TIME_ZONE) {
-        yield* fillRunZones(sql, next.timeZone, changeSeq);
+      if (patch.timeZone !== undefined) {
+        yield* fillRunZones(sql, next.timeZone, changeSeq, loads);
       }
 
       return next;

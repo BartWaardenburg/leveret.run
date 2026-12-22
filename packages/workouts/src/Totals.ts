@@ -47,13 +47,17 @@ const stepExtent = (
   }
 };
 
+/** The rounded sum must stay finite, so a value near the largest number does not count. */
+const isSum = (value: number | null): value is number =>
+  value !== null && Number.isFinite(value * 10);
+
 const add = (sum: number | null, value: number | null): number | null =>
   sum === null || value === null ? null : sum + value;
 
 /**
  * The totals of a workout. One hour at critical power has a load of 100. A
- * step counts with the middle of its target. A total is `null` when one
- * step of the workout does not tell it.
+ * step counts with the middle of its target. A total is absent when one
+ * step of the workout does not tell it, or when the sum is not finite.
  */
 export const plannedTotals = (
   workout: Workout,
@@ -62,21 +66,22 @@ export const plannedTotals = (
 ): PlannedTotals => {
   let seconds: number | null = 0;
   let meters: number | null = 0;
-  let load: number | null = isKnown(cpWatts) ? 0 : null;
+  const cp = isKnown(cpWatts) ? cpWatts : null;
+  let load: number | null = cp === null ? null : 0;
   for (const step of flattenSteps(workout.elements)) {
     const extent = stepExtent(step, speedMps);
     seconds = add(seconds, extent.seconds);
     meters = add(meters, extent.meters);
     load = add(
       load,
-      extent.seconds === null || cpWatts === null
+      extent.seconds === null || cp === null
         ? null
-        : (extent.seconds / 3600) * intensityOf(step, cpWatts) ** DEFAULT_LOAD_CURVE_EXPONENT * 100,
+        : (extent.seconds / 3600) * intensityOf(step, cp) ** DEFAULT_LOAD_CURVE_EXPONENT * 100,
     );
   }
   return {
-    seconds: seconds === null ? null : Math.round(seconds),
-    distanceM: meters === null ? null : Math.round(meters),
-    load: load === null ? null : Math.round(load * 10) / 10,
+    ...(isSum(seconds) ? { seconds: Math.round(seconds) } : {}),
+    ...(isSum(meters) ? { distanceM: Math.round(meters) } : {}),
+    ...(isSum(load) ? { load: Math.round(load * 10) / 10 } : {}),
   };
 };

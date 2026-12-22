@@ -84,7 +84,7 @@ describe("the local date of a stored run", () => {
       const report = yield* getFitnessReport(sql);
       expect(Arr.map(report.series, (point) => point.date)).toEqual(["2026-12-21"]);
       expect(report.cpHistory[0]?.date).toBe("2026-12-21");
-      const records = yield* getRecords(sql, 2026);
+      const records = yield* getRecords(sql, Date.parse("2026-12-21T12:00:00Z"));
       const dates = Arr.flatMap(records.distances, (entry) =>
         Arr.map(entry.allTime, (record) => record.date),
       );
@@ -121,47 +121,50 @@ describe("the local date of a stored run", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("fills old runs one time with the first zone and moves their load", () =>
-    Effect.gen(function* () {
-      const sql = yield* openMemoryStore;
-      yield* recordRun(sql, runInput("late", MONDAY_0030));
-      yield* recordRun(sql, runInput("noon", "2026-12-18T11:00:00.000Z"));
-      yield* recordRun(
-        sql,
-        runInput("travel", "2026-12-16T23:30:00.000Z", { timeZone: "America/New_York" }),
-      );
-      const travel = yield* getRun(sql, "travel");
-      expect((yield* getRun(sql, "late"))?.localDate).toBe("2026-12-20");
+  it.effect(
+    "fills the runs from before migration 10 one time with the first zone and moves their load",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* openMemoryStore;
+        yield* recordRun(sql, runInput("late", MONDAY_0030));
+        yield* recordRun(sql, runInput("noon", "2026-12-18T11:00:00.000Z"));
+        yield* recordRun(
+          sql,
+          runInput("travel", "2026-12-16T23:30:00.000Z", { timeZone: "America/New_York" }),
+        );
+        yield* sql.exec("UPDATE runs SET time_zone = NULL, local_date = NULL WHERE id <> 'travel'");
+        const travel = yield* getRun(sql, "travel");
+        expect((yield* getRun(sql, "late"))?.localDate).toBe("2026-12-20");
 
-      yield* updateSettings(sql, { distanceUnit: "mi" });
-      expect((yield* getRun(sql, "late"))?.localDate).toBe("2026-12-20");
+        yield* updateSettings(sql, { distanceUnit: "mi" });
+        expect((yield* getRun(sql, "late"))?.localDate).toBe("2026-12-20");
 
-      yield* updateSettings(sql, { timeZone: "Europe/Amsterdam" });
-      expect(yield* getRun(sql, "late")).toMatchObject({
-        localDate: "2026-12-21",
-        timeZone: "Europe/Amsterdam",
-      });
-      expect((yield* getRun(sql, "noon"))?.localDate).toBe("2026-12-18");
-      expect(yield* getRun(sql, "travel")).toEqual(travel);
-      const report = yield* getFitnessReport(sql);
-      const loaded = Arr.filter(report.series, (point) => point.load > 0);
-      expect(Arr.map(loaded, (point) => point.date)).toEqual([
-        "2026-12-16",
-        "2026-12-18",
-        "2026-12-21",
-      ]);
-      expect(Arr.map(report.cpHistory, (entry) => entry.date)).toEqual([
-        "2026-12-16",
-        "2026-12-18",
-        "2026-12-21",
-      ]);
+        yield* updateSettings(sql, { timeZone: "Europe/Amsterdam" });
+        expect(yield* getRun(sql, "late")).toMatchObject({
+          localDate: "2026-12-21",
+          timeZone: "Europe/Amsterdam",
+        });
+        expect((yield* getRun(sql, "noon"))?.localDate).toBe("2026-12-18");
+        expect(yield* getRun(sql, "travel")).toEqual(travel);
+        const report = yield* getFitnessReport(sql);
+        const loaded = Arr.filter(report.series, (point) => point.load > 0);
+        expect(Arr.map(loaded, (point) => point.date)).toEqual([
+          "2026-12-16",
+          "2026-12-18",
+          "2026-12-21",
+        ]);
+        expect(Arr.map(report.cpHistory, (entry) => entry.date)).toEqual([
+          "2026-12-16",
+          "2026-12-18",
+          "2026-12-21",
+        ]);
 
-      const runs = yield* listRuns(sql);
-      yield* updateSettings(sql, { timeZone: "Europe/Amsterdam" });
-      yield* updateSettings(sql, { timeZone: "Asia/Tokyo" });
-      expect(yield* listRuns(sql)).toEqual(runs);
-      expect(yield* getFitnessReport(sql)).toEqual(report);
-    }).pipe(Effect.scoped),
+        const runs = yield* listRuns(sql);
+        yield* updateSettings(sql, { timeZone: "Europe/Amsterdam" });
+        yield* updateSettings(sql, { timeZone: "Asia/Tokyo" });
+        expect(yield* listRuns(sql)).toEqual(runs);
+        expect(yield* getFitnessReport(sql)).toEqual(report);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("keeps the local day in the daily load after the delete of another run", () =>

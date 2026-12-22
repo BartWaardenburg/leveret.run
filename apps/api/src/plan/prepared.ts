@@ -117,8 +117,8 @@ const toRunV2 = (
     family: stored.workout.family,
     steps: run.steps,
     ...(route === undefined ? {} : { routeId: route.id, routeHash: route.hash }),
-    ...(totals.seconds === null ? {} : { plannedSeconds: totals.seconds }),
-    ...(totals.distanceM === null ? {} : { plannedDistanceM: totals.distanceM }),
+    ...(totals.seconds === undefined ? {} : { plannedSeconds: totals.seconds }),
+    ...(totals.distanceM === undefined ? {} : { plannedDistanceM: totals.distanceM }),
   };
 };
 

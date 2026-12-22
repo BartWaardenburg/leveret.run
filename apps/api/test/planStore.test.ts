@@ -144,7 +144,7 @@ describe("the write rules of a scheduled run", () => {
       const stale: ScheduledRunOperation = { type: "delete", id: "s-1", baseRevision: 9 };
       const later: ScheduledRunOperation = {
         type: "put",
-        id: "s-1",
+        id: "s-9",
         run: runRequest(TODAY, 8),
       };
       const error = yield* Effect.flip(applyScheduledRuns(sql, [good, stale, later], NOW));
@@ -177,17 +177,16 @@ describe("the write rules of a scheduled run", () => {
       ]);
       expect(yield* applyScheduledRuns(sql, swap, NOW)).toEqual(result);
 
-      const chain = yield* applyScheduledRuns(
+      const mixed = yield* applyScheduledRuns(
         sql,
         [
           { type: "put", id: "s-3", run: runRequest(TODAY, null) },
-          { type: "put", id: "s-3", run: runRequest(TOMORROW, 1) },
           { type: "delete", id: "s-1", baseRevision: 2 },
         ],
         NOW,
       );
-      expect(Arr.map(chain.runs, (run) => [run.id, run.revision])).toEqual([["s-3", 2]]);
-      expect(chain.deletedIds).toEqual(["s-1"]);
+      expect(Arr.map(mixed.runs, (run) => [run.id, run.revision])).toEqual([["s-3", 1]]);
+      expect(mixed.deletedIds).toEqual(["s-1"]);
     }),
   );
 
@@ -213,12 +212,12 @@ describe("the write rules of a scheduled run", () => {
           source: { type: "template", templateId: "reps-threshold", values: { count: 999 } },
         }),
         runRequest(TODAY, null, { routeId: "route_none" }),
-        runRequest(TODAY, null, { runId: "run-none" }),
+        runRequest(TODAY, null, { link: { type: "run", runId: "run-none" } }),
       ];
       for (const request of requests) {
         expect(yield* refusal(put(sql, "s-1", request))).toBe("invalid");
       }
-      yield* deleteWorkout(sql, "w-1", NOW);
+      yield* deleteWorkout(sql, "w-1", 1, NOW);
       expect(yield* refusal(put(sql, "s-1", runRequest(TODAY, null)))).toBe("invalid");
     }),
   );
@@ -261,9 +260,9 @@ describe("the write rules of a saved workout", () => {
     Effect.gen(function* () {
       const sql = yield* openPlanStore;
       yield* put(sql, "s-1", runRequest(TOMORROW, null));
-      const deleted = yield* deleteWorkout(sql, "w-1", NOW);
-      expect(yield* deleteWorkout(sql, "w-1", NOW + 1)).toEqual(deleted);
-      expect(yield* deleteWorkout(sql, "w-none", NOW)).toBeNull();
+      const deleted = yield* deleteWorkout(sql, "w-1", 1, NOW);
+      expect(yield* deleteWorkout(sql, "w-1", 1, NOW + 1)).toEqual(deleted);
+      expect(yield* deleteWorkout(sql, "w-none", 1, NOW)).toBeNull();
       expect(yield* listWorkouts(sql, false)).toEqual([]);
       expect(yield* listWorkouts(sql, true)).toMatchObject([{ deleted: true, revision: 2 }]);
 
@@ -319,7 +318,7 @@ describe("the write rules of a saved workout", () => {
       );
       const next = workoutRequest(repeatWorkout("w-501", 1), null);
       expect(yield* refusal(putWorkout(sql, "w-501", next, NOW))).toBe("invalid");
-      yield* deleteWorkout(sql, "w-1", NOW);
+      yield* deleteWorkout(sql, "w-1", 1, NOW);
       expect(yield* refusal(putWorkout(sql, "w-501", next, NOW))).toBe("written");
       const restore = workoutRequest(repeatWorkout("w-1", 1), 2);
       expect(yield* refusal(putWorkout(sql, "w-1", restore, NOW))).toBe("invalid");
@@ -336,7 +335,7 @@ describe("an edit of a saved workout", () => {
       yield* put(sql, "today", runRequest(TODAY, null));
       yield* put(sql, "tomorrow", runRequest(TOMORROW, null));
       yield* put(sql, "skipped", runRequest(TOMORROW, null, { status: "skipped" }));
-      yield* put(sql, "done", runRequest(TODAY, null, { runId: "run-1" }));
+      yield* put(sql, "done", runRequest(TODAY, null, { link: { type: "run", runId: "run-1" } }));
       const edited = yield* putWorkout(sql, "w-1", workoutRequest(repeatWorkout("w-1", 6), 1), NOW);
       expect(Arr.fromIterable(edited.updatedScheduledRunIds).sort()).toEqual(["today", "tomorrow"]);
       const runs = yield* listScheduledRuns(sql, null);
@@ -457,7 +456,7 @@ describe("the link of a recording to its scheduled run", () => {
       yield* recordRun(sql, runInput("run-1", "2026-12-21T07:00:00Z"));
       yield* recordRun(sql, runInput("run-2", "2026-12-21T17:00:00Z"));
       yield* put(sql, "s-1", runRequest(TODAY, null));
-      const link = runRequest(TODAY, 1, { runId: "run-1" });
+      const link = runRequest(TODAY, 1, { link: { type: "run", runId: "run-1" } });
       const [done] = yield* put(sql, "s-1", link);
       expect(done).toMatchObject({ status: "done", runId: "run-1", revision: 2 });
       expect((yield* put(sql, "s-1", link))[0]).toEqual(done);
@@ -466,18 +465,21 @@ describe("the link of a recording to its scheduled run", () => {
       expect(yield* refusal(put(sql, "s-1", runRequest(TODAY, 2, { status: "skipped" })))).toBe(
         "invalid",
       );
-      expect(yield* refusal(put(sql, "s-1", runRequest(TOMORROW, 2, { runId: null })))).toBe(
-        "invalid",
-      );
-      expect(yield* refusal(put(sql, "s-2", runRequest(TODAY, null, { runId: "run-1" })))).toBe(
-        "invalid",
-      );
+      expect(
+        yield* refusal(put(sql, "s-1", runRequest(TOMORROW, 2, { link: { type: "none" } }))),
+      ).toBe("invalid");
+      expect(
+        yield* refusal(
+          put(sql, "s-2", runRequest(TODAY, null, { link: { type: "run", runId: "run-1" } })),
+        ),
+      ).toBe("invalid");
 
-      yield* put(sql, "s-1", runRequest(TODAY, 2, { runId: "run-2" }));
+      yield* put(sql, "s-1", runRequest(TODAY, 2, { link: { type: "run", runId: "run-2" } }));
       expect((yield* getRun(sql, "run-1"))?.scheduledRunId).toBeNull();
       expect((yield* getRun(sql, "run-2"))?.scheduledRunId).toBe("s-1");
-      const [unlinked] = yield* put(sql, "s-1", runRequest(TODAY, 3, { runId: null }));
-      expect(unlinked).toMatchObject({ status: "planned", runId: null, revision: 4 });
+      const [unlinked] = yield* put(sql, "s-1", runRequest(TODAY, 3, { link: { type: "none" } }));
+      expect(unlinked).toMatchObject({ status: "planned", revision: 4 });
+      expect(unlinked).not.toHaveProperty("runId");
       expect((yield* getRun(sql, "run-2"))?.scheduledRunId).toBeNull();
     }),
   );
@@ -500,11 +502,9 @@ describe("a delete of something that a scheduled run uses", () => {
       const upload = runInput("run-1", "2026-12-21T07:00:00Z", { preparedRunId: "sr.s-1.1" });
       yield* recordWatchRecording(sql, upload);
       yield* deleteRun(sql, "run-1");
-      expect(yield* only(sql, "s-1")).toMatchObject({
-        status: "planned",
-        runId: null,
-        revision: 3,
-      });
+      const released = yield* only(sql, "s-1");
+      expect(released).toMatchObject({ status: "planned", revision: 3 });
+      expect(released).not.toHaveProperty("runId");
       yield* recordWatchRecording(sql, upload);
       expect(yield* only(sql, "s-1")).toMatchObject({ status: "done", runId: "run-1" });
     }),
@@ -537,7 +537,9 @@ describe("a delete of something that a scheduled run uses", () => {
       yield* put(sql, "s-1", runRequest(TODAY, null, { routeId: "route_1" }));
       yield* put(sql, "s-2", runRequest(TODAY, null));
       yield* deleteRoute(sql, "route_1");
-      expect(yield* only(sql, "s-1")).toMatchObject({ routeId: null, revision: 2 });
+      const freed = yield* only(sql, "s-1");
+      expect(freed).toMatchObject({ revision: 2 });
+      expect(freed).not.toHaveProperty("routeId");
       expect(yield* only(sql, "s-2")).toMatchObject({ revision: 1 });
     }),
   );

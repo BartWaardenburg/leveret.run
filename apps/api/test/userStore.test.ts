@@ -490,7 +490,7 @@ describe("user store SQLite migrations and change counter", () => {
       });
       expect(retiredShoe).toMatchObject({ retiredAt: 1_790_000_000_000, loggedKm: 7.5 });
 
-      const recordsBeforeDelete = yield* getRecords(sql, 2026);
+      const recordsBeforeDelete = yield* getRecords(sql, Date.UTC(2026, 6, 1));
       const oneKm = Option.getOrUndefined(
         Arr.findFirst(recordsBeforeDelete.distances, (d) => d.distanceM === 1000),
       );
@@ -518,7 +518,7 @@ describe("user store SQLite migrations and change counter", () => {
       expect(deletedRun?.deletedId).toBe("run-v6");
       expect(yield* getRun(sql, "run-v6")).toBeNull();
 
-      const recordsAfterDelete = yield* getRecords(sql, 2026);
+      const recordsAfterDelete = yield* getRecords(sql, Date.UTC(2026, 6, 1));
       const oneKmAfter = Option.getOrUndefined(
         Arr.findFirst(recordsAfterDelete.distances, (d) => d.distanceM === 1000),
       );

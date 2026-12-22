@@ -563,10 +563,12 @@ describe("the MCP endpoint", () => {
         expect(
           yield* call("delete_scheduled_run", { scheduledRunId: "s-1", baseRevision: 1 }),
         ).toMatchObject(done({ deletedScheduledRunId: "s-1" }));
-        expect(yield* call("delete_workout", { workoutId: "w-1" })).toMatchObject(
+        expect(yield* call("delete_workout", { workoutId: "w-1", baseRevision: 1 })).toMatchObject(
           done({ deletedWorkoutId: "w-1" }),
         );
-        expect(yield* call("delete_workout", { workoutId: "w-9" })).toMatchObject(refused("w-9"));
+        expect(yield* call("delete_workout", { workoutId: "w-9", baseRevision: 1 })).toMatchObject(
+          refused("w-9"),
+        );
       }),
     ),
   );
@@ -581,7 +583,7 @@ describe("the MCP endpoint", () => {
         const schedule = Arr.filter(result.tools, (tool) => tool.name === "schedule_run").at(0);
         expect(schedule?.inputSchema).toMatchObject({
           type: "object",
-          required: expect.arrayContaining(["scheduledRunId", "date", "source", "baseRevision"]),
+          required: ["scheduledRunId", "date", "source", "status"],
         });
         for (const { inputSchema } of result.tools) {
           const definitions = Rec.keys(inputSchema.$defs ?? {});

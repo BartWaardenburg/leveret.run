@@ -60,8 +60,9 @@ export interface PlanBackend {
   readonly deleteWorkout: (
     userId: string,
     workoutId: string,
+    baseRevision: number,
     nowMs: number,
-  ) => Effect.Effect<DeleteEntityResult | null, InternalError>;
+  ) => Effect.Effect<DeleteEntityResult | null, PlanWriteError | InternalError>;
   /** The scheduled runs of a range, or all of them with `null`. */
   readonly listScheduledRuns: (
     userId: string,
@@ -97,6 +98,10 @@ export const workoutList = (
     workouts,
   }));
 
+/** The critical power key of a document. A runner without a critical power has no key. */
+const cpWattsOf = ({ cpWatts }: PlanContext): { readonly cpWatts?: number } =>
+  cpWatts === null ? {} : { cpWatts };
+
 const toCatalogueTemplate = (
   template: WorkoutTemplate,
   context: PlanContext,
@@ -126,7 +131,7 @@ export const workoutCatalogue = (
     const context = yield* plan.getPlanContext(userId, yield* Clock.currentTimeMillis);
     return {
       version: PLAN_ITEMS_VERSION,
-      cpWatts: context.cpWatts,
+      ...cpWattsOf(context),
       templates: yield* Effect.forEach(TEMPLATES, (template) =>
         toCatalogueTemplate(template, context),
       ),
@@ -155,10 +160,11 @@ export const removeWorkout = (
   plan: PlanBackend,
   userId: string,
   workoutId: string,
-): Effect.Effect<DeleteWorkoutResponse | null, InternalError> =>
+  baseRevision: number,
+): Effect.Effect<DeleteWorkoutResponse | null, PlanWriteError | InternalError> =>
   Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
-    const deleted = yield* plan.deleteWorkout(userId, workoutId, nowMs);
+    const deleted = yield* plan.deleteWorkout(userId, workoutId, baseRevision, nowMs);
     return deleted === null
       ? null
       : {
@@ -197,7 +203,7 @@ export const scheduledRunList = (
       version: PLAN_ITEMS_VERSION,
       today: context.today,
       timeZone: context.timeZone,
-      cpWatts: context.cpWatts,
+      ...cpWattsOf(context),
       runs: yield* Effect.forEach(stored, (run) => toScheduledRun(run, context)),
     };
   });
@@ -211,13 +217,7 @@ export const applyBatch = (
   Effect.gen(function* () {
     const nowMs = yield* Clock.currentTimeMillis;
     const result = yield* plan.applyScheduledRuns(userId, operations, nowMs);
-    const context = yield* plan.getPlanContext(userId, nowMs);
-    return {
-      version: PLAN_ITEMS_VERSION,
-      runs: yield* Effect.forEach(result.runs, (run) => toScheduledRun(run, context)),
-      deletedIds: result.deletedIds,
-      changeSeq: result.changeSeq,
-    };
+    return { version: PLAN_ITEMS_VERSION, ...result };
   });
 
 /** Creates or changes one scheduled run. */
@@ -269,14 +269,15 @@ export const plannedForRun = (
       date: run.date,
       workout: run.workout,
       totals: plannedTotals(run.workout, context.cpWatts, context.speedMps),
-      route:
-        route === null
-          ? null
-          : {
+      ...(route === null
+        ? {}
+        : {
+            route: {
               id: route.id,
               name: route.name,
               distanceM: route.distanceM,
               polyline: route.polyline,
             },
+          }),
     };
   });

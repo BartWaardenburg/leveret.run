@@ -4,6 +4,8 @@
  *
  * A scheduled run holds a snapshot of its workout. The snapshot is the plan
  * of that day, so the review of a run does not change with a later edit.
+ *
+ * An absent value is an absent key and never `null`, as in `Workouts.ts`.
  */
 import * as Schema from "effect/Schema";
 import { PreparedStep } from "./PreparedRun.ts";
@@ -61,12 +63,12 @@ export const StoredScheduledRun = Schema.Struct({
   source: WorkoutSource,
   /** The snapshot of the workout. */
   workout: Workout,
-  /** The revision of the saved workout in the snapshot. `null` for a template. */
-  workoutRevision: Schema.NullOr(Revision),
-  routeId: Schema.NullOr(EntityId),
+  /** The revision of the saved workout in the snapshot. Absent for a template. */
+  workoutRevision: Schema.optionalKey(Revision),
+  routeId: Schema.optionalKey(EntityId),
   status: ScheduledRunStatus,
   /** The recorded run of a `done` run. */
-  runId: Schema.NullOr(Schema.NonEmptyString),
+  runId: Schema.optionalKey(Schema.NonEmptyString),
   revision: Revision,
   updatedAt: EpochMillis,
   changeSeq: Schema.Int,
@@ -84,14 +86,31 @@ export const ScheduledRun = Schema.Struct({
 
 export type ScheduledRun = typeof ScheduledRun.Type;
 
+/** Links a recorded run, so the scheduled run is done. */
+export const LinkRun = Schema.Struct({
+  type: Schema.Literal("run"),
+  runId: Schema.NonEmptyString,
+}).annotate({ identifier: "LinkRun" });
+
+/** Takes the recorded run from the scheduled run. */
+export const UnlinkRun = Schema.Struct({
+  type: Schema.Literal("none"),
+}).annotate({ identifier: "UnlinkRun" });
+
+/** The change of the link between a scheduled run and a recorded run. */
+export const RunLinkChange = Schema.Union([LinkRun, UnlinkRun], { mode: "oneOf" }).annotate({
+  identifier: "RunLinkChange",
+});
+
 /** Request payload for `PUT /scheduled-runs/:scheduledRunId`. */
 export const PutScheduledRunRequest = Schema.Struct({
   date: IsoDate,
   source: WorkoutSource,
-  routeId: Schema.NullOr(EntityId),
+  /** An absent value plans no route. */
+  routeId: Schema.optionalKey(EntityId),
   status: Schema.Literals(["planned", "skipped"]),
-  /** Links a recorded run, or unlinks it with `null`. An absent value keeps the link. */
-  runId: Schema.optional(Schema.NullOr(Schema.NonEmptyString)),
+  /** An absent value keeps the link to the recorded run. */
+  link: Schema.optionalKey(RunLinkChange),
   baseRevision: BaseRevision,
 }).annotate({ identifier: "PutScheduledRunRequest" });
 
@@ -119,7 +138,10 @@ export const ScheduledRunOperation = Schema.Union(
 
 export type ScheduledRunOperation = typeof ScheduledRunOperation.Type;
 
-/** Request payload for `POST /scheduled-runs/batch`. The server writes all operations or none. */
+/**
+ * Request payload for `POST /scheduled-runs/batch`. The server writes all
+ * operations or none. A batch names each scheduled run one time at most.
+ */
 export const ScheduledRunBatchRequest = Schema.Struct({
   operations: Schema.Array(ScheduledRunOperation).check(
     Schema.isMinLength(1),
@@ -135,7 +157,8 @@ export const ScheduledRunListDocument = Schema.Struct({
   /** The day of the request in `timeZone`. */
   today: IsoDate,
   timeZone: Schema.NonEmptyString,
-  cpWatts: Schema.NullOr(Schema.Finite),
+  /** The critical power of the targets. Absent when the runner has none. */
+  cpWatts: Schema.optionalKey(Schema.Finite),
   runs: Schema.Array(ScheduledRun),
 }).annotate({ identifier: "ScheduledRunListDocument" });
 
@@ -154,6 +177,7 @@ export const ScheduledRunBatchResponse = Schema.Struct({
   version: Version,
   runs: Schema.Array(ScheduledRun),
   deletedIds: Schema.Array(EntityId),
+  /** The last change of the named scheduled runs. A repeat of the batch gives the same number. */
   changeSeq: Schema.Int,
 }).annotate({ identifier: "ScheduledRunBatchResponse" });
 
@@ -182,7 +206,8 @@ export const PlannedForRun = Schema.Struct({
   date: IsoDate,
   workout: Workout,
   totals: PlannedTotals,
-  route: Schema.NullOr(PlannedRoute),
+  /** Absent for a plan without a route. */
+  route: Schema.optionalKey(PlannedRoute),
 }).annotate({ identifier: "PlannedForRun" });
 
 export type PlannedForRun = typeof PlannedForRun.Type;

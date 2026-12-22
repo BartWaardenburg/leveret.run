@@ -2,7 +2,9 @@
 import type { PutScheduledRunRequest } from "@leveret/contract/ScheduledRuns";
 import type { Workout } from "@leveret/contract/Workout";
 import type { PutWorkoutRequest } from "@leveret/contract/Workouts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import { identity } from "effect/Function";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
@@ -42,11 +44,15 @@ export const repeatWorkout = (id: string, count: number, name = "Mine"): Workout
   ],
 });
 
+/** The revision key of a write. `null` creates, so the request has no key. */
+const baseOf = (baseRevision: number | null): { readonly baseRevision?: number } =>
+  baseRevision === null ? {} : { baseRevision };
+
 export const workoutRequest = (
   workout: Workout,
   baseRevision: number | null,
   autoName = false,
-): PutWorkoutRequest => ({ workout, autoName, baseRevision });
+): PutWorkoutRequest => ({ workout, autoName, ...baseOf(baseRevision) });
 
 /** A planned run of the saved workout `w-1` without a route. */
 export const runRequest = (
@@ -56,9 +62,8 @@ export const runRequest = (
 ): PutScheduledRunRequest => ({
   date,
   source: { type: "saved", workoutId: "w-1" },
-  routeId: null,
   status: "planned",
-  baseRevision,
+  ...baseOf(baseRevision),
   ...overrides,
 });
 
@@ -76,18 +81,32 @@ type ApiCall = (
 
 const Json = Schema.fromJsonString(Schema.Unknown);
 
-/** The API on one in-memory store for each of `user-1` and `user-2`. */
-export const openPlanApi: Effect.Effect<
-  { readonly call: ApiCall; readonly sql: UserStoreSql; readonly otherSql: UserStoreSql },
-  never,
-  Scope.Scope
-> = Effect.gen(function* () {
+/** A clock that always gives one moment. */
+const clockAt = (nowMs: number): Clock.Clock => ({
+  currentTimeMillisUnsafe: () => nowMs,
+  currentTimeMillis: Effect.succeed(nowMs),
+  currentTimeNanosUnsafe: () => BigInt(nowMs) * 1_000_000n,
+  currentTimeNanos: Effect.succeed(BigInt(nowMs) * 1_000_000n),
+  monotonicTimeNanosUnsafe: () => BigInt(nowMs) * 1_000_000n,
+  monotonicTimeNanos: Effect.succeed(BigInt(nowMs) * 1_000_000n),
+  sleep: () => Effect.void,
+});
+
+interface PlanApi {
+  readonly call: ApiCall;
+  readonly sql: UserStoreSql;
+  readonly otherSql: UserStoreSql;
+}
+
+const makePlanApi = Effect.fnUntraced(function* (
+  middleware: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
+): Effect.fn.Return<PlanApi, never, Scope.Scope> {
   const sql = yield* openMemoryStore;
   const otherSql = yield* openMemoryStore;
   const backend = makeSqliteBackend((userId) => (userId === "user-1" ? sql : otherSql));
   const app = HttpRouter.toWebHandler(
     makeApiRoutes(backend).pipe(Layer.provide(HttpServer.layerServices)),
-    { disableLogger: true },
+    { disableLogger: true, middleware },
   );
   yield* Effect.addFinalizer(() => Effect.promise(app.dispose));
   const call: ApiCall = (token, method, path, body) =>
@@ -111,3 +130,10 @@ export const openPlanApi: Effect.Effect<
     });
   return { call, sql, otherSql };
 });
+
+/** The API on one in-memory store for each of `user-1` and `user-2`. */
+export const openPlanApi: Effect.Effect<PlanApi, never, Scope.Scope> = makePlanApi(identity);
+
+/** The same API at one moment, so each answer is the same in each run. */
+export const openPlanApiAt = (nowMs: number): Effect.Effect<PlanApi, never, Scope.Scope> =>
+  makePlanApi(Effect.provideService(Clock.Clock, clockAt(nowMs)));

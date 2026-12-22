@@ -56,6 +56,7 @@ import {
   updateRun,
 } from "../../src/userStore/store.ts";
 import { deleteWorkout, listWorkouts, putWorkout } from "../../src/userStore/workouts.ts";
+import { listZoneFillRuns } from "../../src/userStore/zoneFill.ts";
 import { unusedAccountBackendParts } from "./accounts.ts";
 
 const SqlCellSchema = Schema.Union([
@@ -154,7 +155,8 @@ export const makeMemoryPlan = (storeOf: (userId: string) => UserStoreSql): PlanB
     mapStoreError(listWorkouts(storeOf(userId), includeDeleted)),
   putWorkout: (userId, id, request, nowMs) =>
     putWorkout(storeOf(userId), id, request, nowMs).pipe(Effect.mapError(toPlanFailure)),
-  deleteWorkout: (userId, id, nowMs) => mapStoreError(deleteWorkout(storeOf(userId), id, nowMs)),
+  deleteWorkout: (userId, id, baseRevision, nowMs) =>
+    deleteWorkout(storeOf(userId), id, baseRevision, nowMs).pipe(Effect.mapError(toPlanFailure)),
   listScheduledRuns: (userId, range) => mapStoreError(listScheduledRuns(storeOf(userId), range)),
   applyScheduledRuns: (userId, operations, nowMs) =>
     applyScheduledRuns(storeOf(userId), operations, nowMs).pipe(Effect.mapError(toPlanFailure)),
@@ -236,7 +238,7 @@ export const makeSqliteBackend = (
     updateRun: (userId, runId, patch) => mapStoreError(updateRun(storeOf(userId), runId, patch)),
     deleteRun: (userId, runId) => mapStoreError(deleteRun(storeOf(userId), runId)),
     getFitnessReport: (userId) => mapStoreError(getFitnessReport(storeOf(userId))),
-    getRecords: (userId, year) => mapStoreError(getRecords(storeOf(userId), year)),
+    getRecords: (userId, nowMs) => mapStoreError(getRecords(storeOf(userId), nowMs)),
     listShoes: (userId) => mapStoreError(listShoes(storeOf(userId))),
     createShoe: (userId, id, input) => mapStoreError(createShoe(storeOf(userId), id, input)),
     updateShoe: (userId, shoeId, patch) =>
@@ -247,7 +249,10 @@ export const makeSqliteBackend = (
     listStretches: (userId) => mapStoreError(listStretches(storeOf(userId))),
     createStretch: (userId, id, input) => mapStoreError(createStretch(storeOf(userId), id, input)),
     getSettings: (userId) => mapStoreError(getSettings(storeOf(userId))),
-    updateSettings: (userId, patch) => mapStoreError(updateSettings(storeOf(userId), patch)),
+    listZoneFillRuns: (userId, timeZone) =>
+      mapStoreError(listZoneFillRuns(storeOf(userId), timeZone)),
+    updateSettings: (userId, patch, loads) =>
+      mapStoreError(updateSettings(storeOf(userId), patch, loads)),
     applyRunMetricsUpdate: (userId, runId, update) =>
       mapStoreError(applyRunMetricsUpdate(storeOf(userId), runId, update)),
     getPlan: (userId) => mapStoreError(getPlan(storeOf(userId))),

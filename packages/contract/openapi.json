@@ -1743,6 +1743,14 @@
               "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
             },
             "required": true
+          },
+          {
+            "name": "baseRevision",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
           }
         ],
         "security": [
@@ -1760,6 +1768,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeleteWorkoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "BadRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestErrorEncoded"
                 }
               }
             }
@@ -1790,6 +1808,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
                 }
               }
             }
@@ -4545,41 +4573,20 @@
             "$ref": "#/components/schemas/Workout"
           },
           "workoutRevision": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           },
           "routeId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
           },
           "status": {
             "$ref": "#/components/schemas/ScheduledRunStatus"
           },
           "runId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "minLength": 1
           },
           "revision": {
             "type": "integer",
@@ -4603,10 +4610,7 @@
           "date",
           "source",
           "workout",
-          "workoutRevision",
-          "routeId",
           "status",
-          "runId",
           "revision",
           "updatedAt",
           "changeSeq"
@@ -5018,14 +5022,7 @@
             "$ref": "#/components/schemas/Workout"
           },
           "templateId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string"
           },
           "autoName": {
             "type": "boolean"
@@ -5053,7 +5050,6 @@
         "required": [
           "id",
           "workout",
-          "templateId",
           "autoName",
           "revision",
           "updatedAt",
@@ -7449,41 +7445,20 @@
             "$ref": "#/components/schemas/Workout"
           },
           "workoutRevision": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           },
           "routeId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
           },
           "status": {
             "$ref": "#/components/schemas/ScheduledRunStatus"
           },
           "runId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "minLength": 1
           },
           "revision": {
             "type": "integer",
@@ -7516,10 +7491,7 @@
           "date",
           "source",
           "workout",
-          "workoutRevision",
-          "routeId",
           "status",
-          "runId",
           "revision",
           "updatedAt",
           "changeSeq",
@@ -7532,41 +7504,15 @@
         "type": "object",
         "properties": {
           "seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "number"
           },
           "distanceM": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "number"
           },
           "load": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "number"
           }
         },
-        "required": [
-          "seconds",
-          "distanceM",
-          "load"
-        ],
         "additionalProperties": false
       },
       "PreparedStep": {
@@ -7865,15 +7811,8 @@
             "$ref": "#/components/schemas/WorkoutSource"
           },
           "routeId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._~=,-]{0,95}$"
           },
           "status": {
             "type": "string",
@@ -7882,39 +7821,64 @@
               "skipped"
             ]
           },
-          "runId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "link": {
+            "$ref": "#/components/schemas/RunLinkChange"
           },
           "baseRevision": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "date",
           "source",
-          "routeId",
-          "status",
-          "baseRevision"
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "RunLinkChange": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/LinkRun"
+          },
+          {
+            "$ref": "#/components/schemas/UnlinkRun"
+          }
+        ]
+      },
+      "UnlinkRun": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "LinkRun": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "run"
+            ]
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "type",
+          "runId"
         ],
         "additionalProperties": false
       },
@@ -7987,14 +7951,7 @@
             "minLength": 1
           },
           "cpWatts": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "number"
           },
           "runs": {
             "type": "array",
@@ -8007,7 +7964,6 @@
           "version",
           "today",
           "timeZone",
-          "cpWatts",
           "runs"
         ],
         "additionalProperties": false
@@ -8076,38 +8032,20 @@
             "$ref": "#/components/schemas/Workout"
           },
           "templateId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "string"
           },
           "autoName": {
             "type": "boolean"
           },
           "baseRevision": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
           }
         },
         "required": [
           "workout",
-          "autoName",
-          "baseRevision"
+          "autoName"
         ],
         "additionalProperties": false
       },
@@ -8123,14 +8061,7 @@
             "maximum": 9007199254740991
           },
           "cpWatts": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "number"
           },
           "templates": {
             "type": "array",
@@ -8141,7 +8072,6 @@
         },
         "required": [
           "version",
-          "cpWatts",
           "templates"
         ],
         "additionalProperties": false
@@ -8445,14 +8375,7 @@
             "type": "boolean"
           },
           "planned": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlannedForRun"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/PlannedForRun"
           }
         },
         "required": [
@@ -8480,22 +8403,14 @@
             "$ref": "#/components/schemas/PlannedTotals"
           },
           "route": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlannedRoute"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/PlannedRoute"
           }
         },
         "required": [
           "scheduledRunId",
           "date",
           "workout",
-          "totals",
-          "route"
+          "totals"
         ],
         "additionalProperties": false
       },

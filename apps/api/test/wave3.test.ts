@@ -10,6 +10,7 @@ import { RunDetailDocument, type RunSampleColumnsDocument } from "@leveret/contr
 import { encodeSampleColumns } from "@leveret/ingest/ColumnCodec";
 import { summarizeRunColumns } from "@leveret/models/Trim";
 import { describe, expect, it } from "@effect/vitest";
+import { listZoneFillRuns } from "../src/userStore/zoneFill.ts";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -290,7 +291,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         updateRun: (_u, runId, patch) => mapStoreError(updateRun(sql, runId, patch)),
         deleteRun: (_u, runId) => mapStoreError(deleteRun(sql, runId)),
         getFitnessReport: () => mapStoreError(getFitnessReport(sql)),
-        getRecords: (_u, year) => mapStoreError(getRecords(sql, year)),
+        getRecords: (_u, nowMs) => mapStoreError(getRecords(sql, nowMs)),
         listShoes: () => mapStoreError(listShoes(sql)),
         createShoe: (_u, id, input) => mapStoreError(createShoe(sql, id, input)),
         updateShoe: (_u, shoeId, patch) => mapStoreError(updateShoe(sql, shoeId, patch)),
@@ -300,7 +301,8 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         listStretches: () => mapStoreError(listStretches(sql)),
         createStretch: (_u, id, input) => mapStoreError(createStretch(sql, id, input)),
         getSettings: () => mapStoreError(getSettings(sql)),
-        updateSettings: (_u, patch) => mapStoreError(updateSettings(sql, patch)),
+        listZoneFillRuns: (_u, timeZone) => mapStoreError(listZoneFillRuns(sql, timeZone)),
+        updateSettings: (_u, patch, loads) => mapStoreError(updateSettings(sql, patch, loads)),
         applyRunMetricsUpdate: (_u, runId, update) =>
           mapStoreError(applyRunMetricsUpdate(sql, runId, update)),
         getPlan: () => mapStoreError(getPlan(sql)),
@@ -505,7 +507,7 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         updateRun: (_u, runId, patch) => mapStoreError(updateRun(userSql, runId, patch)),
         deleteRun: (_u, runId) => mapStoreError(deleteRun(userSql, runId)),
         getFitnessReport: () => mapStoreError(getFitnessReport(userSql)),
-        getRecords: (_u, year) => mapStoreError(getRecords(userSql, year)),
+        getRecords: (_u, nowMs) => mapStoreError(getRecords(userSql, nowMs)),
         listShoes: () => mapStoreError(listShoes(userSql)),
         createShoe: (_u, id, input) => mapStoreError(createShoe(userSql, id, input)),
         updateShoe: (_u, shoeId, patch) => mapStoreError(updateShoe(userSql, shoeId, patch)),
@@ -515,7 +517,8 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         listStretches: () => mapStoreError(listStretches(userSql)),
         createStretch: (_u, id, input) => mapStoreError(createStretch(userSql, id, input)),
         getSettings: () => mapStoreError(getSettings(userSql)),
-        updateSettings: (_u, patch) => mapStoreError(updateSettings(userSql, patch)),
+        listZoneFillRuns: (_u, timeZone) => mapStoreError(listZoneFillRuns(userSql, timeZone)),
+        updateSettings: (_u, patch, loads) => mapStoreError(updateSettings(userSql, patch, loads)),
         applyRunMetricsUpdate: (_u, runId, update) =>
           mapStoreError(applyRunMetricsUpdate(userSql, runId, update)),
         getPlan: () => mapStoreError(getPlan(userSql)),
