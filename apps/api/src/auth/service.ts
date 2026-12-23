@@ -386,6 +386,13 @@ export const makePasskeyAuthService = (
       return { passkey, newCounter, userVerified };
     });
 
+  /**
+   * Tells if a use of a passkey is as strong as a check: a passkey that verified
+   * its user before must do so each time.
+   */
+  const countsAsCheck = (passkey: StoredPasskey, userVerified: boolean): boolean =>
+    userVerified || !passkey.hasVerifiedUser;
+
   /** Counts a request of a passkey check against the limit of the user. */
   const limitChecks = (
     userId: string,
@@ -593,6 +600,7 @@ export const makePasskeyAuthService = (
           deviceLabel,
           tokenHash,
           expiresAt,
+          passkeyCheckedAt: countsAsCheck(passkey, userVerified) ? nowMs : null,
           securityEventId: randomId(),
           nowMs,
         }).pipe(Effect.mapError(mapStoreError));
@@ -686,7 +694,7 @@ export const makePasskeyAuthService = (
           return yield* refusedPasskey();
         }
         // The options are only a request to the browser, so the answer decides.
-        if (passkey.hasVerifiedUser && !userVerified) {
+        if (!countsAsCheck(passkey, userVerified)) {
           return yield* refusedPasskey();
         }
         yield* completeCheckBatch(sql, {

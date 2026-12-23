@@ -506,6 +506,21 @@ describe("the user verification of a passkey check", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("does not come with a sign-in that is weaker than a check", () =>
+    Effect.gen(function* () {
+      const api = yield* openSessionApi();
+      const passkey = yield* makePasskey;
+      yield* register(api, passkey, "verified");
+      const touched = yield* signIn(api, passkey, "present");
+      expect((yield* api.request("/auth/session", withBearer(touched))).status).toBe(200);
+      expect(yield* api.checkedAt(touched)).toBeNull();
+      expect(yield* exportStatus(api, touched)).toBe(403);
+      expect(yield* check(api, touched, passkey, "verified")).toStrictEqual(["required", 200]);
+      expect(yield* exportStatus(api, touched)).toBe(200);
+      expect(yield* exportStatus(api, yield* signIn(api, passkey, "verified"))).toBe(200);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("is not necessary for a key that never verified its user", () =>
     Effect.gen(function* () {
       const api = yield* openSessionApi();

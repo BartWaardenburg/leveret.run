@@ -280,6 +280,8 @@ export const completeLoginBatch = (
     readonly deviceLabel: string;
     readonly tokenHash: string;
     readonly expiresAt: number;
+    /** The time of the sign-in when it counts as a passkey check, or `null`. */
+    readonly passkeyCheckedAt: number | null;
     readonly securityEventId: string;
     readonly nowMs: number;
   },
@@ -299,7 +301,7 @@ export const completeLoginBatch = (
         input.deviceId,
         input.nowMs,
         input.expiresAt,
-        input.nowMs,
+        input.passkeyCheckedAt,
       ],
     },
     {
