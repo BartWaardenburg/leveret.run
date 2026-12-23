@@ -7,12 +7,19 @@ private let goal = RaceGoal.halfMarathon(goalSec: 5100, powerCapW: 295)
 @Test func aRunnerAheadOfTheGoalScheduleHasANegativeDelta() {
     // 10 km in 2400 s against a goal of 5100 s for 21.0975 km.
     let projection = RaceProjection.project(goal: goal, elapsedSec: 2400, distanceM: 10_000)
-    let schedule = 5100 * 10_000 / RaceGoal.halfMarathonMeters
-    #expect(projection.deltaSec == (2400 - schedule).rounded())
+    #expect(projection.etaSec == 5063)
+    #expect(projection.deltaSec == -37)
     #expect(projection.standing == .ahead)
-    #expect(projection.etaSec == (2400 * RaceGoal.halfMarathonMeters / 10_000).rounded())
     #expect(abs(projection.remainingM - 11_097.5) < 1e-9)
     #expect(abs(projection.progress - 10_000 / RaceGoal.halfMarathonMeters) < 1e-12)
+}
+
+@Test func theGapIsTheFinishTimeMinusTheGoal() {
+    // A finish of 1:24:42 against a goal of 1:25:00 is 18 seconds ahead, also halfway.
+    let projection = RaceProjection.project(goal: goal, elapsedSec: 2541, distanceM: RaceGoal.halfMarathonMeters / 2)
+    #expect(projection.etaSec == 5082)
+    #expect(projection.deltaSec == -18)
+    #expect(projection.standing == .ahead)
 }
 
 @Test(arguments: [0.0, 120, 499])
@@ -28,11 +35,9 @@ func thereIsNoProjectionAndNoStandingBeforeFiveHundredMeters(distance: Double) {
         let schedule = 5100 * distance / RaceGoal.halfMarathonMeters
         for offset in stride(from: -3.0, through: 3, by: 0.1) {
             let projection = RaceProjection.project(goal: goal, elapsedSec: schedule + offset, distanceM: distance)
-            if projection.etaSec == 5100 || projection.deltaSec == 0 {
-                #expect(projection.standing == .onGoal)
-            } else {
-                #expect(projection.standing == (offset < 0 ? .ahead : .behind))
-            }
+            let gap = (projection.etaSec ?? 0) - 5100
+            #expect(projection.deltaSec == gap)
+            #expect(projection.standing == (gap == 0 ? .onGoal : gap < 0 ? .ahead : .behind))
         }
     }
 }
