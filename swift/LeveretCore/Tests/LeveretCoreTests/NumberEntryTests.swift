@@ -39,5 +39,15 @@ import Testing
     }
     #expect(RunFormat.fixed(1e15, digits: 2) == "-")
     #expect(RunFormat.fixed(1234.5, digits: 1) == "1234.5")
-    #expect(RunFormat.whole(149.8) == "149" && RunFormat.whole(-0.4) == "0")
+    #expect(RunFormat.whole(149.8) == "150" && RunFormat.whole(-0.4) == "0")
+}
+
+@Test func aNumberRoundsAsTheWebRoundsIt() {
+    // The texts are the answers of `toFixed` for the same values.
+    let whole: [(Double, String)] = [(264.8, "265"), (264.5, "265"), (264.4, "264"), (0.5, "1"), (2.5, "3"), (-2.5, "-3"), (1000.7, "1001")]
+    for (value, text) in whole { #expect(RunFormat.whole(value) == text) }
+    let decimals: [(Double, Int, String)] = [
+        (0.25, 1, "0.3"), (1.45, 1, "1.4"), (0.15, 1, "0.1"), (0.35, 1, "0.3"), (1.005, 2, "1.00"), (8.345, 2, "8.35"),
+    ]
+    for (value, digits, text) in decimals { #expect(RunFormat.fixed(value, digits: digits) == text) }
 }

@@ -1,7 +1,7 @@
 import LeveretCore
 import SwiftUI
 
-/// The Plan tab: the days of one week with their workouts, the weekly totals, and the routes.
+/// The Plan tab: the days of one week with their workouts, the weekly totals, the routes, and the stretches.
 struct PlanWeekView: View {
     /// The sheets of the tab. One value drives them, so two sheets never compete.
     private enum Sheet: Identifiable {
@@ -27,6 +27,10 @@ struct PlanWeekView: View {
     @Environment(LeveretPhoneModel.self) private var model
     @State private var sheet: Sheet?
     @State private var removing: ScheduledRun?
+    /// The recorded run whose review is open.
+    @State private var reviewedId: String?
+    /// The free runs of one day that the runner chooses from.
+    @State private var choices: [RecordedRun] = []
 
     var body: some View {
         let monday = model.shownMonday
@@ -36,6 +40,15 @@ struct PlanWeekView: View {
                 WeekNavigator(monday: monday)
                 if model.hasShownWeek {
                     WeekSummaryCard(summary: model.weekSummary(containing: monday))
+                }
+                if generation?.stale == true, model.trainingPlan?.goalRace != nil {
+                    AdaptiveRow(spacing: 12) {
+                        SectionTitle(title: "Plan changed")
+                        GlassPill("Rebuild plan", systemImage: "calendar.badge.clock", prominent: true) { sheet = .build }
+                            .fixedSize()
+                            .disabled(!model.canReachPlan)
+                    }
+                    .leveretCard()
                 }
                 if let week = model.blockWeek(containing: monday) {
                     BlockWeekCard(week: week, total: model.trainingPlan?.blockWeeks.count ?? 0, onAdapt: { sheet = .adapt })
@@ -53,6 +66,7 @@ struct PlanWeekView: View {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 160)
                 }
                 RoutesCard()
+                StretchesCard()
             }
             .padding(PhoneLayout.gutter)
         }
@@ -92,10 +106,10 @@ struct PlanWeekView: View {
             case .goal: GoalSheet()
             }
         }
-        .removeDialog($removing)
         .navigationDestination(for: RouteRecord.self) { route in
             RouteDetailView(routeId: route.id)
         }
+        .navigationDestination(item: $reviewedId) { RunReviewView(runId: $0) }
     }
 
     private var generation: PlanGeneration? { model.trainingPlan?.generation }
@@ -116,6 +130,10 @@ struct PlanWeekView: View {
                     .onTapGesture { open(entry, on: day.date) }
                     .accessibilityAddTraits(.isButton)
                     .contextMenu { actions(for: entry, on: day.date) }
+                    .removeDialog($removing, at: entry.run?.id)
+                    .confirmationDialog("Open run", isPresented: showsChoices(of: entry), titleVisibility: .visible) {
+                        reviewButtons(choices)
+                    }
                 }
             }
         }
@@ -144,8 +162,20 @@ struct PlanWeekView: View {
             }
             .disabled(!model.canEdit(run))
         }
+        if case let .reviews(runs) = entry.target { reviewButtons(runs) }
         Button("Add a workout", systemImage: "plus") { sheet = .pick(date: date, replacing: nil) }
             .disabled(!model.canEditPlan)
+    }
+
+    private func reviewButtons(_ runs: [RecordedRun]) -> some View {
+        ForEach(runs, id: \.id) { run in
+            let title = "Open \(model.run(id: run.id)?.displayTitle ?? "run"), \(model.units.text(meters: run.km * 1000))"
+            Button(title, systemImage: "figure.run") { reviewedId = run.id }
+        }
+    }
+
+    private func showsChoices(of entry: PlanEntry) -> Binding<Bool> {
+        Binding(get: { !choices.isEmpty && entry.target == .reviews(choices) }, set: { if !$0 { choices = [] } })
     }
 
     /// The first day from today in the shown week without a workout, or else the first day that can take one.
@@ -156,10 +186,11 @@ struct PlanWeekView: View {
     }
 
     private func open(_ entry: PlanEntry, on date: String) {
-        if let run = entry.run {
-            sheet = .plan(run)
-        } else if model.canEditPlan {
-            sheet = .pick(date: date, replacing: nil)
+        switch entry.target {
+        case let .workout(run): sheet = .plan(run)
+        case let .reviews(runs) where runs.count == 1: reviewedId = runs.first?.id
+        case let .reviews(runs): choices = runs
+        case .catalogue: if model.canEditPlan { sheet = .pick(date: date, replacing: nil) }
         }
     }
 }
@@ -272,9 +303,9 @@ struct UnlockButton: View {
 }
 
 extension View {
-    /// Asks before the removal of a scheduled run.
-    func removeDialog(_ run: Binding<ScheduledRun?>) -> some View {
-        modifier(RemoveDialog(run: run))
+    /// Asks before the removal of a scheduled run. In a list, only the row of the run `id` shows the question.
+    func removeDialog(_ run: Binding<ScheduledRun?>, at id: String?) -> some View {
+        modifier(RemoveDialog(run: run, id: id))
     }
 
     /// Closes the plan sheet `sheet` after its write is on the server, and when its run is gone.
@@ -306,13 +337,14 @@ private struct PlanSheetClosing: ViewModifier {
 
 private struct RemoveDialog: ViewModifier {
     @Binding var run: ScheduledRun?
+    let id: String?
 
     @Environment(LeveretPhoneModel.self) private var model
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
             "Remove \(run?.name ?? "")?",
-            isPresented: Binding(get: { run != nil }, set: { if !$0 { run = nil } }),
+            isPresented: Binding(get: { run != nil && run?.id == id }, set: { if !$0 { run = nil } }),
             titleVisibility: .visible, presenting: run
         ) { run in
             Button("Remove", role: .destructive) {

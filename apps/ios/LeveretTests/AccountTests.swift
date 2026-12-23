@@ -40,13 +40,13 @@ import Testing
             phone.model.signOut()
             #expect(phone.snapshots.load() == nil)
             #expect(phone.storedSession == nil)
-            #expect(phone.model.mode == .demo && phone.model.api == nil)
+            #expect(phone.model.mode == .signedOut && phone.model.api == nil && phone.model.runs.isEmpty)
             #expect(phone.files(containing: "Alpha").isEmpty)
             try await eventually("logout on the server") { server.tokens[token] == nil }
 
             await phone.relaunch()
-            #expect(phone.model.mode == .demo)
-            #expect(!phone.model.runs.contains { $0.displayTitle == "Alpha loop" })
+            #expect(phone.model.mode == .signedOut)
+            #expect(phone.model.runs.isEmpty)
         }
     }
 

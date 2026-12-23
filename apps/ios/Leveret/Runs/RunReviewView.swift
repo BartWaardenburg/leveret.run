@@ -54,35 +54,15 @@ struct RunReviewView: View {
     private func content(_ run: RunRecord) -> some View {
         let detail = shownDetail(run)
         let steps = detail.map(model.stepResults(for:)) ?? []
-        let unit = model.units
+        let scale = model.powerScale(of: run)
         return ScrollView {
             VStack(alignment: .leading, spacing: PhoneLayout.gutter) {
                 header(run, trim: detail?.trim, planned: detail?.planned)
-                if model.downloadState(recording) != nil {
-                    DownloadRow(item: recording, title: "Original recording")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .leveretCard()
-                }
-                AdaptiveRow {
-                    Readout(value: RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2), unit: unit.symbol, label: "Distance")
-                    Spacer(minLength: 0)
-                    if let share = workShare(steps) {
-                        Readout(value: RunFormat.fixed(share * 100, digits: 0), unit: "%", label: "In target")
-                        Spacer(minLength: 0)
-                        Readout(value: repPower(steps).map { RunFormat.fixed($0, digits: 0) } ?? "-", unit: "W", label: "Rep power")
-                    } else {
-                        Readout(value: RunFormat.duration(seconds: Double(run.durationSec)), label: "Time")
-                        Spacer(minLength: 0)
-                        if let power = run.averagePowerW {
-                            Readout(value: RunFormat.whole(power), unit: "W", label: "Avg power")
-                        } else {
-                            Readout(value: run.paceSecPerKm.map { RunFormat.pace(secondsPerKm: $0, unit: unit) } ?? "-", unit: unit.paceSymbol, label: "Pace")
-                        }
-                    }
-                }
-                .leveretCard()
+                ReadoutGrid(rows: readouts(run, steps: steps)).leveretCard()
 
-                if let planned = detail?.planned { PlannedAndDone(planned: planned.totals, run: run) }
+                if let planned = detail?.planned?.totals, planned.km != nil || planned.seconds != nil || planned.load != nil {
+                    PlannedAndDone(planned: planned, run: run)
+                }
                 if let effect = detail.flatMap(model.predictionEffect(of:)) { PredictionEffectCard(effect: effect) }
                 if let detail {
                     let route = detail.columns.route
@@ -97,10 +77,10 @@ struct RunReviewView: View {
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Workout, power and HR")
-                        ReviewChart(detail: detail, steps: steps)
+                        ReviewChart(detail: detail, steps: steps, scale: scale)
                         FlowLegend {
-                            legend(Tokens.Colour.olive, "Power W")
-                            legend(Tokens.Colour.deepHeather, "HR bpm")
+                            if detail.columns.powerW.contains(where: { $0 != nil }) { legend(Tokens.Colour.olive, "Power \(scale.unit)") }
+                            if detail.columns.heartRateBpm.contains(where: { $0 != nil }) { legend(Tokens.Colour.deepHeather, "HR bpm") }
                             if steps.contains(where: { $0.plannedPowerRange != nil }) {
                                 legend(Tokens.Colour.olive.opacity(0.2), "Target")
                             }
@@ -108,7 +88,7 @@ struct RunReviewView: View {
                     }
                     .leveretCard()
                     if steps.contains(where: { $0.kind == .work }) {
-                        RepBreakdown(steps: steps)
+                        RepBreakdown(steps: steps, scale: scale)
                     }
                 } else if isLoading {
                     ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -133,6 +113,7 @@ struct RunReviewView: View {
             .padding(PhoneLayout.gutter)
         }
         .leveretScreen()
+        .safeAreaInset(edge: .bottom) { if model.downloadState(recording) != nil { downloadBar } }
         .navigationTitle(run.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -146,29 +127,69 @@ struct RunReviewView: View {
                     }
                     Button("Delete run", systemImage: "trash", role: .destructive) { confirmsDelete = true }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    Label("Run actions", systemImage: "ellipsis")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
-                .accessibilityLabel("Run actions")
+                .confirmationDialog("Delete \(run.displayTitle)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                    Button("Delete run", role: .destructive) {
+                        Task { if await model.deleteRun(id: run.id) { dismiss() } }
+                    }
+                }
             }
         }
         .sheet(isPresented: $editing) { RunEditSheet(run: run) }
         .sheet(item: $trimming) { trimmed in RunTrimSheet(detail: trimmed) }
-        .confirmationDialog("Delete \(run.displayTitle)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-            Button("Delete run", role: .destructive) {
-                Task { if await model.deleteRun(id: run.id) { dismiss() } }
+    }
+
+    /// The download of the original file, above the tab bar, so it shows at each scroll position.
+    private var downloadBar: some View {
+        HStack(alignment: .top, spacing: 12) {
+            DownloadRow(item: recording, title: "Original recording").frame(maxWidth: .infinity, alignment: .leading)
+            if case .running = model.downloadState(recording) {} else {
+                Button("Close", systemImage: "xmark") { model.cancelDownload(recording) }
+                    .labelStyle(.iconOnly)
+                    .tint(Tokens.Colour.muted)
+                    .accessibilityLabel("Close the download")
             }
         }
+        .leveretCard()
+        .padding(.horizontal, PhoneLayout.gutter)
+        .padding(.bottom, 8)
+    }
+
+    /// The main numbers of a run. A run with work targets also has the values of its reps.
+    private func readouts(_ run: RunRecord, steps: [RunStepResult]) -> [[Readout]] {
+        let (unit, scale) = (model.units, model.powerScale(of: run))
+        let pace = Readout(value: run.paceSecPerKm.map { RunFormat.pace(secondsPerKm: $0, unit: unit) } ?? "-", unit: unit.paceSymbol, label: "Pace")
+        let power = run.averagePowerW.map { Readout(value: scale.number($0), unit: scale.unit, label: "Avg power") }
+        var second = [power, pace].compactMap(\.self)
+        if let share = workShare(steps) {
+            second = [
+                Readout(value: RunFormat.fixed(share * 100, digits: 0), unit: "%", label: "In target"),
+                repPower(steps).map { Readout(value: scale.number($0), unit: scale.unit, label: "Rep power") }, power ?? pace,
+            ].compactMap(\.self)
+        }
+        return [
+            [
+                Readout(value: RunFormat.distance(meters: run.distanceM, unit: unit, digits: 2), unit: unit.symbol, label: "Distance"),
+                Readout(value: RunFormat.duration(seconds: Double(run.durationSec)), label: "Time"),
+                Readout(value: run.loadValue?.text ?? "-", label: "Load"),
+            ],
+            second,
+        ]
     }
 
     private func header(_ run: RunRecord, trim: RunTrimRange?, planned: PlannedForRun?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    FamilyPill(family: run.family)
+                    badges(run)
                     startText
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    FamilyPill(family: run.family)
+                    badges(run)
                     startText
                 }
             }
@@ -185,6 +206,13 @@ struct RunReviewView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func badges(_ run: RunRecord) -> some View {
+        HStack(spacing: 6) {
+            FamilyPill(family: run.family)
+            if run.isRace == true { RaceBadge() }
+        }
     }
 
     private var startText: some View {
@@ -210,7 +238,6 @@ struct RunReviewView: View {
     private func details(_ run: RunRecord) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(title: "Details")
-            detailRow("Race", run.isRace == true ? "Yes" : nil)
             detailRow("Effort", run.effort.map { "\($0) \(CheckInSheet.effortName($0))" })
             detailRow("Shoe", model.shoe(id: run.shoeId)?.name)
             detailRow("Surface", run.surface?.title)
@@ -290,7 +317,7 @@ private struct PlannedLine: View {
     }
 }
 
-/// The distance, the time and the load of the plan and of the run. A value that is not known is an empty cell.
+/// The distance, the time and the load of the plan and of the run, for each measure that the plan has.
 private struct PlannedAndDone: View {
     let planned: PlannedTotals
     let run: RunRecord
@@ -304,30 +331,31 @@ private struct PlannedAndDone: View {
             SectionTitle(title: "Planned and done")
             CompareGrid {
                 CompareHeader(name: "Measure", columns: Self.columns)
-                number("Distance, \(model.units.symbol)", planned.km.map(model.units.value(km:)), model.units.value(km: run.distanceM / 1000), digits: 1)
-                time
-                number("Load", planned.load, run.load, digits: 0, isEstimate: run.isEstimatedLoad)
+                if let km = planned.km {
+                    number("Distance, \(model.units.symbol)", model.units.value(km: km), model.units.value(km: run.distanceM / 1000), digits: 1)
+                }
+                if let seconds = planned.seconds { time(seconds) }
+                if let load = planned.load { number("Load", load, run.load, digits: 0, isEstimate: run.isEstimatedLoad) }
             }
         }
         .leveretCard()
     }
 
-    private func number(_ name: String, _ planned: Double?, _ done: Double?, digits: Int, isEstimate: Bool = false) -> CompareRow {
+    private func number(_ name: String, _ planned: Double, _ done: Double?, digits: Int, isEstimate: Bool = false) -> CompareRow {
         let mark = isEstimate ? "~" : ""
-        var change = ""
-        if let planned, let done { change = mark + PlanAdaptationModel.shownChange(from: planned, to: done, digits: digits) }
         let texts = [
-            planned.map { RunFormat.fixed($0, digits: digits) } ?? "", done.map { mark + RunFormat.fixed($0, digits: digits) } ?? "",
+            RunFormat.fixed(planned, digits: digits), done.map { mark + RunFormat.fixed($0, digits: digits) } ?? "-",
+            done.map { mark + PlanAdaptationModel.shownChange(from: planned, to: $0, digits: digits) } ?? "-",
         ]
-        return CompareRow(name: name, columns: Self.columns, values: texts + [change], strongColumn: 1)
+        return CompareRow(name: name, columns: Self.columns, values: texts, strongColumn: 1)
     }
 
-    private var time: CompareRow {
+    private func time(_ planned: Double) -> CompareRow {
         let done = Double(run.durationSec)
-        let change = planned.seconds.map { RunFormat.durationChange(from: $0, to: done) }
         return CompareRow(
             name: "Time", columns: Self.columns,
-            values: [planned.seconds.map(RunFormat.duration(seconds:)) ?? "", RunFormat.duration(seconds: done), change ?? ""], strongColumn: 1
+            values: [RunFormat.duration(seconds: planned), RunFormat.duration(seconds: done), RunFormat.durationChange(from: planned, to: done)],
+            strongColumn: 1
         )
     }
 }
@@ -367,6 +395,7 @@ private struct PredictionEffectCard: View {
 private struct ReviewChart: View {
     let detail: RunDetail
     let steps: [RunStepResult]
+    let scale: PowerScale
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .caption2) private var labelSize: CGFloat = 11
@@ -387,11 +416,11 @@ private struct ReviewChart: View {
     }
 
     var body: some View {
-        let samples = Self.samples(detail)
+        let samples = Self.samples(detail, scale: scale)
         let isLarge = typeSize.isAccessibilitySize
         let powers = samples.compactMap(\.power)
         let hearts = samples.compactMap(\.heart)
-        let targets = steps.filter { $0.kind == .work }.compactMap(\.plannedPowerRange?.upperBound)
+        let targets = steps.filter { $0.kind == .work }.compactMap(\.plannedPowerRange?.upperBound).map(scale.value)
         let power = ChartLane(
             values: powers.isEmpty ? [] : powers + targets, band: hearts.isEmpty ? 0...0.92 : 0.46...0.92,
             floor: 0, minimumTicks: isLarge ? 2 : 3
@@ -416,8 +445,8 @@ private struct ReviewChart: View {
                     RectangleMark(
                         xStart: .value("Start", Double(step.startedAtSec) / 60),
                         xEnd: .value("End", Double(step.endedAtSec) / 60),
-                        yStart: .value("Low", power.position(range.lowerBound)),
-                        yEnd: .value("High", power.position(range.upperBound))
+                        yStart: .value("Low", power.position(scale.value(range.lowerBound))),
+                        yEnd: .value("High", power.position(scale.value(range.upperBound)))
                     )
                     .foregroundStyle(Tokens.Colour.olive.opacity(0.2))
                 }
@@ -451,7 +480,7 @@ private struct ReviewChart: View {
                         .position(x: geometry.size.width / 2, y: plot.minY - 14)
                     // At the accessibility sizes the legend under the chart names the lanes.
                     if !isLarge {
-                        if let power { laneTitle("Power W", colour: Tokens.Colour.olive, above: power, plot: plot) }
+                        if let power { laneTitle("Power \(scale.unit)", colour: Tokens.Colour.olive, above: power, plot: plot) }
                         if let heart { laneTitle("HR bpm", colour: Tokens.Colour.deepHeather, above: heart, plot: plot) }
                     }
                 }
@@ -478,7 +507,7 @@ private struct ReviewChart: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { chartWidth = $0 }
         .frame(height: plotHeight + labelHeight + 12 + (steps.isEmpty ? 0 : 26))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.spoken(power: powers, heart: hearts))
+        .accessibilityLabel(Self.spoken(power: powers, unit: scale.spokenUnit, heart: hearts))
     }
 
     /// The height of one axis label with the space to the next label.
@@ -489,12 +518,12 @@ private struct ReviewChart: View {
         return ticks.map { AxisEntry(position: lane.position($0), text: RunFormat.whole($0), colour: colour) }
     }
 
-    private static func spoken(power: [Double], heart: [Double]) -> String {
+    private static func spoken(power: [Double], unit: String, heart: [Double]) -> String {
         func range(_ name: String, _ values: [Double], _ unit: String) -> String? {
             guard let low = values.min(), let high = values.max() else { return nil }
             return "\(name) \(RunFormat.fixed(low, digits: 0)) to \(RunFormat.fixed(high, digits: 0)) \(unit)"
         }
-        return [range("Power", power, "watts"), range("heart rate", heart, "beats per minute")].compactMap { $0 }.joined(separator: ", ")
+        return [range("Power", power, unit), range("heart rate", heart, "beats per minute")].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// The title of a lane in the free space above its band.
@@ -531,7 +560,7 @@ private struct ReviewChart: View {
     }
 
     /// Averages the samples into about 240 points for the chart.
-    private static func samples(_ detail: RunDetail) -> [Sample] {
+    private static func samples(_ detail: RunDetail, scale: PowerScale) -> [Sample] {
         let columns = detail.columns
         let count = columns.elapsedSec.count
         guard count > 0 else { return [] }
@@ -543,7 +572,7 @@ private struct ReviewChart: View {
                 let window = values[start..<end].compactMap { $0 }
                 return window.isEmpty ? nil : window.reduce(0, +) / Double(window.count)
             }
-            return Sample(id: start, minute: Double(columns.elapsedSec[start]) / 60, power: mean(columns.powerW), heart: mean(columns.heartRateBpm))
+            return Sample(id: start, minute: Double(columns.elapsedSec[start]) / 60, power: mean(columns.powerW).map(scale.value), heart: mean(columns.heartRateBpm))
         }
     }
 }
@@ -554,6 +583,7 @@ private struct RepBreakdown: View {
     private enum Measure { case power, heartRate, pace }
 
     let steps: [RunStepResult]
+    let scale: PowerScale
 
     @Environment(LeveretPhoneModel.self) private var model
 
@@ -587,15 +617,15 @@ private struct RepBreakdown: View {
 
     private func columns(_ measure: Measure) -> [String] {
         switch measure {
-        case .power: ["W", "In target %", "HR bpm"]
-        case .heartRate: ["HR bpm", "In target %", "W"]
+        case .power: [scale.unit, "In target %", "HR bpm"]
+        case .heartRate: ["HR bpm", "In target %", scale.unit]
         case .pace: ["Pace \(model.units.paceSymbol)", "In target %", "HR bpm"]
         }
     }
 
     private func values(_ row: RunStepResult, _ measure: Measure) -> [String] {
         func whole(_ value: Double?) -> String { value.map { RunFormat.fixed($0, digits: 0) } ?? "-" }
-        let (power, heart, share) = (whole(row.averagePowerW), whole(row.averageHeartRateBpm), whole(row.inTargetPct))
+        let (power, heart, share) = (whole(row.averagePowerW.map(scale.value)), whole(row.averageHeartRateBpm), whole(row.inTargetPct))
         switch measure {
         case .power: return [power, share, heart]
         case .heartRate: return [heart, share, power]
@@ -609,7 +639,7 @@ private struct RepBreakdown: View {
     private func text(_ target: PreparedStepTarget) -> String? {
         func range(_ low: Double, _ high: Double) -> String { "\(RunFormat.fixed(low, digits: 0))-\(RunFormat.fixed(high, digits: 0))" }
         switch target {
-        case let .power(low, high): return "\(range(low, high)) W"
+        case let .power(low, high): return scale.text(scale.range(low, high))
         case let .heartRate(low, high): return "\(range(low, high)) bpm"
         case let .pace(low, high):
             let limits = [low, high].map { RunFormat.pace(secondsPerKm: $0, unit: model.units) }
@@ -662,6 +692,8 @@ struct RunEditSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(Tokens.Colour.canvas.ignoresSafeArea())
+            .showsFormErrors()
+            .revealsConflict(!conflicts.isEmpty)
             .navigationTitle("Edit run")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -671,8 +703,8 @@ struct RunEditSheet: View {
                 }
             }
         }
-        // A swipe must not drop the typed values of a conflict.
-        .interactiveDismissDisabled(isSaving || !conflicts.isEmpty)
+        // A swipe must not drop the typed values.
+        .interactiveDismissDisabled(isSaving || !conflicts.isEmpty || edit != RunEdit(opened))
     }
 
     @ViewBuilder
@@ -711,6 +743,7 @@ struct RunEditSheet: View {
     private func save() async {
         isSaving = true
         defer { isSaving = false }
+        model.errorMessage = nil
         switch await model.save(edit, of: opened) {
         case .saved: dismiss()
         case let .changedElsewhere(newer): (edit, opened, conflicts) = edit.resolved(from: opened, newer: newer)

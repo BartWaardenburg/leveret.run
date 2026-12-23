@@ -8,6 +8,8 @@ struct CheckInSheet: View {
     /// The run that the check-in starts from.
     @State private var run: RunRecord
     @State private var edit: RunEdit
+    /// The values that the form shows before the runner changes one, with the usual shoe of the family.
+    @State private var untouched: RunEdit
     /// The fields that another device changed too.
     @State private var conflicts: [RunEdit.Field] = []
     @State private var isSaving = false
@@ -15,6 +17,7 @@ struct CheckInSheet: View {
     init(run: RunRecord) {
         _run = State(initialValue: run)
         _edit = State(initialValue: RunEdit(run))
+        _untouched = State(initialValue: RunEdit(run))
     }
 
     var body: some View {
@@ -86,6 +89,8 @@ struct CheckInSheet: View {
                 .padding(PhoneLayout.gutter)
             }
             .leveretScreen()
+            .showsFormErrors()
+            .revealsConflict(!conflicts.isEmpty)
             .navigationTitle("Check-in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -98,15 +103,17 @@ struct CheckInSheet: View {
             .onAppear {
                 guard edit.shoeId == nil else { return }
                 edit.shoeId = model.activeShoes.first { $0.defaultFamilies.contains(where: { $0 == run.family }) }?.id
+                untouched = edit
             }
         }
-        // A swipe must not drop the typed values of a conflict.
-        .interactiveDismissDisabled(isSaving || !conflicts.isEmpty)
+        // A swipe must not drop the typed values.
+        .interactiveDismissDisabled(isSaving || !conflicts.isEmpty || edit != untouched)
         .presentationDetents([.large])
     }
 
     private func save() async {
         isSaving = true
+        model.errorMessage = nil
         switch await model.save(edit, of: run) {
         case .saved: dismiss()
         case let .changedElsewhere(newer): (edit, run, conflicts) = edit.resolved(from: run, newer: newer)

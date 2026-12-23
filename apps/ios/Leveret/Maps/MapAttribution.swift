@@ -9,7 +9,7 @@ struct MapAttribution: View {
         if let url = Self.copyright {
             Link(destination: url) {
                 Text(Self.text)
-                    .scaledFont(10)
+                    .scaledFont(11)
                     .foregroundStyle(Color(uiColor: .label))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)

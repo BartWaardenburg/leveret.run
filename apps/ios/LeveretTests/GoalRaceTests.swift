@@ -233,6 +233,19 @@ import Testing
         }
     }
 
+    @Test func aGoalFormCountsAsChangedOnlyWithOtherValues() {
+        let plan = TrainingPlan(goalRace: Sample.race, blockWeeks: [], adaptations: [], updatedAt: 1, changeSeq: 1, revision: 1)
+        for opened in [nil, plan] {
+            var edit = GoalEdit(plan: opened, today: Sample.today, unit: .km)
+            let name = edit.entry.name
+            #expect(!edit.isChanged)
+            edit.entry.name = "Other race"
+            #expect(edit.isChanged)
+            edit.entry.name = name
+            #expect(!edit.isChanged)
+        }
+    }
+
     @Test func aConflictShowsTheTypedTextOfAnInvalidField() throws {
         var newer = try #require(Sample.racer("Alpha").plan)
         newer.goalRace?.name = "A race with a very long name along the river"

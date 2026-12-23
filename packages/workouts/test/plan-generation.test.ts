@@ -554,6 +554,79 @@ describe("the runs of a week", () => {
     expect(weeks[2]?.loadBudget).toBeLessThan((plain[2]?.loadBudget ?? 0) * 0.75);
   });
 
+  it.each([0, 30, 60, 100])("puts no run in a vacation with a capacity of %i", (capacityPct) => {
+    const vacation = (first: number, last: number) => ({
+      kind: "vacation" as const,
+      startDate: formatEpochDayToIsoDate(MONDAY + first),
+      endDate: formatEpochDayToIsoDate(MONDAY + last),
+      capacityPct,
+    });
+    const whole = planOf(planInput(16, { adaptations: [vacation(7, 13)] }));
+    expect(whole[1]?.runs).toEqual([]);
+    expect(whole[2]?.runs.length).toBeGreaterThan(0);
+    // From a Friday on, the days before it do not get the load of the vacation.
+    const part = planOf(planInput(16, { adaptations: [vacation(11, 13)] }))[1]?.runs ?? [];
+    const none =
+      planOf(planInput(16, { adaptations: [{ ...vacation(11, 13), capacityPct: 0 }] }))[1]?.runs ??
+      [];
+    const loadOf = (runs: ReadonlyArray<GeneratedRun>): number =>
+      Arr.reduce(runs, 0, (total, { load }) => total + load);
+    expect(part.length).toBeGreaterThan(0);
+    expect(Arr.every(part, ({ day }) => day < MONDAY + 11)).toBe(true);
+    expect(loadOf(none)).toBeGreaterThan(0);
+    expect(Math.abs(loadOf(part) - loadOf(none))).toBeLessThan(loadOf(none) * 0.1);
+  });
+
+  it("counts the runs inside a vacation as a part of the share of the vacation", () => {
+    const vacation = {
+      kind: "vacation" as const,
+      startDate: formatEpochDayToIsoDate(MONDAY + 7),
+      endDate: formatEpochDayToIsoDate(MONDAY + 9),
+      capacityPct: 100,
+    };
+    const runsAfter = (load: number, day = 7): ReadonlyArray<GeneratedRun> =>
+      planOf(
+        planInput(16, {
+          today: MONDAY + 10,
+          adaptations: [vacation],
+          recorded: Arr.map(load === 0 ? [] : [day, day + 1], (each) => ({
+            day: MONDAY + each,
+            load,
+            isHard: false,
+            isLong: false,
+          })),
+        }),
+      )[0]?.runs ?? [];
+    const loadOf = (runs: ReadonlyArray<GeneratedRun>): number =>
+      Arr.reduce(runs, 0, (total, { load }) => total + load);
+    const hardRuns = (runs: ReadonlyArray<GeneratedRun>): number =>
+      Arr.filter(runs, ({ slot }) => Str.includes(":q")(slot)).length;
+    const none = runsAfter(0);
+    const easy = runsAfter(40);
+    expect(hardRuns(none)).toBe(1);
+    expect(hardRuns(easy)).toBe(1);
+    expect(Math.abs(loadOf(easy) - loadOf(none))).toBeLessThan(loadOf(none) * 0.1);
+    // The load above the share of the vacation still comes off the days after it.
+    expect(loadOf(runsAfter(120))).toBeLessThan(loadOf(easy));
+  });
+
+  it("removes the stored runs of a vacation that comes later", () => {
+    const plain = planOf(planInput(16))[1]?.runs ?? [];
+    const open = Arr.map(plain, ({ day, slot, templateId, values }) => ({
+      day,
+      slot,
+      templateId,
+      values,
+    }));
+    const vacation = {
+      kind: "vacation" as const,
+      startDate: formatEpochDayToIsoDate(MONDAY + 7),
+      endDate: formatEpochDayToIsoDate(MONDAY + 13),
+      capacityPct: 30,
+    };
+    expect(planOf(planInput(16, { open, adaptations: [vacation] }))[1]?.runs).toEqual([]);
+  });
+
   it("keeps the day of a B-race free and has no hard run in the 2 days before it", () => {
     const day = MONDAY + 7 + 5;
     const race = {

@@ -72,7 +72,7 @@ private struct NextRunCardView: View {
                         .scaledFont(12)
                         .foregroundStyle(Tokens.Colour.muted)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.92)
                     }
                 }
                 Spacer(minLength: 4)
@@ -104,7 +104,7 @@ private struct NextRunCardView: View {
                 }
                 .scaledFont(12)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.92)
                 if showsBar {
                     WidgetProgressBar(fraction: content.week.fraction ?? 0, colour: Tokens.Colour.deepOlive)
                 }

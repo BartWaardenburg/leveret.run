@@ -6,6 +6,10 @@ struct SettingsView: View {
     @Environment(LeveretPhoneModel.self) private var model
     @State private var edit = SettingsEdit(.defaults)
     @State private var isSaving = false
+    @State private var asksToSave = false
+    @FocusState private var isTyping: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.hasUnsavedValues) private var hasUnsavedValues
 
     var body: some View {
         Form {
@@ -53,6 +57,7 @@ struct SettingsView: View {
                         Text(edit.manualSource.map { "CP, \($0.title)" } ?? "CP")
                         TextField("280", text: $edit.manualCp)
                             .keyboardType(.numberPad)
+                            .focused($isTyping)
                             .multilineTextAlignment(.trailing)
                         Text("W").foregroundStyle(Tokens.Colour.muted)
                     }
@@ -61,12 +66,6 @@ struct SettingsView: View {
             if !edit.conflictRows.isEmpty {
                 ConflictSection(rows: edit.conflictRows)
                 Section { Button("Use newer values") { edit.takeNewer() } }
-            }
-            if edit.isChanged {
-                Section {
-                    Button(isSaving ? "Saving" : "Save") { Task { await save() } }
-                        .disabled(isSaving || !edit.canSave)
-                }
             }
             Section("Data") {
                 NavigationLink {
@@ -82,7 +81,7 @@ struct SettingsView: View {
                 NavigationLink {
                     SyncCenterView()
                 } label: {
-                    LabeledContent("Sync and data", value: model.mode == .demo ? "Demo" : "Account")
+                    LabeledContent("Sync and data", value: model.mode == .demo ? "Demo" : "")
                 }
                 NavigationLink {
                     OfflineMapsView()
@@ -101,18 +100,67 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Tokens.Colour.canvas.ignoresSafeArea())
         .navigationTitle("Settings")
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) { if edit.isChanged || isTyping { bottomBar } }
+        .showsFormErrors()
+        .revealsConflict(!edit.conflictRows.isEmpty)
+        // The system button cannot ask first, so it goes away while a value is not saved.
+        .navigationBarBackButtonHidden(edit.isChanged)
+        // A dialog at the button is too narrow for its words at the largest text sizes.
+        .alert("Save changes?", isPresented: $asksToSave) {
+            Button("Save") { Task { if await save() { dismiss() } } }.disabled(!edit.canSave)
+            Button("Discard changes", role: .destructive) {
+                edit = SettingsEdit(model.settings)
+                hasUnsavedValues.wrappedValue = false
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .toolbar {
+            if edit.isChanged {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Back", systemImage: "chevron.left") {
+                        isTyping = false
+                        asksToSave = true
+                    }
+                }
+            }
+        }
         // The form appears again after a page such as the shoes. The changed values stay.
         .onAppear { edit.continue(from: model.settings) }
+        .onChange(of: edit.isChanged) { hasUnsavedValues.wrappedValue = $1 }
         .onChange(of: model.activePowerSource, initial: true) { edit.activeSource = $1 }
         .onChange(of: model.settings) { edit.continue(from: $1) }
     }
 
-    private func save() async {
+    /// `Save`, and `Done` above the number pad, which has no key that ends the entry.
+    private var bottomBar: some View {
+        HStack(spacing: 10) {
+            if edit.isChanged {
+                FilledCapsuleButton(title: isSaving ? "Saving" : "Save") { Task { await save() } }
+                    .disabled(isSaving || !edit.canSave)
+                    .opacity(edit.canSave ? 1 : 0.5)
+            } else {
+                Spacer(minLength: 0)
+            }
+            if isTyping { GlassPill("Done", systemImage: "keyboard.chevron.compact.down") { isTyping = false }.labelStyle(.iconWhenRoomy).fixedSize() }
+        }
+        .padding(.horizontal, PhoneLayout.gutter)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    /// Returns `true` after the server stored the settings.
+    private func save() async -> Bool {
+        isTyping = false
         isSaving = true
         defer { isSaving = false }
+        model.errorMessage = nil
         let sent = edit
+        let outcome = await model.saveSettings(sent.settings, from: sent.base)
         // After a refusal, the newer settings of the model reach the form and show the values of both devices.
-        if await model.saveSettings(sent.settings, from: sent.base) == .changedElsewhere { edit.continue(from: model.settings) }
+        if outcome == .changedElsewhere { edit.continue(from: model.settings) }
+        return outcome == .saved
     }
 }
 
@@ -126,7 +174,7 @@ struct ShoesView: View {
             if model.unreadableCount(.shoes) > 0 {
                 UnreadableNotice(.shoe, model.unreadableCount(.shoes)).listRowBackground(Color.clear)
             }
-            Section {
+            if !model.activeShoes.isEmpty { Section {
                 ForEach(model.activeShoes) { shoe in
                     ShoeRow(shoe: shoe)
                         .swipeActions {
@@ -138,7 +186,7 @@ struct ShoesView: View {
                 }
             } header: {
                 ShoeColumnsHeader(title: "Active")
-            }
+            } }
             let retired = model.shoes.filter(\.isRetired)
             if !retired.isEmpty {
                 Section {
@@ -150,6 +198,15 @@ struct ShoesView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Tokens.Colour.canvas.ignoresSafeArea())
+        .overlay {
+            if model.shoes.isEmpty, model.unreadableCount(.shoes) == 0 {
+                ContentUnavailableView {
+                    Label("No shoes", systemImage: "shoe")
+                } actions: {
+                    Button("Add shoe") { adding = true }
+                }
+            }
+        }
         .navigationTitle("Shoes")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -304,12 +361,14 @@ private struct AddShoeSheet: View {
                     Text(model.units.symbol).foregroundStyle(Tokens.Colour.muted)
                 }
             }
+            .showsFormErrors()
             .navigationTitle("Add shoe")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
+                        model.errorMessage = nil
                         Task {
                             if await model.addShoe(brand: brand, model: modelName, limitKm: entry.km) { dismiss() }
                         }
@@ -319,13 +378,14 @@ private struct AddShoeSheet: View {
             }
         }
         .presentationDetents([.medium])
+        .interactiveDismissDisabled(!brand.isEmpty || !modelName.isEmpty || limit != ShoeLimitEntry.defaultText(unit: model.units))
         .onAppear { limit = ShoeLimitEntry.defaultText(unit: model.units) }
     }
 
     private var entry: ShoeLimitEntry { ShoeLimitEntry(text: limit, unit: model.units) }
 }
 
-/// Pairs the watch of this iPhone over WatchConnectivity, or a watch that shows a 6-digit code.
+/// Pairs the watch of this iPhone over WatchConnectivity, or a watch that shows a code.
 ///
 /// "Pair Watch" sends a session to the Leveret Watch app of this iPhone. For the code, the runner enters
 /// the code that the watch shows, and the phone claims it.
@@ -344,10 +404,12 @@ struct WatchPairingView: View {
                     VStack(spacing: 8) {
                         Image(systemName: "applewatch.radiowaves.left.and.right").scaledFont(40).foregroundStyle(Tokens.Colour.olive)
                         Text(watch.deviceLabel).displayFont(24).foregroundStyle(Tokens.Colour.ink)
-                        Text("Paired until \(DayText.dayMonthYear(Date(timeIntervalSince1970: Double(watch.expiresAt) / 1000)))")
+                        Text(watch.expiresAt.map { "Paired until \(DayText.dayMonthYear(Date(timeIntervalSince1970: Double($0) / 1000)))" } ?? "Paired")
                             .scaledFont(15)
                             .foregroundStyle(Tokens.Colour.muted)
                     }
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
                     .leveretCard()
                 }
                 if model.mode == .live {
@@ -357,13 +419,16 @@ struct WatchPairingView: View {
                     Text("Pairing code").scaledFont(17, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
                     ZStack {
                         TextField("", text: $code)
-                            .keyboardType(.numberPad)
-                            .textContentType(.oneTimeCode)
+                            .keyboardType(.asciiCapable)
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
                             .focused($focused)
                             .opacity(0.02)
-                            .onChange(of: code) { _, value in code = String(value.filter(\.isNumber).prefix(6)) }
+                            .onChange(of: code) { _, value in code = WatchCode.typed(value) }
+                            .accessibilityLabel("Pairing code")
+                            .accessibilityValue((code.map(String.init) + ["\(code.count) of \(WatchCode.length) characters"]).joined(separator: " "))
                         HStack(spacing: 8) {
-                            ForEach(0..<6, id: \.self) { index in
+                            ForEach(0..<WatchCode.length, id: \.self) { index in
                                 let characters = Array(code)
                                 Text(index < characters.count ? String(characters[index]) : " ")
                                     .scaledFont(28, weight: .semibold)
@@ -371,17 +436,24 @@ struct WatchPairingView: View {
                                     .background(RoundedRectangle(cornerRadius: 10).fill(Tokens.Colour.surface))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 10)
-                                            .strokeBorder(index == characters.count && focused ? Tokens.Colour.olive : Tokens.Colour.line, lineWidth: index == characters.count && focused ? 2 : 1)
+                                            .strokeBorder(index == characters.count && focused ? Tokens.Colour.olive : Tokens.Colour.muted.opacity(0.6), lineWidth: index == characters.count && focused ? 2 : 1)
                                     )
                             }
                         }
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { focused = true }
-                    .accessibilityElement()
-                    .accessibilityLabel("Pairing code, \(code.count) of 6 digits")
+                    PasteButton(payloadType: String.self) { texts in
+                        let pasted = texts.first ?? ""
+                        Task { @MainActor in code = WatchCode.typed(pasted) }
+                    }
+                    .buttonBorderShape(.capsule)
+                    .tint(Tokens.Colour.deepOlive)
+                    // The system draws the text of this button in white, so its ground keeps the dark tone.
+                    .environment(\.colorScheme, .light)
                     if let message {
                         Text(message).scaledFont(14).foregroundStyle(Tokens.Colour.deepHeather)
                     }
@@ -389,11 +461,14 @@ struct WatchPairingView: View {
                         Task {
                             isClaiming = true
                             message = await model.claimWatch(code: code)
-                            if message == nil { code = "" }
+                            if message == nil {
+                                code = ""
+                                focused = false
+                            }
                             isClaiming = false
                         }
                     }
-                    .disabled(code.count != 6 || isClaiming)
+                    .disabled(!WatchCode.isComplete(code) || isClaiming)
                 }
                 .leveretCard()
             }
@@ -408,10 +483,12 @@ struct WatchPairingView: View {
     private var phoneHandoff: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Watch of this iPhone").scaledFont(17, weight: .semibold).foregroundStyle(Tokens.Colour.ink)
-            Text(handoffText)
-                .scaledFont(15)
-                .foregroundStyle(Tokens.Colour.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            if let handoffText {
+                Text(handoffText)
+                    .scaledFont(15)
+                    .foregroundStyle(Tokens.Colour.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let text = handoffMessage ?? model.watchLink.message {
                 Text(text)
                     .scaledFont(14)
@@ -434,12 +511,13 @@ struct WatchPairingView: View {
         model.watchLink.isPairing || model.watchLink.pendingHandoff != nil
     }
 
-    private var handoffText: String {
+    /// What the runner has to do first, or `nil` when the button can pair now.
+    private var handoffText: String? {
         let link = model.watchLink.link
-        if model.watchLink.pendingHandoff != nil { return "Waiting for the watch. Open Leveret on the watch." }
-        if !link.isActivated { return "WatchConnectivity is not active on this iPhone." }
-        if !link.hasCounterpart { return "Install Leveret on the watch of this iPhone." }
-        return "Sends a session to Leveret on the watch of this iPhone."
+        if model.watchLink.pendingHandoff != nil { return "Open Leveret on the watch" }
+        if !link.isActivated { return "Pair an Apple Watch with this iPhone first" }
+        if !link.hasCounterpart { return "Install Leveret on the watch" }
+        return nil
     }
 }
 
@@ -465,7 +543,7 @@ struct SyncCenterView: View {
                         .disabled(model.isSyncing)
                     Button("Sign out", role: .destructive) { model.signOut() }
                 } else {
-                    NavigationLink("Sign in") { SignInView() }
+                    Button("Sign in") { model.leaveDemo() }
                 }
             }
             Section("Apple Health") {
@@ -480,9 +558,6 @@ struct SyncCenterView: View {
                 if let csv = runsCSV() {
                     ShareLink(item: csv) { Label("Runs as CSV", systemImage: "tablecells") }
                 }
-                Text("Route GPX: open a route in Plan")
-                    .scaledFont(13)
-                    .foregroundStyle(Tokens.Colour.muted)
             }
             Section("Sync log") {
                 if model.syncLog.isEmpty {

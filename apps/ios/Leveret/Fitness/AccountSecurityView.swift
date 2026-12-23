@@ -8,6 +8,8 @@ struct AccountSecurityView: View {
     @State private var isExporting = false
     @State private var showsDeletion = false
     @State private var confirmsCancel = false
+    /// `true` after the runner cancelled the deletion on this screen.
+    @State private var isCancelled = false
 
     var body: some View {
         Form {
@@ -19,24 +21,16 @@ struct AccountSecurityView: View {
                     SessionRow(session: session) {
                         Task { await model.revokeSession(id: session.id) }
                     }
-                    .swipeActions {
-                        if !session.current {
-                            Button("End session", role: .destructive) {
-                                Task { await model.revokeSession(id: session.id) }
-                            }
-                        }
-                    }
                 }
             } header: {
                 Text("Sessions and Watch")
-            } footer: {
-                Text("Ended sessions sign out on next request.")
             }
 
             Section("Your data") {
                 Button(isExporting ? "Preparing export" : "Export data", systemImage: "square.and.arrow.down") {
                     Task { await export() }
                 }
+                .labelStyle(.iconWhenRoomy)
                 .disabled(isExporting)
                 if let exportURL, model.exports.isPresent(exportURL) {
                     ShareLink(item: exportURL) {
@@ -59,14 +53,20 @@ struct AccountSecurityView: View {
                         Image(systemName: "clock").foregroundStyle(Tokens.Colour.deepHeather)
                     }
                     Button("Cancel deletion") { confirmsCancel = true }
+                        .confirmationDialog("Cancel account deletion?", isPresented: $confirmsCancel, titleVisibility: .visible) {
+                            Button("Cancel deletion") { Task { isCancelled = await model.cancelDeletion() } }
+                            Button("Keep deletion", role: .cancel) {}
+                        }
                 } else {
+                    if isCancelled { Label("Deletion cancelled", systemImage: "checkmark").foregroundStyle(Tokens.Colour.olive) }
+                    if isCancelled, model.watch == nil, model.watchLink.autoPairDeclined {
+                        NavigationLink { WatchPairingView() } label: { Label("Pair the watch again", systemImage: "applewatch") }
+                    }
                     Button("Delete account", role: .destructive) { showsDeletion = true }
                         .disabled(model.deletion == nil)
                 }
             } header: {
                 Text("Delete account")
-            } footer: {
-                Text("\(AccountDeletionStatus.graceDays)-day grace period. Cancel any time.")
             }
         }
         .scrollContentBackground(.hidden)
@@ -76,10 +76,6 @@ struct AccountSecurityView: View {
         .refreshable { await model.loadAccount() }
         .sheet(isPresented: $showsDeletion) {
             DeleteAccountSheet(onExport: export)
-        }
-        .confirmationDialog("Cancel account deletion?", isPresented: $confirmsCancel, titleVisibility: .visible) {
-            Button("Cancel deletion") { Task { await model.cancelDeletion() } }
-            Button("Keep deletion", role: .cancel) {}
         }
     }
 
@@ -106,41 +102,76 @@ private struct SessionRow: View {
     let session: AccountSession
     let onRevoke: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var confirms = false
+
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .scaledFont(18)
-                .foregroundStyle(Tokens.Colour.muted)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(session.label)
-                        .scaledFont(16, weight: .semibold)
-                        .foregroundStyle(Tokens.Colour.ink)
-                    if session.current {
-                        Text("This device")
-                            .scaledFont(12, weight: .semibold)
-                            .foregroundStyle(Tokens.Colour.deepOlive)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Tokens.Colour.olive.opacity(0.15)))
-                    }
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    texts
+                    endButton
                 }
-                FactLine(session.scope.title, "Last seen \(Self.lastSeen(session.lastSeenAt))")
-                    .scaledFont(13)
-                    .foregroundStyle(Tokens.Colour.muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(spacing: 12) {
+                    Image(systemName: icon)
+                        .scaledFont(18)
+                        .foregroundStyle(Tokens.Colour.muted)
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
+                    texts
+                    Spacer(minLength: 0)
+                    endButton.fixedSize()
+                }
             }
-            Spacer()
-            Button("End session", action: onRevoke)
+        }
+        .padding(.vertical, 2)
+        .swipeActions {
+            if !session.current { Button(endTitle) { confirms = true }.tint(Tokens.Colour.deepHeather) }
+        }
+    }
+
+    private var texts: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            AdaptiveRow(spacing: 6) {
+                Text(session.label)
+                    .scaledFont(16, weight: .semibold)
+                    .foregroundStyle(Tokens.Colour.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if session.current {
+                    Text("This device")
+                        .scaledFont(12, weight: .semibold)
+                        .foregroundStyle(Tokens.Colour.deepOlive)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Tokens.Colour.olive.opacity(0.15)))
+                }
+            }
+            FactLine(session.scope.title, "Last seen \(Self.lastSeen(session.lastSeenAt))")
+                .scaledFont(13)
+                .foregroundStyle(Tokens.Colour.muted)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The end of a session of another device. This device ends its own session with `Sign out`.
+    @ViewBuilder private var endButton: some View {
+        if !session.current {
+            Button(endTitle) { confirms = true }
                 .buttonStyle(.borderless)
                 .scaledFont(14, weight: .semibold)
                 .tint(Tokens.Colour.deepHeather)
-                .disabled(session.current)
-                .accessibilityLabel("End session \(session.label)")
+                .accessibilityLabel("\(endTitle), \(session.label)")
+                .confirmationDialog("End the session of \(session.label)?", isPresented: $confirms, titleVisibility: .visible) {
+                    Button(endTitle, role: .destructive, action: onRevoke)
+                } message: {
+                    if session.scope == .watch { Text("This unpairs the watch.") }
+                }
         }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
     }
+
+    private var endTitle: String { "End session" }
 
     /// The watch for a watch credential, the iPhone for this device, and a key for another full session.
     private var icon: String {
@@ -171,6 +202,10 @@ private struct DeleteAccountSheet: View {
                     Text("All data removed in \(AccountDeletionStatus.graceDays) days. Cancel any time.")
                         .scaledFont(15)
                         .foregroundStyle(Tokens.Colour.muted)
+                    Text(otherSessionsText)
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Tokens.Colour.ink)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let counts = model.deletion?.counts {
                         VStack(alignment: .leading, spacing: 10) {
                             countRow("Runs", counts.runs)
@@ -193,9 +228,11 @@ private struct DeleteAccountSheet: View {
                 .padding(PhoneLayout.gutter)
             }
             .leveretScreen()
+            .showsFormErrors()
             .safeAreaInset(edge: .bottom) {
                 Button(role: .destructive) {
                     isSending = true
+                    model.errorMessage = nil
                     Task {
                         if await model.scheduleDeletion() { dismiss() }
                         isSending = false
@@ -215,6 +252,11 @@ private struct DeleteAccountSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .presentationDetents([.large])
+    }
+
+    /// The sessions that end at the start of the deletion, and that a cancel does not bring back.
+    private var otherSessionsText: String {
+        model.watch == nil ? "Your other sessions end now." : "Your other sessions end now, and the watch unpairs now."
     }
 
     private func countRow(_ label: String, _ value: Int) -> some View {

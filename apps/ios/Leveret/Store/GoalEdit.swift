@@ -7,6 +7,8 @@ import LeveretCore
 /// would replace a goal that the runner did not see.
 struct GoalEdit: Equatable, Sendable {
     var entry: GoalEntry
+    /// The fields when the form opened.
+    private let openedEntry: GoalEntry
     /// The goal race when the form opened.
     let opened: GoalRace?
     /// The plan that a save starts from, or `nil` without a plan.
@@ -17,8 +19,11 @@ struct GoalEdit: Equatable, Sendable {
         base = plan
         opened = plan?.goalRace
         let monday = PlanWeek.dates(weekContaining: today).first ?? today
-        entry = opened.map { GoalEntry($0, unit: unit) } ?? GoalEntry(date: IsoDay.adding(12 * 7 + 6, to: monday) ?? today)
+        openedEntry = opened.map { GoalEntry($0, unit: unit) } ?? GoalEntry(date: IsoDay.adding(12 * 7 + 6, to: monday) ?? today)
+        entry = openedEntry
     }
+
+    var isChanged: Bool { entry != openedEntry }
 
     /// The goal race of the fields, or `nil` while a field is not valid.
     func race(today: String, unit: DistanceUnitChoice) -> GoalRace? { entry.race(changing: opened, today: today, unit: unit) }

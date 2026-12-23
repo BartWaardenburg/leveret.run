@@ -28,9 +28,17 @@ final class PhoneBridges: PhoneBridgeActions {
         watchLink.accountDocumentsChanged()
     }
 
+    func watchSessionsRead() {
+        watchLink.watchSessionsRead()
+    }
+
     func sessionChanged() {
         watchLink.sessionChanged()
         healthLink.sessionChanged()
+    }
+
+    func withdrawWatchHandoff() {
+        watchLink.withdrawHandoff()
     }
 
     func requestHealthAccess() async {

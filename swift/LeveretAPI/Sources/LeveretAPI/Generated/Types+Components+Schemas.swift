@@ -6014,6 +6014,8 @@ extension Components {
             public var createdAt: Swift.Int64
             /// - Remark: Generated from `#/components/schemas/AccountSession/lastSeenAt`.
             public var lastSeenAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/AccountSession/expiresAt`.
+            public var expiresAt: Swift.Int64?
             /// - Remark: Generated from `#/components/schemas/AccountSession/current`.
             public var current: Swift.Bool
             /// Creates a new `AccountSession`.
@@ -6024,6 +6026,7 @@ extension Components {
             ///   - scope:
             ///   - createdAt:
             ///   - lastSeenAt:
+            ///   - expiresAt:
             ///   - current:
             public init(
                 id: Swift.String,
@@ -6031,6 +6034,7 @@ extension Components {
                 scope: Components.Schemas.SessionScope,
                 createdAt: Swift.Int64,
                 lastSeenAt: Swift.Int64,
+                expiresAt: Swift.Int64? = nil,
                 current: Swift.Bool
             ) {
                 self.id = id
@@ -6038,6 +6042,7 @@ extension Components {
                 self.scope = scope
                 self.createdAt = createdAt
                 self.lastSeenAt = lastSeenAt
+                self.expiresAt = expiresAt
                 self.current = current
             }
             public enum CodingKeys: String, CodingKey {
@@ -6046,6 +6051,7 @@ extension Components {
                 case scope
                 case createdAt
                 case lastSeenAt
+                case expiresAt
                 case current
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -6070,6 +6076,10 @@ extension Components {
                     Swift.Int64.self,
                     forKey: .lastSeenAt
                 )
+                self.expiresAt = try container.decodeIfPresent(
+                    Swift.Int64.self,
+                    forKey: .expiresAt
+                )
                 self.current = try container.decode(
                     Swift.Bool.self,
                     forKey: .current
@@ -6080,6 +6090,7 @@ extension Components {
                     "scope",
                     "createdAt",
                     "lastSeenAt",
+                    "expiresAt",
                     "current"
                 ])
             }

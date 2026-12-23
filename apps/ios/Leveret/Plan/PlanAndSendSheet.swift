@@ -20,6 +20,8 @@ struct PlanAndSendSheet: View {
     @State private var showsCatalogue = false
     @State private var removing: ScheduledRun?
     @State private var sheet = UUID()
+    /// `true` while the settings that this sheet opened have values that are not saved.
+    @State private var hasUnsavedValues = false
     /// The run that the runner saw before the choice of a day or a route.
     @State private var opened: ScheduledRun
 
@@ -47,6 +49,7 @@ struct PlanAndSendSheet: View {
                         if !current.steps.isEmpty { WorkoutStrip(steps: current.steps, height: 30) }
                     }
                     .leveretCard()
+                    if model.lacksPowerTargets(current) { NoPowerTargets().leveretCard() }
                     if !current.steps.isEmpty { WorkoutStepsTable(steps: current.steps).leveretCard() }
                     placeSection
                     if current.status != .done { watchSection }
@@ -59,8 +62,9 @@ struct PlanAndSendSheet: View {
             .toolbar { toolbar }
             .sheet(isPresented: $showsPairing) { NavigationStack { WatchPairingView() } }
             .sheet(isPresented: $showsCatalogue) { WorkoutCatalogueSheet(date: current.date, replacing: current) }
-            .removeDialog($removing)
         }
+        .environment(\.hasUnsavedValues, $hasUnsavedValues)
+        .interactiveDismissDisabled(hasUnsavedValues || hasChanges || isSaving)
         .closesPlanSheet(sheet, of: run)
     }
 
@@ -76,6 +80,7 @@ struct PlanAndSendSheet: View {
                 Image(systemName: "ellipsis")
             }
             .accessibilityLabel("Workout actions")
+            .removeDialog($removing, at: removing?.id)
             .disabled(!model.canEdit(current))
         }
         ToolbarItem(placement: .confirmationAction) {
@@ -102,12 +107,7 @@ struct PlanAndSendSheet: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(days, id: \.self) { day in
-                        Button { date = day } label: {
-                            Text(DayText.relative(day, today: model.today)).frame(minHeight: 30)
-                        }
-                        .buttonStyle(.glass)
-                        .tint(day == shownDate ? Tokens.Colour.olive : Tokens.Colour.ink)
-                        .accessibilityAddTraits(day == shownDate ? .isSelected : [])
+                        ChoiceChip(title: DayText.relative(day, today: model.today), isSelected: day == shownDate) { date = day }
                     }
                 }
             }

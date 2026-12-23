@@ -114,9 +114,13 @@ public struct WatchCredentialHandoff: Codable, Hashable, Sendable {
     /// The API address of the phone, as text.
     public var apiBaseURL: String
     public var expiresAtMs: Int64
+    /// The start of the handoff on the phone, or `nil` from an older build. A watch that the runner unpaired after
+    /// this time can refuse the credential.
+    public var startedAtMs: Int64?
 
     public init(
-        handoffId: String, sessionToken: String, userId: String, deviceId: String, apiBaseURL: String, expiresAtMs: Int64
+        handoffId: String, sessionToken: String, userId: String, deviceId: String, apiBaseURL: String, expiresAtMs: Int64,
+        startedAtMs: Int64? = nil
     ) {
         self.handoffId = handoffId
         self.sessionToken = sessionToken
@@ -124,6 +128,7 @@ public struct WatchCredentialHandoff: Codable, Hashable, Sendable {
         self.deviceId = deviceId
         self.apiBaseURL = apiBaseURL
         self.expiresAtMs = expiresAtMs
+        self.startedAtMs = startedAtMs
     }
 }
 
@@ -201,6 +206,9 @@ public struct WatchLinkStatus: Codable, Hashable, Sendable {
         self.routeHashes = routeHashes
         self.preparedRunSetIds = preparedRunSetIds
     }
+
+    /// `true` after the runner unpaired the watch on the watch. Each other watch without an account asks for a credential.
+    public var isUnpairedByRunner: Bool { ownerId == nil && !needsCredential }
 }
 
 /// The metadata of a recording file that the watch sends to the phone.

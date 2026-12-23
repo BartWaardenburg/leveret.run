@@ -28,7 +28,7 @@ struct SyncActivityWidget: Widget {
                         .scaledFont(14, weight: .semibold)
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.8)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -84,7 +84,7 @@ private struct SyncLockScreenView: View {
                     .scaledFont(15, weight: .semibold)
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.75)
                 Spacer(minLength: 8)
                 SyncPercent(content: content)
             }
@@ -141,7 +141,7 @@ private struct SyncDetailRow: View {
         .scaledFont(12)
         .foregroundStyle(Tokens.Watch.label)
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        .minimumScaleFactor(0.92)
     }
 }
 
@@ -164,7 +164,7 @@ private struct SyncFigures: View {
         }
         .foregroundStyle(.white)
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        .minimumScaleFactor(0.85)
     }
 }
 

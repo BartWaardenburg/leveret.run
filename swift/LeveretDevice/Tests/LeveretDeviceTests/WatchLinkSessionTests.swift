@@ -391,3 +391,15 @@ private func waitUntil(_ condition: () -> Bool) async {
     #expect(fresh.offerDue(direct: ["run-1": .retryableFailure], isPaired: true).isEmpty)
     #expect(fixture.watchQueue.quarantinedFileNames().isEmpty)
 }
+
+@MainActor
+@Test func aCancelledQueuedMessageDoesNotArrive() {
+    let pair = FakeWatchLinkPair()
+    pair.phone.holdsDelivery = true
+    pair.phone.sendQueued(Data([1]))
+    pair.phone.sendQueued(Data([2]))
+    pair.phone.cancelQueued { $0 == Data([1]) }
+    pair.phone.release()
+    let arrived = pair.watch.drain().compactMap { if case let .queued(data) = $0 { data } else { nil } }
+    #expect(arrived == [Data([2])])
+}

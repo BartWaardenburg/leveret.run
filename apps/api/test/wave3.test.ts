@@ -624,6 +624,9 @@ describe("Wave 3 API: Run trim/restore/export, Training Plan persistence, and Ac
         Option.getOrUndefined(Arr.findFirst(sessionsDoc.sessions, (s) => s.id === "dev-watch"))
           ?.scope,
       ).toBe("watch");
+      expect(Arr.map(sessionsDoc.sessions, (each) => each.expiresAt)).toEqual(
+        Arr.makeBy(3, () => expiresAt),
+      );
 
       const revokeSelfRes = yield* Effect.promise(() =>
         app.handler(

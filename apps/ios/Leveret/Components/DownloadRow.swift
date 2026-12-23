@@ -13,7 +13,7 @@ struct DownloadRow: View {
         case nil:
             Button { model.startDownload(item) } label: {
                 AdaptiveRow {
-                    Label(title, systemImage: "square.and.arrow.down")
+                    Label(title, systemImage: "square.and.arrow.down").labelStyle(.iconWhenRoomy)
                     if let bytes = item.expectedBytes {
                         Spacer(minLength: 0)
                         Text(OfflineMaps.size(bytes)).foregroundStyle(Tokens.Colour.muted)
@@ -42,7 +42,7 @@ struct DownloadRow: View {
                     .accessibilityLabel("Cancel download of \(title)")
             }
         case let .ready(url):
-            ShareLink(item: url) { Label("Share \(title.prefix(1).lowercased() + title.dropFirst())", systemImage: "square.and.arrow.up") }
+            ShareLink(item: url) { Label("Share \(title.prefix(1).lowercased() + title.dropFirst())", systemImage: "square.and.arrow.up").labelStyle(.iconWhenRoomy) }
         case let .failed(reason):
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).foregroundStyle(Tokens.Colour.ink)

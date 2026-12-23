@@ -693,7 +693,7 @@ describe("the MCP endpoint", () => {
           done({ plan: { revision: 3 } }),
         );
         expect(yield* call("suggest_workout", {})).toMatchObject(
-          done({ rulesVersion: "rules-v3" }),
+          done({ rulesVersion: "rules-v4" }),
         );
       }),
     ),

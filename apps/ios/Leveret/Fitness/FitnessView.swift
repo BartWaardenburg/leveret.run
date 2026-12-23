@@ -43,6 +43,7 @@ struct FitnessView: View {
         .refreshable { await model.refresh() }
         .navigationTitle("Fitness")
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) { SyncBadge() }.sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink(value: FitnessScreen.settings) { Image(systemName: "gearshape") }
                     .accessibilityLabel("Settings")
@@ -80,10 +81,13 @@ private struct CriticalPowerCard: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "Critical power", trailing: lastTest.map { "Last test: \(DayText.short($0))" })
             AdaptiveRow {
-                Readout(value: cp.map { RunFormat.fixed($0, digits: 0) } ?? "-", unit: "W", label: model.shownCp?.source.map { "CP, \($0.title)" } ?? "CP", size: 28)
-                Readout(value: fit.map { RunFormat.fixed($0.wPrimeJoules / 1000, digits: 1) } ?? "-", unit: "kJ", label: "W\u{2032}", size: 28)
-                if let fit {
-                    Readout(value: "±\(RunFormat.fixed(fit.standardErrorPct, digits: 1))", unit: "%", label: "Fit error", size: 28)
+                Readout(value: cp.map { RunFormat.fixed($0, digits: 0) } ?? "-", unit: "W", label: cpLabel, size: 28)
+                // These two belong to the fit, and a manual critical power does not come from it.
+                if !isManual {
+                    Readout(value: fit.map { RunFormat.fixed($0.wPrimeJoules / 1000, digits: 1) } ?? "-", unit: "kJ", label: "W\u{2032}", size: 28)
+                    if let fit {
+                        Readout(value: "±\(RunFormat.fixed(fit.standardErrorPct, digits: 1))", unit: "%", label: "Fit error", size: 28)
+                    }
                 }
             }
             UnreadableNotice(.criticalPower, model.fitness?.unreadableCpIds)
@@ -151,6 +155,12 @@ private struct CriticalPowerCard: View {
         .leveretCard()
     }
 
+    private var isManual: Bool { model.settings.cpMode == .manual }
+
+    private var cpLabel: String {
+        (["CP"] + [isManual ? "manual" : nil, model.shownCp?.source?.title].compactMap(\.self)).joined(separator: ", ")
+    }
+
     /// The time labels that fit under the curve. The scale of the axis is logarithmic.
     private var timeLabels: [AxisLabels.Placement] {
         let ends = (low: log(Self.ticks[0]), high: log(Self.ticks[Self.ticks.count - 1]))
@@ -197,7 +207,7 @@ private struct FormCard: View {
     var body: some View {
         AdaptiveRow {
             Readout(value: last.map { RunFormat.fixed($0.fitness, digits: 0) } ?? "-", label: fitnessLabel)
-            Readout(value: last.map { RunFormat.fixed($0.fatigue, digits: 0) } ?? "-", label: "Fatigue, 7-day load")
+            Readout(value: last.map { RunFormat.fixed($0.fatigue, digits: 0) } ?? "-", label: "Fatigue")
             Readout(value: last.map { PlanAdaptationModel.signed($0.form.rounded()) } ?? "-", label: "Form")
         }
         .frame(maxWidth: .infinity, alignment: .leading)

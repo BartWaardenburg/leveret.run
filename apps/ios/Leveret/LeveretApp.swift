@@ -79,18 +79,28 @@ struct PhoneRootView: View {
     @State private var selection: TabID = .today
 
     var body: some View {
+        switch model.mode {
+        case .starting: Tokens.Colour.canvas.ignoresSafeArea()
+        case .signedOut: NavigationStack { SignInView() }.tint(Tokens.Colour.deepOlive)
+        case .demo, .live: tabs
+            // A new session starts on Today.
+            .onDisappear { selection = .today }
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $selection) {
             Tab("Today", systemImage: "sun.horizon", value: TabID.today) {
-                NavigationStack { TodayView(selectTab: { selection = $0 }) }
+                TabStack { TodayView(selectTab: { selection = $0 }) }
             }
             Tab("Plan", systemImage: "calendar", value: TabID.plan) {
-                NavigationStack { PlanWeekView() }
+                TabStack { PlanWeekView() }
             }
             Tab("Runs", systemImage: "list.bullet.rectangle", value: TabID.runs) {
-                NavigationStack { RunsListView() }
+                TabStack { RunsListView() }
             }
             Tab("Fitness", systemImage: "chart.xyaxis.line", value: TabID.fitness) {
-                NavigationStack { FitnessView() }
+                TabStack { FitnessView() }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -100,7 +110,7 @@ struct PhoneRootView: View {
         .tint(Tokens.Colour.deepOlive)
         .alert(
             "Not saved",
-            isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })
+            isPresented: Binding(get: { model.errorMessage != nil && model.openForms.isEmpty }, set: { if !$0 { model.errorMessage = nil } })
         ) {
             Button("Close", role: .cancel) { model.errorMessage = nil }
         } message: {
@@ -114,6 +124,20 @@ struct SyncBadge: View {
     @Environment(LeveretPhoneModel.self) private var model
 
     var body: some View {
+        if model.mode == .demo {
+            Menu {
+                Button("Sign in", systemImage: "person.badge.key") { model.leaveDemo() }
+            } label: {
+                badge
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Demo")
+        } else {
+            badge
+        }
+    }
+
+    private var badge: some View {
         HStack(spacing: 6) {
             Circle().fill(colour).frame(width: 7, height: 7)
             Text(text).scaledFont(13, weight: .medium).lineLimit(1)

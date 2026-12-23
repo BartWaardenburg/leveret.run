@@ -101,12 +101,7 @@ struct WorkoutCatalogueSheet: View {
     }
 
     private func chip(_ title: String, _ value: RecordingFamily?) -> some View {
-        Button { family = value } label: {
-            Text(title).scaledFont(14, weight: .semibold).frame(minHeight: 30)
-        }
-        .buttonStyle(.glass)
-        .tint(family == value ? Tokens.Colour.olive : Tokens.Colour.ink)
-        .accessibilityAddTraits(family == value ? .isSelected : [])
+        ChoiceChip(title: title, isSelected: family == value) { family = value }
     }
 
     private func matches(_ name: String, _ workoutFamily: RecordingFamily) -> Bool {
@@ -214,6 +209,7 @@ private struct TemplateDetailView: View {
         .leveretScreen()
         .navigationTitle(template.name)
         .navigationBarTitleDisplayMode(.inline)
+        .interactiveDismissDisabled(isAdding || !isDefault)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if isAdding {
@@ -254,7 +250,7 @@ struct WorkoutStepsTable: View {
     @Environment(LeveretPhoneModel.self) private var model
 
     var body: some View {
-        let columns = hasOnlyPower ? ["Duration", "Target W"] : ["Duration", "Target"]
+        let columns = hasOnlyPower ? ["Duration", "Target \(model.planPowerScale.unit)"] : ["Duration", "Target"]
         CompareGrid {
             CompareHeader(name: "Step", columns: columns)
             ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
@@ -274,8 +270,8 @@ struct WorkoutStepsTable: View {
     }
 
     private func target(_ target: PreparedStepTarget) -> String {
-        if hasOnlyPower, case let .power(low, high) = target { return "\(RunFormat.whole(low))-\(RunFormat.whole(high))" }
-        return target.text(unit: model.units) ?? "-"
+        if hasOnlyPower, case let .power(low, high) = target { return model.planPowerScale.range(low, high) }
+        return target.text(unit: model.units, power: model.planPowerScale) ?? "-"
     }
 
     private func length(_ end: PreparedStepEnd) -> String {

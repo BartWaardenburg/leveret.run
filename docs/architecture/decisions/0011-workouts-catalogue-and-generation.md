@@ -74,7 +74,7 @@ The server refuses a workout outside these limits with 400. The read of a stored
 
 The limit of the weekly rise comes from the fitness model: a rise of fitness above 5 to 7 points per week for 4 weeks is too much (verified, Coggan). Leveret takes the low end: at most 5 points in one week, and at most 18 points in 4 weeks. The 18 is a choice.
 
-The rules have the version `rules-v3`. A change of a rule or of a number changes the version. A stored plan of another version is `stale`, and its course does not count. The code is in `packages/workouts/src/generate/` and `packages/models/src/PlanLoad.ts`. It reads no clock and no random source: the day is an argument.
+The rules have the version `rules-v4`. A change of a rule or of a number changes the version. A stored plan of another version is `stale`, and its course does not count. The code is in `packages/workouts/src/generate/` and `packages/models/src/PlanLoad.ts`. It reads no clock and no random source: the day is an argument.
 
 **Each number in the sections below is a choice of Leveret, without a source, unless the text names one.** Load and fitness have the scale of `packages/models`: one hour at critical power has a load of 100.
 
@@ -179,7 +179,8 @@ The numbers 70, 28 and 2 are choices of Leveret.
 #### Easy runs and adaptations
 
 - Easy runs fill the other days, from 30 to 75 minutes. With 3 run days or fewer they can have 85 minutes, because a run counts as long from 90 minutes. An easy run is not longer than the long run of its week. The budget of a week drops to what its runs can give.
-- A vacation, an illness and a missed week have only easy runs. With a capacity of 0 they have no run.
+- An illness and a missed week have only easy runs. With a capacity of 0 they have no run.
+- A generation puts no run on a day of a vacation, whatever its capacity. It removes the runs of the plan that it can change there. The capacity is the load that the runner does without the plan, so the days around the vacation do not get it. A run in the vacation uses that load first. Only the load above it comes off the other days. The workout for today is easy in a vacation, because the runner asks for it.
 - The weeks after an adaptation start lower: 70 and then 90 percent after an illness, 85 percent after a vacation or a missed week, 90 percent after a B-race.
 - The day of a B-race has no other run. It counts as a hard and a long run.
 

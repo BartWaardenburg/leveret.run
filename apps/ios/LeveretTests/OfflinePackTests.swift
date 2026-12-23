@@ -82,7 +82,7 @@ import Testing
             server.failures["GET /auth/session"] = .status(500)
             await phone.model.start()
             #expect(phone.model.mapManifest?.available == true)
-            #expect(phone.model.packDownloadBlocker == "The server has not confirmed your account yet.")
+            #expect(phone.model.packDownloadBlocker == "Sync first")
             phone.model.downloadPack(routeId: "alpha-route")
             #expect(phone.model.activePacks.isEmpty)
 

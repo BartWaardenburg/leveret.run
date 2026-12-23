@@ -195,7 +195,7 @@ describe("an apply", () => {
       expect(plan).toEqual(applied.plan);
       expect(plan?.generation).toEqual({
         generatedAt: NOW,
-        rulesVersion: "rules-v3",
+        rulesVersion: "rules-v4",
         revision: 1,
         stale: false,
       });
@@ -532,7 +532,7 @@ describe("a new generation", () => {
       );
       expect((yield* readPlan(sql))?.generation?.course).toBeUndefined();
       const next = yield* generate(sql);
-      expect(next.rulesVersion).toBe("rules-v3");
+      expect(next.rulesVersion).toBe("rules-v4");
       expect(next.plan.blockWeeks).toEqual(first.plan.blockWeeks);
       expect((yield* readPlan(sql))?.generation?.course).toBeDefined();
     }).pipe(at),

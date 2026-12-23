@@ -47,6 +47,9 @@ struct GoalSheet: View {
 
     private var isSending: Bool { if case .sending = step { true } else { false } }
     private var hasConflict: Bool { if case .changedElsewhere = step { true } else { false } }
+    private var failure: String? { if case let .notSaved(reason) = step { reason } else { nil } }
+    /// At the largest sizes a value stands under its label, so both start on the left.
+    private var valueAlignment: TextAlignment { typeSize.isAccessibilitySize ? .leading : .trailing }
 
     var body: some View {
         NavigationStack {
@@ -61,14 +64,16 @@ struct GoalSheet: View {
             .background(Tokens.Colour.canvas.ignoresSafeArea())
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) { saveButton }
+            .pinsProblem(failure)
+            .revealsConflict(hasConflict)
             .navigationTitle(edit.map { $0.opened == nil ? "New goal" : "Edit goal" } ?? "Goal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(isSending) }
             }
         }
-        // A swipe must not drop the typed values of a conflict.
-        .interactiveDismissDisabled(isSending || hasConflict)
+        // A swipe must not drop the typed values.
+        .interactiveDismissDisabled(isSending || hasConflict || edit?.isChanged == true)
         .onAppear(perform: open)
         .onChange(of: model.planLoadState) { open() }
     }
@@ -77,15 +82,14 @@ struct GoalSheet: View {
     private func fields(_ edit: GoalEdit, _ entry: Binding<GoalEntry>) -> some View {
         let value = entry.wrappedValue
         switch step {
-        case .editing, .sending: EmptyView()
+        case .editing, .sending, .notSaved: EmptyView()
         case let .changedElsewhere(deletes): ConflictSection(rows: edit.conflictRows(unit: model.units, deletes: deletes))
-        case let .notSaved(reason): Section { problem(reason) }
         }
         PlanAccessSection()
         Section {
             LabeledContent("Race") {
                 TextField("Race", text: entry.name, prompt: Text(value.distance == .other ? "Name" : value.distance.title))
-                    .multilineTextAlignment(.trailing)
+                    .multilineTextAlignment(valueAlignment)
             }
             // A menu cuts a long name at the largest sizes. A link breaks it over two lines.
             if typeSize.isAccessibilitySize {
@@ -97,7 +101,7 @@ struct GoalSheet: View {
                 LabeledContent("Length \(model.units.symbol)") {
                     TextField("Length \(model.units.symbol)", text: entry.length)
                         .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(valueAlignment)
                 }
                 if !value.length.isEmpty, value.meters(unit: model.units) == nil { problem("Not a distance") }
             }
@@ -109,7 +113,7 @@ struct GoalSheet: View {
                 TextField("Target time", text: entry.time, prompt: Text("h:mm:ss"))
                     .keyboardType(.numbersAndPunctuation)
                     .autocorrectionDisabled()
-                    .multilineTextAlignment(.trailing)
+                    .multilineTextAlignment(valueAlignment)
             }
             if let meters = value.meters(unit: model.units) {
                 if let seconds = value.seconds(unit: model.units) {
@@ -127,6 +131,9 @@ struct GoalSheet: View {
                     .disabled(isSending || !model.canSavePlan)
                     .confirmationDialog("Delete \(race.name)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
                         Button("Delete goal", role: .destructive) { send(nil) }
+                        Button("Delete goal and planned runs", role: .destructive) { send(nil, removesRuns: true) }
+                    } message: {
+                        Text("The plan and its runs stay. The second choice also removes the open runs of the plan from today on.")
                     }
             }
         }
@@ -160,11 +167,16 @@ struct GoalSheet: View {
         .background(.bar)
     }
 
-    /// Sends the goal of the fields, or `nil` to delete the goal.
-    private func send(_ race: GoalRace?) {
+    /// Sends the goal of the fields, or `nil` to delete the goal, with `removesRuns` also the open runs of the plan.
+    private func send(_ race: GoalRace?, removesRuns: Bool = false) {
         step = .sending(deletes: race == nil)
         Task {
-            switch await model.saveGoal(race, from: edit?.base) {
+            let outcome = if let race {
+                await model.saveGoal(race, from: edit?.base)
+            } else {
+                await model.deleteGoal(from: edit?.base, andRuns: removesRuns)
+            }
+            switch outcome {
             case .saved: dismiss()
             case let .changedElsewhere(newer):
                 edit?.continue(from: newer)

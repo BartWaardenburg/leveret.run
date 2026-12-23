@@ -51,6 +51,8 @@ export interface DayMarks {
   readonly taken: Set<number>;
   /** The days without any run: an adaptation without capacity, and a B-race. */
   readonly closed: Set<number>;
+  /** The days of a vacation. A plan has no run there, but the runner can ask for one. */
+  readonly vacation: Set<number>;
   /** The days of an illness, a vacation or a missed week. */
   readonly easyOnly: Set<number>;
 }
@@ -84,7 +86,11 @@ const marksOfAdaptation = (
   if (kind === "b_race") {
     return [marks.hard, marks.long, marks.closed];
   }
-  return capacityPct > 0 ? [marks.easyOnly] : [marks.easyOnly, marks.closed];
+  return [
+    marks.easyOnly,
+    ...(capacityPct > 0 ? [] : [marks.closed]),
+    ...(kind === "vacation" ? [marks.vacation] : []),
+  ];
 };
 
 /** Tells if a kept run still comes on its day. */
@@ -118,6 +124,7 @@ export const dayMarks = (
     long: daysOf(Arr.filter(active, (run) => run.isLong)),
     taken: daysOf([...recorded, ...kept]),
     closed: new Set(),
+    vacation: new Set(),
     easyOnly: new Set(),
   };
   for (const adaptation of adaptations) {
