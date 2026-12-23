@@ -257,7 +257,7 @@ final class PhoneWatchLink {
 
         let code: WatchPairingCode
         do {
-            code = try await PasskeyService(baseURL: server).requestWatchCode(deviceLabel: label)
+            code = try await model.authService(server).requestWatchCode(deviceLabel: label)
         } catch {
             return finishPairing("Cannot reach Leveret")
         }
@@ -267,7 +267,7 @@ final class PhoneWatchLink {
         } catch {
             return finishPairing(error.message)
         }
-        let poller = WatchService(serverURL: server, token: { nil })
+        let poller = model.watchPoller(server)
         var token: String?
         var owner: String?
         for attempt in 0..<5 {

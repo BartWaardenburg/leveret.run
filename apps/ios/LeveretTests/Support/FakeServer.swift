@@ -198,8 +198,8 @@ final class FakeServer: HTTPSending {
         if isOffline { throw URLError(.notConnectedToInternet) }
         let failure = failures.first { Self.matches($0.key, request.key) }?.value
         if case let .status(status) = failure { return (Data("{}".utf8), status) }
-        if let stored = storedAnswers.first(where: { Self.matches($0.key, request.key) })?.value { return (stored, 200) }
-        let answer = try respond(to: request)
+        let stored = storedAnswers.first { Self.matches($0.key, request.key) }?.value
+        let answer = try stored.map { ($0, 200) } ?? respond(to: request)
         changesAfter.removeValue(forKey: request.key)?()
         if let key = holds.first(where: { Self.matches($0, request.key) }) {
             holds.remove(key)

@@ -369,7 +369,10 @@ final class LeveretPhoneModel {
         mapNetwork.onChange = { [weak self] in self?.networkChanged() }
     }
 
-    private func authService(_ server: URL) -> PasskeyService { PasskeyService(baseURL: server, sender: transport.authSender) }
+    func authService(_ server: URL) -> PasskeyService { PasskeyService(baseURL: server, sender: transport.authSender) }
+
+    /// The requests that ask for the token of a claimed watch code.
+    func watchPoller(_ server: URL) -> WatchService { WatchService(serverURL: server, transport: URLSessionTransport(session: transport.session), token: { nil }) }
 
     private static func systemPasskeys() -> any PasskeyAuthorizer {
         #if os(iOS)
