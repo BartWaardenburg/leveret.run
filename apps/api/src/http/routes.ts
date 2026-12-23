@@ -18,6 +18,7 @@ import { PLAN_DOCUMENT_VERSION } from "@leveret/contract/Plan";
 import { RECORDING_FORMAT_VERSION, RECORDING_TOO_LONG_TEXT } from "@leveret/contract/Recording";
 import {
   RUN_DOCUMENT_VERSION,
+  type RunHalves,
   type RunSampleColumnsDocument,
   type RunStepResult,
   RunSummary,
@@ -33,6 +34,7 @@ import { PersonalStretch } from "@leveret/contract/Stretches";
 import { DEFAULT_MCP_SCOPES, MCP_DOCUMENT_VERSION } from "@leveret/contract/Mcp";
 import {
   type DecodeRefusal,
+  decodeSampleColumns,
   encodeSampleColumns,
   type RunSampleColumns,
   sha256Hex,
@@ -44,7 +46,7 @@ import { isStravaRunType } from "@leveret/ingest/StravaArchive";
 import { lackTargets, withRecordedTargets } from "@leveret/ingest/StepTargets";
 import { decodeRecording, summarizeWatchRecording } from "@leveret/ingest/RecordingCodec";
 import { extractRunBestEfforts } from "@leveret/models/bestEfforts";
-import { computeSteadyEfficiency } from "@leveret/models/efficiency";
+import { computeRunHalves, computeSteadyEfficiency } from "@leveret/models/efficiency";
 import {
   type RunTrimSampleColumns,
   sliceSampleColumns,
@@ -123,6 +125,7 @@ import {
 import { readRunColumns } from "./runColumns.ts";
 import { clearSessionCookie, makeSessionAuthLayer, setSessionCookie } from "./sessionAuth.ts";
 import type { TileBackend } from "./tileRoutes.ts";
+import type { ComparisonSource } from "../userStore/comparison.ts";
 import { DeletedRunIdError } from "../userStore/schema.ts";
 import type {
   DeletedRun,
@@ -219,6 +222,11 @@ export interface ApiBackend {
     runId: string,
     nowMs: number,
   ) => Effect.Effect<RunDocumentSource | null, InternalError>;
+  /** What compares with a run, or `null` for an unknown run. */
+  readonly getRunComparison: (
+    userId: string,
+    runId: string,
+  ) => Effect.Effect<ComparisonSource | null, InternalError>;
   /** The object keys of all stored runs. */
   readonly listRunObjects: (
     userId: string,
@@ -483,6 +491,32 @@ const detailSteps = (
         Effect.map((events) => Arr.fromIterable(withRecordedTargets(stepResults, events))),
       )
     : Effect.succeed(Arr.fromIterable(stepResults));
+
+/**
+ * The halves of the last run, from its samples. A run whose samples do not
+ * read keeps its other values, so the answer goes without the halves.
+ */
+const lastHalves = (
+  backend: ApiBackend,
+  { halves, last }: ComparisonSource,
+): Effect.Effect<RunHalves | null> =>
+  halves === null
+    ? Effect.succeed(null)
+    : backend.getRunObject(halves.sampleObjectKey).pipe(
+        Effect.flatMap((bytes) =>
+          bytes === null
+            ? Effect.succeed(null)
+            : Effect.map(decodeSampleColumns(bytes), (columns) =>
+                computeRunHalves(columns, halves.parts),
+              ),
+        ),
+        Effect.catch((error) =>
+          Effect.as(
+            Effect.logWarning("The samples of a run give no halves", { runId: last?.runId, error }),
+            null,
+          ),
+        ),
+      );
 
 /** The HTTP error of a plan read. A read has no revision, so it cannot conflict. */
 const planReadFailure = (error: PlanWriteError | InternalError): BadRequestError | InternalError =>
@@ -1173,6 +1207,25 @@ export const makeApiRoutes = (
             trim: hasTrim ? { startSec: run.trimStartSec, endSec: run.trimEndSec } : null,
             canRestore: hasTrim,
             ...contextKeys(source),
+          };
+        }),
+      )
+      .handle("comparison", ({ params }) =>
+        Effect.gen(function* () {
+          const session = yield* requireFullSession;
+          const source = yield* backend.getRunComparison(session.userId, params.runId);
+          if (source === null) {
+            return yield* new NotFoundError({ message: `Run ${params.runId} not found.` });
+          }
+          const halves = yield* lastHalves(backend, source);
+          return {
+            version: RUN_DOCUMENT_VERSION,
+            runId: params.runId,
+            sessions: source.sessions,
+            ...(source.last === null
+              ? {}
+              : { last: { ...source.last, ...(halves === null ? {} : { halves }) } }),
+            usual: source.usual,
           };
         }),
       )
@@ -2053,6 +2106,8 @@ const unauthenticatedBackend: ApiBackend = {
   getRecordingHash: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   getRunDocument: () =>
+    Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
+  getRunComparison: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),
   listRunObjects: () =>
     Effect.fail(new InternalError({ message: "UserStore backend not configured." })),

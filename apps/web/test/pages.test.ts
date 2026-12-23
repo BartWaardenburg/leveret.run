@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { MAX_AUTH_BODY_BYTES } from "@leveret/contract/BodyLimit";
+import type { RunStepResult } from "@leveret/contract/Runs";
 import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -93,6 +94,25 @@ const planRoutes = {
   ...prepareRoutes,
   "/plan": { status: 200, body: { version: 1, plan: samplePlan } },
 };
+
+/** The comparison of the workout run with an equal earlier session that has these steps. */
+const equalTo = (steps: ReadonlyArray<RunStepResult>) => ({
+  [`/runs/${workoutRun.id}/comparison`]: {
+    status: 200,
+    body: {
+      version: 1,
+      runId: workoutRun.id,
+      sessions: [
+        {
+          runId: "run_reps_1",
+          plannedStepIndexes: [1],
+          steps: Arr.filter(steps, ({ kind }) => kind === "work"),
+        },
+      ],
+      usual: [],
+    },
+  },
+});
 
 describe("the server render", () => {
   it.effect.each(PAGES)("renders %s in Reed Rhythm with no NaN", ([path, text]) =>
@@ -274,15 +294,8 @@ describe("the server render", () => {
 
   it.effect("renders the workout strip, the step lines and the steps of a workout run", () =>
     Effect.gen(function* () {
-      // The newest earlier run of the family follows the same plan, so the readouts compare the reps.
-      const earlier = {
-        ...workoutDetail,
-        run: { ...workoutRun, id: "run_reps_1", startedAt: workoutRun.startedAt - 2 * 86_400_000 },
-      };
-      const routes = {
-        ...workoutRoutes,
-        "/runs/run_reps_1": { status: 200, body: earlier },
-      };
+      // The newest earlier run of the family has the same reps, so the readouts compare them.
+      const routes = { ...workoutRoutes, ...equalTo(workoutDetail.stepResults ?? []) };
       const page = yield* send(`/runs/${workoutRun.id}`, apiRoutes(routes).layer, {
         headers: { cookie: COOKIE },
       });
@@ -306,21 +319,32 @@ describe("the server render", () => {
     () =>
       Effect.gen(function* () {
         const withPower = (watts: number) =>
-          Arr.map(workoutDetail.stepResults ?? [], (step) => ({ ...step, averagePowerW: watts }));
+          Arr.map(workoutDetail.stepResults ?? [], (step) => ({
+            ...step,
+            averagePowerW: watts,
+            plannedDistanceM: step.kind === "work" ? step.actualDistanceM : null,
+          }));
         const routes = {
           ...workoutRoutes,
           [`/runs/${workoutRun.id}`]: {
             status: 200,
             body: { ...workoutDetail, stepResults: withPower(297.5) },
           },
-          "/runs/run_reps_1": {
+          "/runs": {
             status: 200,
             body: {
-              ...workoutDetail,
-              run: { ...workoutRun, id: "run_reps_1", startedAt: workoutRun.startedAt - 3_600_000 },
-              stepResults: withPower(297),
+              version: 1,
+              runs: [
+                workoutRun,
+                {
+                  ...workoutRun,
+                  id: "run_reps_1",
+                  startedAt: workoutRun.startedAt - 3_600_000,
+                },
+              ],
             },
           },
+          ...equalTo(withPower(297)),
         };
         const page = yield* send(`/runs/${workoutRun.id}`, apiRoutes(routes).layer, {
           headers: { cookie: COOKIE },

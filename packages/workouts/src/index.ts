@@ -10,6 +10,7 @@ export {
   plannedDurationSeconds,
   type CompiledWorkout,
   type CompileWorkoutOptions,
+  workNames,
 } from "./Compiler.ts";
 export {
   TemplateError,
@@ -32,7 +33,7 @@ export {
   type StepTransitionResult,
   type TargetZoneStatus,
 } from "./StepMachine.ts";
-export { countSteps, flattenSteps } from "./Steps.ts";
+export { countSteps, flattenSteps, plannedWork, type PlannedWorkStep } from "./Steps.ts";
 export { plannedTotals } from "./Totals.ts";
 export { validateWorkout, type RunnerPhysiology } from "./Validation.ts";
 export { type GenerationRunner } from "./generate/Bench.ts";

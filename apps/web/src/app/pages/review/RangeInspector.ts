@@ -17,7 +17,8 @@ import type { RangeSummary } from "../../rangeInspector.ts";
 
 /**
  * The messages of the run review: the selected range, the stretch sheet,
- * the GPX export, and the trim of the run to the selected range.
+ * the GPX export, the trim of the run to the selected range, and the sets of
+ * the steps table.
  */
 export const ReviewMessage = UiSchema.TaggedEnum({
   SelectedRange: { startSeconds: Schema.Finite, endSeconds: Schema.Finite },
@@ -32,6 +33,7 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   ConfirmedTrim: {},
   TrimmedRun: { document: RunDetailDocument },
   FailedTrim: { reason: Schema.String },
+  ToggledSet: { stepIndex: Schema.Finite },
 });
 
 export type ReviewMessage = typeof ReviewMessage.Type;

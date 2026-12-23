@@ -365,6 +365,11 @@ export default class Api extends Cloudflare.Worker<Api>()(
           .getByName(userId)
           .getRunDocument(runId, nowMs)
           .pipe(orInternal("userStore.getRunDocument"), Effect.provideContext(context)),
+      getRunComparison: (userId, runId) =>
+        userStores
+          .getByName(userId)
+          .getRunComparison(runId)
+          .pipe(orInternal("userStore.getRunComparison"), Effect.provideContext(context)),
       listRunObjectSizes: (userId) =>
         listRunObjectsUnder(`${userId}/runs/`).pipe(
           Effect.map((objects) => new Map(Arr.map(objects, ({ key, size }) => [key, size]))),

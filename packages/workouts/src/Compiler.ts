@@ -262,29 +262,29 @@ const compileElement = (
   });
 
 /**
- * Names the work steps by their place in the workout, such as `Rep 2 / 4`,
- * when two of them share a name. So the repeats and the single steps of one
- * workout share one count. The watch shows these names, and the recording
- * brings them to the reviews. Work steps with different names keep them, such
- * as `3 min all out` and `12 min all out`. `RunPlan.stepTitle` on the watch
- * uses the same rule for the plan of an older server.
+ * The names of the work steps of a workout, from their own names in order. When
+ * two of them share a name, each one gets its place, such as `Rep 2 / 4`. So
+ * the repeats and the single steps of one workout share one count. The watch
+ * shows these names, and the recording brings them to the reviews. Work steps
+ * with different names keep them, such as `3 min all out` and `12 min all out`.
+ * `RunPlan.stepTitle` on the watch uses the same rule for the plan of an older
+ * server.
  */
+export const workNames = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
+  Arr.dedupe(names).length === names.length
+    ? names
+    : Arr.map(names, (_, index) => `Rep ${index + 1} / ${names.length}`);
+
 const nameReps = (steps: ReadonlyArray<PreparedStep>): ReadonlyArray<PreparedStep> => {
-  const names = Arr.map(
-    Arr.filter(steps, (step) => step.kind === "work"),
-    ({ name }) => name,
-  );
-  const count = names.length;
-  if (Arr.dedupe(names).length === count) {
-    return steps;
-  }
+  const names = workNames(Arr.flatMap(steps, ({ kind, name }) => (kind === "work" ? [name] : [])));
   let place = 0;
   return Arr.map(steps, (step) => {
     if (step.kind !== "work") {
       return step;
     }
+    const name = names[place] ?? step.name;
     place += 1;
-    return { ...step, name: `Rep ${place} / ${count}` };
+    return { ...step, name };
   });
 };
 

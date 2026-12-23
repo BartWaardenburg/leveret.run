@@ -72,6 +72,9 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `DELETE /runs/{runId}`.
     /// - Remark: Generated from `#/paths//runs/{runId}/delete(runs.remove)`.
     func runs_remove(_ input: Operations.Runs_remove.Input) async throws -> Operations.Runs_remove.Output
+    /// - Remark: HTTP `GET /runs/{runId}/comparison`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/comparison/get(runs.comparison)`.
+    func runs_comparison(_ input: Operations.Runs_comparison.Input) async throws -> Operations.Runs_comparison.Output
     /// - Remark: HTTP `POST /runs/{runId}/trim`.
     /// - Remark: Generated from `#/paths//runs/{runId}/trim/post(runs.trim)`.
     func runs_trim(_ input: Operations.Runs_trim.Input) async throws -> Operations.Runs_trim.Output
@@ -400,6 +403,17 @@ extension APIProtocol {
         headers: Operations.Runs_remove.Input.Headers = .init()
     ) async throws -> Operations.Runs_remove.Output {
         try await runs_remove(Operations.Runs_remove.Input(
+            path: path,
+            headers: headers
+        ))
+    }
+    /// - Remark: HTTP `GET /runs/{runId}/comparison`.
+    /// - Remark: Generated from `#/paths//runs/{runId}/comparison/get(runs.comparison)`.
+    public func runs_comparison(
+        path: Operations.Runs_comparison.Input.Path,
+        headers: Operations.Runs_comparison.Input.Headers = .init()
+    ) async throws -> Operations.Runs_comparison.Output {
+        try await runs_comparison(Operations.Runs_comparison.Input(
             path: path,
             headers: headers
         ))

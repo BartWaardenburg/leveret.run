@@ -11,6 +11,8 @@ import { type ValueText, valueText } from "./view.ts";
 interface CompareRow {
   readonly key: string;
   readonly name: string;
+  /** The page that the name opens. */
+  readonly href?: string | undefined;
   readonly note?: string | undefined;
   readonly cells: ReadonlyArray<string | ValueText>;
   /** The state of the row, for its style. */
@@ -42,7 +44,10 @@ const compareRow = <M>(h: Html.H<M>, row: CompareRow, table: CompareTable) =>
     .children(
       h.th
         .attr("scope", "row")
-        .children(row.name, row.note === undefined ? null : [" ", h.small(row.note)]),
+        .children(
+          row.href === undefined ? row.name : h.a.attr("href", row.href).children(row.name),
+          row.note === undefined ? null : [" ", h.small(row.note)],
+        ),
       Arr.map(row.cells, (cell, index) =>
         h.td
           .key(String(index))

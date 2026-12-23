@@ -1496,6 +1496,85 @@
         }
       }
     },
+    "/runs/{runId}/comparison": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "operationId": "runs.comparison",
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RunComparisonDocument",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunComparisonDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "InternalError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/runs/{runId}/trim": {
       "post": {
         "tags": [
@@ -11862,6 +11941,143 @@
             "maximum": 9007199254740991
           }
         },
+        "additionalProperties": false
+      },
+      "RunComparisonDocument": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EqualSession"
+            }
+          },
+          "last": {
+            "$ref": "#/components/schemas/ComparableRun"
+          },
+          "usual": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComparableRun"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "runId",
+          "sessions",
+          "usual"
+        ],
+        "additionalProperties": false
+      },
+      "ComparableRun": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "work": {
+            "$ref": "#/components/schemas/RunWork"
+          },
+          "halves": {
+            "$ref": "#/components/schemas/RunHalves"
+          }
+        },
+        "required": [
+          "runId"
+        ],
+        "additionalProperties": false
+      },
+      "RunHalves": {
+        "type": "object",
+        "properties": {
+          "firstHalfWPerBpm": {
+            "type": "number"
+          },
+          "secondHalfWPerBpm": {
+            "type": "number"
+          },
+          "decouplingPct": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "firstHalfWPerBpm",
+          "secondHalfWPerBpm",
+          "decouplingPct"
+        ],
+        "additionalProperties": false
+      },
+      "RunWork": {
+        "type": "object",
+        "properties": {
+          "durationSec": {
+            "type": "number"
+          },
+          "distanceM": {
+            "type": "number"
+          },
+          "averagePowerW": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "averageHeartRateBpm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "durationSec",
+          "distanceM",
+          "averagePowerW",
+          "averageHeartRateBpm"
+        ],
+        "additionalProperties": false
+      },
+      "EqualSession": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "plannedStepIndexes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunStepResult"
+            }
+          }
+        },
+        "required": [
+          "runId",
+          "plannedStepIndexes",
+          "steps"
+        ],
         "additionalProperties": false
       },
       "RunListDocument": {

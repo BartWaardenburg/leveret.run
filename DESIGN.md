@@ -94,6 +94,17 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - One device everywhere: this run is solid, the earlier run is pale. Show the difference as a number.
 - Put values that a runner compares in a table: one column per value, numbers on the right edge, text on the left edge, tabular figures, and the unit in the column head. A cell does not repeat the unit. This applies to before and after, planned and done, and rep by rep.
 - When no comparable run exists, show the run alone.
+- ADR 0010 ("The comparison of runs") has the rules for an equal session, a comparable run, the usual value, a done rep and a better value.
+- A run with an equal earlier session shows its reps against the newest one: one row for each planned rep, then the average and the target of each run. A rep that is cut short has the mark `Cut short` and no change. The averages and the readouts have a change only when both runs did the same reps in full.
+- A race, a test and a run without an equal session show the values of their family: this run, the last run, the usual value and the change. The head of the usual column has the number of runs. A row whose value comes from fewer runs shows its own number.
+- Reps, steady hard runs and tests compare their work steps. Easy runs, long runs and races compare the whole run. A long run adds its two halves. When this run or the last run has recorded work steps, a run without them shows these values as missing. When neither run has them, the table compares the whole runs.
+- A value that a run does not have shows as `-`. A row that this run and the last run do not have is not in the table.
+- The change of a value has a colour only when the value has a better direction.
+- Similar sessions: up to 4 equal sessions, with this run first. Two charts show the power and the heart rate of each rep. An older session has a paler line. The table has the averages of each session and the change since the oldest one.
+- A run that left its plan has the done reps in its head, such as `3 of 5 reps`, and two strips on one time scale: planned above done. A rep keeps its number of the plan in both strips.
+- The steps table has a row for each step of the plan. A step that is not full has the mark `Not done`, `Cut short` or `Trimmed`. A recovery is not in the table, and a shorter recovery does not count as a left plan.
+- A plan with more than 8 reps groups them in sets. A set has the same planned length and target, and the same recovery between its reps. A set is closed when each rep is done, and open when a rep is not done.
+- The weather of a run is one line in its head: temperature, humidity and wind. The family table shows it for both runs, without a colour. The similar sessions show the temperature. Each place has the credit `Apple Weather` with the link `Data sources`.
 - The pace of a run, a step and a lap is its time without the pauses, divided by its distance. A review uses the stored mean speed only when the time or the distance is missing.
 - A race has an ink badge "Race" beside the badge of its family, in the runs list and in the head of the review. A race is not a family.
 
@@ -155,5 +166,4 @@ The Paper board is A4-01, screens 1 and 3. The page is the third page of a run, 
 - Without a Valhalla server, the route builder draws straight legs and a synthetic profile, and shows "Route service unavailable".
 - The map needs a tile archive in the `MapTiles` bucket (`tooling/maps/README.md`). Until an operator uploads it, every map shows the SVG map.
 - The phone colours of the built area and the road edge need a block in Paper.
-- A long steps table needs groups. A run that left its plan needs two strips: planned and done.
 - The 16 px logo reads as an arch, not as a hare.

@@ -4,7 +4,9 @@
  * and its power source. It reads the same run query as the review, so it adds no request.
  */
 import type { RunDetailDocument, RunStepResult } from "@leveret/contract/Runs";
+import type { PlannedExtent } from "@leveret/models/Comparison";
 import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import { plannedWork } from "@leveret/workouts";
 import * as Arr from "effect/Array";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -36,18 +38,23 @@ const durationText = (seconds: number): string =>
  * The plan of a workout as the ribbon names it, such as `5 x 4 min @ 285–300 W`:
  * the number of work steps, their shared duration and their shared target.
  * `null` without work steps or when the work steps differ in duration.
+ * `scheduled` are the work steps of the scheduled workout, because a run that
+ * stopped early did not record each one.
  */
 export const planText = (
   steps: ReadonlyArray<RunStepResult>,
   display: PowerDisplay,
+  scheduled?: ReadonlyArray<Pick<PlannedExtent, "durationSec">>,
 ): string | null => {
   const work = Arr.filter(steps, isRep);
+  const extents =
+    scheduled ?? Arr.map(work, ({ plannedDurationSec }) => ({ durationSec: plannedDurationSec }));
   const first = Arr.head(work);
   if (Option.isNone(first)) {
     return null;
   }
   const planned = first.value.plannedDurationSec;
-  if (planned === null || !Arr.every(work, (step) => step.plannedDurationSec === planned)) {
+  if (planned === null || !Arr.every(extents, ({ durationSec }) => durationSec === planned)) {
     return null;
   }
   const min = finite(first.value.plannedMinPowerW);
@@ -60,7 +67,7 @@ export const planText = (
     min !== null && max !== null && shared
       ? ` @ ${withPowerUnit(`${powerNumber(min, display)}\u2013${powerNumber(max, display)}`, display.unit)}`
       : "";
-  return `${work.length} x ${durationText(planned)}${target}`;
+  return `${extents.length} x ${durationText(planned)}${target}`;
 };
 
 /** One cell of the ribbon: an uppercase micro label and the value in ink. An estimate starts with `~`. */
@@ -79,7 +86,11 @@ const runCells = <M>(
   display: PowerDisplay,
 ) => {
   const run = detail.run;
-  const plan = planText(detail.stepResults ?? [], display);
+  const plan = planText(
+    detail.stepResults ?? [],
+    display,
+    detail.planned === undefined ? undefined : plannedWork(detail.planned.workout),
+  );
   return [
     run.family === undefined ? null : cell(h, "family", "Family", FAMILY_NAMES[run.family]),
     plan === null ? null : cell(h, "plan", "Plan", plan),

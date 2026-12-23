@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   computeNormalizedEfficiency,
+  computeRunHalves,
   computeSteadyEfficiency,
   EFFICIENCY_MODEL_VERSION,
   MIN_STEADY_DURATION_SECONDS,
@@ -50,5 +51,31 @@ describe("steady-section aerobic efficiency and decoupling", () => {
     expect(computeNormalizedEfficiency(power, hr)).toBeCloseTo(260 / 150, 6);
     expect(computeNormalizedEfficiency([null, Number.NaN], [0, -10])).toBeNull();
     expect(computeSteadyEfficiency(power, hr, 0)).toBeNull();
+  });
+});
+
+describe("computeRunHalves", () => {
+  const seconds = Array.from({ length: 1200 }, (_, index) => index);
+  const columns = {
+    elapsedSec: seconds,
+    powerW: Array.from(seconds, () => 200),
+    heartRateBpm: Array.from(seconds, (second) => (second < 600 ? 100 : 125)),
+  };
+
+  it("splits the whole run in two halves", () => {
+    expect(computeRunHalves(columns, null)).toStrictEqual({
+      firstHalfWPerBpm: 2,
+      secondHalfWPerBpm: 1.6,
+      decouplingPct: expect.closeTo(20, 6),
+    });
+  });
+
+  it("counts only the parts, without their last second", () => {
+    expect(computeRunHalves(columns, [{ startSec: 600, endSec: 1200 }])).toStrictEqual({
+      firstHalfWPerBpm: 1.6,
+      secondHalfWPerBpm: 1.6,
+      decouplingPct: 0,
+    });
+    expect(computeRunHalves(columns, [{ startSec: 600, endSec: 1199 }])).toBe(null);
   });
 });

@@ -131,6 +131,23 @@ Each run has the critical power in use on its day, in `runs.cp_watts`. A client 
 - The client shows no proposal for a new manual value when that value and the active source have different power sources.
 - Migration 15 fills the value for an existing store. Each run that gets a value gets a new `change_seq`.
 
+### The comparison of runs
+
+A review compares a run with earlier runs. `packages/models/src/Comparison.ts` holds the rules, and `GET /runs/:runId/comparison` applies them. The clients show what the server found.
+
+- Equal sessions: two runs have the same number of work steps, 2 or more, and each step has the same planned time or distance. The targets can differ. The planned steps come from the scheduled run, so a run that stopped early stays equal to a full one. Without a scheduled run, they come from the recorded steps. A step that the button ends has no planned time or distance, so it is equal to no step. A race is equal only to a race whose distance differs by 3% or less. The answer has the 3 newest equal sessions.
+- Comparable runs: two runs have the same family. A race compares only with a race whose distance differs by 3% or less.
+- Each compared run is on the same power scale. An unknown source fits each source, as in "The power source".
+- The last run is the newest comparable run, with no limit of age.
+- The usual value is the median of the values of the comparable runs of the last 90 days, 8 at most. It needs 3 values. The interface shows the number of runs.
+- A planned rep is done from 90% of its planned time or distance. Below that, it is cut short.
+- Better: a higher efficiency and a lower decoupling. In reps, steady runs, tests and races, a higher power, a faster pace and a lower heart rate are also better. In easy and long runs these three have no better direction.
+- No value has a correction for the temperature. The comparison shows the temperature beside the values.
+
+The steps of each run are in the user store, so the answer needs no samples of the compared runs. A long run and a steady run also compare their two halves. For that, the server reads the samples of the last run only.
+
+A step outside the trim of an earlier run does not count. A step that the trim cuts has no averages and no distance, because the store has only the values of the whole step. Its time does not count for the pace.
+
 ### The prediction
 
 The model needs three published sets of numbers (all sources read on 2026-12-22):

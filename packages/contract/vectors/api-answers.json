@@ -430,6 +430,72 @@
       }
     }
   ],
+  "runs.comparison": [
+    {
+      "version": 1,
+      "runId": "run-id",
+      "sessions": [
+        {
+          "runId": "run-id",
+          "plannedStepIndexes": [1],
+          "steps": [
+            {
+              "stepIndex": 1,
+              "name": "Park loop",
+              "kind": "warmUp",
+              "startedAtSec": 1,
+              "endedAtSec": 1,
+              "actualDurationSec": 1,
+              "actualDistanceM": 1.5,
+              "averagePowerW": 1.5,
+              "averageHeartRateBpm": 1.5,
+              "averageSpeedMps": 1.5,
+              "plannedDurationSec": 1.5,
+              "plannedDistanceM": 1.5,
+              "plannedMinPowerW": 1.5,
+              "plannedMaxPowerW": 1.5,
+              "inTargetPct": 1.5,
+              "plannedMinHeartRateBpm": 1.5,
+              "plannedMaxHeartRateBpm": 1.5,
+              "plannedMinPaceSecPerKm": 1.5,
+              "plannedMaxPaceSecPerKm": 1.5
+            }
+          ]
+        }
+      ],
+      "last": {
+        "runId": "run-id",
+        "work": {
+          "durationSec": 1.5,
+          "distanceM": 1.5,
+          "averagePowerW": 1.5,
+          "averageHeartRateBpm": 1.5
+        },
+        "halves": {
+          "firstHalfWPerBpm": 1.5,
+          "secondHalfWPerBpm": 1.5,
+          "decouplingPct": 1.5
+        }
+      },
+      "usual": [
+        {
+          "runId": "run-id",
+          "work": {
+            "durationSec": 1.5,
+            "distanceM": 1.5,
+            "averagePowerW": null,
+            "averageHeartRateBpm": null
+          }
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "runId": "run-id",
+      "sessions": [],
+      "usual": []
+    }
+  ],
   "runs.update": [
     {
       "version": 1,
