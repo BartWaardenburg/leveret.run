@@ -57,7 +57,6 @@ const ScheduledRunColumns = Schema.Struct({
 
 const StretchColumns = Schema.Struct({
   id: Schema.String,
-  line: Schema.NullOr(Schema.String),
   source_run_id: Schema.NullOr(Schema.String),
   source_start_sec: Schema.NullOr(Schema.Finite),
   source_end_sec: Schema.NullOr(Schema.Finite),
@@ -216,7 +215,7 @@ export const readExportRows = <R>(
       decodeRow(RunColumns, "export.runs", row),
     ),
     stretchColumns: read(
-      "SELECT id, line, source_run_id, source_start_sec, source_end_sec FROM stretches",
+      "SELECT id, source_run_id, source_start_sec, source_end_sec FROM stretches",
       (row) => decodeRow(StretchColumns, "export.stretches", row),
     ),
     workoutColumns: read("SELECT id, created_at, deleted_at FROM workouts", (row) =>

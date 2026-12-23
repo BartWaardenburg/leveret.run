@@ -5,6 +5,7 @@
 import { BadRequestError, type InternalError } from "@leveret/contract/Errors";
 import type { StretchSource } from "@leveret/contract/Stretches";
 import { stretchEffort, stretchLine, stretchTrack } from "@leveret/models/Stretch";
+import { stretchProfile } from "@leveret/models/StretchProfile";
 import * as Effect from "effect/Effect";
 import type { StoredRun, StretchMeasurement } from "../userStore/schema.ts";
 import { readRunColumns } from "./runColumns.ts";
@@ -44,6 +45,7 @@ export const measureSource = (
     }
     return {
       line: stretchLine(stretchTrack(columns), source),
+      elevation: stretchProfile(columns, source),
       effort: stretchEffort(columns, source),
     };
   });

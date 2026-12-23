@@ -54,7 +54,7 @@ export const builderStyle = `
 .rr-builder-plot-y { display: flex; flex-direction: column; justify-content: space-between; text-align: right; white-space: nowrap; }
 .rr-builder-plot svg { display: block; grid-column: 2; width: 100%; height: 92px; }
 .rr-builder-plot-x { position: relative; grid-column: 2; height: 12px; }
-.rr-builder-plot-x span { position: absolute; transform: translateX(-50%); }
+.rr-builder-plot-x span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
 .rr-builder-inspector { display: grid; gap: 16px; padding: 20px; border-radius: 12px; background: var(--color-surface); box-shadow: ${PANEL_SHADOW}; position: sticky; top: 16px; }
 .rr-builder-name { display: grid; gap: 4px; }
 .rr-builder-name input { width: 100%; box-sizing: border-box; padding: 4px 0; border: 0; border-bottom: 1px solid ${CONTROL_EDGE}; background: transparent; color: var(--color-ink); font: 600 26px/32px "Source Serif 4", Georgia, serif; }

@@ -52,6 +52,9 @@ export interface LibraryServer {
   readonly answers: Readonly<Record<string, Answer | ReadonlyArray<Answer> | Handler>>;
 }
 
+/** The time that the server gives to an archived stretch. */
+const ARCHIVED_AT = 1_797_000_000_000;
+
 type Handler = (request: Received) => Answer;
 
 const ok = (body: Readonly<Record<string, unknown>>): Answer => ({
@@ -92,7 +95,7 @@ const nextChange = (items: ReadonlyArray<{ readonly changeSeq: number }>): numbe
 const edited = <A extends { readonly id: string; readonly changeSeq: number }>(
   items: ReadonlyArray<A>,
   id: string,
-  values: Partial<A>,
+  values: { readonly [K in keyof A]?: A[K] | undefined },
   baseChangeSeq: number | undefined,
 ): { readonly items: ReadonlyArray<A>; readonly item: A } | Answer =>
   Option.match(
@@ -258,8 +261,12 @@ export const libraryServer = (): LibraryServer => {
         }),
       "PATCH /stretches/*": (received) =>
         write(() => {
-          const { name, baseChangeSeq } = decode(UpdateStretchRequest, received.body);
-          const next = edited(server.stretches, itemId(received), { name }, baseChangeSeq);
+          const { archived, name, baseChangeSeq } = decode(UpdateStretchRequest, received.body);
+          const values = {
+            ...(name === undefined ? {} : { name }),
+            ...(archived === undefined ? {} : { archivedAt: archived ? ARCHIVED_AT : undefined }),
+          };
+          const next = edited(server.stretches, itemId(received), values, baseChangeSeq);
           if ("status" in next) {
             return next;
           }

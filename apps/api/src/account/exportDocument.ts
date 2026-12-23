@@ -166,7 +166,6 @@ const checkStretches = ({ rows, stretches }: ExportSource): Checked<ExportedStre
     const runId = columns.source_run_id;
     return {
       ...stretch,
-      ...optional("line", columns.line),
       ...optional("source", runId === null || range === null ? null : { runId, ...range }),
     };
   });

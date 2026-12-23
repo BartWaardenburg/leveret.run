@@ -132,6 +132,49 @@ describe("the rename of a stretch", () => {
   );
 });
 
+describe("the archive of a stretch", () => {
+  it.effect("keeps the stretch with its attempts and its name, and takes it back", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const before = yield* withStretches(api);
+      const archive = { archived: true, baseChangeSeq: before.changeSeq };
+      const { stretch } = yield* api.done(StretchResponse, "PATCH", "/stretches/a", archive);
+      expect(stretch).toEqual({ ...before, archivedAt: NOW, changeSeq: stretch.changeSeq });
+      expect(stretch.changeSeq).toBeGreaterThan(before.changeSeq);
+      expect(yield* listedStretches(api)).toEqual(["b: Name of b", "a: Name of a"]);
+
+      const repeat = yield* api.done(StretchResponse, "PATCH", "/stretches/a", archive);
+      expect(repeat.stretch).toEqual(stretch);
+      const renamed = yield* api.done(StretchResponse, "PATCH", "/stretches/a", { name: "Dyke" });
+      expect(renamed.stretch).toMatchObject({ name: "Dyke", archivedAt: NOW });
+
+      const back = yield* api.done(StretchResponse, "PATCH", "/stretches/a", { archived: false });
+      expect(back.stretch).toEqual({
+        ...before,
+        name: "Dyke",
+        changeSeq: back.stretch.changeSeq,
+      });
+      expect(back.stretch.changeSeq).toBeGreaterThan(renamed.stretch.changeSeq);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("conflicts from an old number, and an edit without values writes nothing", () =>
+    Effect.gen(function* () {
+      const api = yield* openApi;
+      const { changeSeq } = yield* withStretches(api);
+      yield* api.done(StretchResponse, "PATCH", "/stretches/a", { name: "Dyke" });
+      expect([
+        yield* api.refused(api.sql, "PATCH", "/stretches/a", {
+          archived: true,
+          baseChangeSeq: changeSeq,
+        }),
+        yield* api.refused(api.sql, "PATCH", "/stretches/a", { archived: false }),
+        yield* api.refused(api.sql, "PATCH", "/stretches/a", {}),
+      ]).toEqual([409, 200, 200]);
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("the delete of a stretch", () => {
   it.effect("removes its attempts, and a repeat gives the first answer", () =>
     Effect.gen(function* () {

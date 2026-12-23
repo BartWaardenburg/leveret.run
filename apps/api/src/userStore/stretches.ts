@@ -4,12 +4,14 @@
 import {
   type CreateStretchAttemptInput,
   StretchAttempt,
+  StretchElevation,
   type StretchMatching,
   type StretchSource,
 } from "@leveret/contract/Stretches";
 import { computeEfficiency } from "@leveret/models/Load";
 import { isInsideTrim, lineEnds } from "@leveret/models/Stretch";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
@@ -40,7 +42,7 @@ import {
   runDayOf,
   textOf,
 } from "./store.ts";
-import { insertEffort, storedRange } from "./stretchMatching.ts";
+import { insertEffort, saveElevation, storedRange } from "./stretchMatching.ts";
 import { queueStretch } from "./stretchQueue.ts";
 
 const NullableFinite = Schema.NullOr(Schema.Finite);
@@ -58,6 +60,8 @@ const RawStretchRow = Schema.Struct({
   source_run_id: NullableString,
   source_start_sec: NullableFinite,
   source_end_sec: NullableFinite,
+  elevation_profile: Schema.NullOr(Schema.fromJsonString(StretchElevation)),
+  archived_at: NullableFinite,
 });
 
 type RawStretch = typeof RawStretchRow.Type;
@@ -94,11 +98,12 @@ export const decodeStretchAttempt = (raw: SqlRow): Effect.Effect<StretchAttempt,
 const ATTEMPTS = `SELECT a.* FROM stretch_attempts a LEFT JOIN runs r ON r.id = a.run_id`;
 const ATTEMPT_ORDER = `ORDER BY a.date DESC, r.started_at DESC, a.start_sec DESC, a.change_seq DESC`;
 
+/** The state of the search. A source without GPS gives no line, and waits for its elevation profile. */
 const matchingOf = (row: RawStretch, isPending: boolean): StretchMatching => {
-  if (row.line === null) {
-    return "none";
+  if (isPending) {
+    return "pending";
   }
-  return isPending ? "pending" : "done";
+  return row.line === null ? "none" : "done";
 };
 
 const storedStretchOf = (
@@ -114,6 +119,9 @@ const storedStretchOf = (
   avgGradePct: row.avg_grade_pct,
   attempts,
   matching: matchingOf(row, isPending),
+  ...(row.line === null ? {} : { line: row.line }),
+  ...(row.elevation_profile === null ? {} : { elevation: row.elevation_profile }),
+  ...(row.archived_at === null ? {} : { archivedAt: row.archived_at }),
   changeSeq: row.change_seq,
 });
 
@@ -179,7 +187,10 @@ const findStretch = <R>(
 /** A new stretch, and the route and the runs that it names and that do not exist. */
 interface NewStretch {
   /** The stretch without the missing route and without the attempts of missing runs. */
-  readonly stretch: Omit<StoredStretch, "changeSeq" | "matching">;
+  readonly stretch: Omit<
+    StoredStretch,
+    "changeSeq" | "matching" | "line" | "elevation" | "archivedAt"
+  >;
   readonly missing: ReadonlyArray<string>;
 }
 
@@ -362,7 +373,7 @@ const matchNewStretch = <R>(
   sql: UserStoreSql<R>,
   stretchId: string,
   source: StretchSource,
-  { effort, line }: StretchMeasurement,
+  { effort, elevation, line }: StretchMeasurement,
   changeSeq: number,
 ): Effect.Effect<void, PlanWriteError | UserStoreError, R> =>
   Effect.gen(function* () {
@@ -385,6 +396,9 @@ const matchNewStretch = <R>(
         stretchId,
       ],
     );
+    if (elevation !== null) {
+      yield* saveElevation(sql, stretchId, elevation);
+    }
     yield* insertEffort(sql, stretchId, { id: source.runId, date }, effort, changeSeq);
     if (ends !== null) {
       yield* queueStretch(sql, stretchId);
@@ -462,14 +476,21 @@ const staleStretch = (stretchId: string): PlanWriteError =>
     message: `Stretch ${stretchId} changed. Read it again.`,
   });
 
+/** The time of the archive after an edit: the first one, or `null` for a stretch in use. */
+const archiveTime = (storedAt: number | null, isArchived: boolean): Effect.Effect<number | null> =>
+  isArchived && storedAt === null
+    ? Clock.currentTimeMillis
+    : Effect.succeed(isArchived ? storedAt : null);
+
 /**
- * Renames a stretch, or gives `null` for an unknown one. The name that the
- * stretch already has changes nothing, from each base. Another base conflicts.
+ * Renames, archives or takes back a stretch, or gives `null` for an unknown
+ * one. The values that the stretch already has change nothing, from each base,
+ * so a repeated archive keeps its first time. Another base conflicts.
  */
 export const updateStretch = <R>(
   sql: UserStoreSql<R>,
   stretchId: string,
-  { baseChangeSeq, name }: StoredUpdateStretchInput,
+  { archived, baseChangeSeq, name }: StoredUpdateStretchInput,
 ): Effect.Effect<
   StoredStretch | null,
   PlanWriteError | UserStoreError | UserStoreMigrationError,
@@ -479,19 +500,25 @@ export const updateStretch = <R>(
     Effect.gen(function* () {
       yield* migrateStore(sql, LATEST_SCHEMA_VERSION);
       const stored = yield* findStretch(sql, stretchId);
-      if (stored === null || stored.stretch.name === name) {
-        return stored === null ? null : stored.stretch;
+      if (stored === null) {
+        return null;
+      }
+      const { archived_at: storedAt, name: storedName } = stored.row;
+      const nextName = name ?? storedName;
+      const isArchived = archived ?? storedAt !== null;
+      if (nextName === storedName && isArchived === (storedAt !== null)) {
+        return stored.stretch;
       }
       if (baseChangeSeq !== undefined && baseChangeSeq !== stored.stretch.changeSeq) {
         return yield* staleStretch(stretchId);
       }
       const changeSeq = yield* incrementChangeSeq(sql);
-      yield* sql.exec("UPDATE stretches SET name = ?, change_seq = ? WHERE id = ?", [
-        name,
-        changeSeq,
-        stretchId,
-      ]);
-      return { ...stored.stretch, name, changeSeq };
+      const archivedAt = yield* archiveTime(storedAt, isArchived);
+      yield* sql.exec(
+        "UPDATE stretches SET name = ?, archived_at = ?, change_seq = ? WHERE id = ?",
+        [nextName, archivedAt, changeSeq, stretchId],
+      );
+      return yield* writtenStretch(sql, stretchId);
     }),
   );
 

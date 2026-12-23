@@ -65,12 +65,13 @@ struct StretchesCard: View {
     @Environment(LeveretPhoneModel.self) private var model
 
     var body: some View {
+        let stretches = model.activeStretches
         let unreadable = model.unreadableCount(.stretches)
-        if !model.stretches.isEmpty || unreadable > 0 {
+        if !stretches.isEmpty || unreadable > 0 {
             VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(title: "Personal stretches", trailing: "\(model.stretches.count)")
+                SectionTitle(title: "Personal stretches", trailing: "\(stretches.count)")
                 UnreadableNotice(.stretch, unreadable)
-                if !model.stretches.isEmpty { StretchTable(stretches: model.stretches) }
+                if !stretches.isEmpty { StretchTable(stretches: stretches) }
             }
             .leveretCard()
             .followsAttemptSearch()
@@ -88,6 +89,8 @@ struct StretchDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var renaming: NamedItem?
     @State private var confirmsDelete = false
+    /// The stretch as the question showed it. A read behind the question can bring a newer one.
+    @State private var asked: StretchRecord?
     @State private var isDeleting = false
 
     var body: some View {
@@ -127,7 +130,10 @@ struct StretchDetailView: View {
                 Menu {
                     Button("Rename", systemImage: "pencil") { renaming = .stretch(stretch) }
                     Divider()
-                    Button("Delete", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        asked = stretch
+                        confirmsDelete = true
+                    }
                 } label: {
                     Label("Stretch actions", systemImage: "ellipsis")
                         .labelStyle(.iconOnly)
@@ -135,8 +141,10 @@ struct StretchDetailView: View {
                         .contentShape(.rect)
                 }
                 .disabled(isDeleting)
-                .confirmationDialog("Delete \(stretch.name)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-                    Button("Delete stretch", role: .destructive) { Task { await delete(stretch) } }
+                .confirmationDialog(
+                    "Delete \(asked?.name ?? stretch.name)?", isPresented: $confirmsDelete, titleVisibility: .visible, presenting: asked
+                ) { seen in
+                    Button("Delete stretch", role: .destructive) { Task { await delete(seen) } }
                 }
             }
         }

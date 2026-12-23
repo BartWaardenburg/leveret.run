@@ -2341,6 +2341,9 @@
             }
           ],
           "matching": "pending",
+          "line": "_p~iF~ps|U_ulLnnqC",
+          "elevation": { "distanceM": [1.5], "elevationM": [1.5] },
+          "archivedAt": 1,
           "changeSeq": 1
         }
       ],
@@ -2376,6 +2379,9 @@
           }
         ],
         "matching": "pending",
+        "line": "_p~iF~ps|U_ulLnnqC",
+        "elevation": { "distanceM": [1.5], "elevationM": [1.5] },
+        "archivedAt": 1,
         "changeSeq": 1
       }
     },
@@ -2417,6 +2423,9 @@
           }
         ],
         "matching": "pending",
+        "line": "_p~iF~ps|U_ulLnnqC",
+        "elevation": { "distanceM": [1.5], "elevationM": [1.5] },
+        "archivedAt": 1,
         "changeSeq": 1
       }
     },
@@ -2921,8 +2930,10 @@
             }
           ],
           "matching": "pending",
-          "changeSeq": 1,
           "line": "_p~iF~ps|U_ulLnnqC",
+          "elevation": { "distanceM": [1.5], "elevationM": [1.5] },
+          "archivedAt": 1,
+          "changeSeq": 1,
           "source": {
             "runId": "run-id",
             "startSec": 1.5,

@@ -5243,10 +5243,14 @@ extension Components {
             public var attempts: [Components.Schemas.StretchAttempt]
             /// - Remark: Generated from `#/components/schemas/ExportedStretch/matching`.
             public var matching: Components.Schemas.StretchMatching?
-            /// - Remark: Generated from `#/components/schemas/ExportedStretch/changeSeq`.
-            public var changeSeq: Swift.Int
             /// - Remark: Generated from `#/components/schemas/ExportedStretch/line`.
             public var line: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/elevation`.
+            public var elevation: Components.Schemas.StretchElevation?
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/archivedAt`.
+            public var archivedAt: Swift.Int?
+            /// - Remark: Generated from `#/components/schemas/ExportedStretch/changeSeq`.
+            public var changeSeq: Swift.Int
             /// - Remark: Generated from `#/components/schemas/ExportedStretch/source`.
             public var source: Components.Schemas.StretchSource?
             /// Creates a new `ExportedStretch`.
@@ -5260,8 +5264,10 @@ extension Components {
             ///   - avgGradePct:
             ///   - attempts:
             ///   - matching:
-            ///   - changeSeq:
             ///   - line:
+            ///   - elevation:
+            ///   - archivedAt:
+            ///   - changeSeq:
             ///   - source:
             public init(
                 id: Swift.String,
@@ -5272,8 +5278,10 @@ extension Components {
                 avgGradePct: Swift.Double,
                 attempts: [Components.Schemas.StretchAttempt],
                 matching: Components.Schemas.StretchMatching? = nil,
-                changeSeq: Swift.Int,
                 line: Swift.String? = nil,
+                elevation: Components.Schemas.StretchElevation? = nil,
+                archivedAt: Swift.Int? = nil,
+                changeSeq: Swift.Int,
                 source: Components.Schemas.StretchSource? = nil
             ) {
                 self.id = id
@@ -5284,8 +5292,10 @@ extension Components {
                 self.avgGradePct = avgGradePct
                 self.attempts = attempts
                 self.matching = matching
-                self.changeSeq = changeSeq
                 self.line = line
+                self.elevation = elevation
+                self.archivedAt = archivedAt
+                self.changeSeq = changeSeq
                 self.source = source
             }
             public enum CodingKeys: String, CodingKey {
@@ -5297,8 +5307,10 @@ extension Components {
                 case avgGradePct
                 case attempts
                 case matching
-                case changeSeq
                 case line
+                case elevation
+                case archivedAt
+                case changeSeq
                 case source
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -5335,13 +5347,21 @@ extension Components {
                     Components.Schemas.StretchMatching.self,
                     forKey: .matching
                 )
-                self.changeSeq = try container.decode(
-                    Swift.Int.self,
-                    forKey: .changeSeq
-                )
                 self.line = try container.decodeIfPresent(
                     Swift.String.self,
                     forKey: .line
+                )
+                self.elevation = try container.decodeIfPresent(
+                    Components.Schemas.StretchElevation.self,
+                    forKey: .elevation
+                )
+                self.archivedAt = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .archivedAt
+                )
+                self.changeSeq = try container.decode(
+                    Swift.Int.self,
+                    forKey: .changeSeq
                 )
                 self.source = try container.decodeIfPresent(
                     Components.Schemas.StretchSource.self,
@@ -5356,8 +5376,10 @@ extension Components {
                     "avgGradePct",
                     "attempts",
                     "matching",
-                    "changeSeq",
                     "line",
+                    "elevation",
+                    "archivedAt",
+                    "changeSeq",
                     "source"
                 ])
             }
@@ -5408,6 +5430,44 @@ extension Components {
                     "runId",
                     "startSec",
                     "endSec"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/StretchElevation`.
+        public struct StretchElevation: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/StretchElevation/distanceM`.
+            public var distanceM: [Swift.Double]
+            /// - Remark: Generated from `#/components/schemas/StretchElevation/elevationM`.
+            public var elevationM: [Swift.Double]
+            /// Creates a new `StretchElevation`.
+            ///
+            /// - Parameters:
+            ///   - distanceM:
+            ///   - elevationM:
+            public init(
+                distanceM: [Swift.Double],
+                elevationM: [Swift.Double]
+            ) {
+                self.distanceM = distanceM
+                self.elevationM = elevationM
+            }
+            public enum CodingKeys: String, CodingKey {
+                case distanceM
+                case elevationM
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.distanceM = try container.decode(
+                    [Swift.Double].self,
+                    forKey: .distanceM
+                )
+                self.elevationM = try container.decode(
+                    [Swift.Double].self,
+                    forKey: .elevationM
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "distanceM",
+                    "elevationM"
                 ])
             }
         }
@@ -7774,6 +7834,12 @@ extension Components {
             public var attempts: [Components.Schemas.StretchAttempt]
             /// - Remark: Generated from `#/components/schemas/PersonalStretch/matching`.
             public var matching: Components.Schemas.StretchMatching?
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/line`.
+            public var line: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/elevation`.
+            public var elevation: Components.Schemas.StretchElevation?
+            /// - Remark: Generated from `#/components/schemas/PersonalStretch/archivedAt`.
+            public var archivedAt: Swift.Int?
             /// - Remark: Generated from `#/components/schemas/PersonalStretch/changeSeq`.
             public var changeSeq: Swift.Int
             /// Creates a new `PersonalStretch`.
@@ -7787,6 +7853,9 @@ extension Components {
             ///   - avgGradePct:
             ///   - attempts:
             ///   - matching:
+            ///   - line:
+            ///   - elevation:
+            ///   - archivedAt:
             ///   - changeSeq:
             public init(
                 id: Swift.String,
@@ -7797,6 +7866,9 @@ extension Components {
                 avgGradePct: Swift.Double,
                 attempts: [Components.Schemas.StretchAttempt],
                 matching: Components.Schemas.StretchMatching? = nil,
+                line: Swift.String? = nil,
+                elevation: Components.Schemas.StretchElevation? = nil,
+                archivedAt: Swift.Int? = nil,
                 changeSeq: Swift.Int
             ) {
                 self.id = id
@@ -7807,6 +7879,9 @@ extension Components {
                 self.avgGradePct = avgGradePct
                 self.attempts = attempts
                 self.matching = matching
+                self.line = line
+                self.elevation = elevation
+                self.archivedAt = archivedAt
                 self.changeSeq = changeSeq
             }
             public enum CodingKeys: String, CodingKey {
@@ -7818,6 +7893,9 @@ extension Components {
                 case avgGradePct
                 case attempts
                 case matching
+                case line
+                case elevation
+                case archivedAt
                 case changeSeq
             }
             public init(from decoder: any Swift.Decoder) throws {
@@ -7854,6 +7932,18 @@ extension Components {
                     Components.Schemas.StretchMatching.self,
                     forKey: .matching
                 )
+                self.line = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .line
+                )
+                self.elevation = try container.decodeIfPresent(
+                    Components.Schemas.StretchElevation.self,
+                    forKey: .elevation
+                )
+                self.archivedAt = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .archivedAt
+                )
                 self.changeSeq = try container.decode(
                     Swift.Int.self,
                     forKey: .changeSeq
@@ -7867,6 +7957,9 @@ extension Components {
                     "avgGradePct",
                     "attempts",
                     "matching",
+                    "line",
+                    "elevation",
+                    "archivedAt",
                     "changeSeq"
                 ])
             }
@@ -7874,30 +7967,40 @@ extension Components {
         /// - Remark: Generated from `#/components/schemas/UpdateStretchRequest`.
         public struct UpdateStretchRequest: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/UpdateStretchRequest/name`.
-            public var name: Swift.String
+            public var name: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/UpdateStretchRequest/archived`.
+            public var archived: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/UpdateStretchRequest/baseChangeSeq`.
             public var baseChangeSeq: Swift.Int?
             /// Creates a new `UpdateStretchRequest`.
             ///
             /// - Parameters:
             ///   - name:
+            ///   - archived:
             ///   - baseChangeSeq:
             public init(
-                name: Swift.String,
+                name: Swift.String? = nil,
+                archived: Swift.Bool? = nil,
                 baseChangeSeq: Swift.Int? = nil
             ) {
                 self.name = name
+                self.archived = archived
                 self.baseChangeSeq = baseChangeSeq
             }
             public enum CodingKeys: String, CodingKey {
                 case name
+                case archived
                 case baseChangeSeq
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
-                self.name = try container.decode(
+                self.name = try container.decodeIfPresent(
                     Swift.String.self,
                     forKey: .name
+                )
+                self.archived = try container.decodeIfPresent(
+                    Swift.Bool.self,
+                    forKey: .archived
                 )
                 self.baseChangeSeq = try container.decodeIfPresent(
                     Swift.Int.self,
@@ -7905,6 +8008,7 @@ extension Components {
                 )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "name",
+                    "archived",
                     "baseChangeSeq"
                 ])
             }

@@ -76,7 +76,7 @@ An import or a delete between two downloads can move a run to another archive. E
 | `removed_scheduled_runs` | `removedScheduledRuns`: the scheduled runs that the runner deleted in the last days, with the time of the delete |
 | `shoes` | `shoes` |
 | `routes` | `routes` |
-| `stretches`, `stretch_attempts` | `stretches`, with the line and the source of a stretch that has them |
+| `stretches`, `stretch_attempts` | `stretches`, with the line, the elevation profile, the source and the time of the archive of a stretch that has them |
 | `fitness_daily`, `race_predictions`, `prediction_state` | No. The server computes them from the runs and the settings. |
 | `deleted_runs` | `trashedRuns`: the runs that a restore can bring back, with the time and the change number of the delete, and the time of the permanent removal. A run that is gone for good is not in the export. |
 | `deleted_scheduled_runs` | No. It holds only identifiers, which stop a late write. |

@@ -131,6 +131,13 @@ export {
   type TrackBox,
   trackBox,
 } from "./Stretch.ts";
+export {
+  type ProfileColumns,
+  stretchProfile,
+  type StretchTerrain,
+  stretchTerrain,
+  TERRAIN_GRADE_PCT,
+} from "./StretchProfile.ts";
 
 export {
   BEST_EFFORTS_ALL_TIME_LIMIT,

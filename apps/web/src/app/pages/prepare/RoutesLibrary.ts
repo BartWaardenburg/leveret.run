@@ -4,16 +4,12 @@ import type {
   RouteShape,
   SavedRoute,
 } from "@leveret/contract/Routes";
-import { cumulativeDistancesM, decodePolyline } from "@leveret/models/Route";
+import type { PersonalStretch } from "@leveret/contract/Stretches";
+import { decodePolyline } from "@leveret/models/Route";
 import { palette } from "@leveret/tokens/tokens";
 import { icon } from "@leveret/ui/components/icons";
-import {
-  distanceStep,
-  projectRoute,
-  type RoutePoint,
-  routeSegments,
-} from "@leveret/ui/geometry/route";
-import { type DistanceUnit, METRES_PER_UNIT } from "@leveret/ui/geometry/units";
+import { projectRoute, type RoutePoint, routeSegments } from "@leveret/ui/geometry/route";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -27,7 +23,7 @@ import { focusWhenLost } from "../../focus.ts";
 import { clockText, numberText, paceSecPerKm } from "../../format.ts";
 import { DownloadGpx, routeFromGpx } from "../../gpx.ts";
 import { MapCanvas } from "../../map/MapCanvas.ts";
-import { routeMapData } from "../../map/mapData.ts";
+import { type OutlineMark, outlineMarks, routeMapData } from "../../map/mapData.ts";
 import { secondsAt, speedOf } from "../../routeFit.ts";
 import { AppRoute } from "../../routes.ts";
 import { distanceNumber, paceNumber, unitOf } from "../../units.ts";
@@ -212,29 +208,17 @@ interface Tick {
   readonly y2: number;
 }
 
-/**
- * The tick at `target` metres along the outline: a short line across the
- * map segment that holds it, or `null` when that segment has no length.
- */
+/** The tick at a mark of the outline: a short line across its map segment, or `null` when that has no length. */
 const tickAt = (
-  distance: number,
-  target: number,
-  along: ReadonlyArray<number>,
+  { distance, index, share }: OutlineMark,
   projected: ReadonlyArray<RoutePoint | null>,
 ): Tick | null => {
-  const index = Option.getOrElse(
-    Arr.findFirstIndex(along, (value) => value >= target),
-    () => -1,
-  );
   const from = projected[index - 1];
   const to = projected[index];
-  const start = along[index - 1] ?? 0;
-  const end = along[index] ?? 0;
   const length = from && to ? Math.hypot(to.x - from.x, to.y - from.y) : 0;
-  if (!from || !to || end <= start || length <= 0) {
+  if (!from || !to || length <= 0) {
     return null;
   }
-  const share = (target - start) / (end - start);
   const x = from.x + (to.x - from.x) * share;
   const y = from.y + (to.y - from.y) * share;
   const nx = (-(to.y - from.y) / length) * TICK_HALF;
@@ -242,35 +226,17 @@ const tickAt = (
   return { distance, x1: x - nx, y1: y - ny, x2: x + nx, y2: y + ny };
 };
 
-/**
- * The distance ticks of a route on the map. The distance along the outline
- * is scaled to the distance of the route, so the ticks fall at the whole
- * kilometres or miles of the saved distance.
- */
+/** The distance ticks of a route on the map. */
 const distanceTicks = (
   points: ReadonlyArray<{ readonly lat: number; readonly lon: number }>,
   projected: ReadonlyArray<RoutePoint | null>,
   distanceM: number,
   unit: DistanceUnit,
-): ReadonlyArray<Tick> => {
-  const along = cumulativeDistancesM(points);
-  const outline = along[along.length - 1] ?? 0;
-  if (outline <= 0 || distanceM <= 0) {
-    return [];
-  }
-  const total = distanceM / METRES_PER_UNIT[unit];
-  const step = distanceStep(total);
-  const distances = Arr.filter(
-    Arr.map(Arr.range(1, Math.ceil(total / step)), (index) => index * step),
-    (distance) => distance < total,
-  );
-  return Arr.filter(
-    Arr.map(distances, (distance) =>
-      tickAt(distance, (distance * outline) / total, along, projected),
-    ),
+): ReadonlyArray<Tick> =>
+  Arr.filter(
+    Arr.map(outlineMarks(points, distanceM, unit), (mark) => tickAt(mark, projected)),
     (tick) => tick !== null,
   );
-};
 
 /** The grid lines of the map, every `GRID_STEP` pixels across and down. */
 const mapGrid = <M>(h: Html.H<M>) => [
@@ -693,7 +659,7 @@ const routeCard = (
       MapCanvas(h, {
         key: `map-${route.id}`,
         props: {
-          data: routeMapData(decodePolyline(route.polyline)),
+          data: routeMapData(decodePolyline(route.polyline), { distanceM: route.distanceM, unit }),
           interactive: "none",
           label: `${route.name} map`,
           frame: "card",
@@ -834,13 +800,13 @@ const nextRouteId = (
   );
 };
 
-/** The number of Personal Stretches on each route, by route id. */
+/** The number of Personal Stretches in use on each route, by route id. */
 const stretchCounts = (
-  stretches: ReadonlyArray<{ readonly routeId: string | null }>,
+  stretches: ReadonlyArray<Pick<PersonalStretch, "archivedAt" | "routeId">>,
 ): ReadonlyMap<string, number> => {
   const counts = new Map<string, number>();
   for (const stretch of stretches) {
-    if (stretch.routeId !== null) {
+    if (stretch.routeId !== null && stretch.archivedAt === undefined) {
       counts.set(stretch.routeId, (counts.get(stretch.routeId) ?? 0) + 1);
     }
   }

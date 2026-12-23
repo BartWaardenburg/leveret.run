@@ -205,6 +205,8 @@ The training plan is one row with a revision. `PUT /plan` and the MCP tool `upda
 - A `PATCH` with the values that the item already has gives 200 from each number, and the server writes nothing.
 - A repeated delete of a stretch gives 200 and the `changeSeq` of the first delete. The delete keeps a mark in `store_meta`, so a late create with that identifier gives 409.
 - Without the key, the write replaces each stored value.
+- A `PATCH` of a stretch takes a `name`, an `archived` flag, or both. The stretch then has `archivedAt`, the time of the archive. `false` removes it, and a repeat keeps the first time.
+- An archived stretch keeps its attempts, and the search still adds new ones.
 - A `PATCH` of an imported route takes only a name. A `drawing` for a route without control points gives a refusal.
 
 A planned run holds the identifier of its route, not a copy. After a route change:
@@ -274,8 +276,9 @@ An attempt is a pass of a run over the line of a stretch ([0010](0010-models.md)
 - The search stores its result only when the samples and the trim of the run are still the same. It replaces all attempts of the pair, and an attempt has a fixed identifier. So a repeated search gives no second attempt.
 - A trim removes the attempts outside the new range at once, and then searches the run again. A delete of the run removes its attempts, its pairs and its box.
 - After 12 failed tries, or for a run whose samples are gone, the pair stays as `unreadable`. `GET /stretches` then names the stretch in `incompleteIds`.
+- The search of the source run also stores the elevation profile of the stretch ([0010](0010-models.md)). Migration 20 queues each source run again, so a stretch without a profile gets one. A stretch without a source run has no profile.
 - The search does not raise a `changeSeq`, so it never makes an edit of the runner conflict.
-- `matching` in the stretch tells the state: `none` (no line), `pending` or `done`. The web reads the list again every 5 seconds while a stretch is `pending`.
+- `matching` in the stretch tells the state: `pending` (a run waits), `none` (no line, and no run waits) or `done`. The web reads the list again every 5 seconds while a stretch is `pending`.
 
 Rejected: a search in the request, because 3 000 reads of samples do not fit in the limits of one request. Rejected: a queue or a workflow, because a second system can lose the agreement with the rows of the user store.
 

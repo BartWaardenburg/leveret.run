@@ -476,6 +476,8 @@ struct StretchRecord: Codable, Hashable, Sendable, Identifiable {
     var isIncomplete: Bool?
     /// An older server does not send it.
     var matching: StretchMatching?
+    /// The time of the archive in milliseconds since 1970, or `nil` for a stretch in use.
+    var archivedAt: Int?
 
     var bestSeconds: Double? { attempts.map(\.elapsedSeconds).filter { $0 > 0 }.min() }
 

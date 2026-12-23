@@ -11,6 +11,7 @@
  * a run or a stretch never conflicts with it.
  */
 import { type ColumnCodecError, decodeSampleColumns } from "@leveret/ingest/ColumnCodec";
+import { StretchElevation } from "@leveret/contract/Stretches";
 import {
   isInsideTrim,
   type StretchEffort,
@@ -20,6 +21,7 @@ import {
   type TrackBox,
   trackBox,
 } from "@leveret/models/Stretch";
+import { stretchProfile } from "@leveret/models/StretchProfile";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -27,7 +29,7 @@ import {
   decodeRow,
   LATEST_SCHEMA_VERSION,
   type SqlRow,
-  type UserStoreError,
+  UserStoreError,
   type UserStoreMigrationError,
   type UserStoreSql,
 } from "./schema.ts";
@@ -78,8 +80,27 @@ const trimOf = (run: Pick<WaitingRun, "trim_start_sec" | "trim_end_sec">): Stret
 /** The efforts of one run on one stretch. */
 interface FoundEfforts {
   readonly stretchId: string;
+  /** The profile of the stretch, or `null` when the run is not its source or has no altitude. */
+  readonly elevation: StretchElevation | null;
   readonly efforts: ReadonlyArray<StretchEffort>;
 }
+
+const ElevationJson = Schema.fromJsonString(StretchElevation);
+
+/** Stores the profile of a stretch. */
+export const saveElevation = <R>(
+  sql: UserStoreSql<R>,
+  stretchId: string,
+  elevation: StretchElevation,
+): Effect.Effect<unknown, UserStoreError, R> =>
+  Schema.encodeEffect(ElevationJson)(elevation).pipe(
+    Effect.mapError(
+      (error) => new UserStoreError({ operation: "stretches.elevation", message: String(error) }),
+    ),
+    Effect.flatMap((json) =>
+      sql.exec("UPDATE stretches SET elevation_profile = ? WHERE id = ?", [json, stretchId]),
+    ),
+  );
 
 /** Stores an effort of a run. Its identifier is the same for each search. */
 export const insertEffort = <R>(
@@ -167,12 +188,12 @@ const searchRun = <R>(
     );
     const found = Arr.map(stretches, (stretch) => {
       const range = storedRange(stretch.source_start_sec, stretch.source_end_sec);
-      const source =
-        range !== null && stretch.source_run_id === run.id && isInsideTrim(range, trim)
-          ? range
-          : null;
+      const ground = range !== null && stretch.source_run_id === run.id ? range : null;
+      const source = ground !== null && isInsideTrim(ground, trim) ? ground : null;
       return {
         stretchId: stretch.id,
+        // A trim changes the attempts of a run and not the ground.
+        elevation: ground === null ? null : stretchProfile(columns, ground),
         efforts: stretchEfforts(columns, kept, stretch.line, source),
       };
     });
@@ -199,12 +220,15 @@ const saveSearch = <R>(
       yield* saveRunBox(sql, run.id, box);
       const date = runDayOf(run, yield* readTimeZone(sql));
       const changeSeq = yield* readMetaInteger(sql, "change_seq");
-      for (const { efforts, stretchId } of found) {
+      for (const { efforts, elevation, stretchId } of found) {
         const waiting = yield* sql.exec(
           "DELETE FROM stretch_matches WHERE run_id = ? AND stretch_id = ? RETURNING run_id",
           [run.id, stretchId],
         );
         if (waiting.length > 0) {
+          if (elevation !== null) {
+            yield* saveElevation(sql, stretchId, elevation);
+          }
           yield* sql.exec("DELETE FROM stretch_attempts WHERE run_id = ? AND stretch_id = ?", [
             run.id,
             stretchId,
