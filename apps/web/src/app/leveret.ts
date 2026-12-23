@@ -42,6 +42,7 @@ import { ShoeListDocument } from "@leveret/contract/Shoes";
 import { StretchListDocument } from "@leveret/contract/Stretches";
 import { WorkoutListDocument } from "@leveret/contract/Workouts";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -66,6 +67,7 @@ import {
   SessionReplies,
 } from "./pageUser.ts";
 import { PasskeyFailed } from "./passkeys.ts";
+import { addDays, isoDateOf } from "./plan.ts";
 import { readMarker } from "./sessionMarker.ts";
 
 /** The typed client of `LeveretApi`. */
@@ -698,6 +700,47 @@ export class ListScheduledRuns extends Query.Service<ListScheduledRuns>()(
               LIST_ORDER.scheduledRuns,
             ),
           };
+        }).pipe(Effect.mapError(readError), asUser(userId));
+    }),
+  ).pipe(Layer.provide(LeveretClient.layer));
+}
+
+/** The days after today that `ListUpcomingRuns` reads. */
+const UPCOMING_DAYS = 365;
+
+/**
+ * The scheduled runs from today on, for a year. The API names today in the
+ * time zone of the runner, so the read needs no clock of the browser and the
+ * server render has it. It starts a day before the UTC day, because a time
+ * zone can be a day behind.
+ */
+export class ListUpcomingRuns extends Query.Service<ListUpcomingRuns>()(
+  "leveret/ListUpcomingRuns",
+  {
+    args: UserArgs,
+    success: ScheduledRunListDocument,
+    error: ReadError,
+    staleTime: "1 minute",
+    tags: [ScheduleTag, RunsTag, SettingsTag, RoutesTag, SessionTag],
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* LeveretClient;
+      return ({ userId }) =>
+        Effect.gen(function* () {
+          const utcDay = isoDateOf(yield* Clock.currentTimeMillis);
+          const document = yield* client.scheduledRuns.list({
+            query: { from: addDays(utcDay, -1), to: addDays(utcDay, UPCOMING_DAYS) },
+          });
+          const earlier = shownValue(yield* ListUpcomingRuns.peek({ userId }));
+          const runs = withKeptItems(
+            document.runs,
+            document.unreadableIds,
+            earlier?.runs,
+            LIST_ORDER.scheduledRuns,
+          );
+          return { ...document, runs: Arr.filter(runs, ({ date }) => date >= document.today) };
         }).pipe(Effect.mapError(readError), asUser(userId));
     }),
   ).pipe(Layer.provide(LeveretClient.layer));

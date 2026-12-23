@@ -31,7 +31,7 @@ import {
   isOld,
   LeveretClient,
   ListRuns,
-  ListScheduledRuns,
+  ListUpcomingRuns,
   RunsTag,
   SettingsTag,
   shownRuns,
@@ -44,7 +44,7 @@ import { OfflineBanner } from "../../OfflineBanner.ts";
 import { AppRoute } from "../../routes.ts";
 import { FAMILY_NAMES, onActiveScale, POWER_SOURCE_NAMES } from "../../runStats.ts";
 import { saveSettings, SettingsChange } from "../../settingsWrite.ts";
-import { CP_TEST_HREF, cpEfforts, plannedTest, startWatts, testDaysArgs } from "../../startCp.ts";
+import { CP_TEST_HREF, cpEfforts, plannedTest, startWatts } from "../../startCp.ts";
 import { ariaFlag, oldBanner } from "../../view.ts";
 import { NO_ANSWER, writerOf } from "../../write.ts";
 
@@ -281,12 +281,11 @@ const effortsPart = <M>(h: Html.H<M>, runs: ReadonlyArray<RunSummary>) => {
   );
 };
 
-/** The card. `today` is `null` until the page has the clock and the settings. */
+/** The card. */
 export const StartCpCard = Html.component({
   name: "StartCpCard",
   props: Schema.Struct({
     userId: Schema.String,
-    today: Schema.NullOr(Schema.String),
     shown: Schema.Boolean,
   }),
   model: StartCpModel,
@@ -300,10 +299,7 @@ export const StartCpCard = Html.component({
     settings: { query: GetSettings, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
     runs: { query: ListRuns, args: userQueryArgs },
-    scheduled: {
-      query: ListScheduledRuns,
-      args: ({ props }) => testDaysArgs(props.userId, props.today),
-    },
+    scheduled: { query: ListUpcomingRuns, args: userQueryArgs },
   },
 })
   .make({
@@ -374,7 +370,7 @@ export const StartCpCard = Html.component({
         GetSettings.layer,
         GetFitness.layer,
         ListRuns.layer,
-        ListScheduledRuns.layer,
+        ListUpcomingRuns.layer,
         StoreStartCp.layer,
       ),
     ),

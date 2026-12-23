@@ -22,7 +22,7 @@ import {
   GetSettings,
   isNotLoaded,
   ListAccountSessions,
-  ListScheduledRuns,
+  ListUpcomingRuns,
   shownSettings,
   shownValue,
   userQueryArgs,
@@ -30,8 +30,7 @@ import {
 import { OfflineBanner } from "../../OfflineBanner.ts";
 import { AppRoute } from "../../routes.ts";
 import { POWER_SOURCE_NAMES } from "../../runStats.ts";
-import { todayOf } from "../../scheduled.ts";
-import { CP_TEST_HREF, plannedTest, testDaysArgs } from "../../startCp.ts";
+import { CP_TEST_HREF, plannedTest } from "../../startCp.ts";
 import { oldBanner } from "../../view.ts";
 
 type Read<A> = AsyncResult.AsyncResult<A, unknown>;
@@ -180,7 +179,6 @@ export const StartSteps = Html.component({
   props: Schema.Struct({
     userId: Schema.String,
     hasRuns: Schema.Boolean,
-    now: Schema.NullOr(Schema.Finite),
   }),
   model: Schema.Null,
   message: Schema.Never,
@@ -188,11 +186,7 @@ export const StartSteps = Html.component({
     settings: { query: GetSettings, args: userQueryArgs },
     fitness: { query: GetFitness, args: userQueryArgs },
     sessions: { query: ListAccountSessions, args: userQueryArgs },
-    scheduled: {
-      query: ListScheduledRuns,
-      args: ({ props, queries }) =>
-        testDaysArgs(props.userId, todayOf(props.now, queries.settings)),
-    },
+    scheduled: { query: ListUpcomingRuns, args: userQueryArgs },
   },
 })
   .make({
@@ -250,7 +244,7 @@ export const StartSteps = Html.component({
         GetSettings.layer,
         GetFitness.layer,
         ListAccountSessions.layer,
-        ListScheduledRuns.layer,
+        ListUpcomingRuns.layer,
       ),
     ),
   );

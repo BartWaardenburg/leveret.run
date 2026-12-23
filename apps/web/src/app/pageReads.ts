@@ -26,6 +26,7 @@ import {
   ListScheduledRuns,
   ListShoes,
   ListStretches,
+  ListUpcomingRuns,
   ListWorkouts,
 } from "./leveret.ts";
 import type { AppRoute } from "./routes.ts";
@@ -33,10 +34,13 @@ import type { AppRoute } from "./routes.ts";
 /** The queries of the telemetry ribbon. */
 const RIBBON = [ListRuns, GetFitness, GetSettings];
 
+/** The queries of the runs list. The first steps of a new runner read the sessions and the upcoming runs. */
+const RUNS_LIST = [...RIBBON, ListShoes, ListAccountSessions, ListUpcomingRuns];
+
 /** The queries of the page of each route. */
 export const PAGE_READS: Readonly<Record<AppRoute["_tag"], ReadonlyArray<Query.Target>>> = {
-  Home: [...RIBBON, ListShoes],
-  Runs: [...RIBBON, ListShoes],
+  Home: RUNS_LIST,
+  Runs: RUNS_LIST,
   Trash: [...RIBBON, ListRunTrash],
   RunReview: [
     GetRun,
@@ -48,7 +52,7 @@ export const PAGE_READS: Readonly<Record<AppRoute["_tag"], ReadonlyArray<Query.T
     ListShoes,
   ],
   Import: RIBBON,
-  Fitness: [...RIBBON, GetRecords, GetPrediction],
+  Fitness: [...RIBBON, GetRecords, GetPrediction, ListUpcomingRuns],
   Prepare: [...RIBBON, GetPrediction, ListRoutes, ListStretches, ListWorkouts, ListScheduledRuns],
   RouteBuilder: [GetRouterStatus, GetSettings, ListRoutes, ListRuns, GetRun],
   RouteEditor: [GetRouterStatus, GetSettings, ListRoutes, ListRuns, GetRun],

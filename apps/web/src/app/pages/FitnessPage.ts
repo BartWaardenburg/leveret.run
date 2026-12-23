@@ -41,7 +41,6 @@ import {
   onActiveScale,
   POWER_SOURCE_NAMES,
 } from "../runStats.ts";
-import { todayOf as scheduleToday } from "../scheduled.ts";
 import {
   ariaFlag,
   loading,
@@ -753,7 +752,6 @@ export const FitnessPage = Html.component({
                 key: `start-${h.props.userId}`,
                 props: {
                   userId: h.props.userId,
-                  today: scheduleToday(model.now, h.queries.settings),
                   shown: h.props.shown,
                 },
               }),

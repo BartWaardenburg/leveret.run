@@ -25,6 +25,7 @@ import {
   sampleArchives,
   samplePlan,
   sampleRun,
+  sampleSettings,
   session,
   signedInRoutes,
   signedOutRoutes,
@@ -77,6 +78,11 @@ const PAGES: ReadonlyArray<readonly [string, string]> = [
   ["/watch", "Pairing code"],
   [`/runs/${sampleRun.id}`, "Avg power"],
 ];
+
+/** No device of the runner is a Watch. */
+const noWatch = {
+  "/account/sessions": { status: 200, body: { version: 1, sessions: [] } },
+};
 
 /** An API that cannot be reached: every request fails in transport. */
 const unreachableApi = Layer.succeed(
@@ -998,4 +1004,34 @@ describe("the API proxy", () => {
       expect(line).not.toContain(COOKIE);
     }),
   );
+});
+
+describe("the server render of a new runner", () => {
+  const start = {
+    ...signedInRoutes,
+    "/runs": { status: 200, body: { version: 1, runs: [] } },
+    "/fitness": {
+      status: 200,
+      body: { version: 1, latestCpWatts: null, series: [], cpHistory: [] },
+    },
+    "/settings": { status: 200, body: { version: 1, settings: sampleSettings } },
+  };
+  const withRuns = { ...start, "/runs": signedInRoutes["/runs"] ?? start["/runs"] };
+
+  for (const [name, path, routes, text] of [
+    ["the empty runs page", "/", start, "0 of 3"],
+    ["the runs page without a CP", "/", withRuns, "1 of 3"],
+    ["the fitness page", "/fitness", start, "Schedule CP test"],
+  ] as const) {
+    it.effect(`has the data of ${name}`, () =>
+      Effect.gen(function* () {
+        const page = yield* send(path, apiRoutes({ ...routes, ...noWatch }).layer, {
+          headers: { cookie: COOKIE },
+        });
+        expect(page.body).toContain(text);
+        expect(page.body).not.toContain('aria-busy="true"');
+        expect(Str.split(page.body, '<div id="app">')[1]).not.toContain("rr-skeleton");
+      }),
+    );
+  }
 });

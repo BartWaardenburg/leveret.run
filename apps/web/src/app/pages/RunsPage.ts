@@ -658,7 +658,7 @@ const runsHead = (
   );
 
 /** The state of the runs page when the user has no run yet: the first steps. */
-const emptyState = (h: Html.H<RunsMessage>, userId: string, now: number | null) =>
+const emptyState = (h: Html.H<RunsMessage>, userId: string) =>
   h.div
     .class("rr-card", "rr-empty")
     .attr("data-state", "empty")
@@ -670,12 +670,12 @@ const emptyState = (h: Html.H<RunsMessage>, userId: string, now: number | null) 
           h.h2("No runs yet"),
           trashLink(h),
         ),
-      startSteps(h, userId, false, now),
+      startSteps(h, userId, false),
     );
 
 /** The first steps. One key keeps them the same component after the first run. */
-const startSteps = (h: Html.H<RunsMessage>, userId: string, hasRuns: boolean, now: number | null) =>
-  StartSteps(h, { key: "start", props: { userId, hasRuns, now } });
+const startSteps = (h: Html.H<RunsMessage>, userId: string, hasRuns: boolean) =>
+  StartSteps(h, { key: "start", props: { userId, hasRuns } });
 
 /** Tells if the reads show that the runner has no critical power at all. */
 const hasNoCp = (fitness: FitnessReportDocument | null, settings: UserSettings | null): boolean =>
@@ -815,14 +815,14 @@ export const RunsPage = Html.component({
           onFailure: (failure) => readFailure(h, AsyncResult.error(failure)),
           onSuccess: ({ value }) =>
             value.runs.length === 0 || context === null || shown === null
-              ? emptyState(h, h.props.userId, model.now)
+              ? emptyState(h, h.props.userId)
               : [
                   // Without these reads it is not known if the runner needs the first steps.
                   Arr.some([h.queries.fitness, h.queries.settings], isNotLoaded)
                     ? OfflineBanner(h, { key: "not-loaded", props: { loss: "list" } })
                     : null,
                   hasNoCp(fitness, shownSettings(h.queries.settings))
-                    ? startSteps(h, h.props.userId, true, model.now)
+                    ? startSteps(h, h.props.userId, true)
                     : null,
                   runsList(h, shown, context, model, filterChoices(value.runs, shoes), model.now),
                 ],

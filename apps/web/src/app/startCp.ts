@@ -18,7 +18,6 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { runDay } from "./days.ts";
 import { numberText } from "./format.ts";
-import { addDays } from "./plan.ts";
 import { AppRoute } from "./routes.ts";
 import { type BestEffort, bestEfforts, criticalPowerResult, newestDay } from "./runStats.ts";
 
@@ -27,16 +26,6 @@ const CP_TEST_ID = "cp-test";
 
 /** The page that plans the CP test: its sheet opens with the test. */
 export const CP_TEST_HREF: string = AppRoute.Plan.href({ search: { workout: CP_TEST_ID } });
-
-/** The days after today on which a planned CP test counts. */
-const TEST_AHEAD_DAYS = 365;
-
-/** The read of the scheduled runs that can hold the CP test, or none without today. */
-export const testDaysArgs = (
-  userId: string,
-  today: string | null,
-): { readonly userId: string; readonly from: string; readonly to: string } | undefined =>
-  today === null ? undefined : { userId, from: today, to: addDays(today, TEST_AHEAD_DAYS) };
 
 /**
  * The first CP test in a list of scheduled runs that is still to come, or
