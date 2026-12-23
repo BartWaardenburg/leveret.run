@@ -37,6 +37,10 @@ final class PhoneBridges: PhoneBridgeActions {
         healthLink.sessionChanged()
     }
 
+    func withdrawWatchHandoff() {
+        watchLink.withdrawHandoff()
+    }
+
     func requestHealthAccess() async {
         await healthLink.requestAccess()
     }

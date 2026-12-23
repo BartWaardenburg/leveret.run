@@ -254,6 +254,8 @@ final class LeveretPhoneModel {
     private(set) var watchPlan = WatchPlanDocuments()
     /// The WatchConnectivity link and the credential handoff.
     private(set) var watchLink = PhoneWatchLinkState()
+    /// The last session with a known account before a manual token, until the server names the account of the token.
+    @ObservationIgnored private var leftSession: (scope: String, api: PhoneAPI)?
     /// Apple Health on this iPhone.
     private(set) var health = PhoneHealthState()
     /// The original samples of the trimmed demo runs, so a restore works without a server.
@@ -431,7 +433,8 @@ final class LeveretPhoneModel {
     ///
     /// After the first refresh the phone asks `GET /auth/session` for the account, because the watch relay
     /// accepts only recordings of that account. Without an answer, each later good refresh asks again.
-    /// The plan edits of each earlier account wait in the folder of that account until the phone knows the account.
+    /// The plan edits and the watch record of each earlier account wait in the folder of that account until the phone
+    /// knows the account.
     func connect(server: String, token: String) async -> Bool {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
         let stored = StoredSession(token: trimmed, method: .manual)
@@ -440,10 +443,14 @@ final class LeveretPhoneModel {
             return false
         }
         leaveAccount()
+        // These revokes are right for each account of the new token. The handoff goes on when the account is the same.
+        if let api { Self.revokeOnLeave(watchLink.unrevokedIds, through: api) }
+        let left = session?.userId == nil ? leftSession : session.flatMap { session in api.map { (session.ownerScope, $0) } }
         storageFailures = [:]
-        clearCache(keepingEditsOf: .everyAccount)
+        clearCache(keepingPendingOf: .everyAccount)
         clearState()
         beginSession(api: PhoneAPI(baseURL: url, token: trimmed, session: transport.session), session: stored, mode: .live)
+        leftSession = left
         await refreshDocuments()
         await identifySession()
         return true
@@ -456,7 +463,7 @@ final class LeveretPhoneModel {
         if !credentials.clear() {
             storageFailures["credentials"] = "The session token is still in the Keychain"
         }
-        clearCache(keepingEditsOf: .noAccount)
+        clearCache(keepingPendingOf: .noAccount)
         endSession()
     }
 
@@ -469,14 +476,15 @@ final class LeveretPhoneModel {
 
     /// Ends the session on the server without waiting for the answer, then forgets it on this iPhone.
     func signOut() {
+        revokeLeftSession(unless: nil)
         if let token = session?.token, let api {
             let service = authService(api.baseURL)
-            let unrevokedIds = watchLink.unrevokedIds
+            let openSessionIds = watchLink.record.openSessionIds
             let background = BackgroundTask(name: "Leveret sign-out")
             background.begin()
             Task {
                 // Only this session can revoke them, and the logout ends it.
-                await Self.revoke(unrevokedIds, through: api, within: .seconds(3))
+                _ = await Self.revoke(openSessionIds, through: api, within: .seconds(3))
                 try? await service.logout(token: token)
                 background.end()
             }
@@ -484,20 +492,55 @@ final class LeveretPhoneModel {
         disconnect()
     }
 
-    /// Revokes the sessions at the same time, and cancels each request without an answer after `limit`.
-    nonisolated private static func revoke(_ ids: Set<String>, through api: PhoneAPI, within limit: Duration) async {
+    /// Revokes the watch sessions of an account that this iPhone leaves. There is one try, because the phone keeps
+    /// neither the token nor the record of that account.
+    private static func revokeOnLeave(_ ids: Set<String>, through api: PhoneAPI) {
         guard !ids.isEmpty else { return }
+        let background = BackgroundTask(name: "Leveret watch revoke")
+        background.begin()
+        Task {
+            _ = await revoke(ids, through: api, within: .seconds(3))
+            background.end()
+        }
+    }
+
+    /// Revokes the open watch sessions of ``leftSession``, unless its account has the cache `scope`.
+    private func revokeLeftSession(unless scope: String?) {
+        guard let left = leftSession else { return }
+        leftSession = nil
+        guard left.scope != scope, let record = watchRecord(scope: left.scope) else { return }
+        Self.revokeOnLeave(record.openSessionIds, through: left.api)
+    }
+
+    /// Revokes the sessions at the same time, and cancels each request without an answer after `limit`.
+    ///
+    /// Returns the sessions that are gone. A session that the server does not know is gone too.
+    nonisolated private static func revoke(_ ids: Set<String>, through api: PhoneAPI, within limit: Duration) async -> Set<String> {
+        guard !ids.isEmpty else { return [] }
         let requests = Task {
-            await withTaskGroup(of: Void.self) { group in
-                for id in ids { group.addTask { _ = try? await api.revokeSession(id: id) } }
+            await withTaskGroup(of: String?.self) { group in
+                for id in ids {
+                    group.addTask {
+                        do throws(PhoneAPIError) {
+                            _ = try await api.revokeSession(id: id)
+                            return id
+                        } catch {
+                            return error == .notFound ? id : nil
+                        }
+                    }
+                }
+                var gone: Set<String> = []
+                for await id in group { if let id { gone.insert(id) } }
+                return gone
             }
         }
         let deadline = Task {
             try await Task.sleep(for: limit)
             requests.cancel()
         }
-        await requests.value
+        let gone = await requests.value
         deadline.cancel()
+        return gone
     }
 
     // MARK: Passkeys
@@ -598,7 +641,8 @@ final class LeveretPhoneModel {
 
     /// Stores a new session of the server, clears the cache and loads the account.
     ///
-    /// A new session of the same account keeps the plan edits that are not on the server yet.
+    /// A new session of the same account keeps the plan edits that are not on the server yet, and the watch record.
+    /// The watch sessions that wait for a revoke on another account get one try with the token of that account.
     ///
     /// A session of an attempt that is no longer current changes nothing on this iPhone. The phone ends that
     /// session on the server without waiting for the answer.
@@ -615,9 +659,13 @@ final class LeveretPhoneModel {
         guard credentials.save(server: server.absoluteString, session: stored) else {
             return .failed("The Keychain refused the session.")
         }
-        if session?.userId != stored.userId { leaveAccount() }
+        if session?.userId != stored.userId {
+            leaveAccount()
+            if let api { Self.revokeOnLeave(watchLink.record.openSessionIds, through: api) }
+        }
+        revokeLeftSession(unless: stored.ownerScope)
         storageFailures = [:]
-        clearCache(keepingEditsOf: .account(scope: stored.ownerScope))
+        clearCache(keepingPendingOf: .account(scope: stored.ownerScope))
         clearState()
         beginSession(api: PhoneAPI(baseURL: server, token: auth.sessionToken, session: transport.session), session: stored, mode: .live)
         await refresh()
@@ -641,6 +689,11 @@ final class LeveretPhoneModel {
         }
         guard epoch == sessionEpoch, session == current else { return }
         let identified = current.identified(userId: info.userId, deviceId: info.deviceId, expiresAtMs: info.expiresAt)
+        // The move prefers the file of the session, so that file gets the values of the account first.
+        if let record = watchRecord(scope: identified.ownerScope) {
+            watchLink.record = record.joined(with: watchLink.record, isPaired: watch != nil)
+            persistHandoff()
+        }
         guard moveCache(from: current, to: identified) else { return }
         guard credentials.update(identified) else {
             storageFailures["credentials"] = "The session is not stored on this iPhone"
@@ -651,11 +704,16 @@ final class LeveretPhoneModel {
         moveWifiChoice(from: current, to: identified)
         session = identified
         startPackSession(identified)
+        revokeLeftSession(unless: identified.ownerScope)
         removeOtherCaches()
         bridges?.sessionChanged()
         // The watch can report before the phone knows its account. That receipt counts now.
         if let status = watchLink.status { setWatchStatus(status) }
-        if hasUnsentPlanEdits { await refreshDocuments() }
+        if hasUnsentPlanEdits {
+            await refreshDocuments()
+        } else if let api {
+            await readSessions(api, epoch: epoch)
+        }
         await loadOfflinePacks()
     }
 
@@ -665,7 +723,7 @@ final class LeveretPhoneModel {
     @discardableResult
     private func moveCache(from old: StoredSession, to new: StoredSession) -> Bool {
         do {
-            try caches.move(from: old.ownerScope, to: new.ownerScope, pending: PlanEditsMigration.pendingKeys)
+            try caches.move(from: old.ownerScope, to: new.ownerScope, pending: Self.pendingKeys)
         } catch {
             log(.failed, Self.reason(error))
             return false
@@ -1294,9 +1352,10 @@ final class LeveretPhoneModel {
     /// Takes the sessions of the server. The paired watch follows them, so a pairing or an unpairing on the web shows here.
     ///
     /// `seen` is the watch at the start of the request. A pairing of this phone during the request is newer than the answer.
+    /// Before the server named the account, the phone does not know which sessions wait for a revoke, so it takes no watch.
     private func takeSessions(_ sessions: [AccountSession], seen: WatchLink?) {
         accountSessions = sessions
-        guard watch == seen, !watchLink.isPairing, watchLink.pendingHandoff == nil else { return }
+        guard session?.userId != nil, watch == seen, !watchLink.isPairing, watchLink.pendingHandoff == nil else { return }
         let watches = sessions.filter { $0.scope == .watch && !watchLink.unrevokedIds.contains($0.id) }
         if var listed = watch, let session = watches.first(where: { $0.id == listed.deviceId }) {
             // The server extends a session that is in use, so the end moves.
@@ -1319,8 +1378,12 @@ final class LeveretPhoneModel {
         sharedStateDidChange()
     }
 
-    /// Reads the sessions for the pairing of the watch. After a failure, the pairing stays as it is.
+    /// Sends the waiting revokes, then reads the sessions for the pairing of the watch. After a failure, the pairing
+    /// stays as it is.
     private func readSessions(_ api: PhoneAPI, epoch: Int) async {
+        guard session?.userId != nil else { return }
+        await sendRevokes()
+        guard epoch == sessionEpoch else { return }
         let seen = watch
         guard let sessions = try? await api.accountSessions(), epoch == sessionEpoch else { return }
         takeSessions(sessions, seen: seen)
@@ -1372,7 +1435,11 @@ final class LeveretPhoneModel {
         // The identifier of a session is the device identifier, so a revoked watch credential ends that pairing.
         let revokesPairedWatch = watch.map { $0.deviceId == session.id } ?? false
         let noWatchLeft = session.scope == .watch && accountSessions.allSatisfy { $0.scope != .watch }
+        let revokesHandoff = watchLink.pendingHandoff?.deviceId == session.id
         if revokesPairedWatch || noWatchLeft { forgetWatch(declinesPairing: true) }
+        if revokesHandoff { setAutoPairDeclined(true) }
+        // A credential on its way would pair the watch again.
+        if revokesPairedWatch || noWatchLeft || revokesHandoff { bridges?.withdrawWatchHandoff() }
         log(.deleted, "Revoked \(session.label)")
         return true
     }
@@ -1503,6 +1570,7 @@ final class LeveretPhoneModel {
         // The server revokes every other session and every watch credential when it schedules the deletion.
         accountSessions.removeAll { !$0.current }
         forgetWatch(declinesPairing: true)
+        bridges?.withdrawWatchHandoff()
         log(.edited, "Account deletion scheduled")
         return true
     }
@@ -1526,10 +1594,11 @@ final class LeveretPhoneModel {
     /// Removes the paired watch from this iPhone after its session on the server ended.
     ///
     /// `declinesPairing` is `true` after the runner ended the pairing. Without it, the unpaired watch asks for a
-    /// credential and the phone pairs it again at once, which is right only after an expiry.
+    /// credential and the phone pairs it again at once, which is right only after an expiry. The runner can also end
+    /// a pairing that this iPhone does not know as its own.
     private func forgetWatch(declinesPairing: Bool) {
-        guard watch != nil else { return }
         if declinesPairing { setAutoPairDeclined(true) }
+        guard watch != nil else { return }
         watch = nil
         watchState = .empty
         persist(watch, "watch")
@@ -1643,6 +1712,14 @@ final class LeveretPhoneModel {
         persistHandoff()
     }
 
+    /// Revokes each watch session that waits for it. The sessions without a good answer wait for the next call.
+    func sendRevokes() async {
+        guard let api, let token = session?.token else { return }
+        let gone = await Self.revoke(watchLink.unrevokedIds, through: api, within: .seconds(10))
+        guard session?.token == token else { return }
+        for id in gone { setWaitsForRevoke(id, false) }
+    }
+
     func setAutoPairDeclined(_ declined: Bool) {
         guard declined || watchLink.autoPairDeclined else { return }
         watchLink.autoPairDeclinedAtMs = declined ? nowMs : nil
@@ -1663,11 +1740,15 @@ final class LeveretPhoneModel {
     }
 
     private func persistHandoff() {
-        let record = WatchHandoffRecord(
-            pendingHandoff: watchLink.pendingHandoff, autoPairDeclined: watchLink.autoPairDeclined,
-            autoPairDeclinedAtMs: watchLink.autoPairDeclinedAtMs, unrevokedIds: watchLink.unrevokedIds
-        )
-        persist(record, "watch-handoff")
+        persist(watchLink.record, WatchHandoffRecord.cacheKey)
+    }
+
+    /// The stored watch record of the account with the cache `scope`, or `nil` without one.
+    private func watchRecord(scope: String) -> WatchHandoffRecord? {
+        guard var record = caches.cache(scope: scope).load(WatchHandoffRecord.self, key: WatchHandoffRecord.cacheKey)?.value else { return nil }
+        // An older build stored no time of the decline.
+        if record.autoPairDeclined, record.autoPairDeclinedAtMs == nil { record.autoPairDeclinedAtMs = nowMs }
+        return record
     }
 
     // MARK: Apple Health
@@ -3345,7 +3426,8 @@ final class LeveretPhoneModel {
         return false
     }
 
-    /// Starts a session. The watch state of the earlier session never carries over.
+    /// Starts a session. The watch state of the earlier session never carries over. The watch record comes from the
+    /// cache of the account, so the record of one account never acts on another.
     private func beginSession(api: PhoneAPI?, session: StoredSession?, mode: Mode) {
         sessionEpoch += 1
         refreshedAt = nil
@@ -3373,7 +3455,11 @@ final class LeveretPhoneModel {
         refusedTimeZone = nil
         self.api = api
         self.session = session
-        if let session { cache = caches.cache(scope: session.ownerScope) }
+        leftSession = nil
+        if let session {
+            cache = caches.cache(scope: session.ownerScope)
+            watchLink.record = watchRecord(scope: session.ownerScope) ?? WatchHandoffRecord()
+        }
         wifiOnlyChoice = session.flatMap(storedWifiOnly)
         defaults.removeObject(forKey: Self.wifiOnlyPrefix)
         versions = api == nil ? AccountVersions() : cachedVersions()
@@ -3482,23 +3568,27 @@ final class LeveretPhoneModel {
         }
     }
 
-    /// The accounts whose plan edits stay on this iPhone while the rest of the cache goes.
-    private enum EditOwner {
+    /// The keys of the files that a new session of the same account keeps: the plan edits that are not on the server
+    /// yet, and the watch record.
+    private static let pendingKeys = PlanEditsMigration.pendingKeys.union([WatchHandoffRecord.cacheKey])
+
+    /// The accounts whose pending files stay on this iPhone while the rest of the cache goes.
+    private enum PendingOwner {
         case noAccount
         case account(scope: String)
         /// The server did not name the account of the new session yet.
         case everyAccount
     }
 
-    /// Removes the caches of all accounts, except the plan edits of `owner` that are not on the server yet.
+    /// Removes the caches of all accounts, except the files of `owner` with a key in ``pendingKeys``.
     /// A file that stays behind is in the folder of its account.
-    private func clearCache(keepingEditsOf owner: EditOwner) {
+    private func clearCache(keepingPendingOf owner: PendingOwner) {
         clearOfflinePacks()
         do {
             switch owner {
             case .noAccount: try caches.clear()
-            case let .account(scope): try caches.clear(keeping: PlanEditsMigration.pendingKeys, of: scope)
-            case .everyAccount: try caches.clear(keeping: PlanEditsMigration.pendingKeys, of: nil)
+            case let .account(scope): try caches.clear(keeping: Self.pendingKeys, of: scope)
+            case .everyAccount: try caches.clear(keeping: Self.pendingKeys, of: nil)
             }
         } catch {
             storageFailures["cache"] = Self.reason(error)
@@ -3507,11 +3597,11 @@ final class LeveretPhoneModel {
 
     /// Removes the caches of other accounts and the files without an owner.
     ///
-    /// Until the server names the account of the session, the plan edits of each account stay in their folder.
+    /// Until the server names the account of the session, the pending files of each account stay in their folder.
     private func removeOtherCaches() {
         guard let session else { return }
         do {
-            try caches.removeOthers(keeping: session.ownerScope, pending: session.userId == nil ? PlanEditsMigration.pendingKeys : [])
+            try caches.removeOthers(keeping: session.ownerScope, pending: session.userId == nil ? Self.pendingKeys : [])
         } catch {
             storageFailures["cache"] = Self.reason(error)
         }
@@ -3540,10 +3630,6 @@ final class LeveretPhoneModel {
         settings = cache.load(SettingsRecord.self, key: "settings")?.value ?? .defaults
         watch = cache.load(WatchLink.self, key: "watch")?.value
         watchPlan = cache.load(WatchPlanDocuments.self, key: "watch-plan")?.value ?? WatchPlanDocuments()
-        let handoff = cache.load(WatchHandoffRecord.self, key: "watch-handoff")?.value
-        watchLink.pendingHandoff = handoff?.pendingHandoff
-        watchLink.unrevokedIds = handoff?.unrevokedIds ?? []
-        watchLink.autoPairDeclinedAtMs = handoff?.autoPairDeclined == true ? handoff?.autoPairDeclinedAtMs ?? nowMs : nil
         syncLog = cache.load([SyncEvent].self, key: "sync-log")?.value ?? []
         trainingPlan = cache.load(TrainingPlan.self, key: "training-plan")?.value
         keptCpFit = cache.load(Double.self, key: "cp-kept")?.value
@@ -3555,9 +3641,7 @@ final class LeveretPhoneModel {
     private func loadDemo() {
         beginSession(api: nil, session: nil, mode: .demo)
         watchPlan = WatchPlanDocuments()
-        watchLink.pendingHandoff = nil
-        watchLink.unrevokedIds = []
-        watchLink.autoPairDeclinedAtMs = nil
+        watchLink.record = WatchHandoffRecord()
         let seed = DemoSeed.make(today: today)
         demoSeed = seed
         runs = seed.runs
@@ -3615,9 +3699,7 @@ final class LeveretPhoneModel {
         demoSeed = nil
         errorMessage = nil
         watchPlan = WatchPlanDocuments()
-        watchLink.pendingHandoff = nil
-        watchLink.unrevokedIds = []
-        watchLink.autoPairDeclinedAtMs = nil
+        watchLink.record = WatchHandoffRecord()
     }
 
     /// The cache key of the samples of a run. A hash keeps any run identifier a safe file name.

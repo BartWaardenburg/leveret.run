@@ -29,7 +29,7 @@ import Testing
             pair.watch.activate()
             pair.phone.holdsDelivery = true
             let credential = WatchCredentialHandoff(
-                handoffId: "h1", sessionToken: "secret", userId: "user-a", deviceId: "w1", apiBaseURL: server.baseURL.absoluteString,
+                handoffId: "h1", sessionToken: "secret", userId: "a", deviceId: "w1", apiBaseURL: server.baseURL.absoluteString,
                 expiresAtMs: pending.expiresAtMs, startedAtMs: pending.startedAtMs
             )
             pair.phone.sendQueued(try #require(WatchLinkEnvelope.encode(.credential(credential))))

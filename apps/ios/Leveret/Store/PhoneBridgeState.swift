@@ -18,6 +18,8 @@ protocol PhoneBridgeActions: AnyObject {
     func requestHealthAccess() async
     /// Queries the running workouts of Apple Health.
     func refreshHealth() async
+    /// Stops the handoff that waits for the watch, after the runner ended the pairing on this iPhone.
+    func withdrawWatchHandoff()
     /// Pairs the watch of this iPhone with the account. Returns an error text, or `nil` after the handoff left.
     func pairWatchFromPhone() async -> String?
 }
@@ -39,15 +41,46 @@ struct PhoneWatchLinkState: Equatable, Sendable {
     var isPairing = false
     /// The result of the last handoff for the pairing screen, or `nil`.
     var message: String?
+
+    /// The part that belongs to the account and that the cache keeps.
+    var record: WatchHandoffRecord {
+        get {
+            WatchHandoffRecord(
+                pendingHandoff: pendingHandoff, autoPairDeclined: autoPairDeclined, autoPairDeclinedAtMs: autoPairDeclinedAtMs,
+                unrevokedIds: unrevokedIds
+            )
+        }
+        set {
+            pendingHandoff = newValue.pendingHandoff
+            autoPairDeclinedAtMs = newValue.autoPairDeclinedAtMs
+            unrevokedIds = newValue.unrevokedIds ?? []
+        }
+    }
 }
 
 /// The part of ``PhoneWatchLinkState`` that the phone keeps in its cache. It holds no token.
 struct WatchHandoffRecord: Codable, Hashable, Sendable {
+    static let cacheKey = "watch-handoff"
+
     var pendingHandoff: PendingWatchHandoff?
-    var autoPairDeclined: Bool
+    var autoPairDeclined = false
     /// The time of the decline, or `nil` in a record of an older build.
     var autoPairDeclinedAtMs: Int64?
     var unrevokedIds: Set<String>?
+
+    /// The watch sessions that must end when this iPhone leaves the account.
+    var openSessionIds: Set<String> { (unrevokedIds ?? []).union(pendingHandoff.map { [$0.deviceId] } ?? []) }
+
+    /// Returns this record of an account with the values of a `session` that had no account until now.
+    ///
+    /// `isPaired` tells that the runner paired a watch in that session, which ends an earlier decline.
+    func joined(with session: WatchHandoffRecord, isPaired: Bool) -> WatchHandoffRecord {
+        let declinedAtMs = session.autoPairDeclinedAtMs ?? (isPaired ? nil : autoPairDeclinedAtMs)
+        return WatchHandoffRecord(
+            pendingHandoff: session.pendingHandoff ?? pendingHandoff, autoPairDeclined: declinedAtMs != nil,
+            autoPairDeclinedAtMs: declinedAtMs, unrevokedIds: (unrevokedIds ?? []).union(session.unrevokedIds ?? [])
+        )
+    }
 }
 
 /// The Apple Health state of this iPhone.
