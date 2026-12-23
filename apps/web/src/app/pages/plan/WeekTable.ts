@@ -8,6 +8,7 @@ import {
 } from "@leveret/contract/ScheduledRuns";
 import type { UserSettings } from "@leveret/contract/Settings";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -15,7 +16,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Command, Component, Subscription, UiSchema, type View } from "effect/ui";
+import { Command, Component, Router, Subscription, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { clockSubscription } from "../../clock.ts";
 import { rangeText } from "../../dateText.ts";
@@ -36,6 +37,7 @@ import {
 } from "../../leveret.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
 import { addDays } from "../../plan.ts";
+import { speedOf } from "../../routeFit.ts";
 import { AppRoute } from "../../routes.ts";
 import { runLoads } from "../../runStats.ts";
 import {
@@ -86,12 +88,17 @@ import {
   weekSums,
 } from "./weekView.ts";
 
+const AppNavigation = Router.navigable(AppRoute);
+
 const WeekMessage = UiSchema.TaggedEnum({
   ReadClock: { now: Schema.Finite },
   Paged: { by: Schema.Int },
   WentToToday: {},
   ClickedAdd: { date: Schema.String },
-  NamedRun: { id: Schema.String, date: Schema.String },
+  /** The page asks for a run on a route. */
+  AskedRoute: { routeId: Schema.String },
+  /** The identifier of a new run, with its route or an empty text. */
+  NamedRun: { id: Schema.String, date: Schema.String, routeId: Schema.String },
   OpenedRun: { id: Schema.String },
   ClickedLink: { date: Schema.String },
   RetriedWrite: {},
@@ -510,11 +517,15 @@ const weekSheet = (
     isShown,
     newer,
     display,
+    unit,
+    speedMps,
   }: {
     readonly old: boolean;
     readonly isShown: boolean;
     readonly newer: NewerWeek | null;
     readonly display: PowerDisplay;
+    readonly unit: DistanceUnit;
+    readonly speedMps: number | null;
   },
 ): View.Content<WeekMessage> =>
   runSheet(
@@ -529,6 +540,8 @@ const weekSheet = (
       old,
       newer,
       display,
+      unit,
+      speedMps,
     },
     (message) => WeekMessage.Sheet({ message }),
   );
@@ -583,6 +596,19 @@ const editableSheet = (
 /** Tells if the cards wait: the week is old, or a write without a sheet is on its way. */
 const isBlocked = ({ form, write }: WeekModel, week: WeekResult): boolean =>
   isOld(week) || (form === null && write._tag === "Sending");
+
+/** Tells if the sheet can open for the route of the page: the week and the routes are read, and no write is open. */
+const canOpenRoute = (
+  { routeId, shown }: { readonly routeId: string | null; readonly shown: boolean },
+  { now, write }: WeekModel,
+  { settings, routes, week }: WeekResults,
+): boolean =>
+  shown &&
+  routeId !== null &&
+  write._tag === "Idle" &&
+  todayOf(now, settings) !== null &&
+  shownValue(week) !== null &&
+  !AsyncResult.isInitial(routes);
 
 /** The link of a day of the week plan, or `null`. */
 const linkOn = ({ sources }: ShownWeek, date: string) =>
@@ -643,6 +669,8 @@ export const WeekTable = Html.component({
   props: Schema.Struct({
     userId: Schema.String,
     /** The weeks of the stored plan, for the load budget. */
+    /** The route of the run to plan, or `null`. */
+    routeId: Schema.NullOr(Schema.String),
     weeks: Schema.Array(PlanBlockWeek),
     shown: Schema.Boolean,
   }),
@@ -693,14 +721,37 @@ export const WeekTable = Html.component({
       WentToToday: ($) => $.evolve({ offset: 0 }),
       ClickedAdd: ($, { date }) =>
         $.evolve({}).run(
-          MakeId.make().pipe(Command.map((id) => WeekMessage.NamedRun({ id, date }))),
+          MakeId.make().pipe(Command.map((id) => WeekMessage.NamedRun({ id, date, routeId: "" }))),
         ),
-      NamedRun: ($, { id, date }) => {
+      // Without the route in the URL, a reload or Back does not open the sheet again.
+      AskedRoute: ($, { routeId }) => {
+        const date = todayOf($.model.now, $.queries.settings);
+        const isSaved = Arr.some(
+          shownValue($.queries.routes)?.routes ?? [],
+          ({ id }) => id === routeId,
+        );
+        const next = $.evolve({ offset: 0 });
+        return date === null
+          ? next
+          : next.run(
+              MakeId.make().pipe(
+                Command.map((id) =>
+                  WeekMessage.NamedRun({ id, date, routeId: isSaved ? routeId : "" }),
+                ),
+              ),
+              AppNavigation.Plan.replace().pipe(Command.asNoop),
+            );
+      },
+      NamedRun: ($, { id, date, routeId }) => {
         const visit = $.model.visit + 1;
         const runs = shownValue($.queries.week)?.runs ?? [];
         return $.model.write._tag === "Sending"
           ? $.evolve({})
-          : $.set({ ...closedSheet($.model), visit, form: newForm(visit, id, date, runs) });
+          : $.set({
+              ...closedSheet($.model),
+              visit,
+              form: newForm(visit, id, date, routeId, runs),
+            });
       },
       OpenedRun: ($, { id }) => {
         const run = runWith(shownValue($.queries.week)?.runs ?? [], id);
@@ -838,8 +889,12 @@ export const WeekTable = Html.component({
       EndedNotice: ($, { notice }) =>
         $.evolve(notice === $.model.notice ? { noticeText: null } : {}),
     },
-    subscriptions: ({ model, queries }) => [
+    subscriptions: ({ props, model, queries }) => [
       clockSubscription((now) => WeekMessage.ReadClock({ now })),
+      canOpenRoute(props, model, queries) &&
+        Subscription.make("asked-route", [props.routeId], ([routeId]) =>
+          Stream.sync(() => WeekMessage.AskedRoute({ routeId: routeId ?? "" })),
+        ),
       readVerdict(model, queries.week) !== "open" &&
         Subscription.make(
           "settled-by-read",
@@ -881,6 +936,8 @@ export const WeekTable = Html.component({
             isShown: h.props.shown,
             newer: newerWeek(model, h.queries),
             display: weekDisplay(h.queries),
+            unit: unitOf(settings),
+            speedMps: speedOf(routes),
           }),
           unsavedChanges(h, h.props.shown && isUnsaved(model)),
         );

@@ -1,16 +1,21 @@
 /** The sheet that plans a run on a day: the fields of `runForm.ts` and the actions of the run. */
-import type { PowerDisplay } from "../../units.ts";
 import type { SavedRoute } from "@leveret/contract/Routes";
 import type { ScheduledRun, ScheduledRunOperation } from "@leveret/contract/ScheduledRuns";
 import type { SavedWorkout, TemplateParam } from "@leveret/contract/Workouts";
+import type { Workout } from "@leveret/contract/Workout";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
 import { TEMPLATES } from "@leveret/workouts";
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import { UiSchema, type View } from "effect/ui";
 import type { Html } from "effect/ui/html";
+import { compareTable } from "../../compareTable.ts";
+import { clockText, signedClock } from "../../format.ts";
 import { miniStrip } from "../../miniStrip.ts";
 import { OfflineBanner } from "../../OfflineBanner.ts";
+import { routeFit } from "../../routeFit.ts";
 import { type ScheduleWrite } from "../../scheduled.ts";
+import { distanceNumber, type PowerDisplay } from "../../units.ts";
 import { writeFailure } from "../../write.ts";
 import {
   chosenWorkout,
@@ -59,6 +64,9 @@ interface SheetContext {
   readonly newer: NewerWeek | null;
   /** How the runner reads the powers of a workout. */
   readonly display: PowerDisplay;
+  readonly unit: DistanceUnit;
+  /** The average speed of the runner in metres per second, or `null` without one. */
+  readonly speedMps: number | null;
 }
 
 /** The unit of a parameter, as its label shows it. */
@@ -216,6 +224,64 @@ const versionsSheet = <M>(
   );
 };
 
+/** The estimated distance and time of the workout beside those of the chosen route. */
+const fitTable = <M>(
+  h: Html.H<M>,
+  workout: Workout,
+  { routes, unit, speedMps }: SheetContext,
+  routeId: string,
+) => {
+  const route = Arr.filter(routes, ({ id }) => id === routeId)[0] ?? null;
+  const fit = routeFit(workout, route, speedMps);
+  const distance = (metres: number | null) =>
+    metres === null ? "" : distanceNumber(metres, unit, 1);
+  const time = (seconds: number | null) =>
+    seconds === null ? "" : { text: clockText(seconds), estimated: true };
+  /** A difference with its sign, or a plain zero. */
+  const signed = (metres: number | null): string => {
+    const size = distance(metres === null ? null : Math.abs(metres));
+    return metres === null || size === distance(0) ? size : `${metres < 0 ? "\u2212" : "+"}${size}`;
+  };
+  return compareTable(h, {
+    label: "Workout and route",
+    columns: ["Run", `Distance ${unit}`, "Time"],
+    strong: [0, 1],
+    rows: [
+      {
+        key: "workout",
+        name: "Workout",
+        cells: [
+          fit.workout.metres === null
+            ? ""
+            : { text: distance(fit.workout.metres), estimated: true },
+          time(fit.workout.seconds),
+        ],
+      },
+      ...(fit.route === null
+        ? []
+        : [
+            {
+              key: "route",
+              name: "Route",
+              cells: [distance(fit.route.metres), time(fit.route.seconds)],
+            },
+          ]),
+      ...(fit.difference === null
+        ? []
+        : [
+            {
+              key: "difference",
+              name: "Difference",
+              cells: [
+                signed(fit.difference.metres),
+                fit.difference.seconds === null ? "" : signedClock(fit.difference.seconds),
+              ],
+            },
+          ]),
+    ],
+  });
+};
+
 /** The sheet of the open form, or a closed sheet without one. */
 export const runSheet = <M>(
   h: Html.H<M>,
@@ -260,6 +326,7 @@ export const runSheet = <M>(
         routeField(h, context.routes, fields.routeId, (routeId) =>
           send(SheetMessage.ChoseRoute({ routeId })),
         ),
+        workout === null ? null : fitTable(h, workout, context, fields.routeId),
         run === null ? null : runActions(h, run, form, isRetry || context.old, send),
       ],
       failure: writeFailure(write),

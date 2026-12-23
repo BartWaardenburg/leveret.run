@@ -509,6 +509,7 @@ const PlanEditor = Html.component({
     userId: Schema.String,
     saved: Schema.NullOr(TrainingPlan),
     old: Schema.Boolean,
+    routeId: Schema.NullOr(Schema.String),
     shown: Schema.Boolean,
   }),
   model: PlanModel,
@@ -723,34 +724,33 @@ const PlanEditor = Html.component({
         blocked,
         racesOpen: model.racesOpen,
       };
-      return h.div
-        .class("rr-plan")
-        .children(
-          h.div
-            .class("rr-page-head")
-            .children(
-              pageHeading(h, "Training plan"),
-              h.div.class("rr-plan-actions").children(writeStatus(h, model, saved !== null)),
-            ),
-          old ? notRefreshed(h) : oldBanner(h, [settings, prediction, fitness]),
-          conflictPart(h, write, h.props, unit),
-          TodayCard(h, { key: `today-${userId}`, props: { userId, shown } }),
-          WeekTable(h, { key: `week-${userId}`, props: { userId, weeks: block.weeks, shown } }),
-          goalPart(h, model, goal),
-          seasonPart(h, view, h.props, unit),
-          h.div
-            .class("rr-plan-bottom")
-            .children(
-              block.weeks.length === 0
-                ? null
-                : adaptCard(h, view, (message) => PlanMessage.Adapt({ message })),
-              CpUpdateCard(h, { key: `cp-update-${userId}`, props: { userId } }),
-            ),
-          goalRace === null
-            ? null
-            : racePart(h, goalRace, goal, shownSettings(settings), h.queries),
-          unsavedChanges(h, shown && isUnsaved(model, unit)),
-        );
+      return h.div.class("rr-plan").children(
+        h.div
+          .class("rr-page-head")
+          .children(
+            pageHeading(h, "Training plan"),
+            h.div.class("rr-plan-actions").children(writeStatus(h, model, saved !== null)),
+          ),
+        old ? notRefreshed(h) : oldBanner(h, [settings, prediction, fitness]),
+        conflictPart(h, write, h.props, unit),
+        TodayCard(h, { key: `today-${userId}`, props: { userId, shown } }),
+        WeekTable(h, {
+          key: `week-${userId}`,
+          props: { userId, weeks: block.weeks, routeId: h.props.routeId, shown },
+        }),
+        goalPart(h, model, goal),
+        seasonPart(h, view, h.props, unit),
+        h.div
+          .class("rr-plan-bottom")
+          .children(
+            block.weeks.length === 0
+              ? null
+              : adaptCard(h, view, (message) => PlanMessage.Adapt({ message })),
+            CpUpdateCard(h, { key: `cp-update-${userId}`, props: { userId } }),
+          ),
+        goalRace === null ? null : racePart(h, goalRace, goal, shownSettings(settings), h.queries),
+        unsavedChanges(h, shown && isUnsaved(model, unit)),
+      );
     },
   })
   .pipe(
@@ -773,7 +773,12 @@ const PlanEditor = Html.component({
  */
 export const PlanPage = Html.component({
   name: "PlanPage",
-  props: Schema.Struct({ userId: Schema.String, shown: Schema.Boolean }),
+  props: Schema.Struct({
+    userId: Schema.String,
+    /** The route of the run to plan, or `null`. */
+    routeId: Schema.NullOr(Schema.String),
+    shown: Schema.Boolean,
+  }),
   model: Schema.Null,
   message: Schema.Never,
   queries: { plan: { query: GetPlan, args: userQueryArgs } },
@@ -792,6 +797,7 @@ export const PlanPage = Html.component({
                 userId: h.props.userId,
                 saved: document.plan,
                 old: isOld(h.queries.plan),
+                routeId: h.props.routeId,
                 shown: h.props.shown,
               },
             }),

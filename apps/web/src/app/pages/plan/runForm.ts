@@ -92,11 +92,12 @@ const openForm = (
 /** The template of a new run: the easy run. */
 const NEW_WORKOUT = templateOption("easy");
 
-/** The form of a new run on a day of the shown runs. */
+/** The form of a new run on a day of the shown runs, with a route or an empty text. */
 export const newForm = (
   visit: number,
   id: string,
   date: string,
+  routeId: string,
   runs: ReadonlyArray<ScheduledRun>,
 ): RunForm =>
   withSeenDay(
@@ -104,7 +105,7 @@ export const newForm = (
       date,
       workout: NEW_WORKOUT,
       values: valueTexts(NEW_WORKOUT, {}),
-      routeId: "",
+      routeId,
     }),
     runs,
   );
