@@ -176,7 +176,6 @@ import Testing
             let model = phone.model
             let end = Task { try await run(action, model, page) }
             try await eventually("the offer of another device") { model.passkeyCheck.offersOtherDevice }
-            #expect(model.passkeyCheck.frontPage == page)
             model.passkeyCheck.answerOtherDevice(true)
             #expect(try await end.value)
             #expect(phone.passkeys.checks.map(\.immediateOnly) == [true, false])
@@ -289,7 +288,6 @@ import Testing
             let model = phone.model
             let sheet = UUID()
             model.passkeyCheck.pageOpened(sheet)
-            #expect(model.passkeyCheck.frontPage == sheet)
             phone.passkeys.staysOpen = true
             let deletion = Task { try await run(.deletion, model, sheet) }
             let export = Task { try await run(.export, model, page) }
@@ -415,6 +413,168 @@ import Testing
             (server.splits, server.breaks) = ([], [])
             #expect(try await run(.archive, model, page))
             #expect(phone.passkeys.checks.count == 1)
+        }
+    }
+
+    // MARK: The order of checks and sessions
+
+    /// The system refuses a second sheet while the first one closes.
+    @Test func aNewCheckWaitsForTheEarlierSheet() async throws {
+        try await onAccountPage { phone, server, page async throws in
+            let model = phone.model
+            (phone.passkeys.staysOpen, phone.passkeys.closesSlowly) = (true, true)
+            let first = Task { try await run(.export, model, page) }
+            try await eventually("the sheet") { phone.passkeys.openSheets == 1 }
+            model.passkeyCheck.pageClosed(page)
+            model.passkeyCheck.pageOpened(page)
+            #expect(try await !first.value)
+            let second = Task { try await run(.deletion, model, page) }
+            try await eventually("the second action") { server.count(Action.deletion.key) == 1 }
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(phone.passkeys.checks.count == 1 && phone.passkeys.openSheets == 1)
+            phone.passkeys.closesSlowly = false
+            try await eventually("the second sheet") { phone.passkeys.checks.count == 2 }
+            phone.passkeys.close()
+            #expect(try await second.value)
+        }
+    }
+
+    /// The end of a cancelled check comes after the start of a newer one, which the next action still shares.
+    @Test func aCancelledCheckDoesNotClearANewerOne() async throws {
+        try await onAccountPage { phone, server, page async throws in
+            let model = phone.model
+            (phone.passkeys.staysOpen, phone.passkeys.closesSlowly) = (true, true)
+            let first = Task { try await run(.export, model, page) }
+            try await eventually("the sheet") { phone.passkeys.openSheets == 1 }
+            model.passkeyCheck.pageClosed(page)
+            model.passkeyCheck.pageOpened(page)
+            #expect(try await !first.value)
+            let second = Task { try await run(.deletion, model, page) }
+            try await eventually("the second action") { server.count(Action.deletion.key) == 1 }
+            phone.passkeys.closesSlowly = false
+            try await eventually("the second sheet") { phone.passkeys.checks.count == 2 }
+            let third = Task { try await run(.archive, model, page) }
+            try await eventually("the third action") { server.count(Action.archive.key) == 1 }
+            try await Task.sleep(for: .milliseconds(100))
+            phone.passkeys.close()
+            #expect(try await second.value)
+            #expect(try await third.value)
+            #expect(phone.passkeys.checks.count == 2 && server.count(Self.verifyKey) == 1)
+        }
+    }
+
+    /// The answer of an earlier session arrives while the same action of the new session runs.
+    @Test(arguments: [Action.export, .deletion])
+    func anEarlierSessionLeavesTheActionOfTheNewOneRunning(action: Action) async throws {
+        try await onAccountPage { phone, server, page async throws in
+            let model = phone.model
+            let isRunning: @MainActor () -> Bool = { action == .export ? model.isExporting : model.isSchedulingDeletion }
+            server.hold(action.key)
+            let old = Task { try await run(action, model, page) }
+            try await server.holding(action.key)
+            #expect(await model.connect(server: server.baseURL.absoluteString, token: "code-b"))
+            phone.passkeys.staysOpen = true
+            let new = Task { try await run(action, model, page) }
+            try await eventually("the sheet of the new session") { phone.passkeys.openSheets == 1 }
+            server.release(action.key)
+            #expect(try await !old.value)
+            #expect(isRunning())
+            phone.passkeys.close()
+            #expect(try await new.value)
+            #expect(!isRunning())
+        }
+    }
+
+    @Test(arguments: Action.allCases)
+    func aLateEndOfAnEarlierSessionDoesNotEndTheNewOne(action: Action) async throws {
+        try await onAccountPage { phone, server, page async throws in
+            let model = phone.model
+            // The server ended the session of this phone.
+            (server.tokens, server.storedAnswers) = (["code-b": "b"], [:])
+            server.hold(action.key)
+            let old = Task { try await run(action, model, page) }
+            try await server.holding(action.key)
+            #expect(await model.connect(server: server.baseURL.absoluteString, token: "code-b"))
+            server.release(action.key)
+            #expect(try await !old.value)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(!model.signInRequired && model.errorMessage == nil)
+        }
+    }
+
+    /// The export keeps the shared check open. The deletion of the closed sheet no longer waits for it.
+    @Test func theWaitOfAnActionEndsWithThatAction() async throws {
+        try await onAccountPage { phone, server, page async throws in
+            let model = phone.model
+            let sheet = UUID()
+            model.passkeyCheck.pageOpened(sheet)
+            phone.passkeys.staysOpen = true
+            let deletion = Task { try await run(.deletion, model, sheet) }
+            let export = Task { try await run(.export, model, page) }
+            try await eventually("the shared sheet") {
+                phone.passkeys.openSheets == 1 && server.count(Action.export.key) == 1 && server.count(Action.deletion.key) == 1
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            model.passkeyCheck.pageClosed(sheet)
+            for _ in 0..<100 where model.isSchedulingDeletion { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(!model.isSchedulingDeletion && model.isExporting && phone.passkeys.openSheets == 1)
+            phone.passkeys.close()
+            #expect(try await !deletion.value)
+            #expect(try await export.value)
+        }
+    }
+
+    // MARK: A deletion whose answer did not arrive
+
+    /// The server scheduled the deletion, but the phone got no answer. The state on the server decides.
+    @Test func aLostAnswerOfTheDeletionReadsTheState() async throws {
+        try await onAccountPage { phone, server, page async throws in
+            server.needsPasskeyChecks = false
+            server.failures[Action.deletion.key] = .answerLost
+            #expect(try await run(.deletion, phone.model, page))
+            #expect(server.accounts["a"]?.deletionDate != nil)
+            #expect(phone.model.deletion?.scheduledFor != nil && phone.model.errorMessage == nil)
+        }
+    }
+
+    /// The phone does not know if the server has the deletion, so it does not say that nothing changed.
+    @Test func anUnknownDeletionTellsTheRunnerToRefresh() async throws {
+        try await onAccountPage { phone, server, page async throws in
+            server.needsPasskeyChecks = false
+            server.failures = [Action.deletion.key: .answerLost, "GET /account/deletion": .status(500)]
+            #expect(try await !run(.deletion, phone.model, page))
+            #expect(phone.model.errorMessage == LeveretPhoneModel.deletionNotConfirmed)
+        }
+    }
+
+    /// The runner taps `Cancel` when the deletion is already on its way. The account page then shows what the server did.
+    @Test func aCancelAfterTheSecondRequestShowsTheState() async throws {
+        try await onAccountPage { phone, server, page async throws in
+            let model = phone.model
+            let sheet = UUID()
+            model.passkeyCheck.pageOpened(sheet)
+            phone.passkeys.staysOpen = true
+            let deletion = Task { try await run(.deletion, model, sheet) }
+            try await eventually("the sheet") { phone.passkeys.openSheets == 1 }
+            server.hold(Action.deletion.key)
+            phone.passkeys.close()
+            try await server.holding(Action.deletion.key)
+            model.passkeyCheck.pageClosed(sheet)
+            #expect(model.isSchedulingDeletion)
+            server.release(Action.deletion.key)
+            #expect(try await deletion.value)
+            #expect(model.deletion?.scheduledFor != nil && !model.isSchedulingDeletion)
+        }
+    }
+
+    /// A tap can still arrive during the closing animation.
+    @Test(arguments: Action.allCases)
+    func aClosedPageStartsNoAction(action: Action) async throws {
+        try await onAccountPage { phone, server, page async throws in
+            phone.model.passkeyCheck.pageClosed(page)
+            #expect(try await !run(action, phone.model, page))
+            expectNoChange(action, phone, server, sent: 0)
+            #expect(phone.model.errorMessage == nil)
         }
     }
 }

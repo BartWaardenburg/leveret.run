@@ -48,39 +48,39 @@ final class PasskeyCheck {
         let token: String
     }
 
+    private typealias Outcome = Result<Void, PhoneAPIError>
+
     /// One check. The actions that need it at the same time share it, because the system shows one sheet.
     private struct Running {
-        let id = UUID()
-        let task: Task<Result<Void, PhoneAPIError>, Never>
-        var actions: Set<UUID> = []
+        let id: UUID
+        let task: Task<Void, Never>
+        /// The actions that wait for the check. The wait of an action ends with the check or with that action.
+        var waiting: [UUID: CheckedContinuation<Outcome, Never>] = [:]
     }
 
-    /// `true` while the page asks if a passkey of another device can answer, because this iPhone has none.
+    /// `true` while the app asks if a passkey of another device can answer, because this iPhone has none.
     private(set) var offersOtherDevice = false
-    /// The open pages with sensitive actions, the front one last.
-    private var pages: [UUID] = []
+    /// The open pages with sensitive actions.
+    private(set) var openPages: Set<UUID> = []
     /// The page of each action that can still ask for a passkey.
     @ObservationIgnored private var actions: [UUID: UUID] = [:]
     @ObservationIgnored private var running: Running?
     /// The last check, which can still close its sheet.
-    @ObservationIgnored private var last: Task<Result<Void, PhoneAPIError>, Never>?
+    @ObservationIgnored private var last: Task<Void, Never>?
     @ObservationIgnored private var offer: CheckedContinuation<Bool, Never>?
     private let passkeys: any PasskeyAuthorizer
 
     init(passkeys: any PasskeyAuthorizer) { self.passkeys = passkeys }
 
-    /// The page that shows the offer of another device.
-    var frontPage: UUID? { pages.last }
-
     // MARK: Pages and sessions
 
-    func pageOpened(_ page: UUID) {
-        if !pages.contains(page) { pages.append(page) }
-    }
+    func isOpen(_ page: UUID) -> Bool { openPages.contains(page) }
+
+    func pageOpened(_ page: UUID) { openPages.insert(page) }
 
     /// Ends the check of each action of the page. The action does not go on, also when the runner comes back.
     func pageClosed(_ page: UUID) {
-        pages.removeAll { $0 == page }
+        openPages.remove(page)
         for (action, owner) in actions where owner == page { end(action) }
     }
 
@@ -98,7 +98,11 @@ final class PasskeyCheck {
         on page: UUID?, in session: Session, _ action: () async throws(PhoneAPIError) -> Value
     ) async throws(PhoneAPIError) -> Value {
         let id = UUID()
-        if let page, pages.contains(page) { actions[id] = page }
+        if let page {
+            // A tap can still arrive while the page closes.
+            guard isOpen(page) else { throw .passkeyCheck(.dismissed) }
+            actions[id] = page
+        }
         defer { end(id) }
         do {
             return try await action()
@@ -113,22 +117,25 @@ final class PasskeyCheck {
     /// Waits for the check of an action that can still go on.
     private func confirm(_ action: UUID, _ session: Session) async throws(PhoneAPIError) {
         guard actions[action] != nil, !Task.isCancelled else { throw .passkeyCheck(.dismissed) }
-        var check = running ?? start(session)
-        check.actions.insert(action)
-        running = check
-        let result = await withTaskCancellationHandler {
-            await check.task.value
+        let outcome = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                var check = running ?? start(session)
+                check.waiting[action] = continuation
+                running = check
+            }
         } onCancel: {
             Task { @MainActor in self.end(action) }
         }
         guard actions[action] != nil, !Task.isCancelled else { throw .passkeyCheck(.dismissed) }
-        try result.get()
+        try outcome.get()
     }
 
-    /// Drops an action. A check without an action closes its sheet.
+    /// Drops an action and ends its wait. A check without an action closes its sheet.
     private func end(_ action: UUID) {
         actions[action] = nil
-        guard running?.actions.remove(action) != nil, running?.actions.isEmpty == true else { return }
+        guard let continuation = running?.waiting.removeValue(forKey: action) else { return }
+        continuation.resume(returning: .failure(.passkeyCheck(.dismissed)))
+        guard running?.waiting.isEmpty == true else { return }
         running?.task.cancel()
         running = nil
         answerOtherDevice(false)
@@ -137,23 +144,30 @@ final class PasskeyCheck {
     // MARK: The check
 
     private func start(_ session: Session) -> Running {
+        let id = UUID()
         let earlier = last
-        let task = Task { () -> Result<Void, PhoneAPIError> in
+        let task = Task {
             // The system refuses a second sheet while the first one closes.
-            _ = await earlier?.value
-            let result: Result<Void, PhoneAPIError>
+            await earlier?.value
+            let outcome: Outcome
             do throws(PhoneAPIError) {
                 try await check(session)
-                result = .success(())
+                outcome = .success(())
             } catch {
-                result = .failure(error)
+                outcome = .failure(error)
             }
-            // An action that comes after the end of this check needs its own one.
-            if !Task.isCancelled { running = nil }
-            return result
+            finish(id, outcome)
         }
         last = task
-        return Running(task: task)
+        return Running(id: id, task: task)
+    }
+
+    /// Gives the outcome to the waiting actions. A cancelled check has none, and a newer check can already run.
+    private func finish(_ id: UUID, _ outcome: Outcome) {
+        guard let check = running, check.id == id else { return }
+        // An action that comes after the end of this check needs its own one.
+        running = nil
+        check.waiting.values.forEach { $0.resume(returning: outcome) }
     }
 
     private func check(_ session: Session) async throws(PhoneAPIError) {

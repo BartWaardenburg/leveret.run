@@ -1604,7 +1604,7 @@ final class LeveretPhoneModel {
         if let api {
             let status: AccountDeletionStatus
             do {
-                status = try await confirmed(on: page, api) { () async throws(PhoneAPIError) in try await api.scheduleDeletion() }
+                status = try await confirmed(on: page, api) { () async throws(PhoneAPIError) in try await Self.requestDeletion(api) }
             } catch {
                 return fail(error, epoch: epoch)
             }
@@ -1620,6 +1620,20 @@ final class LeveretPhoneModel {
         bridges?.withdrawWatchHandoff()
         log(.edited, "Account deletion scheduled")
         return true
+    }
+
+    static let deletionNotConfirmed = "No answer from the server. Refresh to see if the deletion is scheduled."
+
+    /// Sends the schedule of the deletion. Without an answer, the state on the server tells if the deletion is scheduled.
+    private static func requestDeletion(_ api: PhoneAPI) async throws(PhoneAPIError) -> AccountDeletionStatus {
+        do {
+            return try await api.scheduleDeletion()
+        } catch {
+            guard error.isUncertain else { throw error }
+            guard let status = try? await api.deletionStatus() else { throw .unavailable(deletionNotConfirmed) }
+            guard status.scheduledFor != nil else { throw error }
+            return status
+        }
     }
 
     /// Cancels a scheduled deletion.

@@ -58,12 +58,13 @@ struct AccountSecurityView: View {
                             Button("Keep deletion", role: .cancel) {}
                         }
                 } else {
-                    if isCancelled { Label("Deletion cancelled", systemImage: "checkmark").foregroundStyle(Tokens.Colour.olive) }
+                    if isCancelled, !model.isSchedulingDeletion { Label("Deletion cancelled", systemImage: "checkmark").foregroundStyle(Tokens.Colour.olive) }
                     if isCancelled, model.watch == nil, model.watchLink.autoPairDeclined {
                         NavigationLink { WatchPairingView() } label: { Label("Pair the watch again", systemImage: "applewatch") }
                     }
-                    Button("Delete account", role: .destructive) { showsDeletion = true }
-                        .disabled(model.deletion == nil)
+                    // The request can still be on its way after the runner closed the sheet.
+                    Button(model.isSchedulingDeletion ? "Scheduling deletion" : "Delete account", role: .destructive) { showsDeletion = true }
+                        .disabled(model.deletion == nil || model.isSchedulingDeletion)
                 }
             } header: {
                 Text("Delete account")
@@ -187,7 +188,7 @@ private struct SessionRow: View {
 }
 
 /// The consequences of a deletion: the exact counts, an export first, and the 14-day schedule.
-private struct DeleteAccountSheet: View {
+struct DeleteAccountSheet: View {
     /// Exports the account data for a button on the given page. Returns `true` after a new file.
     let onExport: (UUID) async -> Bool
 
@@ -223,7 +224,7 @@ private struct DeleteAccountSheet: View {
                     }
                     GlassPill(model.isExporting ? "Preparing export" : "Export data", systemImage: "square.and.arrow.down") {
                         model.errorMessage = nil
-                        Task { if await onExport(page) { dismiss() } }
+                        Task { if await onExport(page) { close() } }
                     }
                     .disabled(model.isExporting)
                 }
@@ -234,7 +235,7 @@ private struct DeleteAccountSheet: View {
             .safeAreaInset(edge: .bottom) {
                 Button(role: .destructive) {
                     model.errorMessage = nil
-                    Task { if await model.scheduleDeletion(on: page) { dismiss() } }
+                    Task { if await model.scheduleDeletion(on: page) { close() } }
                 } label: {
                     Text(model.isSchedulingDeletion ? "Scheduling" : "Delete in \(AccountDeletionStatus.graceDays) days")
                         .scaledFont(17, weight: .semibold)
@@ -247,10 +248,18 @@ private struct DeleteAccountSheet: View {
                 .padding(PhoneLayout.gutter)
             }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { close() } } }
         }
         .passkeyPage(page)
         .presentationDetents([.large])
+    }
+
+    /// Closes the sheet and first ends its actions, because the closing animation takes time. The end of an action does not
+    /// close a sheet that the runner opened later.
+    private func close() {
+        guard model.passkeyCheck.isOpen(page) else { return }
+        model.passkeyCheck.pageClosed(page)
+        dismiss()
     }
 
     /// The sessions that end at the start of the deletion, and that a cancel does not bring back.

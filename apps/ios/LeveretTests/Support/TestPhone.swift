@@ -54,6 +54,8 @@ final class TestPasskeys: PasskeyAuthorizer {
     var answers: [Result<PasskeyAssertion, PasskeyError>] = []
     /// `true` while each sheet stays open until ``close()``.
     var staysOpen = false
+    /// `true` while a cancelled sheet stays on the screen, as the system does during its animation.
+    var closesSlowly = false
     private(set) var requests: [Request] = []
     /// The number of open sheets. The system shows one.
     private(set) var openSheets = 0
@@ -69,6 +71,8 @@ final class TestPasskeys: PasskeyAuthorizer {
         openSheets += 1
         defer { openSheets -= 1 }
         while staysOpen, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(2)) }
+        // A cancelled task does not sleep, so another task waits for the end of the animation.
+        while closesSlowly, Task.isCancelled { await Task { try? await Task.sleep(for: .milliseconds(2)) }.value }
         if Task.isCancelled { throw .cancelled }
         return try answers.isEmpty ? Self.assertion : answers.removeFirst().get()
     }
