@@ -35,7 +35,9 @@ interface TrackPoint {
   readonly temperatureC: number | null;
 }
 
-const TRACK_POINT = /<trkpt\b([^>]*?)(?:\/>|>([\s\S]*?)<\/trkpt>)/gu;
+/** The open tag of a track point that has a body. A tag that ends with `/>` has none. */
+const TRACK_POINT_OPEN = /<trkpt\b([^<>]*)(?<!\/)>/u;
+const TRACK_POINT_CLOSE = /<\/trkpt>/gu;
 const EARTH_RADIUS_M = 6_371_008.8;
 
 const toFinite = (text: string | undefined): number | null => {
@@ -77,11 +79,24 @@ const timeOf = (body: string): number | null => {
 const stepsPerMinute = (cadence: number | null): number | null =>
   cadence !== null && cadence > 0 && cadence < 120 ? cadence * 2 : cadence;
 
+/**
+ * Reads the text from one close tag to the next, so the time grows with the
+ * length of the text. A pattern that also looks for the close tag reads the
+ * rest of the text again for each open tag without one.
+ */
 const readTrackPoints = (xml: string): ReadonlyArray<TrackPoint> => {
   const points: Array<TrackPoint> = [];
-  for (const match of Str.matchAll(TRACK_POINT)(xml)) {
-    const attributes = match[1] ?? "";
-    const body = match[2] ?? "";
+  let from = 0;
+  for (const close of Str.matchAll(TRACK_POINT_CLOSE)(xml)) {
+    const to = close.index ?? from;
+    const text = Str.slice(from, to)(xml);
+    from = to + close[0].length;
+    const open = TRACK_POINT_OPEN.exec(text);
+    if (open === null) {
+      continue;
+    }
+    const attributes = open[1] ?? "";
+    const body = Str.slice(open.index + open[0].length)(text);
     const lat = attribute(attributes, "lat");
     const lon = attribute(attributes, "lon");
     const atMs = timeOf(body);
@@ -105,8 +120,21 @@ const readTrackPoints = (xml: string): ReadonlyArray<TrackPoint> => {
 
 /** The text of the first `<type>` element in `xml`, trimmed, or `null`. */
 const firstType = (xml: string): string | null => {
-  const text = /<type>\s*([^<]*?)\s*<\/type>/u.exec(xml)?.[1];
-  return text === undefined || text === "" ? null : text;
+  const text = Str.trim(/<type>([^<]*)<\/type>/u.exec(xml)?.[1] ?? "");
+  return text === "" ? null : text;
+};
+
+/** The text from the end of the first `open` tag to the next `close`, or `null` without both. */
+const textBetween = (xml: string, open: RegExp, close: RegExp): string | null => {
+  const start = open.exec(xml);
+  if (start === null) {
+    return null;
+  }
+  const rest = Str.slice(start.index + start[0].length)(xml);
+  return Option.match(Str.search(close)(rest), {
+    onNone: () => null,
+    onSome: (end) => Str.slice(0, end)(rest),
+  });
 };
 
 /**
@@ -115,11 +143,10 @@ const firstType = (xml: string): string | null => {
  * segment. Some tools write it in `<metadata>` instead.
  */
 export const gpxActivityType = (xml: string): string | null => {
-  const track = /<trk\b[^>]*>([\s\S]*?)(?:<trkseg\b|<\/trk>)/u.exec(xml)?.[1];
-  const metadata = /<metadata\b[^>]*>([\s\S]*?)<\/metadata>/u.exec(xml)?.[1];
+  const track = textBetween(xml, /<trk\b[^<>]*>/u, /<trkseg\b|<\/trk>/u);
+  const metadata = textBetween(xml, /<metadata\b[^<>]*>/u, /<\/metadata>/u);
   return (
-    (track === undefined ? null : firstType(track)) ??
-    (metadata === undefined ? null : firstType(metadata))
+    (track === null ? null : firstType(track)) ?? (metadata === null ? null : firstType(metadata))
   );
 };
 

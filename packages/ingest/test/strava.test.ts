@@ -3,6 +3,7 @@ import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
+import * as Str from "effect/String";
 import { FitBaseType, FitEncoder } from "fit-file-parser";
 import { gpxActivityType, isGpxRunType, parseGpxText } from "../src/GpxParser.ts";
 import {
@@ -296,6 +297,42 @@ describe("GPX parser", () => {
         parseGpxText('<gpx><trk><trkseg><trkpt lat="1" lon="2"/></trkseg></trk></gpx>'),
       );
       expect(Result.isFailure(result)).toBe(true);
+    }),
+  );
+});
+
+describe("GPX text that is not whole", () => {
+  /** The time of one call in milliseconds. */
+  const timeOf = (work: () => unknown): number => {
+    const from = performance.now();
+    work();
+    return performance.now() - from;
+  };
+  const wrap = (body: string): string => `<gpx>${body}</gpx>`;
+
+  it.each([
+    ["track points without an end", wrap(Str.repeat(16_000)("<trkpt>"))],
+    ["track point tags without an end", wrap(Str.repeat(16_000)("<trkpt "))],
+    ["tracks without an end", wrap(Str.repeat(16_000)("<trk>"))],
+    ["track tags without an end", wrap(Str.repeat(16_000)("<trk "))],
+    ["metadata without an end", wrap(Str.repeat(16_000)("<metadata>"))],
+    ["a type of spaces without an end", wrap(`<trk><type>${Str.repeat(1500)(" ")}<trkseg/></trk>`)],
+  ])("reads %s in a short time", (_name, xml) => {
+    expect(timeOf(() => gpxActivityType(xml))).toBeLessThan(400);
+    expect(timeOf(() => Effect.runSync(Effect.result(parseGpxText(xml))))).toBeLessThan(400);
+  });
+
+  it.effect("skips a track point without a body and reads the next one", () =>
+    Effect.gen(function* () {
+      const point = (sec: number): string =>
+        `<trkpt lat="52" lon="5.${sec}"><time>2026-12-21T07:00:0${sec}Z</time></trkpt>`;
+      const run = yield* parseGpxText(
+        wrap(
+          `<trk><trkseg><trkpt lat="1" lon="2"/>${point(1)}<trkpt lat="1" lon="2" />${point(3)}`,
+        ),
+      );
+      expect(run.columns.lon).toEqual([5.1, null, 5.3]);
+      expect(run.columns.lat).toEqual([52, null, 52]);
     }),
   );
 });
