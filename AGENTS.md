@@ -85,6 +85,8 @@ pnpm verify:full
 
 See [`docs/development/quality-gates.md`](docs/development/quality-gates.md) for the underlying commands, focused checks, and hook parity. Codex does not execute Claude hooks automatically.
 
+Boot an iOS or watchOS simulator only through `node scripts/sim-run.mjs`. It allows one booted simulator on the Mac and shuts it down after the run. See the "Simulators" section of [`apps/ios/README.md`](apps/ios/README.md).
+
 Any bug fix needs a minimal reproduction that fails without the fix and a passing gate run after the fix. If a step cannot run, state that explicitly instead of presenting partial evidence as complete.
 
 ## Write for the reader

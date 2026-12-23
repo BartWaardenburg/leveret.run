@@ -2,7 +2,7 @@
 """Pre-Bash guard for Leveret agent sessions.
 
 Detection uses a quote-aware token walk rather than raw-string regex, so a
-command that only mentions `wrangler` or `xcodebuild` as data (a heredoc, an
+command that only mentions `wrangler`, `simctl` or `xcodebuild` as data (a heredoc, an
 echo, or a test fixture) is never flagged, while chained or env-prefixed real
 invocations still are.
 """
@@ -17,6 +17,9 @@ from pathlib import Path
 SEPARATORS = {";", "&&", "||", "|", "&", "|&"}
 BOUNDING_PAGERS = {"tail", "head", "less", "more", "wc", "grep", "rg"}
 WRAPPERS = {"npx", "bunx", "pnpx"}
+XCODEBUILD_TEST_ACTIONS = {"test", "test-without-building"}
+# A loop or a condition puts these words before the command, as in `do xcrun simctl boot`.
+SHELL_KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "(", "time"}
 ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
@@ -50,6 +53,15 @@ def main() -> int:
             "Do not invoke global `wrangler` in Leveret. Use Alchemy (`pnpm stack:dev` or "
             "`tooling/dev-without-credentials.sh`) instead. "
             "Set `SKIP_LEVERET_AGENT_GUARD=1` only when you intentionally need wrangler."
+        )
+        return 0
+
+    if boots_simulator_directly(commands):
+        deny(
+            "Do not boot a simulator directly. Run the command through the guard, which "
+            "allows one booted simulator on the Mac and shuts it down after the run: "
+            "`node scripts/sim-run.mjs --device <name> -- <command>`. "
+            "See the simulator section of `apps/ios/README.md`."
         )
         return 0
 
@@ -106,7 +118,9 @@ def command_positions(command: str) -> list[list[str]] | None:
 
 def strip_env(segment: list[str]) -> list[str]:
     index = 0
-    while index < len(segment) and ENV_ASSIGN.match(segment[index]):
+    while index < len(segment) and (
+        ENV_ASSIGN.match(segment[index]) or segment[index] in SHELL_KEYWORDS
+    ):
         index += 1
     return segment[index:]
 
@@ -125,6 +139,23 @@ def uses_global_wrangler(commands: list[list[str]]) -> bool:
                 return True
             if argv[1] in {"exec", "dlx"} and len(argv) >= 3 and argv[2] == "wrangler":
                 return True
+    return False
+
+
+def boots_simulator_directly(commands: list[list[str]]) -> bool:
+    """True for `simctl boot` and for an `xcodebuild` test action, which boots its destination."""
+    for argv in commands:
+        name = Path(argv[0]).name
+        args = argv[1:]
+        if name == "xcrun" and args and args[0] == "simctl":
+            name, args = "simctl", args[1:]
+        if name == "simctl":
+            verbs = [arg for arg in args if not arg.startswith("-")]
+            # `--set <path>` puts the path before the verb.
+            if "boot" in verbs[:2]:
+                return True
+        if name == "xcodebuild" and any(arg in XCODEBUILD_TEST_ACTIONS for arg in args):
+            return True
     return False
 
 
