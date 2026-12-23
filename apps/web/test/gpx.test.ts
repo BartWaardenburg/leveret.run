@@ -113,7 +113,7 @@ describe("the elevation of a GPX import", () => {
       name: parsed.route.name,
       polyline: parsed.route.polyline,
       distanceM: parsed.route.distanceM,
-      elevationGainM: parsed.route.elevationGainM,
+      elevationGainM: parsed.route.elevationGainM ?? null,
       controlPoints: [],
       elevation,
     });

@@ -429,7 +429,8 @@ struct PhoneAPI: Sendable {
     struct NewRoute: Encodable, Hashable, Sendable {
         var name: String
         var distanceM: Double
-        var elevationGainM: Double
+        /// `nil` for an unknown climb. Synthesized encoding leaves it out.
+        var elevationGainM: Double?
         var shape: RouteShapeChoice
         var surfaceBreakdown: [BreakdownShare]
         var waytypeBreakdown: [BreakdownShare]

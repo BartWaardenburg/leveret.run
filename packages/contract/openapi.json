@@ -9163,6 +9163,9 @@
           },
           "route": {
             "$ref": "#/components/schemas/SavedRoute"
+          },
+          "deduplicated": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -9250,7 +9253,6 @@
         },
         "required": [
           "distanceM",
-          "elevationGainM",
           "shape",
           "polyline",
           "controlPoints"
@@ -9549,7 +9551,6 @@
         "required": [
           "name",
           "distanceM",
-          "elevationGainM",
           "shape",
           "polyline"
         ],

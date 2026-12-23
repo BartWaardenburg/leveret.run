@@ -84,7 +84,7 @@ type Notice = typeof Notice.Type;
 const RoutesMessage = UiSchema.TaggedEnum({
   ChoseGpx: { files: Schema.Array(Schema.instanceOf(File)) },
   SavedRoute: { name: Schema.String },
-  /** The library holds a route with the outline of the file. */
+  /** The library holds a route with the line of the file. */
   KnownRoute: { name: Schema.String },
   FailedRoute: { reason: Schema.String },
   /** The identifier is for the route of a file that the page did not send before. */
@@ -105,7 +105,7 @@ type RoutesMessage = typeof RoutesMessage.Type;
 
 /**
  * Reads one GPX file in the browser and saves its route with `POST /routes`.
- * A file with the outline of an imported route saves nothing.
+ * The API saves nothing for a file with the line of an imported route.
  * A file without elevations gets its profile from `POST /routes/elevation`.
  * A synthetic profile saves an unknown climb. When that call fails, the route saves
  * without a profile.
@@ -132,22 +132,6 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
               Effect.orElseSucceed(() => route),
             )
           : Effect.succeed(route);
-      // A route with this identifier is the answer of an earlier attempt, not a duplicate.
-      const knownRoute = (id: string, polyline: string): Effect.Effect<SavedRoute | null> =>
-        client.routes.list().pipe(
-          Effect.map(({ routes }) =>
-            Option.getOrNull(
-              Arr.findFirst(
-                routes,
-                (route) =>
-                  route.id !== id &&
-                  route.controlPoints.length === 0 &&
-                  route.polyline === polyline,
-              ),
-            ),
-          ),
-          Effect.orElseSucceed(() => null),
-        );
       return ({ writer, id, file }) =>
         send(
           writer,
@@ -160,13 +144,13 @@ class ImportGpxRoute extends Command.Service<ImportGpxRoute>()("leveret/ImportGp
             if (hasNoDistance(parsed.route)) {
               return RoutesMessage.FailedRoute({ reason: NO_DISTANCE });
             }
-            const known = yield* knownRoute(id, parsed.route.polyline);
-            if (known !== null) {
-              return RoutesMessage.KnownRoute({ name: known.name });
-            }
             const payload = yield* withProfile(parsed.route);
-            const { route } = yield* client.routes.create({ payload: { ...payload, id } });
-            return RoutesMessage.SavedRoute({ name: route.name });
+            const { deduplicated, route } = yield* client.routes.create({
+              payload: { ...payload, id },
+            });
+            return deduplicated === true
+              ? RoutesMessage.KnownRoute({ name: route.name })
+              : RoutesMessage.SavedRoute({ name: route.name });
           }),
           {
             stored: (message) => message,

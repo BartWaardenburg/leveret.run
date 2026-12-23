@@ -1850,8 +1850,7 @@ final class LeveretPhoneModel {
         let request = PhoneAPI.NewRoute(
             name: RouteNames.free("\(route.name) \(outAndBack ? "out and back" : "reversed")", taken: taken),
             distanceM: outAndBack ? route.distanceM * 2 : route.distanceM,
-            // Without a profile, the server stores 0 as an unknown climb.
-            elevationGainM: climbM ?? 0,
+            elevationGainM: climbM,
             shape: outAndBack ? .outAndBack : route.shape,
             surfaceBreakdown: route.surfaceBreakdown,
             waytypeBreakdown: route.waytypeBreakdown,

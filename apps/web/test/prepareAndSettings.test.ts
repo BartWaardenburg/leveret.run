@@ -8,7 +8,6 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
-import { routeFromGpx } from "../src/app/gpx.ts";
 import { runPatch } from "../src/app/pages/RunControls.ts";
 import { effectiveCp } from "../src/app/criticalPower.ts";
 import { stretchRequest } from "../src/app/pages/prepare/StretchesLibrary.ts";
@@ -231,20 +230,20 @@ describe("the prepare page", () => {
       }),
     );
 
-    it.effect("says that the route of a GPX file exists, and sends nothing", () =>
+    it.effect("says that the route of a GPX file exists when the list of routes fails", () =>
       Effect.gen(function* () {
-        const parsed = routeFromGpx(LOOP_GPX, "park.gpx");
-        const polyline = parsed.ok ? parsed.route.polyline : "";
         const known = apiRoutes({
           ...prepareRoutes,
           "/routes": {
+            status: 500,
+            body: { _tag: "@leveret/contract/InternalError", message: "Internal error." },
+          },
+          "POST /routes": {
             status: 200,
             body: {
               version: 1,
-              routes: [
-                sampleRoute,
-                { ...sampleRoute, id: "route_park", name: "Sunday park", polyline },
-              ],
+              route: { ...sampleRoute, id: "route_park", name: "Sunday park" },
+              deduplicated: true,
             },
           },
         });
@@ -253,8 +252,8 @@ describe("the prepare page", () => {
           yield* play.change(HtmlLocator.label("Drop .gpx file or browse"), {
             files: [new File([LOOP_GPX], "copy.gpx", { type: "application/gpx+xml" })],
           });
-          yield* play.expect(HtmlLocator.role("status")).toHaveText("Duplicate: Sunday park");
-          expect(sent(known, "POST")).toStrictEqual([]);
+          yield* play.expect(Locator.text("Duplicate: Sunday park")).toExist();
+          expect(urlsOf(sent(known, "POST"))).toStrictEqual(["http://api.test/routes"]);
         }).pipe(Effect.provide(appTest("/prepare", known.layer)));
       }),
     );

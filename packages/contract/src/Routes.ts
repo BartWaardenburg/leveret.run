@@ -74,12 +74,14 @@ export const CreateRouteRequest = Schema.Struct({
   /**
    * The identifier of the client for the new route. A repeat with the same
    * content gives the stored route, and other content conflicts. The server
-   * makes an identifier when it is absent.
+   * makes an identifier when it is absent. A new route without control points
+   * gives the stored route when an imported route has the same line.
    */
   id: Schema.optionalKey(EntityId),
   name: Schema.NonEmptyString,
   distanceM: NonNegative,
-  elevationGainM: RouteClimb,
+  /** Absent or `null`: the climb is unknown. A Swift client leaves an unknown value out. */
+  elevationGainM: Schema.optional(RouteClimb),
   shape: RouteShape,
   surfaceBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
   waytypeBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
@@ -97,7 +99,8 @@ export type CreateRouteRequest = typeof CreateRouteRequest.Type;
 /** The new drawing of a route with control points. It replaces the stored drawing as a whole. */
 export const RouteDrawing = Schema.Struct({
   distanceM: NonNegative,
-  elevationGainM: RouteClimb,
+  /** Absent or `null`: the climb is unknown. A Swift client leaves an unknown value out. */
+  elevationGainM: Schema.optional(RouteClimb),
   shape: RouteShape,
   surfaceBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
   waytypeBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
@@ -127,6 +130,8 @@ export type UpdateRouteRequest = typeof UpdateRouteRequest.Type;
 export const RouteResponse = Schema.Struct({
   version: Version,
   route: SavedRoute,
+  /** `true` when `POST /routes` stored nothing, because an imported route has the same line. */
+  deduplicated: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "RouteResponse" });
 
 export type RouteResponse = typeof RouteResponse.Type;
