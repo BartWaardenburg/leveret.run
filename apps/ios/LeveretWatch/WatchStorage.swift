@@ -17,6 +17,8 @@ enum TokenStore {
         case session
         /// The identifier of the account that claimed the pairing code.
         case owner
+        /// The sessions that the runner ended and the server did not end yet. ``delete()`` keeps them.
+        case ended
     }
 
     /// Returns the stored token, or `nil` before pairing.
@@ -34,6 +36,18 @@ enum TokenStore {
             return false
         }
         return true
+    }
+
+    /// Returns the sessions that wait for their logout.
+    static func readEnded() -> EndedWatchSessions {
+        read(.ended).flatMap { try? JSONDecoder().decode(EndedWatchSessions.self, from: Data($0.utf8)) } ?? EndedWatchSessions()
+    }
+
+    /// Replaces the sessions that wait for their logout. An empty list removes the item.
+    static func saveEnded(_ sessions: EndedWatchSessions) {
+        remove(.ended)
+        guard !sessions.isEmpty, let data = try? JSONEncoder().encode(sessions) else { return }
+        _ = add(.ended, value: String(decoding: data, as: UTF8.self))
     }
 
     /// Removes the token of an ended session. The account stays, because its recordings can still wait on the watch.

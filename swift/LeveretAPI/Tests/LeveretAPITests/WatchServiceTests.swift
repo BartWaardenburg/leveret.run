@@ -266,3 +266,21 @@ func anUploadWithoutAnAnswerStopsTheOthers(code: URLError.Code) async throws {
         #expect(error != .server)
     }
 }
+
+@Test func theEndOfASessionUsesItsOwnTokenAndNamesNoOtherSession() async throws {
+    let server = FakeServer(routes: ["/auth/logout": (200, #"{"ok":true}"#)])
+    try await service(server, token: "old").endSession()
+    let request = try #require(server.requests.first)
+    #expect(request.method == .post)
+    #expect(request.authorization == "Bearer old")
+    #expect(request.body.isEmpty)
+
+    // The server ended the session before, so there is nothing left to end.
+    let ended = FakeServer(routes: ["/auth/logout": (401, #"{"_tag":"@leveret/contract/Unauthorized","message":"No session"}"#)])
+    try await service(ended, token: "old").endSession()
+
+    for (status, error) in [(500, WatchServiceError.server), (403, .server), (429, .rateLimited)] {
+        let failing = FakeServer(routes: ["/auth/logout": (status, "{}")])
+        await #expect(throws: error) { try await service(failing, token: "old").endSession() }
+    }
+}

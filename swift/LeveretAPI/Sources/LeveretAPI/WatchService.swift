@@ -201,6 +201,24 @@ public struct WatchService: Sendable {
         }
     }
 
+    /// Ends the session of the token of this service with `POST /auth/logout`. The server ends no other session.
+    ///
+    /// A session that the server ended before gives no error.
+    public func endSession() async throws(WatchServiceError) {
+        let output: Operations.Auth_logout.Output
+        do {
+            output = try await client.auth_logout(.init())
+        } catch {
+            if Self.status(of: error) == 401 { return }
+            throw Self.classify(error)
+        }
+        switch output {
+        case .ok, .unauthorized: return
+        case .undocumented(statusCode: 429, _): throw .rateLimited
+        default: throw .server
+        }
+    }
+
     /// Maps a thrown client error to a service error. A response with an unexpected body still gives its status.
     private static func classify(_ error: any Error) -> WatchServiceError {
         if isCancellation(error) { return .cancelled }
