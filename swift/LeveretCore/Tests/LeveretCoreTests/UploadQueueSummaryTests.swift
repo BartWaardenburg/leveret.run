@@ -48,6 +48,20 @@ private let utc = TimeZone(identifier: "UTC") ?? .current
     #expect(UploadQueueSummary.spaceText(heldCount: 2) == "2 runs wait for space")
 }
 
+/// The upload screen names the run that waits for space, so its header and the settings must not say `All synced`.
+@Test func aRunThatWaitsForSpaceIsNotSynced() {
+    let queue = UploadQueue(directory: FileManager.default.temporaryDirectory.appendingPathComponent("upload-held-\(UUID().uuidString)"))
+    let held = UploadQueueSummary(entries: [], in: queue, heldByteCounts: [1_200_000], lastAttempt: nil, otherAccountCount: 0)
+    #expect(!held.isSynced)
+    #expect(held.headerFields == ["1 waiting", "1.2 MB"])
+    #expect(held.settingsValue == "1 waiting")
+    #expect(held.unpairText?.hasPrefix("1 run waits.") == true)
+
+    let entry = UploadQueueEntry(runId: "a", sha256: "", sequence: 1, byteCount: 300_000)
+    let both = UploadQueueSummary(entries: [entry], in: queue, heldByteCounts: [1_200_000], lastAttempt: nil, otherAccountCount: 0)
+    #expect(both.headerFields == ["2 waiting", "1.5 MB"])
+}
+
 @Test func anEntryGivesTheStartOfItsRun() throws {
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("upload-start-\(UUID().uuidString)", isDirectory: true)

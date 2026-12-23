@@ -124,6 +124,8 @@ final class WatchModel {
             return UploadQueueSummary(entries: uploads, lastAttempt: lastUploadAttempt, otherAccountCount: otherAccountRecordings)
         }
         return UploadQueueSummary(
+            // A held run of another account counts there, by its journal on disk.
+            heldByteCounts: held.filter { $0.queue.directory == queue.directory }.map(\.run.data.count),
             entries: uploads,
             in: queue,
             lastAttempt: lastUploadAttempt,

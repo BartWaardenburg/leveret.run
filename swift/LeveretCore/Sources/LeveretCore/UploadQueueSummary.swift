@@ -2,7 +2,7 @@ import Foundation
 
 /// The upload queue of the paired account as the watch shows it: the waiting runs, their size, and the last try.
 public struct UploadQueueSummary: Hashable, Sendable {
-    /// The number of runs that wait in the queue of the paired account.
+    /// The number of runs of the paired account that wait: in the queue, or in memory until the disk has space.
     public let waitingCount: Int
     /// The size of the waiting recordings in bytes.
     public let byteCount: Int
@@ -30,17 +30,18 @@ public struct UploadQueueSummary: Hashable, Sendable {
 
     /// Creates the summary of the `entries` of `queue`, with the size of each recording on disk.
     ///
-    /// An entry without a readable file size counts with the size that the entry stores.
-    public init(entries: [UploadQueueEntry], in queue: UploadQueue, lastAttempt: Date?, otherAccountCount: Int) {
+    /// An entry without a readable file size counts with the size that the entry stores. `heldByteCounts` has the size
+    /// of each run of this account that the disk refused and that the watch still holds in memory.
+    public init(entries: [UploadQueueEntry], in queue: UploadQueue, heldByteCounts: [Int] = [], lastAttempt: Date?, otherAccountCount: Int) {
         self.init(
-            waitingCount: entries.count,
-            byteCount: entries.reduce(0) { $0 + max(queue.storedByteCount(of: $1), 0) },
+            waitingCount: entries.count + heldByteCounts.count,
+            byteCount: entries.reduce(0) { $0 + max(queue.storedByteCount(of: $1), 0) } + heldByteCounts.reduce(0, +),
             lastAttempt: lastAttempt,
             otherAccountCount: otherAccountCount
         )
     }
 
-    /// `true` when the queue of the paired account is empty.
+    /// `true` when no run of the paired account waits.
     public var isSynced: Bool { waitingCount == 0 }
 
     /// The value of the uploads row in the settings: `3 waiting`, `2 runs wait for their account` or `All synced`.
