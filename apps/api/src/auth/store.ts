@@ -37,7 +37,7 @@ export interface AccountsSql {
   ) => Effect.Effect<void, AccountsStoreError>;
   readonly batch: (
     statements: ReadonlyArray<AccountsStatement>,
-  ) => Effect.Effect<void, AccountsStoreError>;
+  ) => Effect.Effect<ReadonlyArray<ReadonlyArray<AccountsRow>>, AccountsStoreError>;
 }
 
 const ConsumedChallengeRow = Schema.Struct({
@@ -285,36 +285,38 @@ export const completeLoginBatch = (
     readonly nowMs: number;
   },
 ): Effect.Effect<void, AccountsStoreError> =>
-  sql.batch([
-    storePasskeyUse(input),
-    {
-      sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, ?, ?)",
-      params: [input.deviceId, input.userId, input.deviceLabel, "web", input.nowMs],
-    },
-    {
-      sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at, passkey_checked_at)
+  Effect.asVoid(
+    sql.batch([
+      storePasskeyUse(input),
+      {
+        sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, ?, ?)",
+        params: [input.deviceId, input.userId, input.deviceLabel, "web", input.nowMs],
+      },
+      {
+        sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at, passkey_checked_at)
             VALUES (?, ?, ?, 'full', ?, ?, NULL, ?)`,
-      params: [
-        input.tokenHash,
-        input.userId,
-        input.deviceId,
-        input.nowMs,
-        input.expiresAt,
-        input.passkeyCheckedAt,
-      ],
-    },
-    {
-      sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+        params: [
+          input.tokenHash,
+          input.userId,
+          input.deviceId,
+          input.nowMs,
+          input.expiresAt,
+          input.passkeyCheckedAt,
+        ],
+      },
+      {
+        sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
             VALUES (?, ?, ?, ?, ?)`,
-      params: [
-        input.securityEventId,
-        input.userId,
-        "passkey_login",
-        input.nowMs,
-        input.deviceLabel,
-      ],
-    },
-  ]);
+        params: [
+          input.securityEventId,
+          input.userId,
+          "passkey_login",
+          input.nowMs,
+          input.deviceLabel,
+        ],
+      },
+    ]),
+  );
 
 /** The condition of a session that a passkey check can still renew. It takes the token hash and the time. */
 const CHECKABLE_SESSION = `token_hash = ? AND scope = 'full' AND revoked_at IS NULL AND expires_at > ?`;
@@ -333,19 +335,27 @@ export const completeCheckBatch = (
     readonly nowMs: number;
   },
 ): Effect.Effect<void, AccountsStoreError> =>
-  sql.batch([
-    storePasskeyUse(input),
-    {
-      sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+  Effect.asVoid(
+    sql.batch([
+      storePasskeyUse(input),
+      {
+        sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
             SELECT ?, user_id, 'passkey_check', ?, ? FROM sessions WHERE ${CHECKABLE_SESSION}`,
-      params: [input.securityEventId, input.nowMs, input.deviceLabel, input.tokenHash, input.nowMs],
-    },
-    {
-      sql: `UPDATE sessions SET passkey_checked_at = max(coalesce(passkey_checked_at, 0), ?)
+        params: [
+          input.securityEventId,
+          input.nowMs,
+          input.deviceLabel,
+          input.tokenHash,
+          input.nowMs,
+        ],
+      },
+      {
+        sql: `UPDATE sessions SET passkey_checked_at = max(coalesce(passkey_checked_at, 0), ?)
             WHERE ${CHECKABLE_SESSION}`,
-      params: [input.nowMs, input.tokenHash, input.nowMs],
-    },
-  ]);
+        params: [input.nowMs, input.tokenHash, input.nowMs],
+      },
+    ]),
+  );
 
 const PasskeyDescriptorRow = Schema.Struct({
   id: Schema.String,
@@ -487,16 +497,18 @@ export const revokeSessionBatch = (
     readonly nowMs: number;
   },
 ): Effect.Effect<void, AccountsStoreError> =>
-  sql.batch([
-    {
-      sql: "UPDATE sessions SET revoked_at = ? WHERE token_hash = ?",
-      params: [input.nowMs, input.tokenHash],
-    },
-    {
-      sql: "INSERT INTO security_events (id, user_id, kind, created_at, detail) VALUES (?, ?, ?, ?, ?)",
-      params: [input.securityEventId, input.userId, "session_logout", input.nowMs, "logout"],
-    },
-  ]);
+  Effect.asVoid(
+    sql.batch([
+      {
+        sql: "UPDATE sessions SET revoked_at = ? WHERE token_hash = ?",
+        params: [input.nowMs, input.tokenHash],
+      },
+      {
+        sql: "INSERT INTO security_events (id, user_id, kind, created_at, detail) VALUES (?, ?, ?, ?, ?)",
+        params: [input.securityEventId, input.userId, "session_logout", input.nowMs, "logout"],
+      },
+    ]),
+  );
 
 export const pruneExpiredWatchLinkCodes = (
   sql: AccountsSql,
@@ -516,14 +528,16 @@ export const pruneExpiredRows = (
   sql: AccountsSql,
   nowMs: number,
 ): Effect.Effect<void, AccountsStoreError> =>
-  sql.batch([
-    { sql: "DELETE FROM webauthn_challenges WHERE expires_at <= ?", params: [nowMs] },
-    { sql: "DELETE FROM watch_link_codes WHERE expires_at <= ?", params: [nowMs] },
-    {
-      sql: "DELETE FROM rate_limits WHERE window_start <= ?",
-      params: [nowMs - RATE_LIMIT_ROW_MS],
-    },
-  ]);
+  Effect.asVoid(
+    sql.batch([
+      { sql: "DELETE FROM webauthn_challenges WHERE expires_at <= ?", params: [nowMs] },
+      { sql: "DELETE FROM watch_link_codes WHERE expires_at <= ?", params: [nowMs] },
+      {
+        sql: "DELETE FROM rate_limits WHERE window_start <= ?",
+        params: [nowMs - RATE_LIMIT_ROW_MS],
+      },
+    ]),
+  );
 
 /** The rate limit bucket of the passkey checks of a user. The purge of the account deletes it. */
 export const passkeyCheckBucket = (userId: string): string => `passkey-check:user:${userId}`;
@@ -618,7 +632,7 @@ export const claimWatchLinkCode = (
       "FROM watch_link_codes WHERE code = ? AND status = 'pending' AND expires_at > ?";
     const pendingParams = [input.code, input.nowMs];
     const label = input.deviceLabel ?? null;
-    yield* sql.batch([
+    const results = yield* sql.batch([
       {
         sql: `INSERT INTO devices (id, user_id, label, kind, created_at)
               SELECT ?, ?, coalesce(?, device_label), 'watch', ? ${pendingCode}`,
@@ -647,11 +661,13 @@ export const claimWatchLinkCode = (
               WHERE code = ? AND status = 'pending' AND expires_at > ?`,
         params: [input.userId, input.sessionTokenHash, input.sessionToken, ...pendingParams],
       },
+      // Only the claim that won stored its device. Reading inside the batch avoids a post-commit query.
+      {
+        sql: "SELECT label FROM devices WHERE id = ?",
+        params: [input.deviceId],
+      },
     ]);
-    // Only the claim that won stored its device. The watch can already have taken the code.
-    const stored = Arr.head(
-      yield* sql.query("SELECT label FROM devices WHERE id = ?", [input.deviceId]),
-    );
+    const stored = Option.flatMap(Arr.last(results), Arr.head);
     if (Option.isNone(stored)) {
       return null;
     }
@@ -812,22 +828,24 @@ export const revokeNonCurrentAndWatchSessions = (
     readonly nowMs: number;
   },
 ): Effect.Effect<void, AccountsStoreError> =>
-  sql.batch([
-    {
-      sql: `UPDATE sessions
+  Effect.asVoid(
+    sql.batch([
+      {
+        sql: `UPDATE sessions
             SET revoked_at = ?
             WHERE user_id = ?
               AND revoked_at IS NULL
               AND (token_hash != ? OR scope = 'watch')`,
-      params: [input.nowMs, input.userId, input.currentTokenHash],
-    },
-    {
-      sql: "DELETE FROM watch_link_codes WHERE user_id = ?",
-      params: [input.userId],
-    },
-    {
-      sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+        params: [input.nowMs, input.userId, input.currentTokenHash],
+      },
+      {
+        sql: "DELETE FROM watch_link_codes WHERE user_id = ?",
+        params: [input.userId],
+      },
+      {
+        sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
             VALUES (?, ?, 'account_deletion_scheduled', ?, 'revoked_non_current_and_watch')`,
-      params: [input.securityEventId, input.userId, input.nowMs],
-    },
-  ]);
+        params: [input.securityEventId, input.userId, input.nowMs],
+      },
+    ]),
+  );

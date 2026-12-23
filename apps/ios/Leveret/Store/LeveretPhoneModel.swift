@@ -755,7 +755,7 @@ final class LeveretPhoneModel {
         switch error as? PasskeyServiceError {
         case .unauthorized: "The server refused the passkey."
         case let .rejected(text): text
-        case .rateLimited: "Too many requests. Wait a minute."
+        case .rateLimited: "Too many requests. Try again later."
         case let .unavailable(text): text
         case nil: error.localizedDescription
         }

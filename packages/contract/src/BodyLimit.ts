@@ -14,7 +14,11 @@ export const MAX_AUTH_BODY_BYTES = 64 * KIB;
 /** The other documents. The largest is a change of 200 scheduled runs with a workout each. */
 export const MAX_DOCUMENT_BODY_BYTES = 8 * MIB;
 
-/** The upload of runs. The web sends at most 24 MiB of files in one import, as base64 text. */
+/**
+ * The upload of runs. One Strava import batch carries at most
+ * `MAX_STRAVA_BATCH_BASE64_LENGTH` (32 MiB of base64 text, about 24 MiB of
+ * raw files), leaving headroom for JSON fields and framing under 40 MiB.
+ */
 export const MAX_UPLOAD_BODY_BYTES = 40 * MIB;
 
 /** The limit in bytes for `path`, the path of the API without a query. */

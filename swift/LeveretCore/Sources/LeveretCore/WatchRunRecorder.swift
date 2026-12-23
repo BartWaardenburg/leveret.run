@@ -341,12 +341,14 @@ public struct WatchRunRecorder: Sendable {
     /// Returns the end and the start of a lap when the runner pressed the button in a run without steps.
     ///
     /// The first lap opens with the first sample. That start gives no event, because a run without a press has no laps.
+    /// Manual laps stop once the open lap would reach ``RecordingCodec/maxStepEvents`` at finish, so the final lap
+    /// stays open for the rest of the run and the server accepts the recording.
     private mutating func lapEvents(for sample: WatchRunSample, second: Int) -> [StepEvent] {
         guard let openStep else {
             openStep(index: 0, at: second, sample: sample)
             return []
         }
-        guard sample.buttonPressed else { return [] }
+        guard sample.buttonPressed, stepEvents.count + 1 < RecordingCodec.maxStepEvents else { return [] }
         let index = openStep.index
         return [
             .stepCompleted(stepIndex: index, stepName: Self.lap(index).name, elapsedSec: sample.elapsedSec),
@@ -402,7 +404,9 @@ public struct WatchRunRecorder: Sendable {
     }
 
     private mutating func closeStep(index: Int, endedAtSec: Int, endDistanceM: Double) {
-        guard let open = openStep, open.index == index, steps.isEmpty || steps.indices.contains(index) else { return }
+        guard let open = openStep, open.index == index, steps.isEmpty || steps.indices.contains(index),
+              stepEvents.count < RecordingCodec.maxStepEvents
+        else { return }
         openStep = nil
         let step = steps.isEmpty ? Self.lap(index) : steps[index]
         let summary = WatchStepSummary(

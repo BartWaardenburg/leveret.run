@@ -5,11 +5,16 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { maxBodyBytes } from "@leveret/contract/BodyLimit";
 import { MAX_RECORDING_BASE64_LENGTH } from "@leveret/contract/Recording";
-import { MAX_FIT_BASE64_LENGTH } from "@leveret/contract/Runs";
+import {
+  ImportStravaRequest,
+  MAX_FIT_BASE64_LENGTH,
+  MAX_STRAVA_BATCH_BASE64_LENGTH,
+} from "@leveret/contract/Runs";
 import { MAX_WORKOUT_BYTES } from "@leveret/contract/Workouts";
 import { AccountsStoreError, pruneExpiredRows } from "../src/auth/store.ts";
 import { openSessionApi, START_MS, type SessionApi } from "./support/sessions.ts";
@@ -119,6 +124,33 @@ describe("the claim of a watch code", () => {
       expect(yield* countOf(api, "devices")).toBe(1);
     }).pipe(Effect.scoped),
   );
+
+  it.effect("reads the claimed device label inside the batch without a post-commit query", () =>
+    Effect.gen(function* () {
+      const api = yield* openSessionApi({
+        sql: (sql) => ({
+          ...sql,
+          query: (statement, params) =>
+            Str.includes("FROM devices")(statement)
+              ? Effect.fail(
+                  new AccountsStoreError({
+                    operation: "query",
+                    message: "Post-commit device query must not run.",
+                  }),
+                )
+              : sql.query(statement, params),
+        }),
+      });
+      const { code, pollSecret } = yield* api.auth.createWatchCode("Watch");
+      const claimed = yield* api.auth.claimWatchCode({
+        userId: "user-1",
+        code,
+        deviceLabel: undefined,
+      });
+      expect(claimed.deviceLabel).toBe("Watch");
+      expect((yield* api.auth.pollWatchCode({ code, pollSecret })).status).toBe("claimed");
+    }).pipe(Effect.scoped),
+  );
 });
 
 describe("the size of a body", () => {
@@ -152,8 +184,33 @@ describe("the size of a body", () => {
   it("leaves room for the largest upload of each client", () => {
     expect(maxBodyBytes("/runs/run-1/recording")).toBeGreaterThan(MAX_RECORDING_BASE64_LENGTH);
     expect(maxBodyBytes("/imports/fit")).toBeGreaterThan(MAX_FIT_BASE64_LENGTH);
-    // The web sends at most 24 MiB of files in one import.
-    expect(maxBodyBytes("/imports/strava")).toBeGreaterThan((24 * 1024 * 1024 * 4) / 3);
+    expect(maxBodyBytes("/imports/strava")).toBeGreaterThan(MAX_STRAVA_BATCH_BASE64_LENGTH);
     expect(maxBodyBytes("/plan")).toBeGreaterThan(200 * MAX_WORKOUT_BYTES);
   });
+
+  it.effect("enforces the aggregate base64 limit on Strava import batches", () =>
+    Effect.gen(function* () {
+      const decode = Schema.decodeUnknownEffect(ImportStravaRequest);
+      const half = Str.repeat(MAX_STRAVA_BATCH_BASE64_LENGTH / 2)("A");
+      const atLimit = yield* Effect.result(
+        decode({
+          activities: [
+            { path: "activities/1.fit", dataBase64: half },
+            { path: "activities/2.fit", dataBase64: half },
+          ],
+        }),
+      );
+      expect(atLimit._tag).toBe("Success");
+      const overLimit = yield* Effect.result(
+        decode({
+          activities: [
+            { path: "activities/1.fit", dataBase64: half },
+            { path: "activities/2.fit", dataBase64: half },
+            { path: "activities/3.fit", dataBase64: "AAAA" },
+          ],
+        }),
+      );
+      expect(overLimit._tag).toBe("Failure");
+    }),
+  );
 });

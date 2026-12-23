@@ -3,6 +3,7 @@
  * Every error uses `Schema.TaggedError` with a `@leveret/contract/` tag
  * and an explicit HTTP status annotation.
  */
+import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as Schema from "effect/Schema";
 
 /** Authentication is missing, expired, or revoked (401). */
@@ -99,6 +100,24 @@ export class ConflictError extends Schema.TaggedError<ConflictError>()(
     httpApiStatus: 409,
   },
 ) {}
+
+/** Request body exceeded the size limit for this path (413). */
+export class PayloadTooLargeError extends Schema.TaggedError<PayloadTooLargeError>()(
+  "@leveret/contract/PayloadTooLargeError",
+  {},
+  {
+    identifier: "PayloadTooLargeError",
+    description: "Request body exceeded the size limit for this path.",
+    httpApiStatus: 413,
+  },
+) {}
+
+/** Empty-body 413 response produced by the request body size limit middleware. */
+export const PayloadTooLargeNoContent = PayloadTooLargeError.pipe(
+  HttpApiSchema.asNoContent({
+    decode: () => new PayloadTooLargeError({}),
+  }),
+);
 
 /** Caller exceeded the rate limit for this endpoint (429). */
 export class TooManyRequestsError extends Schema.TaggedError<TooManyRequestsError>()(

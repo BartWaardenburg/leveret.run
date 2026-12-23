@@ -99,7 +99,8 @@ export const MAX_DECOMPRESSED_RECORDING_BYTES = 16 * 1024 * 1024;
 /**
  * The most step events that a recording can hold. A workout has at most 200
  * steps, and the other events are laps that the runner makes with a button.
- * Each event can read all samples, so the number limits the work.
+ * Each event can read all samples, so the number limits the work. Matches
+ * `RecordingCodec.maxStepEvents` in `swift/LeveretCore`.
  */
 export const MAX_STEP_EVENTS = 2000;
 

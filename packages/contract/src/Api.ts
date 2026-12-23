@@ -46,6 +46,7 @@ import {
   InternalError,
   NotFoundError,
   PasskeyCheckRequired,
+  PayloadTooLargeNoContent,
   PlanRefusedError,
   TooManyRequestsError,
   Unauthorized,
@@ -137,14 +138,20 @@ export class AuthGroup extends HttpApiGroup.make("auth")
     HttpApiEndpoint.post("registerOptions", "/auth/passkey/register/options", {
       payload: PasskeyRegisterOptionsRequest,
       success: PasskeyRegisterOptionsResponse,
-      error: [BadRequestError, TooManyRequestsError, InternalError],
+      error: [BadRequestError, PayloadTooLargeNoContent, TooManyRequestsError, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.post("registerVerify", "/auth/passkey/register/verify", {
       payload: PasskeyRegisterVerifyRequest,
       success: AuthSessionResponse,
-      error: [BadRequestError, Unauthorized, TooManyRequestsError, InternalError],
+      error: [
+        BadRequestError,
+        Unauthorized,
+        PayloadTooLargeNoContent,
+        TooManyRequestsError,
+        InternalError,
+      ],
     }),
   )
   .add(
@@ -157,7 +164,13 @@ export class AuthGroup extends HttpApiGroup.make("auth")
     HttpApiEndpoint.post("loginVerify", "/auth/passkey/login/verify", {
       payload: PasskeyLoginVerifyRequest,
       success: AuthSessionResponse,
-      error: [BadRequestError, Unauthorized, TooManyRequestsError, InternalError],
+      error: [
+        BadRequestError,
+        Unauthorized,
+        PayloadTooLargeNoContent,
+        TooManyRequestsError,
+        InternalError,
+      ],
     }),
   )
   .add(
@@ -182,7 +195,14 @@ export class AuthGroup extends HttpApiGroup.make("auth")
     HttpApiEndpoint.post("checkVerify", "/auth/passkey/check/verify", {
       payload: PasskeyCheckVerifyRequest,
       success: PasskeyCheckVerifyResponse,
-      error: [BadRequestError, Unauthorized, ForbiddenError, TooManyRequestsError, InternalError],
+      error: [
+        BadRequestError,
+        Unauthorized,
+        ForbiddenError,
+        PayloadTooLargeNoContent,
+        TooManyRequestsError,
+        InternalError,
+      ],
     }).middleware(SessionAuth),
   )
   .add(
@@ -195,21 +215,28 @@ export class AuthGroup extends HttpApiGroup.make("auth")
     HttpApiEndpoint.post("watchCode", "/auth/watch/code", {
       payload: WatchCodeRequest,
       success: WatchCodeResponse,
-      error: [BadRequestError, TooManyRequestsError, InternalError],
+      error: [BadRequestError, PayloadTooLargeNoContent, TooManyRequestsError, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.post("watchClaim", "/auth/watch/claim", {
       payload: WatchClaimRequest,
       success: WatchClaimResponse,
-      error: [BadRequestError, Unauthorized, ForbiddenError, TooManyRequestsError, InternalError],
+      error: [
+        BadRequestError,
+        Unauthorized,
+        ForbiddenError,
+        PayloadTooLargeNoContent,
+        TooManyRequestsError,
+        InternalError,
+      ],
     }).middleware(SessionAuth),
   )
   .add(
     HttpApiEndpoint.post("watchPoll", "/auth/watch/poll", {
       payload: WatchPollRequest,
       success: WatchPollResponse,
-      error: [BadRequestError, Unauthorized, InternalError],
+      error: [BadRequestError, Unauthorized, PayloadTooLargeNoContent, InternalError],
     }),
   ) {}
 
@@ -219,14 +246,14 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
     HttpApiEndpoint.post("importFit", "/imports/fit", {
       payload: ImportFitRequest,
       success: ImportFitResponse,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, PayloadTooLargeNoContent, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.post("importStrava", "/imports/strava", {
       payload: ImportStravaRequest,
       success: ImportStravaResponse,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, PayloadTooLargeNoContent, InternalError],
     }),
   )
   .middleware(SessionAuth) {}
@@ -250,7 +277,7 @@ export class RunsGroup extends HttpApiGroup.make("runs")
       params: { runId: Schema.NonEmptyString },
       payload: UploadRecordingRequest,
       success: UploadRecordingReceipt,
-      error: [BadRequestError, ConflictError, InternalError],
+      error: [BadRequestError, ConflictError, PayloadTooLargeNoContent, InternalError],
     }),
   )
   .add(
@@ -271,7 +298,14 @@ export class RunsGroup extends HttpApiGroup.make("runs")
       params: { runId: Schema.NonEmptyString },
       payload: UpdateRunRequest,
       success: UpdateRunResponse,
-      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        NotFoundError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(
@@ -286,7 +320,14 @@ export class RunsGroup extends HttpApiGroup.make("runs")
       params: { runId: Schema.NonEmptyString },
       payload: TrimRunRequest,
       success: RunDetailDocument,
-      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        NotFoundError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(
@@ -343,7 +384,7 @@ export class WorkoutsGroup extends HttpApiGroup.make("workouts")
     HttpApiEndpoint.post("today", "/workouts/today", {
       payload: TodaySuggestionRequest,
       success: TodaySuggestionDocument,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, PayloadTooLargeNoContent, InternalError],
     }),
   )
   .add(
@@ -351,7 +392,13 @@ export class WorkoutsGroup extends HttpApiGroup.make("workouts")
       params: { workoutId: EntityId },
       payload: PutWorkoutRequest,
       success: WorkoutResponse,
-      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(
@@ -378,7 +425,13 @@ export class ScheduledRunsGroup extends HttpApiGroup.make("scheduledRuns")
       params: { scheduledRunId: EntityId },
       payload: PutScheduledRunRequest,
       success: ScheduledRunResponse,
-      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(
@@ -393,7 +446,13 @@ export class ScheduledRunsGroup extends HttpApiGroup.make("scheduledRuns")
     HttpApiEndpoint.post("batch", "/scheduled-runs/batch", {
       payload: ScheduledRunBatchRequest,
       success: ScheduledRunBatchResponse,
-      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .middleware(SessionAuth) {}
@@ -440,7 +499,13 @@ export class ShoesGroup extends HttpApiGroup.make("shoes")
     HttpApiEndpoint.post("create", "/shoes", {
       payload: CreateShoeRequest,
       success: ShoeResponse,
-      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(
@@ -448,7 +513,13 @@ export class ShoesGroup extends HttpApiGroup.make("shoes")
       params: { shoeId: Schema.NonEmptyString },
       payload: UpdateShoeRequest,
       success: ShoeResponse,
-      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        NotFoundError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .middleware(SessionAuth) {}
@@ -465,21 +536,27 @@ export class RoutesGroup extends HttpApiGroup.make("routes")
     HttpApiEndpoint.post("create", "/routes", {
       payload: CreateRouteRequest,
       success: RouteResponse,
-      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(
     HttpApiEndpoint.post("snap", "/routes/snap", {
       payload: SnapRouteRequest,
       success: SnapRouteResponse,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, PayloadTooLargeNoContent, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.post("elevation", "/routes/elevation", {
       payload: RouteElevationRequest,
       success: RouteElevationResponse,
-      error: [BadRequestError, ForbiddenError, InternalError],
+      error: [BadRequestError, ForbiddenError, PayloadTooLargeNoContent, InternalError],
     }),
   )
   .add(
@@ -493,7 +570,14 @@ export class RoutesGroup extends HttpApiGroup.make("routes")
       params: { routeId: Schema.NonEmptyString },
       payload: UpdateRouteRequest,
       success: RouteResponse,
-      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        NotFoundError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(
@@ -528,7 +612,13 @@ export class StretchesGroup extends HttpApiGroup.make("stretches")
     HttpApiEndpoint.post("create", "/stretches", {
       payload: CreateStretchRequest,
       success: StretchResponse,
-      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(
@@ -536,7 +626,14 @@ export class StretchesGroup extends HttpApiGroup.make("stretches")
       params: { stretchId: Schema.NonEmptyString },
       payload: UpdateStretchRequest,
       success: StretchResponse,
-      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        NotFoundError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(
@@ -561,7 +658,13 @@ export class SettingsGroup extends HttpApiGroup.make("settings")
     HttpApiEndpoint.patch("update", "/settings", {
       payload: UpdateSettingsRequest,
       success: SettingsDocument,
-      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .middleware(SessionAuth) {}
@@ -578,14 +681,27 @@ export class PlanGroup extends HttpApiGroup.make("plan")
     HttpApiEndpoint.put("put", "/plan", {
       payload: PutTrainingPlanRequest,
       success: TrainingPlanDocument,
-      error: [BadRequestError, ForbiddenError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(
     HttpApiEndpoint.post("generate", "/plan/generate", {
       payload: GeneratePlanRequest,
       success: GeneratePlanResponse,
-      error: [BadRequestError, PlanRefusedError, ForbiddenError, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        PlanRefusedError,
+        ForbiddenError,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .middleware(SessionAuth) {}
@@ -660,7 +776,14 @@ export class AccountGroup extends HttpApiGroup.make("account")
     HttpApiEndpoint.post("createMcpToken", "/account/mcp-tokens", {
       payload: CreateMcpTokenRequest,
       success: CreateMcpTokenResponse,
-      error: [BadRequestError, ForbiddenError, PasskeyCheckRequired, ConflictError, InternalError],
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        PasskeyCheckRequired,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
     }),
   )
   .add(

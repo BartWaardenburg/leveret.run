@@ -131,12 +131,16 @@ export default class Api extends Cloudflare.Worker<Api>()(
           .pipe(Effect.asVoid, orStoreError("d1.execute"), Effect.provideContext(context)),
       batch: (statements: ReadonlyArray<AccountsStatement>) =>
         accountsDb
-          .batch(
+          .batch<Readonly<Record<string, unknown>>>(
             Arr.map(statements, (statement) =>
               accountsDb.prepare(statement.sql).bind(...(statement.params ?? [])),
             ),
           )
-          .pipe(Effect.asVoid, orStoreError("d1.batch"), Effect.provideContext(context)),
+          .pipe(
+            Effect.map(Arr.map((result) => result.results)),
+            orStoreError("d1.batch"),
+            Effect.provideContext(context),
+          ),
     });
 
     const listRunObjectsUnder = (

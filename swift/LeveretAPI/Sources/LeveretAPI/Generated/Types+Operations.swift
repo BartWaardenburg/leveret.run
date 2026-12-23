@@ -285,6 +285,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/passkey/register/options/post(auth.registerOptions)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Auth_registerOptions.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/passkey/register/options/post(auth.registerOptions)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Auth_registerOptions.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct TooManyRequests: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/auth/passkey/register/options/POST/responses/429/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -603,6 +638,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/passkey/register/verify/post(auth.registerVerify)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Auth_registerVerify.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/passkey/register/verify/post(auth.registerVerify)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Auth_registerVerify.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -1187,6 +1257,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/passkey/login/verify/post(auth.loginVerify)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Auth_loginVerify.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/passkey/login/verify/post(auth.loginVerify)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Auth_loginVerify.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -2400,6 +2505,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/passkey/check/verify/post(auth.checkVerify)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Auth_checkVerify.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/passkey/check/verify/post(auth.checkVerify)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Auth_checkVerify.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct TooManyRequests: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/auth/passkey/check/verify/POST/responses/429/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -2933,6 +3073,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/watch/code/post(auth.watchCode)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Auth_watchCode.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/watch/code/post(auth.watchCode)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Auth_watchCode.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct TooManyRequests: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/auth/watch/code/POST/responses/429/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -3307,6 +3482,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/watch/claim/post(auth.watchClaim)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Auth_watchClaim.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/watch/claim/post(auth.watchClaim)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Auth_watchClaim.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct TooManyRequests: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/auth/watch/claim/POST/responses/429/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -3625,6 +3835,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "unauthorized",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/watch/poll/post(auth.watchPoll)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Auth_watchPoll.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//auth/watch/poll/post(auth.watchPoll)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Auth_watchPoll.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -3953,6 +4198,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//imports/fit/post(imports.importFit)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Imports_importFit.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//imports/fit/post(imports.importFit)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Imports_importFit.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/imports/fit/POST/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -4271,6 +4551,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//imports/strava/post(imports.importStrava)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Imports_importStrava.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//imports/strava/post(imports.importStrava)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Imports_importStrava.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -4820,6 +5135,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//runs/{runId}/recording/put(runs.uploadRecording)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Runs_uploadRecording.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//runs/{runId}/recording/put(runs.uploadRecording)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Runs_uploadRecording.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -5857,6 +6207,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//runs/{runId}/patch(runs.update)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Runs_update.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//runs/{runId}/patch(runs.update)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Runs_update.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/runs/{runId}/PATCH/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -6623,6 +7008,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//runs/{runId}/trim/post(runs.trim)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Runs_trim.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//runs/{runId}/trim/post(runs.trim)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Runs_trim.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -8467,6 +8887,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//workouts/today/post(workouts.today)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Workouts_today.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//workouts/today/post(workouts.today)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Workouts_today.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/workouts/today/POST/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -8852,6 +9307,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//workouts/{workoutId}/put(workouts.put)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Workouts_put.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//workouts/{workoutId}/put(workouts.put)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Workouts_put.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -10032,6 +10522,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//scheduled-runs/{scheduledRunId}/put(scheduledRuns.put)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.ScheduledRuns_put.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//scheduled-runs/{scheduledRunId}/put(scheduledRuns.put)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.ScheduledRuns_put.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/scheduled-runs/{scheduledRunId}/PUT/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -10798,6 +11323,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//scheduled-runs/batch/post(scheduledRuns.batch)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.ScheduledRuns_batch.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//scheduled-runs/batch/post(scheduledRuns.batch)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.ScheduledRuns_batch.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -12221,6 +12781,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//shoes/post(shoes.create)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Shoes_create.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//shoes/post(shoes.create)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Shoes_create.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/shoes/POST/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -12606,6 +13201,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "notFound",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//shoes/{shoeId}/patch(shoes.update)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Shoes_update.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//shoes/{shoeId}/patch(shoes.update)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Shoes_update.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -13246,6 +13876,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//routes/post(routes.create)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Routes_create.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//routes/post(routes.create)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Routes_create.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/routes/POST/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -13569,6 +14234,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//routes/snap/post(routes.snap)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Routes_snap.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//routes/snap/post(routes.snap)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Routes_snap.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/routes/snap/POST/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -13887,6 +14587,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "forbidden",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//routes/elevation/post(routes.elevation)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Routes_elevation.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//routes/elevation/post(routes.elevation)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Routes_elevation.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -14640,6 +15375,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//routes/{routeId}/patch(routes.update)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Routes_update.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//routes/{routeId}/patch(routes.update)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Routes_update.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -15769,6 +16539,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//stretches/post(stretches.create)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Stretches_create.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//stretches/post(stretches.create)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Stretches_create.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/stretches/POST/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -16205,6 +17010,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//stretches/{stretchId}/patch(stretches.update)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Stretches_update.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//stretches/{stretchId}/patch(stretches.update)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Stretches_update.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -17293,6 +18133,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//settings/patch(settings.update)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Settings_update.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//settings/patch(settings.update)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Settings_update.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/settings/PATCH/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -17928,6 +18803,41 @@ public enum Operations {
                     }
                 }
             }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//plan/put(plan.put)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Plan_put.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//plan/put(plan.put)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Plan_put.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
+                            response: self
+                        )
+                    }
+                }
+            }
             public struct InternalServerError: Sendable, Hashable {
                 /// - Remark: Generated from `#/paths/plan/PUT/responses/500/content`.
                 @frozen public enum Body: Sendable, Hashable {
@@ -18342,6 +19252,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//plan/generate/post(plan.generate)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Plan_generate.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//plan/generate/post(plan.generate)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Plan_generate.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
@@ -21593,6 +22538,41 @@ public enum Operations {
                     default:
                         try throwUnexpectedResponseStatus(
                             expectedStatus: "conflict",
+                            response: self
+                        )
+                    }
+                }
+            }
+            public struct ContentTooLarge: Sendable, Hashable {
+                /// Creates a new `ContentTooLarge`.
+                public init() {}
+            }
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//account/mcp-tokens/post(account.createMcpToken)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            case contentTooLarge(Operations.Account_createMcpToken.Output.ContentTooLarge)
+            /// Request body exceeded the size limit for this path.
+            ///
+            /// - Remark: Generated from `#/paths//account/mcp-tokens/post(account.createMcpToken)/responses/413`.
+            ///
+            /// HTTP response code: `413 contentTooLarge`.
+            public static var contentTooLarge: Self {
+                .contentTooLarge(.init())
+            }
+            /// The associated value of the enum case if `self` is `.contentTooLarge`.
+            ///
+            /// - Throws: An error if `self` is not `.contentTooLarge`.
+            /// - SeeAlso: `.contentTooLarge`.
+            public var contentTooLarge: Operations.Account_createMcpToken.Output.ContentTooLarge {
+                get throws {
+                    switch self {
+                    case let .contentTooLarge(response):
+                        return response
+                    default:
+                        try throwUnexpectedResponseStatus(
+                            expectedStatus: "contentTooLarge",
                             response: self
                         )
                     }
