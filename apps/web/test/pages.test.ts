@@ -575,31 +575,36 @@ describe("the API proxy", () => {
     }),
   );
 
-  it.effect.each(["/auth/passkey/register/verify", "/auth/passkey/login/verify"])(
-    "keeps the session token of %s from the browser and passes the cookie",
-    (path) =>
-      Effect.gen(function* () {
-        const api = apiRoutes({
-          [path]: {
-            status: 200,
-            body: { userId: "user-1", deviceId: "device-1", sessionToken: "secret", expiresAt: 1 },
-            headers: { "set-cookie": "leveret_session=secret; Path=/; HttpOnly; SameSite=Lax" },
-          },
-        });
-        const response = yield* send(`/api${path}`, api.layer, {
-          method: "POST",
-          headers: { "content-type": "application/json", origin: "http://localhost" },
-          body: '{"challengeId":"c1","response":{"id":"x"}}',
-        });
-        expect(response.status).toBe(200);
-        expect(response.contentType).toContain("application/json");
-        expect(response.setCookie).toStrictEqual([
-          "leveret_session=secret; Path=/; HttpOnly; SameSite=Lax",
-        ]);
-        expect(response.body).not.toContain("sessionToken");
-        expect(response.body).not.toContain("secret");
-        expect(response.body).toBe('{"userId":"user-1","deviceId":"device-1","expiresAt":1}');
-      }),
+  it.effect.each([
+    "/auth/passkey/register/verify",
+    "/auth/passkey/login/verify",
+    "/AUTH/passkey/register/verify",
+    "//auth/passkey/login/verify",
+    "/auth/passkey/login/verify/",
+    "/auth/passkey/register/verify;v=1",
+  ])("keeps the session token of %s from the browser and passes the cookie", (path) =>
+    Effect.gen(function* () {
+      const api = apiRoutes({
+        [path]: {
+          status: 200,
+          body: { userId: "user-1", deviceId: "device-1", sessionToken: "secret", expiresAt: 1 },
+          headers: { "set-cookie": "leveret_session=secret; Path=/; HttpOnly; SameSite=Lax" },
+        },
+      });
+      const response = yield* send(`/api${path}`, api.layer, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost" },
+        body: '{"challengeId":"c1","response":{"id":"x"}}',
+      });
+      expect(response.status).toBe(200);
+      expect(response.contentType).toContain("application/json");
+      expect(response.setCookie).toStrictEqual([
+        "leveret_session=secret; Path=/; HttpOnly; SameSite=Lax",
+      ]);
+      expect(response.body).not.toContain("sessionToken");
+      expect(response.body).not.toContain("secret");
+      expect(response.body).toBe('{"userId":"user-1","deviceId":"device-1","expiresAt":1}');
+    }),
   );
 
   it.effect("passes a failed session check through unchanged", () =>

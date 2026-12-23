@@ -25,46 +25,65 @@ export const MAX_UPLOAD_BODY_BYTES = 40 * MIB;
 
 const decodePath = Option.liftThrowable(decodeURIComponent);
 
-const UPLOAD_RECORDING_PATH = /^\/runs\/[^/]+\/recording$/u;
+/**
+ * Splits a request path on raw `/` boundaries before decoding each segment,
+ * preserving encoded slashes inside route parameters (such as `:runId`).
+ * Drops semicolon path parameters, resolves dot segments, collapses empty
+ * segments, and lowercases each segment. Malformed percent-encoding returns
+ * `Option.none()`.
+ */
+const canonicalSegments = (path: string): Option.Option<ReadonlyArray<string>> => {
+  const [withoutQuery] = Str.split(/[?#]/u)(path);
+  const segments: Array<string> = [];
+  for (const rawSegment of Str.split("/")(withoutQuery)) {
+    const decoded = decodePath(rawSegment);
+    if (Option.isNone(decoded)) {
+      return Option.none();
+    }
+    const [segment] = Str.split(";")(Str.toLowerCase(decoded.value));
+    if (segment === "" || segment === ".") {
+      continue;
+    }
+    if (segment === "..") {
+      segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+  return Option.some(segments);
+};
+
+const joinCanonical = (segments: ReadonlyArray<string>): string =>
+  Str.replace(/\/{2,}/gu, "/")(`/${Arr.join(segments, "/")}`);
 
 /**
  * Canonicalizes an API request path for limit and route checks. It strips
- * query and fragment parts, percent-decodes once, drops semicolon path
- * parameters, resolves dot segments, collapses duplicate and trailing slashes,
- * and lowercases the result. Malformed percent-encoding returns `Option.none()`.
+ * query and fragment parts, percent-decodes each segment once, drops semicolon
+ * path parameters, resolves dot segments, collapses duplicate and trailing
+ * slashes, and lowercases the result. Malformed percent-encoding returns
+ * `Option.none()`.
  */
-export const canonicalApiPath = (path: string): Option.Option<string> => {
-  const [withoutQuery] = Str.split(/[?#]/u)(path);
-  return Option.map(decodePath(withoutQuery), (decoded) => {
-    const segments: Array<string> = [];
-    for (const rawSegment of Str.split("/")(Str.toLowerCase(decoded))) {
-      const [segment] = Str.split(";")(rawSegment);
-      if (segment === "" || segment === ".") {
-        continue;
-      }
-      if (segment === "..") {
-        segments.pop();
-        continue;
-      }
-      segments.push(segment);
-    }
-    return `/${Arr.join(segments, "/")}`;
-  });
-};
+export const canonicalApiPath = (path: string): Option.Option<string> =>
+  Option.map(canonicalSegments(path), joinCanonical);
 
 /**
  * The limit in bytes for `path`, the request path of the API with or without a
  * query. Malformed percent-encoding fails closed to `MAX_AUTH_BODY_BYTES`.
  */
 export const maxBodyBytes = (path: string): number =>
-  Option.match(canonicalApiPath(path), {
+  Option.match(canonicalSegments(path), {
     onNone: () => MAX_AUTH_BODY_BYTES,
-    onSome: (canonical) => {
+    onSome: (segments) => {
+      const canonical = joinCanonical(segments);
       if (canonical === "/auth" || Str.startsWith("/auth/")(canonical)) {
         return MAX_AUTH_BODY_BYTES;
       }
-      return Str.startsWith("/imports/")(canonical) || UPLOAD_RECORDING_PATH.test(canonical)
-        ? MAX_UPLOAD_BODY_BYTES
-        : MAX_DOCUMENT_BODY_BYTES;
+      if (
+        Str.startsWith("/imports/")(canonical) ||
+        (segments.length === 3 && segments[0] === "runs" && segments[2] === "recording")
+      ) {
+        return MAX_UPLOAD_BODY_BYTES;
+      }
+      return MAX_DOCUMENT_BODY_BYTES;
     },
   });

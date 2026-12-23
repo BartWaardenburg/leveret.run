@@ -51,6 +51,9 @@ describe("maxBodyBytes", () => {
       "/RUNS/run-1/RECORDING/",
       "/runs/1/recording;v=1",
       "/runs/1/recording?foo=1",
+      "/runs/club%2f2026/recording",
+      "//runs/club%2F2026/recording/",
+      "/runs/club%2f2026/recording;v=1",
     ]) {
       expect(maxBodyBytes(path), path).toBe(MAX_UPLOAD_BODY_BYTES);
     }
@@ -60,6 +63,7 @@ describe("maxBodyBytes", () => {
     for (const path of [
       "/plan",
       "/runs/1",
+      "/runs/club/2026/recording",
       "/runs/1/recording/../other",
       "/recording",
       "/plan/recording",
