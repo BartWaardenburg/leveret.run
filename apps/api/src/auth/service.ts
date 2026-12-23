@@ -6,7 +6,7 @@ import type { AccountSession } from "@leveret/contract/Account";
 import { type SessionScope, WebAuthnJsonObject } from "@leveret/contract/Auth";
 import {
   BadRequestError,
-  InternalError,
+  type InternalError,
   NotFoundError,
   TooManyRequestsError,
   Unauthorized,
@@ -23,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { describeError, orInternal } from "../errors/internalError.ts";
 import type { WebAuthnConfig } from "./config.ts";
 import {
   bytesToBase64Url,
@@ -141,12 +142,7 @@ const toWebAuthnRecord = (
   value: unknown,
 ): Effect.Effect<Readonly<Record<string, unknown>>, InternalError> =>
   Schema.decodeUnknownEffect(WebAuthnJsonObject)(stripUndefined(value)).pipe(
-    Effect.mapError(
-      (error) =>
-        new InternalError({
-          message: `Failed to serialize WebAuthn options: ${String(error)}`,
-        }),
-    ),
+    orInternal("auth.webAuthnOptions"),
   );
 
 export interface PasskeyAuthService {
@@ -267,9 +263,6 @@ export interface PasskeyAuthService {
   ) => Effect.Effect<void, InternalError>;
 }
 
-const mapStoreError = (error: unknown): InternalError =>
-  new InternalError({ message: String(error) });
-
 const filterValidTransports = (raw: ReadonlyArray<string>): Array<typeof TransportLiteral.Type> => {
   const out: Array<typeof TransportLiteral.Type> = [];
   for (const item of raw) {
@@ -283,6 +276,13 @@ const filterValidTransports = (raw: ReadonlyArray<string>): Array<typeof Transpo
 
 const refusedPasskey = (): BadRequestError =>
   new BadRequestError({ message: "The passkey was not accepted." });
+
+/** The error of a passkey answer that does not decode. The log gets the paths of the wrong parts, without values. */
+const unreadablePasskeyAnswer = (error: unknown): Effect.Effect<never, BadRequestError> =>
+  Effect.andThen(
+    Effect.logWarning("A passkey answer does not decode", { cause: describeError(error) }),
+    Effect.fail(new BadRequestError({ message: "The passkey answer is not valid. Try again." })),
+  );
 
 /** Runs work that the answer of the request does not wait for. */
 type RunInBackground = (work: Effect.Effect<void>) => Effect.Effect<void>;
@@ -324,24 +324,17 @@ export const makePasskeyAuthService = (
     Effect.gen(function* () {
       const parsedResponse = yield* Schema.decodeUnknownEffect(AuthenticationCredentialSchema)(
         response,
-      ).pipe(
-        Effect.mapError(
-          (error) =>
-            new BadRequestError({
-              message: `Invalid WebAuthn authentication response: ${String(error)}`,
-            }),
-        ),
-      );
+      ).pipe(Effect.catch(unreadablePasskeyAnswer));
 
       const passkey = yield* findPasskeyById(sql, parsedResponse.id).pipe(
-        Effect.mapError(mapStoreError),
+        orInternal("auth.verifyAssertion"),
       );
       if (passkey === null) {
         return yield* new Unauthorized({ message: "Passkey authentication failed." });
       }
 
       const publicKeyBytes = yield* decodeBase64Bytes(passkey.publicKey).pipe(
-        Effect.mapError(mapStoreError),
+        orInternal("auth.verifyAssertion"),
       );
 
       const verification = yield* Effect.tryPromise({
@@ -404,7 +397,7 @@ export const makePasskeyAuthService = (
       windowMs: CHECK_RATE_LIMIT_WINDOW_MS,
       maxRequests: CHECK_MAX_REQUESTS_PER_WINDOW,
     }).pipe(
-      Effect.mapError(mapStoreError),
+      orInternal("auth.limitChecks"),
       Effect.flatMap((allowed) =>
         allowed
           ? Effect.void
@@ -426,22 +419,20 @@ export const makePasskeyAuthService = (
         const userIdBuf = new Uint8Array(new ArrayBuffer(userIdBytes.byteLength));
         userIdBuf.set(userIdBytes);
 
-        const options = yield* Effect.tryPromise({
-          try: () =>
-            generateRegistrationOptions({
-              rpName: config.rpName,
-              rpID: config.rpId,
-              userName: deviceLabel ?? "runner",
-              userID: userIdBuf,
-              userDisplayName: deviceLabel ?? "Leveret Runner",
-              attestationType: "none",
-              authenticatorSelection: {
-                residentKey: "preferred",
-                userVerification: "preferred",
-              },
-            }),
-          catch: (error) => new InternalError({ message: String(error) }),
-        });
+        const options = yield* Effect.tryPromise(() =>
+          generateRegistrationOptions({
+            rpName: config.rpName,
+            rpID: config.rpId,
+            userName: deviceLabel ?? "runner",
+            userID: userIdBuf,
+            userDisplayName: deviceLabel ?? "Leveret Runner",
+            attestationType: "none",
+            authenticatorSelection: {
+              residentKey: "preferred",
+              userVerification: "preferred",
+            },
+          }),
+        ).pipe(orInternal("auth.beginRegister"));
 
         yield* insertChallenge(sql, {
           id: challengeId,
@@ -449,7 +440,7 @@ export const makePasskeyAuthService = (
           kind: "register",
           userId,
           expiresAt: nowMs + CHALLENGE_TTL_MS,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.beginRegister"));
 
         const record = yield* toWebAuthnRecord(options);
         return { challengeId, options: record };
@@ -459,7 +450,7 @@ export const makePasskeyAuthService = (
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
         const challenge = yield* consumeChallenge(sql, input.challengeId, "register", nowMs).pipe(
-          Effect.mapError(mapStoreError),
+          orInternal("auth.completeRegister"),
         );
         if (challenge === null || challenge.user_id === null) {
           return yield* new Unauthorized({
@@ -469,14 +460,7 @@ export const makePasskeyAuthService = (
 
         const parsedResponse = yield* Schema.decodeUnknownEffect(RegistrationCredentialSchema)(
           input.response,
-        ).pipe(
-          Effect.mapError(
-            (error) =>
-              new BadRequestError({
-                message: `Invalid WebAuthn registration response: ${String(error)}`,
-              }),
-          ),
-        );
+        ).pipe(Effect.catch(unreadablePasskeyAnswer));
 
         const verification = yield* Effect.tryPromise({
           try: () =>
@@ -525,7 +509,9 @@ export const makePasskeyAuthService = (
         const publicKeyB64u = bytesToBase64Url(credential.publicKey);
         const transports = credential.transports ?? [];
         const sessionToken = randomToken(32);
-        const tokenHash = yield* sha256HexString(sessionToken).pipe(Effect.mapError(mapStoreError));
+        const tokenHash = yield* sha256HexString(sessionToken).pipe(
+          orInternal("auth.completeRegister"),
+        );
         const expiresAt = sessionEnd("full", nowMs, nowMs);
 
         yield* completeRegistrationBatch(sql, {
@@ -541,7 +527,7 @@ export const makePasskeyAuthService = (
           expiresAt,
           securityEventId: randomId(),
           nowMs,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.completeRegister"));
 
         return { userId, deviceId, sessionToken, expiresAt };
       }),
@@ -549,14 +535,12 @@ export const makePasskeyAuthService = (
     beginLogin: Effect.gen(function* () {
       const nowMs = yield* Clock.currentTimeMillis;
       const challengeId = randomId();
-      const options = yield* Effect.tryPromise({
-        try: () =>
-          generateAuthenticationOptions({
-            rpID: config.rpId,
-            userVerification: "preferred",
-          }),
-        catch: (error) => new InternalError({ message: String(error) }),
-      });
+      const options = yield* Effect.tryPromise(() =>
+        generateAuthenticationOptions({
+          rpID: config.rpId,
+          userVerification: "preferred",
+        }),
+      ).pipe(orInternal("auth.beginLogin"));
 
       yield* insertChallenge(sql, {
         id: challengeId,
@@ -564,7 +548,7 @@ export const makePasskeyAuthService = (
         kind: "login",
         userId: null,
         expiresAt: nowMs + CHALLENGE_TTL_MS,
-      }).pipe(Effect.mapError(mapStoreError));
+      }).pipe(orInternal("auth.beginLogin"));
 
       const record = yield* toWebAuthnRecord(options);
       return { challengeId, options: record };
@@ -574,7 +558,7 @@ export const makePasskeyAuthService = (
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
         const challenge = yield* consumeChallenge(sql, input.challengeId, "login", nowMs).pipe(
-          Effect.mapError(mapStoreError),
+          orInternal("auth.completeLogin"),
         );
         if (challenge === null) {
           return yield* new Unauthorized({ message: "Login challenge is invalid or expired." });
@@ -588,7 +572,9 @@ export const makePasskeyAuthService = (
         const deviceId = randomId();
         const deviceLabel = input.deviceLabel ?? passkey.deviceLabel;
         const sessionToken = randomToken(32);
-        const tokenHash = yield* sha256HexString(sessionToken).pipe(Effect.mapError(mapStoreError));
+        const tokenHash = yield* sha256HexString(sessionToken).pipe(
+          orInternal("auth.completeLogin"),
+        );
         const expiresAt = sessionEnd("full", nowMs, nowMs);
 
         yield* completeLoginBatch(sql, {
@@ -603,7 +589,7 @@ export const makePasskeyAuthService = (
           passkeyCheckedAt: countsAsCheck(passkey, userVerified) ? nowMs : null,
           securityEventId: randomId(),
           nowMs,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.completeLogin"));
 
         return { userId: passkey.userId, deviceId, sessionToken, expiresAt };
       }),
@@ -613,12 +599,10 @@ export const makePasskeyAuthService = (
         if (token === "") {
           return yield* new Unauthorized({ message: "Missing session credentials." });
         }
-        const tokenHash = yield* sha256HexString(token).pipe(
-          Effect.mapError(() => new InternalError({ message: "Failed to hash session token." })),
-        );
+        const tokenHash = yield* sha256HexString(token).pipe(orInternal("auth.verifySessionToken"));
         const nowMs = yield* Clock.currentTimeMillis;
         const session = yield* findActiveSession(sql, tokenHash, nowMs).pipe(
-          Effect.mapError(mapStoreError),
+          orInternal("auth.verifySessionToken"),
         );
         if (session === null) {
           return yield* new Unauthorized({ message: "Session is invalid, expired, or revoked." });
@@ -643,23 +627,21 @@ export const makePasskeyAuthService = (
         const nowMs = yield* Clock.currentTimeMillis;
         yield* limitChecks(userId, nowMs);
         const passkeys = yield* listPasskeyDescriptors(sql, userId).pipe(
-          Effect.mapError(mapStoreError),
+          orInternal("auth.beginCheck"),
         );
-        const options = yield* Effect.tryPromise({
-          try: () =>
-            generateAuthenticationOptions({
-              rpID: config.rpId,
-              // One key without a PIN among the passkeys must still be able to answer.
-              userVerification: Arr.every(passkeys, ({ hasVerifiedUser }) => hasVerifiedUser)
-                ? "required"
-                : "preferred",
-              allowCredentials: Arr.map(passkeys, ({ id, transports }) => ({
-                id,
-                transports: filterValidTransports(transports),
-              })),
-            }),
-          catch: mapStoreError,
-        });
+        const options = yield* Effect.tryPromise(() =>
+          generateAuthenticationOptions({
+            rpID: config.rpId,
+            // One key without a PIN among the passkeys must still be able to answer.
+            userVerification: Arr.every(passkeys, ({ hasVerifiedUser }) => hasVerifiedUser)
+              ? "required"
+              : "preferred",
+            allowCredentials: Arr.map(passkeys, ({ id, transports }) => ({
+              id,
+              transports: filterValidTransports(transports),
+            })),
+          }),
+        ).pipe(orInternal("auth.beginCheck"));
         const challengeId = randomId();
         yield* insertChallenge(sql, {
           id: challengeId,
@@ -668,7 +650,7 @@ export const makePasskeyAuthService = (
           userId,
           tokenHash,
           expiresAt: nowMs + CHALLENGE_TTL_MS,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.beginCheck"));
         return { challengeId, options: yield* toWebAuthnRecord(options) };
       }),
 
@@ -677,7 +659,7 @@ export const makePasskeyAuthService = (
         const nowMs = yield* Clock.currentTimeMillis;
         yield* limitChecks(userId, nowMs);
         const challenge = yield* consumeChallenge(sql, challengeId, "check", nowMs, tokenHash).pipe(
-          Effect.mapError(mapStoreError),
+          orInternal("auth.completeCheck"),
         );
         if (challenge === null) {
           return yield* new BadRequestError({
@@ -705,10 +687,10 @@ export const makePasskeyAuthService = (
           tokenHash,
           securityEventId: randomId(),
           nowMs,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.completeCheck"));
         // The session can end between the start of the request and the write.
         const session = yield* findActiveSession(sql, tokenHash, nowMs).pipe(
-          Effect.mapError(mapStoreError),
+          orInternal("auth.completeCheck"),
         );
         if (session === null) {
           return yield* new Unauthorized({ message: "Session is invalid, expired, or revoked." });
@@ -724,7 +706,7 @@ export const makePasskeyAuthService = (
           securityEventId: randomId(),
           nowMs,
         });
-      }).pipe(Effect.mapError(mapStoreError)),
+      }).pipe(orInternal("auth.logoutSession")),
 
     createWatchCode: (deviceLabel, clientKey) =>
       Effect.gen(function* () {
@@ -734,17 +716,17 @@ export const makePasskeyAuthService = (
           nowMs,
           windowMs: WATCH_RATE_LIMIT_WINDOW_MS,
           maxRequests: WATCH_CODE_MAX_PER_WINDOW,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.createWatchCode"));
         if (!allowed) {
           return yield* new TooManyRequestsError({
             message: "Too many watch pairing code requests. Try again later.",
           });
         }
-        yield* pruneExpiredWatchLinkCodes(sql, nowMs).pipe(Effect.mapError(mapStoreError));
+        yield* pruneExpiredWatchLinkCodes(sql, nowMs).pipe(orInternal("auth.createWatchCode"));
         const code = randomWatchCode();
         const pollSecret = randomToken(32);
         const pollSecretHash = yield* sha256HexString(pollSecret).pipe(
-          Effect.mapError(mapStoreError),
+          orInternal("auth.createWatchCode"),
         );
         const expiresAt = nowMs + WATCH_CODE_TTL_MS;
         yield* insertWatchLinkCode(sql, {
@@ -753,7 +735,7 @@ export const makePasskeyAuthService = (
           deviceLabel: deviceLabel ?? "Apple Watch",
           createdAt: nowMs,
           expiresAt,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.createWatchCode"));
         return { code, pollSecret, expiresAt };
       }),
 
@@ -765,7 +747,7 @@ export const makePasskeyAuthService = (
           nowMs,
           windowMs: WATCH_RATE_LIMIT_WINDOW_MS,
           maxRequests: WATCH_CLAIM_MAX_PER_USER_WINDOW,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.claimWatchCode"));
         if (!userAllowed) {
           return yield* new TooManyRequestsError({
             message: "Too many watch pairing attempts. Try again later.",
@@ -776,13 +758,13 @@ export const makePasskeyAuthService = (
           nowMs,
           windowMs: WATCH_RATE_LIMIT_WINDOW_MS,
           maxRequests: WATCH_CLAIM_MAX_PER_IP_WINDOW,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.claimWatchCode"));
         if (!ipAllowed) {
           return yield* new TooManyRequestsError({
             message: "Too many watch pairing attempts from this address. Try again later.",
           });
         }
-        yield* pruneExpiredWatchLinkCodes(sql, nowMs).pipe(Effect.mapError(mapStoreError));
+        yield* pruneExpiredWatchLinkCodes(sql, nowMs).pipe(orInternal("auth.claimWatchCode"));
         const normalizedCode = Str.toUpperCase(Str.trim(input.code));
         if (normalizedCode.length !== 6) {
           return yield* new BadRequestError({
@@ -792,7 +774,7 @@ export const makePasskeyAuthService = (
         const deviceId = randomId();
         const sessionToken = randomToken(32);
         const sessionTokenHash = yield* sha256HexString(sessionToken).pipe(
-          Effect.mapError(mapStoreError),
+          orInternal("auth.claimWatchCode"),
         );
         const sessionExpiresAt = sessionEnd("watch", nowMs, nowMs);
 
@@ -806,7 +788,7 @@ export const makePasskeyAuthService = (
           sessionExpiresAt,
           securityEventId: randomId(),
           nowMs,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.claimWatchCode"));
 
         if (claimed === null) {
           return yield* new BadRequestError({
@@ -832,13 +814,13 @@ export const makePasskeyAuthService = (
           });
         }
         const pollSecretHash = yield* sha256HexString(input.pollSecret).pipe(
-          Effect.mapError(mapStoreError),
+          orInternal("auth.pollWatchCode"),
         );
         const result = yield* pollWatchLinkCode(sql, {
           code: normalizedCode,
           pollSecretHash,
           nowMs,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.pollWatchCode"));
 
         if (result === null) {
           return yield* new Unauthorized({
@@ -852,7 +834,7 @@ export const makePasskeyAuthService = (
       Effect.gen(function* () {
         const nowMs = yield* Clock.currentTimeMillis;
         const rows = yield* listActiveSessionsForUser(sql, userId, nowMs).pipe(
-          Effect.mapError(mapStoreError),
+          orInternal("auth.listSessions"),
         );
         return Arr.map(rows, (row) => ({
           id: row.deviceId,
@@ -878,7 +860,7 @@ export const makePasskeyAuthService = (
           deviceId: input.sessionId,
           securityEventId: randomId(),
           nowMs,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.revokeSession"));
         if (!revoked) {
           return yield* new NotFoundError({
             message: `Session ${input.sessionId} not found.`,
@@ -894,7 +876,7 @@ export const makePasskeyAuthService = (
           currentTokenHash,
           securityEventId: randomId(),
           nowMs,
-        }).pipe(Effect.mapError(mapStoreError));
+        }).pipe(orInternal("auth.revokeNonCurrentSessionsForDeletion"));
       }),
   };
 };

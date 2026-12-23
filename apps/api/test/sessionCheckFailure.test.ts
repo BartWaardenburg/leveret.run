@@ -49,7 +49,7 @@ describe("the session check", () => {
         expect(answer.status, path).toBe(500);
         expect(yield* Effect.promise(() => answer.json()), path).toStrictEqual({
           _tag: "@leveret/contract/InternalError",
-          message: "@leveret/api/AccountsStoreError: D1 is down",
+          message: "Something went wrong in Leveret. Try again later.",
         });
         expect(answer.headers.getSetCookie(), path).toStrictEqual([]);
       }

@@ -4,6 +4,7 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import { Base64, Base64Url } from "effect/encoding";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -237,6 +238,24 @@ describe("WeatherKit lookup", () => {
       const error = yield* Effect.flip(weather.lookup({ lat: 52.1, lon: 5.1, atMs: RUN_START_MS }));
 
       expect(error.message).toBe("WeatherKit answered 401.");
+    }),
+  );
+
+  it.effect("keeps the position and the token out of the error when no answer comes", () =>
+    Effect.gen(function* () {
+      const key = yield* makeKey;
+      const client = HttpClient.make((request) =>
+        Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({ request, cause: "Network lost." }),
+          }),
+        ),
+      );
+      const kit = makeWeatherKit(configFor(key.pem), client, Effect.succeed(NOW_MS));
+      const error = yield* Effect.flip(kit.lookup({ lat: 52.1, lon: 5.1, atMs: RUN_START_MS }));
+      expect(error.message).toBe(
+        "WeatherKit request failed: HttpClientError: Transport error (GET <url>); cause: Network lost.",
+      );
     }),
   );
 

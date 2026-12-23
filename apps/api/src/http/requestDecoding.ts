@@ -4,6 +4,7 @@
  */
 import { RequestDecoding } from "@leveret/contract/Api";
 import { BadRequestError } from "@leveret/contract/Errors";
+import { RECORDING_TOO_LONG_TEXT } from "@leveret/contract/Recording";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -18,30 +19,34 @@ const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1();
 
 const encodeBadRequest = Schema.encodeEffect(BadRequestError);
 
-/** The parts of the request that are not valid, for example `payload.date`, without their values. */
-const invalidParts = ({ cause, kind }: HttpApiSchemaError): ReadonlyArray<string> =>
-  Arr.dedupe(
-    Arr.map(issuesOf(cause.issue).issues, ({ path = [] }) =>
-      Arr.join(
-        [
-          Str.toLowerCase(kind),
-          ...Arr.map(path, (part) => String(typeof part === "object" ? part.key : part)),
-        ],
-        ".",
-      ),
+/**
+ * The text of a bad request: the parts that are not valid, for example
+ * `payload.date`, without their values. The watch shows the answer to an
+ * upload, so a too long recording has a text for the runner.
+ */
+const textOf = ({ cause, kind }: HttpApiSchemaError): string => {
+  const { issues } = issuesOf(cause.issue);
+  if (Arr.some(issues, ({ message }) => message === RECORDING_TOO_LONG_TEXT)) {
+    return RECORDING_TOO_LONG_TEXT;
+  }
+  const parts = Arr.map(issues, ({ path = [] }) =>
+    Arr.join(
+      [
+        Str.toLowerCase(kind),
+        ...Arr.map(path, (part) => String(typeof part === "object" ? part.key : part)),
+      ],
+      ".",
     ),
   );
+  return `The request is not valid: ${Arr.join(Arr.dedupe(parts), ", ")}.`;
+};
 
 /** Sends a `BadRequestError` for a bad request. A response that does not encode stays a 500. */
 export const requestDecodingLayer: Layer.Layer<RequestDecoding> =
   HttpApiMiddleware.layerSchemaErrorTransform(RequestDecoding, (error) =>
     error.kind === "Body" || error.kind === "ResponseHeaders"
       ? Effect.fail(error)
-      : encodeBadRequest(
-          new BadRequestError({
-            message: `The request is not valid: ${Arr.join(invalidParts(error), ", ")}.`,
-          }),
-        ).pipe(
+      : encodeBadRequest(new BadRequestError({ message: textOf(error) })).pipe(
           Effect.flatMap((body) => HttpServerResponse.json(body, { status: 400 })),
           Effect.orDie,
         ),

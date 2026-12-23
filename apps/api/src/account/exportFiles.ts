@@ -9,7 +9,7 @@ import type {
   ExportedRunFile,
   OversizedRun,
 } from "@leveret/contract/AccountExport";
-import { InternalError, NotFoundError } from "@leveret/contract/Errors";
+import { type InternalError, NotFoundError } from "@leveret/contract/Errors";
 import { sha256Hex } from "@leveret/ingest/ColumnCodec";
 import {
   makeZip,
@@ -22,7 +22,9 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import { failInternal, orInternal } from "../errors/internalError.ts";
 import type { StoredRunObjects } from "../userStore/runObjects.ts";
 import {
   type FileStatus,
@@ -216,7 +218,7 @@ export const planArchives = (runs: ExportFiles, limits: ArchiveLimits): ArchiveP
 };
 
 const hashOf = (bytes: Uint8Array): Effect.Effect<string, InternalError> =>
-  Effect.mapError(sha256Hex(bytes), (error) => new InternalError({ message: error.message }));
+  sha256Hex(bytes).pipe(orInternal("export.hash"));
 
 /**
  * The ZIP archive of one part. It reads a whole file and checks the hash
@@ -253,7 +255,11 @@ const zipOf = (
       const isIntact = bytes.byteLength === size && (yield* hashOf(bytes)) === file.sha256;
       statuses.set(file.name, isIntact ? "intact" : "damaged");
       return { path: isIntact ? file.name : `${file.name}.damaged`, bytes };
-    }),
+    }).pipe(
+      Effect.tapError(() =>
+        Effect.logError("A file of an export archive cannot be read", { path: file.key }),
+      ),
+    ),
   });
   const files = Arr.flatMap(part, (run) =>
     Arr.flatMap(run.files, (file) =>
@@ -269,9 +275,14 @@ const zipOf = (
       bytes: manifestBytes(part, ({ name }) => statuses.get(name) ?? "missing"),
     })),
   };
-  return Effect.mapError(
-    makeZip<InternalError, never>([...(index === 0 ? [readme] : []), ...files, manifest]),
-    (error) => new InternalError({ message: error.message }),
+  return makeZip<InternalError, never>([...(index === 0 ? [readme] : []), ...files, manifest]).pipe(
+    Effect.map(({ size, stream }) => ({
+      size,
+      stream: Stream.catchTag(stream, "@leveret/ingest/ZipError", (error) =>
+        Stream.fromEffect(failInternal("export.zip", error)),
+      ),
+    })),
+    orInternal("export.zip"),
   );
 };
 

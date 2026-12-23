@@ -22,6 +22,7 @@ import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
+  DecodeRefusal,
   decodeSampleColumnsRaw,
   encodeSampleColumnsRaw,
   type RunSampleColumns,
@@ -39,6 +40,7 @@ export class RecordingCodecError extends Schema.TaggedError<RecordingCodecError>
   {
     operation: Schema.String,
     message: Schema.String,
+    refusal: Schema.optionalKey(DecodeRefusal),
   },
 ) {}
 
@@ -125,6 +127,7 @@ const readStreamWithLimit = (
           return yield* new RecordingCodecError({
             operation: "deflateDecompress",
             message: `Decompressed recording body exceeds ${String(maxBytes)} byte limit.`,
+            refusal: "size",
           });
         }
         chunks.push(next.value);
@@ -156,6 +159,8 @@ const readUint32Le = (bytes: Uint8Array, offset: number): number =>
   0;
 
 const RecordingHeaderJson = Schema.fromJsonString(RecordingHeader);
+
+const JsonText = Schema.fromJsonString(Schema.Unknown);
 
 /** Encodes a `WatchRecording` into the version 1 `LVRR` binary container with SHA-256. */
 export const encodeRecording = (
@@ -252,6 +257,7 @@ const parseContainerHeader = (
       new RecordingCodecError({
         operation: "decodeRecording",
         message: `Unsupported recording version ${String(version)}.`,
+        refusal: "version",
       }),
     );
   }
@@ -294,12 +300,23 @@ export const decodeRecording = (
           message: String(error),
         }),
     });
-    const header = yield* Schema.decodeEffect(RecordingHeaderJson)(headerText).pipe(
+    const headerJson = yield* Schema.decodeEffect(JsonText)(headerText).pipe(
       Effect.mapError(
         (error) =>
           new RecordingCodecError({
             operation: "decodeRecording.header",
             message: String(error),
+          }),
+      ),
+    );
+    // Whole JSON with other fields comes from an app with another format, and not from damage.
+    const header = yield* Schema.decodeUnknownEffect(RecordingHeader)(headerJson).pipe(
+      Effect.mapError(
+        (error) =>
+          new RecordingCodecError({
+            operation: "decodeRecording.header",
+            message: String(error),
+            refusal: "version",
           }),
       ),
     );
@@ -310,10 +327,11 @@ export const decodeRecording = (
 
     const samples = yield* decodeSampleColumnsRaw(rawColumns).pipe(
       Effect.mapError(
-        (error) =>
+        ({ message, refusal }) =>
           new RecordingCodecError({
             operation: "decodeRecording.samples",
-            message: error.message,
+            message,
+            ...(refusal === undefined ? {} : { refusal }),
           }),
       ),
     );

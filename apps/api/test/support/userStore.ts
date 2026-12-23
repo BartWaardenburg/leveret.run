@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Scope from "effect/Scope";
 import { DatabaseSync } from "node:sqlite";
+import { orInternal, orInternalExcept } from "../../src/errors/internalError.ts";
 import type { ApiBackend } from "../../src/http/routes.ts";
 import { noMapTiles } from "../../src/maps/backend.ts";
 import type { PlanBackend } from "../../src/plan/service.ts";
@@ -218,17 +219,21 @@ export const openMemoryStore: Effect.Effect<UserStoreSql, never, Scope.Scope> = 
   makeMemorySql,
 );
 
-const mapStoreError = <A, E>(eff: Effect.Effect<A, E>): Effect.Effect<A, InternalError> =>
-  eff.pipe(Effect.mapError((error) => new InternalError({ message: String(error) })));
+const mapStoreError = orInternal("userStore");
 
-const toPlanFailure = (error: unknown): PlanWriteError | InternalError =>
-  Schema.is(PlanWriteError)(error) ? error : new InternalError({ message: String(error) });
+const orPlanFailure = orInternalExcept(Schema.is(PlanWriteError), "userStore");
 
-const toSettingsFailure = (error: unknown): PlanWriteError | StaleZoneFillError | InternalError =>
-  Schema.is(StaleZoneFillError)(error) ? error : toPlanFailure(error);
+const orSettingsFailure = orInternalExcept(
+  Schema.is(Schema.Union([StaleZoneFillError, PlanWriteError])),
+  "userStore",
+);
 
-const toRecordFailure = (error: unknown): DeletedRunIdError | InternalError =>
-  Schema.is(DeletedRunIdError)(error) ? error : new InternalError({ message: String(error) });
+const orRecordFailure = orInternalExcept(Schema.is(DeletedRunIdError), "userStore");
+
+const orGenerationFailure = orInternalExcept(
+  Schema.is(Schema.Union([PlanRefusedError, PlanWriteError])),
+  "userStore",
+);
 
 /** Sets the time zone and fills the runs without one. Their loads are scaled, not computed. */
 export const setTimeZone = (
@@ -248,20 +253,16 @@ export const makeMemoryPlan = (storeOf: (userId: string) => UserStoreSql): PlanB
   listWorkouts: (userId, includeDeleted) =>
     mapStoreError(listWorkouts(storeOf(userId), includeDeleted)),
   putWorkout: (userId, id, request, nowMs) =>
-    putWorkout(storeOf(userId), id, request, nowMs).pipe(Effect.mapError(toPlanFailure)),
+    putWorkout(storeOf(userId), id, request, nowMs).pipe(orPlanFailure),
   deleteWorkout: (userId, id, baseRevision, nowMs) =>
-    deleteWorkout(storeOf(userId), id, baseRevision, nowMs).pipe(Effect.mapError(toPlanFailure)),
+    deleteWorkout(storeOf(userId), id, baseRevision, nowMs).pipe(orPlanFailure),
   listScheduledRuns: (userId, range) => mapStoreError(listScheduledRuns(storeOf(userId), range)),
   applyScheduledRuns: (userId, operations, nowMs) =>
-    applyScheduledRuns(storeOf(userId), operations, nowMs).pipe(Effect.mapError(toPlanFailure)),
+    applyScheduledRuns(storeOf(userId), operations, nowMs).pipe(orPlanFailure),
   getPlanContext: (userId, nowMs) => mapStoreError(getPlanContext(storeOf(userId), nowMs)),
   getPreparedSource: (userId, nowMs) => mapStoreError(getPreparedSource(storeOf(userId), nowMs)),
   generatePlan: (userId, applyToken, nowMs) =>
-    generatePlan(storeOf(userId), applyToken, nowMs).pipe(
-      Effect.mapError((error) =>
-        Schema.is(PlanRefusedError)(error) ? error : toPlanFailure(error),
-      ),
-    ),
+    generatePlan(storeOf(userId), applyToken, nowMs).pipe(orGenerationFailure),
   suggestForDay: (userId, date, nowMs) =>
     mapStoreError(suggestForDay(storeOf(userId), date, nowMs)),
 });
@@ -340,44 +341,41 @@ export const makeSqliteBackend = (
     releaseUpload: (userId, keys) => mapStoreError(releaseUpload(openStoreOf(userId), keys)),
     forgetFiles: (userId, keys) => mapStoreError(forgetFiles(storeOf(userId), keys)),
     getImportRunId: (userId, baseId) => mapStoreError(getImportRunId(storeOf(userId), baseId)),
-    recordRun: (userId, input) =>
-      commitRun(storeOf(userId), input).pipe(Effect.mapError(toRecordFailure)),
+    recordRun: (userId, input) => commitRun(storeOf(userId), input).pipe(orRecordFailure),
     recordWatchRecording: (userId, input) =>
       mapStoreError(commitWatchRecording(storeOf(userId), input)),
     listRuns: (userId) => mapStoreError(listRuns(storeOf(userId))),
     getRun: (userId, runId) => mapStoreError(getRun(storeOf(userId), runId)),
     updateRun: (userId, runId, patch) =>
-      updateRun(storeOf(userId), runId, patch).pipe(Effect.mapError(toPlanFailure)),
+      updateRun(storeOf(userId), runId, patch).pipe(orPlanFailure),
     deleteRun: (userId, runId) => mapStoreError(deleteRun(storeOf(userId), runId)),
     getFitnessReport: (userId) => mapStoreError(getFitnessReport(storeOf(userId))),
     getPrediction: (userId, nowMs) => mapStoreError(getPrediction(storeOf(userId), nowMs, model)),
     getRecords: (userId, nowMs) => mapStoreError(getRecords(storeOf(userId), nowMs)),
     listShoes: (userId) => mapStoreError(listShoes(storeOf(userId))),
-    createShoe: (userId, id, input) =>
-      createShoe(storeOf(userId), id, input).pipe(Effect.mapError(toPlanFailure)),
+    createShoe: (userId, id, input) => createShoe(storeOf(userId), id, input).pipe(orPlanFailure),
     updateShoe: (userId, shoeId, patch) =>
       mapStoreError(updateShoe(storeOf(userId), shoeId, patch)),
     listRoutes: (userId) => mapStoreError(listRoutes(storeOf(userId))),
-    createRoute: (userId, id, input) =>
-      createRoute(storeOf(userId), id, input).pipe(Effect.mapError(toPlanFailure)),
+    createRoute: (userId, id, input) => createRoute(storeOf(userId), id, input).pipe(orPlanFailure),
     updateRoute: (userId, routeId, input) =>
-      updateRoute(storeOf(userId), routeId, input).pipe(Effect.mapError(toPlanFailure)),
+      updateRoute(storeOf(userId), routeId, input).pipe(orPlanFailure),
     deleteRoute: (userId, routeId) => mapStoreError(deleteRoute(storeOf(userId), routeId)),
     listStretches: (userId) => mapStoreError(listStretches(storeOf(userId))),
     createStretch: (userId, id, input, measured) =>
-      createStretch(storeOf(userId), id, input, measured).pipe(Effect.mapError(toPlanFailure)),
+      createStretch(storeOf(userId), id, input, measured).pipe(orPlanFailure),
     updateStretch: (userId, stretchId, input) =>
-      updateStretch(storeOf(userId), stretchId, input).pipe(Effect.mapError(toPlanFailure)),
+      updateStretch(storeOf(userId), stretchId, input).pipe(orPlanFailure),
     deleteStretch: (userId, stretchId, baseChangeSeq) =>
-      deleteStretch(storeOf(userId), stretchId, baseChangeSeq).pipe(Effect.mapError(toPlanFailure)),
+      deleteStretch(storeOf(userId), stretchId, baseChangeSeq).pipe(orPlanFailure),
     getSettings: (userId) => mapStoreError(getSettings(storeOf(userId))),
     listZoneFillRuns: (userId, timeZone) =>
       mapStoreError(listZoneFillRuns(storeOf(userId), timeZone)),
     updateSettings: (userId, patch, fill) =>
-      updateSettings(storeOf(userId), patch, fill).pipe(Effect.mapError(toSettingsFailure)),
+      updateSettings(storeOf(userId), patch, fill).pipe(orSettingsFailure),
     updateRunMetrics: (userId, runId, update, baseChangeSeq, nowMs) =>
       updateRunMetrics(storeOf(userId), runId, update, baseChangeSeq, nowMs, model).pipe(
-        Effect.mapError(toPlanFailure),
+        orPlanFailure,
       ),
     getRecordingHash: (userId, runId) => mapStoreError(getRecordingHash(storeOf(userId), runId)),
     getRunDocument: (userId, runId, nowMs) =>
@@ -395,8 +393,7 @@ export const makeSqliteBackend = (
     listRunObjects: (userId) => mapStoreError(listRunObjects(storeOf(userId))),
     getExportSource: (userId) => mapStoreError(getExportSource(storeOf(userId), model)),
     getPlan: (userId) => mapStoreError(getPlan(storeOf(userId))),
-    putPlan: (userId, input, nowMs) =>
-      putPlan(storeOf(userId), input, nowMs).pipe(Effect.mapError(toPlanFailure)),
+    putPlan: (userId, input, nowMs) => putPlan(storeOf(userId), input, nowMs).pipe(orPlanFailure),
     getAccountDeletion: (userId) => mapStoreError(getAccountDeletion(storeOf(userId))),
     setAccountDeletion: (userId, scheduledForMs, nowMs) =>
       mapStoreError(setAccountDeletion(storeOf(userId), scheduledForMs, nowMs)),

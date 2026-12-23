@@ -18,7 +18,7 @@ import { makePasskeyAuthService, type PasskeyAuthService } from "../../src/auth/
 import type { AccountsSql } from "../../src/auth/store.ts";
 import { makeApiRoutes } from "../../src/http/routes.ts";
 import type { TestPasskey } from "./passkey.ts";
-import { accountBackendParts, makeAccountsSql, openAccountsDb } from "./accounts.ts";
+import { accountBackendParts, insertPasskey, makeAccountsSql, openAccountsDb } from "./accounts.ts";
 import { makeMemorySql, makeSqliteBackend } from "./userStore.ts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -147,19 +147,7 @@ export const openSessionApi = (
             },
           ]);
         }).pipe(Effect.orDie),
-      addPasskey: ({ id, publicKey }, userId = "user-1") =>
-        sql
-          .batch([
-            {
-              sql: "INSERT OR IGNORE INTO users (id, created_at) VALUES (?, 1)",
-              params: [userId],
-            },
-            {
-              sql: "INSERT INTO passkeys (id, user_id, public_key, counter, transports, device_label, created_at) VALUES (?, ?, ?, 0, '[\"internal\"]', 'Laptop', 1)",
-              params: [id, userId, publicKey],
-            },
-          ])
-          .pipe(Effect.orDie),
+      addPasskey: (passkey, userId) => insertPasskey(sql, passkey, userId),
       checkedAt: (token) =>
         Effect.gen(function* () {
           const [row] = yield* sql.query(

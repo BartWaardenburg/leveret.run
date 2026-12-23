@@ -2,12 +2,12 @@
  * The ground and the first attempt of a new stretch, from the samples of the
  * run that the runner takes it from.
  */
-import { BadRequestError, InternalError } from "@leveret/contract/Errors";
+import { BadRequestError, type InternalError } from "@leveret/contract/Errors";
 import type { StretchSource } from "@leveret/contract/Stretches";
-import { decodeSampleColumns } from "@leveret/ingest/ColumnCodec";
 import { stretchEffort, stretchLine, stretchTrack } from "@leveret/models/Stretch";
 import * as Effect from "effect/Effect";
 import type { StoredRun, StretchMeasurement } from "../userStore/schema.ts";
+import { readRunColumns } from "./runColumns.ts";
 
 /** The shortest source, in seconds. */
 const MIN_SOURCE_SEC = 1;
@@ -38,15 +38,7 @@ export const measureSource = (
     if (run === null) {
       return null;
     }
-    const bytes = yield* backend.getRunObject(run.sampleObjectKey);
-    if (bytes === null) {
-      return yield* new InternalError({
-        message: `Sample object missing for run ${source.runId}.`,
-      });
-    }
-    const columns = yield* decodeSampleColumns(bytes).pipe(
-      Effect.mapError((error) => new InternalError({ message: error.message })),
-    );
+    const columns = yield* readRunColumns(backend, run);
     if (source.endSec > (columns.elapsedSec[columns.elapsedSec.length - 1] ?? 0)) {
       return yield* new BadRequestError({ message: "The range is outside the recording." });
     }

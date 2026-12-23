@@ -3,10 +3,11 @@
  * ignores case, and to Windows, which reserves some names. A run identifier
  * that is not safe there gets a safe name with a part of its hash.
  */
-import { InternalError } from "@leveret/contract/Errors";
+import type { InternalError } from "@leveret/contract/Errors";
 import { sha256Hex } from "@leveret/ingest/ColumnCodec";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
+import { orInternal } from "../errors/internalError.ts";
 
 /** A name that is the same on each disk. It has no `~`, so it never equals a name with a hash. */
 const SAFE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
@@ -28,6 +29,6 @@ export const runFolder = (runId: string): Effect.Effect<string, InternalError> =
   )(Str.replace(/[^a-z0-9_-]+/gu, "-")(Str.toLowerCase(runId)));
   return sha256Hex(new TextEncoder().encode(runId)).pipe(
     Effect.map((hash) => `${readable}~${Str.slice(0, HASH_LENGTH)(hash)}`),
-    Effect.mapError((error) => new InternalError({ message: error.message })),
+    orInternal("export.runFolder"),
   );
 };

@@ -62,10 +62,19 @@ export type RecordingHeader = typeof RecordingHeader.Type;
 /** Maximum accepted base64-encoded watch recording payload length (16 MB). */
 export const MAX_RECORDING_BASE64_LENGTH = 16 * 1024 * 1024;
 
+/**
+ * The text for a recording above a size limit. Each limit holds more than 24
+ * hours of samples. The watch shows at most three short lines.
+ */
+export const RECORDING_TOO_LONG_TEXT =
+  "A run of more than 24 hours cannot upload. It stays on your watch.";
+
 /** Request payload for `PUT /runs/:runId/recording`. */
 export const UploadRecordingRequest = Schema.Struct({
   sha256: Sha256Hex,
-  recordingBase64: Schema.NonEmptyString.check(Schema.isMaxLength(MAX_RECORDING_BASE64_LENGTH)),
+  recordingBase64: Schema.NonEmptyString.check(
+    Schema.isMaxLength(MAX_RECORDING_BASE64_LENGTH, { message: RECORDING_TOO_LONG_TEXT }),
+  ),
 }).annotate({ identifier: "UploadRecordingRequest" });
 
 export type UploadRecordingRequest = typeof UploadRecordingRequest.Type;

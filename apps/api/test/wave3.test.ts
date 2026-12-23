@@ -19,6 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { DatabaseSync } from "node:sqlite";
+import { orInternal } from "../src/errors/internalError.ts";
 import { makePasskeyAuthService } from "../src/auth/service.ts";
 import { type ApiBackend, makeApiRoutes } from "../src/http/routes.ts";
 import {
@@ -133,8 +134,7 @@ const makeUserStoreMemorySql = (db: DatabaseSync): UserStoreSql => {
   };
 };
 
-const mapStoreError = <A, E>(eff: Effect.Effect<A, E>): Effect.Effect<A, InternalError> =>
-  eff.pipe(Effect.mapError((error) => new InternalError({ message: String(error) })));
+const mapStoreError = orInternal("userStore");
 
 const JsonString = Schema.fromJsonString(Schema.Unknown);
 const toJson = (value: unknown): Effect.Effect<string, Schema.SchemaError> =>

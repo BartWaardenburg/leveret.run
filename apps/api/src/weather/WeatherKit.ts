@@ -19,6 +19,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { bytesToBase64Url, decodeBase64Bytes } from "../auth/crypto.ts";
+import { describeError } from "../errors/internalError.ts";
 
 /** WeatherKit failed: a bad key, a refused request, or a body that does not decode. */
 export class WeatherKitError extends Schema.TaggedError<WeatherKitError>()(
@@ -263,7 +264,9 @@ export const makeWeatherKit = (
         .pipe(
           Effect.mapError(
             (error) =>
-              new WeatherKitError({ message: `WeatherKit request failed: ${error.message}` }),
+              new WeatherKitError({
+                message: `WeatherKit request failed: ${describeError(error)}`,
+              }),
           ),
         );
       if (response.status < 200 || response.status >= 300) {
@@ -274,7 +277,9 @@ export const makeWeatherKit = (
       const body = yield* response.json.pipe(
         Effect.mapError(
           (error) =>
-            new WeatherKitError({ message: `WeatherKit body is not JSON: ${error.message}` }),
+            new WeatherKitError({
+              message: `WeatherKit body is not JSON: ${describeError(error)}`,
+            }),
         ),
       );
       return yield* mapWeatherKitResponse(body, query.atMs, now);

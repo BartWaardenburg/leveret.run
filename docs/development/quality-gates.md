@@ -71,6 +71,7 @@ The `iOS` CI job runs the tests of the phone app and the `LeveretDevice` tests o
 
 - `tsrs` through `pnpm check` is the type gate. `tsc` is not a gate.
 - Errors are `Schema.TaggedError` values in the Effect error channel. `tooling/oxlint/leveret.ts` rejects `throw` and `try`.
+- The client gets the message of an `InternalError`. In `apps/api/src`, `tooling/oxlint/leveret.ts` accepts only a string literal there, for `new` and for `make`, and also after a renamed or a namespace import. `orInternal` and `failInternal` log the cause and give the neutral text.
 - `vite.config.ts` rejects `any`, `as` type assertions, missing exported return types, non-arrow functions, and default exports outside allowed entry points.
 - Never loosen a check (no `.skip`, no `.only`, no suppression comment without a justified reason, no lowered threshold).
 

@@ -7,8 +7,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Order from "effect/Order";
 import * as Str from "effect/String";
 import { accountExportHref, exportArchiveHref, runExportHref } from "../src/app/leveret.ts";
@@ -805,6 +807,38 @@ describe("the API proxy", () => {
         body: "{}",
       });
       expect(write.status).toBe(502);
+    }),
+  );
+
+  it.effect("logs why the API cannot be reached, without the credentials", () =>
+    Effect.gen(function* () {
+      const lines: Array<string> = [];
+      const collect = Logger.map(Logger.formatJson, (line) => {
+        lines.push(line);
+      });
+      const client = HttpClient.make((request) =>
+        Effect.fail(
+          new HttpClientError.HttpClientError({
+            reason: new HttpClientError.TransportError({
+              request,
+              cause: new TypeError("Network lost."),
+            }),
+          }),
+        ),
+      ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("http://api.invalid")));
+      const handler = HttpEffect.toWebHandler(
+        handleWebRequest(client).pipe(
+          Effect.provideService(Logger.CurrentLoggers, new Set([collect])),
+        ),
+      );
+      const answer = yield* Effect.promise(() =>
+        handler(new Request("http://localhost/api/runs", { headers: { cookie: COOKIE } })),
+      );
+      expect(yield* Effect.promise(() => answer.text())).toBe("Leveret does not answer.");
+      const [line = ""] = lines;
+      expect(line).toContain("TransportError: Network lost.");
+      expect(line).toContain('"method":"GET"');
+      expect(line).not.toContain(COOKIE);
     }),
   );
 });

@@ -3,7 +3,7 @@
  * serves the installed watch builds, and version 2 adds the routes
  * (docs/architecture/decisions/0006-sync-and-offline.md).
  */
-import { InternalError } from "@leveret/contract/Errors";
+import type { InternalError } from "@leveret/contract/Errors";
 import {
   PREPARED_RUN_VERSION,
   type PreparedRun,
@@ -23,6 +23,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { sha256HexString } from "../auth/crypto.ts";
+import { orInternal } from "../errors/internalError.ts";
 import { preparedRunIdOf } from "../userStore/runLink.ts";
 import type { PlanContext, PlannedRouteLine, PreparedSource } from "../userStore/schema.ts";
 import { compileForRunner, needsCp, withoutPowerTargets } from "./compile.ts";
@@ -114,7 +115,7 @@ const toWatchRoute = (route: PlannedRouteLine): Effect.Effect<WatchRoute | null,
   return polyline === null
     ? Effect.succeed(null)
     : sha256HexString(polyline).pipe(
-        Effect.mapError((error) => new InternalError({ message: error.message })),
+        orInternal("plan.watchRoute"),
         Effect.map((hash) => ({
           id: route.id,
           hash: Str.slice(0, HASH_LENGTH)(hash),

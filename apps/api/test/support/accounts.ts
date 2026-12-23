@@ -18,6 +18,7 @@ import { type AccountsParam, type AccountsSql, AccountsStoreError } from "../../
 import type { ApiBackend } from "../../src/http/routes.ts";
 import { makeMcpTokenService } from "../../src/mcp/tokens.ts";
 import { noWeather } from "../../src/weather/WeatherKit.ts";
+import type { TestPasskey } from "./passkey.ts";
 
 /** The SQL text of every D1 migration in file name order. */
 const readAccountsMigrations: Effect.Effect<ReadonlyArray<string>, PlatformError> = Effect.gen(
@@ -91,6 +92,25 @@ export const openAccountsDb: Effect.Effect<DatabaseSync, PlatformError, Scope.Sc
     }),
     (db) => Effect.sync(() => db.close()),
   );
+
+/** Stores a passkey of a user, and the user when it is new. */
+export const insertPasskey = (
+  sql: AccountsSql,
+  { id, publicKey }: TestPasskey,
+  userId = "user-1",
+): Effect.Effect<void> =>
+  sql
+    .batch([
+      {
+        sql: "INSERT OR IGNORE INTO users (id, created_at) VALUES (?, 1)",
+        params: [userId],
+      },
+      {
+        sql: "INSERT INTO passkeys (id, user_id, public_key, counter, transports, device_label, created_at) VALUES (?, ?, ?, 0, '[\"internal\"]', 'Laptop', 1)",
+        params: [id, userId, publicKey],
+      },
+    ])
+    .pipe(Effect.orDie);
 
 /**
  * The backend members for account purge, MCP tokens, and weather on one

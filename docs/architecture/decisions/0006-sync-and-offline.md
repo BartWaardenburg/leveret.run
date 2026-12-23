@@ -86,6 +86,7 @@ Each step writes with a condition, so a replay is safe.
 - The header has the format version, the run identifier, the prepared run identifier, the power source, the device, the start time and the column list.
 - The step events of the watch are in the file. The server computes the steps again from the samples and stores both.
 - The store keeps the power target of a step. The run detail reads a heart rate or pace target from the original recording, so a client can compute the time in target of a trimmed step.
+- The API refuses a recording that it cannot read, and the watch shows the text of the refusal. Damaged bytes, an unknown version or header, and a recording above a size limit each have their own text.
 - Not FIT. The Garmin SDK for Swift has a license that Garmin can end (inferred from the license of the JavaScript SDK). FIT is an export format of the server.
 
 ### The prepared run on the watch

@@ -19,7 +19,7 @@ Leveret is a pnpm monorepo for TypeScript (Cloudflare Workers and Effect UI) plu
 | `swift/LeveretCore/` | Step state machine, recording writer, run journal, upload queue per account, phone and watch messages, route file ledger, prepared runs, route files and route follower of the watch | Foundation only; runs `swift test` on Linux |
 | `swift/LeveretAPI/` | Swift types and client generated from `packages/contract/openapi.json` | Generated code is committed; `scripts/generate.sh --check` fails when it is older than the contract |
 | `swift/LeveretDevice/` | Hardware protocols (workout session, power, location, haptics) with fakes | Tested on macOS with fake sources |
-| `tooling/oxlint/` | Custom oxlint plugin (`leveret/no-throw`, `leveret/no-try-catch`) | Loaded by root `vite.config.ts` |
+| `tooling/oxlint/` | Custom oxlint plugin (`leveret/no-throw`, `leveret/no-try-catch`, `leveret/internal-error-text`) and its tests | Loaded by root `vite.config.ts` |
 | `tooling/fallow/` | Custom fallow architecture rule pack (`architecture.jsonc`) | Enforces zone and import boundaries |
 | `tooling/env/` | `.env.schema` configuration contract and tests | Fails if any config variable is undeclared |
 | `tooling/maps/` | Manual build and upload of the PMTiles archive and the glyph files of the `MapTiles` bucket | CI never runs it; records the build date and the attribution |

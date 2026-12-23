@@ -2,26 +2,27 @@
  * The tile backend of the API: the map manifest, the tiles of the PMTiles
  * archive and the glyph ranges of the labels, all from the `MapTiles` bucket.
  */
-import { InternalError } from "@leveret/contract/Errors";
+import type { InternalError } from "@leveret/contract/Errors";
 import { MAP_MANIFEST_VERSION, type MapManifest } from "@leveret/contract/Maps";
 import { MAP_FONTS, MAP_MAX_TILE_ZOOM } from "@leveret/tokens/mapStyle";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { sha256HexString } from "../auth/crypto.ts";
+import { orInternal } from "../errors/internalError.ts";
 import type { TileBackend, TileBytes } from "../http/tileRoutes.ts";
 import type { MapTilesConfig } from "./config.ts";
-import { makeTileArchive, TileArchiveError } from "./TileArchive.ts";
+import { makeTileArchive, type TileArchiveError } from "./TileArchive.ts";
 
 /**
  * The read access to the `MapTiles` bucket that the backend needs. `get`
  * reads a whole object, or `length` bytes at `offset` of it.
  */
 export interface MapTilesStore {
-  readonly head: (key: string) => Effect.Effect<{ readonly etag: string } | null, InternalError>;
+  readonly head: (key: string) => Effect.Effect<{ readonly etag: string } | null, TileArchiveError>;
   readonly get: (
     key: string,
     range: { readonly offset: number; readonly length: number } | null,
-  ) => Effect.Effect<TileBytes | null, InternalError>;
+  ) => Effect.Effect<TileBytes | null, TileArchiveError>;
 }
 
 /** The R2 key of one glyph range of one font stack. */
@@ -44,32 +45,26 @@ const absentManifest = (labels: boolean): MapManifest => ({
   tilesetId: "",
 });
 
-const internal = (error: { readonly message: string }): InternalError =>
-  new InternalError({ message: error.message });
-
 /**
  * The backend for one request. With `MAP_TILES_URL`, the manifest points
  * the clients to that host, and this API serves no tile.
  */
 export const makeTileBackend = (store: MapTilesStore, config: MapTilesConfig): TileBackend => {
-  const archiveError = (error: InternalError): TileArchiveError =>
-    new TileArchiveError({ message: error.message });
   const archive = makeTileArchive(
     {
-      readRange: (offset, length) =>
-        Effect.mapError(store.get(config.archiveKey, { offset, length }), archiveError),
+      readRange: (offset, length) => store.get(config.archiveKey, { offset, length }),
       readEtag: Effect.suspend(() => store.head(config.archiveKey)).pipe(
         Effect.map((object) => (object === null ? null : object.etag)),
-        Effect.mapError(archiveError),
       ),
     },
     config.archiveKey,
   );
 
+  const orManifestError = orInternal("maps.manifest");
   const manifest: Effect.Effect<MapManifest, InternalError> = Effect.gen(function* () {
-    const labels = (yield* store.head(LABEL_PROBE_KEY)) !== null;
+    const labels = (yield* orManifestError(store.head(LABEL_PROBE_KEY))) !== null;
     if (config.tilesUrl !== null) {
-      const hash = yield* Effect.mapError(sha256HexString(config.tilesUrl), internal);
+      const hash = yield* orManifestError(sha256HexString(config.tilesUrl));
       return {
         version: MAP_MANIFEST_VERSION,
         available: true,
@@ -81,11 +76,11 @@ export const makeTileBackend = (store: MapTilesStore, config: MapTilesConfig): T
         tilesetId: `url-${Str.slice(0, URL_TILESET_ID_LENGTH)(hash)}`,
       };
     }
-    const object = yield* store.head(config.archiveKey);
+    const object = yield* orManifestError(store.head(config.archiveKey));
     if (object === null) {
       return absentManifest(labels);
     }
-    const summary = yield* Effect.mapError(archive.summary(object.etag), internal);
+    const summary = yield* orManifestError(archive.summary(object.etag));
     return summary === null
       ? absentManifest(labels)
       : {
@@ -105,10 +100,16 @@ export const makeTileBackend = (store: MapTilesStore, config: MapTilesConfig): T
     tile: (z, x, y) =>
       config.tilesUrl !== null
         ? Effect.succeed(null)
-        : Effect.map(Effect.mapError(archive.tile(z, x, y), internal), (stored) =>
-            stored === null ? null : { bytes: stored.bytes, etag: `${stored.etag}-${z}-${x}-${y}` },
+        : archive.tile(z, x, y).pipe(
+            Effect.map((stored) =>
+              stored === null
+                ? null
+                : { bytes: stored.bytes, etag: `${stored.etag}-${z}-${x}-${y}` },
+            ),
+            orInternal("maps.tile"),
           ),
-    glyphs: (fontstack, range) => store.get(glyphKey(fontstack, range), null),
+    glyphs: (fontstack, range) =>
+      store.get(glyphKey(fontstack, range), null).pipe(orInternal("maps.glyphs")),
   };
 };
 

@@ -152,12 +152,13 @@ describe("versioned watch recording codec (ADR 0006)", () => {
       const badMagic = yield* Effect.result(
         decodeRecording(new Uint8Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0])),
       );
-      expect(badMagic._tag).toBe("Failure");
+      expect(badMagic).toMatchObject({ _tag: "Failure" });
+      expect(badMagic).not.toHaveProperty("failure.refusal");
 
       const badVersion = yield* Effect.result(
         decodeRecording(new Uint8Array([0x4c, 0x56, 0x52, 0x52, 2, 0, 0, 0, 0, 0])),
       );
-      expect(badVersion._tag).toBe("Failure");
+      expect(badVersion).toMatchObject({ _tag: "Failure", failure: { refusal: "version" } });
 
       const truncated = yield* Effect.result(decodeRecording(new Uint8Array([0x4c, 0x56])));
       expect(truncated._tag).toBe("Failure");
@@ -186,7 +187,7 @@ describe("versioned watch recording codec (ADR 0006)", () => {
         oomPacket.set(headerBytes, 10);
         oomPacket.set(lvrcHeader, 10 + headerBytes.byteLength);
         const oomResult = yield* Effect.result(decodeRecording(oomPacket));
-        expect(oomResult._tag).toBe("Failure");
+        expect(oomResult).toMatchObject({ _tag: "Failure", failure: { refusal: "size" } });
 
         // 3. Deflate decompression bomb (> 16 MiB of zeros)
         const zeros = new Uint8Array(18 * 1024 * 1024);
@@ -202,7 +203,7 @@ describe("versioned watch recording codec (ADR 0006)", () => {
         bombPacket.set(headerBytes, 10);
         bombPacket.set(compressed, 10 + headerBytes.byteLength);
         const bombResult = yield* Effect.result(decodeRecording(bombPacket));
-        expect(bombResult._tag).toBe("Failure");
+        expect(bombResult).toMatchObject({ _tag: "Failure", failure: { refusal: "size" } });
       }),
   );
 });

@@ -329,9 +329,7 @@ const callTool = (
     const outcome = yield* tool.value
       .run(backend, principal.userId, decoded.value.arguments ?? {})
       .pipe(
-        Effect.catch((error) =>
-          Effect.succeed<ToolOutcome>({ ok: false, message: `The tool failed: ${error.message}` }),
-        ),
+        Effect.catch((error) => Effect.succeed<ToolOutcome>({ ok: false, message: error.message })),
       );
     yield* backend.mcpTokens
       .recordCall(principal, name, outcome.ok ? "ok" : "error")

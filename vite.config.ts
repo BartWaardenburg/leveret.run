@@ -74,6 +74,11 @@ export default defineConfig({
         rules: { "effecttsgo/process-env": "off" },
       },
       {
+        // The client gets the message of an internal error, and never the text of a store or a library.
+        files: ["apps/api/src/**"],
+        rules: { "leveret/internal-error-text": "error" },
+      },
+      {
         // Standalone Node scripts run in hooks and CI using only Node built-ins without Effect.
         files: ["scripts/**/*.mjs"],
         rules: {
