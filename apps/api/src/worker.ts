@@ -26,6 +26,7 @@ import {
 } from "./auth/store.ts";
 import { userStoreTestHooksConfig } from "./config/testLane.ts";
 import { describeError, orInternal, orInternalExcept } from "./errors/internalError.ts";
+import { API_ROUTER_CONFIG } from "./http/router.ts";
 import { type ApiBackend, makeApiRoutes } from "./http/routes.ts";
 import { tileRoutes } from "./http/tileRoutes.ts";
 import {
@@ -577,6 +578,7 @@ export default class Api extends Cloudflare.Worker<Api>()(
         return routes.pipe(
           Layer.provide([HttpPlatform.layer, Etag.layer]),
           HttpRouter.toHttpEffect,
+          Effect.provideService(HttpRouter.RouterConfig, API_ROUTER_CONFIG),
           Effect.flatten,
         );
       }),

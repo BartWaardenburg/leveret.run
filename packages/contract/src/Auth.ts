@@ -112,6 +112,64 @@ export const PasskeyCheckVerifyResponse = Schema.Struct({
   ok: Schema.Literal(true),
 }).annotate({ identifier: "PasskeyCheckVerifyResponse" });
 
+/** Version of the passkey documents. */
+export const PASSKEY_DOCUMENT_VERSION = 1;
+
+const PasskeyVersion = Schema.Literal(PASSKEY_DOCUMENT_VERSION).check(Schema.isInt());
+
+/** The name that a runner gives a passkey. */
+const PasskeyLabel = Schema.NonEmptyString.check(Schema.isMaxLength(64));
+
+/** One passkey of the signed-in user. The public key is never part of it. */
+export const AccountPasskey = Schema.Struct({
+  /** The credential identifier of WebAuthn, as base64url. */
+  id: Schema.NonEmptyString,
+  label: Schema.NonEmptyString,
+  createdAt: EpochMillis,
+  /** The time of the last sign-in or passkey check, or `null` when none is known. */
+  lastUsedAt: Schema.NullOr(EpochMillis),
+}).annotate({ identifier: "AccountPasskey" });
+
+export type AccountPasskey = typeof AccountPasskey.Type;
+
+/** Response returned by `GET /account/passkeys`, oldest passkey first. */
+export const AccountPasskeysDocument = Schema.Struct({
+  version: PasskeyVersion,
+  passkeys: Schema.Array(AccountPasskey),
+}).annotate({ identifier: "AccountPasskeysDocument" });
+
+export type AccountPasskeysDocument = typeof AccountPasskeysDocument.Type;
+
+/** The challenge of a new passkey. Only the session that asked for it can use it, one time. */
+export const AddPasskeyOptionsResponse = Schema.Struct({
+  challengeId: Schema.NonEmptyString,
+  options: WebAuthnJsonObject,
+}).annotate({ identifier: "AddPasskeyOptionsResponse" });
+
+/** Request body of `POST /account/passkeys`. Without `label`, the server gives a numbered name. */
+export const AddPasskeyRequest = Schema.Struct({
+  challengeId: Schema.NonEmptyString,
+  label: Schema.optionalKey(PasskeyLabel),
+  response: WebAuthnJsonObject,
+}).annotate({ identifier: "AddPasskeyRequest" });
+
+/** Request body of `PATCH /account/passkeys/:passkeyId`. */
+export const RenamePasskeyRequest = Schema.Struct({
+  label: PasskeyLabel,
+}).annotate({ identifier: "RenamePasskeyRequest" });
+
+/** One passkey after it was added or renamed. */
+export const AccountPasskeyResponse = Schema.Struct({
+  version: PasskeyVersion,
+  passkey: AccountPasskey,
+}).annotate({ identifier: "AccountPasskeyResponse" });
+
+/** Response returned by `DELETE /account/passkeys/:passkeyId`. */
+export const RemovePasskeyResponse = Schema.Struct({
+  version: PasskeyVersion,
+  removedPasskeyId: Schema.NonEmptyString,
+}).annotate({ identifier: "RemovePasskeyResponse" });
+
 export const AuthSessionResponse = Schema.Struct({
   userId: Schema.NonEmptyString,
   deviceId: Schema.NonEmptyString,

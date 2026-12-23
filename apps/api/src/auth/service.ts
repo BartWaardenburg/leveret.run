@@ -3,17 +3,20 @@
  * backed by `@simplewebauthn/server` and the D1 accounts store (ADR 0009).
  */
 import type { AccountSession } from "@leveret/contract/Account";
-import { type SessionScope, WebAuthnJsonObject } from "@leveret/contract/Auth";
+import { type AccountPasskey, type SessionScope, WebAuthnJsonObject } from "@leveret/contract/Auth";
 import {
   BadRequestError,
+  ConflictError,
   type InternalError,
   NotFoundError,
+  PasskeyCheckRequired,
   TooManyRequestsError,
   Unauthorized,
 } from "@leveret/contract/Errors";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
+  type VerifiedRegistrationResponse,
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
@@ -36,6 +39,7 @@ import {
 import { EXTENSION_STEP_MS, sessionEnd } from "./sessionLife.ts";
 import {
   type AccountsSql,
+  addPasskeyBatch,
   claimWatchLinkCode,
   completeCheckBatch,
   completeLoginBatch,
@@ -47,11 +51,14 @@ import {
   findPasskeyById,
   insertChallenge,
   insertWatchLinkCode,
+  listAccountPasskeys,
   listActiveSessionsForUser,
   listPasskeyDescriptors,
   passkeyCheckBucket,
   pollWatchLinkCode,
   pruneExpiredWatchLinkCodes,
+  removePasskeyBatch,
+  renamePasskeyBatch,
   revokeNonCurrentAndWatchSessions,
   revokeSessionBatch,
   revokeUserSessionByDeviceId,
@@ -68,6 +75,9 @@ const SIGN_IN_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
  * can share an address, for example on a mobile network or at a race.
  */
 const SIGN_IN_MAX_REQUESTS_PER_WINDOW = 100;
+/** The names that the passkey dialog of a browser shows for an account, which has no name. */
+const DEFAULT_USER_NAME = "runner";
+const DEFAULT_DISPLAY_NAME = "Leveret Runner";
 const WATCH_CODE_TTL_MS = 10 * 60 * 1000;
 const WATCH_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const WATCH_CODE_MAX_PER_WINDOW = 10;
@@ -228,6 +238,46 @@ export interface PasskeyAuthService {
     readonly challengeId: string;
     readonly response: Readonly<Record<string, unknown>>;
   }) => Effect.Effect<void, BadRequestError | Unauthorized | TooManyRequestsError | InternalError>;
+  readonly listPasskeys: (
+    userId: string,
+  ) => Effect.Effect<ReadonlyArray<AccountPasskey>, InternalError>;
+  /**
+   * Starts the registration of one more passkey in an open session. The options
+   * exclude the passkeys of the user, so an authenticator makes no second one.
+   */
+  readonly beginAddPasskey: (session: {
+    readonly userId: string;
+    readonly tokenHash: string;
+  }) => Effect.Effect<
+    { readonly challengeId: string; readonly options: Readonly<Record<string, unknown>> },
+    InternalError
+  >;
+  /**
+   * Checks the registration response and stores the passkey. A response that
+   * does not pass is a `BadRequestError`, because the session goes on.
+   */
+  readonly completeAddPasskey: (input: {
+    readonly userId: string;
+    readonly tokenHash: string;
+    readonly challengeId: string;
+    /** The name of the passkey. The default is a numbered name. */
+    readonly label: string | undefined;
+    readonly response: Readonly<Record<string, unknown>>;
+  }) => Effect.Effect<
+    AccountPasskey,
+    BadRequestError | ConflictError | PasskeyCheckRequired | Unauthorized | InternalError
+  >;
+  readonly renamePasskey: (input: {
+    readonly userId: string;
+    readonly passkeyId: string;
+    readonly label: string;
+  }) => Effect.Effect<AccountPasskey, NotFoundError | InternalError>;
+  /** Removes a passkey. The last one of an account stays, because no other sign-in method exists. */
+  readonly removePasskey: (input: {
+    readonly userId: string;
+    readonly tokenHash: string;
+    readonly passkeyId: string;
+  }) => Effect.Effect<void, NotFoundError | ConflictError | PasskeyCheckRequired | InternalError>;
   readonly logoutSession: (tokenHash: string, userId: string) => Effect.Effect<void, InternalError>;
   readonly createWatchCode: (
     deviceLabel: string | undefined,
@@ -283,6 +333,19 @@ const filterValidTransports = (raw: ReadonlyArray<string>): Array<typeof Transpo
   }
   return out;
 };
+
+/** The name of a new passkey: its place in the list, or the first free number after it. */
+const numberedLabel = (passkeys: ReadonlyArray<AccountPasskey>): string => {
+  const labels = Arr.map(passkeys, ({ label }) => label);
+  let number = passkeys.length + 1;
+  while (labels.includes(`Passkey ${number}`)) {
+    number += 1;
+  }
+  return `Passkey ${number}`;
+};
+
+const endedCheck = (): PasskeyCheckRequired =>
+  new PasskeyCheckRequired({ message: "This action needs a new passkey check." });
 
 const refusedPasskey = (): BadRequestError =>
   new BadRequestError({ message: "The passkey was not accepted." });
@@ -389,6 +452,91 @@ export const makePasskeyAuthService = (
       return { passkey, newCounter, userVerified };
     });
 
+  /** Checks the response of a new passkey against its challenge. */
+  const verifyRegistration = (
+    expectedChallenge: string,
+    response: Readonly<Record<string, unknown>>,
+  ): Effect.Effect<
+    Pick<
+      NonNullable<VerifiedRegistrationResponse["registrationInfo"]>,
+      "credential" | "userVerified"
+    >,
+    BadRequestError | Unauthorized
+  > =>
+    Effect.gen(function* () {
+      const parsedResponse = yield* Schema.decodeUnknownEffect(RegistrationCredentialSchema)(
+        response,
+      ).pipe(Effect.catch(unreadablePasskeyAnswer));
+
+      const verification = yield* Effect.tryPromise({
+        try: () =>
+          verifyRegistrationResponse({
+            response: {
+              id: parsedResponse.id,
+              rawId: parsedResponse.rawId,
+              type: parsedResponse.type,
+              response: {
+                clientDataJSON: parsedResponse.response.clientDataJSON,
+                attestationObject: parsedResponse.response.attestationObject,
+                ...(parsedResponse.response.authenticatorData !== undefined
+                  ? { authenticatorData: parsedResponse.response.authenticatorData }
+                  : {}),
+                ...(parsedResponse.response.transports !== undefined
+                  ? { transports: [...parsedResponse.response.transports] }
+                  : {}),
+                ...(parsedResponse.response.publicKeyAlgorithm !== undefined
+                  ? { publicKeyAlgorithm: parsedResponse.response.publicKeyAlgorithm }
+                  : {}),
+                ...(parsedResponse.response.publicKey !== undefined
+                  ? { publicKey: parsedResponse.response.publicKey }
+                  : {}),
+              },
+              ...(parsedResponse.authenticatorAttachment !== undefined
+                ? { authenticatorAttachment: parsedResponse.authenticatorAttachment }
+                : {}),
+              clientExtensionResults: {},
+            },
+            expectedChallenge: expectedChallenge,
+            expectedOrigin: expectedOrigins,
+            expectedRPID: config.rpId,
+            requireUserVerification: false,
+          }),
+        catch: () => new Unauthorized({ message: "Passkey registration verification failed." }),
+      });
+
+      if (!verification.verified) {
+        return yield* new Unauthorized({ message: "Passkey registration verification failed." });
+      }
+
+      return verification.registrationInfo;
+    });
+
+  /** The registration options for a user handle and a name. */
+  const registrationOptions = (input: {
+    readonly userId: string;
+    readonly userName: string;
+    readonly userDisplayName: string;
+    readonly excluded: Effect.Success<ReturnType<typeof listPasskeyDescriptors>>;
+  }) =>
+    Effect.tryPromise(() =>
+      generateRegistrationOptions({
+        rpName: config.rpName,
+        rpID: config.rpId,
+        userName: input.userName,
+        userID: Uint8Array.from(new TextEncoder().encode(input.userId)),
+        userDisplayName: input.userDisplayName,
+        attestationType: "none",
+        excludeCredentials: Arr.map(input.excluded, ({ id, transports }) => ({
+          id,
+          transports: filterValidTransports(transports),
+        })),
+        authenticatorSelection: {
+          residentKey: "preferred",
+          userVerification: "preferred",
+        },
+      }),
+    );
+
   /**
    * Tells if a use of a passkey is as strong as a check: a passkey that verified
    * its user before must do so each time.
@@ -441,24 +589,12 @@ export const makePasskeyAuthService = (
         const nowMs = yield* Clock.currentTimeMillis;
         const userId = randomId();
         const challengeId = randomId();
-        const userIdBytes = new TextEncoder().encode(userId);
-        const userIdBuf = new Uint8Array(new ArrayBuffer(userIdBytes.byteLength));
-        userIdBuf.set(userIdBytes);
-
-        const options = yield* Effect.tryPromise(() =>
-          generateRegistrationOptions({
-            rpName: config.rpName,
-            rpID: config.rpId,
-            userName: deviceLabel ?? "runner",
-            userID: userIdBuf,
-            userDisplayName: deviceLabel ?? "Leveret Runner",
-            attestationType: "none",
-            authenticatorSelection: {
-              residentKey: "preferred",
-              userVerification: "preferred",
-            },
-          }),
-        ).pipe(orInternal("auth.beginRegister"));
+        const options = yield* registrationOptions({
+          userId,
+          userName: deviceLabel ?? DEFAULT_USER_NAME,
+          userDisplayName: deviceLabel ?? DEFAULT_DISPLAY_NAME,
+          excluded: [],
+        }).pipe(orInternal("auth.beginRegister"));
 
         yield* insertChallenge(sql, {
           id: challengeId,
@@ -484,51 +620,10 @@ export const makePasskeyAuthService = (
           });
         }
 
-        const parsedResponse = yield* Schema.decodeUnknownEffect(RegistrationCredentialSchema)(
+        const { credential, userVerified } = yield* verifyRegistration(
+          challenge.challenge,
           input.response,
-        ).pipe(Effect.catch(unreadablePasskeyAnswer));
-
-        const verification = yield* Effect.tryPromise({
-          try: () =>
-            verifyRegistrationResponse({
-              response: {
-                id: parsedResponse.id,
-                rawId: parsedResponse.rawId,
-                type: parsedResponse.type,
-                response: {
-                  clientDataJSON: parsedResponse.response.clientDataJSON,
-                  attestationObject: parsedResponse.response.attestationObject,
-                  ...(parsedResponse.response.authenticatorData !== undefined
-                    ? { authenticatorData: parsedResponse.response.authenticatorData }
-                    : {}),
-                  ...(parsedResponse.response.transports !== undefined
-                    ? { transports: [...parsedResponse.response.transports] }
-                    : {}),
-                  ...(parsedResponse.response.publicKeyAlgorithm !== undefined
-                    ? { publicKeyAlgorithm: parsedResponse.response.publicKeyAlgorithm }
-                    : {}),
-                  ...(parsedResponse.response.publicKey !== undefined
-                    ? { publicKey: parsedResponse.response.publicKey }
-                    : {}),
-                },
-                ...(parsedResponse.authenticatorAttachment !== undefined
-                  ? { authenticatorAttachment: parsedResponse.authenticatorAttachment }
-                  : {}),
-                clientExtensionResults: {},
-              },
-              expectedChallenge: challenge.challenge,
-              expectedOrigin: expectedOrigins,
-              expectedRPID: config.rpId,
-              requireUserVerification: false,
-            }),
-          catch: () => new Unauthorized({ message: "Passkey registration verification failed." }),
-        });
-
-        if (!verification.verified) {
-          return yield* new Unauthorized({ message: "Passkey registration verification failed." });
-        }
-
-        const { credential, userVerified } = verification.registrationInfo;
+        );
         const userId = challenge.user_id;
         const deviceId = randomId();
         const deviceLabel = input.deviceLabel ?? "Web Passkey";
@@ -603,7 +698,7 @@ export const makePasskeyAuthService = (
         );
         const expiresAt = sessionEnd("full", nowMs, nowMs);
 
-        yield* completeLoginBatch(sql, {
+        const isStored = yield* completeLoginBatch(sql, {
           passkeyId: passkey.id,
           newCounter,
           userVerified,
@@ -616,6 +711,9 @@ export const makePasskeyAuthService = (
           securityEventId: randomId(),
           nowMs,
         }).pipe(orInternal("auth.completeLogin"));
+        if (!isStored) {
+          return yield* new Unauthorized({ message: "Passkey authentication failed." });
+        }
 
         return { userId: passkey.userId, deviceId, sessionToken, expiresAt };
       }),
@@ -705,7 +803,7 @@ export const makePasskeyAuthService = (
         if (!countsAsCheck(passkey, userVerified)) {
           return yield* refusedPasskey();
         }
-        yield* completeCheckBatch(sql, {
+        const isStored = yield* completeCheckBatch(sql, {
           passkeyId: passkey.id,
           newCounter,
           userVerified,
@@ -714,12 +812,120 @@ export const makePasskeyAuthService = (
           securityEventId: randomId(),
           nowMs,
         }).pipe(orInternal("auth.completeCheck"));
+        if (!isStored) {
+          return yield* refusedPasskey();
+        }
         // The session can end between the start of the request and the write.
         const session = yield* findActiveSession(sql, tokenHash, nowMs).pipe(
           orInternal("auth.completeCheck"),
         );
         if (session === null) {
           return yield* new Unauthorized({ message: "Session is invalid, expired, or revoked." });
+        }
+      }),
+
+    listPasskeys: (userId) =>
+      listAccountPasskeys(sql, userId).pipe(orInternal("auth.listPasskeys")),
+
+    beginAddPasskey: ({ userId, tokenHash }) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const excluded = yield* listPasskeyDescriptors(sql, userId);
+        const options = yield* registrationOptions({
+          userId,
+          userName: DEFAULT_USER_NAME,
+          userDisplayName: DEFAULT_DISPLAY_NAME,
+          excluded,
+        });
+        const challengeId = randomId();
+        yield* insertChallenge(sql, {
+          id: challengeId,
+          challenge: options.challenge,
+          kind: "add",
+          userId,
+          tokenHash,
+          expiresAt: nowMs + CHALLENGE_TTL_MS,
+        });
+        return { challengeId, options: yield* toWebAuthnRecord(options) };
+      }).pipe(orInternal("auth.beginAddPasskey")),
+
+    completeAddPasskey: ({ userId, tokenHash, challengeId, label, response }) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const challenge = yield* consumeChallenge(sql, challengeId, "add", nowMs, tokenHash).pipe(
+          orInternal("auth.completeAddPasskey"),
+        );
+        if (challenge === null) {
+          return yield* new BadRequestError({
+            message: "The new passkey is expired or used. Start it again.",
+          });
+        }
+        const { credential, userVerified } = yield* verifyRegistration(
+          challenge.challenge,
+          response,
+        ).pipe(
+          Effect.catchTag("@leveret/contract/Unauthorized", () => Effect.fail(refusedPasskey())),
+        );
+        const added = yield* addPasskeyBatch(sql, {
+          passkeyId: credential.id,
+          label:
+            label ??
+            numberedLabel(
+              yield* listAccountPasskeys(sql, userId).pipe(orInternal("auth.completeAddPasskey")),
+            ),
+          publicKey: bytesToBase64Url(credential.publicKey),
+          counter: credential.counter,
+          transports: credential.transports ?? [],
+          userVerified,
+          tokenHash,
+          securityEventId: randomId(),
+          nowMs,
+        }).pipe(orInternal("auth.completeAddPasskey"));
+        if (added === "duplicate") {
+          return yield* new ConflictError({ message: "This passkey already exists." });
+        }
+        if (added === "signed-out") {
+          return yield* new Unauthorized({ message: "Session is invalid, expired, or revoked." });
+        }
+        if (added === "unchecked") {
+          return yield* endedCheck();
+        }
+        return added;
+      }),
+
+    renamePasskey: ({ userId, passkeyId, label }) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const passkey = yield* renamePasskeyBatch(sql, {
+          userId,
+          passkeyId,
+          label,
+          securityEventId: randomId(),
+          nowMs,
+        }).pipe(orInternal("auth.renamePasskey"));
+        return passkey ?? (yield* new NotFoundError({ message: "Passkey not found." }));
+      }),
+
+    removePasskey: ({ userId, tokenHash, passkeyId }) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const end = yield* removePasskeyBatch(sql, {
+          userId,
+          tokenHash,
+          passkeyId,
+          securityEventId: randomId(),
+          nowMs,
+        }).pipe(orInternal("auth.removePasskey"));
+        if (end === "missing") {
+          return yield* new NotFoundError({ message: "Passkey not found." });
+        }
+        if (end === "unchecked") {
+          return yield* endedCheck();
+        }
+        if (end === "last") {
+          return yield* new ConflictError({
+            message: "The last passkey of an account cannot be removed.",
+          });
         }
       }),
 

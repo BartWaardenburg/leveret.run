@@ -2,12 +2,12 @@
  * Cloud-agnostic D1 accounts database queries for passkeys, sessions,
  * devices, WebAuthn challenges, and append-only security events (ADR 0009).
  */
-import { SessionScope } from "@leveret/contract/Auth";
+import { type AccountPasskey, SessionScope } from "@leveret/contract/Auth";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { EXTENSION_STEP_MS } from "./sessionLife.ts";
+import { EXTENSION_STEP_MS, PASSKEY_CHECK_LIFE_MS } from "./sessionLife.ts";
 
 export type AccountsParam = string | number | null;
 type AccountsRow = Readonly<Record<string, unknown>>;
@@ -126,7 +126,7 @@ const decodeOne = <S extends Schema.Top>(
   );
 
 /** The ceremony of a challenge. A challenge of one kind never passes as another. */
-type ChallengeKind = "register" | "login" | "check";
+type ChallengeKind = "register" | "login" | "check" | "add";
 
 export const insertChallenge = (
   sql: AccountsSql,
@@ -135,7 +135,7 @@ export const insertChallenge = (
     readonly challenge: string;
     readonly kind: ChallengeKind;
     readonly userId: string | null;
-    /** The session that asked for the challenge of a `check`. Another kind has none. */
+    /** The session that asked for the challenge of a `check` or an `add`. Another kind has none. */
     readonly tokenHash?: string;
     readonly expiresAt: number;
   },
@@ -172,6 +172,20 @@ export const consumeChallenge = (
     return yield* decodeOne(ConsumedChallengeRow, "consumeChallenge", first.value);
   });
 
+const encodeTransports = (
+  operation: string,
+  transports: ReadonlyArray<string>,
+): Effect.Effect<string, AccountsStoreError> =>
+  Schema.encodeUnknownEffect(StringArrayJson)(transports).pipe(
+    Effect.mapError(
+      (error) =>
+        new AccountsStoreError({
+          operation: `${operation}.transports`,
+          message: String(error),
+        }),
+    ),
+  );
+
 /**
  * Atomically creates the user, device, passkey, initial session, and registration
  * security event in one D1 `batch()`, preventing orphan rows on duplicate credential IDs.
@@ -194,17 +208,7 @@ export const completeRegistrationBatch = (
   },
 ): Effect.Effect<void, AccountsStoreError> =>
   Effect.gen(function* () {
-    const transportsJson = yield* Schema.encodeUnknownEffect(StringArrayJson)(
-      input.transports,
-    ).pipe(
-      Effect.mapError(
-        (error) =>
-          new AccountsStoreError({
-            operation: "completeRegistrationBatch.transports",
-            message: String(error),
-          }),
-      ),
-    );
+    const transportsJson = yield* encodeTransports("completeRegistrationBatch", input.transports);
     yield* sql.batch([
       {
         sql: "INSERT INTO users (id, created_at) VALUES (?, ?)",
@@ -259,17 +263,30 @@ interface PasskeyUse {
   readonly passkeyId: string;
   readonly newCounter: number;
   readonly userVerified: boolean;
+  readonly nowMs: number;
 }
 
-/** Stores a use of a passkey. The counter never goes down, and a verified user never goes back to 0. */
+/**
+ * Stores a use of a passkey. The counter and the time of the last use never go
+ * down, and a verified user never goes back to 0. Gives no row when the passkey
+ * was removed after the check of its signature.
+ */
 const storePasskeyUse = (use: PasskeyUse): AccountsStatement => ({
-  sql: "UPDATE passkeys SET counter = max(counter, ?), user_verified = max(user_verified, ?) WHERE id = ?",
-  params: [use.newCounter, use.userVerified ? 1 : 0, use.passkeyId],
+  sql: `UPDATE passkeys
+        SET counter = max(counter, ?), user_verified = max(user_verified, ?),
+          last_used_at = max(coalesce(last_used_at, 0), ?)
+        WHERE id = ?
+        RETURNING id`,
+  params: [use.newCounter, use.userVerified ? 1 : 0, use.nowMs, use.passkeyId],
 });
+
+/** The condition of a passkey that still exists. It takes the identifier of the passkey. */
+const PASSKEY_EXISTS = "EXISTS (SELECT 1 FROM passkeys p WHERE p.id = ?)";
 
 /**
  * Atomically stores the use of the passkey, records the device,
  * creates the session, and logs the login security event in one D1 `batch()`.
+ * Gives `false` and stores nothing when the passkey was removed before the write.
  */
 export const completeLoginBatch = (
   sql: AccountsSql,
@@ -282,19 +299,26 @@ export const completeLoginBatch = (
     /** The time of the sign-in when it counts as a passkey check, or `null`. */
     readonly passkeyCheckedAt: number | null;
     readonly securityEventId: string;
-    readonly nowMs: number;
   },
-): Effect.Effect<void, AccountsStoreError> =>
-  Effect.asVoid(
+): Effect.Effect<boolean, AccountsStoreError> =>
+  Effect.map(
     sql.batch([
       storePasskeyUse(input),
       {
-        sql: "INSERT INTO devices (id, user_id, label, kind, created_at) VALUES (?, ?, ?, ?, ?)",
-        params: [input.deviceId, input.userId, input.deviceLabel, "web", input.nowMs],
+        sql: `INSERT INTO devices (id, user_id, label, kind, created_at)
+            SELECT ?, ?, ?, ?, ? WHERE ${PASSKEY_EXISTS}`,
+        params: [
+          input.deviceId,
+          input.userId,
+          input.deviceLabel,
+          "web",
+          input.nowMs,
+          input.passkeyId,
+        ],
       },
       {
         sql: `INSERT INTO sessions (token_hash, user_id, device_id, scope, created_at, expires_at, revoked_at, passkey_checked_at)
-            VALUES (?, ?, ?, 'full', ?, ?, NULL, ?)`,
+            SELECT ?, ?, ?, 'full', ?, ?, NULL, ? WHERE ${PASSKEY_EXISTS}`,
         params: [
           input.tokenHash,
           input.userId,
@@ -302,29 +326,46 @@ export const completeLoginBatch = (
           input.nowMs,
           input.expiresAt,
           input.passkeyCheckedAt,
+          input.passkeyId,
         ],
       },
       {
         sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
-            VALUES (?, ?, ?, ?, ?)`,
+            SELECT ?, ?, ?, ?, ? WHERE ${PASSKEY_EXISTS}`,
         params: [
           input.securityEventId,
           input.userId,
           "passkey_login",
           input.nowMs,
           input.deviceLabel,
+          input.passkeyId,
         ],
       },
     ]),
+    ([used = []]) => used.length > 0,
   );
 
-/** The condition of a session that a passkey check can still renew. It takes the token hash and the time. */
-const CHECKABLE_SESSION = `token_hash = ? AND scope = 'full' AND revoked_at IS NULL AND expires_at > ?`;
+/** The condition of an open full session. It takes the token hash and the time. */
+const OPEN_FULL_SESSION = `token_hash = ? AND scope = 'full' AND revoked_at IS NULL AND expires_at > ?`;
+
+/**
+ * The condition of an open full session with a valid passkey check. A sensitive
+ * write repeats it, because another request can end the check before the write.
+ */
+const CHECKED_SESSION = `${OPEN_FULL_SESSION} AND passkey_checked_at >= ?`;
+
+/** The parameters of `CHECKED_SESSION`. */
+const checkedSessionParams = (tokenHash: string, nowMs: number) => [
+  tokenHash,
+  nowMs,
+  nowMs - PASSKEY_CHECK_LIFE_MS,
+];
 
 /**
  * Atomically stores the use of the passkey, logs the check, and stores its time
  * in the session. A session that ended before the write gets no check and no
- * event. A late write never moves the time back.
+ * event. A late write never moves the time back. Gives `false` and stores
+ * nothing when the passkey was removed before the write.
  */
 export const completeCheckBatch = (
   sql: AccountsSql,
@@ -332,30 +373,221 @@ export const completeCheckBatch = (
     readonly deviceLabel: string;
     readonly tokenHash: string;
     readonly securityEventId: string;
-    readonly nowMs: number;
   },
-): Effect.Effect<void, AccountsStoreError> =>
-  Effect.asVoid(
+): Effect.Effect<boolean, AccountsStoreError> =>
+  Effect.map(
     sql.batch([
       storePasskeyUse(input),
       {
         sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
-            SELECT ?, user_id, 'passkey_check', ?, ? FROM sessions WHERE ${CHECKABLE_SESSION}`,
+            SELECT ?, user_id, 'passkey_check', ?, ? FROM sessions
+            WHERE ${OPEN_FULL_SESSION} AND ${PASSKEY_EXISTS}`,
         params: [
           input.securityEventId,
           input.nowMs,
           input.deviceLabel,
           input.tokenHash,
           input.nowMs,
+          input.passkeyId,
         ],
       },
       {
         sql: `UPDATE sessions SET passkey_checked_at = max(coalesce(passkey_checked_at, 0), ?)
-            WHERE ${CHECKABLE_SESSION}`,
-        params: [input.nowMs, input.tokenHash, input.nowMs],
+            WHERE ${OPEN_FULL_SESSION} AND ${PASSKEY_EXISTS}`,
+        params: [input.nowMs, input.tokenHash, input.nowMs, input.passkeyId],
       },
     ]),
+    ([used = []]) => used.length > 0,
   );
+
+const AccountPasskeyRow = Schema.Struct({
+  id: Schema.String,
+  device_label: Schema.String,
+  created_at: Schema.Finite,
+  last_used_at: Schema.NullOr(Schema.Finite),
+});
+
+const ACCOUNT_PASSKEY_COLUMNS = "id, device_label, created_at, last_used_at";
+
+const decodeAccountPasskey = (
+  operation: string,
+  row: unknown,
+): Effect.Effect<AccountPasskey, AccountsStoreError> =>
+  Effect.map(decodeOne(AccountPasskeyRow, operation, row), (decoded) => ({
+    id: decoded.id,
+    label: decoded.device_label,
+    createdAt: decoded.created_at,
+    lastUsedAt: decoded.last_used_at,
+  }));
+
+/** The passkeys of a user, as the settings show them, oldest first. */
+export const listAccountPasskeys = (
+  sql: AccountsSql,
+  userId: string,
+): Effect.Effect<ReadonlyArray<AccountPasskey>, AccountsStoreError> =>
+  Effect.flatMap(
+    sql.query(
+      `SELECT ${ACCOUNT_PASSKEY_COLUMNS} FROM passkeys WHERE user_id = ? ORDER BY created_at, id`,
+      [userId],
+    ),
+    (rows) => Effect.forEach(rows, (row) => decodeAccountPasskey("listAccountPasskeys", row)),
+  );
+
+/**
+ * Adds a passkey to the account of an open session, with one security event.
+ * Gives `duplicate` when a passkey of any account has the identifier,
+ * `signed-out` when the session ended before the write, and `unchecked` when its
+ * passkey check ended before the write. These three store nothing.
+ */
+export const addPasskeyBatch = (
+  sql: AccountsSql,
+  input: {
+    readonly passkeyId: string;
+    readonly label: string;
+    readonly publicKey: string;
+    readonly counter: number;
+    readonly transports: ReadonlyArray<string>;
+    readonly userVerified: boolean;
+    readonly tokenHash: string;
+    readonly securityEventId: string;
+    readonly nowMs: number;
+  },
+): Effect.Effect<AccountPasskey | "duplicate" | "signed-out" | "unchecked", AccountsStoreError> =>
+  Effect.gen(function* () {
+    const transportsJson = yield* encodeTransports("addPasskeyBatch", input.transports);
+    const source = `FROM sessions WHERE ${CHECKED_SESSION}
+      AND NOT EXISTS (SELECT 1 FROM passkeys p WHERE p.id = ?)`;
+    const sourceParams = [...checkedSessionParams(input.tokenHash, input.nowMs), input.passkeyId];
+    const [, added = [], known = [], open = []] = yield* sql.batch([
+      {
+        sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+              SELECT ?, user_id, 'passkey_added', ?, ? ${source}`,
+        params: [input.securityEventId, input.nowMs, input.label, ...sourceParams],
+      },
+      {
+        sql: `INSERT INTO passkeys (id, user_id, public_key, counter, transports, device_label, created_at, user_verified)
+              SELECT ?, user_id, ?, ?, ?, ?, ?, ? ${source}
+              RETURNING ${ACCOUNT_PASSKEY_COLUMNS}`,
+        params: [
+          input.passkeyId,
+          input.publicKey,
+          input.counter,
+          transportsJson,
+          input.label,
+          input.nowMs,
+          input.userVerified ? 1 : 0,
+          ...sourceParams,
+        ],
+      },
+      { sql: "SELECT 1 FROM passkeys WHERE id = ?", params: [input.passkeyId] },
+      {
+        sql: `SELECT 1 FROM sessions WHERE ${OPEN_FULL_SESSION}`,
+        params: [input.tokenHash, input.nowMs],
+      },
+    ]);
+    const stored = Arr.head(added);
+    if (Option.isSome(stored)) {
+      return yield* decodeAccountPasskey("addPasskeyBatch", stored.value);
+    }
+    if (known.length > 0) {
+      return "duplicate";
+    }
+    return open.length > 0 ? "unchecked" : "signed-out";
+  });
+
+/**
+ * Renames a passkey of a user, with one security event for a new name. Gives
+ * `null` when the user has no such passkey.
+ */
+export const renamePasskeyBatch = (
+  sql: AccountsSql,
+  input: {
+    readonly userId: string;
+    readonly passkeyId: string;
+    readonly label: string;
+    readonly securityEventId: string;
+    readonly nowMs: number;
+  },
+): Effect.Effect<AccountPasskey | null, AccountsStoreError> =>
+  Effect.gen(function* () {
+    const [, renamed = []] = yield* sql.batch([
+      {
+        sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+              SELECT ?, user_id, 'passkey_renamed', ?, ? FROM passkeys
+              WHERE id = ? AND user_id = ? AND device_label <> ?`,
+        params: [
+          input.securityEventId,
+          input.nowMs,
+          input.label,
+          input.passkeyId,
+          input.userId,
+          input.label,
+        ],
+      },
+      {
+        sql: `UPDATE passkeys SET device_label = ? WHERE id = ? AND user_id = ?
+              RETURNING ${ACCOUNT_PASSKEY_COLUMNS}`,
+        params: [input.label, input.passkeyId, input.userId],
+      },
+    ]);
+    const row = Arr.head(renamed);
+    return Option.isNone(row) ? null : yield* decodeAccountPasskey("renamePasskeyBatch", row.value);
+  });
+
+/**
+ * Removes a passkey of a user, with one security event. The count of the
+ * passkeys is part of the statements, so two removals at the same time cannot
+ * take the last one. The other sessions of the user lose their passkey check, so
+ * a lost device cannot add a passkey after the removal of its own. Gives
+ * `unchecked` when the check of the asking session ended before the write.
+ */
+export const removePasskeyBatch = (
+  sql: AccountsSql,
+  input: {
+    readonly userId: string;
+    readonly passkeyId: string;
+    /** The session that asks for the removal. It keeps its passkey check. */
+    readonly tokenHash: string;
+    readonly securityEventId: string;
+    readonly nowMs: number;
+  },
+): Effect.Effect<"removed" | "last" | "missing" | "unchecked", AccountsStoreError> =>
+  Effect.gen(function* () {
+    const removable = `id = ? AND user_id = ?
+      AND (SELECT count(*) FROM passkeys o WHERE o.user_id = passkeys.user_id) > 1
+      AND EXISTS (SELECT 1 FROM sessions WHERE ${CHECKED_SESSION})`;
+    const checkedParams = checkedSessionParams(input.tokenHash, input.nowMs);
+    const removableParams = [input.passkeyId, input.userId, ...checkedParams];
+    const [, , removed = [], left = [], checked = []] = yield* sql.batch([
+      {
+        sql: `INSERT INTO security_events (id, user_id, kind, created_at, detail)
+              SELECT ?, user_id, 'passkey_removed', ?, device_label FROM passkeys WHERE ${removable}`,
+        params: [input.securityEventId, input.nowMs, ...removableParams],
+      },
+      {
+        sql: `UPDATE sessions SET passkey_checked_at = NULL
+              WHERE user_id = ? AND token_hash <> ?
+                AND EXISTS (SELECT 1 FROM passkeys WHERE ${removable})`,
+        params: [input.userId, input.tokenHash, ...removableParams],
+      },
+      {
+        sql: `DELETE FROM passkeys WHERE ${removable} RETURNING id`,
+        params: removableParams,
+      },
+      {
+        sql: "SELECT 1 FROM passkeys WHERE id = ? AND user_id = ?",
+        params: [input.passkeyId, input.userId],
+      },
+      { sql: `SELECT 1 FROM sessions WHERE ${CHECKED_SESSION}`, params: checkedParams },
+    ]);
+    if (removed.length > 0) {
+      return "removed";
+    }
+    if (left.length === 0) {
+      return "missing";
+    }
+    return checked.length > 0 ? "last" : "unchecked";
+  });
 
 const PasskeyDescriptorRow = Schema.Struct({
   id: Schema.String,
@@ -363,7 +595,7 @@ const PasskeyDescriptorRow = Schema.Struct({
   user_verified: Schema.Literals([0, 1]),
 });
 
-/** The passkeys of a user, as the options of a passkey check need them. */
+/** The passkeys of a user, as the options of a WebAuthn request need them. */
 export const listPasskeyDescriptors = (
   sql: AccountsSql,
   userId: string,

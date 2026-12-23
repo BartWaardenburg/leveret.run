@@ -20,6 +20,10 @@ import { ExportArchivesDocument } from "./AccountExport.ts";
 import {
   AuthSessionResponse,
   LogoutResponse,
+  AccountPasskeyResponse,
+  AccountPasskeysDocument,
+  AddPasskeyOptionsResponse,
+  AddPasskeyRequest,
   PasskeyCheckOptionsResponse,
   PasskeyCheckStatus,
   PasskeyCheckVerifyRequest,
@@ -29,6 +33,8 @@ import {
   PasskeyRegisterOptionsRequest,
   PasskeyRegisterOptionsResponse,
   PasskeyRegisterVerifyRequest,
+  RemovePasskeyResponse,
+  RenamePasskeyRequest,
   SessionAuth,
   SessionInfoResponse,
   WatchClaimRequest,
@@ -721,8 +727,8 @@ const ArchiveIndexFromString = Schema.FiniteFromString.check(
 );
 
 /**
- * Account lifecycle endpoints: active sessions, data export, scheduled
- * deletion, and MCP access tokens.
+ * Account lifecycle endpoints: active sessions, passkeys, data export,
+ * scheduled deletion, and MCP access tokens.
  */
 export class AccountGroup extends HttpApiGroup.make("account")
   .add(
@@ -736,6 +742,53 @@ export class AccountGroup extends HttpApiGroup.make("account")
       params: { sessionId: Schema.NonEmptyString },
       success: RevokeSessionResponse,
       error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("listPasskeys", "/account/passkeys", {
+      success: AccountPasskeysDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("addPasskeyOptions", "/account/passkeys/options", {
+      success: AddPasskeyOptionsResponse,
+      error: [ForbiddenError, PasskeyCheckRequired, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("addPasskey", "/account/passkeys", {
+      payload: AddPasskeyRequest,
+      success: AccountPasskeyResponse,
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        PasskeyCheckRequired,
+        ConflictError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch("renamePasskey", "/account/passkeys/:passkeyId", {
+      params: { passkeyId: Schema.NonEmptyString },
+      payload: RenamePasskeyRequest,
+      success: AccountPasskeyResponse,
+      error: [
+        BadRequestError,
+        ForbiddenError,
+        NotFoundError,
+        PayloadTooLargeNoContent,
+        InternalError,
+      ],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("removePasskey", "/account/passkeys/:passkeyId", {
+      params: { passkeyId: Schema.NonEmptyString },
+      success: RemovePasskeyResponse,
+      error: [ForbiddenError, PasskeyCheckRequired, NotFoundError, ConflictError, InternalError],
     }),
   )
   .add(

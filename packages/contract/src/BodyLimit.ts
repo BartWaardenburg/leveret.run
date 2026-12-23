@@ -10,7 +10,10 @@ import * as Str from "effect/String";
 const KIB = 1024;
 const MIB = 1024 * KIB;
 
-/** The sign-in and the pairing of a watch. A caller needs no session for most of them. */
+/**
+ * The sign-in, the pairing of a watch and the passkeys of an account. A caller
+ * needs no session for most of the sign-in.
+ */
 export const MAX_AUTH_BODY_BYTES = 64 * KIB;
 
 /** The other documents. The largest is a change of 200 scheduled runs with a workout each. */
@@ -22,6 +25,9 @@ export const MAX_DOCUMENT_BODY_BYTES = 8 * MIB;
  * raw files), leaving headroom for JSON fields and framing under 40 MiB.
  */
 export const MAX_UPLOAD_BODY_BYTES = 40 * MIB;
+
+/** The paths that get `MAX_AUTH_BODY_BYTES`, with each path below them. */
+const AUTH_PATHS: ReadonlyArray<string> = ["/auth", "/account/passkeys"];
 
 const decodePath = Option.liftThrowable(decodeURIComponent);
 
@@ -75,7 +81,9 @@ export const maxBodyBytes = (path: string): number =>
     onNone: () => MAX_AUTH_BODY_BYTES,
     onSome: (segments) => {
       const canonical = joinCanonical(segments);
-      if (canonical === "/auth" || Str.startsWith("/auth/")(canonical)) {
+      if (
+        Arr.some(AUTH_PATHS, (root) => canonical === root || Str.startsWith(`${root}/`)(canonical))
+      ) {
         return MAX_AUTH_BODY_BYTES;
       }
       if (

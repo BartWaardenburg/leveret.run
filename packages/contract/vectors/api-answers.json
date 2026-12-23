@@ -2659,6 +2659,53 @@
       "revokedSessionId": "revoked-session-id"
     }
   ],
+  "account.listPasskeys": [
+    {
+      "version": 1,
+      "passkeys": [
+        {
+          "id": "item-1",
+          "label": "Desk",
+          "createdAt": 1797843600000,
+          "lastUsedAt": 1797843600000
+        },
+        { "id": "item-1", "label": "Desk", "createdAt": 1797843600000, "lastUsedAt": null }
+      ]
+    },
+    { "version": 1, "passkeys": [] }
+  ],
+  "account.addPasskeyOptions": [{ "challengeId": "challenge-id", "options": {} }],
+  "account.addPasskey": [
+    {
+      "version": 1,
+      "passkey": {
+        "id": "item-1",
+        "label": "Desk",
+        "createdAt": 1797843600000,
+        "lastUsedAt": 1797843600000
+      }
+    },
+    {
+      "version": 1,
+      "passkey": { "id": "item-1", "label": "Desk", "createdAt": 1797843600000, "lastUsedAt": null }
+    }
+  ],
+  "account.renamePasskey": [
+    {
+      "version": 1,
+      "passkey": {
+        "id": "item-1",
+        "label": "Desk",
+        "createdAt": 1797843600000,
+        "lastUsedAt": 1797843600000
+      }
+    },
+    {
+      "version": 1,
+      "passkey": { "id": "item-1", "label": "Desk", "createdAt": 1797843600000, "lastUsedAt": null }
+    }
+  ],
+  "account.removePasskey": [{ "version": 1, "removedPasskeyId": "removed-passkey-id" }],
   "account.exportData": [
     {
       "version": 1,

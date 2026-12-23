@@ -228,6 +228,12 @@ const ceremonyFailed = (cause: unknown): PasskeyFailed | PasskeyDismissed =>
     ? new PasskeyDismissed({ message: NO_PASSKEY })
     : new PasskeyFailed({ message: "The passkey request failed." });
 
+/** The browser refuses a new passkey on an authenticator that holds one of the excluded ones. */
+const registrationFailed = (cause: unknown): PasskeyFailed | PasskeyDismissed =>
+  cause instanceof DOMException && cause.name === "InvalidStateError"
+    ? new PasskeyFailed({ message: "This device already has a passkey for this account." })
+    : ceremonyFailed(cause);
+
 /**
  * The passkey ceremonies: each takes the API options and gives the credential
  * JSON. An interruption closes the dialog. The browser allows one request at a
@@ -252,7 +258,7 @@ export class Passkeys extends Context.Service<
         const publicKey = yield* creationOptions(json);
         const credential = yield* Effect.tryPromise({
           try: (signal) => credentials.create({ publicKey, signal }),
-          catch: ceremonyFailed,
+          catch: registrationFailed,
         });
         if (
           !(credential instanceof PublicKeyCredential) ||

@@ -1,4 +1,5 @@
 import type { AccountDeletionStatus, AccountSession } from "@leveret/contract/Account";
+import type { AccountPasskey } from "@leveret/contract/Auth";
 import type { ExportArchivesDocument } from "@leveret/contract/AccountExport";
 import type { TrainingPlan } from "@leveret/contract/Plan";
 import type { PredictionDocument } from "@leveret/contract/Prediction";
@@ -289,6 +290,22 @@ export const sampleSessions: ReadonlyArray<AccountSession> = [
   },
 ];
 
+/** The passkeys of the user: one in use, and one that nobody used yet. */
+export const samplePasskeys: readonly [AccountPasskey, AccountPasskey] = [
+  {
+    id: "passkey_laptop",
+    label: "MacBook Pro",
+    createdAt: Date.UTC(2026, 10, 2, 9),
+    lastUsedAt: Date.UTC(2026, 11, 20, 9),
+  },
+  {
+    id: "passkey_key",
+    label: "Security key",
+    createdAt: Date.UTC(2026, 11, 1, 9),
+    lastUsedAt: null,
+  },
+];
+
 /** The three archives of the recordings of an account. */
 export const sampleArchives: ExportArchivesDocument = {
   version: 1,
@@ -453,6 +470,7 @@ export const signedInRoutes: Readonly<Record<string, Answer>> = {
   "/plan": { status: 200, body: { version: 1, plan: null } },
   "/prediction": { status: 200, body: samplePrediction },
   "/account/sessions": { status: 200, body: { version: 1, sessions: sampleSessions } },
+  "/account/passkeys": { status: 200, body: { version: 1, passkeys: samplePasskeys } },
   "/account/deletion": { status: 200, body: sampleDeletion },
   "/account/export/archives": { status: 200, body: sampleArchives },
 };

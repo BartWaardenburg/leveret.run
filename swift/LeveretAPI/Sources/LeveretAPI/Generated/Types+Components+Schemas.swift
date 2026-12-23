@@ -5971,6 +5971,306 @@ extension Components {
             case km = "km"
             case mi = "mi"
         }
+        /// - Remark: Generated from `#/components/schemas/RemovePasskeyResponse`.
+        public struct RemovePasskeyResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RemovePasskeyResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/RemovePasskeyResponse/version`.
+            public var version: Components.Schemas.RemovePasskeyResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/RemovePasskeyResponse/removedPasskeyId`.
+            public var removedPasskeyId: Swift.String
+            /// Creates a new `RemovePasskeyResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - removedPasskeyId:
+            public init(
+                version: Components.Schemas.RemovePasskeyResponse.VersionPayload,
+                removedPasskeyId: Swift.String
+            ) {
+                self.version = version
+                self.removedPasskeyId = removedPasskeyId
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case removedPasskeyId
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.RemovePasskeyResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.removedPasskeyId = try container.decode(
+                    Swift.String.self,
+                    forKey: .removedPasskeyId
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "removedPasskeyId"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AccountPasskeyResponse`.
+        public struct AccountPasskeyResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AccountPasskeyResponse/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/AccountPasskeyResponse/version`.
+            public var version: Components.Schemas.AccountPasskeyResponse.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/AccountPasskeyResponse/passkey`.
+            public var passkey: Components.Schemas.AccountPasskey
+            /// Creates a new `AccountPasskeyResponse`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - passkey:
+            public init(
+                version: Components.Schemas.AccountPasskeyResponse.VersionPayload,
+                passkey: Components.Schemas.AccountPasskey
+            ) {
+                self.version = version
+                self.passkey = passkey
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case passkey
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.AccountPasskeyResponse.VersionPayload.self,
+                    forKey: .version
+                )
+                self.passkey = try container.decode(
+                    Components.Schemas.AccountPasskey.self,
+                    forKey: .passkey
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "passkey"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AccountPasskey`.
+        public struct AccountPasskey: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AccountPasskey/id`.
+            public var id: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AccountPasskey/label`.
+            public var label: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AccountPasskey/createdAt`.
+            public var createdAt: Swift.Int64
+            /// - Remark: Generated from `#/components/schemas/AccountPasskey/lastUsedAt`.
+            public var lastUsedAt: Swift.Int64?
+            /// Creates a new `AccountPasskey`.
+            ///
+            /// - Parameters:
+            ///   - id:
+            ///   - label:
+            ///   - createdAt:
+            ///   - lastUsedAt:
+            public init(
+                id: Swift.String,
+                label: Swift.String,
+                createdAt: Swift.Int64,
+                lastUsedAt: Swift.Int64? = nil
+            ) {
+                self.id = id
+                self.label = label
+                self.createdAt = createdAt
+                self.lastUsedAt = lastUsedAt
+            }
+            public enum CodingKeys: String, CodingKey {
+                case id
+                case label
+                case createdAt
+                case lastUsedAt
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.id = try container.decode(
+                    Swift.String.self,
+                    forKey: .id
+                )
+                self.label = try container.decode(
+                    Swift.String.self,
+                    forKey: .label
+                )
+                self.createdAt = try container.decode(
+                    Swift.Int64.self,
+                    forKey: .createdAt
+                )
+                self.lastUsedAt = try container.decodeIfPresent(
+                    Swift.Int64.self,
+                    forKey: .lastUsedAt
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "id",
+                    "label",
+                    "createdAt",
+                    "lastUsedAt"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/RenamePasskeyRequest`.
+        public struct RenamePasskeyRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/RenamePasskeyRequest/label`.
+            public var label: Swift.String
+            /// Creates a new `RenamePasskeyRequest`.
+            ///
+            /// - Parameters:
+            ///   - label:
+            public init(label: Swift.String) {
+                self.label = label
+            }
+            public enum CodingKeys: String, CodingKey {
+                case label
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.label = try container.decode(
+                    Swift.String.self,
+                    forKey: .label
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "label"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AddPasskeyRequest`.
+        public struct AddPasskeyRequest: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AddPasskeyRequest/challengeId`.
+            public var challengeId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AddPasskeyRequest/label`.
+            public var label: Swift.String?
+            /// - Remark: Generated from `#/components/schemas/AddPasskeyRequest/response`.
+            public var response: Components.Schemas.WebAuthnJsonObject
+            /// Creates a new `AddPasskeyRequest`.
+            ///
+            /// - Parameters:
+            ///   - challengeId:
+            ///   - label:
+            ///   - response:
+            public init(
+                challengeId: Swift.String,
+                label: Swift.String? = nil,
+                response: Components.Schemas.WebAuthnJsonObject
+            ) {
+                self.challengeId = challengeId
+                self.label = label
+                self.response = response
+            }
+            public enum CodingKeys: String, CodingKey {
+                case challengeId
+                case label
+                case response
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.challengeId = try container.decode(
+                    Swift.String.self,
+                    forKey: .challengeId
+                )
+                self.label = try container.decodeIfPresent(
+                    Swift.String.self,
+                    forKey: .label
+                )
+                self.response = try container.decode(
+                    Components.Schemas.WebAuthnJsonObject.self,
+                    forKey: .response
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "challengeId",
+                    "label",
+                    "response"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/WebAuthnJsonObject`.
+        public typealias WebAuthnJsonObject = OpenAPIRuntime.OpenAPIObjectContainer
+        /// - Remark: Generated from `#/components/schemas/AddPasskeyOptionsResponse`.
+        public struct AddPasskeyOptionsResponse: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AddPasskeyOptionsResponse/challengeId`.
+            public var challengeId: Swift.String
+            /// - Remark: Generated from `#/components/schemas/AddPasskeyOptionsResponse/options`.
+            public var options: Components.Schemas.WebAuthnJsonObject
+            /// Creates a new `AddPasskeyOptionsResponse`.
+            ///
+            /// - Parameters:
+            ///   - challengeId:
+            ///   - options:
+            public init(
+                challengeId: Swift.String,
+                options: Components.Schemas.WebAuthnJsonObject
+            ) {
+                self.challengeId = challengeId
+                self.options = options
+            }
+            public enum CodingKeys: String, CodingKey {
+                case challengeId
+                case options
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.challengeId = try container.decode(
+                    Swift.String.self,
+                    forKey: .challengeId
+                )
+                self.options = try container.decode(
+                    Components.Schemas.WebAuthnJsonObject.self,
+                    forKey: .options
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "challengeId",
+                    "options"
+                ])
+            }
+        }
+        /// - Remark: Generated from `#/components/schemas/AccountPasskeysDocument`.
+        public struct AccountPasskeysDocument: Codable, Hashable, Sendable {
+            /// - Remark: Generated from `#/components/schemas/AccountPasskeysDocument/version`.
+            @frozen public enum VersionPayload: Int, Codable, Hashable, Sendable, CaseIterable {
+                case _1 = 1
+            }
+            /// - Remark: Generated from `#/components/schemas/AccountPasskeysDocument/version`.
+            public var version: Components.Schemas.AccountPasskeysDocument.VersionPayload
+            /// - Remark: Generated from `#/components/schemas/AccountPasskeysDocument/passkeys`.
+            public var passkeys: [Components.Schemas.AccountPasskey]
+            /// Creates a new `AccountPasskeysDocument`.
+            ///
+            /// - Parameters:
+            ///   - version:
+            ///   - passkeys:
+            public init(
+                version: Components.Schemas.AccountPasskeysDocument.VersionPayload,
+                passkeys: [Components.Schemas.AccountPasskey]
+            ) {
+                self.version = version
+                self.passkeys = passkeys
+            }
+            public enum CodingKeys: String, CodingKey {
+                case version
+                case passkeys
+            }
+            public init(from decoder: any Swift.Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                self.version = try container.decode(
+                    Components.Schemas.AccountPasskeysDocument.VersionPayload.self,
+                    forKey: .version
+                )
+                self.passkeys = try container.decode(
+                    [Components.Schemas.AccountPasskey].self,
+                    forKey: .passkeys
+                )
+                try decoder.ensureNoAdditionalProperties(knownKeys: [
+                    "version",
+                    "passkeys"
+                ])
+            }
+        }
         /// - Remark: Generated from `#/components/schemas/RevokeSessionResponse`.
         public struct RevokeSessionResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/RevokeSessionResponse/version`.
@@ -14924,8 +15224,6 @@ extension Components {
                 ])
             }
         }
-        /// - Remark: Generated from `#/components/schemas/WebAuthnJsonObject`.
-        public typealias WebAuthnJsonObject = OpenAPIRuntime.OpenAPIObjectContainer
         /// - Remark: Generated from `#/components/schemas/PasskeyCheckOptionsResponse`.
         public struct PasskeyCheckOptionsResponse: Codable, Hashable, Sendable {
             /// - Remark: Generated from `#/components/schemas/PasskeyCheckOptionsResponse/challengeId`.

@@ -60,81 +60,87 @@ const derSignature = (raw: Uint8Array): Uint8Array => {
   return join([0x30, numbers.length], numbers);
 };
 
-export const makePasskey: Effect.Effect<TestPasskey> = Effect.gen(function* () {
-  const { privateKey, publicKey } = yield* Effect.promise(() =>
-    crypto.subtle.generateKey(ALGORITHM, true, ["sign", "verify"]),
-  );
-  const { x = "", y = "" } = yield* Effect.promise(() => crypto.subtle.exportKey("jwk", publicKey));
-  const coseKey = isoCBOR.encode(
-    new Map<number, number | Uint8Array>([
-      [1, 2],
-      [3, -7],
-      [-1, 1],
-      [-2, isoBase64URL.toBuffer(x)],
-      [-3, isoBase64URL.toBuffer(y)],
-    ]),
-  );
-  const id = randomToken(16);
-  const relyingParty = yield* sha256(join(new TextEncoder().encode("localhost")));
-  const clientBytesOf = (type: string, challenge: string) =>
-    Schema.encodeEffect(ClientData)({ type, challenge, origin: "http://localhost" }).pipe(
-      Effect.map((text) => join(new TextEncoder().encode(text))),
-      Effect.orDie,
+/** A passkey with an identifier of `idBytes` random bytes. */
+export const makePasskeyOf = (idBytes: number): Effect.Effect<TestPasskey> =>
+  Effect.gen(function* () {
+    const { privateKey, publicKey } = yield* Effect.promise(() =>
+      crypto.subtle.generateKey(ALGORITHM, true, ["sign", "verify"]),
     );
-  let counter = 0;
-  return {
-    id,
-    publicKey: bytesToBase64Url(coseKey),
-    register: (challenge, gesture = "verified") =>
-      Effect.gen(function* () {
-        const clientBytes = yield* clientBytesOf("webauthn.create", challenge);
-        const credentialId = isoBase64URL.toBuffer(id);
-        const authenticatorData = join(
-          relyingParty,
-          [flagsOf(gesture) | ATTESTED, 0, 0, 0, 0],
-          Arr.makeBy(16, () => 0),
-          [0, credentialId.length],
-          credentialId,
-          coseKey,
-        );
-        const attestation = isoCBOR.encode(
-          new Map<string, string | Uint8Array | Map<string, string>>([
-            ["fmt", "none"],
-            ["attStmt", new Map<string, string>()],
-            ["authData", authenticatorData],
-          ]),
-        );
-        return {
-          id,
-          rawId: id,
-          type: "public-key",
-          response: {
-            clientDataJSON: bytesToBase64Url(clientBytes),
-            attestationObject: bytesToBase64Url(attestation),
-          },
-          clientExtensionResults: {},
-        };
-      }),
-    answer: (challenge, gesture = "verified") =>
-      Effect.gen(function* () {
-        counter += 1;
-        const clientBytes = yield* clientBytesOf("webauthn.get", challenge);
-        const authenticatorData = join(relyingParty, [flagsOf(gesture), 0, 0, 0, counter]);
-        const signed = join(authenticatorData, yield* sha256(clientBytes));
-        const signature = yield* Effect.promise(() =>
-          crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, privateKey, signed),
-        );
-        return {
-          id,
-          rawId: id,
-          type: "public-key",
-          response: {
-            clientDataJSON: bytesToBase64Url(clientBytes),
-            authenticatorData: bytesToBase64Url(authenticatorData),
-            signature: bytesToBase64Url(derSignature(new Uint8Array(signature))),
-          },
-          clientExtensionResults: {},
-        };
-      }),
-  };
-});
+    const { x = "", y = "" } = yield* Effect.promise(() =>
+      crypto.subtle.exportKey("jwk", publicKey),
+    );
+    const coseKey = isoCBOR.encode(
+      new Map<number, number | Uint8Array>([
+        [1, 2],
+        [3, -7],
+        [-1, 1],
+        [-2, isoBase64URL.toBuffer(x)],
+        [-3, isoBase64URL.toBuffer(y)],
+      ]),
+    );
+    const id = randomToken(idBytes);
+    const relyingParty = yield* sha256(join(new TextEncoder().encode("localhost")));
+    const clientBytesOf = (type: string, challenge: string) =>
+      Schema.encodeEffect(ClientData)({ type, challenge, origin: "http://localhost" }).pipe(
+        Effect.map((text) => join(new TextEncoder().encode(text))),
+        Effect.orDie,
+      );
+    let counter = 0;
+    return {
+      id,
+      publicKey: bytesToBase64Url(coseKey),
+      register: (challenge, gesture = "verified") =>
+        Effect.gen(function* () {
+          const clientBytes = yield* clientBytesOf("webauthn.create", challenge);
+          const credentialId = isoBase64URL.toBuffer(id);
+          const authenticatorData = join(
+            relyingParty,
+            [flagsOf(gesture) | ATTESTED, 0, 0, 0, 0],
+            Arr.makeBy(16, () => 0),
+            [credentialId.length >> 8, credentialId.length & 0xff],
+            credentialId,
+            coseKey,
+          );
+          const attestation = isoCBOR.encode(
+            new Map<string, string | Uint8Array | Map<string, string>>([
+              ["fmt", "none"],
+              ["attStmt", new Map<string, string>()],
+              ["authData", authenticatorData],
+            ]),
+          );
+          return {
+            id,
+            rawId: id,
+            type: "public-key",
+            response: {
+              clientDataJSON: bytesToBase64Url(clientBytes),
+              attestationObject: bytesToBase64Url(attestation),
+            },
+            clientExtensionResults: {},
+          };
+        }),
+      answer: (challenge, gesture = "verified") =>
+        Effect.gen(function* () {
+          counter += 1;
+          const clientBytes = yield* clientBytesOf("webauthn.get", challenge);
+          const authenticatorData = join(relyingParty, [flagsOf(gesture), 0, 0, 0, counter]);
+          const signed = join(authenticatorData, yield* sha256(clientBytes));
+          const signature = yield* Effect.promise(() =>
+            crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, privateKey, signed),
+          );
+          return {
+            id,
+            rawId: id,
+            type: "public-key",
+            response: {
+              clientDataJSON: bytesToBase64Url(clientBytes),
+              authenticatorData: bytesToBase64Url(authenticatorData),
+              signature: bytesToBase64Url(derSignature(new Uint8Array(signature))),
+            },
+            clientExtensionResults: {},
+          };
+        }),
+    };
+  });
+
+export const makePasskey: Effect.Effect<TestPasskey> = makePasskeyOf(16);
