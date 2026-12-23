@@ -108,7 +108,7 @@ const openAccount = Effect.gen(function* () {
 });
 
 const alert = Locator.inside(Locator.className("rr-set-account"), HtmlLocator.role("alert"));
-const exportLink = HtmlLocator.role("link", { name: "Export data" });
+const exportLink = HtmlLocator.role("link", { name: /^Export data/u });
 const ask = HtmlLocator.role("button", { name: "Delete account" });
 const question = HtmlLocator.role("group", { name: "Delete account" });
 const schedule = HtmlLocator.role("button", { name: "Schedule deletion" });

@@ -154,7 +154,11 @@ export const PreparePage = Html.component({
         Stream.sync(() => PrepareMessage.ShowedSaved({ name })),
       ),
   ],
-  head: () => [Head.title("Prepare")],
+  head: ({ props: { builder } }) => [
+    Head.title(
+      builder === null ? "Prepare" : builder.routeId === null ? "New route" : "Edit route",
+    ),
+  ],
   view: (h, model) => {
     const { userId, shown, builder } = h.props;
     if (builder !== null) {

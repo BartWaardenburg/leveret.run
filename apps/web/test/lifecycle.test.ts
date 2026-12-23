@@ -842,7 +842,7 @@ describe("the account card of the settings", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.click(HtmlLocator.role("tab", { name: "Account" }));
-        for (const name of ["Export data", "Download"]) {
+        for (const name of [/^Export data/u, "Download"]) {
           const link = HtmlLocator.role("link", { name });
           yield* play.expect(link).toHaveAttribute("href", "/api/account/export?page-user=user-1");
           yield* play.expect(link).toHaveAttribute("download", "leveret-export.json");

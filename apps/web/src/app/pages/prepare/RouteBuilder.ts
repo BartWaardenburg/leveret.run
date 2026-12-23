@@ -190,6 +190,10 @@ const isUnsaved = ({ base, builder: { draft }, name, save }: BuilderModel): bool
     : !Equal.equals(draft, base.draft) || name !== base.name;
 };
 
+/** The name of the page: a new route, or an edit of a saved route. */
+const builderTitle = (base: BuilderModel["base"]): string =>
+  base === null ? "New route" : "Edit route";
+
 /** The model of a builder without a route. */
 const NEW_ROUTE: BuilderModel = {
   base: null,
@@ -1156,8 +1160,9 @@ export const RouteBuilder = Html.component({
         }),
         h.section
           .class("rr-page", "rr-builder")
-          .attr("aria-label", model.base === null ? "New route" : "Edit route")
+          .attr("aria-label", builderTitle(model.base))
           .children(
+            h.h1.class("rr-visually-hidden").children(builderTitle(model.base)),
             h.div
               .class("rr-builder-main")
               .children(

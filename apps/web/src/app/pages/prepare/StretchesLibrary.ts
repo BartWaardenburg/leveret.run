@@ -53,7 +53,14 @@ import {
   writerOf,
 } from "../../write.ts";
 import { climbGradePct, NO_GAIN } from "../../rangeInspector.ts";
-import { ariaFlag, loading, oldBanner, readFailure, unreadableNotice } from "../../view.ts";
+import {
+  ariaFlag,
+  loading,
+  oldBanner,
+  readFailure,
+  rowHead,
+  unreadableNotice,
+} from "../../view.ts";
 import { RenameForm } from "./RenameForm.ts";
 import { routeMap } from "./RoutesLibrary.ts";
 
@@ -127,6 +134,7 @@ const endedAction = (action: StretchAction, stretchId: string): StretchAction =>
 
 /** The buttons that take the focus when an action opens or ends. */
 const NEW_STRETCH_BUTTON = Html.ref("StretchNew", "button");
+const STRETCH_NAME_FIELD = Html.ref("StretchName", "input");
 const RENAME_STRETCH_BUTTON = Html.ref("StretchRename", "button");
 const DELETE_STRETCH_BUTTON = Html.ref("StretchDelete", "button");
 const KEEP_STRETCH_BUTTON = Html.ref("StretchKeep", "button");
@@ -439,8 +447,12 @@ const stretchForm = (h: Html.H<StretchesMessage>, form: StretchForm, state: Form
     .attrs({ "aria-label": "New stretch", novalidate: "" })
     .on("submit", () => StretchesMessage.SubmittedForm())
     .children(
-      formInput(h, { name: "name", label: "Name", numeric: false }, form.name, (text) =>
-        StretchesMessage.UpdatedField({ field: "name", text }),
+      formInput(
+        h,
+        { name: "name", label: "Name", numeric: false },
+        form.name,
+        (text) => StretchesMessage.UpdatedField({ field: "name", text }),
+        STRETCH_NAME_FIELD,
       ),
       formInput(
         h,
@@ -936,7 +948,7 @@ const attemptRow = <M>(
     .key(attempt.id)
     .attr("data-latest", index === 0 ? "true" : undefined)
     .children(
-      h.td(
+      rowHead(h).children(
         h.span
           .class("rr-prep-date")
           .children(
@@ -1198,10 +1210,13 @@ export const StretchesLibrary = Html.component({
           state: FormState.Open(),
           form: emptyForm(unitOf($.queries.settings)),
           notice: null,
-        }),
+        }).run(HtmlCommand.focus(STRETCH_NAME_FIELD, () => Component.noop)),
       UpdatedField: ($, { field, text }) =>
         $.evolve({ form: (form) => ({ ...form, [field]: text }) }),
-      ClosedForm: ($) => $.evolve({ state: FormState.Closed() }),
+      ClosedForm: ($) =>
+        $.evolve({ state: FormState.Closed() }).run(
+          HtmlCommand.focus(NEW_STRETCH_BUTTON, () => Component.noop),
+        ),
       SubmittedForm: ($) =>
         submitForm($.model.state, stretchRequest($.model.form), {
           ignore: () => $.evolve({}),
@@ -1223,12 +1238,16 @@ export const StretchesLibrary = Html.component({
           CreateStretch.make({ writer: writerOf($.props.userId), attempt: { id, content } }),
         ),
       SavedStretch: ($, { name }) =>
-        $.evolve({ state: FormState.Closed(), notice: `Saved: ${name}`, attempt: () => null }),
+        $.evolve({
+          state: FormState.Closed(),
+          notice: `Saved: ${name}`,
+          attempt: () => null,
+        }).run(focusWhenLost(NEW_STRETCH_BUTTON)),
       FailedStretch: ($, { reason }) =>
         $.evolve({
           state: FormState.Failed({ reason }),
           attempt: (attempt) => attemptAfter(attempt, reason),
-        }),
+        }).run(focusWhenLost(STRETCH_NAME_FIELD)),
       ChoseStretch: ($, { stretchId }) => $.evolve({ chosen: stretchId }),
       AskedRename: ($, { stretchId }) =>
         $.evolve({ action: () => StretchAction.Renaming({ stretchId }), notice: null }),

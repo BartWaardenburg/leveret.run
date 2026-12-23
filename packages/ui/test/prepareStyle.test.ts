@@ -30,7 +30,7 @@ const narrowBlock = (): string => {
 
 describe("the layout of long names on a narrow screen", () => {
   it("wraps a long route name inside its card", () => {
-    expect(Arr.join(rulesOf(reedRhythmStyle, ".rr-prep-route-title h3"), ";")).toContain(
+    expect(Arr.join(rulesOf(reedRhythmStyle, ".rr-prep-route-title h2"), ";")).toContain(
       "overflow-wrap: anywhere",
     );
   });

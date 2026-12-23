@@ -39,7 +39,7 @@ export const prepareStyle = `
 .rr-prep-map svg { display: block; width: 100%; height: auto; }
 .rr-prep-route-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 14px; min-width: 0; padding: 14px 16px 16px; }
 .rr-prep-route-title { min-width: 0; }
-.rr-prep-route-title h3 { margin: 0; font-size: 15px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.rr-prep-route-title h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
 .rr-prep-route-title p { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; color: var(--color-muted); font-size: 11.5px; line-height: 14px; }
 .rr-prep-route-title p svg { flex: none; color: var(--color-muted); }
 .rr-prep-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
