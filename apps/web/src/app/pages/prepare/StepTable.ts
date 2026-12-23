@@ -15,11 +15,11 @@ import { clockText, MISSING, numberText } from "../../format.ts";
 import { blockColor } from "../../miniStrip.ts";
 import type { PowerDisplay } from "../../units.ts";
 import { rowHead } from "../../view.ts";
+import { bandPct } from "../../workoutCatalogue.ts";
 import {
   type EndType,
   fieldText,
   type FieldValue,
-  limitText,
   type RowField,
   type TargetType,
   targetUnit,
@@ -28,8 +28,8 @@ import { BuilderMessage } from "./workoutCommands.ts";
 import {
   draftOf,
   fieldAt,
+  fieldProblem,
   type FieldPlace,
-  isWrong,
   type saveProblem,
   type WorkoutEdit,
 } from "./workoutEdit.ts";
@@ -127,8 +127,8 @@ interface RowContext extends StepTableContext {
 }
 
 /** A line under the control that must change before a save. */
-const problemLine = <M>(h: Html.H<M>, id: string, text: string) =>
-  h.p.key("problem").class("rr-prep-problem").attrs({ id, role: "alert" }).children(text);
+const problemLine = <M>(h: Html.H<M>, key: string, id: string, text: string) =>
+  h.p.key(`problem-${key}`).class("rr-prep-problem").attrs({ id, role: "alert" }).children(text);
 
 /** The label of a field: the name of the row and the unit. */
 const fieldLabel = (name: string, field: RowField, { unit }: FieldValue): string => {
@@ -164,7 +164,7 @@ const fieldInput = (h: Html.H<BuilderMessage>, context: RowContext, place: Field
   if (shown === null) {
     return null;
   }
-  const wrong = isWrong(edit, place, unit);
+  const wrong = fieldProblem(edit, place, unit) !== null;
   return h.span
     .key(place.field)
     .class("rr-prep-field")
@@ -199,17 +199,22 @@ const fieldProblems = (
 ) =>
   Arr.flatMap(fields, (field) => {
     const place = { id, field };
-    const shown = fieldAt(edit, place, unit);
-    return shown !== null && isWrong(edit, place, unit)
-      ? [
-          h.p
-            .key(`problem-${field}`)
-            .class("rr-prep-problem")
-            .attrs({ id: problemId(place), role: "alert" })
-            .children(limitText(shown)),
-        ]
-      : [];
+    const text = fieldProblem(edit, place, unit);
+    return text === null ? [] : [problemLine(h, field, problemId(place), text)];
   });
+
+/** The attributes of a select, and the line under it when the step cannot take its last choice. */
+const refusalOf = (
+  h: Html.H<BuilderMessage>,
+  { edit: { refused } }: RowContext,
+  id: number,
+  select: "end" | "target",
+) => {
+  const lineId = `workout-refusal-${id}-${select}`;
+  return refused?.id === id && refused.select === select
+    ? { describedBy: lineId, line: problemLine(h, "refused", lineId, refused.text) }
+    : { describedBy: undefined, line: null };
+};
 
 /** A select of a row. The browser gives one of the option values back. */
 const rowSelect = <Value extends string>(
@@ -218,10 +223,12 @@ const rowSelect = <Value extends string>(
   value: Value,
   options: ReadonlyArray<readonly [Value, string]>,
   chose: (value: Value) => BuilderMessage,
+  describedBy?: string,
 ) =>
   h.select
     .class("rr-select", "rr-prep-select")
-    .attr("aria-label", label)
+    .attrs({ "aria-label": label, "aria-describedby": describedBy })
+    .value(value)
     .on("change", ({ value: text }) => {
       const chosen = Arr.findFirst(options, ([option]) => option === text);
       return chosen._tag === "Some" ? chose(chosen.value[0]) : undefined;
@@ -239,11 +246,16 @@ const rowSelect = <Value extends string>(
 const KINDS: ReadonlyArray<WorkoutStepKind> = ["warm-up", "work", "recovery", "cool-down"];
 
 /** The kind of a step with its colour, and the name of a step that has its own. */
-const kindCell = (h: Html.H<BuilderMessage>, id: number, step: WorkoutStep, name: string) => {
-  const { kind, target } = step;
-  const band = target.type === "percentCp" ? target : { lowPct: null, highPct: null };
+const kindCell = (
+  h: Html.H<BuilderMessage>,
+  id: number,
+  step: WorkoutStep,
+  name: string,
+  cpWatts: number,
+) => {
+  const { kind } = step;
   return h.div.class("rr-prep-kind").children(
-    h.i.style({ background: blockColor({ kind, lowPct: band.lowPct, highPct: band.highPct }) }),
+    h.i.style({ background: blockColor({ kind, ...bandPct(step, cpWatts) }) }),
     rowSelect(
       h,
       `${name} kind`,
@@ -263,12 +275,19 @@ const lengthCell = (h: Html.H<BuilderMessage>, context: RowContext, node: StepNo
     ["meters", context.unit],
     ["button", "Lap"],
   ];
+  const refusal = refusalOf(h, context, id, "end");
   return h.div.class("rr-prep-length").children(
     fieldInput(h, context, { id, field: "length" }),
-    rowSelect(h, `${context.names.get(id) ?? ""} ends on`, step.end.type, options, (end) =>
-      BuilderMessage.ChoseEnd({ id, end }),
+    rowSelect(
+      h,
+      `${context.names.get(id) ?? ""} ends on`,
+      step.end.type,
+      options,
+      (end) => BuilderMessage.ChoseEnd({ id, end }),
+      refusal.describedBy,
     ),
     ...fieldProblems(h, context, id, ["length"]),
+    refusal.line,
   );
 };
 
@@ -280,14 +299,21 @@ const targetCell = (h: Html.H<BuilderMessage>, context: RowContext, node: StepNo
     ...Arr.map(powers, (type) => [type, targetUnit(type, context.unit)] as const),
     ["none", "Open"],
   ];
+  const refusal = refusalOf(h, context, id, "target");
   return h.div.class("rr-prep-target").children(
     fieldInput(h, context, { id, field: "low" }),
     step.target.type === "none" ? null : h.span.key("to").children("to"),
     fieldInput(h, context, { id, field: "high" }),
-    rowSelect(h, `${context.names.get(id) ?? ""} target`, step.target.type, options, (target) =>
-      BuilderMessage.ChoseTarget({ id, target }),
+    rowSelect(
+      h,
+      `${context.names.get(id) ?? ""} target`,
+      step.target.type,
+      options,
+      (target) => BuilderMessage.ChoseTarget({ id, target }),
+      refusal.describedBy,
     ),
     ...fieldProblems(h, context, id, ["low", "high"]),
+    refusal.line,
   );
 };
 
@@ -364,7 +390,7 @@ const stepRow = (h: Html.H<BuilderMessage>, context: RowContext, node: StepNode)
     .children(
       rowHead(h)
         .attr("role", "rowheader")
-        .children(kindCell(h, id, step, context.names.get(id) ?? "")),
+        .children(kindCell(h, id, step, context.names.get(id) ?? "", context.cpWatts)),
       h.td
         .key("length")
         .attr("role", "cell")
@@ -430,7 +456,7 @@ const repeatAdd = (h: Html.H<BuilderMessage>, context: RowContext, node: RepeatN
       return index === 0 ? button.ref(ADD_REF.at(node.id)) : button;
     }),
     node.steps.length === 0 && context.edit.checked
-      ? problemLine(h, `workout-problem-${node.id}`, "Add a step")
+      ? problemLine(h, "empty", `workout-problem-${node.id}`, "Add a step")
       : null,
   );
 };
@@ -496,7 +522,7 @@ export const addBar = (
         return index === 0 ? button.ref(ADD_REF.at(0)) : button;
       }),
       addButton(h, "Repeat", "Add repeat", BuilderMessage.AddedRepeat()),
-      isEmpty && edit.checked ? problemLine(h, "workout-problem", "Add a step") : null,
+      isEmpty && edit.checked ? problemLine(h, "empty", "workout-problem", "Add a step") : null,
     );
 };
 

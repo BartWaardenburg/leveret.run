@@ -20,6 +20,7 @@ import {
   openNew,
   openTemplate,
   TEMPLATE_WORKOUTS,
+  withCopy,
   type WorkoutEdit,
 } from "../src/app/pages/prepare/workoutEdit.ts";
 import { placesOf } from "../src/app/pages/prepare/workoutTree.ts";
@@ -27,6 +28,7 @@ import {
   firstRecovery,
   hasBalance,
   lowestBalance,
+  stressRange,
   stripSteps,
   structureLine,
   workoutSeconds,
@@ -237,7 +239,7 @@ describe("the workout builder", () => {
   it("leaves every template and its power bands as they are without an edit", () => {
     expect(TEMPLATE_WORKOUTS).toHaveLength(TEMPLATES.length);
     for (const { id, workout } of TEMPLATE_WORKOUTS) {
-      expect(builtWorkout(opened(id)).elements).toStrictEqual(workout.elements);
+      expect(builtWorkout(opened(id))).toStrictEqual(workout);
     }
     expect(stripSteps(builtWorkout(opened("easy")))).toMatchObject([{ detail: "68-78% CP" }]);
   });
@@ -263,6 +265,43 @@ describe("the workout builder", () => {
     expect(lowestBalance(trace)).toBe(20_000);
     expect(trace[trace.length - 1]).toStrictEqual({ seconds: 2700, joules: 20_000 });
     expect(workoutVerdict(easy, physiology)).toStrictEqual({ ok: true });
+  });
+
+  it("keeps the trace of a very long workout short, with its exact end and floor", () => {
+    const easyStep = easy.elements[0];
+    const long: Workout = {
+      ...easy,
+      elements: [
+        {
+          type: "step",
+          kind: "work",
+          name: "Hard",
+          end: { type: "seconds", seconds: 100 },
+          target: { type: "watts", minWatts: 300, maxWatts: 300 },
+        },
+        ...(easyStep?.type === "step"
+          ? [{ ...easyStep, end: { type: "seconds", seconds: 50_000_000 } as const }]
+          : []),
+      ],
+    };
+    const trace = wPrimeTrace(long, physiology);
+    expect(trace.length).toBeLessThan(2100);
+    expect(trace[trace.length - 1]?.seconds).toBe(50_000_100);
+    expect(lowestBalance(trace)).toBe(15_000);
+  });
+
+  it("gives the stress case of each work band, from the lowest to the highest", () => {
+    const threshold = opened("reps-threshold");
+    expect(stressRange(builtWorkout(threshold), 250)).toStrictEqual({ low: 275, high: 275 });
+    const work = placesOf(threshold.tree)[2]?.node.id ?? 0;
+    const mixed = committed(
+      withCopy(threshold, work),
+      { id: threshold.tree.nextId, field: "high" },
+      "120",
+      "km",
+    );
+    expect(stressRange(builtWorkout(mixed), 250)).toStrictEqual({ low: 275, high: 320 });
+    expect(stressRange(builtWorkout(openNew(0)), 250)).toBeNull();
   });
 
   it("refuses a workout whose W' balance runs out and names the step", () => {

@@ -70,18 +70,6 @@ const lengthOf = (end: WorkoutStep["end"]): number => {
   }
 };
 
-/** The first work step of a workout, inside or outside a repeat. */
-const firstWorkStep = (elements: ReadonlyArray<WorkoutElement>): WorkoutStep | undefined => {
-  for (const element of elements) {
-    const steps = element.type === "repeat" ? element.steps : [element];
-    const found = Arr.findFirst(steps, (candidate) => candidate.kind === "work");
-    if (Option.isSome(found)) {
-      return found.value;
-    }
-  }
-  return undefined;
-};
-
 /** The steps of a workout in order, with each repeat unrolled. */
 const flatSteps = (elements: ReadonlyArray<WorkoutElement>): ReadonlyArray<WorkoutStep> =>
   Arr.flatMap(elements, (element) =>
@@ -219,8 +207,11 @@ export interface BalancePoint {
   readonly joules: number;
 }
 
-/** The time between two points of the balance trace inside a step, in seconds. */
+/** The shortest time between two points of the balance trace inside a step, in seconds. */
 const TRACE_STEP_SECONDS = 15;
+
+/** The largest number of points that the balance trace adds inside its steps. The chart has fewer pixels. */
+const MAX_TRACE_POINTS = 2000;
 
 /** The time constant of the W' recovery below CP, in seconds (Skiba 2012). */
 const recoveryTau = (watts: number, physiology: Physiology): number =>
@@ -245,15 +236,20 @@ const balanceAfter = (
   );
 };
 
-/** The W' balance over a workout, from the start to the end of the last timed step. */
+/**
+ * The W' balance over a workout, from the start to the end of the last timed
+ * step. The balance goes in one direction inside a step, so the ends of the
+ * steps hold the lowest balance at each resolution.
+ */
 export const wPrimeTrace = (base: Workout, physiology: Physiology): ReadonlyArray<BalancePoint> => {
   const points: Array<BalancePoint> = [{ seconds: 0, joules: physiology.wPrimeJoules }];
+  const resolution = Math.max(TRACE_STEP_SECONDS, workoutSeconds(base) / MAX_TRACE_POINTS);
   let clock = 0;
   let balance = physiology.wPrimeJoules;
   for (const item of flatSteps(base.elements)) {
     const seconds = stepSeconds(item);
     const watts = stepWatts(item, physiology.cpWatts);
-    for (let elapsed = TRACE_STEP_SECONDS; elapsed < seconds; elapsed += TRACE_STEP_SECONDS) {
+    for (let elapsed = resolution; elapsed < seconds; elapsed += resolution) {
       points.push({
         seconds: clock + elapsed,
         joules: balanceAfter(balance, watts, elapsed, physiology),
@@ -379,7 +375,7 @@ interface BlockOptions {
 }
 
 /** The power band of a step in percent of CP, or `null` for each edge without one. */
-const bandPct = (
+export const bandPct = (
   { target }: WorkoutStep,
   cpWatts: number | undefined,
 ): Pick<PlannedBlock, "lowPct" | "highPct"> => {
@@ -478,11 +474,19 @@ export const stressCase = (base: Workout, cpWatts: number): Workout => ({
   ),
 });
 
-/** The watts of the first work step in the stress case, or `null` without a power band. */
-export const stressWatts = (base: Workout, cpWatts: number): number | null => {
-  const work = firstWorkStep(base.elements);
-  const upper = work === undefined ? null : upperWatts(work, cpWatts);
-  return upper === null ? null : upper + STRESS_OVER_WATTS;
+/** The lowest and the highest watts of the work steps in the stress case, or `null` without a power band. */
+export const stressRange = (
+  base: Workout,
+  cpWatts: number,
+): { readonly low: number; readonly high: number } | null => {
+  const steps = Arr.flatMap(base.elements, (element) =>
+    element.type === "step" ? [element] : element.steps,
+  );
+  const watts = Arr.flatMap(steps, (item) => {
+    const upper = item.kind === "work" ? upperWatts(item, cpWatts) : null;
+    return upper === null ? [] : [upper + STRESS_OVER_WATTS];
+  });
+  return watts.length === 0 ? null : { low: Math.min(...watts), high: Math.max(...watts) };
 };
 
 /** The first recovery step of a workout, with the share of the W' gap that it gives back. */

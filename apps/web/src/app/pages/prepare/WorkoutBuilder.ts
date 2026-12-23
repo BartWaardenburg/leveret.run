@@ -70,7 +70,7 @@ import {
   STRESS_OVER_WATTS,
   stepPlace,
   stressCase,
-  stressWatts,
+  stressRange,
   structureLine,
   workoutVerdict,
   timedWorkout,
@@ -580,6 +580,22 @@ const recoveryReadout = <M>(h: Html.H<M>, built: Workout, physiology: Physiology
 };
 
 /**
+ * The power of the work steps in the stress case and the power over their
+ * bands, or `null` without a power band. Different bands give a range.
+ */
+const stressText = (built: Workout, cpWatts: number, display: PowerDisplay): string | null => {
+  const range = stressRange(built, cpWatts);
+  if (range === null) {
+    return null;
+  }
+  const texts = Arr.dedupe(
+    Arr.map([range.low, range.high], (watts) => powerNumber(watts, display)),
+  );
+  const over = withPowerUnit(powerNumber(STRESS_OVER_WATTS, display), display.unit);
+  return `${withPowerUnit(Arr.join(texts, "-"), display.unit)} per rep, ${over} over the band`;
+};
+
+/**
  * The W' card. The verdict pill checks the planned targets with
  * `validateWorkout`. The stress case readout, the finish and the chart use
  * the stress case: each work step at the upper edge of its band plus
@@ -596,7 +612,7 @@ const balanceCard = <M>(
   const verdict = workoutVerdict(built, physiology);
   const timed = timedWorkout(built, physiology);
   const trace = wPrimeTrace(stressCase(timed, physiology.cpWatts), physiology);
-  const stress = stressWatts(built, physiology.cpWatts);
+  const stress = stressText(built, physiology.cpWatts, display);
   const finish = Option.match(Arr.last(trace), {
     onNone: () => 1,
     onSome: (point) => balanceShare(point.joules, physiology),
@@ -633,13 +649,7 @@ const balanceCard = <M>(
             W_PRIME_LABELS[wPrimeSource],
             `${numberText(physiology.wPrimeJoules / 1000, wPrimeSource === "fitted" ? 1 : 0)} kJ`,
           ),
-          stress === null
-            ? null
-            : readout(
-                h,
-                "Stress case",
-                `${withPowerUnit(powerNumber(stress, display), display.unit)} per rep, ${withPowerUnit(powerNumber(STRESS_OVER_WATTS, display), display.unit)} over the band`,
-              ),
+          stress === null ? null : readout(h, "Stress case", stress),
           recoveryReadout(h, timed, physiology),
           readout(h, "Finish", pctText(finish)),
         ),
@@ -910,11 +920,14 @@ const builderCard = (
         ? []
         : [
             totalsRow(h, built, runner, speedMps, unit).key("totals"),
-            h.div
-              .key("chart")
-              .class("rr-prep-steps-wrap")
-              .attrs({ tabindex: "0", role: "region", "aria-label": "Workout structure" })
-              .children(stepChart(h, built, context, active?.place ?? null)),
+            // A workout outside the limits can have too many blocks to draw.
+            extent === null
+              ? h.div
+                  .key("chart")
+                  .class("rr-prep-steps-wrap")
+                  .attrs({ tabindex: "0", role: "region", "aria-label": "Workout structure" })
+                  .children(stepChart(h, built, context, active?.place ?? null))
+              : null,
             h.div.key("steps").class("rr-prep-step-table-wrap").children(stepTable(h, context)),
           ]),
       addBar(h, edit),
@@ -951,16 +964,20 @@ const builderRunner = ({ cp, fittedWPrimeJ, speedPerWatt }: RunnerPhysiology): B
   wPrimeSource: fittedWPrimeJ === null ? "default" : "fitted",
 });
 
-/** The W' card, or `null` for a workout without a step or whose balance is not known. */
+/** The W' card, or `null` for a workout without a step, outside the limits, or whose balance is not known. */
 const builderBalance = <M>(
   h: Html.H<M>,
-  built: Workout,
+  edit: WorkoutEdit,
   runner: BuilderRunner,
   display: PowerDisplay,
-) =>
-  built.elements.length > 0 && hasBalance(timedWorkout(built, runner.physiology))
+) => {
+  const built = builtWorkout(edit);
+  return built.elements.length > 0 &&
+    extentOf(edit) === null &&
+    hasBalance(timedWorkout(built, runner.physiology))
     ? balanceCard(h, built, runner.physiology, runner.cpSource, runner.wPrimeSource, display)
     : null;
+};
 
 /** The question before a delete. */
 const deleteSheet = (h: Html.H<BuilderMessage>, open: boolean, name: string) =>
@@ -1056,13 +1073,19 @@ const openRow = <L extends { readonly queries: { readonly workouts: ListResult }
   return row.kind === "new" ? next.run(focusAdd(null)) : next;
 };
 
+/** The number of rows, with each repeat as one. A screen reader reads a status only when its text changes. */
+const rowsText = ({ tree }: WorkoutEdit): string => {
+  const rows = placesOf(tree).length;
+  return `${rows} ${rows === 1 ? "row" : "rows"}`;
+};
+
 /** The step after a new row: the first number of the tree that was free is the new row. */
 const addedRow = <L>($: BuilderStep<L>, edit: WorkoutEdit, verb: "added" | "copied") => {
   const id = $.model.edit.tree.nextId;
   return $.evolve({
     edit: () => edit,
     activeId: () => id,
-    said: () => `${nodeNames(edit.tree).get(id) ?? ""} ${verb}`,
+    said: () => `${nodeNames(edit.tree).get(id) ?? ""} ${verb}, ${rowsText(edit)}`,
   }).run(focusRow(edit.tree, id));
 };
 
@@ -1264,10 +1287,11 @@ export const WorkoutBuilder = Html.component({
       RemovedNode: ($, { id }) => {
         const { tree } = $.model.edit;
         const name = nodeNames(tree).get(id) ?? "";
+        const next = withoutNode($.model.edit, id);
         return $.evolve({
-          edit: (edit) => withoutNode(edit, id),
+          edit: () => next,
           activeId: () => neighbourOf(tree, id),
-          said: () => `${name} removed`,
+          said: () => `${name} removed, ${rowsText(next)} left`,
         }).run(focusAfterRemoval(tree, id));
       },
       ChoseKind: ($, { id, kind }) => $.evolve({ edit: (edit) => withKind(edit, id, kind) }),
@@ -1302,10 +1326,11 @@ export const WorkoutBuilder = Html.component({
       },
       NamedWorkout: ($, { visit, id }) => {
         const { edit } = $.model;
-        if (edit.visit !== visit || !canSave(edit) || saveProblem(edit) !== null) {
+        const workoutId = edit.workoutId ?? id;
+        if (edit.visit !== visit || !canSave(edit) || saveProblem(edit, workoutId) !== null) {
           return $.evolve({});
         }
-        const submission = saveOf(edit, $.model.submissions + 1, edit.workoutId ?? id);
+        const submission = saveOf(edit, $.model.submissions + 1, workoutId);
         return $.evolve({
           submissions: submission.id,
           edit: () => sending(edit, submission),
@@ -1467,7 +1492,7 @@ export const WorkoutBuilder = Html.component({
               unit,
               speedMps: speedOf(routes),
             }),
-            builderBalance(h, builtWorkout(edit), runner, display),
+            builderBalance(h, edit, runner, display),
           ),
           scheduleSheet(
             h,

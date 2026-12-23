@@ -2,6 +2,7 @@
 import { describe, expect, layer } from "@effect/vitest";
 import type { UserSettings } from "@leveret/contract/Settings";
 import type { SavedWorkout } from "@leveret/contract/Workouts";
+import { palette } from "@leveret/tokens/tokens";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -187,7 +188,7 @@ describe("the steps in the table", () => {
 
       yield* play.click(button("Remove warm-up"));
       yield* play.expect(button("Remove repeat")).toBeFocused();
-      yield* play.expect(said).toHaveText("Warm-up removed");
+      yield* play.expect(said).toHaveText("Warm-up removed, 7 rows left");
       yield* play.click(button("Remove repeat 2"));
       yield* play.expect(button("Remove repeat")).toBeFocused();
       yield* play.click(button("Remove repeat"));
@@ -225,6 +226,76 @@ describe("the steps in the table", () => {
       yield* play.change(label("Work ends on"), "button");
       yield* play.expect(label("Work (km)")).toBeAbsent();
       yield* play.expect(HtmlLocator.role("region", { name: "W' balance" })).toBeAbsent();
+    }),
+  );
+
+  builderTest("tell each removal and each copy apart for a screen reader", {}, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button("New workout"));
+      yield* play.click(button("Add work"));
+      yield* play.click(button("Copy work"));
+      yield* play.expect(said).toHaveText("Work 2 copied, 2 rows");
+      yield* play.click(button("Copy work"));
+      yield* play.expect(said).toHaveText("Work 2 copied, 3 rows");
+      yield* play.click(button("Remove work"));
+      yield* play.expect(said).toHaveText("Work removed, 2 rows left");
+      yield* play.click(button("Remove work"));
+      yield* play.expect(said).toHaveText("Work removed, 1 row left");
+      yield* play.click(button("Remove work"));
+      yield* play.expect(said).toHaveText("Work removed, 0 rows left");
+    }),
+  );
+
+  builderTest("have the colour of the strip for work in watts above the CP", {}, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button("New workout"));
+      yield* play.click(button("Add work"));
+      yield* play.change(label("Work target"), "watts");
+      yield* play.change(label("Work up to (W)"), "400");
+      yield* play.change(label("Work (W)"), "380");
+      const markers = play.root.all(Locator.inside(stepTable, Locator.tag("i")));
+      const looks = Arr.map(markers, ({ attrs }) => attrs?.["style"]);
+      expect(looks).toHaveLength(1);
+      expect(looks[0]).toContain(palette.deepHeather);
+    }),
+  );
+
+  builderTest("show the range of the stress case for mixed bands", {}, (play) =>
+    Effect.gen(function* () {
+      yield* buildReps(play);
+      const balance = HtmlLocator.role("region", { name: "W' balance" });
+      yield* play.expect(balance).toHaveText(/314 W per rep, 20 W over the band/u);
+      yield* play.click(button("Copy work"));
+      yield* play.change(label("Work 2 up to (% CP)"), "110");
+      yield* play.expect(balance).toHaveText(/314-337 W per rep, 20 W over the band/u);
+    }),
+  );
+
+  builderTest("have no chart and no W' check outside the limits of the server", {}, (play) =>
+    Effect.gen(function* () {
+      yield* buildReps(play);
+      yield* play.change(label("Repeats"), "100");
+      yield* play.expect(problem).toHaveText("A workout has at most 200 steps after the repeats.");
+      yield* play.expect(HtmlLocator.role("region", { name: "W' balance" })).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("region", { name: "Workout structure" })).toBeAbsent();
+      yield* play.change(label("Repeats"), "99");
+      yield* play.expect(HtmlLocator.role("region", { name: "Workout structure" })).toExist();
+    }),
+  );
+
+  builderTest("keep a target that the chosen unit cannot hold", {}, (play) =>
+    Effect.gen(function* () {
+      yield* play.click(button("New workout"));
+      yield* play.click(button("Add work"));
+      yield* play.change(label("Work target"), "watts");
+      yield* play.change(label("Work up to (W)"), "1600");
+      yield* play.change(label("Work (W)"), "1500");
+      yield* play.change(label("Work target"), "percentCp");
+      yield* play.expect(problem).toHaveText("Not changed: 10 to 500 % CP");
+      yield* play.expect(label("Work target")).toHaveValue("watts");
+      yield* play.expect(label("Work (W)")).toHaveValue("1500");
+      yield* play.change(label("Work target"), "none");
+      yield* play.expect(problem).toBeAbsent();
     }),
   );
 

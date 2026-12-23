@@ -104,6 +104,7 @@ button.rr-prep-workout:hover { box-shadow: var(--shadow-card), 0 0 0 1px #1F1D1A
 .rr-prep-new-workout { justify-self: start; }
 .rr-prep-totals dd { font-size: 15px; }
 .rr-prep-problem { flex-basis: 100%; margin: 0; color: var(--color-deep-heather); font-size: 12px; font-weight: 500; line-height: 16px; white-space: normal; }
+.rr-prep-length > .rr-prep-problem, .rr-prep-target > .rr-prep-problem { width: 0; min-width: 100%; }
 .rr-prep-step-table-wrap { position: relative; container-type: inline-size; }
 .rr-prep-step-table { width: 100%; font-size: 13px; }
 .rr-prep-step-table :where(thead) th { height: 28px; padding: 0 6px; border-bottom: 1px solid var(--color-hairline); color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 12px; text-align: left; text-transform: uppercase; white-space: nowrap; }

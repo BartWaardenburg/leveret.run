@@ -4,8 +4,14 @@
  * pure, so the builder and its tests share them.
  */
 import type { WorkoutSource } from "@leveret/contract/ScheduledRuns";
-import { Workout, WorkoutFamily, type WorkoutStepKind } from "@leveret/contract/Workout";
 import {
+  Workout,
+  WorkoutFamily,
+  type WorkoutStep,
+  type WorkoutStepKind,
+} from "@leveret/contract/Workout";
+import {
+  MAX_WORKOUT_BYTES,
   MAX_WORKOUT_ELEMENTS,
   MAX_WORKOUT_NAME_LENGTH,
   type SavedWorkout,
@@ -23,11 +29,15 @@ import {
   countField,
   type EndType,
   endOf,
+  endRefusal,
   fieldText,
   type FieldValue,
+  isReversed,
+  limitText,
   RowField,
   stepField,
   targetIn,
+  targetRefusal,
   type TargetRunner,
   type TargetType,
   typedCount,
@@ -65,6 +75,13 @@ const FieldDraft = Schema.Struct({
 });
 
 type FieldDraft = typeof FieldDraft.Type;
+
+/** An end or a target that the runner chose, and that cannot hold the value of the step. */
+const Refusal = Schema.Struct({
+  id: Schema.Int,
+  select: Schema.Literals(["end", "target"]),
+  text: Schema.String,
+});
 
 /** One write of the workout as the runner sent it. A retry sends the same one again. */
 export const WorkoutSubmission = UiSchema.TaggedEnum({
@@ -117,6 +134,8 @@ export const WorkoutEdit = Schema.Struct({
   /** The steps with the edits of the runner. */
   tree: WorkoutTree,
   drafts: Schema.Array(FieldDraft),
+  /** The last choice that changed nothing, or `null` after another edit. */
+  refused: Schema.NullOr(Refusal),
   /** The runner pressed Save on a workout that is not complete. */
   checked: Schema.Boolean,
   write: WorkoutWrite,
@@ -149,6 +168,7 @@ const unedited = (base: Workout, name: string | null) => ({
   family: base.family,
   tree: treeOf(base.elements),
   drafts: [],
+  refused: null,
   checked: false,
   write: WorkoutWrite.Idle(),
 });
@@ -241,6 +261,7 @@ export const isEdited = (edit: WorkoutEdit): boolean => {
 /** The edit after a change of the runner. A finished write no longer describes it. */
 const changed = (edit: WorkoutEdit, change: Partial<WorkoutEdit>): WorkoutEdit => ({
   ...edit,
+  refused: null,
   ...change,
   write:
     edit.write._tag === "Saving" || edit.write._tag === "Conflicted"
@@ -324,30 +345,52 @@ export const withKind = (edit: WorkoutEdit, id: number, kind: WorkoutStepKind): 
     ),
   );
 
-/** The edit with a step that ends on time, on distance or with the button. */
+/** The step with a number, or `null` for a repeat and for a number that the workout does not have. */
+const stepAt = ({ tree }: WorkoutEdit, id: number): WorkoutStep | null => {
+  const node = placeOf(tree, id)?.node;
+  return node?.type === "step" ? node.step : null;
+};
+
+/** The edit with a step that ends on time, on distance or with the button. A length that the new end cannot hold stays. */
 export const withEnd = (
   edit: WorkoutEdit,
   id: number,
   type: EndType,
   unit: DistanceUnit,
-): WorkoutEdit =>
-  withTree(
-    withoutDrafts(edit, id, ["length"]),
-    changeStep(edit.tree, id, (step) => ({ ...step, end: endOf(step.end, type, unit) })),
-  );
+): WorkoutEdit => {
+  const step = stepAt(edit, id);
+  if (step === null) {
+    return edit;
+  }
+  const end = endOf(step.end, type, unit);
+  return end === null
+    ? { ...edit, refused: { id, select: "end", text: endRefusal(type, unit) } }
+    : withTree(
+        { ...withoutDrafts(edit, id, ["length"]), refused: null },
+        changeStep(edit.tree, id, (changing) => ({ ...changing, end })),
+      );
+};
 
-/** The edit with the target of a step in another unit. */
+/** The edit with the target of a step in another unit. A target that the unit cannot hold stays. */
 export const withTarget = (
   edit: WorkoutEdit,
   id: number,
   type: TargetType,
   runner: TargetRunner,
   unit: DistanceUnit,
-): WorkoutEdit =>
-  withTree(
-    withoutDrafts(edit, id, ["low", "high"]),
-    changeStep(edit.tree, id, (step) => ({ ...step, target: targetIn(step, type, runner, unit) })),
-  );
+): WorkoutEdit => {
+  const step = stepAt(edit, id);
+  if (step === null) {
+    return edit;
+  }
+  const target = targetIn(step, type, runner, unit);
+  return target === null
+    ? { ...edit, refused: { id, select: "target", text: targetRefusal(type, unit) } }
+    : withTree(
+        { ...withoutDrafts(edit, id, ["low", "high"]), refused: null },
+        changeStep(edit.tree, id, (changing) => ({ ...changing, target })),
+      );
+};
 
 /** The draft of a field, or `null` when the field shows the value of the document. */
 export const draftOf = ({ drafts }: WorkoutEdit, { id, field }: FieldPlace): FieldDraft | null =>
@@ -384,15 +427,28 @@ const treeWith = (
     : changeStep(tree, id, (step) => withStepField(step, field, value, unit));
 };
 
-/** Tells if a field that the runner left has a text that it does not take. */
-export const isWrong = (edit: WorkoutEdit, place: FieldPlace, unit: DistanceUnit): boolean => {
+/** Tells if a field is the high edge of a target whose low edge is above it. */
+const isReversedAt = (edit: WorkoutEdit, { id, field }: FieldPlace): boolean => {
+  const step = stepAt(edit, id);
+  return field === "high" && step !== null && isReversed(step.target);
+};
+
+/** What is wrong with a field, such as `1 to 100`, or `null`. A field that the runner did not leave yet is not wrong. */
+export const fieldProblem = (
+  edit: WorkoutEdit,
+  place: FieldPlace,
+  unit: DistanceUnit,
+): string | null => {
   const draft = draftOf(edit, place);
   const shown = fieldAt(edit, place, unit);
-  return (
-    draft?.settled === true &&
-    shown !== null &&
-    treeWith(edit, place, shown, draft.text, unit) === null
-  );
+  if (shown === null) {
+    return null;
+  }
+  if (draft?.settled === true && treeWith(edit, place, shown, draft.text, unit) === null) {
+    return limitText(shown);
+  }
+  const low = isReversedAt(edit, place) ? fieldAt(edit, { ...place, field: "low" }, unit) : null;
+  return low === null ? null : `At least ${fieldText(low)}`;
 };
 
 /** The edit after the runner leaves a field: the value in the step, or the wrong text with its limits. */
@@ -423,21 +479,43 @@ type SaveProblem =
   | { readonly _tag: "Field"; readonly id: number; readonly field: RowField }
   | { readonly _tag: "Extent"; readonly text: string };
 
-/** The limit of the server that a workout breaks, or `null`. */
-export const extentOf = (edit: WorkoutEdit): string | null =>
-  edit.tree.nodes.length > MAX_WORKOUT_ELEMENTS
-    ? `A workout has at most ${MAX_WORKOUT_ELEMENTS} elements.`
-    : extentProblem(builtWorkout(edit));
+/** An identifier as long as the one that a new workout gets at its first save. */
+const NEW_ID = "00000000-0000-4000-8000-000000000000";
 
-/** The first reason that a workout cannot be saved, from the top row down, or `null`. */
-export const saveProblem = (edit: WorkoutEdit): SaveProblem | null => {
+const encodeWorkout = Schema.encodeOption(Schema.fromJsonString(Workout));
+
+/** The bytes of the JSON text of a workout, as the server counts them. */
+const jsonBytes = (workout: Workout): number =>
+  new TextEncoder().encode(Option.getOrElse(encodeWorkout(workout), () => "")).length;
+
+/** The limit of the server that a workout breaks under an identifier, or `null`. */
+export const extentOf = (
+  edit: WorkoutEdit,
+  workoutId: string = edit.workoutId ?? NEW_ID,
+): string | null => {
+  if (edit.tree.nodes.length > MAX_WORKOUT_ELEMENTS) {
+    return `A workout has at most ${MAX_WORKOUT_ELEMENTS} elements.`;
+  }
+  const workout = { ...builtWorkout(edit), id: workoutId };
+  return (
+    extentProblem(workout) ??
+    (jsonBytes(workout) > MAX_WORKOUT_BYTES
+      ? "The workout is too large to save. Remove steps, or put equal steps in one repeat."
+      : null)
+  );
+};
+
+/** The first reason that a workout cannot be saved under an identifier, from the top row down, or `null`. */
+export const saveProblem = (edit: WorkoutEdit, workoutId?: string): SaveProblem | null => {
   if (edit.tree.nodes.length === 0) {
     return { _tag: "NoSteps" };
   }
   for (const { node } of placesOf(edit.tree)) {
     const wrong = Arr.findFirst(
       RowField.literals,
-      (field) => draftOf(edit, { id: node.id, field })?.settled === true,
+      (field) =>
+        draftOf(edit, { id: node.id, field })?.settled === true ||
+        isReversedAt(edit, { id: node.id, field }),
     );
     if (Option.isSome(wrong)) {
       return { _tag: "Field", id: node.id, field: wrong.value };
@@ -446,7 +524,7 @@ export const saveProblem = (edit: WorkoutEdit): SaveProblem | null => {
       return { _tag: "EmptyRepeat", id: node.id };
     }
   }
-  const text = extentOf(edit);
+  const text = extentOf(edit, workoutId);
   return text === null ? null : { _tag: "Extent", text };
 };
 

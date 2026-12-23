@@ -53,6 +53,10 @@ export const countField = (count: number): FieldValue => ({
 /** The digits of a distance: 1 m in kilometres. */
 const DISTANCE_DIGITS = 3;
 
+/** A value rounded to a number of digits. */
+const rounded = (value: number, digits: number): number =>
+  Math.round(value * 10 ** digits) / 10 ** digits;
+
 const lengthField = (end: WorkoutStepEnd, unit: DistanceUnit): FieldValue | null => {
   switch (end.type) {
     case "seconds":
@@ -70,7 +74,7 @@ const lengthField = (end: WorkoutStepEnd, unit: DistanceUnit): FieldValue | null
         value: end.meters / METRES_PER_UNIT[unit],
         unit,
         min: 0.01,
-        max: Math.floor(MAX_STEP_METERS / METRES_PER_UNIT[unit]),
+        max: rounded(MAX_STEP_METERS / METRES_PER_UNIT[unit], DISTANCE_DIGITS),
         digits: DISTANCE_DIGITS,
       };
     case "button":
@@ -140,8 +144,8 @@ const targetField = (
     ...shared,
     form: "clock",
     value: value / scale,
-    min: Math.ceil(min / scale),
-    max: Math.floor(max / scale),
+    min: Math.round(min / scale),
+    max: Math.round(max / scale),
     digits: 0,
   };
 };
@@ -153,10 +157,6 @@ export const stepField = (
   unit: DistanceUnit,
 ): FieldValue | null =>
   field === "length" ? lengthField(step.end, unit) : targetField(step.target, field, unit);
-
-/** A value rounded to a number of digits. */
-const rounded = (value: number, digits: number): number =>
-  Math.round(value * 10 ** digits) / 10 ** digits;
 
 /** A value of a field as its text. A percent of a saved workout can have a second digit. */
 export const fieldText = ({ form, value, digits }: FieldValue): string =>
@@ -184,7 +184,19 @@ export const typedCount = (text: string): number | null => {
   return count !== null && Number.isInteger(count) ? count : null;
 };
 
-/** The target after a change of one edge. An edge that passes the other one takes it along at the same width. */
+/** The digits of an edge that moves with the other one. They remove the noise of a sum of fractions. */
+const EDGE_DIGITS = 3;
+
+/** Tells if the low edge of a target is above the high one. */
+export const isReversed = (target: WorkoutStepTarget): boolean => {
+  const edges = edgesOf(target);
+  return edges !== null && edges[0] > edges[1];
+};
+
+/**
+ * The target after a change of one edge. An edge that passes the other one
+ * takes it along at the same width. The low edge never ends above the high one.
+ */
 const withEdge = (
   target: Exclude<WorkoutStepTarget, { readonly type: "none" }>,
   edge: "low" | "high",
@@ -192,9 +204,13 @@ const withEdge = (
 ): WorkoutStepTarget => {
   const [low, high] = edgesOf(target) ?? [value, value];
   const { min, max } = TARGET_LIMITS[target.type];
-  return edge === "low"
-    ? targetOf(target.type, value, value <= high ? high : Math.min(max, value + high - low))
-    : targetOf(target.type, value >= low ? low : Math.max(min, value - high + low), value);
+  const width = Math.max(0, high - low);
+  if (edge === "low") {
+    const moved = Math.min(max, rounded(value + width, EDGE_DIGITS));
+    return targetOf(target.type, value, value <= high ? high : Math.max(value, moved));
+  }
+  const moved = Math.max(min, rounded(value - width, EDGE_DIGITS));
+  return targetOf(target.type, value >= low ? low : Math.min(value, moved), value);
 };
 
 /** The step after a value of `typedValue`. */
@@ -207,7 +223,11 @@ export const withStepField = (
   if (field === "length") {
     const end: WorkoutStepEnd =
       step.end.type === "meters"
-        ? { type: "meters", meters: Math.round(value * METRES_PER_UNIT[unit]) }
+        ? {
+            type: "meters",
+            // The limit has more digits than the field, so its text can be a part of a metre above it.
+            meters: Math.min(MAX_STEP_METERS, Math.round(value * METRES_PER_UNIT[unit])),
+          }
         : { type: "seconds", seconds: value };
     return step.end.type === "button" ? step : { ...step, end };
   }
@@ -215,9 +235,10 @@ export const withStepField = (
   if (target.type === "none") {
     return step;
   }
+  const { min, max } = TARGET_LIMITS[target.type];
   const stored =
     target.type === "paceSecPerKm"
-      ? value * paceScale(unit)
+      ? Math.min(max, Math.max(min, value * paceScale(unit)))
       : rounded(value, target.type === "percentCp" ? 1 : 0);
   return { ...step, target: withEdge(target, field, stored) };
 };
@@ -227,8 +248,15 @@ export type EndType = WorkoutStepEnd["type"];
 /** The speed that changes a time into a distance of about the same length, in metres per second. */
 const LENGTH_SPEED_MPS = 3;
 
-/** The end of a step in seconds, metres or until the button, of about the same length. */
-export const endOf = (end: WorkoutStepEnd, type: EndType, unit: DistanceUnit): WorkoutStepEnd => {
+/**
+ * The end of a step in seconds, metres or until the button, of about the same
+ * length, or `null` when that length is above the limit of the new end.
+ */
+export const endOf = (
+  end: WorkoutStepEnd,
+  type: EndType,
+  unit: DistanceUnit,
+): WorkoutStepEnd | null => {
   const seconds =
     end.type === "seconds"
       ? end.seconds
@@ -238,12 +266,15 @@ export const endOf = (end: WorkoutStepEnd, type: EndType, unit: DistanceUnit): W
   switch (type) {
     case end.type:
       return end;
-    case "seconds":
-      return { type: "seconds", seconds: Math.max(1, Math.round(seconds / 30)) * 30 };
+    case "seconds": {
+      const time = Math.max(1, Math.round(seconds / 30)) * 30;
+      return time > MAX_STEP_SECONDS ? null : { type: "seconds", seconds: time };
+    }
     case "meters": {
       const tenth = METRES_PER_UNIT[unit] / 10;
       const tenths = Math.max(1, Math.round((seconds * LENGTH_SPEED_MPS) / tenth));
-      return { type: "meters", meters: Math.round(tenths * tenth) };
+      const meters = Math.round(tenths * tenth);
+      return meters > MAX_STEP_METERS ? null : { type: "meters", meters };
     }
     default:
       return { type: "button" };
@@ -283,13 +314,32 @@ const wattsOf = ({ kind, target }: WorkoutStep, cpWatts: number): readonly [numb
   return [(cpWatts * low) / 100, (cpWatts * high) / 100];
 };
 
-/** The target of a step in another unit. A power stays the same power, and gives the pace of the runner. */
+/** The words for a length or a target that stays, because the chosen unit does not hold it. */
+const refusalText = (field: FieldValue | null): string =>
+  field === null ? "Not changed" : `Not changed: ${limitText(field)} ${field.unit}`;
+
+/** Why a step keeps its end, with the limits of the end that the runner chose. */
+export const endRefusal = (type: EndType, unit: DistanceUnit): string =>
+  refusalText(lengthField(type === "button" ? { type } : lengthOne(type), unit));
+
+/** The shortest end of a type. */
+const lengthOne = (type: Exclude<EndType, "button">): WorkoutStepEnd =>
+  type === "seconds" ? { type, seconds: 1 } : { type, meters: 1 };
+
+/** Why a step keeps its target, with the limits of the target that the runner chose. */
+export const targetRefusal = (type: TargetType, unit: DistanceUnit): string =>
+  refusalText(targetField(targetOf(type, 1, 1), "low", unit));
+
+/**
+ * The target of a step in another unit, or `null` when an edge is outside the
+ * limits of that unit. A power stays the same power, and gives the pace of the runner.
+ */
 export const targetIn = (
   step: WorkoutStep,
   type: TargetType,
   runner: TargetRunner,
   unit: DistanceUnit,
-): WorkoutStepTarget => {
+): WorkoutStepTarget | null => {
   if (type === step.target.type) {
     return step.target;
   }
@@ -301,12 +351,13 @@ export const targetIn = (
     return targetOf(type, low, high);
   }
   const { min, max } = TARGET_LIMITS[type];
-  const inside = (value: number): number => Math.min(max, Math.max(min, value));
+  const inside = (low: number, high: number): WorkoutStepTarget | null =>
+    low >= min && high <= max ? targetOf(type, low, high) : null;
   const [low, high] = wattsOf(step, runner.cpWatts);
   if (type === "paceSecPerKm") {
-    return targetOf(type, inside(paceOf(high, runner, unit)), inside(paceOf(low, runner, unit)));
+    return inside(paceOf(high, runner, unit), paceOf(low, runner, unit));
   }
   const shown = (watts: number): number =>
     type === "watts" ? Math.round(watts) : rounded((watts / runner.cpWatts) * 100, 1);
-  return targetOf(type, inside(shown(low)), inside(shown(high)));
+  return inside(shown(low), shown(high));
 };

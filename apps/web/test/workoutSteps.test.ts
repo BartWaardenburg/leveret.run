@@ -1,10 +1,16 @@
 /** The edits of the steps of a workout: add, copy, move, remove, the fields, and the check before a save. */
 import { describe, expect, it } from "@effect/vitest";
-import type { WorkoutElement } from "@leveret/contract/Workout";
+import { Workout, type WorkoutElement, type WorkoutStep } from "@leveret/contract/Workout";
+import { MAX_WORKOUT_BYTES } from "@leveret/contract/Workouts";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import {
   builtWorkout,
   committed,
+  fieldAt,
+  fieldProblem,
   isEdited,
   openNew,
   openSaved,
@@ -183,6 +189,74 @@ describe("the fields of a step", () => {
     });
   });
 
+  it("keeps the edges in order and without rounding noise when the band has no width", () => {
+    const flat = committed(threshold, high, "98", "km");
+    expect(stepOf(committed(flat, low, "98.2", "km"))?.target).toStrictEqual({
+      type: "percentCp",
+      lowPct: 98.2,
+      highPct: 98.2,
+    });
+    const wide = committed(committed(threshold, low, "98.1", "km"), high, "102.3", "km");
+    expect(stepOf(committed(wide, low, "110", "km"))?.target).toStrictEqual({
+      type: "percentCp",
+      lowPct: 110,
+      highPct: 114.2,
+    });
+    expect(stepOf(committed(wide, high, "90.1", "km"))?.target).toStrictEqual({
+      type: "percentCp",
+      lowPct: 85.9,
+      highPct: 90.1,
+    });
+  });
+
+  it("keeps a target that the other unit cannot hold, and tells the limits", () => {
+    const watts = withTarget(threshold, work, "watts", RUNNER, "km");
+    const sprint = committed(committed(watts, high, "1600", "km"), low, "1500", "km");
+    for (const [type, text] of [
+      ["percentCp", "Not changed: 10 to 500 % CP"],
+      ["paceSecPerKm", "Not changed: 1:37 to 1:36:34 /mi"],
+    ] as const) {
+      const refused = withTarget(sprint, work, type, RUNNER, "mi");
+      expect(stepOf(refused)?.target).toStrictEqual({
+        type: "watts",
+        minWatts: 1500,
+        maxWatts: 1600,
+      });
+      expect(refused.refused).toStrictEqual({ id: work, select: "target", text });
+      expect(saveProblem(refused)).toBeNull();
+      expect(withTarget(refused, work, "none", RUNNER, "mi").refused).toBeNull();
+      expect(withTarget(refused, work, "watts", RUNNER, "mi").refused).toBeNull();
+      expect(committed(refused, high, "1700", "mi").refused).toBeNull();
+    }
+  });
+
+  it("takes the longest distance in miles, and keeps it when no time is as long", () => {
+    const once = committed(threshold, { id: idAt(threshold, 1), field: "count" }, "1", "mi");
+    const miles = withEnd(once, work, "meters", "mi");
+    const longest = committed(miles, length, "310.686", "mi");
+    expect(saveProblem(longest)).toBeNull();
+    expect(stepOf(longest)?.end).toStrictEqual({ type: "meters", meters: 500_000 });
+    expect(fieldAt(longest, length, "mi")).toMatchObject({ max: 310.686 });
+    expect(saveProblem(committed(miles, length, "310.687", "mi"))).toMatchObject({ _tag: "Field" });
+
+    const refused = withEnd(longest, work, "seconds", "mi");
+    expect(stepOf(refused)?.end).toStrictEqual({ type: "meters", meters: 500_000 });
+    expect(refused.refused).toStrictEqual({
+      id: work,
+      select: "end",
+      text: "Not changed: 0:01 to 24:00:00 min",
+    });
+  });
+
+  it("takes the slowest and the fastest pace as they show in miles", () => {
+    const pace = withTarget(threshold, work, "paceSecPerKm", RUNNER, "mi");
+    const slow = committed(pace, high, "1:36:34", "mi");
+    expect(saveProblem(slow)).toBeNull();
+    expect(stepOf(slow)?.target).toMatchObject({ maxSecondsPerKm: 3600 });
+    const fast = committed(pace, low, "1:37", "mi");
+    expect(saveProblem(fast)).toBeNull();
+  });
+
   it("keeps the power when the unit goes from percent of CP to watts and back", () => {
     const watts = withTarget(threshold, work, "watts", RUNNER, "km");
     expect(stepOf(watts)?.target).toStrictEqual({ type: "watts", minWatts: 245, maxWatts: 255 });
@@ -220,6 +294,33 @@ describe("the fields of a step", () => {
     expect(stepOf(withKind(threshold, work, "work"))?.name).toBe("Threshold");
   });
 });
+
+const encodeWorkout = Schema.encodeOption(Schema.fromJsonString(Workout));
+
+const BAND = { type: "percentCp", lowPct: 98, highPct: 102 } as const;
+
+const stepNamed = (name: string): WorkoutStep => ({
+  type: "step",
+  kind: "work",
+  name,
+  end: { type: "seconds", seconds: 240 },
+  target: BAND,
+});
+
+/** The edit of a workout as the API stored it. */
+const savedAs = (workout: Workout): WorkoutEdit =>
+  openSaved(
+    {
+      id: workout.id,
+      workout,
+      autoName: true,
+      revision: 1,
+      updatedAt: 1_797_000_000_000,
+      deleted: false,
+      changeSeq: 1,
+    },
+    0,
+  );
 
 describe("the check before a save", () => {
   const work = idAt(threshold, 1, 0);
@@ -282,20 +383,42 @@ describe("the check before a save", () => {
     });
   });
 
+  it("refuses a target with its edges in the wrong order", () => {
+    const step = { ...stepNamed("Sprint"), target: { ...BAND, lowPct: 110, highPct: 100 } };
+    const edit = savedAs({ ...builtWorkout(threshold), id: "saved", elements: [step] });
+    const place = { id: idAt(edit, 0), field: "high" } as const;
+    expect(saveProblem(edit)).toStrictEqual({ _tag: "Field", ...place });
+    expect(fieldProblem(edit, place, "km")).toBe("At least 110");
+    expect(saveProblem(committed(edit, place, "115", "km"))).toBeNull();
+  });
+
+  it("refuses a workout that is larger than the server stores, with its identifier", () => {
+    // 200 steps, and the name of the first one fills the document up to the limit.
+    const workoutId = "0193f1f0-0000-7000-8000-000000000000";
+    const sized = (length: number): WorkoutEdit => {
+      const steps = Arr.makeBy(4, () => stepNamed("Step number"));
+      const rest = Arr.makeBy(49, () => ({ type: "repeat", count: 1, steps }) as const);
+      return savedAs({
+        ...builtWorkout(threshold),
+        id: workoutId,
+        elements: [stepNamed(Str.repeat(length)("x")), ...rest],
+      });
+    };
+    const bytes = (edit: WorkoutEdit): number =>
+      new TextEncoder().encode(Option.getOrThrow(encodeWorkout(builtWorkout(edit)))).length;
+    const room = MAX_WORKOUT_BYTES - bytes(sized(1)) + 1;
+    expect(bytes(sized(room))).toBe(MAX_WORKOUT_BYTES);
+    expect(saveProblem(sized(room), workoutId)).toBeNull();
+    expect(saveProblem(sized(room + 1), workoutId)).toStrictEqual({
+      _tag: "Extent",
+      text: "The workout is too large to save. Remove steps, or put equal steps in one repeat.",
+    });
+    expect(saveProblem(sized(room), `${workoutId}0`)).toMatchObject({ _tag: "Extent" });
+  });
+
   it("keeps the steps of a saved workout as they are without an edit", () => {
     const workout = { ...builtWorkout(threshold), id: "saved" };
-    const saved = openSaved(
-      {
-        id: "saved",
-        workout,
-        autoName: true,
-        revision: 1,
-        updatedAt: 1_797_000_000_000,
-        deleted: false,
-        changeSeq: 1,
-      },
-      0,
-    );
+    const saved = savedAs(workout);
     expect(isEdited(saved)).toBe(false);
     expect(builtWorkout(saved)).toStrictEqual(workout);
   });
