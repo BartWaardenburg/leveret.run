@@ -1,5 +1,7 @@
 import { GoalRace, TrainingPlan } from "@leveret/contract/Plan";
 import type { PredictionDocument } from "@leveret/contract/Prediction";
+import type { RouteListDocument } from "@leveret/contract/Routes";
+import type { FitnessReportDocument } from "@leveret/contract/Runs";
 import type { UserSettings } from "@leveret/contract/Settings";
 import type { ScheduledRunListDocument } from "@leveret/contract/ScheduledRuns";
 import { icon } from "@leveret/ui/components/icons";
@@ -16,10 +18,12 @@ import { clockSubscription } from "../clock.ts";
 import { focusWhenLost } from "../focus.ts";
 import { unsavedChanges } from "../leaveGuard.ts";
 import {
+  GetFitness,
   GetPlan,
   GetPrediction,
   GetSettings,
   isOld,
+  ListRoutes,
   ListScheduledRuns,
   shownValue,
   userQueryArgs,
@@ -47,7 +51,9 @@ import {
   sendPlan,
 } from "../planWrite.ts";
 import { afterAnswer, keptWrite } from "../write.ts";
-import { predictionFor, predictionGap, speedPerWatt } from "../prediction.ts";
+import { finite } from "../format.ts";
+import { predictionFor, predictionGap } from "../prediction.ts";
+import { type RaceCourse, raceCourse, type RaceModel } from "../racePlan.ts";
 import { plannedLoadOf, todayOf } from "../scheduled.ts";
 import { powerDisplayOf, unitOf } from "../units.ts";
 import { ariaFlag, loading, notRefreshed, oldBanner, pageHeading, readFailure } from "../view.ts";
@@ -64,7 +70,7 @@ import {
 } from "./plan/goalCard.ts";
 import { GoalForm, goalFormOf, goalRaceOf } from "./plan/goalForm.ts";
 import { adaptCard, AdaptDraft, AdaptMessage, proposalOf, seasonCard } from "./plan/seasonCard.ts";
-import { splitCard } from "./plan/splitCard.ts";
+import { raceCard } from "./plan/raceCard.ts";
 import { TodayCard } from "./plan/TodayCard.ts";
 import { WeekTable } from "./plan/WeekTable.ts";
 
@@ -418,23 +424,50 @@ const seasonPart = (
     : null;
 };
 
-/** The splits of the goal race, or nothing without one. */
-const splitPart = (
-  h: Html.H<PlanMessage>,
-  race: GoalRace | null,
+/** What the model knows about the runner in a race, or `null` without a CP or a prediction. */
+const raceModelOf = (
+  race: GoalRace,
   document: PredictionDocument | null,
-  unit: DistanceUnit,
-  settings: UserSettings | null,
-) =>
-  race === null
+  fitness: FitnessReportDocument | null,
+): RaceModel | null => {
+  const prediction = predictionFor(document, race.distanceKm * 1000);
+  const cpWatts = document?.cpWatts ?? null;
+  return prediction === null || cpWatts === null
     ? null
-    : splitCard(
-        h,
-        race,
-        speedPerWatt(predictionFor(document, race.distanceKm * 1000)),
-        unit,
-        powerDisplayOf(settings, document?.cpWatts ?? null),
-      );
+    : { cpWatts, prediction, wPrimeJoules: finite(fitness?.latestWPrimeJoules) };
+};
+
+/** The reads that only the race plan uses. */
+interface RaceReads {
+  readonly fitness: AsyncResult.AsyncResult<FitnessReportDocument, unknown>;
+  readonly raceDay: AsyncResult.AsyncResult<ScheduledRunListDocument, unknown>;
+  readonly routes: AsyncResult.AsyncResult<RouteListDocument, unknown>;
+}
+
+/** The course of the race, or `null` while a list has not loaded. */
+const courseOf = (race: GoalRace, { raceDay, routes }: RaceReads): RaceCourse | null => {
+  const day = shownValue(raceDay);
+  const saved = shownValue(routes);
+  return day === null || saved === null ? null : raceCourse(race, day.runs, saved.routes);
+};
+
+/** The race plan of the goal race. */
+const racePart = (
+  h: Html.H<PlanMessage>,
+  race: GoalRace,
+  { document, gap, unit }: Pick<Parameters<typeof goalCard>[1], "document" | "gap" | "unit">,
+  settings: UserSettings | null,
+  reads: RaceReads,
+) =>
+  raceCard(h, {
+    race,
+    model: raceModelOf(race, document, shownValue(reads.fitness)),
+    // The W' decides about the goal, so the card waits for it.
+    gap: gap ?? (AsyncResult.isInitial(reads.fitness) ? "loading" : null),
+    course: courseOf(race, reads),
+    unit,
+    display: powerDisplayOf(settings, document?.cpWatts ?? null),
+  });
 
 /** The goal race with its prediction, or its open form. */
 const goalPart = (
@@ -483,6 +516,16 @@ const PlanEditor = Html.component({
   queries: {
     settings: { query: GetSettings, args: userQueryArgs },
     prediction: { query: GetPrediction, args: userQueryArgs },
+    fitness: { query: GetFitness, args: userQueryArgs },
+    routes: { query: ListRoutes, args: userQueryArgs },
+    /** The runs of the race day. One of them can have the route of the race. */
+    raceDay: {
+      query: ListScheduledRuns,
+      args: ({ props }) => {
+        const date = props.saved?.goalRace?.date;
+        return date === undefined ? undefined : { userId: props.userId, from: date, to: date };
+      },
+    },
     raceWeek: {
       query: ListScheduledRuns,
       args: ({ props }) => {
@@ -651,7 +694,7 @@ const PlanEditor = Html.component({
     ],
     view: (h, model) => {
       const { userId, saved, old, shown } = h.props;
-      const { settings, prediction } = h.queries;
+      const { settings, prediction, fitness } = h.queries;
       const { write } = model;
       const unit = unitOf(settings);
       const today = todayOf(model.now, settings);
@@ -685,7 +728,7 @@ const PlanEditor = Html.component({
               pageHeading(h, "Training plan"),
               h.div.class("rr-plan-actions").children(writeStatus(h, model, saved !== null)),
             ),
-          old ? notRefreshed(h) : oldBanner(h, [settings, prediction]),
+          old ? notRefreshed(h) : oldBanner(h, [settings, prediction, fitness]),
           conflictPart(h, write, h.props, unit),
           TodayCard(h, { key: `today-${userId}`, props: { userId, shown } }),
           WeekTable(h, { key: `week-${userId}`, props: { userId, weeks: block.weeks, shown } }),
@@ -699,7 +742,9 @@ const PlanEditor = Html.component({
                 : adaptCard(h, view, (message) => PlanMessage.Adapt({ message })),
               CpUpdateCard(h, { key: `cp-update-${userId}`, props: { userId } }),
             ),
-          splitPart(h, goalRace, document, unit, shownSettings(settings)),
+          goalRace === null
+            ? null
+            : racePart(h, goalRace, goal, shownSettings(settings), h.queries),
           unsavedChanges(h, shown && isUnsaved(model, unit)),
         );
     },
@@ -709,6 +754,8 @@ const PlanEditor = Html.component({
       Layer.mergeAll(
         GetSettings.layer,
         GetPrediction.layer,
+        GetFitness.layer,
+        ListRoutes.layer,
         ListScheduledRuns.layer,
         planWriteLayer,
       ),

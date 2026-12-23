@@ -638,32 +638,6 @@ textarea.rr-input { padding: 8px 12px; }
 .rr-plan-adapt-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--color-hairline); }
 .rr-plan-adapt-foot p { margin: 0; color: var(--color-muted); font-size: 12px; font-weight: 500; line-height: 1.333; font-variant-numeric: var(--font-numeric); }
 .rr-plan-adapt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.rr-plan-splits { overflow: clip; }
-.rr-plan-splits-head { display: flex; align-items: center; height: 38px; padding: 0 18px; border-bottom: 1px solid var(--color-hairline); }
-.rr-plan-splits-head h2 { margin: 0; color: var(--color-ink); font-size: var(--text-micro); font-weight: 600; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
-.rr-plan-split-table { min-width: 720px; }
-.rr-plan-split-table :is(th, td) { padding: 0; text-align: left; white-space: nowrap; }
-.rr-plan-split-table :is(th, td):first-child { width: 168px; padding-left: 18px; }
-.rr-plan-split-table :is(th, td):last-child { padding-right: 18px; }
-.rr-plan-split-table :is(th, td):nth-child(3) { width: 96px; }
-.rr-plan-split-table :is(th, td):nth-child(4) { width: 72px; }
-.rr-plan-split-table :is(th, td):nth-child(5) { width: 100px; }
-.rr-plan-split-table :is(th, td):nth-child(6) { width: 84px; }
-.rr-plan-split-table :is(th, td):nth-child(7) { width: 122px; }
-.rr-plan-split-table .rr-num { text-align: right; }
-.rr-plan-split-table thead th { height: 32px; color: var(--color-label); font-size: var(--text-micro); font-weight: 500; letter-spacing: var(--tracking-micro); line-height: 1.2; text-transform: uppercase; }
-.rr-plan-split-table tbody > tr > * { height: 40px; border-top: 1px solid var(--color-hairline); color: var(--color-ink); font-size: 13px; font-weight: 500; line-height: 1.231; font-variant-numeric: var(--font-numeric); }
-.rr-plan-split-table tbody th, .rr-plan-split-table .rr-plan-power { font-weight: 600; }
-.rr-plan-split-table tbody td:nth-child(2), .rr-plan-split-table .rr-plan-share { color: var(--color-muted); font-size: 12px; }
-.rr-plan-split-table tr[data-over="true"] th::before { content: ""; display: inline-block; width: 3px; height: 14px; margin-right: 8px; border-radius: 1px; background: var(--color-deep-heather); vertical-align: -2px; }
-.rr-plan-split-table tr[data-over="true"] :is(td:nth-child(3), td:nth-child(4)) { color: var(--color-deep-heather); font-weight: 600; }
-.rr-plan-gel { display: inline-flex; align-items: center; gap: 5px; color: #7A5E24; font-size: 11px; font-weight: 600; line-height: 1.273; }
-.rr-plan-gel::before { content: ""; width: 3px; height: 10px; border-radius: 1px; background: var(--color-ochre); }
-.rr-plan-gel + .rr-plan-gel { margin-left: 10px; }
-.rr-plan-split-table tfoot > tr > * { height: 42px; border-top: 1px solid var(--color-border); background: var(--color-ground); color: var(--color-ink); font-size: 13px; font-weight: 600; line-height: 1.231; font-variant-numeric: var(--font-numeric); }
-.rr-plan-split-table tfoot td:nth-child(2), .rr-plan-split-table tfoot .rr-plan-share { color: var(--color-muted); font-size: 12px; font-weight: 500; }
-.rr-plan-split-table tfoot td:nth-child(5) { font-weight: 500; }
-.rr-plan-split-table .rr-plan-total { font-size: 14px; font-weight: 700; }
 
 @media (max-width: 1320px) {
   .rr-runs-grid { grid-template-columns: ${RUN_COLUMNS_MID}; }

@@ -226,3 +226,5 @@ export {
   type RacePart,
   type RaceRunner,
 } from "./RaceBalance.ts";
+
+export { climbPerPart } from "./RouteClimb.ts";

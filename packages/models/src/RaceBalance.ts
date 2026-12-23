@@ -45,8 +45,13 @@ const TIME_TOLERANCE_SECONDS = 0.01;
 const isPositive = (value: number): boolean => Number.isFinite(value) && value > 0;
 
 /** The distance of the parts, with each part divided by its share of the power. */
-const weightedMetres = (parts: ReadonlyArray<RacePart>): number =>
-  parts.reduce((sum, { distanceM, share }) => sum + distanceM / share, 0);
+const weightedMetres = (parts: ReadonlyArray<RacePart>): number => {
+  let sum = 0;
+  for (const { distanceM, share } of parts) {
+    sum += distanceM / share;
+  }
+  return sum;
+};
 
 /**
  * The splits of a race in a total time. The speed of a split is its power
@@ -61,10 +66,12 @@ export const paceRace = (
     return [];
   }
   const weighted = weightedMetres(parts);
-  return parts.map(({ distanceM, share }) => {
+  const splits: Array<PacedSplit> = [];
+  for (const { distanceM, share } of parts) {
     const seconds = (distanceM / share / weighted) * totalSeconds;
-    return { distanceM, seconds, powerWatts: distanceM / seconds / speedPerWatt };
-  });
+    splits.push({ distanceM, seconds, powerWatts: distanceM / seconds / speedPerWatt });
+  }
+  return splits;
 };
 
 /** The time constant of the recovery at a power below critical power, in seconds. */
@@ -108,7 +115,10 @@ export const heldRaceSeconds = (
   if (parts.length === 0 || !isPositive(speedPerWatt) || !isPositive(runner.cpWatts)) {
     return null;
   }
-  const highestShare = parts.reduce((highest, { share }) => Math.max(highest, share), 0);
+  let highestShare = 0;
+  for (const { share } of parts) {
+    highestShare = Math.max(highestShare, share);
+  }
   const isHeld = (seconds: number): boolean =>
     raceBalance(paceRace(parts, seconds, speedPerWatt), runner).emptyAtM === null;
   // In the slow time no split is above critical power, so the W' stays full.

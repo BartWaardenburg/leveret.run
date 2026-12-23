@@ -44,7 +44,4 @@ a.rr-plan-gap { justify-self: start; color: var(--color-deep-olive); font-weight
 .rr-plan-week-tag { width: 100%; contain: inline-size; text-align: center; }
 .rr-plan-race { min-width: 8em; }
 .rr-plan-phase { height: 2.2em; contain: inline-size; }
-.rr-plan-splits-head { height: auto; min-height: 38px; padding-block: 0.6em; }
-.rr-plan-split-table { width: max-content; min-width: 100%; }
-.rr-plan-split-table :is(th, td) { padding-inline: 0 1.2em; }
 `;

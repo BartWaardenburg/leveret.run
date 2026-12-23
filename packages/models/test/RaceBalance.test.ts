@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Arr from "effect/Array";
 import { heldRaceSeconds, paceRace, raceBalance } from "../src/RaceBalance.ts";
 
 /** Made numbers. They test the arithmetic and say nothing about a runner. */
@@ -28,10 +29,7 @@ describe("paceRace", () => {
       2400,
       SPEED_PER_WATT,
     );
-    expect(splits.map(({ seconds }) => seconds).reduce((sum, part) => sum + part, 0)).toBeCloseTo(
-      2400,
-      6,
-    );
+    expect(Arr.reduce(splits, 0, (sum, { seconds }) => sum + seconds)).toBeCloseTo(2400, 6);
     const [first, last] = splits;
     expect((last?.powerWatts ?? 0) / (first?.powerWatts ?? 1)).toBeCloseTo(1.02 / 0.98, 9);
     for (const { distanceM, seconds, powerWatts } of splits) {
