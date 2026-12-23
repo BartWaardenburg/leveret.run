@@ -82,6 +82,12 @@ import {
   setRunWeather,
   updateRun,
 } from "../../src/userStore/store.ts";
+import {
+  dropExpiredRuns,
+  getDeleteEffect,
+  listTrashedRuns,
+  restoreDeletedRun,
+} from "../../src/userStore/trash.ts";
 import { deleteWorkout, listWorkouts, putWorkout } from "../../src/userStore/workouts.ts";
 import { listZoneFillRuns } from "../../src/userStore/zoneFill.ts";
 import { unusedAccountBackendParts } from "./accounts.ts";
@@ -351,6 +357,12 @@ export const makeSqliteBackend = (
     updateRun: (userId, runId, patch) =>
       updateRun(storeOf(userId), runId, patch).pipe(orPlanFailure),
     deleteRun: (userId, runId) => mapStoreError(deleteRun(storeOf(userId), runId)),
+    getDeleteEffect: (userId, runId, nowMs) =>
+      mapStoreError(getDeleteEffect(storeOf(userId), runId, nowMs)),
+    listTrashedRuns: (userId, nowMs) => mapStoreError(listTrashedRuns(storeOf(userId), nowMs)),
+    restoreDeletedRun: (userId, runId, nowMs) =>
+      restoreDeletedRun(storeOf(userId), runId, nowMs).pipe(orPlanFailure),
+    dropExpiredRuns: (userId, nowMs) => mapStoreError(dropExpiredRuns(storeOf(userId), nowMs)),
     getFitnessReport: (userId) => mapStoreError(getFitnessReport(storeOf(userId))),
     getPrediction: (userId, nowMs) => mapStoreError(getPrediction(storeOf(userId), nowMs, model)),
     getRecords: (userId, nowMs) => mapStoreError(getRecords(storeOf(userId), nowMs)),

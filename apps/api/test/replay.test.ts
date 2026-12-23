@@ -12,6 +12,7 @@ import {
 } from "../src/userStore/store.ts";
 import { openPlanApiWith, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
 import { recordingUpload, runInput } from "./support/runs.ts";
+import { filesOutsideTrash } from "./support/trash.ts";
 import { openMemoryStore } from "./support/userStore.ts";
 
 const FULL = "full-token";
@@ -79,7 +80,7 @@ describe("a recording of a deleted run", () => {
       expect((yield* call(WATCH, "PUT", RECORDING, upload)).status).toBe(200);
       expect(objects.size).toBe(2);
       expect((yield* call(FULL, "DELETE", RUN)).status).toBe(200);
-      expect(objects.size).toBe(0);
+      expect(yield* filesOutsideTrash(sql, objects)).toEqual([]);
       const before = yield* readSnapshot(sql);
       for (const token of [WATCH, FULL]) {
         expect(yield* call(token, "PUT", RECORDING, upload)).toEqual({
@@ -90,7 +91,7 @@ describe("a recording of a deleted run", () => {
       expect((yield* call(FULL, "GET", RUN)).status).toBe(404);
       expect(yield* storedRows(sql)).toEqual(NOTHING);
       expect(yield* readSnapshot(sql)).toEqual(before);
-      expect(objects.size).toBe(0);
+      expect(yield* filesOutsideTrash(sql, objects)).toEqual([]);
     }).pipe(Effect.scoped),
   );
 
@@ -103,7 +104,7 @@ describe("a recording of a deleted run", () => {
       const other = yield* recordingUpload("run-1", "sr.s.1", STARTED_AT, 240);
       expect((yield* call(WATCH, "PUT", RECORDING, other)).status).toBe(409);
       expect(yield* storedRows(sql)).toEqual(NOTHING);
-      expect(objects.size).toBe(0);
+      expect(yield* filesOutsideTrash(sql, objects)).toEqual([]);
     }).pipe(Effect.scoped),
   );
 
@@ -142,7 +143,7 @@ describe("a recording of a deleted run", () => {
       });
       const reply = yield* api.call(WATCH, "PUT", RECORDING, outer);
       expect(yield* storedRows(api.sql)).toEqual(NOTHING);
-      expect([...api.objects.keys()]).toEqual([]);
+      expect(yield* filesOutsideTrash(api.sql, api.objects)).toEqual([]);
       return reply;
     });
 

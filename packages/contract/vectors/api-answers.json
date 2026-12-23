@@ -581,7 +581,129 @@
     {
       "version": 1,
       "deletedRunId": "deleted-run-id",
-      "changeSeq": 1
+      "changeSeq": 1,
+      "purgeAfter": 1797843600000
+    }
+  ],
+  "runs.deleteEffect": [
+    {
+      "version": 1,
+      "runId": "run-id",
+      "trashDays": 30,
+      "recordDistancesM": [5000],
+      "stretchAttempts": 2,
+      "weekLoad": { "before": 268.5, "after": 200.5 },
+      "cpWatts": { "before": 281.5, "after": 279.5 },
+      "scheduledRunId": "scheduled-run-id"
+    }
+  ],
+  "runs.trash": [
+    {
+      "version": 1,
+      "runs": [
+        {
+          "id": "item-1",
+          "filename": "filename",
+          "title": "title",
+          "family": "easy",
+          "startedAt": 1797843600000,
+          "localDate": "2026-12-21",
+          "timeZone": "Europe/Amsterdam",
+          "distanceM": 1.5,
+          "durationSec": 1,
+          "deletedAt": 1797843600000,
+          "purgeAfter": 1800435600000,
+          "daysLeft": 30
+        }
+      ],
+      "unreadableIds": ["unreadable-ids-1"]
+    }
+  ],
+  "runs.restoreDeleted": [
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "sourceId": "source-id",
+        "filename": "filename",
+        "startedAt": 1797843600000,
+        "durationSec": 1,
+        "distanceM": 1.5,
+        "averagePowerW": 1.5,
+        "maxPowerW": 1.5,
+        "averageHeartRateBpm": 1.5,
+        "maxHeartRateBpm": 1.5,
+        "averageSpeedMps": 1.5,
+        "averageCadenceSpm": 1.5,
+        "elevationGainM": 1.5,
+        "strydCpWatts": 1.5,
+        "load": 1.5,
+        "loadBasis": "other-source",
+        "powerSource": "watch",
+        "family": "easy",
+        "title": "Morning run",
+        "shoeId": "shoe-id",
+        "effort": 1,
+        "note": "note",
+        "surface": "road",
+        "decouplingPct": 1.5,
+        "efficiencyWPerBpm": 1.5,
+        "weather": {
+          "tempC": 1.5,
+          "apparentTempC": 1.5,
+          "humidity": 1.5,
+          "windKph": 1.5,
+          "condition": "condition",
+          "fetchedAt": 1797843600000
+        },
+        "isRace": true,
+        "raceMark": "automatic",
+        "scheduledRunId": "scheduled-run-id",
+        "localDate": "2026-12-21",
+        "timeZone": "Europe/Amsterdam",
+        "signature64": {
+          "paceSecPerKm": [1.5, null],
+          "heartRateBpm": [1.5, null]
+        },
+        "bestPowers": [
+          {
+            "durationSec": 1,
+            "watts": 1.5
+          }
+        ],
+        "changeSeq": 1
+      }
+    },
+    {
+      "version": 1,
+      "run": {
+        "id": "item-1",
+        "sourceId": "source-id",
+        "filename": "filename",
+        "startedAt": 1797843600000,
+        "durationSec": 1,
+        "distanceM": 1.5,
+        "averagePowerW": null,
+        "maxPowerW": null,
+        "averageHeartRateBpm": null,
+        "maxHeartRateBpm": null,
+        "averageSpeedMps": null,
+        "averageCadenceSpm": null,
+        "elevationGainM": null,
+        "strydCpWatts": null,
+        "signature64": {
+          "paceSecPerKm": [],
+          "heartRateBpm": []
+        },
+        "bestPowers": [],
+        "changeSeq": 1
+      }
+    }
+  ],
+  "runs.purgeDeleted": [
+    {
+      "version": 1,
+      "purgedRunIds": ["purged-run-id"]
     }
   ],
   "runs.trim": [

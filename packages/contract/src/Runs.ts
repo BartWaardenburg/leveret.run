@@ -211,9 +211,98 @@ export const DeleteRunResponse = Schema.Struct({
   version: Version,
   deletedRunId: Schema.NonEmptyString,
   changeSeq: Schema.Int,
+  /**
+   * The moment of the permanent removal. A restore works until then. Absent
+   * when the run is already gone for good, and from an older server.
+   */
+  purgeAfter: Schema.optionalKey(EpochMillis),
 }).annotate({ identifier: "DeleteRunResponse" });
 
 export type DeleteRunResponse = typeof DeleteRunResponse.Type;
+
+/** The days that a deleted run stays in the trash. */
+export const RUN_TRASH_DAYS = 30;
+
+/** A deleted run that a restore can bring back. */
+export const TrashedRun = Schema.Struct({
+  id: Schema.NonEmptyString,
+  filename: Schema.NonEmptyString,
+  title: Schema.optionalKey(Schema.String),
+  family: Schema.optionalKey(WorkoutFamily),
+  startedAt: EpochMillis,
+  /** The calendar day of the start in `timeZone`. */
+  localDate: IsoDate,
+  /** The IANA time zone of the run. */
+  timeZone: Schema.NonEmptyString,
+  distanceM: Schema.Finite,
+  durationSec: Schema.Int,
+  deletedAt: EpochMillis,
+  /** The moment of the permanent removal. */
+  purgeAfter: EpochMillis,
+}).annotate({ identifier: "TrashedRun" });
+
+export type TrashedRun = typeof TrashedRun.Type;
+
+/** A run of the trash, with the time that is left for a restore. */
+export const RunTrashItem = Schema.Struct({
+  ...TrashedRun.fields,
+  /** The days until the permanent removal, rounded up. */
+  daysLeft: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: RUN_TRASH_DAYS })),
+}).annotate({ identifier: "RunTrashItem" });
+
+export type RunTrashItem = typeof RunTrashItem.Type;
+
+/** The deleted runs that a restore can bring back, the last deleted run first. */
+export const RunTrashDocument = Schema.Struct({
+  version: Version,
+  runs: Schema.Array(RunTrashItem),
+  unreadableIds: UnreadableIds,
+}).annotate({ identifier: "RunTrashDocument" });
+
+export type RunTrashDocument = typeof RunTrashDocument.Type;
+
+/** The run that `POST /trash/runs/:runId/restore` brought back. */
+export const RestoreRunResponse = Schema.Struct({
+  version: Version,
+  run: RunSummary,
+}).annotate({ identifier: "RestoreRunResponse" });
+
+export type RestoreRunResponse = typeof RestoreRunResponse.Type;
+
+/** The runs that `POST /trash/runs/purge` removed for good. */
+export const PurgeRunsResponse = Schema.Struct({
+  version: Version,
+  purgedRunIds: Schema.Array(Schema.NonEmptyString),
+}).annotate({ identifier: "PurgeRunsResponse" });
+
+export type PurgeRunsResponse = typeof PurgeRunsResponse.Type;
+
+/** What the delete of a run changes in the values of the runner. */
+export const RunDeleteEffect = Schema.Struct({
+  version: Version,
+  runId: Schema.NonEmptyString,
+  /** The days that the run stays in the trash. */
+  trashDays: Schema.Int,
+  /** The distances whose best time of all time this run holds, the shortest first. */
+  recordDistancesM: Schema.Array(Schema.Finite),
+  /** The attempts on stretches that go with the run. */
+  stretchAttempts: Schema.Int,
+  /** The load of the week of the run, Monday to Sunday. Absent when its day does not read. */
+  weekLoad: Schema.optionalKey(
+    Schema.Struct({ before: Schema.Finite, after: Schema.Finite }).annotate({
+      identifier: "WeekLoadChange",
+    }),
+  ),
+  /** The critical power in use today. A value is absent when there is none. */
+  cpWatts: Schema.Struct({
+    before: Schema.optionalKey(Schema.Finite),
+    after: Schema.optionalKey(Schema.Finite),
+  }).annotate({ identifier: "CriticalPowerChange" }),
+  /** The scheduled run that is planned again. */
+  scheduledRunId: Schema.optionalKey(EntityId),
+}).annotate({ identifier: "RunDeleteEffect" });
+
+export type RunDeleteEffect = typeof RunDeleteEffect.Type;
 
 /** List of the authenticated user's runs, newest first. */
 export const RunListDocument = Schema.Struct({

@@ -28,6 +28,7 @@ import { makeAccountsSql, openAccountsDb } from "./support/accounts.ts";
 import { importRequests } from "./support/activities.ts";
 import { openPlanApiWith } from "./support/plan.ts";
 import { recordingUpload, runInput } from "./support/runs.ts";
+import { endTrashTime, filesOutsideTrash } from "./support/trash.ts";
 
 const FULL = "full-token";
 const WATCH = "watch-token";
@@ -106,7 +107,7 @@ type Api = Effect.Success<typeof openApi>;
 
 const mapFailure = orInternal("userStore");
 
-/** Each stored run has its two files, and the object store has no other file. */
+/** Each stored run has its two files, and the object store has no other file outside the trash. */
 const expectOnlyOwnedFiles = ({ call, objects, sql }: Api, runs: number) =>
   Effect.gen(function* () {
     const rows = yield* Effect.forEach(
@@ -114,7 +115,7 @@ const expectOnlyOwnedFiles = ({ call, objects, sql }: Api, runs: number) =>
       (row) => Effect.orDie(Schema.decodeUnknownEffect(OwnerRow)(row)),
     );
     expect(rows).toHaveLength(runs);
-    expect(Arr.sort([...objects.keys()], Str.Order)).toEqual(
+    expect(Arr.sort(yield* filesOutsideTrash(sql, objects), Str.Order)).toEqual(
       Arr.sort(
         Arr.flatMap(rows, (row) => [row.original_object_key, row.sample_object_key]),
         Str.Order,
@@ -221,7 +222,7 @@ describe("the files of an upload", () => {
   );
 
   for (const isListed of [true, false]) {
-    it.effect(`go at a later upload when a delete failed, with a list of files: ${isListed}`, () =>
+    it.effect(`go at a later upload when a purge failed, with a list of files: ${isListed}`, () =>
       Effect.gen(function* () {
         const api = yield* openApi;
         const { runId } = yield* api.importFit(STARTED_AT);
@@ -229,8 +230,10 @@ describe("the files of an upload", () => {
           // A run from before version 13 of the store has no row for its files.
           yield* api.sql.exec("DELETE FROM run_files");
         }
+        expect((yield* api.call(FULL, "DELETE", `/runs/${runId}`)).status).toBe(200);
+        yield* endTrashTime(api.sql);
         api.at("remove", r2Down);
-        expect((yield* api.call(FULL, "DELETE", `/runs/${runId}`)).status).toBe(500);
+        expect((yield* api.call(FULL, "POST", "/trash/runs/purge")).status).toBe(200);
         expect(api.objects.size).toBe(2);
         yield* api.importFit(STARTED_AT + 5 * HOUR_MS);
         yield* expectOnlyOwnedFiles(api, 1);
@@ -275,6 +278,9 @@ describe("the files of an upload", () => {
       yield* recordRun(sql, input);
       expect((yield* open(FULL, "/runs/run-1/export")).status).toBe(200);
       expect((yield* call(FULL, "DELETE", "/runs/run-1")).status).toBe(200);
+      expect(objects.size).toBe(2);
+      yield* endTrashTime(sql);
+      yield* call(FULL, "POST", "/trash/runs/purge");
       expect(objects.size).toBe(0);
     }).pipe(Effect.scoped),
   );

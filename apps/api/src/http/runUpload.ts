@@ -56,7 +56,7 @@ interface RunFileKeys {
 }
 
 /** Removes the files that earlier uploads and deletes left. A failure leaves them for a later upload. */
-const cleanUp = (
+export const removeUnusedFiles = (
   backend: RunUploadBackend,
   userId: string,
   keys: ReadonlyArray<string>,
@@ -113,7 +113,7 @@ export const uploadRun = <A, E>(
           }),
         ),
       );
-    const write = cleanUp(backend, userId, unused).pipe(
+    const write = removeUnusedFiles(backend, userId, unused).pipe(
       Effect.andThen(
         Effect.forEach(
           files,

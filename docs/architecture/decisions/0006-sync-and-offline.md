@@ -58,8 +58,11 @@ The same run identifier with another hash gets a refusal (409). The watch keeps 
 A deleted run stays deleted, also when the watch or the phone sends its recording again:
 
 - A delete of a run leaves a tombstone with the run identifier, the hash of the original, the keys of its objects and the `changeSeq` of the delete.
+- For 30 days the run is in the trash. The tombstone holds the rows of the run and `purge_after`, and the objects stay. The run counts in no list, record, fitness value or stretch.
+- A restore in these 30 days writes the rows back with the same identifier and computes the models again. A run that a file import brought in again gives 409.
+- After `purge_after` the alarm of the user store removes the rows and the objects. The tombstone stays without them.
 - No later run gets the identifier of a deleted run. So a late step or a repeat of the old delete cannot reach a newer run.
-- A repeated delete gives 200 and the `changeSeq` of the first delete. It writes nothing in the store, and it removes the objects again. An unknown identifier gives 404.
+- A repeated delete gives 200 and the `changeSeq` of the first delete. It writes nothing in the store. An unknown identifier gives 404.
 - The same recording gets the normal receipt with `deduplicated: true`, and the server stores nothing. So the watch and the phone remove their file.
 - A recording with the identifier of a deleted run and another hash gets 409.
 - A file import (FIT, Strava) has no recording identifier, so it can import the run again. It never sets a plan link.

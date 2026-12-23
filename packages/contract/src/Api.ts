@@ -91,9 +91,13 @@ import {
   ImportFitResponse,
   ImportStravaRequest,
   ImportStravaResponse,
+  PurgeRunsResponse,
+  RestoreRunResponse,
   RunComparisonDocument,
+  RunDeleteEffect,
   RunDetailDocument,
   RunListDocument,
+  RunTrashDocument,
   TrimRunRequest,
   UpdateRunRequest,
   UpdateRunResponse,
@@ -322,6 +326,35 @@ export class RunsGroup extends HttpApiGroup.make("runs")
       params: { runId: Schema.NonEmptyString },
       success: DeleteRunResponse,
       error: [ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .add(
+    /** What a delete of the run changes. It writes nothing. */
+    HttpApiEndpoint.get("deleteEffect", "/runs/:runId/delete-effect", {
+      params: { runId: Schema.NonEmptyString },
+      success: RunDeleteEffect,
+      error: [ForbiddenError, NotFoundError, InternalError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("trash", "/trash/runs", {
+      success: RunTrashDocument,
+      error: [ForbiddenError, InternalError],
+    }),
+  )
+  .add(
+    /** Brings a deleted run back. A repeat gives the same run. A run that was imported again conflicts. */
+    HttpApiEndpoint.post("restoreDeleted", "/trash/runs/:runId/restore", {
+      params: { runId: Schema.NonEmptyString },
+      success: RestoreRunResponse,
+      error: [ForbiddenError, NotFoundError, ConflictError, InternalError],
+    }),
+  )
+  .add(
+    /** Removes the deleted runs whose time in the trash is over, with their files. */
+    HttpApiEndpoint.post("purgeDeleted", "/trash/runs/purge", {
+      success: PurgeRunsResponse,
+      error: [ForbiddenError, InternalError],
     }),
   )
   .add(

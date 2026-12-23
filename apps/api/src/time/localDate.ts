@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 /** The time zone of a runner whose clients sent none. */
 export const DEFAULT_TIME_ZONE = "UTC";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The second day of the year 0. `Date.UTC` takes that year as 1900. */
 const FIRST_MOMENT_MS = -62_167_132_800_000;

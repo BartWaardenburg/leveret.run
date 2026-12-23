@@ -25,12 +25,8 @@ import {
   recordRun,
   textOf,
 } from "../src/userStore/store.ts";
-import {
-  armSearch,
-  matchNextRuns,
-  type StoreAlarm,
-  withSearch,
-} from "../src/userStore/stretchMatching.ts";
+import { armAlarm, type StoreAlarm, withAlarm } from "../src/userStore/storeAlarm.ts";
+import { matchNextRuns } from "../src/userStore/stretchMatching.ts";
 import { nextSearchMs } from "../src/userStore/stretchQueue.ts";
 import { deleteStretch, listStretches } from "../src/userStore/stretches.ts";
 import { clockAt, openPlanApiWith } from "./support/plan.ts";
@@ -565,19 +561,19 @@ describe("the alarm of the search", () => {
       const { input, track } = yield* prepareRun(objects, "one", "2026-12-01T07:00:00Z", {
         path: LOOP,
       });
-      yield* Effect.orDie(withSearch(sql, alarm, recordRun(sql, input))).pipe(at(1000));
+      yield* Effect.orDie(withAlarm(sql, alarm, recordRun(sql, input))).pipe(at(1000));
       expect(alarm.times).toEqual([]);
       yield* create(api, request("one", track));
-      yield* Effect.orDie(withSearch(sql, alarm, listStretches(sql))).pipe(at(2000));
+      yield* Effect.orDie(withAlarm(sql, alarm, listStretches(sql))).pipe(at(2000));
       expect(alarm.times).toEqual([2000]);
-      yield* Effect.orDie(armSearch(sql, alarm)).pipe(at(3000));
+      yield* Effect.orDie(armAlarm(sql, alarm)).pipe(at(3000));
       expect(alarm.times).toEqual([2000]);
       // A failed try waits, and a new run brings the alarm forward.
       yield* Effect.orDie(matchNextRuns(sql, () => Effect.fail("no answer")));
       alarm.times.length = 0;
-      yield* Effect.orDie(armSearch(sql, alarm)).pipe(at(4000));
+      yield* Effect.orDie(armAlarm(sql, alarm)).pipe(at(4000));
       const second = yield* prepareRun(objects, "two", "2026-12-02T07:00:00Z", { path: LOOP });
-      yield* Effect.orDie(withSearch(sql, alarm, recordRun(sql, second.input))).pipe(at(5000));
+      yield* Effect.orDie(withAlarm(sql, alarm, recordRun(sql, second.input))).pipe(at(5000));
       expect(alarm.times).toEqual([9000, 5000]);
     }).pipe(Effect.scoped),
   );

@@ -13,6 +13,7 @@ import type { ApiBackend } from "../src/http/routes.ts";
 import { readSnapshot } from "../src/userStore/store.ts";
 import { importRequests } from "./support/activities.ts";
 import { openPlanApiWith, repeatWorkout, runRequest, workoutRequest } from "./support/plan.ts";
+import { endTrashTime, filesOutsideTrash } from "./support/trash.ts";
 
 const FULL = "full-token";
 const STARTED_AT = Date.parse("2026-12-21T07:00:00Z");
@@ -87,13 +88,14 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
         return act;
       });
     };
-    return { call, detailStatus, hooks, importRun, objects, once, remove, runIds, send, sql };
+    const files = filesOutsideTrash(sql, objects);
+    return { call, detailStatus, files, hooks, importRun, once, remove, runIds, send, sql };
   });
 
   describe(`an import of ${name} after a delete`, () => {
     it.effect("keeps its samples when it lands before the delete removes the objects", () =>
       Effect.gen(function* () {
-        const { detailStatus, importRun, objects, once, remove, runIds } = yield* open;
+        const { detailStatus, importRun, files, once, remove, runIds } = yield* open;
         const first = yield* importRun;
         let second = first;
         once(
@@ -106,7 +108,7 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
         expect(second.created).toBe(true);
         expect(yield* detailStatus(second.runId)).toBe(200);
         expect(second.runId).not.toBe(first.runId);
-        expect(objects.size).toBe(2);
+        expect(yield* files).toHaveLength(2);
         expect(yield* importRun).toEqual({ runId: second.runId, created: false });
         expect(yield* runIds).toEqual([second.runId]);
       }).pipe(Effect.scoped),
@@ -114,7 +116,7 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
 
     it.effect("keeps its run, objects and plan link after a repeat of the old delete", () =>
       Effect.gen(function* () {
-        const { call, detailStatus, importRun, objects, remove, sql } = yield* open;
+        const { call, detailStatus, importRun, files, remove, sql } = yield* open;
         yield* call(FULL, "PUT", "/workouts/w-1", workoutRequest(repeatWorkout("w-1", 2), null));
         yield* call(FULL, "PUT", "/scheduled-runs/s", runRequest("2026-12-21", null));
         const { runId } = yield* importRun;
@@ -133,7 +135,7 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
         expect(answer.status).toBe(200);
         expect(yield* readSnapshot(sql)).toEqual(before);
         expect(yield* detailStatus(second.runId)).toBe(200);
-        expect(objects.size).toBe(2);
+        expect(yield* files).toHaveLength(2);
         expect(yield* sql.exec("SELECT status, run_id FROM scheduled_runs")).toEqual([
           { status: "done", run_id: second.runId },
         ]);
@@ -142,7 +144,7 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
 
     it.effect("makes one readable run of two imports at the same time", () =>
       Effect.gen(function* () {
-        const { detailStatus, hooks, importRun, objects, remove, runIds } = yield* open;
+        const { detailStatus, hooks, importRun, files, remove, runIds } = yield* open;
         const first = yield* importRun;
         yield* remove(first.runId);
         const both = yield* Latch.make();
@@ -157,14 +159,14 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
         expect(Arr.map(runs, ({ runId }) => runId)).toEqual([id, id]);
         expect(Arr.filter(runs, ({ created }) => created)).toHaveLength(1);
         expect(yield* runIds).toEqual([id]);
-        expect(objects.size).toBe(2);
+        expect(yield* files).toHaveLength(2);
         expect(yield* detailStatus(id ?? "")).toBe(200);
       }).pipe(Effect.scoped),
     );
 
     it.effect("takes a new identifier when the delete lands before its store write", () =>
       Effect.gen(function* () {
-        const { detailStatus, importRun, objects, once, remove, runIds } = yield* open;
+        const { detailStatus, importRun, files, once, remove, runIds } = yield* open;
         let deletedId = "";
         once(
           "beforeRecord",
@@ -178,14 +180,14 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
         expect(yield* detailStatus(runId)).toBe(200);
         expect(runId).not.toBe(deletedId);
         expect(yield* runIds).toEqual([runId]);
-        expect(Arr.every([...objects.keys()], Str.includes(`/${runId}/`))).toBe(true);
-        expect(objects.size).toBe(2);
+        expect(Arr.every(yield* files, Str.includes(`/${runId}/`))).toBe(true);
+        expect(yield* files).toHaveLength(2);
       }).pipe(Effect.scoped),
     );
 
     it.effect("stops after 3 refused identifiers and leaves nothing behind", () =>
       Effect.gen(function* () {
-        const { hooks, importRun, objects, remove, runIds, send } = yield* open;
+        const { hooks, importRun, files, remove, runIds, send } = yield* open;
         const deleteAgain = Effect.gen(function* () {
           const hook = hooks.beforeRecord;
           hooks.beforeRecord = Effect.void;
@@ -205,13 +207,13 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
           expect(reply.body).toMatchObject({ failed: 1, results: [{ status: "failed" }] });
         }
         expect(yield* runIds).toEqual([]);
-        expect([...objects.keys()]).toEqual([]);
+        expect(yield* files).toEqual([]);
       }).pipe(Effect.scoped),
     );
 
     it.effect("never uses an identifier again in three rounds of import and delete", () =>
       Effect.gen(function* () {
-        const { detailStatus, importRun, objects, remove } = yield* open;
+        const { detailStatus, importRun, files, remove } = yield* open;
         const round = Effect.gen(function* () {
           const { created, runId } = yield* importRun;
           expect(created).toBe(true);
@@ -228,14 +230,14 @@ for (const { body, name, path } of importRequests(STARTED_AT)) {
           expect(yield* remove(runId)).toEqual(answer);
         }
         expect(yield* detailStatus(last.runId)).toBe(200);
-        expect(objects.size).toBe(2);
+        expect(yield* files).toHaveLength(2);
       }).pipe(Effect.scoped),
     );
   });
 }
 
-describe("a repeated delete of a run", () => {
-  it.effect("removes the objects that the first delete could not remove", () =>
+describe("a purge of a deleted run", () => {
+  it.effect("removes the files that an earlier purge could not remove", () =>
     Effect.gen(function* () {
       const hooks: Hooks = {
         beforeRecord: Effect.void,
@@ -243,16 +245,20 @@ describe("a repeated delete of a run", () => {
         objectDeletesFail: false,
       };
       const objects = new Map<string, Uint8Array>();
-      const { call } = yield* openPlanApiWith({ objects, adapt: withHooks(hooks) });
+      const { call, sql } = yield* openPlanApiWith({ objects, adapt: withHooks(hooks) });
       const [fit] = importRequests(STARTED_AT);
       const reply = yield* call(FULL, "POST", "/imports/fit", yield* fit?.body ?? Effect.void);
       const { runId } = yield* Effect.orDie(Schema.decodeUnknownEffect(FitAnswer)(reply.body));
+      expect((yield* call(FULL, "DELETE", `/runs/${runId}`)).status).toBe(200);
+      yield* endTrashTime(sql);
+      const purge = call(FULL, "POST", "/trash/runs/purge");
       hooks.objectDeletesFail = true;
-      expect((yield* call(FULL, "DELETE", `/runs/${runId}`)).status).toBe(500);
+      expect((yield* purge).body).toEqual({ version: 1, purgedRunIds: [runId] });
       expect(objects.size).toBe(2);
       hooks.objectDeletesFail = false;
-      expect((yield* call(FULL, "DELETE", `/runs/${runId}`)).status).toBe(200);
+      expect((yield* purge).body).toEqual({ version: 1, purgedRunIds: [] });
       expect(objects.size).toBe(0);
+      expect((yield* call(FULL, "DELETE", `/runs/${runId}`)).status).toBe(200);
       expect((yield* call(FULL, "DELETE", "/runs/unknown")).status).toBe(404);
       expect((yield* call("other-token", "DELETE", `/runs/${runId}`)).status).toBe(404);
     }).pipe(Effect.scoped),

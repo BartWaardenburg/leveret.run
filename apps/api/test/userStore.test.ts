@@ -47,7 +47,7 @@ describe("user store SQLite migrations and change counter", () => {
         schemaVersion: LATEST_SCHEMA_VERSION,
         changeSeq: 1,
       });
-      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 18, currentVersion: 18 });
+      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 19, currentVersion: 19 });
     }).pipe(Effect.scoped),
   );
 
@@ -126,7 +126,7 @@ describe("user store SQLite migrations and change counter", () => {
       );
       expect(yield* atMigration(migrateStore(sql))).toEqual({
         previousVersion: 9,
-        currentVersion: 18,
+        currentVersion: 19,
       });
 
       expect(yield* getRun(sql, "old-run")).toMatchObject({

@@ -19,6 +19,7 @@ import {
 } from "./AccountExport.ts";
 import { SessionScope } from "./Auth.ts";
 import { SavedRoute } from "./Routes.ts";
+import { TrashedRun } from "./Runs.ts";
 import { UserSettings } from "./Settings.ts";
 import { Shoe } from "./Shoes.ts";
 import { EpochMillis } from "./Time.ts";
@@ -75,6 +76,8 @@ export const AccountExportDocument = Schema.Struct({
   stretches: Schema.Array(ExportedStretch),
   plan: Schema.NullOr(ExportedPlan),
   runs: Schema.Array(ExportedRun),
+  /** The runs that the runner deleted and that a restore can bring back. The archives lack their files. */
+  trashedRuns: Schema.optionalKey(Schema.Array(TrashedRun)),
   /** The saved workouts with the deleted ones. */
   workouts: Schema.Array(ExportedWorkout),
   scheduledRuns: Schema.Array(ExportedScheduledRun),

@@ -398,6 +398,29 @@ export default class Api extends Cloudflare.Worker<Api>()(
           .getByName(userId)
           .deleteRun(runId)
           .pipe(orInternal("userStore.deleteRun"), Effect.provideContext(context)),
+      getDeleteEffect: (userId, runId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .getDeleteEffect(runId, nowMs)
+          .pipe(orInternal("userStore.getDeleteEffect"), Effect.provideContext(context)),
+      listTrashedRuns: (userId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .listTrashedRuns(nowMs)
+          .pipe(orInternal("userStore.listTrashedRuns"), Effect.provideContext(context)),
+      restoreDeletedRun: (userId, runId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .restoreDeletedRun(runId, nowMs)
+          .pipe(
+            orInternalExcept(isPlanWriteError, "userStore.restoreDeletedRun"),
+            Effect.provideContext(context),
+          ),
+      dropExpiredRuns: (userId, nowMs) =>
+        userStores
+          .getByName(userId)
+          .dropExpiredRuns(nowMs)
+          .pipe(orInternal("userStore.dropExpiredRuns"), Effect.provideContext(context)),
       getFitnessReport: (userId) =>
         userStores
           .getByName(userId)

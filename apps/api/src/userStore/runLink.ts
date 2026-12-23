@@ -18,6 +18,32 @@ const scheduledRunIdOf = (preparedRunId: string): string | null =>
   PREPARED_RUN_ID.exec(preparedRunId)?.[1] ?? null;
 
 /**
+ * Completes a scheduled run with a run. The first run keeps the link. A run
+ * whose scheduled run is gone, or has another run, then names none.
+ */
+export const linkRun = <R>(
+  sql: UserStoreSql<R>,
+  runId: string,
+  scheduledRunId: string,
+  changeSeq: number,
+): Effect.Effect<void, UserStoreError, R> =>
+  Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    yield* sql.exec(
+      `UPDATE scheduled_runs
+       SET status = 'done', run_id = ?, revision = revision + 1, updated_at = ?, change_seq = ?
+       WHERE id = ? AND run_id IS NULL`,
+      [runId, nowMs, changeSeq, scheduledRunId],
+    );
+    yield* sql.exec(
+      `UPDATE runs SET scheduled_run_id = (
+         SELECT id FROM scheduled_runs WHERE id = ? AND run_id = ?
+       ) WHERE id = ?`,
+      [scheduledRunId, runId, runId],
+    );
+  });
+
+/**
  * Completes the scheduled run of a new recording. The revision of the
  * identifier does not count: the runner can edit or move the run after the
  * watch started it. The first recording keeps the link. A deleted scheduled
@@ -31,21 +57,9 @@ export const linkRecording = <R>(
 ): Effect.Effect<void, UserStoreError, R> =>
   Effect.gen(function* () {
     const scheduledRunId = preparedRunId === null ? null : scheduledRunIdOf(preparedRunId);
-    if (scheduledRunId === null) {
-      return;
+    if (scheduledRunId !== null) {
+      yield* linkRun(sql, runId, scheduledRunId, changeSeq);
     }
-    const nowMs = yield* Clock.currentTimeMillis;
-    yield* sql.exec(
-      `UPDATE scheduled_runs
-       SET status = 'done', run_id = ?, revision = revision + 1, updated_at = ?, change_seq = ?
-       WHERE id = ? AND run_id IS NULL`,
-      [runId, nowMs, changeSeq, scheduledRunId],
-    );
-    yield* sql.exec(
-      `UPDATE runs SET scheduled_run_id = ?
-       WHERE id = ? AND EXISTS (SELECT 1 FROM scheduled_runs WHERE id = ? AND run_id = ?)`,
-      [scheduledRunId, runId, scheduledRunId, runId],
-    );
   });
 
 /** Plans the scheduled run of a deleted recording again. */
