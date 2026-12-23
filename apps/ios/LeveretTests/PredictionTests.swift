@@ -176,7 +176,7 @@ import Testing
             let run = try #require(model.run(id: "alpha-run"))
             server.hold("GET /prediction")
             var edit = RunEdit(run)
-            edit.isRace = true
+            edit.race = .yes
             #expect(await model.save(edit, of: run) == .saved)
             #expect(model.run(id: "alpha-run")?.isRace == true)
             #expect(server.accounts["a"]?.runs.first?.isRace == true)
@@ -212,11 +212,41 @@ import Testing
         #expect(model.prediction?.goal?.distanceM == 10_000)
     }
 
-    @Test func anUnchangedRaceMarkIsNotSent() {
-        let run = Sample.run(id: "r", title: "Loop")
-        let patch = { (isRace: Bool) in RunPatch(from: run, title: "Loop", family: nil, shoeId: nil, effort: nil, note: "", surface: nil, isRace: isRace) }
-        #expect(patch(false).isRace.isUnchanged)
-        #expect(!patch(true).isRace.isUnchanged)
+    @Test func theAutomaticMarkGivesTheRaceBackToTheGoal() async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            server.accounts["a"]?.runs[0].raceMark = .automatic
+            await model.refresh()
+            var run = try #require(model.run(id: "alpha-run"))
+            var edit = RunEdit(run)
+            #expect(edit.race == .automatic)
+            edit.race = .yes
+            #expect(await model.save(edit, of: run) == .saved)
+            run = try #require(model.run(id: "alpha-run"))
+            #expect(run.isRace == true && run.raceMark == .chosen && RunEdit(run).race == .yes)
+            edit = RunEdit(run)
+            edit.race = .automatic
+            #expect(await model.save(edit, of: run) == .saved)
+            let body = try #require(server.requests.last { $0.key == "PATCH /runs/alpha-run" }?.body)
+            let sent = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+            #expect(sent["raceMark"] as? String == "automatic" && sent["isRace"] == nil)
+            run = try #require(model.run(id: "alpha-run"))
+            #expect(run.isRace == false && RunEdit(run).race == .automatic)
+        }
+    }
+
+    @Test func anOlderServerKnowsOnlyYesAndNo() throws {
+        var run = Sample.run(id: "r", title: "Loop")
+        #expect(run.raceChoice == .no)
+        run.isRace = true
+        #expect(run.raceChoice == .yes)
+        let mark = try JSONDecoder().decode([RaceMark].self, from: Data(#"["automatic", "later"]"#.utf8))
+        #expect(mark == [.automatic, .chosen])
+        let race = run
+        let patch = { (choice: RaceChoice) in RunPatch(from: race, title: "Loop", family: nil, shoeId: nil, effort: nil, note: "", surface: nil, race: choice) }
+        #expect(patch(.yes).race.isUnchanged)
+        #expect(String(decoding: try JSONEncoder().encode(patch(.no)), as: UTF8.self) == #"{"isRace":false}"#)
+        #expect(patch(.no).applied(to: run).isRace == false && patch(.no).applied(to: run).raceMark == nil)
     }
 
     @Test func theReviewReadsTheChangeFromTheNewestHistory() async throws {

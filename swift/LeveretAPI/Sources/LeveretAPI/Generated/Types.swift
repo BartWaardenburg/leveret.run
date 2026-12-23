@@ -382,10 +382,12 @@ extension APIProtocol {
     /// - Remark: Generated from `#/paths//runs/{runId}/restore/post(runs.restore)`.
     public func runs_restore(
         path: Operations.Runs_restore.Input.Path,
+        query: Operations.Runs_restore.Input.Query = .init(),
         headers: Operations.Runs_restore.Input.Headers = .init()
     ) async throws -> Operations.Runs_restore.Output {
         try await runs_restore(Operations.Runs_restore.Input(
             path: path,
+            query: query,
             headers: headers
         ))
     }

@@ -22,6 +22,7 @@ struct PredictionCard: View {
                         GlassPill("Add goal", systemImage: "flag") { showsGoal = true }.disabled(!model.canSavePlan)
                     }
                 }
+                UnreadableNotice(.setting, document.unreadableCpDates)
             } else {
                 SectionTitle(title: "Prediction")
                 if model.predictionFailed {

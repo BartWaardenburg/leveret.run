@@ -17,6 +17,7 @@ import {
 } from "@leveret/contract/ScheduledRuns";
 import type { Workout } from "@leveret/contract/Workout";
 import { EntityId } from "@leveret/contract/Workouts";
+import type { MeasuredPowerSource } from "@leveret/models/PowerSource";
 import { instantiate } from "@leveret/workouts/catalogue/index";
 import { extentProblem } from "@leveret/workouts/Limits";
 import * as Arr from "effect/Array";
@@ -25,8 +26,9 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { toScheduledRun } from "../plan/present.ts";
-import { effectiveCpWatts } from "../plan/effectiveCp.ts";
+import { effectiveCpWatts, manualCpInUse } from "../plan/effectiveCp.ts";
 import { addDays, isCalendarDate, localDateOf } from "../time/localDate.ts";
+import { readActiveSource } from "./activeSource.ts";
 import { encodeJsonField, getSettings } from "./entities.ts";
 import {
   decodeRow,
@@ -38,6 +40,7 @@ import {
   type PreparedSource,
   PlanWriteError,
   type SqlRow,
+  type StoredSettings,
   type StoredList,
   UserStoreError,
   type UserStoreMigrationError,
@@ -809,6 +812,15 @@ const readSpeedMps = <R>(
       : row.distance_m / row.duration_sec;
   });
 
+/** The source of the critical power in use: the one of the manual value, else the active one of the fit. */
+const readCpSource = <R>(
+  sql: UserStoreSql<R>,
+  settings: StoredSettings,
+): Effect.Effect<MeasuredPowerSource | null, UserStoreError, R> =>
+  manualCpInUse(settings) === null
+    ? readActiveSource(sql)
+    : Effect.succeed(settings.manualCpSource ?? null);
+
 /** Reads what the compile and the totals of a workout need to know of the runner. */
 export const getPlanContext = <R>(
   sql: UserStoreSql<R>,
@@ -816,10 +828,12 @@ export const getPlanContext = <R>(
 ): Effect.Effect<PlanContext, UserStoreError | UserStoreMigrationError, R> =>
   Effect.gen(function* () {
     const settings = yield* getSettings(sql);
+    const cpWatts = effectiveCpWatts(settings, latestFittedCpWatts(yield* readCpHistory(sql)));
     return {
       timeZone: settings.timeZone,
       today: localDateOf(nowMs, settings.timeZone),
-      cpWatts: effectiveCpWatts(settings, latestFittedCpWatts(yield* readCpHistory(sql))),
+      cpWatts,
+      cpSource: cpWatts === null ? null : yield* readCpSource(sql, settings),
       speedMps: yield* readSpeedMps(sql, nowMs),
     };
   });

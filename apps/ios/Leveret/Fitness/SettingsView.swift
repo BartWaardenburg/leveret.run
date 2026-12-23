@@ -4,8 +4,8 @@ import SwiftUI
 /// Settings, shoes, watch pairing, and the sync and data center.
 struct SettingsView: View {
     @Environment(LeveretPhoneModel.self) private var model
-    @State private var draft = SettingsRecord.defaults
-    @State private var manualCp = ""
+    @State private var edit = SettingsEdit(.defaults)
+    @State private var isSaving = false
 
     var body: some View {
         Form {
@@ -13,21 +13,21 @@ struct SettingsView: View {
                 Section { StorageWarningRow(text: warning) }
             }
             Section("Units and display") {
-                Picker("Distance", selection: $draft.distanceUnit) {
+                Picker("Distance", selection: $edit.draft.distanceUnit) {
                     Text("Kilometers").tag(DistanceUnitChoice.km)
                     Text("Miles").tag(DistanceUnitChoice.mi)
                 }
-                Picker("Power", selection: $draft.powerDisplay) {
+                Picker("Power", selection: $edit.draft.powerDisplay) {
                     Text("Watts").tag(SettingsRecord.PowerDisplay.watts)
                     Text("% of CP").tag(SettingsRecord.PowerDisplay.percentCp)
                 }
-                Picker("Temperature", selection: $draft.tempUnit) {
+                Picker("Temperature", selection: $edit.draft.tempUnit) {
                     Text("Celsius").tag(SettingsRecord.TempUnit.c)
                     Text("Fahrenheit").tag(SettingsRecord.TempUnit.f)
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Power smoothing")
-                    Picker("Power smoothing", selection: $draft.powerSmoothingSec) {
+                    Picker("Power smoothing", selection: $edit.draft.powerSmoothingSec) {
                         ForEach(SettingsRecord.powerSmoothingChoices, id: \.self) { seconds in
                             Text("\(RunFormat.whole(seconds)) s").tag(seconds)
                         }
@@ -35,32 +35,37 @@ struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
-                Toggle("Auto-pause on easy runs", isOn: $draft.autoPauseEasy)
+                Toggle("Auto-pause on easy runs", isOn: $edit.draft.autoPauseEasy)
             }
             Section("Critical power") {
-                Picker("Source", selection: $draft.cpMode) {
+                if edit.draft.powerSourceMode != nil {
+                    Picker("Power source", selection: $edit.draft.powerSourceMode) {
+                        ForEach(SettingsRecord.PowerSourceMode.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                    }
+                }
+                Picker("Critical power from", selection: $edit.draft.cpMode) {
                     Text("From runs").tag(SettingsRecord.CpMode.auto)
                     Text("Manual").tag(SettingsRecord.CpMode.manual)
                 }
                 .pickerStyle(.segmented)
-                if draft.cpMode == .manual {
+                if edit.draft.cpMode == .manual {
                     HStack {
-                        Text("CP")
-                        TextField("280", text: $manualCp)
+                        Text(edit.manualSource.map { "CP, \($0.title)" } ?? "CP")
+                        TextField("280", text: $edit.manualCp)
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                         Text("W").foregroundStyle(Tokens.Colour.muted)
                     }
                 }
             }
-            if draft != model.settings || manualChanged {
+            if !edit.conflictRows.isEmpty {
+                ConflictSection(rows: edit.conflictRows)
+                Section { Button("Use newer values") { edit.takeNewer() } }
+            }
+            if edit.isChanged {
                 Section {
-                    Button("Save") {
-                        var changed = draft
-                        changed.manualCpWatts = ManualCpEntry.watts(manualCp)
-                        Task { await model.saveSettings(changed) }
-                    }
-                    .disabled(draft.cpMode == .manual && ManualCpEntry.watts(manualCp) == nil)
+                    Button(isSaving ? "Saving" : "Save") { Task { await save() } }
+                        .disabled(isSaving || !edit.canSave)
                 }
             }
             Section("Data") {
@@ -96,18 +101,18 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Tokens.Colour.canvas.ignoresSafeArea())
         .navigationTitle("Settings")
-        .onAppear {
-            draft = model.settings
-            manualCp = model.settings.manualCpWatts.map(RunFormat.whole) ?? ""
-        }
-        .onChange(of: model.settings) { _, saved in
-            draft = saved
-            manualCp = saved.manualCpWatts.map(RunFormat.whole) ?? ""
-        }
+        // The form appears again after a page such as the shoes. The changed values stay.
+        .onAppear { edit.continue(from: model.settings) }
+        .onChange(of: model.activePowerSource, initial: true) { edit.activeSource = $1 }
+        .onChange(of: model.settings) { edit.continue(from: $1) }
     }
 
-    private var manualChanged: Bool {
-        draft.cpMode == .manual && Double(manualCp) != model.settings.manualCpWatts
+    private func save() async {
+        isSaving = true
+        defer { isSaving = false }
+        let sent = edit
+        // After a refusal, the newer settings of the model reach the form and show the values of both devices.
+        if await model.saveSettings(sent.settings, from: sent.base) == .changedElsewhere { edit.continue(from: model.settings) }
     }
 }
 
@@ -118,6 +123,9 @@ struct ShoesView: View {
 
     var body: some View {
         List {
+            if model.unreadableCount(.shoes) > 0 {
+                UnreadableNotice(.shoe, model.unreadableCount(.shoes)).listRowBackground(Color.clear)
+            }
             Section {
                 ForEach(model.activeShoes) { shoe in
                     ShoeRow(shoe: shoe)

@@ -1,5 +1,10 @@
 import type { PredictionEffect } from "@leveret/contract/Prediction";
-import type { RunDetailDocument, RunStepResult, RunSummary } from "@leveret/contract/Runs";
+import {
+  type RunDetailDocument,
+  type RunStepResult,
+  type RunSummary,
+  RunTrimRange,
+} from "@leveret/contract/Runs";
 import { colorValue, palette, stepKindColors } from "@leveret/tokens/tokens";
 import {
   elevationChart,
@@ -69,6 +74,7 @@ import {
   userQueryArgs,
 } from "../leveret.ts";
 import { Writer } from "../pageUser.ts";
+import { RangeBase, saveRange } from "../rangeWrite.ts";
 import { NO_ANSWER, send, writerOf } from "../write.ts";
 import {
   distanceNumber,
@@ -1235,7 +1241,7 @@ const review = (
  * API keeps the original recording, so a restore can undo the trim.
  */
 class TrimRun extends Command.Service<TrimRun>()("leveret/TrimRun", {
-  args: { writer: Writer, runId: Schema.String, startSec: Schema.Int, endSec: Schema.Int },
+  args: { writer: Writer, runId: Schema.String, seen: RangeBase, wanted: RunTrimRange },
   success: ReviewMessage,
   invalidates: () => [RunsTag, ShoesTag],
   writes: (message, { writer: { userId }, runId }) =>
@@ -1244,11 +1250,17 @@ class TrimRun extends Command.Service<TrimRun>()("leveret/TrimRun", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* LeveretClient;
-      return ({ writer, runId, startSec, endSec }) =>
-        send(writer, client.runs.trim({ params: { runId }, payload: { startSec, endSec } }), {
-          stored: (document) => ReviewMessage.TrimmedRun({ document }),
-          refused: (reason) => ReviewMessage.FailedTrim({ reason }),
-        });
+      return ({ writer, runId, seen, wanted }) =>
+        send(
+          writer,
+          saveRange(client.runs.detail({ params: { runId } }), seen, wanted, (baseChangeSeq) =>
+            client.runs.trim({ params: { runId }, payload: { ...wanted, baseChangeSeq } }),
+          ),
+          {
+            stored: (document) => ReviewMessage.TrimmedRun({ document }),
+            refused: (reason) => ReviewMessage.FailedTrim({ reason }),
+          },
+        );
     }),
   ).pipe(Layer.provide(LeveretClient.layer));
 }
@@ -1258,10 +1270,7 @@ class TrimRun extends Command.Service<TrimRun>()("leveret/TrimRun", {
  * its samples from 0 s, and the API reads a trim on the original timeline,
  * so the range moves by the start of the current trim.
  */
-export const trimRequest = (
-  detail: RunDetailDocument,
-  range: TimeRange,
-): { readonly startSec: number; readonly endSec: number } => {
+export const trimRequest = (detail: RunDetailDocument, range: TimeRange): RunTrimRange => {
   const offset = detail.trim?.startSec ?? 0;
   return {
     startSec: Math.round(range.startSec) + offset,
@@ -1346,7 +1355,8 @@ export const RunReviewPage = Html.component({
           TrimRun.make({
             writer: writerOf($.props.userId),
             runId: detail.run.id,
-            ...trimRequest(detail, $.model.selection),
+            seen: { changeSeq: detail.run.changeSeq, trim: detail.trim ?? null },
+            wanted: trimRequest(detail, $.model.selection),
           }),
         );
       },

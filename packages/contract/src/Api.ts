@@ -200,6 +200,12 @@ export class ImportsGroup extends HttpApiGroup.make("imports")
   )
   .middleware(SessionAuth) {}
 
+/** The change number of an item in the query of a request without a body. */
+const ChangeSeqFromString = Schema.FiniteFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
 /** Prepared runs and recorded run history endpoints. */
 export class RunsGroup extends HttpApiGroup.make("runs")
   .add(
@@ -249,14 +255,16 @@ export class RunsGroup extends HttpApiGroup.make("runs")
       params: { runId: Schema.NonEmptyString },
       payload: TrimRunRequest,
       success: RunDetailDocument,
-      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
     }),
   )
   .add(
     HttpApiEndpoint.post("restore", "/runs/:runId/restore", {
       params: { runId: Schema.NonEmptyString },
+      /** The number is in the query, because an older client sends no body. Another stored number conflicts. */
+      query: { baseChangeSeq: Schema.optionalKey(ChangeSeqFromString) },
       success: RunDetailDocument,
-      error: [BadRequestError, ForbiddenError, NotFoundError, InternalError],
+      error: [BadRequestError, ForbiddenError, NotFoundError, ConflictError, InternalError],
     }),
   )
   .add(

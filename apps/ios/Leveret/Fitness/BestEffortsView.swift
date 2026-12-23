@@ -27,6 +27,7 @@ struct BestEffortsView: View {
                 }
                 .pickerStyle(.segmented)
 
+                UnreadableNotice(.time, model.records?.unreadableIds)
                 ProgressionCard(distanceM: distance, efforts: efforts)
                 RankedCard(distanceM: distance, efforts: efforts)
             }
@@ -162,6 +163,7 @@ private struct RankedCard: View {
         let ranked = BestEfforts.ranked(efforts)
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "Top 5")
+            UnreadableNotice(.time, model.unreadableTimes(distanceM: distanceM))
             if ranked.isEmpty {
                 Text(model.totalsAreOutOfDate ? "-" : "No effort yet").scaledFont(15).foregroundStyle(Tokens.Colour.muted)
             } else {

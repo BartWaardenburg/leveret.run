@@ -37,12 +37,15 @@ struct RouteDetailView: View {
                 .leveretCard()
 
                 let stretches = model.stretches.filter { $0.routeId == route.id }
-                if !stretches.isEmpty {
+                if !stretches.isEmpty || model.unreadableCount(.stretches) > 0 {
                     VStack(alignment: .leading, spacing: 10) {
                         SectionTitle(title: "Stretches", trailing: "\(stretches.count)")
-                        ColumnGroup {
-                            EqualColumnHeaders(labels: Self.stretchLabels)
-                            stretchRows(stretches)
+                        UnreadableNotice(.stretch, model.unreadableCount(.stretches))
+                        if !stretches.isEmpty {
+                            ColumnGroup {
+                                EqualColumnHeaders(labels: Self.stretchLabels)
+                                stretchRows(stretches)
+                            }
                         }
                     }
                     .leveretCard()
@@ -143,6 +146,7 @@ struct RouteDetailView: View {
                     Sparkline(values: stretch.attempts.sorted { $0.date < $1.date }.map(\.elapsedSeconds), colour: Tokens.Colour.ochre)
                         .frame(width: 64, height: 20)
                 }
+                if stretch.isIncomplete == true { Text("Incomplete").scaledFont(13).foregroundStyle(Tokens.Colour.muted) }
                 EqualColumns(texts: [
                     RunFormat.whole(stretch.distanceM),
                     RunFormat.shown(stretch.avgGradePct, digits: 1),
@@ -162,7 +166,7 @@ struct RouteDetailView: View {
     /// The stretch for VoiceOver, with the units that the column headers show.
     private func stretchLabel(_ stretch: StretchRecord) -> String {
         let best = stretch.bestSeconds.map { "PR \(RunFormat.duration(seconds: $0))" } ?? "no PR"
-        return "\(stretch.name), \(RunFormat.whole(stretch.distanceM)) meters, \(RunFormat.shown(stretch.avgGradePct, digits: 1)) percent, \(stretch.attempts.count) runs, \(best)"
+        return "\(stretch.name), \(RunFormat.whole(stretch.distanceM)) meters, \(RunFormat.shown(stretch.avgGradePct, digits: 1)) percent, \(stretch.attempts.count) runs, \(best)" + (stretch.isIncomplete == true ? ", incomplete" : "")
     }
 
     /// The size of the pack on this iPhone, or the estimate of a download.

@@ -16,9 +16,10 @@ struct FitnessView: View {
         ScrollView {
             VStack(spacing: PhoneLayout.gutter) {
                 CriticalPowerCard()
-                if let series = fitnessSeries {
+                UnreadableNotice(.run, model.fitness?.unreadableIds)
+                if let series = model.fitnessSeries {
                     FormCard(series: series)
-                    WeeklyLoadCard(series: series, today: model.today)
+                    WeeklyLoadCard(series: series, estimatedDays: model.estimatedLoadDays, today: model.today)
                 }
                 PredictionCard()
                 RecoveryCard()
@@ -55,16 +56,6 @@ struct FitnessView: View {
         }
         .runReviewDestination()
     }
-
-    /// The fitness series of the API, carried to today with a rest day for each day after its newest day.
-    ///
-    /// Without the rest days, fitness, fatigue and form would show the values of the last day with a run.
-    /// The series is empty while the totals are out of date, and `nil` for an account without a load.
-    private var fitnessSeries: [FitnessModel.Day]? {
-        if model.totalsAreOutOfDate { return [] }
-        guard let series = model.fitness?.series, !series.isEmpty else { return nil }
-        return FitnessModel.extended(series.map(\.day), through: model.today)
-    }
 }
 
 /// The best power for each duration, the modelled curve, the test efforts, CP and W'.
@@ -80,9 +71,8 @@ private struct CriticalPowerCard: View {
     var body: some View {
         let envelope = model.powerEnvelope.filter { $0.durationSec >= 5 }
         let fit = model.cpFit
-        let cp = model.shownCp
-        let testRuns = Set(model.runs.filter { $0.family == .test }.map(\.id))
-        let tests = model.runs.filter { testRuns.contains($0.id) }.flatMap { run in
+        let cp = model.shownCp?.watts
+        let tests = model.runsOnActiveScale.filter { $0.family == .test }.flatMap { run in
             run.bestPowers.filter { $0.durationSec == 180 || $0.durationSec == 720 }
         }
         let highest = max(envelope.map(\.watts).max() ?? 400, (cp ?? 0) * 1.2)
@@ -90,12 +80,13 @@ private struct CriticalPowerCard: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "Critical power", trailing: lastTest.map { "Last test: \(DayText.short($0))" })
             AdaptiveRow {
-                Readout(value: cp.map { RunFormat.fixed($0, digits: 0) } ?? "-", unit: "W", label: "CP", size: 28)
+                Readout(value: cp.map { RunFormat.fixed($0, digits: 0) } ?? "-", unit: "W", label: model.shownCp?.source.map { "CP, \($0.title)" } ?? "CP", size: 28)
                 Readout(value: fit.map { RunFormat.fixed($0.wPrimeJoules / 1000, digits: 1) } ?? "-", unit: "kJ", label: "W\u{2032}", size: 28)
                 if let fit {
-                    Readout(value: "±\(RunFormat.fixed(fit.standardErrorPct, digits: 1))", unit: "%", label: "Fit error", size: 17)
+                    Readout(value: "±\(RunFormat.fixed(fit.standardErrorPct, digits: 1))", unit: "%", label: "Fit error", size: 28)
                 }
             }
+            UnreadableNotice(.criticalPower, model.fitness?.unreadableCpIds)
             Chart {
                 ForEach(envelope, id: \.durationSec) { point in
                     LineMark(x: .value("Seconds", Double(point.durationSec)), y: .value("Watts", point.watts), series: .value("Series", "Best"))
@@ -107,7 +98,7 @@ private struct CriticalPowerCard: View {
                     ForEach(Self.modelPoints, id: \.self) { seconds in
                         LineMark(x: .value("Seconds", seconds), y: .value("Watts", fit.watts(at: seconds)), series: .value("Series", "Model"))
                             .foregroundStyle(Tokens.Colour.deepOlive.opacity(0.6))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: Self.modelDash))
                     }
                 }
                 ForEach(Array(tests.enumerated()), id: \.offset) { _, point in
@@ -118,17 +109,13 @@ private struct CriticalPowerCard: View {
                 if let cp {
                     RuleMark(y: .value("CP", cp))
                         .foregroundStyle(Tokens.Colour.ink.opacity(0.6))
-                        .lineStyle(StrokeStyle(lineWidth: 0.8, dash: [2, 3]))
-                        .annotation(position: .top, alignment: .trailing) {
-                            // The readout above the chart shows the value. Large text has no free place next to the curve.
-                            if !typeSize.isAccessibilitySize {
-                                Text("CP \(RunFormat.fixed(cp, digits: 0)) W").scaledFont(11, weight: .medium).foregroundStyle(Tokens.Colour.ink)
-                            }
-                        }
+                        .lineStyle(StrokeStyle(lineWidth: 0.8, dash: Self.cpDash))
                 }
             }
             .chartXScale(domain: 5...3600, type: .log)
             .chartYScale(domain: (lowest * 0.9)...(highest * 1.05))
+            // A run longer than one hour has points after the last tick.
+            .chartPlotStyle { $0.clipped() }
             .chartXAxis {
                 let labels = timeLabels
                 AxisMarks(values: labels.map { Self.ticks[$0.index] }) { value in
@@ -150,7 +137,9 @@ private struct CriticalPowerCard: View {
             .accessibilityLabel("Power curve of the last 90 days")
             FlowLegend {
                 legend(Tokens.Colour.olive, "Best 90 days, W")
-                if fit != nil { legend(Tokens.Colour.deepOlive.opacity(0.6), "Model") }
+                if fit != nil { legend(Tokens.Colour.deepOlive.opacity(0.6), "Model", dash: Self.modelDash) }
+                // The readout above the chart has the number. A label in the chart would cover a curve.
+                if cp != nil { legend(Tokens.Colour.ink.opacity(0.6), "CP", dash: Self.cpDash) }
                 if !tests.isEmpty {
                     HStack(spacing: 5) {
                         Circle().fill(Tokens.Colour.ochre).frame(width: 7, height: 7)
@@ -172,20 +161,28 @@ private struct CriticalPowerCard: View {
         )
     }
 
-    /// The day of the last test run, or `nil` without a test.
+    /// The day of the last test run on the scale of the active power source, or `nil` without a test.
     private var lastTest: String? {
-        model.runs.filter { $0.family == .test }.map(\.day).max()
+        model.runsOnActiveScale.filter { $0.family == .test }.map(\.day).max()
     }
 
+    private static let modelDash: [CGFloat] = [4, 3]
+    private static let cpDash: [CGFloat] = [2, 3]
     private static let modelPoints: [Double] = [120, 150, 180, 240, 300, 420, 600, 900, 1200, 1800, 2700, 3600]
 
     private static func durationLabel(_ seconds: Double) -> String {
         seconds < 60 ? "\(Int(seconds))s" : (seconds < 3600 ? "\(Int(seconds / 60))m" : "\(Int(seconds / 3600))h")
     }
 
-    private func legend(_ colour: Color, _ title: String) -> some View {
+    /// A line with the dash of its curve, because two of the curves have almost the same colour.
+    private func legend(_ colour: Color, _ title: String, dash: [CGFloat] = []) -> some View {
         HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 1.5).fill(colour).frame(width: 12, height: 3)
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: 1.5))
+                path.addLine(to: CGPoint(x: 18, y: 1.5))
+            }
+            .stroke(colour, style: StrokeStyle(lineWidth: dash.isEmpty ? 3 : 1.5, dash: dash))
+            .frame(width: 18, height: 3)
             Text(title).scaledFont(12).foregroundStyle(Tokens.Colour.muted)
         }
     }
@@ -221,20 +218,22 @@ private struct FormCard: View {
 /// An empty series shows `-` for each week.
 private struct WeeklyLoadCard: View {
     let series: [FitnessModel.Day]
+    /// The days with a load that is an estimate.
+    let estimatedDays: Set<String>
     let today: String
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private struct WeekLoad: Identifiable {
         let id: Int
-        let load: Double?
+        let load: LoadValue?
 
-        var text: String { load.map { RunFormat.fixed($0, digits: 0) } ?? "-" }
+        var text: String { load?.text ?? "-" }
     }
 
     var body: some View {
         let weeks = self.weeks
-        let highest = max(weeks.compactMap(\.load).max() ?? 1, 1)
+        let highest = max(weeks.compactMap(\.load?.value).max() ?? 1, 1)
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title: "Weekly load")
             if typeSize.isAccessibilitySize {
@@ -261,14 +260,14 @@ private struct WeeklyLoadCard: View {
                         .foregroundStyle(Tokens.Colour.ink)
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(isCurrent ? Tokens.Colour.currentBar : (week.id == weeks.dropLast().last?.id ? Tokens.Colour.deepOlive : Tokens.Colour.olive.opacity(0.55)))
-                        .frame(height: max(3, 56 * (week.load ?? 0) / highest))
+                        .frame(height: max(3, 56 * (week.load?.value ?? 0) / highest))
                     Text("W\(WeekLabel.isoWeekNumber(epochDay: week.id))")
                         .scaledFont(11)
                         .foregroundStyle(Tokens.Colour.muted)
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Week \(WeekLabel.isoWeekNumber(epochDay: week.id)), load \(week.text)")
+                .accessibilityLabel("Week \(WeekLabel.isoWeekNumber(epochDay: week.id)), load \(LoadValue.spoken(week.text))")
             }
         }
     }
@@ -277,10 +276,11 @@ private struct WeeklyLoadCard: View {
     private var weeks: [WeekLoad] {
         guard let lastDay = IsoDay.epochDay(today) else { return [] }
         let current = WeekLabel.weekStart(epochDay: lastDay)
-        var sums: [Int: Double] = [:]
+        var sums: [Int: LoadValue] = [:]
         for point in series {
             guard let day = IsoDay.epochDay(point.date) else { continue }
-            sums[WeekLabel.weekStart(epochDay: day), default: 0] += point.load
+            let week = WeekLabel.weekStart(epochDay: day)
+            sums[week] = (sums[week] ?? 0) + LoadValue(point.load, isEstimate: estimatedDays.contains(point.date))
         }
         return (0..<6).reversed().map { offset in
             let start = current - offset * 7

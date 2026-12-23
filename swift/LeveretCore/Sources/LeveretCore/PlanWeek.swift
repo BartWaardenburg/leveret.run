@@ -77,11 +77,11 @@ public struct PlanDay: Hashable, Sendable, Identifiable {
     /// The kilometers of the recorded runs of the day.
     public let doneKm: Double
     /// The load of the recorded runs of the day, or `nil` while the load is not known.
-    public let doneLoad: Double?
+    public let doneLoad: LoadValue?
 
     public var id: String { date }
 
-    public init(date: String, entries: [PlanEntry], doneKm: Double = 0, doneLoad: Double? = 0) {
+    public init(date: String, entries: [PlanEntry], doneKm: Double = 0, doneLoad: LoadValue? = 0) {
         self.date = date
         self.entries = entries
         self.doneKm = doneKm
@@ -99,16 +99,16 @@ public struct PlanWeekSummary: Hashable, Sendable {
     /// The planned load of the runs that are not skipped, or `nil` when the server knows none of them.
     public let plannedLoad: Double?
     /// The load of the runs of the week, or `nil` while the load of a day is not known.
-    public let doneLoad: Double?
+    public let doneLoad: LoadValue?
     /// The load budget of the week.
     public let loadBudget: Double
 
     /// The done share of the planned kilometers, from 0 to 1.
     public var kmProgress: Double { Self.fraction(doneKm, of: plannedKm) }
     /// The done share of the planned load, from 0 to 1.
-    public var loadProgress: Double { doneLoad.map { Self.fraction($0, of: plannedLoad) } ?? 0 }
+    public var loadProgress: Double { doneLoad.map { Self.fraction($0.value, of: plannedLoad) } ?? 0 }
     /// `true` when the done load is over the budget.
-    public var isOverBudget: Bool { doneLoad.map { loadBudget > 0 && $0 > loadBudget } ?? false }
+    public var isOverBudget: Bool { doneLoad.map { loadBudget > 0 && $0.value > loadBudget } ?? false }
 
     private static func fraction(_ part: Double, of whole: Double?) -> Double {
         guard let whole else { return 0 }
@@ -211,11 +211,11 @@ public struct DayVolume: Codable, Hashable, Sendable, Identifiable {
     public let date: String
     public let km: Double
     /// The load of the day, or `nil` while the load is not known.
-    public let load: Double?
+    public let load: LoadValue?
 
     public var id: String { date }
 
-    public init(date: String, km: Double, load: Double?) {
+    public init(date: String, km: Double, load: LoadValue?) {
         self.date = date
         self.km = km
         self.load = load
@@ -235,7 +235,7 @@ public enum PlanWeek {
     ///
     /// The distance of a done run comes from its recorded run, also when that run is on another day. A recorded run
     /// without a scheduled run gets its own row. `loads` is `nil` while the load of the runs is not known.
-    public static func days(_ dates: [String], scheduled: [ScheduledRun], recorded: [RecordedRun], loads: [String: Double]?) -> [PlanDay] {
+    public static func days(_ dates: [String], scheduled: [ScheduledRun], recorded: [RecordedRun], loads: [String: LoadValue]?) -> [PlanDay] {
         let recordedById = Dictionary(recorded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let linked = Set(scheduled.compactMap(\.runId))
         let recordedByDate = Dictionary(grouping: recorded, by: \.date)
@@ -322,10 +322,10 @@ public enum PlanWeek {
     public static func dailyVolume(_ entries: [DayVolume], endingOn endDate: String, count: Int = 7, loadIsKnown: Bool = true) -> [DayVolume] {
         guard let end = IsoDay.epochDay(endDate), count > 0 else { return [] }
         var km: [String: Double] = [:]
-        var load: [String: Double] = [:]
+        var load: [String: LoadValue] = [:]
         for entry in entries {
             km[entry.date, default: 0] += entry.km
-            load[entry.date, default: 0] += entry.load ?? 0
+            load[entry.date] = (load[entry.date] ?? 0) + (entry.load ?? 0)
         }
         return (0..<count).map { offset in
             let date = IsoDay.string(epochDay: end - (count - 1) + offset)
@@ -334,8 +334,8 @@ public enum PlanWeek {
     }
 
     /// Returns the sum of `loads`, or `nil` when one load is not known.
-    public static func total(_ loads: [Double?]) -> Double? {
-        loads.reduce(0) { sum, load in sum.flatMap { sum in load.map { sum + $0 } } }
+    public static func total(_ loads: [LoadValue?]) -> LoadValue? {
+        loads.reduce(LoadValue(0)) { sum, load in sum.flatMap { sum in load.map { sum + $0 } } }
     }
 
     /// Returns the sum of the values that are known, or `nil` when there are values and none is known.

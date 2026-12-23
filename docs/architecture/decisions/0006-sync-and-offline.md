@@ -107,6 +107,7 @@ Each step writes with a condition, so a replay is safe.
 - Both documents hold the planned runs from today to 6 days later. The day is the calendar day in the time zone of the settings.
 - The identifier of a prepared run is `sr.<scheduledRunId>.<revision>`. An edit or a move gives a new identifier.
 - A run without a power target needs no critical power. A run with one is absent until the critical power is known.
+- `GET /prepared-runs` gives `cpWatts` and its power source `cpSource`, from the same read as the targets. `cpSource` is absent when the server does not know it. `GET /runs/next` has no source.
 - `GET /prepared-runs` names each scheduled run that the server cannot read in `unreadableIds`, with its `scheduledRunId`. `GET /runs/next` leaves the run out without a name, because its schema is closed.
 - A route line has at most 1 500 points. Its hash is the first 16 characters of the SHA-256 of the line.
 
@@ -119,6 +120,10 @@ Each step writes with a condition, so a replay is safe.
 - Each route goes as one file with `transferFile`. Its metadata has the kind `route`, the route identifier and the hash.
 - The watch reports the route hashes that it holds. The phone sends a missing hash one time, and again after 10 minutes without a report.
 - A watch build that reports no route hashes gets no route file.
+
+- The account settings in the context hold no power source. The settings and the targets can come from different moments, so only the document of the targets names their source.
+- A save that changes the power source mode, the critical power mode, the manual value or its source makes the phone read both documents again.
+- The phone keeps a run that the server cannot read from the earlier document. When the new document has another `cpSource`, the kept run loses its power targets.
 
 ### On the watch
 
@@ -177,6 +182,13 @@ The training plan is one row with a revision. `PUT /plan` and the MCP tool `upda
 
 - When each field has the value that the runner started from, or the new value, the client sends the change again with the new number.
 - When another client changed a field, the client shows both values and the runner chooses.
+
+`POST /runs/:runId/trim` takes the same `baseChangeSeq` in its body. `POST /runs/:runId/restore` has no body, so it takes the number in the query. Another number gives 409, and the server writes nothing. The client reads the run again:
+
+- When the run already has the wanted range, the write is done.
+- When the run has the range that the runner saw, the client sends the write again with the new number.
+- When another device chose a range, the client shows the newer run and `Changed elsewhere` (web) or `Changed on another device` (phone).
+- Without the number, the write replaces each stored range. The restore of an untrimmed run gives 200 from each number.
 
 The runner can take back the choice of a race with `raceMark: "automatic"`. The goal race then decides again. `raceMark` in the run tells if the mark is a choice.
 

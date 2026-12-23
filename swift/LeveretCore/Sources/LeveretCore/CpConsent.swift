@@ -16,11 +16,25 @@ public struct CpProposal: Hashable, Sendable {
     public var deltaWatts: Int { fittedWatts - currentWatts }
 }
 
+/// A critical power with the power source that it belongs to.
+public struct CriticalPowerInUse: Hashable, Sendable {
+    public let watts: Double
+    /// `nil` when the source is not known.
+    public let source: RecordingPowerSource?
+
+    public init(watts: Double, source: RecordingPowerSource?) {
+        self.watts = watts
+        self.source = source
+    }
+}
+
 /// Decides when the phone asks the runner to accept a new critical power.
 ///
 /// The phone never changes the critical power on its own. It asks when the fit differs from the value in use
 /// by at least `thresholdWatts`. After the runner keeps the old value, the phone asks again only when
 /// the fit moves at least `thresholdWatts` away from the fit that the runner declined.
+///
+/// The pod and the watch do not give the same watts, so a fit of one source is no news about a value of the other one.
 public enum CpConsent {
     /// The smallest change in watts that gives a proposal.
     public static let thresholdWatts = 3
@@ -35,8 +49,25 @@ public enum CpConsent {
         return serverWatts
     }
 
-    /// Returns the proposal, or `nil` when the change is too small or the runner declined this fit.
-    public static func proposal(fittedWatts: Double?, currentWatts: Double?, keptFittedWatts: Double? = nil) -> CpProposal? {
+    /// Returns the critical power in use with its source: the manual pair in manual mode, else the pair of the server.
+    public static func inUse(
+        isManual: Bool, manualWatts: Double?, manualSource: RecordingPowerSource?, serverWatts: Double?, serverSource: RecordingPowerSource?
+    ) -> CriticalPowerInUse? {
+        if let watts = effectiveWatts(isManual: isManual, manualWatts: manualWatts, serverWatts: nil) {
+            return CriticalPowerInUse(watts: watts, source: manualSource)
+        }
+        return effectiveWatts(isManual: false, manualWatts: nil, serverWatts: serverWatts).map {
+            CriticalPowerInUse(watts: $0, source: serverSource)
+        }
+    }
+
+    /// Returns the proposal, or `nil` when the change is too small, the runner declined this fit, or the two values have
+    /// known sources that differ.
+    public static func proposal(
+        fittedWatts: Double?, fittedSource: RecordingPowerSource? = nil, currentWatts: Double?, currentSource: RecordingPowerSource? = nil,
+        keptFittedWatts: Double? = nil
+    ) -> CpProposal? {
+        if let fittedSource, let currentSource, fittedSource != currentSource { return nil }
         guard let fittedWatts, let currentWatts, fittedWatts.isFinite, currentWatts.isFinite, fittedWatts > 0, currentWatts > 0 else {
             return nil
         }

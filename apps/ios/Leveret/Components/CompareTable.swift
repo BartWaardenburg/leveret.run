@@ -137,9 +137,9 @@ struct CompareRow: View {
             .foregroundStyle(index == strongColumn ? Tokens.Colour.ink : Tokens.Colour.muted)
     }
 
-    /// The row for VoiceOver, for example `Load, Before 400, After 120, Change −280`.
+    /// The row for VoiceOver, for example `Load, Before 400, After 120, Change −280`. An estimate reads as "estimated".
     private var spoken: String {
-        ([name] + zip(columns, values).map { "\($0) \($1)" }).joined(separator: ", ")
+        ([name] + zip(columns, values).map { "\($0) \(LoadValue.spoken($1))" }).joined(separator: ", ")
     }
 }
 

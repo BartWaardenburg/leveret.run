@@ -264,6 +264,11 @@ export type RunTrimRange = typeof RunTrimRange.Type;
 export const TrimRunRequest = Schema.Struct({
   startSec: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   endSec: Schema.Int.check(Schema.isGreaterThan(0)),
+  /**
+   * The `changeSeq` of the run that the trim starts from. Another stored
+   * number conflicts. An absent value trims each stored run.
+   */
+  baseChangeSeq: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 }).annotate({ identifier: "TrimRunRequest" });
 
 export type TrimRunRequest = typeof TrimRunRequest.Type;

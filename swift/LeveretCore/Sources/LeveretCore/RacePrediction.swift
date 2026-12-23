@@ -122,10 +122,13 @@ public struct PredictionDocument: Codable, Hashable, Sendable {
     /// The points of the last 180 days, oldest first, for the goal distance or for the half marathon.
     public var history: [PredictionPoint]
     public var backtest: Backtest
+    /// The days with a critical power setting that the server could not read. The prediction then uses the setting before that day.
+    public var unreadableCpDates: [String]?
 
     public init(
         version: Int = 1, cpWatts: Double? = nil, cpSource: CpSource? = nil, refusal: PredictionRefusal? = nil, goalRace: GoalRace? = nil,
-        goal: RacePrediction? = nil, target: PredictionTarget? = nil, standard: [RacePrediction] = [], history: [PredictionPoint] = [], backtest: Backtest = Backtest(raceCount: 0)
+        goal: RacePrediction? = nil, target: PredictionTarget? = nil, standard: [RacePrediction] = [], history: [PredictionPoint] = [], backtest: Backtest = Backtest(raceCount: 0),
+        unreadableCpDates: [String]? = nil
     ) {
         self.version = version
         self.cpWatts = cpWatts
@@ -137,6 +140,7 @@ public struct PredictionDocument: Codable, Hashable, Sendable {
         self.standard = standard
         self.history = history
         self.backtest = backtest
+        self.unreadableCpDates = unreadableCpDates
     }
 
     /// The change of the prediction that came with a run.

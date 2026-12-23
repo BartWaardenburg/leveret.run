@@ -12,6 +12,7 @@
 import * as Schema from "effect/Schema";
 import { UnreadableIds } from "./Lists.ts";
 import { PreparedStep } from "./PreparedRun.ts";
+import { PowerSource } from "./Recording.ts";
 import { EpochMillis } from "./Time.ts";
 import { WorkoutFamily } from "./Workout.ts";
 import { EntityId, IsoDate } from "./Workouts.ts";
@@ -73,6 +74,12 @@ export const PreparedRunSet = Schema.Struct({
   today: IsoDate,
   /** The critical power of the targets. Absent when the runner has none. */
   cpWatts: Schema.optionalKey(Schema.Finite),
+  /**
+   * The power source that `cpWatts` and each power target belong to. Absent
+   * when the server does not know it. It is in this document and not in the
+   * settings, so the watch never compares a source with older targets.
+   */
+  cpSource: Schema.optionalKey(PowerSource),
   runs: Schema.Array(PreparedRunV2),
   /** Each route that a run of `runs` names, one time. */
   routes: Schema.Array(WatchRoute),

@@ -80,11 +80,15 @@ struct TodayView: View {
 private struct RestDayCard: View {
     let onOpenPlan: () -> Void
 
+    @Environment(LeveretPhoneModel.self) private var model
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Rest day")
                 .displayFont(24)
                 .foregroundStyle(Tokens.Colour.ink)
+            // The unreadable run can be the one of today.
+            UnreadableNotice(.plannedRun, model.unreadableCount(.scheduledRuns))
             Button("Open plan", action: onOpenPlan)
                 .scaledFont(15, weight: .semibold)
                 .tint(Tokens.Colour.olive)
@@ -122,7 +126,12 @@ private struct TodayWorkoutCard: View {
                     GlassPill("Retry", systemImage: "arrow.clockwise") { Task { await model.loadSuggestions() } }
                 }
             case let .loaded(answer):
-                if answer.candidates.isEmpty { RestDayCard(onOpenPlan: onOpenPlan) } else { card { table(answer) } }
+                if answer.candidates.isEmpty { RestDayCard(onOpenPlan: onOpenPlan) } else {
+                    card {
+                        UnreadableNotice(.run, answer.unreadableIds)
+                        table(answer)
+                    }
+                }
             }
         }
     }
@@ -267,6 +276,7 @@ private struct VolumeCard: View {
                     totals
                 }
             }
+            UnreadableNotice(.run, model.unreadableCount(.runs))
             if typeSize.isAccessibilitySize {
                 CompareGrid {
                     CompareHeader(name: "Day", columns: [model.units.columnName, "Load"])
@@ -290,7 +300,7 @@ private struct VolumeCard: View {
         HStack(alignment: .bottom, spacing: 8) {
             ForEach(days) { day in
                 VStack(spacing: 4) {
-                    Text(day.load == 0 ? " " : loadText(day.load))
+                    Text(day.load?.value == 0 ? " " : loadText(day.load))
                         .scaledFont(10)
                         .foregroundStyle(Tokens.Colour.muted)
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -302,18 +312,22 @@ private struct VolumeCard: View {
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(weekday(day.date)), \(model.units.number(km: day.km)) \(model.units.spokenName), load \(loadText(day.load))")
+                .accessibilityLabel("\(weekday(day.date)), \(model.units.number(km: day.km)) \(model.units.spokenName), load \(LoadValue.spoken(loadText(day.load)))")
             }
         }
     }
 
     private var totals: some View {
-        FactLine(model.units.text(meters: days.reduce(0) { $0 + $1.km } * 1000), "Load \(loadText(PlanWeek.total(days.map(\.load))))")
+        let distance = model.units.text(meters: days.reduce(0) { $0 + $1.km } * 1000)
+        let total = PlanWeek.total(days.map(\.load))
+        return FactLine(distance, "Load \(loadText(total))")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(distance), load \(LoadValue.spoken(loadText(total)))")
             .scaledFont(14)
             .foregroundStyle(Tokens.Colour.ink)
     }
 
-    private func loadText(_ load: Double?) -> String { load.map(RunFormat.whole) ?? "-" }
+    private func loadText(_ load: LoadValue?) -> String { load?.text ?? "-" }
 
     private func weekday(_ date: String) -> String {
         IsoDay.epochDay(date).map(DayText.weekday) ?? ""

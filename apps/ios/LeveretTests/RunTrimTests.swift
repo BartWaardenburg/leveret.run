@@ -14,7 +14,8 @@ import Testing
 
             server.failures["GET /fitness"] = .status(500)
             let reads = server.count("GET /fitness")
-            #expect(await model.trimRun(id: "alpha-run", range: RunTrimRange(startSec: 0, endSec: 300)))
+            let seen = try #require(await model.detail(for: "alpha-run"))
+            #expect(await model.trimRun(seen, to: RunTrimRange(startSec: 0, endSec: 300)))
             #expect(model.runs.first?.durationSec == 300)
             #expect(model.fitness == nil && model.records == nil && model.totalsAreOutOfDate)
             try await eventually("failed refresh") { server.count("GET /fitness") > reads && !model.isSyncing }
@@ -43,6 +44,72 @@ import Testing
             await model.refresh()
             server.isOffline = true
             #expect(await model.detail(for: "alpha-run") == nil)
+        }
+    }
+
+    // MARK: Two devices
+
+    /// Another device stores `trim`, or only a new change number for the same range.
+    private func change(_ server: FakeServer, trim: RunTrimRange?) {
+        guard var account = server.accounts["a"], var detail = account.details["alpha-run"] else { return }
+        account.runs[0].changeSeq += 1
+        (detail.trim, detail.canRestore, detail.run) = (trim, trim != nil, account.runs[0])
+        account.details["alpha-run"] = detail
+        server.accounts["a"] = account
+    }
+
+    private static let wanted = RunTrimRange(startSec: 0, endSec: 300)
+    private static let other = RunTrimRange(startSec: 60, endSec: 500)
+
+    @Test func aTrimAndARestoreAreSentAgainWhenOnlyTheNumberChanged() async throws {
+        try await withPhone { phone, server in
+            let model = phone.model
+            await phone.signIn(as: "a")
+            let seen = try #require(await model.detail(for: "alpha-run"))
+            change(server, trim: nil)
+            #expect(await model.trimRun(seen, to: Self.wanted))
+            #expect(server.accounts["a"]?.details["alpha-run"]?.trim == Self.wanted)
+            #expect(server.count("POST /runs/alpha-run/trim") == 2)
+
+            let trimmed = try #require(model.details["alpha-run"])
+            change(server, trim: Self.wanted)
+            #expect(await model.restoreRun(trimmed))
+            #expect(server.accounts["a"]?.details["alpha-run"]?.trim == nil)
+            #expect(server.count("POST /runs/alpha-run/restore") == 2)
+            #expect(model.errorMessage == nil)
+        }
+    }
+
+    @Test func aTrimDoesNotReplaceTheRangeOfAnotherDevice() async throws {
+        try await withPhone { phone, server in
+            let model = phone.model
+            await phone.signIn(as: "a")
+            let seen = try #require(await model.detail(for: "alpha-run"))
+            change(server, trim: Self.other)
+            #expect(await model.trimRun(seen, to: Self.wanted) == false)
+            #expect(server.accounts["a"]?.details["alpha-run"]?.trim == Self.other)
+            #expect(model.details["alpha-run"]?.trim == Self.other)
+            #expect(model.errorMessage == "Changed on another device")
+
+            // The runner now sees the range of the other device, so the same trim is a choice.
+            let newer = try #require(model.details["alpha-run"])
+            #expect(await model.trimRun(newer, to: Self.wanted))
+            #expect(server.accounts["a"]?.details["alpha-run"]?.trim == Self.wanted)
+        }
+    }
+
+    @Test func aTrimWithALostAnswerIsStoredOneTime() async throws {
+        try await withPhone { phone, server in
+            let model = phone.model
+            await phone.signIn(as: "a")
+            let seen = try #require(await model.detail(for: "alpha-run"))
+            server.failures["POST /runs/alpha-run/trim"] = .answerLost
+            #expect(await model.trimRun(seen, to: Self.wanted) == false)
+            server.failures = [:]
+            let stored = server.accounts["a"]?.runs[0].changeSeq
+            #expect(await model.trimRun(seen, to: Self.wanted))
+            #expect(server.accounts["a"]?.runs[0].changeSeq == stored)
+            #expect(model.runs.first?.durationSec == 300)
         }
     }
 }

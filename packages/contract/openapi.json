@@ -1282,6 +1282,16 @@
               }
             }
           },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
           "500": {
             "description": "InternalError",
             "content": {
@@ -1320,6 +1330,14 @@
               "minLength": 1
             },
             "required": true
+          },
+          {
+            "name": "baseChangeSeq",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
           }
         ],
         "security": [
@@ -1377,6 +1395,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
                 }
               }
             }
@@ -10229,6 +10257,9 @@
           "cpWatts": {
             "type": "number"
           },
+          "cpSource": {
+            "$ref": "#/components/schemas/PowerSource"
+          },
           "runs": {
             "type": "array",
             "items": {
@@ -10796,6 +10827,11 @@
             "type": "integer",
             "maximum": 9007199254740991,
             "exclusiveMinimum": 0
+          },
+          "baseChangeSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [

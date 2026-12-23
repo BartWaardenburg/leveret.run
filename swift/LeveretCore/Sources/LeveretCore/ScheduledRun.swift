@@ -119,6 +119,16 @@ public struct ScheduledRun: Codable, Hashable, Sendable, Identifiable {
     /// `true` when the runner took this run of the plan out of the reach of a generation.
     public var isLocked: Bool { origin == .plan && locked == true }
 
+    /// Tells if the run is locked after `write`, with the rule of the server (`nextLock` in the API).
+    ///
+    /// A write that changes only the status keeps the lock, because a generation never changes a skipped run.
+    public func isLocked(after write: ScheduledRunWrite) -> Bool {
+        guard origin == .plan else { return false }
+        if let locked = write.locked { return locked }
+        let keepsPlan = write.linkedRunId == nil && write.date == date && write.source == source && write.routeId == routeId
+        return keepsPlan ? isLocked : true
+    }
+
     public var name: String { workout.name }
     public var family: RecordingFamily { workout.family }
 
@@ -149,7 +159,7 @@ public struct ScheduledRunWrite: Hashable, Sendable {
     public var linkedRunId: String?
     /// The revision that the write starts from, or `nil` for a new run.
     public var baseRevision: Int?
-    /// `false` gives a run back to the plan. With `nil`, the server locks a run of the plan that the write changes.
+    /// `false` gives a run back to the plan. With `nil`, ``ScheduledRun/isLocked(after:)`` gives the lock.
     public var locked: Bool?
 
     public init(date: String, source: WorkoutSource, routeId: String? = nil, isSkipped: Bool = false, baseRevision: Int? = nil) {

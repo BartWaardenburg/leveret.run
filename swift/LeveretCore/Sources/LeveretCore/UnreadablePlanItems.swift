@@ -4,6 +4,9 @@ import Foundation
 ///
 /// The documents of the watch leave out such a run, and the route of a run, without a name for them. The phone then
 /// takes both from the earlier document, so the watch does not lose them.
+///
+/// A document has one power source for its targets. A run of an earlier document with another source, or without a
+/// known one, loses its power targets, because the watch would check them against the source of the new document.
 public struct UnreadablePlanItems: Sendable {
     let runIds: Set<String>
     let routeIds: Set<String>
@@ -54,11 +57,21 @@ public struct UnreadablePlanItems: Sendable {
         let runs = document["runs"] as? [Object] ?? []
         let held = Set(runs.compactMap(Self.scheduledRunId))
         let today = document["today"] as? String ?? ""
+        let source = document["cpSource"] as? String
+        let isOtherScale = source != nil && source != earlier["cpSource"] as? String
         let kept = (earlier["runs"] as? [Object] ?? []).filter { run in
             guard let id = Self.scheduledRunId(of: run), runIds.contains(id), !held.contains(id) else { return false }
             return Self.date(of: run) >= today
-        }
+        }.map { isOtherScale ? Self.withoutPowerTargets($0) : $0 }
         return kept.isEmpty ? runs : (runs + kept).sorted { Self.date(of: $0) < Self.date(of: $1) }
+    }
+
+    private static func withoutPowerTargets(_ run: Object) -> Object {
+        guard let steps = run["steps"] as? [Object] else { return run }
+        let kept = steps.map { step in
+            (step["target"] as? Object)?["type"] as? String == "power" ? step.merging(["target": ["type": "none"]]) { $1 } : step
+        }
+        return run.merging(["steps": kept]) { $1 }
     }
 
     private static func date(of run: Object) -> String { run["date"] as? String ?? "" }

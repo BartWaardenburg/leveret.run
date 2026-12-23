@@ -142,6 +142,7 @@ struct GeneratedPlanView: View {
                     Readout(value: "\(plan.removed.count)", label: "Removed")
                 }
             }
+            UnreadableNotice(.run, plan.unreadableIds)
         }
         .leveretCard()
         if !plan.changed.isEmpty {

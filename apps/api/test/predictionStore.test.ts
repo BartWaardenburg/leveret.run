@@ -181,12 +181,12 @@ describe("a change of an earlier day", () => {
         bestPowers: [],
         bestEfforts: [],
       });
-      yield* updateRunMetrics(sql, "run-12", updateOf(trimmed), NOW, MADE_MODEL);
+      yield* updateRunMetrics(sql, "run-12", updateOf(trimmed), null, NOW, MADE_MODEL);
       const changed = Arr.map(all, (input) => (input.id === "run-12" ? trimmed : input));
       const after = yield* currentTables(sql);
       expect(after).not.toEqual(before);
       expect(after).toEqual(yield* tablesOf(changed, raceIds));
-      yield* updateRunMetrics(sql, "run-12", updateOf(original), NOW, MADE_MODEL);
+      yield* updateRunMetrics(sql, "run-12", updateOf(original), null, NOW, MADE_MODEL);
       expect(yield* currentTables(sql)).toEqual(before);
     }),
   );
@@ -491,6 +491,7 @@ describe("the W' of the latest critical power", () => {
         sql,
         "run-3",
         updateOf(seasonRun(3, { bestPowers: curve(16_000) })),
+        null,
         NOW,
       );
       expect(yield* latest(sql)).toBe(16_000);

@@ -203,14 +203,14 @@ import Testing
             #expect(await model.saveSettings(changed) == false)
             server.failures = [:]
             let first = try fields(server)
-            #expect(first == ["powerDisplay"])
+            #expect(first == ["baseChangeSeq", "powerDisplay"])
             let count = server.count("PATCH /settings")
-            // The server can have the change, so the earlier value is sent too.
+            // The server can have the change, so the earlier value is sent too. It goes again after the read of the newer number.
             #expect(await model.saveSettings(model.settings))
             let second = try fields(server)
-            #expect(second == ["powerDisplay"])
+            #expect(second == ["baseChangeSeq", "powerDisplay"])
             #expect(await model.saveSettings(model.settings))
-            #expect(server.count("PATCH /settings") == count + 1)
+            #expect(server.count("PATCH /settings") == count + 2 && server.accounts["a"]?.settings.powerDisplay == .watts)
         }
     }
 

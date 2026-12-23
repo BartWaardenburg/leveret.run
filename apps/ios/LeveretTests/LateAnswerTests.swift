@@ -90,4 +90,59 @@ import Testing
             #expect(model.sync == .synced(Sample.now))
         }
     }
+
+    // MARK: A change of another client during a refresh
+
+    /// Makes the run of the account 15 minutes long on the server.
+    private func trim(_ server: FakeServer) {
+        guard var account = server.accounts["a"] else { return }
+        account.runs[0].durationSec = 900
+        account.runs[0].changeSeq += 1
+        account.storeSeq = account.storeSeq.map { $0 + 1 }
+        server.accounts["a"] = account
+    }
+
+    @Test(arguments: ["GET /fitness", "GET /runs", "GET /records"])
+    func aRefreshNeverMixesTwoVersionsOfTheAccount(answer: String) async throws {
+        try await withPhone { phone, server in
+            let model = phone.model
+            await phone.signIn(as: "a")
+            #expect(model.runs.first?.durationSec != 900)
+            server.changesAfter[answer] = { self.trim(server) }
+            await model.refresh()
+            #expect(server.changesAfter.isEmpty)
+            let run = try #require(model.runs.first)
+            #expect(model.fitness?.series.first?.load == Double(run.durationSec) / 60)
+            #expect(model.fitness?.changeSeq == model.records?.changeSeq)
+        }
+    }
+
+    @Test func anOlderServerGivesTheLoadOfTheRunsThatThePhoneHas() async throws {
+        try await withPhone { phone, server in
+            let model = phone.model
+            server.accounts["a"]?.storeSeq = nil
+            await phone.signIn(as: "a")
+            // Without a number, the fitness of this order is the last one that the phone can check.
+            server.changesAfter["GET /fitness"] = { self.trim(server) }
+            await model.refresh()
+            #expect(model.runs.first?.durationSec == 900 && model.fitness?.series.first?.load == 15)
+        }
+    }
+
+    @Test func aStoreThatChangesAllTheTimeEndsTheRefresh() async throws {
+        try await withPhone { phone, server in
+            let model = phone.model
+            await phone.signIn(as: "a")
+            let fitness = model.fitness
+            let reads = server.count("GET /runs")
+            @MainActor func change() {
+                server.accounts["a"]?.storeSeq = server.count("GET /fitness") + 10
+                server.changesAfter["GET /fitness"] = change
+            }
+            server.changesAfter["GET /fitness"] = change
+            await model.refresh()
+            #expect(server.count("GET /runs") == reads + 3 && model.sync == .synced(Sample.now))
+            #expect(model.fitness == fitness)
+        }
+    }
 }

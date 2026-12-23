@@ -46,13 +46,25 @@ public enum WidgetContent {
         public let accessibilityLabel: String
     }
 
-    /// Returns the fitness widget values, or `nil` without a snapshot. The widget then shows ``openAppTitle``.
-    public static func fitness(snapshot: SharedSnapshot?) -> Fitness? {
+    /// Returns the form of `today`, with a rest day for each day after the day of `values`.
+    ///
+    /// Returns `nil` when `values` are from an earlier day and have no fitness and fatigue to carry to `today`.
+    private static func form(of values: SharedSnapshot.Fitness?, today: String) -> Double? {
+        guard let values, let form = values.form else { return nil }
+        guard let date = values.formDate, date < today else { return form }
+        guard let fitness = bounded(values.fitness), let fatigue = bounded(values.fatigue) else { return nil }
+        let day = FitnessModel.Day(date: date, load: 0, fitness: fitness, fatigue: fatigue, form: form)
+        return FitnessModel.extended([day], through: today).last?.form
+    }
+
+    /// Returns the fitness widget values of the day `today` (`yyyy-MM-dd`), or `nil` without a snapshot. The widget then
+    /// shows ``openAppTitle``.
+    public static func fitness(snapshot: SharedSnapshot?, today: String) -> Fitness? {
         guard let snapshot else { return nil }
         let values = snapshot.fitness
         let cp = wholeNumber(values?.cpWatts)
         let wPrime = bounded(values?.wPrimeJoules).map { RunFormat.fixed($0 / 1000, digits: 1) }
-        let form = bounded(values?.form).flatMap(signedWhole)
+        let form = bounded(form(of: values, today: today)).flatMap(signedWhole)
 
         var spoken = ["Critical power \(cp.map { "\($0) watts" } ?? "not known")."]
         spoken.append("W prime \(wPrime.map { "\($0) kilojoules" } ?? "not known").")

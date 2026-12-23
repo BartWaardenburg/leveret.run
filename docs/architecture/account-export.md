@@ -12,6 +12,15 @@ A runner can take all data out of Leveret. Three endpoints do this. Each one nee
 
 The settings page downloads through the `/api` proxy of the web Worker. All tabs of a browser share one session cookie, so a page can still show one account while the cookie belongs to another. Each download link therefore names the account of its page in `page-user`. The proxy compares it with the account of the session, answers 401 for another account, and does not forward the parameter.
 
+The phone sends the token of its session and no `page-user`. It writes the answer to a file, shows the progress and offers the share sheet:
+
+- The answer of an archive has no length, so the phone uses the `bytes` of the list. It accepts an archive only when the file ends with the last ZIP record.
+- A cancel or a sign-out stops a running download and removes the part that arrived.
+- A complete file stays for one hour after the account ends, also through a new start of the app. AirDrop can read it after the share sheet closed. No screen offers it any more.
+- The screen stays on during a download. iOS stops the download when the runner leaves the app for a longer time, and the runner then starts it again.
+
+`GET /runs/:runId/export` gives the original recording of one run with its filename.
+
 ## Archives
 
 An archive is a ZIP file with the original recording and the samples of each run, the oldest run first.

@@ -360,8 +360,10 @@ export const makeSqliteBackend = (
       mapStoreError(listZoneFillRuns(storeOf(userId), timeZone)),
     updateSettings: (userId, patch, fill) =>
       updateSettings(storeOf(userId), patch, fill).pipe(Effect.mapError(toSettingsFailure)),
-    updateRunMetrics: (userId, runId, update, nowMs) =>
-      mapStoreError(updateRunMetrics(storeOf(userId), runId, update, nowMs, model)),
+    updateRunMetrics: (userId, runId, update, baseChangeSeq, nowMs) =>
+      updateRunMetrics(storeOf(userId), runId, update, baseChangeSeq, nowMs, model).pipe(
+        Effect.mapError(toPlanFailure),
+      ),
     getRecordingHash: (userId, runId) => mapStoreError(getRecordingHash(storeOf(userId), runId)),
     getRunDocument: (userId, runId, nowMs) =>
       mapStoreError(getRunDocument(storeOf(userId), runId, nowMs, model)),

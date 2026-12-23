@@ -11754,6 +11754,8 @@ extension Components {
             public var today: Swift.String
             /// - Remark: Generated from `#/components/schemas/PreparedRunSet/cpWatts`.
             public var cpWatts: Swift.Double?
+            /// - Remark: Generated from `#/components/schemas/PreparedRunSet/cpSource`.
+            public var cpSource: Components.Schemas.PowerSource?
             /// - Remark: Generated from `#/components/schemas/PreparedRunSet/runs`.
             public var runs: [Components.Schemas.PreparedRunV2]
             /// - Remark: Generated from `#/components/schemas/PreparedRunSet/routes`.
@@ -11767,6 +11769,7 @@ extension Components {
             ///   - generatedAt:
             ///   - today:
             ///   - cpWatts:
+            ///   - cpSource:
             ///   - runs:
             ///   - routes:
             ///   - unreadableIds:
@@ -11775,6 +11778,7 @@ extension Components {
                 generatedAt: Swift.Int64,
                 today: Swift.String,
                 cpWatts: Swift.Double? = nil,
+                cpSource: Components.Schemas.PowerSource? = nil,
                 runs: [Components.Schemas.PreparedRunV2],
                 routes: [Components.Schemas.WatchRoute],
                 unreadableIds: [Swift.String]? = nil
@@ -11783,6 +11787,7 @@ extension Components {
                 self.generatedAt = generatedAt
                 self.today = today
                 self.cpWatts = cpWatts
+                self.cpSource = cpSource
                 self.runs = runs
                 self.routes = routes
                 self.unreadableIds = unreadableIds
@@ -11792,6 +11797,7 @@ extension Components {
                 case generatedAt
                 case today
                 case cpWatts
+                case cpSource
                 case runs
                 case routes
                 case unreadableIds
@@ -12768,21 +12774,27 @@ extension Components {
             public var startSec: Swift.Int
             /// - Remark: Generated from `#/components/schemas/TrimRunRequest/endSec`.
             public var endSec: Swift.Int
+            /// - Remark: Generated from `#/components/schemas/TrimRunRequest/baseChangeSeq`.
+            public var baseChangeSeq: Swift.Int?
             /// Creates a new `TrimRunRequest`.
             ///
             /// - Parameters:
             ///   - startSec:
             ///   - endSec:
+            ///   - baseChangeSeq:
             public init(
                 startSec: Swift.Int,
-                endSec: Swift.Int
+                endSec: Swift.Int,
+                baseChangeSeq: Swift.Int? = nil
             ) {
                 self.startSec = startSec
                 self.endSec = endSec
+                self.baseChangeSeq = baseChangeSeq
             }
             public enum CodingKeys: String, CodingKey {
                 case startSec
                 case endSec
+                case baseChangeSeq
             }
             public init(from decoder: any Swift.Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -12794,9 +12806,14 @@ extension Components {
                     Swift.Int.self,
                     forKey: .endSec
                 )
+                self.baseChangeSeq = try container.decodeIfPresent(
+                    Swift.Int.self,
+                    forKey: .baseChangeSeq
+                )
                 try decoder.ensureNoAdditionalProperties(knownKeys: [
                     "startSec",
-                    "endSec"
+                    "endSec",
+                    "baseChangeSeq"
                 ])
             }
         }

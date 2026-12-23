@@ -68,7 +68,14 @@ const permutations = <A>(values: ReadonlyArray<A>): ReadonlyArray<ReadonlyArray<
 const setZone = (sql: UserStoreSql) => setTimeZone(sql, AMSTERDAM);
 const setTheGoal = (sql: UserStoreSql) => setGoal(sql, goalOn(41));
 const trimToGoal = (sql: UserStoreSql) =>
-  updateRunMetrics(sql, "run-41", updateOf({ ...nightRace, distanceM: 10_100 }), NOW, MADE_MODEL);
+  updateRunMetrics(
+    sql,
+    "run-41",
+    updateOf({ ...nightRace, distanceM: 10_100 }),
+    null,
+    NOW,
+    MADE_MODEL,
+  );
 const choose = (isRace: boolean) => (sql: UserStoreSql) => updateRun(sql, "run-41", { isRace });
 
 /** A store whose runs have no zone, as before migration 10. */
@@ -110,7 +117,7 @@ describe("the race mark without a choice of the runner", () => {
     Effect.gen(function* () {
       const matching = [setZone, trimToGoal, setTheGoal];
       const restore = (sql: UserStoreSql) =>
-        updateRunMetrics(sql, "run-41", updateOf(nightRace), NOW, MADE_MODEL);
+        updateRunMetrics(sql, "run-41", updateOf(nightRace), null, NOW, MADE_MODEL);
       expect(yield* markAfter(matching)).toBe(true);
       expect(yield* markAfter([...matching, restore])).toBe(false);
       expect(yield* markAfter([...matching, (sql) => setGoal(sql, goalOn(42))])).toBe(false);

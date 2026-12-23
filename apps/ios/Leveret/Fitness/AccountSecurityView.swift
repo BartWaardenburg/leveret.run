@@ -43,6 +43,14 @@ struct AccountSecurityView: View {
                         Label("Share export file", systemImage: "square.and.arrow.up")
                     }
                 }
+                if let archives = model.exportArchives {
+                    ForEach(archives.archives, id: \.self) { archive in
+                        DownloadRow(item: .archive(archive), title: Self.title(archive, of: archives.archives.count))
+                    }
+                    if let runs = archives.oversizedRuns, !runs.isEmpty {
+                        LabeledContent("Too large to download", value: Self.oversizedText(runs))
+                    }
+                }
             }
 
             Section {
@@ -73,6 +81,17 @@ struct AccountSecurityView: View {
             Button("Cancel deletion") { Task { await model.cancelDeletion() } }
             Button("Keep deletion", role: .cancel) {}
         }
+    }
+
+    /// The name of an archive, as `Recordings 1 of 3`, or `Recordings` for the only one.
+    static func title(_ archive: ExportArchive, of count: Int) -> String {
+        count == 1 ? "Recordings" : "Recordings \(archive.index + 1) of \(count)"
+    }
+
+    private static func oversizedText(_ runs: [ExportArchives.OversizedRun]) -> String {
+        // A sum of server values can pass the largest integer.
+        let bytes = runs.reduce(0) { sum, run in sum.addingReportingOverflow(max(0, run.bytes)).overflow ? Int.max : sum + max(0, run.bytes) }
+        return "\(runs.count) \(runs.count == 1 ? "run" : "runs"), \(OfflineMaps.size(bytes))"
     }
 
     private func export() async {

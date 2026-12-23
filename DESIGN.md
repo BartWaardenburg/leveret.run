@@ -101,6 +101,8 @@ The colours come from the Paper design file: W4-02 and W2-02 for the web, P1-05 
 - Use an icon and a plain name for each metric. Put the unit next to the number or in the column head.
 - When the runner chose `% CP`, a page shows the powers and power targets of runs and workouts in percent of CP, with that unit in the head. A done run uses the CP of its day on the scale of its power source. A run without a CP shows watts. The CP itself, the efficiency, the power curve and the attempts of a stretch stay in watts.
 - Use a chart title, axis units and a legend when colour has a meaning that is not obvious.
+- Name the power source of a run and of the critical power: `Pod`, `Watch` or `Unknown`. The two devices have different scales.
+- Put `~` directly before a load from the critical power of the other power source, such as `~52`. A screen reader says `estimated 52`.
 - The text of the load chart and of the streams is at least 11 px on the screen at each width. On a phone, that holds for each chart. A chart that does not fit scrolls sideways.
 - A chart of past days opens at its newest day, and its value axis stays in view. The streams of one run open at the start of the run.
 - Do not put a dot, a pipe, a slash or an arrow between facts. Use a comma, a preposition, or space between separate elements.
@@ -132,7 +134,6 @@ The Paper board is A4-01, screens 1 and 3. The page is the third page of a run, 
 
 ## Open points
 
-- The phone still predicts the finish time with a formula that is not calibrated. The server has the calibrated model ([0010](docs/architecture/decisions/0010-models.md)).
 - The wind forecast and the transfer to the watch are mock-ups.
 - The route builder shows no waytype or surface shares, no stretches on the route, no pace and no workout fit yet. The board W4-01 has them.
 - Without a Valhalla server, the route builder draws straight legs and a synthetic profile, and shows "Route service unavailable".

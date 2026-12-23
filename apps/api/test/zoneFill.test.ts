@@ -242,10 +242,10 @@ describe("a write during the zone fill", () => {
     });
 
   const writes = [
-    { name: "a trim", write: (sql: UserStoreSql) => Effect.asVoid(trimAppears(sql)) },
+    { name: "a trim", write: (sql: UserStoreSql) => Effect.orDie(Effect.asVoid(trimAppears(sql))) },
     {
       name: "a new run",
-      write: (sql: UserStoreSql) => Effect.asVoid(recordRun(sql, ARRIVAL)),
+      write: (sql: UserStoreSql) => Effect.orDie(Effect.asVoid(recordRun(sql, ARRIVAL))),
     },
   ];
   for (const { name, write } of writes) {
@@ -257,7 +257,7 @@ describe("a write during the zone fill", () => {
         yield* write(direct);
 
         const { setZone, sql } = yield* openFillApi((store, read) =>
-          read === 1 ? Effect.orDie(write(store)) : Effect.void,
+          read === 1 ? write(store) : Effect.void,
         );
         expect((yield* setZone).status).toBe(200);
         expect(yield* derivedTables(sql)).toEqual(yield* derivedTables(direct));

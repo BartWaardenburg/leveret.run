@@ -264,10 +264,11 @@ interface UserStoreShape {
   readonly updateRunMetrics: (
     runId: string,
     update: StoredRunMetricsUpdate,
+    baseChangeSeq: number | null,
     nowMs: number,
   ) => Effect.Effect<
     RunDocumentSource | null,
-    UserStoreError | UserStoreMigrationError,
+    PlanWriteError | UserStoreError | UserStoreMigrationError,
     RuntimeContext
   >;
   readonly getPlan: () => Effect.Effect<
@@ -448,7 +449,8 @@ export const UserStoreLive = UserStore.make(
         getSettings: () => getSettings(sql),
         listZoneFillRuns: (timeZone) => listZoneFillRuns(sql, timeZone),
         updateSettings: (patch, fill) => updateSettings(sql, patch, fill),
-        updateRunMetrics: (runId, update, nowMs) => updateRunMetrics(sql, runId, update, nowMs),
+        updateRunMetrics: (runId, update, baseChangeSeq, nowMs) =>
+          updateRunMetrics(sql, runId, update, baseChangeSeq, nowMs),
         getRecordingHash: (runId) => getRecordingHash(sql, runId),
         getRunDocument: (runId, nowMs) => getRunDocument(sql, runId, nowMs),
         listRunObjects: () => listRunObjects(sql),

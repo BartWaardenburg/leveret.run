@@ -23,18 +23,25 @@ public struct SharedSnapshot: Codable, Hashable, Sendable {
         public var cpWatts: Double?
         /// The anaerobic capacity of the fit of the phone, in joules.
         public var wPrimeJoules: Double?
-        /// The form of the last day of the fitness series.
+        /// The fitness at the end of `formDate`.
+        public var fitness: Double?
+        /// The fatigue at the end of `formDate`.
+        public var fatigue: Double?
+        /// The form at the end of `formDate`. ``WidgetContent/fitness(snapshot:today:)`` carries it over the later days.
         public var form: Double?
-        /// The day of `form` as `yyyy-MM-dd`.
+        /// The day of `fitness`, `fatigue` and `form` as `yyyy-MM-dd`.
         public var formDate: String?
         /// The prediction of the server for the goal race.
         public var goal: GoalPrediction?
 
         public init(
-            cpWatts: Double? = nil, wPrimeJoules: Double? = nil, form: Double? = nil, formDate: String? = nil, goal: GoalPrediction? = nil
+            cpWatts: Double? = nil, wPrimeJoules: Double? = nil, fitness: Double? = nil, fatigue: Double? = nil, form: Double? = nil,
+            formDate: String? = nil, goal: GoalPrediction? = nil
         ) {
             self.cpWatts = cpWatts
             self.wPrimeJoules = wPrimeJoules
+            self.fitness = fitness
+            self.fatigue = fatigue
             self.form = form
             self.formDate = formDate
             self.goal = goal

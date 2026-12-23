@@ -3,12 +3,22 @@ import Foundation
 extension Components.Schemas.PreparedRunSet {
     /// Reads a body of `GET /prepared-runs` or of `GET /runs/next`, or returns `nil` for other data.
     ///
-    /// `today` fills a field that version 1 does not have.
+    /// `today` fills a field that version 1 does not have. A `cpSource` that this build does not know reads as `nil`,
+    /// so the runs stay readable.
     public static func decode(_ data: Data, today: String, keepingRoutesOf cached: Self? = nil) -> Self? {
         let decoder = JSONDecoder()
         if let document = try? decoder.decode(Self.self, from: data) { return document }
+        if let document = withoutPowerSource(data).flatMap({ try? decoder.decode(Self.self, from: $0) }) { return document }
         guard let document = try? decoder.decode(Components.Schemas.PreparedRuns.self, from: data) else { return nil }
         return Self(document, today: today).keepingRoutes(of: cached)
+    }
+
+    /// The body `data` without its `cpSource`, or `nil` when it has none.
+    private static func withoutPowerSource(_ data: Data) -> Data? {
+        guard var document = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              document.removeValue(forKey: "cpSource") != nil
+        else { return nil }
+        return try? JSONSerialization.data(withJSONObject: document)
     }
 
     /// The time that the server made the document, or `nil` for a converted version 1.

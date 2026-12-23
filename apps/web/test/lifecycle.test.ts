@@ -137,7 +137,9 @@ describe("the trim, restore and export of a run review", () => {
         yield* play.expect(strip).toBeAbsent();
         const trims = sent(api, "POST");
         expect(urlsOf(trims)).toStrictEqual([`http://api.test${detailPath}/trim`]);
-        expect(yield* bodiesOf(trims)).toStrictEqual([{ startSec: 102, endSec: 400 }]);
+        expect(yield* bodiesOf(trims)).toStrictEqual([
+          { startSec: 102, endSec: 400, baseChangeSeq: workoutRun.changeSeq },
+        ]);
 
         yield* play.click(HtmlLocator.role("button", { name: "Restore original" }));
         yield* play.expect(badge).toBeAbsent();
@@ -213,7 +215,7 @@ describe("the trim, restore and export of a run review", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Apply trim" }));
         yield* play.expect(strip).toBeAbsent();
         expect(yield* bodiesOf(sent(exactApi, "POST"))).toStrictEqual([
-          { startSec: 300, endSec: 3300 },
+          { startSec: 300, endSec: 3300, baseChangeSeq: workoutRun.changeSeq },
         ]);
       }),
     );
@@ -290,9 +292,86 @@ describe("the trim, restore and export of a run review", () => {
           yield* play.click(HtmlLocator.role("button", { name: "Apply trim" }));
           yield* play.expect(strip).toBeAbsent();
           expect(yield* bodiesOf(sent(retrimApi, "POST"))).toStrictEqual([
-            { startSec: 121, endSec: 400 },
+            { startSec: 121, endSec: 400, baseChangeSeq: 2 },
           ]);
         }),
+    );
+  });
+
+  const conflict = {
+    status: 409,
+    body: { _tag: "@leveret/contract/ConflictError", message: "The run changed." },
+  };
+  const wanted = { startSec: 102, endSec: 400 };
+  /** The run after a change of another device. */
+  const changed = (trim: RunDetailDocument["trim"]) => ({
+    status: 200,
+    body: {
+      ...(trim === null ? workoutDetail : trimmedDetail),
+      trim,
+      run: { ...workoutRun, changeSeq: 9 },
+    },
+  });
+  const trims = [
+    {
+      name: "sends the trim again when only the number changed",
+      stored: null,
+      bases: [1, 9],
+      saved: true,
+    },
+    { name: "takes a trim that the server already holds", stored: wanted, bases: [1], saved: true },
+    {
+      name: "does not replace the range of another device",
+      stored: { startSec: 50, endSec: 300 },
+      bases: [1],
+      saved: false,
+    },
+  ];
+  for (const { bases, name, saved, stored } of trims) {
+    const conflictApi = apiRoutes({
+      ...prepareRoutes,
+      ...workoutRoutes,
+      [`GET ${detailPath}`]: [detailOk, changed(stored)],
+      [`POST ${detailPath}/trim`]: [conflict, trimmedOk],
+    });
+    layer(appTest(detailPath, conflictApi.layer), { buildPerTest: true })("a conflict", (it) => {
+      it.effect(name, () =>
+        Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* dragSlots(play, 27, 106);
+          yield* play.click(HtmlLocator.role("button", { name: "Trim to selection" }));
+          yield* play.click(HtmlLocator.role("button", { name: "Apply trim" }));
+          const confirm = HtmlLocator.role("group", { name: "Trim run" });
+          if (saved) {
+            yield* play.expect(confirm).toBeAbsent();
+          } else {
+            yield* play.expect(HtmlLocator.role("alert")).toHaveText("Changed elsewhere");
+          }
+          expect(yield* bodiesOf(sent(conflictApi, "POST"))).toStrictEqual(
+            Arr.map(bases, (baseChangeSeq) => ({ ...wanted, baseChangeSeq })),
+          );
+        }),
+      );
+    });
+  }
+
+  const restoreApi = apiRoutes({
+    ...prepareRoutes,
+    ...workoutRoutes,
+    [`GET ${detailPath}`]: [trimmedOk, changed({ startSec: 100, endSec: 400 }), detailOk],
+    [`POST ${detailPath}/restore`]: [conflict, detailOk],
+  });
+  layer(appTest(detailPath, restoreApi.layer), { buildPerTest: true })("a conflict", (it) => {
+    it.effect("sends the restore again when only the number changed", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.click(HtmlLocator.role("button", { name: "Restore original" }));
+        yield* play.expect(Locator.className("rr-trim-badge")).toBeAbsent();
+        expect(Arr.map(sent(restoreApi, "POST"), ({ query }) => query)).toStrictEqual([
+          "baseChangeSeq=2",
+          "baseChangeSeq=9",
+        ]);
+      }),
     );
   });
 

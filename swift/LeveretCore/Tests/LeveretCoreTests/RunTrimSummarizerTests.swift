@@ -63,6 +63,16 @@ private func expected(_ first: Double?, _ second: Double?) -> [Summary] {
     #expect(summaries(target: PreparedStepTarget.none) == expected(nil, nil))
 }
 
+@Test func aCutStepUsesTheHeartRateOrPaceTargetOfTheAnswer() {
+    func shares(_ body: (inout RunStepResult) -> Void) -> [Double?] {
+        var steps = [step(0, 0, 18), step(1, 18, 40)]
+        for index in steps.indices { body(&steps[index]) }
+        return RunStepResult.trimmed(steps, to: trim, samples: varied(trim)).map(\.inTargetPct)
+    }
+    #expect(shares { ($0.plannedMinHeartRateBpm, $0.plannedMaxHeartRateBpm) = (145, 155) } == [50, 45.5])
+    #expect(shares { ($0.plannedMinPaceSecPerKm, $0.plannedMaxPaceSecPerKm) = (230, 265) } == [50, 41.7])
+}
+
 @Test func aCutOf10SecondsRunsToTheSampleAtItsEnd() {
     let samples = RunSampleSet(
         elapsedSec: Array(0...10), powerW: Array(repeating: 258, count: 11), heartRateBpm: Array(repeating: 150, count: 11),

@@ -1,3 +1,4 @@
+import { RunDetailDocument } from "@leveret/contract/Runs";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -67,7 +68,12 @@ const openReview = (pattern: RegExp) =>
     yield* ok(FULL, "PUT", "/scheduled-runs/t", runRequest("2026-12-21", null));
     const upload = yield* recordingUpload("run-1", "sr.s.1", Date.parse("2026-12-21T07:00:00Z"));
     yield* ok(WATCH, "PUT", `${RUN}/recording`, upload);
-    return { ok, interrupt: () => arm(Effect.orDie(moveLink(api.sql))), sql: api.sql };
+    return {
+      call: api.call,
+      ok,
+      interrupt: () => arm(Effect.orDie(moveLink(api.sql))),
+      sql: api.sql,
+    };
   });
 
 const linkInStore = (sql: UserStoreSql) =>
@@ -125,6 +131,67 @@ describe("a document during a move of the plan link", () => {
           ),
         ).toEqual([run.scheduledRunId]);
       }
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("the range of a run from a change number", () => {
+  const range = { startSec: 0, endSec: 30 };
+  const readRun = (body: unknown) =>
+    Effect.orDie(Schema.decodeUnknownEffect(RunDetailDocument)(body));
+
+  /** The API with a run that another client changed after `seen`. */
+  const openChanged = Effect.gen(function* () {
+    const { call, ok } = yield* openReview(READ_RUN);
+    const { changeSeq: seen } = (yield* readRun(yield* ok(FULL, "GET", RUN))).run;
+    yield* ok(FULL, "POST", `${RUN}/trim`, { startSec: 0, endSec: 40, baseChangeSeq: seen });
+    const stored = Effect.flatMap(ok(FULL, "GET", RUN), readRun);
+    return { call, ok, seen, stored };
+  });
+
+  it.effect("conflicts for an old number, and writes nothing", () =>
+    Effect.gen(function* () {
+      const { call, seen, stored } = yield* openChanged;
+      const before = yield* stored;
+      const trim = yield* call(FULL, "POST", `${RUN}/trim`, { ...range, baseChangeSeq: seen });
+      expect(trim.status).toBe(409);
+      const restore = yield* call(FULL, "POST", `${RUN}/restore?baseChangeSeq=${seen}`);
+      expect(restore.status).toBe(409);
+      expect(yield* stored).toEqual(before);
+      expect(before.trim).toEqual({ startSec: 0, endSec: 40 });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("is stored with the present number", () =>
+    Effect.gen(function* () {
+      const { ok, stored } = yield* openChanged;
+      const { changeSeq } = (yield* stored).run;
+      const trimmed = yield* readRun(
+        yield* ok(FULL, "POST", `${RUN}/trim`, { ...range, baseChangeSeq: changeSeq }),
+      );
+      expect(trimmed.trim).toEqual(range);
+      yield* ok(FULL, "POST", `${RUN}/restore?baseChangeSeq=${trimmed.run.changeSeq}`);
+      expect((yield* stored).trim).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("is stored without a number, as an older client sends it", () =>
+    Effect.gen(function* () {
+      const { ok, stored } = yield* openChanged;
+      yield* ok(FULL, "POST", `${RUN}/trim`, range);
+      expect((yield* stored).trim).toEqual(range);
+      yield* ok(FULL, "POST", `${RUN}/restore`);
+      expect((yield* stored).trim).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("answers the restore of an untrimmed run from each number", () =>
+    Effect.gen(function* () {
+      const { ok, seen, stored } = yield* openChanged;
+      yield* ok(FULL, "POST", `${RUN}/restore`);
+      const before = yield* stored;
+      yield* ok(FULL, "POST", `${RUN}/restore?baseChangeSeq=${seen}`);
+      expect(yield* stored).toEqual(before);
     }).pipe(Effect.scoped),
   );
 });

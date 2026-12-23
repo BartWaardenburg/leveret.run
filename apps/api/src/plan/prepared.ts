@@ -145,6 +145,7 @@ export const preparedRunSet = (
       generatedAt: nowMs,
       today: context.today,
       ...(context.cpWatts === null ? {} : { cpWatts: context.cpWatts }),
+      ...(context.cpSource === null ? {} : { cpSource: context.cpSource }),
       runs: Arr.map(compiled, (item) =>
         toRunV2(item, routeById.get(item.stored.routeId ?? ""), context),
       ),

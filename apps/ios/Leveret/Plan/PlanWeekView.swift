@@ -44,6 +44,8 @@ struct PlanWeekView: View {
                     GoalCard(race: model.trainingPlan?.goalRace) { sheet = .goal }
                 }
                 if model.hasShownWeek {
+                    UnreadableNotice(.plannedRun, model.unreadableCount(.scheduledRuns))
+                    UnreadableNotice(.run, model.unreadableCount(.runs))
                     days(model.planWeek(containing: monday))
                 } else if model.scheduleState == .failed {
                     failure
@@ -375,7 +377,7 @@ private struct WeekSummaryCard: View {
                     model.units.columnName, done: model.units.value(km: summary.doneKm),
                     planned: summary.plannedKm.map(model.units.value(km:)), digits: 1
                 )
-                row("Load", done: summary.doneLoad, planned: summary.plannedLoad, digits: 0)
+                row("Load", done: summary.doneLoad?.value, planned: summary.plannedLoad, digits: 0, isEstimate: summary.doneLoad?.isEstimate == true)
             }
             VStack(spacing: 6) {
                 HairlineBar(fraction: summary.kmProgress, colour: Tokens.Colour.olive)
@@ -389,17 +391,19 @@ private struct WeekSummaryCard: View {
     private static let columns = ["Done", "Planned", "Gap"]
 
     /// One measure of the week. The gap is the part of the plan that is left, and it is negative above the plan.
-    /// A value of `nil` is not known.
-    private func row(_ name: String, done: Double?, planned: Double?, digits: Int) -> CompareRow {
+    /// A value of `nil` is not known. The gap of an estimate is an estimate.
+    private func row(_ name: String, done: Double?, planned: Double?, digits: Int, isEstimate: Bool = false) -> CompareRow {
+        let mark = isEstimate ? "~" : ""
         var gap = "-"
         if let done, let planned { gap = PlanAdaptationModel.shownChange(from: done, to: planned, digits: digits) }
+        if gap.hasPrefix("+") { gap.removeFirst() }
         return CompareRow(
             name: name,
             columns: Self.columns,
             values: [
-                done.map { RunFormat.fixed($0, digits: digits) } ?? "-",
+                done.map { mark + RunFormat.fixed($0, digits: digits) } ?? "-",
                 planned.map { RunFormat.fixed($0, digits: digits) } ?? "-",
-                gap.hasPrefix("+") ? String(gap.dropFirst()) : gap,
+                gap == "-" ? gap : mark + gap,
             ],
             strongColumn: 0
         )
@@ -566,6 +570,7 @@ private struct RoutesCard: View {
                 }
                 .accessibilityLabel("Offline routes")
             }
+            UnreadableNotice(.route, model.unreadableCount(.routes))
             ForEach(model.routes) { route in
                 NavigationLink(value: route) {
                     AdaptiveRow(spacing: 12) {

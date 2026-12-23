@@ -20,10 +20,19 @@ struct FakeAccount {
     var unreadablePowers: [String: Set<Int>] = [:]
     /// The workout steps of a run that the server stores and cannot read, by run and index.
     var unreadableSteps: [String: Set<Int>] = [:]
+    /// The stretches with an attempt that the server stores and cannot read.
+    var incompleteStretches: [String] = []
     /// The identifiers of deleted routes. The server never uses one again.
     var deletedRoutes: Set<String> = []
     var settings: SettingsRecord = .defaults
     var cpWatts: Double = 280
+    /// The change number of the store in the totals, or `nil` as on an older server.
+    var storeSeq: Int? = 1
+    var archives: [ExportArchive] = []
+    /// The day of the newest run in the fitness series.
+    var fitnessDay = Sample.today
+    /// The active power source, or `nil` as on an older server.
+    var powerSource: RunPowerSource?
     var plan: TrainingPlan?
     /// The runs that the rules of the server give for the goal race.
     var generated: [ScheduledRun] = []
@@ -53,11 +62,25 @@ struct FakeAccount {
         return document
     }
 
+    /// The critical power behind the targets of the prepared runs, with its source.
+    var targetCp: CriticalPowerInUse {
+        if settings.cpMode == .manual, let watts = settings.manualCpWatts {
+            return CriticalPowerInUse(watts: watts, source: settings.manualCpSource?.measured)
+        }
+        return CriticalPowerInUse(watts: cpWatts, source: powerSource?.measured)
+    }
+
     /// The run as the server can send it.
     func served(_ run: RunRecord) -> RunRecord {
         var run = run
         run.bestPowers.removeAll { unreadablePowers[run.id]?.contains($0.durationSec) == true }
         return run
+    }
+
+    /// The unreadable runs as the totals name them, or `nil` without one.
+    var unreadableTotals: [String]? {
+        let ids = runs.map(\.id).filter(unreadable.contains)
+        return ids.isEmpty ? nil : ids
     }
 
     /// The runs of the list that lack a best power or a step.
@@ -105,6 +128,12 @@ final class FakeServer: HTTPSending {
     var failures: [String: Failure] = [:]
     /// The stored answers that the server gives in place of its own, by key.
     var storedAnswers: [String: Data] = [:]
+    /// The headers of the answers, by key.
+    var headers: [String: [String: String]] = [:]
+    /// The keys whose answer waits after its first half, until ``release(_:)``.
+    var splits: Set<String> = []
+    /// The changes of another client after the next answer for a key.
+    var changesAfter: [String: @MainActor () -> Void] = [:]
     private(set) var requests: [FakeRequest] = []
     private var signIns = 0
     /// The number of answers with the prepared runs. A later answer has a later time, as on the real server.
@@ -147,6 +176,9 @@ final class FakeServer: HTTPSending {
     /// Waits until the server holds an answer for `key`.
     func holding(_ key: String) async throws { try await eventually("a held \(key)") { self.waiting[key] != nil } }
 
+    /// Waits between the two halves of a split answer.
+    fileprivate func pause(_ key: String) async { await withCheckedContinuation { waiting[key] = $0 } }
+
     func release(_ key: String) { waiting.removeValue(forKey: key)?.resume() }
 
     private static func matches(_ key: String, _ request: String) -> Bool {
@@ -166,6 +198,7 @@ final class FakeServer: HTTPSending {
         if case let .status(status) = failure { return (Data("{}".utf8), status) }
         if let stored = storedAnswers.first(where: { Self.matches($0.key, request.key) })?.value { return (stored, 200) }
         let answer = try respond(to: request)
+        changesAfter.removeValue(forKey: request.key)?()
         if let key = holds.first(where: { Self.matches($0, request.key) }) {
             holds.remove(key)
             await withCheckedContinuation { waiting[key] = $0 }
@@ -208,7 +241,8 @@ final class FakeServer: HTTPSending {
             let routes = account.routes.filter { !account.unreadable.contains($0.id) }.map {
                 PreparedAnswer.Route(id: $0.id, hash: "hash-\($0.id)", name: $0.name, distanceM: $0.distanceM, polyline: $0.polyline)
             }
-            return try json(PreparedAnswer(generatedAt: 1_797_930_000_000 + preparedAnswers, today: Sample.today, runs: account.scheduled.filter {
+            let cp = account.targetCp
+            return try json(PreparedAnswer(generatedAt: 1_797_930_000_000 + preparedAnswers, today: Sample.today, cpWatts: cp.watts, cpSource: cp.source, runs: account.scheduled.filter {
                 $0.status == .planned && !account.unreadable.contains($0.id)
             }.map { run in
                 let route = routes.first { $0.id == run.routeId }
@@ -223,11 +257,16 @@ final class FakeServer: HTTPSending {
             return try json(TodaySuggestions(date: date, candidates: account.candidates))
         case "POST /plan/generate": return try generatePlan(request, account: &account)
         case "GET /fitness":
+            let lost = account.unreadableTotals
             let load = account.runs.reduce(0) { $0 + Double($1.durationSec) / 60 }
             return try json(FitnessReport(
-                latestCpWatts: account.cpWatts, series: [FitnessPoint(date: Sample.today, load: load, fitness: 40, fatigue: 50, form: -10)], cpHistory: []
+                latestCpWatts: account.cpWatts, powerSource: account.powerSource, series: [FitnessPoint(date: account.fitnessDay, load: load, fitness: 40, fatigue: 50, form: -10)], cpHistory: [],
+                unreadableIds: lost, unreadableCpIds: lost, changeSeq: account.storeSeq
             ))
-        case "GET /records": return try json(RecordsReport(year: 2026, distances: []))
+        case "GET /records": return try json(RecordsReport(
+            year: 2026, distances: [DistanceRecordSet(distanceM: 5000, allTime: [], currentYear: [], unreadableIds: account.unreadableTotals)],
+            unreadableIds: account.unreadableTotals, changeSeq: account.storeSeq
+        ))
         case "GET /shoes": return try list("shoes", account.shoes, account)
         case "POST /shoes":
             let new = try JSONDecoder().decode(ShoeBody.self, from: request.body)
@@ -252,14 +291,39 @@ final class FakeServer: HTTPSending {
             guard !account.deletedRoutes.contains(route.id) else { return (Data("{}".utf8), 409) }
             account.routes.append(route)
             return try json(["route": route])
-        case "GET /stretches": return try list("stretches", account.stretches, account)
+        case "GET /stretches": return try list("stretches", account.stretches, account, incompleteIds: account.incompleteStretches)
         case "GET /routes": return try list("routes", account.routes, account)
         case "GET /settings": return try json(["settings": account.settings])
         case "PATCH /settings":
             let patch = try JSONDecoder().decode(SettingsBody.self, from: request.body)
-            account.settings.timeZone = TimeZone.current.identifier
+            let before = account.settings
+            if let zone = patch.timeZone { account.settings.timeZone = zone }
+            if let unit = patch.distanceUnit { account.settings.distanceUnit = unit }
+            if let display = patch.powerDisplay { account.settings.powerDisplay = display }
+            if let unit = patch.tempUnit { account.settings.tempUnit = unit }
+            if let seconds = patch.powerSmoothingSec { account.settings.powerSmoothingSec = seconds }
+            if let pauses = patch.autoPauseEasy { account.settings.autoPauseEasy = pauses }
+            // The mode of the power source goes first, so a new manual value gets the source that is active after it.
+            if let mode = patch.powerSourceMode {
+                account.settings.powerSourceMode = mode
+                account.powerSource = RunPowerSource(rawValue: mode.rawValue) ?? account.powerSource
+            }
             if let mode = patch.cpMode { account.settings.cpMode = mode }
             if let watts = patch.manualCpWatts { account.settings.manualCpWatts = watts }
+            if account.settings.manualCpWatts != nil {
+                let isNew = patch.manualCpWatts.map { $0 != before.manualCpWatts || before.cpMode != .manual } ?? false
+                let kept = before.manualCpSource ?? (patch.cpMode == .manual ? account.powerSource : nil)
+                account.settings.manualCpSource = patch.manualCpSource ?? (isNew ? account.powerSource : kept)
+            }
+            // Another number conflicts, unless the settings already hold the values. A change of only the zone keeps the number.
+            if let base = patch.baseChangeSeq, base != before.changeSeq {
+                guard account.settings == before else {
+                    account.settings = before
+                    return (Data("{}".utf8), 409)
+                }
+            } else if patch.changesValues {
+                account.settings.changeSeq += 1
+            }
             return try json(["settings": account.settings])
         case "GET /plan": return try json(TrainingPlanDocument(plan: account.plan))
         case "PUT /plan":
@@ -277,6 +341,7 @@ final class FakeServer: HTTPSending {
         case "GET /workouts": return try list("workouts", account.workouts, account)
         case "GET /workouts/catalogue": return (Data(#"{"templates":[]}"#.utf8), 200)
         case "GET /account/export": return (Data(#"{"version":1,"exportedAt":"2026-12-22T09:00:00.000Z","secret":"\#(user)"}"#.utf8), 200)
+        case "GET /account/export/archives": return try json(ExportArchives(archives: account.archives))
         case "GET /map/manifest":
             return try json(MapTileManifest(available: true, labels: false, tileUrlTemplate: nil, minZoom: 0, maxZoom: 15, bounds: nil, tilesetId: "tiles-1"))
         case "GET /scheduled-runs":
@@ -312,19 +377,26 @@ final class FakeServer: HTTPSending {
             if let title = edit.title { account.runs[index].title = title }
             if let note = edit.note { account.runs[index].note = note }
             if edit.hasEffort { account.runs[index].effort = edit.effort }
+            if let source = edit.powerSource { account.runs[index].powerSource = source }
             if let isRace = edit.isRace {
                 account.runs[index].isRace = isRace
+                account.runs[index].raceMark = account.runs[index].raceMark.map { _ in .chosen }
                 account.prediction.goal?.rangeSource = isRace ? .ownRaces : .published
             }
+            // The goal race of this server is on no day of a run.
+            if edit.raceMark == .automatic { (account.runs[index].isRace, account.runs[index].raceMark) = (false, .automatic) }
             account.runs[index].changeSeq += 1
             account.details[id]?.run = account.runs[index]
             return try json(["run": account.served(account.runs[index])])
-        case ("POST", "runs") where request.path.hasSuffix("/trim"):
+        case ("POST", "runs"):
             guard var detail = account.details[id], let index = account.runs.firstIndex(where: { $0.id == id }) else { return (Data("{}".utf8), 404) }
-            let range = try JSONDecoder().decode(RunTrimRange.self, from: request.body)
-            detail.trim = range
-            detail.canRestore = true
-            detail.run.durationSec = range.endSec - range.startSec
+            let trim = request.path.hasSuffix("/trim") ? try JSONDecoder().decode(TrimBody.self, from: request.body) : nil
+            let base = trim?.baseChangeSeq ?? request.query["baseChangeSeq"].flatMap(Int.init)
+            guard base == nil || base == account.runs[index].changeSeq else { return (Data("{}".utf8), 409) }
+            detail.trim = trim.map { RunTrimRange(startSec: $0.startSec, endSec: $0.endSec) }
+            detail.canRestore = trim != nil
+            detail.run = account.runs[index]
+            detail.run.durationSec = trim.map { $0.endSec - $0.startSec } ?? detail.columns.elapsedSec.count - 1
             detail.run.changeSeq += 1
             account.details[id] = detail
             account.runs[index] = detail.run
@@ -374,7 +446,24 @@ final class FakeServer: HTTPSending {
     }
 
     private struct DayBody: Decodable { let date: String }
-    private struct SettingsBody: Decodable { let cpMode: SettingsRecord.CpMode?; let manualCpWatts: Double? }
+    private struct SettingsBody: Decodable {
+        let distanceUnit: DistanceUnitChoice?
+        let powerDisplay: SettingsRecord.PowerDisplay?
+        let tempUnit: SettingsRecord.TempUnit?
+        let powerSmoothingSec: Double?
+        let autoPauseEasy: Bool?
+        let timeZone: String?
+        let baseChangeSeq: Int?
+        let cpMode: SettingsRecord.CpMode?
+        let manualCpWatts: Double?
+        let manualCpSource: RunPowerSource?
+        let powerSourceMode: SettingsRecord.PowerSourceMode?
+
+        var changesValues: Bool {
+            distanceUnit != nil || powerDisplay != nil || tempUnit != nil || powerSmoothingSec != nil || autoPauseEasy != nil
+                || cpMode != nil || manualCpWatts != nil || manualCpSource != nil || powerSourceMode != nil
+        }
+    }
     private struct PlanBody: Decodable {
         let goalRace: GoalRace?
         let blockWeeks: [PlanBlockWeek]
@@ -383,15 +472,18 @@ final class FakeServer: HTTPSending {
     }
 
     private struct GenerateBody: Decodable { let applyToken: String? }
+    private struct TrimBody: Decodable { let startSec, endSec: Int; let baseChangeSeq: Int? }
     private struct RunBody: Decodable {
         let title, note: String?
         let effort: Int?
         /// `true` also for `null`, which removes the rating.
         let hasEffort: Bool
+        let powerSource: RunPowerSource?
         let isRace: Bool?
+        let raceMark: RaceMark?
         let baseChangeSeq: Int?
 
-        private enum CodingKeys: String, CodingKey { case title, note, effort, isRace, baseChangeSeq }
+        private enum CodingKeys: String, CodingKey { case title, note, effort, powerSource, isRace, raceMark, baseChangeSeq }
 
         init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -399,7 +491,9 @@ final class FakeServer: HTTPSending {
             note = try container.decodeIfPresent(String.self, forKey: .note)
             effort = try container.decodeIfPresent(Int.self, forKey: .effort)
             hasEffort = container.contains(.effort)
+            powerSource = try container.decodeIfPresent(RunPowerSource.self, forKey: .powerSource)
             isRace = try container.decodeIfPresent(Bool.self, forKey: .isRace)
+            raceMark = try container.decodeIfPresent(RaceMark.self, forKey: .raceMark)
             baseChangeSeq = try container.decodeIfPresent(Int.self, forKey: .baseChangeSeq)
         }
     }
@@ -419,6 +513,8 @@ final class FakeServer: HTTPSending {
         let version = 2
         let generatedAt: Int
         let today: String
+        let cpWatts: Double
+        let cpSource: RecordingPowerSource?
         let runs: [Run]
         let routes: [Route]
     }
@@ -492,8 +588,9 @@ final class FakeServer: HTTPSending {
         next.workout = present.workout
         next.revision = present.revision
         next.origin = present.origin
-        // An edit of a run of the plan locks it.
-        next.locked = present.origin == .plan ? write.locked ?? true : present.locked
+        // An edit of a run of the plan locks it. A write of only the status keeps the lock.
+        let keepsPlan = write.link == nil && write.date == present.date && write.source == present.source && write.routeId == present.routeId
+        next.locked = present.origin == .plan ? write.locked ?? (keepsPlan ? present.isLocked : true) : present.locked
         // A repeat of a stored write changes nothing.
         if next == present { return .stored(present) }
         guard write.baseRevision == present.revision else { return .conflict }
@@ -534,11 +631,9 @@ private final class FakeServerProtocol: URLProtocol {
     private struct Loader: @unchecked Sendable {
         let loader: FakeServerProtocol
 
-        func finish(_ data: Data, _ response: HTTPURLResponse) {
-            loader.client?.urlProtocol(loader, didReceive: response, cacheStoragePolicy: .notAllowed)
-            loader.client?.urlProtocol(loader, didLoad: data)
-            loader.client?.urlProtocolDidFinishLoading(loader)
-        }
+        func start(_ response: HTTPURLResponse) { loader.client?.urlProtocol(loader, didReceive: response, cacheStoragePolicy: .notAllowed) }
+        func load(_ data: Data) { loader.client?.urlProtocol(loader, didLoad: data) }
+        func finish() { loader.client?.urlProtocolDidFinishLoading(loader) }
 
         func fail(_ error: any Error) { loader.client?.urlProtocol(loader, didFailWithError: error) }
     }
@@ -555,11 +650,19 @@ private final class FakeServerProtocol: URLProtocol {
             do {
                 guard let server = await FakeServer.server(host: host) else { throw URLError(.cannotFindHost) }
                 let (data, status) = try await server.answer(received)
-                let headers = ["Content-Type": "application/json"]
+                let headers = ["Content-Type": "application/json"].merging(await server.headers[received.key] ?? [:]) { $1 }
                 guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers) else {
                     throw URLError(.badServerResponse)
                 }
-                loader.finish(data, response)
+                loader.start(response)
+                if await server.splits.contains(received.key) {
+                    loader.load(data.prefix(data.count / 2))
+                    await server.pause(received.key)
+                    loader.load(data.suffix(from: data.count / 2))
+                } else {
+                    loader.load(data)
+                }
+                loader.finish()
             } catch {
                 loader.fail(error)
             }

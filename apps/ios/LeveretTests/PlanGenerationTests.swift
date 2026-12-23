@@ -405,12 +405,45 @@ import Testing
             await model.applyPlanBuild()
             #expect(model.scheduledRun(id: "plan-2026-12-26")?.isLocked == false)
             let run = try #require(model.scheduledRun(id: "plan-2026-12-26"))
-            #expect(await model.setSkipped(true, run))
+            #expect(await model.move(run, to: "2026-12-27", closing: UUID()))
             #expect(model.scheduledRun(id: "plan-2026-12-26")?.isLocked == true)
             let locked = try #require(model.scheduledRun(id: "plan-2026-12-26"))
             #expect(await model.unlock(locked))
             #expect(model.scheduledRun(id: "plan-2026-12-26")?.isLocked == false)
-            #expect(server.accounts["a"]?.scheduled.first { $0.id == "plan-2026-12-26" }?.status == .skipped)
+            #expect(server.accounts["a"]?.scheduled.first { $0.id == "plan-2026-12-26" }?.date == "2026-12-27")
+        }
+    }
+
+    @Test(arguments: [false, true]) func aSkipAndItsRestoreKeepTheLock(isLocked: Bool) async throws {
+        try await withRacer { phone, server in
+            let model = phone.model
+            await model.startPlanBuild()
+            await model.applyPlanBuild()
+            if isLocked { #expect(await model.move(try #require(model.scheduledRun(id: "plan-2026-12-26")), to: "2026-12-27", closing: UUID())) }
+            for skips in [true, false] {
+                #expect(await model.setSkipped(skips, try #require(model.scheduledRun(id: "plan-2026-12-26"))))
+                let run = try #require(model.scheduledRun(id: "plan-2026-12-26"))
+                #expect((run.status == .skipped) == skips && run.isLocked == isLocked)
+                let body = try #require(server.requests.last { $0.method == "PUT" && $0.path.hasPrefix("/scheduled-runs/") }?.body)
+                #expect(!String(decoding: body, as: UTF8.self).contains("locked"))
+            }
+        }
+    }
+
+    @Test func aSkipInTheDemoKeepsTheLock() async throws {
+        try await withPhone { phone, _ in
+            let model = phone.model
+            await model.start()
+            let runs = try #require(model.schedule?.runs.filter { $0.origin == .plan && $0.status == .planned })
+            let open = try #require(runs.first { !$0.isLocked })
+            let locked = try #require(runs.first { $0.isLocked })
+            for run in [open, locked] {
+                #expect(await model.setSkipped(true, run))
+                #expect(model.scheduledRun(id: run.id)?.isLocked == run.isLocked)
+            }
+            let skipped = try #require(model.scheduledRun(id: open.id))
+            #expect(await model.setSkipped(false, skipped))
+            #expect(model.scheduledRun(id: open.id)?.isLocked == false)
         }
     }
 }
