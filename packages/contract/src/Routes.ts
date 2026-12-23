@@ -29,12 +29,15 @@ export const RouteBreakdownEntry = Schema.Struct({
 
 export type RouteBreakdownEntry = typeof RouteBreakdownEntry.Type;
 
+/** The climb of a route in metres, or `null` when no terrain or file data gives it. */
+const RouteClimb = Schema.NullOr(NonNegative);
+
 /** One saved GPX route in the runner's library. */
 export const SavedRoute = Schema.Struct({
   id: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
   distanceM: NonNegative,
-  elevationGainM: NonNegative,
+  elevationGainM: RouteClimb,
   shape: RouteShape,
   surfaceBreakdown: Schema.Array(RouteBreakdownEntry),
   waytypeBreakdown: Schema.Array(RouteBreakdownEntry),
@@ -76,7 +79,7 @@ export const CreateRouteRequest = Schema.Struct({
   id: Schema.optionalKey(EntityId),
   name: Schema.NonEmptyString,
   distanceM: NonNegative,
-  elevationGainM: NonNegative,
+  elevationGainM: RouteClimb,
   shape: RouteShape,
   surfaceBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
   waytypeBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
@@ -94,7 +97,7 @@ export type CreateRouteRequest = typeof CreateRouteRequest.Type;
 /** The new drawing of a route with control points. It replaces the stored drawing as a whole. */
 export const RouteDrawing = Schema.Struct({
   distanceM: NonNegative,
-  elevationGainM: NonNegative,
+  elevationGainM: RouteClimb,
   shape: RouteShape,
   surfaceBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),
   waytypeBreakdown: Schema.optional(Schema.Array(RouteBreakdownEntry)),

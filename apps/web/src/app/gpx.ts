@@ -156,7 +156,10 @@ export const routeFromGpx = (text: string, filename: string): GpxImport => {
     route: {
       name: gpxName(text) ?? fileTitle(filename),
       distanceM: Math.round(distanceM),
-      elevationGainM: Math.round(elevationGainM(Arr.map(points, (point) => point.ele))),
+      elevationGainM:
+        elevation === null
+          ? null
+          : Math.round(elevationGainM(Arr.map(points, (point) => point.ele))),
       shape: routeShape(points, distanceM),
       polyline: encodePolyline(thinned(points)),
       ...(elevation === null ? {} : { elevation }),

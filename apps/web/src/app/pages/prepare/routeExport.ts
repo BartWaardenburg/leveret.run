@@ -17,7 +17,7 @@ export interface RouteExport {
   readonly name: string;
   readonly polyline: string;
   readonly distanceM: number;
-  readonly elevationGainM: number;
+  readonly elevationGainM: number | null;
   readonly controlPoints: ReadonlyArray<RouteCoordinate>;
   readonly elevation: ElevationProfile | null;
 }
@@ -68,7 +68,9 @@ export const exportDialog = <M>(
   unit: DistanceUnit,
 ): Html.Element<M, never, Html.EventsOf<"dialog">, HTMLDialogElement, "dialog"> => {
   const climb =
-    route !== null && writesElevation(route) ? [`+${numberText(route.elevationGainM)} m`] : [];
+    route !== null && route.elevationGainM !== null && writesElevation(route)
+      ? [`+${numberText(route.elevationGainM)} m`]
+      : [];
   return h.dialog
     .class("rr-export")
     .attr("aria-labelledby", "rr-export-title")

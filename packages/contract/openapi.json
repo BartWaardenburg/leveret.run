@@ -7892,7 +7892,10 @@
             "minimum": 0
           },
           "elevationGainM": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "minimum": 0
           },
           "shape": {
@@ -9194,7 +9197,10 @@
             "minimum": 0
           },
           "elevationGainM": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "minimum": 0
           },
           "shape": {
@@ -9488,7 +9494,10 @@
             "minimum": 0
           },
           "elevationGainM": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "minimum": 0
           },
           "shape": {

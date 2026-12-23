@@ -8,6 +8,7 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { App } from "../src/app/App.ts";
+import { routeFromGpx } from "../src/app/gpx.ts";
 import { runPatch } from "../src/app/pages/RunControls.ts";
 import { effectiveCp } from "../src/app/criticalPower.ts";
 import { stretchRequest } from "../src/app/pages/prepare/StretchesLibrary.ts";
@@ -75,6 +76,75 @@ describe("the prepare page with two routes", () => {
         yield* play.click(HtmlLocator.role("button", { name: "Delete route" }));
         yield* play.expect(HtmlLocator.role("status")).toHaveText("Route deleted.");
         yield* play.expect(HtmlLocator.role("button", { name: "Delete Dike loop" })).toBeFocused();
+      }),
+    );
+  });
+});
+
+describe("the climb of a route card", () => {
+  const profile = (source: "terrain" | "synthetic") => ({
+    source,
+    distanceM: [0, 30],
+    elevationM: [2, 2],
+  });
+  const api = apiRoutes({
+    ...prepareRoutes,
+    "/routes": {
+      status: 200,
+      body: {
+        version: 1,
+        routes: [
+          { ...sampleRoute, elevationGainM: null, elevation: profile("synthetic") },
+          {
+            ...sampleRoute,
+            id: "route_flat",
+            name: "Flat loop",
+            elevationGainM: 0,
+            elevation: profile("terrain"),
+          },
+        ],
+      },
+    },
+  });
+
+  layer(appTest("/prepare", api.layer))("/prepare", (it) => {
+    it.effect("is a dash without terrain data, and +0 m on flat terrain", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const facts = (name: string) =>
+          Locator.textOf(
+            play.root.get(
+              Locator.inside(
+                HtmlLocator.role("article", { name }),
+                Locator.className("rr-prep-facts"),
+              ),
+            ),
+          );
+        expect(facts("River loop")).toMatch(/Climb-$/u);
+        expect(facts("Flat loop")).toMatch(/Climb\+0 m$/u);
+      }),
+    );
+  });
+});
+
+describe("a link to a tab of the prepare page", () => {
+  layer(appTest("/prepare?tab=stretches", apiRoutes(prepareRoutes).layer))("a known tab", (it) => {
+    it.effect("opens the tab of the link", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play
+          .expect(HtmlLocator.role("tab", { name: "Stretches" }))
+          .toHaveAttribute("aria-selected", "true");
+        yield* play.expect(HtmlLocator.role("tabpanel", { name: "Stretches" })).toExist();
+      }),
+    );
+  });
+
+  layer(appTest("/prepare?tab=shoes", apiRoutes(prepareRoutes).layer))("an unknown tab", (it) => {
+    it.effect("opens the routes", () =>
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+        yield* play.expect(HtmlLocator.role("tabpanel", { name: "Routes" })).toExist();
       }),
     );
   });
@@ -158,6 +228,34 @@ describe("the prepare page", () => {
         expect(body).toMatchObject({ name: "Park & lane", shape: "loop", elevationGainM: 12 });
         expect(body).toHaveProperty("polyline");
         expect(body).toHaveProperty("distanceM");
+      }),
+    );
+
+    it.effect("says that the route of a GPX file exists, and sends nothing", () =>
+      Effect.gen(function* () {
+        const parsed = routeFromGpx(LOOP_GPX, "park.gpx");
+        const polyline = parsed.ok ? parsed.route.polyline : "";
+        const known = apiRoutes({
+          ...prepareRoutes,
+          "/routes": {
+            status: 200,
+            body: {
+              version: 1,
+              routes: [
+                sampleRoute,
+                { ...sampleRoute, id: "route_park", name: "Sunday park", polyline },
+              ],
+            },
+          },
+        });
+        yield* Effect.gen(function* () {
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.change(HtmlLocator.label("Drop .gpx file or browse"), {
+            files: [new File([LOOP_GPX], "copy.gpx", { type: "application/gpx+xml" })],
+          });
+          yield* play.expect(HtmlLocator.role("status")).toHaveText("Duplicate: Sunday park");
+          expect(sent(known, "POST")).toStrictEqual([]);
+        }).pipe(Effect.provide(appTest("/prepare", known.layer)));
       }),
     );
 

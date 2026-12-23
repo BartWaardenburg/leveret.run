@@ -328,10 +328,10 @@ const hasTerrain = (route: SnapRouteResponse): boolean => route.elevation.source
 const shapeOf = (draft: Draft, route: SnapRouteResponse): CreateRouteRequest["shape"] =>
   draft.outAndBack ? "out_and_back" : routeShape(decodePolyline(route.polyline), route.distanceM);
 
-/** The drawing that a save sends. A synthetic profile saves no climb. */
+/** The drawing that a save sends. A synthetic profile saves an unknown climb. */
 const drawingOf = (model: BuilderModel, route: SnapRouteResponse): RouteDrawing => ({
   distanceM: Math.round(route.distanceM),
-  elevationGainM: hasTerrain(route) ? Math.round(route.elevationGainM) : 0,
+  elevationGainM: hasTerrain(route) ? Math.round(route.elevationGainM) : null,
   shape: shapeOf(model.builder.draft, route),
   polyline: route.polyline,
   controlPoints: Arr.map(model.builder.draft.waypoints, ({ lat, lon }) => ({ lat, lon })),
@@ -694,10 +694,7 @@ const serviceDownPanel = (h: Html.H<BuilderMessage>, canExport: boolean) =>
     .children(
       h.div
         .class("rr-builder-down-text")
-        .children(
-          h.b("Route service unavailable."),
-          h.span("Path snapping paused until service returns."),
-        ),
+        .children(h.b("Route service unavailable."), h.span("Path snapping paused")),
       h.div.class("rr-builder-down-actions").children(
         h.button
           .attr("type", "button")

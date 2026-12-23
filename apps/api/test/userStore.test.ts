@@ -47,7 +47,38 @@ describe("user store SQLite migrations and change counter", () => {
         schemaVersion: LATEST_SCHEMA_VERSION,
         changeSeq: 1,
       });
-      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 17, currentVersion: 17 });
+      expect(yield* migrateStore(sql)).toEqual({ previousVersion: 18, currentVersion: 18 });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the climb of an older route only when a profile or a number gives it", () =>
+    Effect.gen(function* () {
+      const sql = yield* openMemoryStore;
+      yield* migrateStore(sql, 17);
+      const profile = (source: string) =>
+        `{"source":"${source}","distanceM":[0,30],"elevationM":[2,2]}`;
+      for (const [id, climbM, elevation] of [
+        ["synthetic", 0, profile("synthetic")],
+        ["flat-terrain", 0, profile("terrain")],
+        ["flat-file", 0, profile("file")],
+        ["no-profile", 0, null],
+        ["old-climb", 42, null],
+      ] as const) {
+        yield* sql.exec(
+          `INSERT INTO routes (id, name, distance_m, elevation_gain_m, shape, elevation_profile, change_seq)
+           VALUES (?, ?, 1000, ?, 'loop', ?, 1)`,
+          [id, id, climbM, elevation],
+        );
+      }
+      yield* migrateStore(sql);
+      const { items } = yield* listRoutes(sql);
+      expect(Arr.map(items, ({ id, elevationGainM }) => [id, elevationGainM])).toEqual([
+        ["old-climb", 42],
+        ["no-profile", null],
+        ["flat-file", 0],
+        ["flat-terrain", 0],
+        ["synthetic", null],
+      ]);
     }).pipe(Effect.scoped),
   );
 
@@ -95,7 +126,7 @@ describe("user store SQLite migrations and change counter", () => {
       );
       expect(yield* atMigration(migrateStore(sql))).toEqual({
         previousVersion: 9,
-        currentVersion: 17,
+        currentVersion: 18,
       });
 
       expect(yield* getRun(sql, "old-run")).toMatchObject({

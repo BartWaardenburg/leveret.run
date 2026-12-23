@@ -5382,7 +5382,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/SavedRoute/distanceM`.
             public var distanceM: Swift.Double
             /// - Remark: Generated from `#/components/schemas/SavedRoute/elevationGainM`.
-            public var elevationGainM: Swift.Double
+            public var elevationGainM: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/SavedRoute/shape`.
             public var shape: Components.Schemas.RouteShape
             /// - Remark: Generated from `#/components/schemas/SavedRoute/surfaceBreakdown`.
@@ -5421,7 +5421,7 @@ extension Components {
                 id: Swift.String,
                 name: Swift.String,
                 distanceM: Swift.Double,
-                elevationGainM: Swift.Double,
+                elevationGainM: Swift.Double? = nil,
                 shape: Components.Schemas.RouteShape,
                 surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry],
                 waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry],
@@ -5475,7 +5475,7 @@ extension Components {
                     Swift.Double.self,
                     forKey: .distanceM
                 )
-                self.elevationGainM = try container.decode(
+                self.elevationGainM = try container.decodeIfPresent(
                     Swift.Double.self,
                     forKey: .elevationGainM
                 )
@@ -8002,7 +8002,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/RouteDrawing/distanceM`.
             public var distanceM: Swift.Double
             /// - Remark: Generated from `#/components/schemas/RouteDrawing/elevationGainM`.
-            public var elevationGainM: Swift.Double
+            public var elevationGainM: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/RouteDrawing/shape`.
             public var shape: Components.Schemas.RouteShape
             /// - Remark: Generated from `#/components/schemas/RouteDrawing/surfaceBreakdown`.
@@ -8034,7 +8034,7 @@ extension Components {
             ///   - preference:
             public init(
                 distanceM: Swift.Double,
-                elevationGainM: Swift.Double,
+                elevationGainM: Swift.Double? = nil,
                 shape: Components.Schemas.RouteShape,
                 surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry]? = nil,
                 waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry]? = nil,
@@ -8073,7 +8073,7 @@ extension Components {
                     Swift.Double.self,
                     forKey: .distanceM
                 )
-                self.elevationGainM = try container.decode(
+                self.elevationGainM = try container.decodeIfPresent(
                     Swift.Double.self,
                     forKey: .elevationGainM
                 )
@@ -8564,7 +8564,7 @@ extension Components {
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/distanceM`.
             public var distanceM: Swift.Double
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/elevationGainM`.
-            public var elevationGainM: Swift.Double
+            public var elevationGainM: Swift.Double?
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/shape`.
             public var shape: Components.Schemas.RouteShape
             /// - Remark: Generated from `#/components/schemas/CreateRouteRequest/surfaceBreakdown`.
@@ -8600,7 +8600,7 @@ extension Components {
                 id: Swift.String? = nil,
                 name: Swift.String,
                 distanceM: Swift.Double,
-                elevationGainM: Swift.Double,
+                elevationGainM: Swift.Double? = nil,
                 shape: Components.Schemas.RouteShape,
                 surfaceBreakdown: [Components.Schemas.RouteBreakdownEntry]? = nil,
                 waytypeBreakdown: [Components.Schemas.RouteBreakdownEntry]? = nil,
@@ -8651,7 +8651,7 @@ extension Components {
                     Swift.Double.self,
                     forKey: .distanceM
                 )
-                self.elevationGainM = try container.decode(
+                self.elevationGainM = try container.decodeIfPresent(
                     Swift.Double.self,
                     forKey: .elevationGainM
                 )

@@ -116,7 +116,7 @@ const RawRouteRow = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   distance_m: Schema.Finite,
-  elevation_gain_m: Schema.Finite,
+  elevation_gain_m: NullableFinite,
   shape: RouteShape,
   surface_breakdown: Schema.String,
   waytype_breakdown: Schema.String,
@@ -477,9 +477,17 @@ export const listRoutes = <R>(
     );
   });
 
-/** The climb that a route stores. A synthetic profile is not terrain, so it stores no climb. */
-const storedClimbM = (input: StoredCreateRouteInput): number =>
-  input.elevation?.source === "synthetic" ? 0 : input.elevationGainM;
+/**
+ * The climb that a route stores, or `null` when it is unknown. A synthetic
+ * profile is not terrain. A client without a profile can send 0 for a climb
+ * that it does not know.
+ */
+const storedClimbM = ({ elevation, elevationGainM }: StoredCreateRouteInput): number | null =>
+  elevation === undefined || elevation === null
+    ? elevationGainM || null
+    : elevation.source === "synthetic"
+      ? null
+      : elevationGainM;
 
 /** The new route of a request. */
 const routeOf = (id: string, input: StoredCreateRouteInput): Omit<StoredRoute, "changeSeq"> => ({

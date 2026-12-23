@@ -608,6 +608,9 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
         expect(decodePolyline(imported.route.watchPolyline)).toHaveLength(2);
         expect(imported.route.controlPoints).toStrictEqual([]);
         expect(imported.route.elevation).toBeNull();
+        // A client without a profile sends 0 for a climb that it does not know.
+        expect(imported.route.elevationGainM).toBeNull();
+        expect(drawn.route.elevationGainM).toBe(0);
 
         const listed = (yield* listRoutes(sql)).items;
         const stored = Option.getOrUndefined(
@@ -619,7 +622,7 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("stores and lists no climb for a synthetic profile", () =>
+  it.effect("stores and lists an unknown climb for a synthetic profile", () =>
     Effect.gen(function* () {
       const db = yield* Effect.acquireRelease(
         Effect.sync(() => new DatabaseSync(":memory:")),
@@ -661,7 +664,7 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
       const { route } = yield* Schema.decodeUnknownEffect(RouteResponse)(
         yield* Effect.promise(() => created.json()),
       );
-      expect(route.elevationGainM).toBe(0);
+      expect(route.elevationGainM).toBeNull();
       expect(route.elevation).toStrictEqual(synthetic);
 
       const list = yield* Effect.promise(() =>
@@ -670,7 +673,7 @@ describe("Wave 1 HTTP CRUD routes backed by UserStore v6", () => {
       const listed = yield* Schema.decodeUnknownEffect(RouteListDocument)(
         yield* Effect.promise(() => list.json()),
       );
-      expect(Arr.map(listed.routes, (saved) => saved.elevationGainM)).toStrictEqual([0]);
+      expect(Arr.map(listed.routes, (saved) => saved.elevationGainM)).toStrictEqual([null]);
     }).pipe(Effect.scoped),
   );
 });

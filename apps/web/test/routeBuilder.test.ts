@@ -298,7 +298,7 @@ describe("the route builder without a route service", () => {
       Effect.gen(function* () {
         const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
         yield* play.expect(Locator.text("Route service unavailable.")).toExist();
-        yield* play.expect(Locator.text("Path snapping paused until service returns.")).toExist();
+        yield* play.expect(Locator.text("Path snapping paused")).toHaveText("Path snapping paused");
         yield* play.keydown(MAP, "Enter");
         yield* play.keydown(MAP, "Enter");
         yield* passWait;
@@ -709,20 +709,22 @@ describe("the GPX import of the route library", () => {
       }),
     );
 
-    it.effect("asks the API for the profile of a file without elevations and saves no climb", () =>
-      Effect.gen(function* () {
-        const before = sent(api, "POST").length;
-        const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
-        yield* play.change(fileInput, { files: [gpxFile(false)] });
-        yield* TestHost.settle;
-        const [asked] = yield* bodiesOf(postsTo(before, "/routes/elevation"));
-        expect(asked).toStrictEqual({ polyline: encodePolyline(LINE) });
-        const [body] = yield* bodiesOf(postsTo(before, "/routes"));
-        expect(body).toMatchObject({
-          elevationGainM: 0,
-          elevation: syntheticElevation.body.elevation,
-        });
-      }),
+    it.effect(
+      "asks the API for the profile of a file without elevations and saves an unknown climb",
+      () =>
+        Effect.gen(function* () {
+          const before = sent(api, "POST").length;
+          const play = yield* HtmlPlay.make(App, Router.props(AppRoute));
+          yield* play.change(fileInput, { files: [gpxFile(false)] });
+          yield* TestHost.settle;
+          const [asked] = yield* bodiesOf(postsTo(before, "/routes/elevation"));
+          expect(asked).toStrictEqual({ polyline: encodePolyline(LINE) });
+          const [body] = yield* bodiesOf(postsTo(before, "/routes"));
+          expect(body).toMatchObject({
+            elevationGainM: null,
+            elevation: syntheticElevation.body.elevation,
+          });
+        }),
     );
   });
 });
