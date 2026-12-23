@@ -16,7 +16,8 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import { IN_WATTS, type PowerDisplay, powerNumber, withPowerUnit } from "./units.ts";
+import type { DistanceUnit } from "@leveret/ui/geometry/units";
+import { distanceInput, IN_WATTS, type PowerDisplay, powerNumber, withPowerUnit } from "./units.ts";
 
 /** The critical power, the W' and the speed of a runner. */
 export interface Physiology {
@@ -394,8 +395,14 @@ const durationText = (seconds: number): string =>
     ? `${seconds / 60} min`
     : `${Math.floor(seconds / 60)}:${Str.padStart(2, "0")(String(seconds % 60))}`;
 
-/** The end of a step in words, such as `4 min` or `800 m`, or an empty text for the button. */
-export const endText = (item: WorkoutStep): string => {
+/**
+ * The end of a step in words, such as `4 min` or `800 m`, or an empty text for
+ * the button. In miles each distance is in miles, such as `0.5 mi`.
+ */
+export const endText = (item: WorkoutStep, distanceUnit: DistanceUnit = "km"): string => {
+  if (item.end.type === "meters" && distanceUnit === "mi") {
+    return `${distanceInput(item.end.meters, distanceUnit)} ${distanceUnit}`;
+  }
   const unit = lengthUnitOf(item.end);
   if (unit === null) {
     return "";

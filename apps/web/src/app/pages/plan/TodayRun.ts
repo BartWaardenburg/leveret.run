@@ -90,7 +90,14 @@ const doneColumn = (
 const known = (value: number | null, text: (value: number) => string): string =>
   value === null ? "" : text(value);
 
-/** The measures of the columns. A measure without a value in each column has no row. */
+/** The unit of the powers of a column: watts for a day without a CP, else the unit of the runner. */
+const powerUnitOf = ({ cpWatts }: Column, unit: PowerDisplay["unit"]): PowerDisplay["unit"] =>
+  cpWatts !== null && cpWatts > 0 ? unit : "W";
+
+/**
+ * The measures of the columns. A measure without a value in each column has no
+ * row. A power has a row for each unit that a column has.
+ */
 const measureTable = <M>(
   h: Html.H<M>,
   columns: ReadonlyArray<Column>,
@@ -102,9 +109,15 @@ const measureTable = <M>(
     name,
     cells: Arr.map(columns, cell),
   });
-  const watts = (name: string, value: (work: WorkResult) => number | null) =>
-    row(`${name} ${power}`, ({ work, cpWatts }) =>
-      known(powerIn(work === null ? null : value(work), { unit: power, cpWatts }), numberText),
+  const units = Arr.dedupe([power, ...Arr.map(columns, (column) => powerUnitOf(column, power))]);
+  const powers = (name: string, value: (work: WorkResult) => number | null) =>
+    Arr.map(units, (unitOfRow) =>
+      row(`${name} ${unitOfRow}`, (column) => {
+        const { work, cpWatts } = column;
+        return work === null || powerUnitOf(column, power) !== unitOfRow
+          ? ""
+          : known(powerIn(value(work), { unit: unitOfRow, cpWatts }), numberText);
+      }),
     );
   const rows = [
     row("Time", ({ seconds }) => known(seconds, clockText)),
@@ -112,9 +125,9 @@ const measureTable = <M>(
     row("Load", ({ load, isLoadEstimated }) =>
       load === null ? "" : { text: numberText(load), estimated: isLoadEstimated },
     ),
-    watts("Work target from", ({ lowWatts }) => lowWatts),
-    watts("Work target to", ({ highWatts }) => highWatts),
-    watts("Work done", ({ doneWatts }) => doneWatts),
+    ...powers("Work target from", ({ lowWatts }) => lowWatts),
+    ...powers("Work target to", ({ highWatts }) => highWatts),
+    ...powers("Work done", ({ doneWatts }) => doneWatts),
     row("Work in target %", ({ work }) => known(work?.inTargetPct ?? null, numberText)),
   ];
   return compareTable(h, {

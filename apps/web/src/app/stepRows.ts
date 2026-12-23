@@ -29,7 +29,7 @@ export interface StepRow {
   readonly count: number;
   readonly name: string;
   readonly kind: WorkoutStep["kind"];
-  /** The end of the step, such as `4 min`, or an empty text for the button. */
+  /** The end of the step in the unit of the runner, such as `4 min`, or an empty text for the button. */
   readonly end: string;
   readonly target: TargetRange | null;
 }
@@ -112,7 +112,7 @@ export const stepRows = (
         count,
         name: step.name,
         kind: step.kind,
-        end: endText(step),
+        end: endText(step, units.unit),
         target:
           prepared === undefined
             ? workoutRange(step.target, units)

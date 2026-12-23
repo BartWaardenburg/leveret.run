@@ -161,3 +161,30 @@ describe("stepRows", () => {
     expect(work?.target == null ? "" : rangeWithUnit(work.target)).toMatch(/^\d+-\d+% CP$/u);
   });
 });
+
+describe("the length of a distance step", () => {
+  const rowsIn = (unit: "km" | "mi") => {
+    const base = workoutOf("easy");
+    const run = (name: string, meters: number) =>
+      ({
+        type: "step",
+        name,
+        kind: "work",
+        end: { type: "meters", meters },
+        target: { type: "none" },
+      }) as const;
+    const workout = {
+      ...base,
+      elements: [run("Short", 400), run("Half", 800), run("Long", 5000)],
+    };
+    return Arr.map(
+      stepRows(workout, [], { display: { unit: "W", cpWatts: null }, unit }),
+      ({ end }) => end,
+    );
+  };
+
+  it("is in the unit of the runner", () => {
+    expect(rowsIn("km")).toStrictEqual(["400 m", "800 m", "5 km"]);
+    expect(rowsIn("mi")).toStrictEqual(["0.25 mi", "0.5 mi", "3.11 mi"]);
+  });
+});

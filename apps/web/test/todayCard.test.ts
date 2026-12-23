@@ -183,6 +183,23 @@ describe("the planned run of today", () => {
       }),
   );
 
+  pageTest(
+    "keeps the watts of a last run without a CP beside a plan in percent of CP",
+    {
+      scheduled: [planned, donePlan],
+      runs: [recorded("run_last", LAST, {})],
+      settings: { powerDisplay: "percent_cp" },
+    },
+    (play) =>
+      Effect.gen(function* () {
+        const run = table("Run of today");
+        yield* play.expect(run).toHaveText(/Work target from % CP98Work target from W274/u);
+        yield* play.expect(run).toHaveText(/Work target to % CP102Work target to W286/u);
+        yield* play.expect(run).toHaveText(/Work done W281/u);
+        expect(Locator.textOf(play.root.get(run))).not.toContain("Work done % CP");
+      }),
+  );
+
   pageTest("says that there is no last time", { scheduled: [planned] }, (play) =>
     play
       .expect(inCard(Locator.className("rr-today-last")))

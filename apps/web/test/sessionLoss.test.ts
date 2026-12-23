@@ -491,6 +491,20 @@ describe("a session that ends while a page is open", () => {
   /** The ways in which the check of the session can stay without an answer. */
   const NO_ANSWERS = ["fails", "hangs"] as const;
 
+  layer(appTest("/plan"), { buildPerTest: true })("/plan with a run of today", (it) => {
+    it.effect("reads the result of the run again after the session came back", () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(sampleRun.startedAt);
+        yield* HtmlPlay.make(App, Router.props(AppRoute));
+        const detail = `/runs/${sampleRun.id}`;
+        expect(readsOf(detail)).toBe(1);
+        yield* inOtherTab(null);
+        yield* inOtherTab("user-1");
+        expect(readsOf(detail)).toBe(2);
+      }),
+    );
+  });
+
   layer(appTest("/plan"), { buildPerTest: true })("/plan with a new session marker", (it) => {
     for (const mode of NO_ANSWERS) {
       it.effect(`hides the page of the user before while the check ${mode}`, () =>
