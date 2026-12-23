@@ -192,12 +192,13 @@ private struct UpNextView: View {
 
     var body: some View {
         RunPage(session: session, title: active.map { "Now: \(session.stepTitle($0))" } ?? "Workout done") {
-            // A small case takes a smaller text before it loses the table. With the button of a low battery it has no
-            // height for a row at all.
+            // A small case takes a smaller text and closer rows before it loses the table. With the button of a low
+            // battery it has no height for a row at all.
             ViewThatFits(in: .vertical) {
                 ForEach([1.12, 1, 0.9], id: \.self) { limit in
                     steps(hasTable: true).environment(\.liveTextLimit, limit)
                 }
+                steps(hasTable: true).environment(\.liveTextLimit, 0.9).environment(\.isLiveTextCompact, true)
                 steps(hasTable: false)
             }
         } footer: {
@@ -220,7 +221,7 @@ private struct UpNextView: View {
     }
 
     private func steps(hasTable: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        LiveRows {
             now
             if let active {
                 NextStepCard(session: session, index: active + 1)
@@ -283,6 +284,7 @@ extension RunSession {
 private struct NextStepCard: View {
     let session: RunSession
     let index: Int
+    @Environment(\.isLiveTextCompact) private var isCompact
     @Environment(\.isLuminanceReduced) private var isDimmed
 
     var body: some View {
@@ -313,7 +315,7 @@ private struct NextStepCard: View {
         .lineLimit(1)
         .minimumScaleFactor(0.6)
         .padding(.horizontal, 8 * unit)
-        .padding(.vertical, 5 * unit)
+        .padding(.vertical, (isCompact ? 3 : 5) * unit)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 9 * unit, style: .continuous).fill(Tokens.Watch.label.opacity(isDimmed ? 0 : 0.12)))
         .overlay(RoundedRectangle(cornerRadius: 9 * unit, style: .continuous).strokeBorder(Tokens.Watch.hairline, lineWidth: isDimmed ? 1 : 0))
@@ -427,10 +429,9 @@ private struct RepLapsView: View {
             ForEach(reps.rows, id: \.number) { row in
                 RepRow(number: row.number, summary: row.summary, measures: reps.measures, display: session.display, isLive: false)
                     .equatable()
-                    .id(row.number)
             }
             if let live {
-                LiveRepRow(session: session, number: live).id(live)
+                LiveRepRow(session: session, number: live)
             }
         }
     }
@@ -601,9 +602,8 @@ private struct SplitsView: View {
                             heartRate: split.averageHeartRateBpm, display: display, isLive: false
                         )
                         .equatable()
-                        .id(split.number)
                     }
-                    LiveSplitRow(session: session).id(session.splits.count + 1)
+                    LiveSplitRow(session: session)
                 }
             }
         } footer: {
@@ -691,9 +691,8 @@ private struct RaceSplitsView: View {
                             display: session.display, isLive: false
                         )
                         .equatable()
-                        .id(split.number)
                     }
-                    LiveRaceSplitRow(session: session).id(session.splits.count + 1)
+                    LiveRaceSplitRow(session: session)
                 }
             }
         } footer: {
@@ -859,10 +858,13 @@ struct MarkerSnapView: View {
 
 // MARK: - Tables
 
-/// The rows of a table with one height, in a list that a finger scrolls.
+/// The rows of a table with one height, in a list that a finger drags.
 ///
 /// The list shows only whole rows. A list that `opensAtEnd` starts at the live row, and returns to it when `last`, the
-/// identifier of that row, changes.
+/// number of that row, changes.
+///
+/// A scroll view that scrolls by itself takes the Digital Crown from ``CrownPages``, also without the focus, and the
+/// runner then cannot leave the page. So the scroll of the system is off, and a drag moves the list.
 private struct TableRows<Rows: View>: View {
     /// The height of a row on the reference screen at the default text size.
     let height: CGFloat
@@ -871,35 +873,86 @@ private struct TableRows<Rows: View>: View {
     @ViewBuilder let rows: () -> Rows
     @ScaledMetric(relativeTo: .title3) private var scale = 1.0
     @Environment(\.liveTextLimit) private var limit
+    @State private var position = ScrollPosition()
+    @State private var extent = ScrollExtent(offset: 0, end: 0)
+    @State private var drag: TableDrag?
 
     var body: some View {
         let row = (height * WatchCase.unit * min(max(scale, 1), max(limit, 1))).rounded()
         GeometryReader { geometry in
             let count = max((geometry.size.height / row).rounded(.down), 1)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        Group(subviews: rows()) { subviews in
-                            ForEach(subviews) { subview in
-                                subview
-                                    .frame(height: row)
-                                    .overlay(alignment: .bottom) { Hairline() }
-                            }
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    Group(subviews: rows()) { subviews in
+                        ForEach(subviews) { subview in
+                            subview
+                                .frame(height: row)
+                                .overlay(alignment: .bottom) { Hairline() }
                         }
                     }
-                    .scrollTargetLayout()
                 }
-                .scrollIndicators(.hidden)
-                // Without this, the list takes the Digital Crown from the pages.
-                .focusable(false)
-                .scrollTargetBehavior(.viewAligned)
-                .defaultScrollAnchor(opensAtEnd ? .bottom : .top, for: .initialOffset)
-                .defaultScrollAnchor(.top, for: .alignment)
-                .onChange(of: last) { proxy.scrollTo(last, anchor: opensAtEnd ? .bottom : .top) }
             }
+            .scrollDisabled(true)
+            .scrollIndicators(.hidden)
+            .scrollPosition($position)
+            .defaultScrollAnchor(opensAtEnd ? .bottom : .top, for: .initialOffset)
+            // The card of a lap makes the list shorter, and the live row stays in view.
+            .defaultScrollAnchor(opensAtEnd ? .bottom : .top, for: .sizeChanges)
+            .defaultScrollAnchor(.top, for: .alignment)
+            .onScrollGeometryChange(for: ScrollExtent.self) { geometry in
+                ScrollExtent(offset: geometry.contentOffset.y, end: max(geometry.contentSize.height - geometry.containerSize.height, 0))
+            } action: { _, extent in
+                self.extent = extent
+            }
+            .onChange(of: last) { position.scrollTo(edge: opensAtEnd ? .bottom : .top) }
             .frame(height: count * row)
+            // A scroll view at the edge of the screen draws past its frame.
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(dragging(row: row))
         }
         .frame(minHeight: row, idealHeight: row, maxHeight: .infinity)
+    }
+
+    /// The drag starts later than the swipe between the pages of the run. With a shorter distance it takes that swipe,
+    /// and the runner cannot reach the controls from a table.
+    private func dragging(row: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 24)
+            .onChanged { value in
+                let current = drag ?? TableDrag(value.translation, offset: extent.offset)
+                drag = current
+                guard case let .list(start) = current else { return }
+                position.scrollTo(y: extent.clamped(start - value.translation.height))
+            }
+            .onEnded { value in
+                // A fast swipe can end without a change before it.
+                let current = drag ?? TableDrag(value.translation, offset: extent.offset)
+                drag = nil
+                guard case let .list(start) = current else { return }
+                let target = ((start - value.predictedEndTranslation.height) / row).rounded() * row
+                withAnimation(.easeOut(duration: 0.25)) { position.scrollTo(y: extent.clamped(target)) }
+            }
+    }
+}
+
+/// The place of a list and its last place.
+private struct ScrollExtent: Equatable {
+    let offset: CGFloat
+    let end: CGFloat
+
+    func clamped(_ y: CGFloat) -> CGFloat { min(max(y, 0), end) }
+}
+
+/// What a drag on a table moves. The first direction of the finger decides it.
+private enum TableDrag {
+    /// The list, with the offset that the start of the drag stands for.
+    case list(from: CGFloat)
+    /// The sideways swipe between the pages of the run.
+    case page
+
+    init(_ translation: CGSize, offset: CGFloat) {
+        // The list has not moved yet, so it takes the distance up to now and does not jump.
+        self = abs(translation.height) > abs(translation.width) ? .list(from: offset + translation.height) : .page
     }
 }
 
